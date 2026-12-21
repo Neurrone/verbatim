@@ -28,7 +28,7 @@ use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::registration::Registrar;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::saved::{RootPart, Saves, ShellFacts};
-use verbatim_reader_rules_rewrite::shell::{Item, Root, ShellInput};
+use verbatim_reader_rules_rewrite::shell::{self, Item, Left, Root, ShellInput};
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
 use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName};
@@ -451,11 +451,15 @@ fn a_restored_reader_holds_the_workers_its_root_abandoned() {
         ignored: Vec::new(),
     };
     let how = (&world, RecordedEnd::Otherwise, false);
-    let reader = Reader::restore((&process, &started), TRACE.origin(), how, &start).unwrap();
-    let Reader::Listener(reading, _) = &reader else {
+    let mut reader = Reader::restore((&process, &started), TRACE.origin(), how, &start).unwrap();
+    let Reader::Listener(reading, _) = &mut reader else {
         unreachable!("a listener");
     };
-    let held = [0, 1, 2, 3].map(|worker| reading.bench.holds_worker(WorkerId::mint(worker)));
+    let start = reading.bench.before();
+    let held = [0, 1, 2, 3].map(|worker| {
+        let end = Effect::End(WorkerId::mint(worker), Outcome::Done);
+        shell::make(&mut reading.bench, vec![end], &start, &mut Left::default()).is_ok()
+    });
     assert_eq!(
         held,
         [true, true, true, false],

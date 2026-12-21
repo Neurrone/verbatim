@@ -42,9 +42,10 @@ pub trait Callbacks<D> {
 
 /// Where a hook's callbacks read and hand what they heard.
 pub trait HookCallbacks<D>: Callbacks<D> {
-    /// Says that `callback` came, and whether it is `kept`: the live log's
-    /// one line of each event, which nothing reads back.
-    fn received(&self, callback: MsaaCallback, kept: bool);
+    /// Notes that `callback` came, before anything is read for it, and gives
+    /// what says so once told whether it is kept: the live log's one line of
+    /// each event, which nothing reads back.
+    fn received(&self, callback: MsaaCallback) -> impl FnOnce(bool);
 }
 
 /// An invocation of a handler of `of`'s that hears events of `kind`, its
@@ -72,9 +73,10 @@ where
 {
     let trace = callbacks.traces().of(number);
     log::under(SpanKind::Event, trace, || {
+        let received = callbacks.received(callback);
         let tell = callbacks.reading(|api| hooked_tell(api, callback, trace));
         let tell = tell.flatten();
-        callbacks.received(callback, tell.is_some());
+        received(tell.is_some());
         if let Some(tell) = tell {
             callbacks.hand(Listened::WinEvent(tell));
         }

@@ -547,23 +547,13 @@ where
         };
         self.world.borrow_mut().enter(thread, place);
         let Some(content) = self.bench.sent_to(id) else {
-            let sent = self.sent_by(place);
-            let world = self.world.borrow();
-            match kind {
-                // Its end was sent before the point the reader is restored
-                // at, so the restored reader holds no such worker.
-                ToWorkerKind::End(_) if sent.is_some_and(|sent| world.turn_before_start(sent)) => {}
-                ToWorkerKind::End(_) => {
-                    world.miss(format_args!(
-                        "worker {number} took an end its root never gave"
-                    ));
-                }
-                ToWorkerKind::Job(_) => {
-                    world.miss(format_args!(
-                        "worker {number} took a job its root never gave"
-                    ));
-                }
-            }
+            let what = match kind {
+                ToWorkerKind::End(_) => "an end",
+                ToWorkerKind::Job(_) => "a job",
+            };
+            self.world.borrow().miss(format_args!(
+                "worker {number} took {what} its root never gave"
+            ));
             return;
         };
         match serde_json::from_str::<serde_json::Value>(&content) {
@@ -691,9 +681,10 @@ where
             .ok_or_else(|| "it names no hand-off".to_owned())
             .and_then(|content| restored::item(&content));
         // Windows' own failure, which a worker the reader started tells
-        // outside any turn: the recording's, as a contained panic is.
+        // outside any turn, its end perhaps sent by then but never taken: the
+        // recording's, as a contained panic is.
         let unstarted = matches!(&read, Ok(Item::Unstarted(worker, _))
-            if self.bench.holds_worker(*worker));
+            if self.bench.runs_worker(*worker));
         let before = sent.is_some_and(|sent| self.world.borrow().turn_before_start(sent));
         if !unstarted && !before {
             // Forgotten, so that no element of it strays.

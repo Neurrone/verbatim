@@ -97,7 +97,9 @@ impl Callbacks<Listened<Element>> for HookHearing {
 
 impl HookCallbacks<Listened<Element>> for HookHearing {
     /// Nothing: only the live log says it.
-    fn received(&self, _: MsaaCallback, _: bool) {}
+    fn received(&self, _: MsaaCallback) -> impl FnOnce(bool) {
+        |_| {}
+    }
 }
 
 /// The sink of one of the listener's hooks: what it keeps of each callback

@@ -4,7 +4,8 @@
 use super::*;
 
 use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet};
-use verbatim_reader_rules_rewrite::job::ToWorker;
+use verbatim_reader_rules_rewrite::bench::Uncaught;
+use verbatim_reader_rules_rewrite::job::{Taken, ToWorker};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::shell::Ending;
 use verbatim_reader_rules_rewrite::worker::Outcome;
@@ -12,11 +13,22 @@ use verbatim_reader_rules_rewrite::worker::Outcome;
 /// A worker the reader could not start tells the root so before its first
 /// turn, by Windows' own failure, which the replay takes from the
 /// recording: the reader ends there with nothing listed, as the live one
-/// did. The same word of a worker the replayed root never started is a
-/// departure.
+/// did, whether or not the root had already sent it its end, as it does a
+/// closing slot's next worker's in the step that starts it. The same word of
+/// a worker the replayed root never started, or of one that took its end, is
+/// a departure.
 #[test]
 fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
-    for (started, listed) in [(true, 0), (false, 1)] {
+    let id = WorkerId::mint(40);
+    let started = || Effect::Start(id);
+    let ended = || Effect::End(id, Outcome::Done);
+    // What the root did of it, whether it took its end, and what that lists.
+    for (effects, took, listed) in [
+        (vec![started()], false, 0),
+        (vec![started(), ended()], false, 0),
+        (vec![started(), ended()], true, 1),
+        (Vec::new(), false, 1),
+    ] {
         let Logged {
             world,
             judge,
@@ -27,7 +39,7 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
             let recorder = memory.recorder;
             let told = std::thread::spawn(move || {
                 let item: Item<Element, FromListener> =
-                    Item::Unstarted(WorkerId::mint(40), "no apartment".to_owned());
+                    Item::Unstarted(id, "no apartment".to_owned());
                 recorder.send(item)
             });
             memory.recorder.take(told.join().unwrap());
@@ -44,29 +56,34 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
         let Reader::Listener(reading, _) = &mut reader else {
             unreachable!("a listener");
         };
-        if started {
-            let effects = vec![Effect::Start(WorkerId::mint(40))];
-            let start = reading.bench.before();
-            shell::make(&mut reading.bench, effects, &start, &mut Left::default()).unwrap();
+        let start = reading.bench.before();
+        shell::make(&mut reading.bench, effects, &start, &mut Left::default()).unwrap();
+        if took {
+            let ended = reading.bench.serve(id, Uncaught);
+            assert!(matches!(ended, Some(Ok(Taken::Ended))), "{ended:?}");
         }
         judge.borrow_mut().misses.clear();
         let taken = *lines.last().unwrap();
         let kind = world.borrow().process().lines[taken].kind.clone();
         let written = reader.main((thread, taken), &kind);
         assert!(written.is_empty(), "{written:?}");
-        assert_eq!(reader.ended(), started);
+        assert_eq!(reader.ended(), listed == 0);
         let judge = judge.borrow();
         assert!(judge.misses.is_empty(), "{:?}", judge.misses);
         assert_eq!(judge.departures.len(), listed, "{:?}", judge.departures);
     }
 }
 
-/// The end or the abandonment of a worker the shell does not hold is a
-/// defect that ends the reader, in the replay as live.
+/// A job, the end or the abandonment of a worker the shell does not hold is
+/// a defect that ends the reader, in the replay as live.
 #[test]
 fn a_worker_the_shell_does_not_hold_ends_the_reader_at_a_defect() {
     let Logged { world, .. } = world_of(|memory| memory.recorder.input());
+    let Some(job @ Effect::Job(..)) = super::starts::plain_read(2).pop() else {
+        panic!("the plain worker is given the read");
+    };
     for effect in [
+        job,
         Effect::End(WorkerId::mint(9), Outcome::Done),
         Effect::Abandon(WorkerId::mint(9)),
     ] {

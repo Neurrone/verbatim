@@ -513,7 +513,7 @@ impl Callbacks<Listened<Element>> for WinEventCallbacks {
 }
 
 impl HookCallbacks<Listened<Element>> for WinEventCallbacks {
-    fn received(&self, callback: MsaaCallback, kept: bool) {
+    fn received(&self, callback: MsaaCallback) -> impl FnOnce(bool) {
         let MsaaCallback::WinEvent {
             event,
             window,
@@ -524,17 +524,20 @@ impl HookCallbacks<Listened<Element>> for WinEventCallbacks {
         } = callback;
         // How long ago Windows raised it, which only the log shows: delivery
         // to an out-of-context hook waits for this thread's message loop.
+        // Read here, so that it counts none of the filter's own calls.
         let raised_ago = Tenths(u64::from(event_clock().wrapping_sub(time)) * 1_000);
-        log::debug!(
-            Category::Events,
-            event = format_args!("{event:#06x}"),
-            hwnd = window,
-            id_object = object,
-            id_child = child,
-            raised_ago_ms = %raised_ago,
-            kept,
-            "WinEvent received"
-        );
+        move |kept| {
+            log::debug!(
+                Category::Events,
+                event = format_args!("{event:#06x}"),
+                hwnd = window,
+                id_object = object,
+                id_child = child,
+                raised_ago_ms = %raised_ago,
+                kept,
+                "WinEvent received"
+            );
+        }
     }
 }
 

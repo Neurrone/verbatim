@@ -439,11 +439,11 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         Some(serde_json::to_string(message).expect("a worker's message serializes"))
     }
 
-    /// Whether its main thread holds worker `id`: it started it, and has not
-    /// sent it its end.
+    /// Whether worker `id`'s thread runs: its root started it, and it has not
+    /// taken its end, which its main thread, letting it go, may have sent.
     #[must_use]
-    pub fn holds_worker(&self, id: WorkerId) -> bool {
-        self.workers.holds(id)
+    pub fn runs_worker(&self, id: WorkerId) -> bool {
+        self.serving.contains_key(&id)
     }
 
     /// Holds `worker` as worker `id`, for its main thread and as its thread.

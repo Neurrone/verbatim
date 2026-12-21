@@ -59,12 +59,6 @@ impl<W> Workers<W> {
         self.0.into_values()
     }
 
-    /// Whether it holds `id`.
-    #[cfg(feature = "replay")]
-    pub(crate) fn holds(&self, id: WorkerId) -> bool {
-        self.0.contains_key(&id)
-    }
-
     /// Holds `worker`, which is worker `id`, started.
     pub(crate) fn hold(&mut self, id: WorkerId, worker: W) {
         self.0.insert(id, worker);
