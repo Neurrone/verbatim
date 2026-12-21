@@ -197,7 +197,7 @@ A line the next segment is not ready for is still lost in a recorded run, which 
 
 ### Recording from a running Verbatim
 
-A log that opens with the process's start region and then a checkpoint replays as a dump does, so this later roadmap item needs only a new control request, Dickson's to shape, and each process switching its sink at its next quiet turn. It is not designed here.
+A log that opens with the process's start region and then a checkpoint replays as a dump does, so [recording from a running Verbatim](recording-from-a-running-verbatim.md) needs only a new control request, Dickson's to shape, and each process switching its sink at its next quiet turn.
 
 ## 4. Dumps
 
