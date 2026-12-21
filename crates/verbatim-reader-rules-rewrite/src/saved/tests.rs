@@ -16,7 +16,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_windows_calls::object::ObjectId;
 
-use super::{NotQuiet, Saved, restore, restore_part, save, saving};
+use super::{NotQuiet, Saved, restore, restore_part, saving};
 use crate::arena::{Arena, Held, HeldObject, Lent, Node, WindowNode};
 use crate::crew::WorkerId;
 use crate::ids::{Ids, Released};
@@ -46,8 +46,8 @@ fn run(number: u64) -> Run {
 }
 
 fn saved_reader(reader: &Outpost) -> Saved {
-    let quiet = reader.crew.quiet().expect("quiet");
-    save(quiet, |serializer| reader.serialize(serializer)).expect("saved")
+    reader.crew.quiet().expect("quiet");
+    saving(|serializer| reader.serialize(serializer)).expect("saved")
 }
 
 fn restored_reader(saved: &Saved) -> Outpost {
@@ -212,16 +212,24 @@ fn a_workers_arena_restores_to_the_same_bytes() {
     for each in kept {
         arena.keep(each);
     }
-    let saved = saving(|serializer| arena.save(serializer)).expect("saved");
+    let saved = saving(|serializer| arena.form().serialize(serializer)).expect("saved");
     let restored = restore_part(&saved, |deserializer| {
-        Arena::<Apis>::restore(worker, ReplayMayBlock, deserializer)
+        Arena::<Apis>::restore(
+            worker,
+            ReplayMayBlock,
+            Deserialize::deserialize(deserializer)?,
+        )
     })
     .expect("restored");
-    let again = saving(|serializer| restored.save(serializer)).expect("saved again");
+    let again = saving(|serializer| restored.form().serialize(serializer)).expect("saved again");
     assert_eq!(again, saved);
     assert_eq!(text(&restored), text(&arena));
     let other = restore_part(&saved, |deserializer| {
-        Arena::<Apis>::restore(WorkerId::mint(5), ReplayMayBlock, deserializer)
+        Arena::<Apis>::restore(
+            WorkerId::mint(5),
+            ReplayMayBlock,
+            Deserialize::deserialize(deserializer)?,
+        )
     });
     assert!(other.is_err(), "another worker's part");
 }

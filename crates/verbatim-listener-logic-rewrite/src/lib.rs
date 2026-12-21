@@ -9,7 +9,7 @@
 //! - Core is told of a process, by its key, before its first event, and of a window's owner before the first event or answer that names the window. The listener keeps one record per process id and is never told an exit by a read; Core tells it a run's exit, and it forgets the record only if it is that run.
 //! - Every `WinEvent` is told as the hook heard it, after NVDA's callback drops, with no read of its window: Core's drain reads the window and defers a foreground whose window is not in front yet, as NVDA does. The listener sets no timer.
 //! - It reads only elements it was told of: a batch that names none is refused. A UI Automation event from a hung window is dropped and reported as `HungWindow`.
-//! - Its root's part, `ListenerRoot::save`, given the crew's quiet token, holds the listener with its probes and its desktop's `WinEvent` hooks, which the event thread set once at its start; neither the root nor the listener has a `Serialize` of its own.
+//! - Its root's part, written only by its `Saves::saved`, which pairs the root's own quiet token with its save, holds the listener with its probes and its desktop's `WinEvent` hooks, which the event thread set once at its start and the root is made with; neither the root nor the listener has a `Serialize` of its own.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -135,8 +135,8 @@ fn unreachable(run: &Run) -> Ending<verbatim_protocol::peer::batch::Results> {
 }
 
 /// The listener's root: always listening, from its start to its end. It
-/// has no `Serialize` of its own: its root saves it, given the crew's
-/// quiet token ([`root::ListenerRoot::save`]).
+/// has no `Serialize` of its own: its root saves it, given the root's own
+/// quiet token ([`root::ListenerRoot`]'s `Saves`).
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(
     remote = "Self",

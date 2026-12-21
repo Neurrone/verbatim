@@ -647,7 +647,9 @@ impl Reader {
         match start {
             Start::Listener { ignored } => {
                 let ignored = ignored.iter().copied().collect();
-                let root = stepping(|| ListenerRoot::new(ignored));
+                // Its desktop hooks only its part holds, which the replay
+                // never writes; the replayed event thread sets its own.
+                let root = stepping(|| ListenerRoot::new(ignored, Vec::new()));
                 let (reading, written) =
                     Reading::start(root, ids, (world, (thread, place)), (Runs::Listener, end));
                 Some((Self::Listener(Box::new(reading), Hooks::Unset), written))

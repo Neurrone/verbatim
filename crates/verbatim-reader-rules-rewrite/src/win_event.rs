@@ -688,8 +688,8 @@ impl TryFrom<SavedHook> for DesktopHook {
 /// Sets the listener's hooks through `api`, one per raw event of
 /// [`LISTENER_EVENTS`] over every process, as NVDA sets one per event
 /// (`IAccessibleHandler/internalWinEventHandler.py` 214 to 224), each with
-/// the sink `sink` makes. On a failure the hooks already set are removed,
-/// as they are dropped.
+/// the sink `sink` makes, each with its event. On a failure the hooks
+/// already set are removed, as they are dropped.
 ///
 /// # Errors
 ///
@@ -697,12 +697,12 @@ impl TryFrom<SavedHook> for DesktopHook {
 pub fn set_hooks<A: WinEventApi>(
     api: &mut A,
     sink: impl Fn() -> WinEventSink,
-) -> Result<Vec<A::Hook>, HooksFailed> {
+) -> Result<Vec<(u32, A::Hook)>, HooksFailed> {
     let mut hooks = Vec::new();
     for (event, _) in LISTENER_EVENTS {
         let set = api.set_win_event_hook(event, HookScope::AllProcesses, sink());
         let hook = set.map_err(|miss| HooksFailed::Missed(miss.into()))?;
-        hooks.push(hook.ok_or(HooksFailed::Refused { event })?);
+        hooks.push((event, hook.ok_or(HooksFailed::Refused { event })?));
     }
     Ok(hooks)
 }
@@ -857,6 +857,8 @@ mod hooks_tests {
             .map(|(event, _)| hook(*event, HookScope::AllProcesses))
             .collect();
         assert_eq!(api.source().made, calls);
+        let (events, hooks): (Vec<u32>, Vec<_>) = hooks.into_iter().unzip();
+        assert_eq!(events, LISTENER_EVENTS.map(|(event, _)| event));
         assert_eq!(api.source().hooked, hooks);
     }
 

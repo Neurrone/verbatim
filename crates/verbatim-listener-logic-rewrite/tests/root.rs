@@ -48,13 +48,13 @@ fn ignored() -> BTreeSet<Pid> {
 /// listener's own.
 fn pair() -> (ListenerRoot<Element>, Listener<Element>) {
     let (listener, _) = Listener::new(ignored());
-    (ListenerRoot::new(ignored()), listener)
+    (ListenerRoot::new(ignored(), Vec::new()), listener)
 }
 
 /// The listener's start is handed out once, as it made it.
 #[test]
 fn the_start_is_taken_once() {
-    let mut root = ListenerRoot::<Element>::new(ignored());
+    let mut root = ListenerRoot::<Element>::new(ignored(), Vec::new());
     let (_, started) = Listener::<Element>::new(ignored());
     assert_eq!(text(&root.start()), text(&started));
     assert_eq!(text(&root.start()), "[]");
@@ -78,7 +78,7 @@ fn a_frame_is_stepped_as_cores_message() {
 /// a made one goes on.
 #[test]
 fn a_failed_registration_ends_the_listener() {
-    let mut root = ListenerRoot::<Element>::new(ignored());
+    let mut root = ListenerRoot::<Element>::new(ignored(), Vec::new());
     root.start();
     let failed = CallError::Failed(AppFailure::TimedOut);
     let ended = root.step(
@@ -102,7 +102,7 @@ fn a_failed_registration_ends_the_listener() {
 /// defect.
 #[test]
 fn a_due_is_the_shells_defect() {
-    let mut root = ListenerRoot::<Element>::new(ignored());
+    let mut root = ListenerRoot::<Element>::new(ignored(), Vec::new());
     root.start();
     let due = root.step(ShellInput::Due, NOW);
     assert_eq!(due.map(|effects| text(&effects)), Err(ReaderEnd::Defect));

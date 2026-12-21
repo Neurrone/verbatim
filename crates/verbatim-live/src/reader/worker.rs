@@ -13,7 +13,7 @@
 //! clean end ([`cancel`]).
 //!
 //! At a [`Posted::Checkpoint`] item, between two jobs, it writes its part
-//! (`docs/design/trace.md`, "3. Checkpoints"), emptying its call caches;
+//! (`docs/design/trace.md`, "3. Checkpoints"), its call caches with it;
 //! the item is unstamped, so the part's line is its only trace. An item
 //! queued behind its end is dropped with its channel, unwritten.
 
@@ -219,12 +219,14 @@ fn await_end<R: Served>(
     while let Ok(posted) = jobs.recv() {
         let message = match posted {
             Posted::Stamped(message) => *message,
-            // Its state is not trusted after the unwind: its checkpoint
-            // is left without its part, so not whole.
+            // The shell posts an item only to a worker at a post, idle at
+            // a quiet turn, and the turn that takes a panic ends the
+            // worker, so it holds no post: an item here is a defect. Its
+            // state is not trusted after the unwind, so it writes no part.
             Posted::Checkpoint => {
-                log::handled!(
+                log::defect!(
                     Category::Processes,
-                    "a worker whose job panicked writes no part"
+                    "a checkpoint item reached a worker whose job panicked; it writes no part"
                 );
                 continue;
             }
@@ -245,9 +247,9 @@ fn await_end<R: Served>(
     }
 }
 
-/// Writes worker `id`'s part, its caches emptied; a part that could not
-/// be saved is a defect, logged, and its checkpoint is left not whole.
-fn checkpoint(id: WorkerId, worker: &mut Worker<WinApis>, recorder: &'static Recorder) {
+/// Writes worker `id`'s part; a part that could not be saved is a defect,
+/// logged, and its checkpoint is left not whole.
+fn checkpoint(id: WorkerId, worker: &Worker<WinApis>, recorder: &'static Recorder) {
     let state = worker
         .checkpoint()
         .map_err(|unsaved| unsaved.to_string())

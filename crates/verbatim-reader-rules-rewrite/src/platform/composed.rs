@@ -182,16 +182,46 @@ pub struct Platform<A: Apis> {
     /// counted call and counts each it lets through.
     api: Gated<A, Tally>,
     runs: Runs,
+    /// Its call caches, which its worker's part holds.
+    caches: Caches<A::Request, A::Walker>,
+}
+
+/// A platform's call caches, kept until its worker ends and saved in the
+/// worker's part, so that a worker and one restored from its part make the
+/// same calls after it, as does a replay from the reader's start, which
+/// writes no part (`docs/design/trace.md`, "The readers' call caches are
+/// saved"): a request or a walker as its recording id, as an element is.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(
+    deny_unknown_fields,
+    bound(
+        serialize = "R: serde::Serialize, W: serde::Serialize",
+        deserialize = "R: serde::Deserialize<'de>, W: serde::Deserialize<'de>"
+    )
+)]
+pub(crate) struct Caches<R, W> {
     /// The cache requests made, by the property ids they ask, so that a
     /// request is made once.
-    requests: BTreeMap<Vec<UiaPropertyId>, A::Request>,
+    #[serde(with = "crate::saved::pairs")]
+    requests: BTreeMap<Vec<UiaPropertyId>, R>,
     /// The walkers of the raw and control views, made at their first use.
-    raw: Option<A::Walker>,
-    control: Option<A::Walker>,
+    pub(super) raw: Option<W>,
+    pub(super) control: Option<W>,
     /// The windows whose providers run no remote program, by handle with
-    /// their owning thread, so that a reused handle costs calls at most:
-    /// the worker's own, kept until it ends.
+    /// their owning thread, so that a reused handle costs calls at most.
+    #[serde(with = "crate::saved::pairs")]
     classic: BTreeMap<WindowHandle, ThreadId>,
+}
+
+impl<R, W> Caches<R, W> {
+    const fn new() -> Self {
+        Self {
+            requests: BTreeMap::new(),
+            raw: None,
+            control: None,
+            classic: BTreeMap::new(),
+        }
+    }
 }
 
 impl<A: Apis + Debug> Debug for Platform<A> {
@@ -200,7 +230,7 @@ impl<A: Apis + Debug> Debug for Platform<A> {
             .debug_struct("Platform")
             .field("api", &self.api)
             .field("runs", &self.runs)
-            .field("requests", &self.requests.len())
+            .field("requests", &self.caches.requests.len())
             .finish_non_exhaustive()
     }
 }
@@ -268,11 +298,21 @@ impl<A: Apis> Platform<A> {
                 }),
             ),
             runs,
-            requests: BTreeMap::new(),
-            raw: None,
-            control: None,
-            classic: BTreeMap::new(),
+            caches: Caches::new(),
         }
+    }
+
+    /// A platform over `api` with the caches a worker's part held.
+    pub(crate) fn restored(api: A, runs: Runs, caches: Caches<A::Request, A::Walker>) -> Self {
+        Self {
+            caches,
+            ..Self::new(api, runs)
+        }
+    }
+
+    /// Its call caches, which its worker's part holds.
+    pub(crate) const fn caches(&self) -> &Caches<A::Request, A::Walker> {
+        &self.caches
     }
 
     /// Its APIs, behind its gate.
@@ -289,29 +329,6 @@ impl<A: Apis> Platform<A> {
     /// How it runs its steps.
     pub const fn runs(&self) -> Runs {
         self.runs
-    }
-
-    /// Empties its call caches: its cache requests, its walkers and the
-    /// windows kept as classic, as a worker writes its part, so that the
-    /// worker and one restored from the part, which starts with them
-    /// empty, make the same calls after it (`docs/design/trace.md`, "The
-    /// readers' call caches are emptied"). Rebuilding a request or a
-    /// walker is a local call; a classic window costs one failed remote
-    /// program again.
-    pub fn empty_caches(&mut self) {
-        self.requests.clear();
-        self.raw = None;
-        self.control = None;
-        self.classic.clear();
-    }
-
-    /// Whether its call caches are empty.
-    #[must_use]
-    pub fn caches_empty(&self) -> bool {
-        self.requests.is_empty()
-            && self.raw.is_none()
-            && self.control.is_none()
-            && self.classic.is_empty()
     }
 
     /// Ends the platform, giving back its APIs.
@@ -372,7 +389,7 @@ impl<A: Apis> Platform<A> {
     /// Whether `window`'s provider was found to run no remote program, and
     /// the window is still the one it was then: its owning thread the same.
     pub(crate) fn is_classic(&mut self, window: WindowHandle) -> Read<bool> {
-        let Some(kept) = self.classic.get(&window).copied() else {
+        let Some(kept) = self.caches.classic.get(&window).copied() else {
             return Ok(false);
         };
         Ok(self.window_thread(window)? == Some(kept))
@@ -383,7 +400,7 @@ impl<A: Apis> Platform<A> {
     /// a reuse by.
     pub(crate) fn keep_classic(&mut self, window: WindowHandle) -> Read<()> {
         if let Some(thread) = self.window_thread(window)? {
-            self.classic.insert(window, thread);
+            self.caches.classic.insert(window, thread);
         }
         Ok(())
     }
@@ -395,12 +412,12 @@ impl<A: Apis> Platform<A> {
 
     /// The cache request of `ids`, made once.
     fn request(&mut self, ids: &[UiaPropertyId]) -> Call<A::Request> {
-        if let Some(request) = self.requests.get(ids) {
+        if let Some(request) = self.caches.requests.get(ids) {
             return Ok(request.clone());
         }
         let made = self.api.cache_request(&ids.to_vec());
         let request = Self::local(made)?;
-        self.requests.insert(ids.to_vec(), request.clone());
+        self.caches.requests.insert(ids.to_vec(), request.clone());
         Ok(request)
     }
 
@@ -472,35 +489,44 @@ mod cache_tests {
     use verbatim_model::{ThreadId, WindowHandle};
     use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-    use super::ReplayMayBlock;
+    use super::{ReplayMayBlock, Runs};
     use crate::crew::WorkerId;
     use crate::scripted::{el, scripted};
     use crate::worker::Worker;
 
-    /// A worker empties its call caches as it writes its part, so that it
-    /// and a worker restored from the part, which starts with them empty,
-    /// make the same calls after it; the restored worker saves the same
+    /// A worker's part holds its call caches, each request and walker as
+    /// its recording id, and writing it leaves them kept: a worker
+    /// restored from the part holds the same caches and saves the same
     /// part.
     #[test]
-    fn a_workers_caches_are_empty_after_its_part_is_taken() {
+    fn a_workers_part_holds_its_caches() {
         let mut platform = scripted();
-        platform
-            .requests
-            .insert(vec![UiaPropertyId(30005)], el("request"));
-        platform.raw = Some(el("raw"));
-        platform.control = Some(el("control"));
-        platform.classic.insert(
+        let requests = vec![UiaPropertyId(30005)];
+        let (window, thread) = (
             WindowHandle::of::<0x40>(),
             ThreadId::new(7).expect("a thread"),
         );
-        assert!(!platform.caches_empty());
+        platform
+            .caches
+            .requests
+            .insert(requests.clone(), el("request"));
+        platform.caches.raw = Some(el("raw"));
+        platform.caches.control = Some(el("control"));
+        platform.caches.classic.insert(window, thread);
         let worker_id = WorkerId::mint(2);
-        let mut worker = Worker::new(worker_id, platform, ReplayMayBlock);
+        let worker = Worker::new(worker_id, platform, ReplayMayBlock);
         let part = worker.checkpoint().expect("its part");
-        assert!(worker.caches_empty());
-        let mut restored =
-            Worker::restore(worker_id, scripted(), ReplayMayBlock, &part).expect("restored");
-        assert!(restored.caches_empty());
+        let kept = worker.platform.caches();
+        assert_eq!(kept.requests.get(&requests), Some(&el("request")));
+        assert_eq!(kept.classic.get(&window), Some(&thread));
+        let api = scripted().end();
+        let restored = Worker::restore(worker_id, api, Runs::Listener, ReplayMayBlock, &part)
+            .expect("restored");
+        let caches = restored.platform.caches();
+        assert_eq!(caches.requests.get(&requests), Some(&el("request")));
+        assert_eq!(caches.raw, Some(el("raw")));
+        assert_eq!(caches.control, Some(el("control")));
+        assert_eq!(caches.classic.get(&window), Some(&thread));
         assert_eq!(restored.checkpoint().expect("its part again"), part);
     }
 }

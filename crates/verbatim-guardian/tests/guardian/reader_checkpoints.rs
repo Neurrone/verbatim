@@ -3,9 +3,12 @@
 //! idle, in rounds, each round followed by a dump, until a dump holds a
 //! whole checkpoint of the listener's and of an outpost's: its root part
 //! and, after it, the part of each worker and of the registrations it
-//! names. A reader with none has written less than half its ring. Each ring loads with no error, and the dump replays from each
-//! reader's start over the new lines, Core from its start point, with no
-//! miss and no departure. The bytes and the time each reader's checkpoint
+//! names. Every reader's root part followed by a later one is whole, so a
+//! reader with no whole checkpoint holds at most its newest root part,
+//! whose parts the dump may have copied before they were written. Each
+//! ring loads with no error, and the dump replays from each reader's start
+//! over the new lines, Core from its start point, with no miss and no
+//! departure. The bytes and the time each reader's checkpoint
 //! took are printed: the measurement the trace's design asks of this build
 //! that a test can give.
 
@@ -16,7 +19,7 @@ use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_recording::dump::{DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::{Checkpoint, Kind, Part};
+use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
 use verbatim_recording::load::{Dumped, Folder, Log, load_dump, usable};
 use verbatim_scenario_replay::{Options, replay_with};
 
@@ -32,10 +35,6 @@ const ROUND: usize = 5;
 /// The most rounds before the listener and an outpost must have written a
 /// whole checkpoint.
 const ROUNDS: usize = 200;
-
-/// A ring's bytes before its process's first checkpoint is due: half the
-/// ring.
-const HALF: usize = 1_048_576 / 2;
 
 /// A whole checkpoint of a reader's: its root part's number, how many
 /// parts it holds, root included, their lines' bytes, and the time from
@@ -89,6 +88,30 @@ fn wholes(log: &Log) -> Vec<Whole> {
         });
     }
     wholes
+}
+
+/// Each root part of `log`, with whether it is whole: each part it names
+/// written after it and before the next root part.
+fn roots(log: &Log) -> Vec<(NonZeroU64, bool)> {
+    let mut roots = Vec::new();
+    let mut open: Option<(NonZeroU64, Vec<PartName>)> = None;
+    for line in &log.lines {
+        let Kind::Checkpoint(checkpoint) = &line.line.kind else {
+            continue;
+        };
+        if let Part::Root { parts, .. } = &checkpoint.part {
+            if let Some((root, named)) = open.take() {
+                roots.push((root, named.is_empty()));
+            }
+            open = Some((line.n, parts.clone()));
+        } else if let (Some((_, named)), Some(name)) = (&mut open, checkpoint.part.name())
+            && let Some(place) = named.iter().position(|named| *named == name)
+        {
+            named.remove(place);
+        }
+    }
+    roots.extend(open.map(|(root, named)| (root, named.is_empty())));
+    roots
 }
 
 /// A dump's folder, from its reply.
@@ -190,24 +213,22 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     let Some((sections, readers)) = found else {
         panic!("no dump held a whole checkpoint of the listener's and an outpost's");
     };
-    for (id, wholes) in &readers {
-        // A reader with none has written less than half its ring since its
-        // start: an outpost of an application that was quiet.
-        if wholes.is_empty() {
-            let Some((_, Dumped::FromStart(log))) = sections.iter().find(|(of, _)| of == id) else {
-                panic!("{id} has wrapped with no whole checkpoint");
-            };
-            let bytes: usize = log
-                .lines
-                .iter()
-                .map(|line| line.line.text().expect("a line's text").len())
-                .sum();
-            eprintln!(
-                "{id}: no checkpoint, {} lines, {bytes} bytes",
-                log.lines.len()
-            );
-            assert!(bytes < HALF, "{id} wrote half its ring with no checkpoint");
+    for (id, loaded) in &sections {
+        if !matches!(id, LogId::Reader { .. }) {
+            continue;
         }
+        // Only the newest root part's parts may be unwritten at the copy.
+        let roots = roots(log_of(loaded));
+        if let Some((_, older)) = roots.split_last() {
+            for (root, whole) in older {
+                assert!(
+                    *whole,
+                    "{id}'s root part {root} has a later one and is not whole"
+                );
+            }
+        }
+    }
+    for (id, wholes) in &readers {
         for whole in wholes {
             eprintln!(
                 "{id}: root part {}, {} parts, {} bytes, written over {} us",

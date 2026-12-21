@@ -260,3 +260,65 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
         .count();
     assert_eq!((sends, takes), (2, 2), "the job's and the end's alone");
 }
+
+/// A worker's cached read after its part is written replays with no miss
+/// from the reader's start, which makes no checkpoint item: the part holds
+/// the call caches and the worker keeps them, so the live worker reuses
+/// the cache request the replayed one reuses (`docs/design/trace.md`, "The
+/// readers' call caches are saved").
+#[test]
+fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
+    use std::cell::RefCell;
+    use std::num::{NonZeroU32, NonZeroU64};
+    use std::rc::Rc;
+
+    use verbatim_reader_rules_rewrite::platform::{Platform, ReadsBy};
+    use verbatim_reader_rules_rewrite::worker::Worker;
+    use verbatim_recording::ids::{LogId, ReaderRole};
+    use verbatim_recording::memory::Memory;
+    use verbatim_scenario_replay::judge::Judge;
+    use verbatim_scenario_replay::recording::Process;
+    use verbatim_scenario_replay::world::{Turns, World};
+    use verbatim_windows_calls::api::Replayed;
+    use verbatim_windows_calls::api::uia::UiaPropertyId;
+
+    const NAME: [UiaPropertyId; 1] = [UiaPropertyId(30005)];
+    let runs = Runs::Outpost(ReadsBy::Calls);
+    let desktop = verbatim_win32::window::desktop_window()
+        .and_then(WindowHandle::new)
+        .expect("the desktop");
+    let memory = Memory::start(LogId::Reader {
+        role: ReaderRole::Outpost,
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+        peer: NonZeroU64::MIN,
+    })
+    .expect("a memory recorder");
+    let recorder = memory.recorder;
+    MayBlock::spawn("cached".to_owned(), move |may_block| {
+        let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
+        let (lease, leased) = Lease::new();
+        let platform =
+            crate::reader::platform::worker(mta, runs, leased, recorder).expect("a platform");
+        let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
+        drop(worker.platform.window_element(desktop, &NAME));
+        super::checkpoint(WorkerId::mint(1), &worker, recorder);
+        drop(worker.platform.window_element(desktop, &NAME));
+        crate::reader::platform::end(worker.end()).leave();
+        drop(lease);
+    })
+    .expect("a thread")
+    .join()
+    .expect("the worker's thread");
+    let process = Process::of(memory.log().expect("the log loads"));
+    let thread = *process.threads.keys().last().expect("the worker's thread");
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
+    world.resume(thread, 0);
+    let mut replayed = Platform::new(Replayed::new(Turns(Rc::new(RefCell::new(world)))), runs);
+    // The replay makes no checkpoint item, so it writes no part between them.
+    let _read = replayed.window_element(desktop, &NAME);
+    let _read = replayed.window_element(desktop, &NAME);
+    let judge = judge.borrow();
+    assert_eq!(judge.misses, Vec::<String>::new());
+}

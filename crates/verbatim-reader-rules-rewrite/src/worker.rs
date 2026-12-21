@@ -11,7 +11,8 @@ use crate::arena::{Arena, Names};
 use crate::crew::WorkerId;
 use crate::execute::{self, Segment, Unanswered};
 use crate::platform::Apis;
-use crate::platform::{Abandoned, Opens, Platform, UnopenedElement};
+use crate::platform::Caches;
+use crate::platform::{Abandoned, Opens, Platform, Runs, UnopenedElement};
 use crate::role::Role;
 use crate::run::{Opened, Run};
 use crate::saved::{Saved, Unrestorable, Unsaved};
@@ -151,25 +152,48 @@ pub struct Worker<P: Apis> {
     arena: Arena<P>,
 }
 
+/// A worker's part: its arena and its platform's call caches, each object
+/// as its recording id.
+#[derive(serde::Serialize)]
+#[serde(bound(serialize = "P: crate::saved::SavesObjects"))]
+struct Part<'a, P: Apis> {
+    arena: crate::arena::Form<'a, P>,
+    caches: &'a Caches<P::Request, P::Walker>,
+}
+
+/// The same, read back.
+#[derive(serde::Deserialize)]
+#[serde(
+    deny_unknown_fields,
+    bound(deserialize = "P: crate::saved::RestoresObjects")
+)]
+struct PartRead<P: Apis> {
+    arena: crate::arena::Read<P>,
+    caches: Caches<P::Request, P::Walker>,
+}
+
 impl<P: crate::saved::SavesObjects> Worker<P> {
     /// Its part, which it writes at its `Checkpoint` item, between jobs:
-    /// its arena, each object as its recording id. It empties its call
-    /// caches as it writes, so that it and a worker restored from the part,
-    /// which starts with them empty, make the same calls after it
-    /// ([`Platform::empty_caches`]).
+    /// its arena and its call caches, which it keeps, so that it, a worker
+    /// restored from the part and a replay from the reader's start, which
+    /// writes no part, make the same calls after it.
     ///
     /// # Errors
     ///
     /// [`Unsaved`] when an object has no saved form.
-    pub fn checkpoint(&mut self) -> Result<Saved, Unsaved> {
-        self.platform.empty_caches();
-        crate::saved::saving(|serializer| self.arena.save(serializer))
+    pub fn checkpoint(&self) -> Result<Saved, Unsaved> {
+        let part = Part {
+            arena: self.arena.form(),
+            caches: self.platform.caches(),
+        };
+        crate::saved::saving(|serializer| serde::Serialize::serialize(&part, serializer))
     }
 }
 
 impl<P: crate::saved::RestoresObjects> Worker<P> {
-    /// Worker `id` restored from its part, over `platform`, whose caches
-    /// are empty, on a thread that may block.
+    /// Worker `id` restored from its part, over `api`, running its steps as
+    /// `runs` says, on a thread that may block: its arena and its call
+    /// caches as the part holds them.
     ///
     /// # Errors
     ///
@@ -177,14 +201,19 @@ impl<P: crate::saved::RestoresObjects> Worker<P> {
     /// worker's.
     pub fn restore(
         id: WorkerId,
-        platform: Platform<P>,
+        api: P,
+        runs: Runs,
         may_block: P::MayBlock,
         part: &Saved,
     ) -> Result<Self, Unrestorable> {
-        let arena = crate::saved::restore_part(part, |deserializer| {
-            Arena::restore(id, may_block, deserializer)
-        })?;
-        Ok(Self { platform, arena })
+        crate::saved::restore_part(part, |deserializer| {
+            let PartRead { arena, caches } =
+                <PartRead<P> as serde::Deserialize>::deserialize(deserializer)?;
+            Ok(Self {
+                platform: Platform::restored(api, runs, caches),
+                arena: Arena::restore(id, may_block, arena)?,
+            })
+        })
     }
 }
 
@@ -209,12 +238,6 @@ impl<P: Apis> Worker<P> {
         let Self { platform, arena } = self;
         drop(arena);
         platform
-    }
-
-    /// Whether its platform's call caches are empty.
-    #[must_use]
-    pub fn caches_empty(&self) -> bool {
-        self.platform.caches_empty()
     }
 
     /// How many objects it keeps.

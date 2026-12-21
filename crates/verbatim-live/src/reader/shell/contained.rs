@@ -387,7 +387,7 @@ fn child(case: Case, folder: &Path) -> ! {
     )
     .expect("a shell");
     shell.serve(
-        ListenerRoot::<Element>::new(std::collections::BTreeSet::new()),
+        ListenerRoot::<Element>::new(std::collections::BTreeSet::new(), Vec::new()),
         None,
     )
 }

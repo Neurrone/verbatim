@@ -265,7 +265,7 @@ pub struct Arena<P: Apis> {
 /// its recording id, and the next id it gives.
 #[derive(serde::Serialize)]
 #[serde(bound(serialize = "P: crate::saved::SavesObjects"))]
-struct Form<'a, P: Apis> {
+pub(crate) struct Form<'a, P: Apis> {
     worker: WorkerId,
     held: Vec<(&'a Id, &'a Held<P>)>,
     next: u64,
@@ -274,7 +274,7 @@ struct Form<'a, P: Apis> {
 /// The same, read back.
 #[derive(serde::Deserialize)]
 #[serde(bound(deserialize = "P: crate::saved::RestoresObjects"))]
-struct Read<P: Apis> {
+pub(crate) struct Read<P: Apis> {
     worker: WorkerId,
     #[serde(with = "crate::saved::pairs")]
     held: BTreeMap<Id, Held<P>>,
@@ -282,28 +282,26 @@ struct Read<P: Apis> {
 }
 
 impl<P: crate::saved::SavesObjects> Arena<P> {
-    /// Writes its saved form.
-    pub(crate) fn save<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let form = Form::<P> {
+    /// Its saved form.
+    pub(crate) fn form(&self) -> Form<'_, P> {
+        Form {
             worker: self.worker,
             held: self.held.iter().collect(),
             next: self.next,
-        };
-        serde::Serialize::serialize(&form, serializer)
+        }
     }
 }
 
 impl<P: crate::saved::RestoresObjects> Arena<P> {
     /// The arena of worker `worker` read back, on a thread whose proof that
     /// it may block is `may_block`.
-    pub(crate) fn restore<'de, D: serde::Deserializer<'de>>(
+    pub(crate) fn restore<E: serde::de::Error>(
         worker: WorkerId,
         may_block: P::MayBlock,
-        deserializer: D,
-    ) -> Result<Self, D::Error> {
-        let read = <Read<P> as serde::Deserialize>::deserialize(deserializer)?;
+        read: Read<P>,
+    ) -> Result<Self, E> {
         if read.worker != worker {
-            return Err(serde::de::Error::custom(format!(
+            return Err(E::custom(format!(
                 "the part of worker {} restored as worker {}",
                 read.worker.get(),
                 worker.get()

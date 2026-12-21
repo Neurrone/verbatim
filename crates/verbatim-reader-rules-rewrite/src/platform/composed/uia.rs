@@ -168,20 +168,20 @@ impl<A: Apis> Platform<A> {
     fn walker(&mut self, view: &Condition) -> Call<A::Walker> {
         match view {
             Condition::Raw => {
-                if let Some(walker) = &self.raw {
+                if let Some(walker) = &self.caches.raw {
                     return Ok(walker.clone());
                 }
                 let made = self.api.raw_view_walker();
                 let walker = Self::local(made)?;
-                Ok(self.raw.insert(walker).clone())
+                Ok(self.caches.raw.insert(walker).clone())
             }
             Condition::Control => {
-                if let Some(walker) = &self.control {
+                if let Some(walker) = &self.caches.control {
                     return Ok(walker.clone());
                 }
                 let made = self.api.control_view_walker();
                 let walker = Self::local(made)?;
-                Ok(self.control.insert(walker).clone())
+                Ok(self.caches.control.insert(walker).clone())
             }
             condition @ (Condition::Property(..) | Condition::Not(_)) => {
                 let condition = self.condition(condition)?;

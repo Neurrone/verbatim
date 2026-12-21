@@ -37,9 +37,7 @@ use verbatim_reader_rules_rewrite::registration::{
     self, Desktop, FollowHeard, Following, Of, Registrar,
 };
 use verbatim_reader_rules_rewrite::role::{FollowRegistered, Hears, ListenerAnswer};
-use verbatim_reader_rules_rewrite::win_event::{
-    DesktopHook, LISTENER_EVENTS, hooked_tell, set_hooks,
-};
+use verbatim_reader_rules_rewrite::win_event::{DesktopHook, hooked_tell, set_hooks};
 use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::Recorder;
 use verbatim_win32::calls;
@@ -594,10 +592,8 @@ impl Hooks {
             forbid_com();
             let hooks = set_hooks(&mut *api.borrow_mut(), || win_event_sink(&api, &hearing))
                 .map_err(|failed| format!("the listener's hooks could not be set: {failed:?}"))?;
-            // `set_hooks` sets one per event, in order.
-            let events = LISTENER_EVENTS.iter().map(|(event, _)| *event);
-            let desktop = events.zip(&hooks).map(|(event, hook)| DesktopHook {
-                event,
+            let desktop = hooks.iter().map(|(event, hook)| DesktopHook {
+                event: *event,
                 hook: hook.id(),
             });
             set_tx

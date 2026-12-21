@@ -14,7 +14,7 @@ use verbatim_reader_rules_rewrite::answers::{Unheld, held_exe, hold_run};
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::saved::{
-    self, Element, NotQuiet, Quiet, Saved, Saves, Unrestorable, Unsaved,
+    self, Element, NotQuiet, Quiet, Quiets, Saved, Unrestorable,
 };
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, Undecoded, decode};
 use verbatim_windows_calls::api::ProcessApi;
@@ -23,8 +23,8 @@ use crate::{Input, Outpost, Refused, Stage, Untaken};
 
 /// The outpost's root, as the shell steps it, its program's run held
 /// through `A`'s process calls. Its part holds the outpost, its run as its
-/// recording id; it is saved only by [`OutpostRoot::save`], with the
-/// crew's quiet token, and its API is supplied by the restore. Neither it
+/// recording id; it is saved only by its [`Saves`](saved::Saves), with its
+/// own quiet token, and its API is supplied by the restore. Neither it
 /// nor its outpost has a `Serialize` of its own:
 ///
 /// ```compile_fail,E0277
@@ -55,31 +55,6 @@ impl<E: Clone + Debug, A: ProcessApi> OutpostRoot<E, A> {
     #[must_use]
     pub const fn outpost(&self) -> &Outpost<E, A::Process> {
         &self.outpost
-    }
-
-    /// The token it is saved with, given only when no post holds a job.
-    ///
-    /// # Errors
-    ///
-    /// [`NotQuiet`]: a job is under way, or effects wait.
-    pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
-        self.outpost.quiet()
-    }
-
-    /// Its part: the outpost's state with its outbox's data, each element
-    /// and its program's run as its recording id.
-    ///
-    /// # Errors
-    ///
-    /// [`Unsaved`] when a record has no saved form.
-    pub fn save(&self, quiet: Quiet<'_>) -> Result<Saved, Unsaved>
-    where
-        E: serde::Serialize,
-        A::Process: serde::Serialize,
-    {
-        saved::save(quiet, |serializer| {
-            Outpost::serialize(&self.outpost, serializer)
-        })
     }
 
     /// The root its part `saved` holds, over `api`, its elements on their
@@ -128,13 +103,20 @@ fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Proces
     Ok(held)
 }
 
-impl<E, A> Saves for OutpostRoot<E, A>
+/// Its part: the outpost's state with its outbox's data, each element and
+/// its program's run as its recording id.
+impl<E, A> Quiets for OutpostRoot<E, A>
 where
     E: Clone + Debug + serde::Serialize,
     A: ProcessApi<Process: serde::Serialize>,
 {
-    fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet> {
-        self.quiet().map(|quiet| self.save(quiet))
+    /// Given only when no post holds a job.
+    fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
+        self.outpost.quiet()
+    }
+
+    fn write<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Outpost::serialize(&self.outpost, serializer)
     }
 }
 

@@ -386,11 +386,11 @@ pub use verbatim_windows_calls::api::{Ancestor, ThreadWindows};
 mod composed;
 mod reads;
 
-pub(crate) use composed::saved_object;
 pub use composed::{
     Apis, CallbackApis, ChildId, LineCount, LineStart, MsaaKind, MsaaObject, Platform, ReadsBy,
     ReplayMayBlock, Runs, Tally, cached,
 };
+pub(crate) use composed::{Caches, saved_object};
 pub use reads::WindowReads;
 
 /// A proof that the thread may block, which opens an element of `E`: its

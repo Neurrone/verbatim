@@ -11,7 +11,7 @@ use verbatim_reader_rules_rewrite::event::Listened;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
 use verbatim_reader_rules_rewrite::saved::{
-    self, Element, NotQuiet, Quiet, Saved, Saves, Unrestorable, Unsaved,
+    self, Element, NotQuiet, Quiet, Quiets, Saved, Unrestorable,
 };
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, decode};
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
@@ -20,7 +20,7 @@ use crate::{Input, Listener, StartFailed};
 
 /// The listener's root, as the shell steps it. Its saved form, its part,
 /// holds the listener and its desktop hooks; it has no `Serialize` of its
-/// own, so it is saved only by [`ListenerRoot::save`], with the crew's
+/// own, so it is saved only by its [`Saves`](saved::Saves), with its own
 /// quiet token:
 ///
 /// ```compile_fail,E0277
@@ -28,6 +28,19 @@ use crate::{Input, Listener, StartFailed};
 ///
 /// fn saved(root: &ListenerRoot<u64>) -> String {
 ///     serde_json::to_string(root).unwrap()
+/// }
+/// ```
+///
+/// No save takes a token, so a quiet token of another crew's saves
+/// nothing:
+///
+/// ```compile_fail,E0599
+/// use verbatim_listener_logic_rewrite::root::ListenerRoot;
+/// use verbatim_protocol::peer::FromListener;
+/// use verbatim_reader_rules_rewrite::crew::Crew;
+///
+/// fn forged(root: &ListenerRoot<u64>, crew: &Crew<u64, FromListener>) {
+///     let _ = root.save(crew.quiet().unwrap());
 /// }
 /// ```
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -48,54 +61,22 @@ pub struct ListenerRoot<E: Debug> {
 
 impl<E: Clone + Debug> ListenerRoot<E> {
     /// The listener, which ignores the processes `ignored` names, from its
-    /// `Start`.
+    /// `Start`, with the desktop's hooks, which the event thread set
+    /// (`verbatim-live`'s `Hooks::start`).
     #[must_use]
-    pub fn new(ignored: BTreeSet<Pid>) -> Self {
+    pub fn new(ignored: BTreeSet<Pid>, hooks: Vec<DesktopHook>) -> Self {
         let (listener, start) = Listener::new(ignored);
         Self {
             listener,
             start,
-            hooks: Vec::new(),
+            hooks,
         }
-    }
-
-    /// Takes the desktop's hooks, which the event thread set
-    /// (`verbatim-live`'s `Hooks::start`).
-    pub fn hooked(&mut self, hooks: Vec<DesktopHook>) {
-        self.hooks = hooks;
     }
 
     /// Its desktop's hooks.
     #[must_use]
     pub fn hooks(&self) -> &[DesktopHook] {
         &self.hooks
-    }
-
-    /// The token it is saved with: given only once its start is taken and
-    /// no post holds a job.
-    ///
-    /// # Errors
-    ///
-    /// [`NotQuiet`]: its start's effects are not taken, a job is under way,
-    /// or effects wait.
-    pub fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
-        if !self.start.is_empty() {
-            return Err(NotQuiet::Effects);
-        }
-        self.listener.quiet()
-    }
-
-    /// Its part: the listener's state with its outbox's data, its probes
-    /// and its hooks, each element as its recording id.
-    ///
-    /// # Errors
-    ///
-    /// [`Unsaved`] when a record has no saved form.
-    pub fn save(&self, quiet: Quiet<'_>) -> Result<Saved, Unsaved>
-    where
-        E: serde::Serialize,
-    {
-        saved::save(quiet, |serializer| Self::serialize(self, serializer))
     }
 
     /// The root its part `saved` holds, its elements on their way straying
@@ -118,9 +99,19 @@ impl<E: Clone + Debug> ListenerRoot<E> {
     }
 }
 
-impl<E: Clone + Debug + serde::Serialize> Saves for ListenerRoot<E> {
-    fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet> {
-        self.quiet().map(|quiet| self.save(quiet))
+/// Its part: the listener's state with its outbox's data, its probes and
+/// its hooks, each element as its recording id.
+impl<E: Clone + Debug + serde::Serialize> Quiets for ListenerRoot<E> {
+    /// Given only once its start is taken and no post holds a job.
+    fn quiet(&self) -> Result<Quiet<'_>, NotQuiet> {
+        if !self.start.is_empty() {
+            return Err(NotQuiet::Effects);
+        }
+        self.listener.quiet()
+    }
+
+    fn write<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
     }
 }
 
@@ -176,7 +167,7 @@ mod tests {
         Ask, Handled, HeldView, ListenerAsk, ProcessKey, Time, ToListener,
     };
     use verbatim_reader_rules_rewrite::role::ListenerAnswer;
-    use verbatim_reader_rules_rewrite::saved::NotQuiet;
+    use verbatim_reader_rules_rewrite::saved::{NotQuiet, Quiets, Saves};
     use verbatim_reader_rules_rewrite::shell::{Root, ShellInput};
     use verbatim_reader_rules_rewrite::win_event::DesktopHook;
 
@@ -204,17 +195,20 @@ mod tests {
         serde_json::to_vec(&message).expect("a frame")
     }
 
-    /// A quiet listener with what its part holds: its hooks, its desktop
+    /// A desktop hook of event 0x8005 with its recording id.
+    fn hook() -> DesktopHook {
+        DesktopHook {
+            event: 0x8005,
+            hook: Some(serde_json::from_str("\"o3.1\"").expect("an object id")),
+        }
+    }
+
+    /// A quiet listener with what its part holds: `hooks`, its desktop
     /// registering with a barrier waiting for it, and an application heard
     /// from with its workers and a probe of the last half second.
-    fn filled() -> Listening {
-        let mut root = Listening::new(BTreeSet::from([Pid::of::<77>()]));
+    fn filled(hooks: Vec<DesktopHook>) -> Listening {
+        let mut root = Listening::new(BTreeSet::from([Pid::of::<77>()]), hooks);
         root.start();
-        let hook = serde_json::from_str("\"o3.1\"").expect("an object id");
-        root.hooked(vec![DesktopHook {
-            event: 0x8005,
-            hook: Some(hook),
-        }]);
         root.message(&ask(9, ListenerAsk::Barrier), NOW)
             .expect("a barrier");
         let listener = &mut root.listener;
@@ -247,10 +241,10 @@ mod tests {
     /// application's exit, which ends its workers.
     #[test]
     fn a_quiet_listeners_part_restores_and_goes_on_alike() {
-        let mut root = filled();
-        let saved = root.save(root.quiet().expect("quiet")).expect("saved");
+        let mut root = filled(vec![hook()]);
+        let saved = root.saved().expect("quiet").expect("saved");
         let mut restored = Listening::restore(&saved, forget).expect("restored");
-        let again = restored.save(restored.quiet().expect("quiet"));
+        let again = restored.saved().expect("quiet");
         assert_eq!(again.expect("saved again"), saved);
         assert_eq!(restored.hooks(), root.hooks());
         assert_eq!(text(&restored.listener), text(&root.listener));
@@ -269,12 +263,11 @@ mod tests {
     /// that records nothing has, is an error at the restore.
     #[test]
     fn a_desktop_hook_with_no_id_is_refused_at_the_restore() {
-        let mut root = filled();
-        root.hooked(vec![DesktopHook {
+        let root = filled(vec![DesktopHook {
             event: 0x8005,
             hook: None,
         }]);
-        let saved = root.save(root.quiet().expect("quiet")).expect("saved");
+        let saved = root.saved().expect("quiet").expect("saved");
         let refused = Listening::restore(&saved, forget)
             .err()
             .map(|error| error.to_string());
@@ -288,15 +281,23 @@ mod tests {
 
     /// A root whose start is not taken is not quiet, and its own
     /// `serialize`, which `remote` makes an inherent function, refuses
-    /// outside its save.
+    /// outside its save, inside a restore too.
     #[test]
     fn a_root_is_saved_only_quiet_and_by_its_save() {
-        let mut root = Listening::new(BTreeSet::new());
+        let mut root = Listening::new(BTreeSet::new(), Vec::new());
         assert_eq!(root.quiet().err(), Some(NotQuiet::Effects));
         root.start();
         assert!(root.quiet().is_ok());
         let mut text = Vec::new();
         let outside = Listening::serialize(&root, &mut serde_json::Serializer::new(&mut text));
         assert!(outside.is_err(), "saved outside its save");
+        let saved = root.saved().expect("quiet").expect("saved");
+        let inside =
+            verbatim_reader_rules_rewrite::saved::restore(&saved, forget, |deserializer| {
+                <serde::de::IgnoredAny as serde::Deserialize>::deserialize(deserializer)?;
+                let mut text = Vec::new();
+                Listening::serialize(&root, &mut serde_json::Serializer::new(&mut text))
+            });
+        assert!(inside.is_err(), "saved inside a restore");
     }
 }

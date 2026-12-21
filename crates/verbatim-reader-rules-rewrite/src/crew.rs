@@ -66,8 +66,9 @@ pub(crate) enum Retirement {
     AtNoPost,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Stage {
+    #[default]
     Idle,
     /// Its job is no request's.
     Busy,
@@ -92,6 +93,8 @@ enum Stage {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Post<E: Debug, M: Role<E>> {
     worker: WorkerId,
+    /// Saved as nothing: a quiet crew's posts are idle.
+    #[serde(with = "crate::saved::untaken")]
     stage: Stage,
     /// Saved as nothing: a quiet crew's posts hold no job.
     #[serde(with = "crate::saved::untaken")]
@@ -133,6 +136,13 @@ impl<E: Debug, M: Role<E>> Default for Crew<E, M> {
             abandoned: BTreeMap::new(),
             effects: Vec::new(),
         }
+    }
+}
+
+/// A stage is empty when idle, as a quiet crew's posts are.
+impl crate::saved::untaken::Empty for Stage {
+    fn empty(&self) -> bool {
+        *self == Self::Idle
     }
 }
 

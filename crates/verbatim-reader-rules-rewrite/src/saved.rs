@@ -11,8 +11,8 @@
 //!   the `stray` the restore supplies.
 //! - The listener's and an outpost's roots have no `Serialize` of their
 //!   own (`remote = "Self"`), and their [`scope`] entry refuses outside a
-//!   save's or a restore's scope, so a root is saved only through its
-//!   `save`, which takes [`Quiet`].
+//!   save's scope, which only [`Saves::saved`] opens for a root, after the
+//!   root's own [`Quiets::quiet`] gave its [`Quiet`] token.
 //! - What a quiet turn leaves empty, a post's jobs and the crew's effects,
 //!   is saved as nothing and refused if it holds anything ([`untaken`]).
 
@@ -30,7 +30,7 @@ use crate::platform::{Apis, UnopenedElement};
 /// waits. Only [`Crew::quiet`](crate::crew::Crew::quiet) makes one, so a
 /// root is saved with no job under way:
 ///
-/// ```compile_fail,E0423
+/// ```compile_fail,E0603
 /// let quiet = verbatim_reader_rules_rewrite::saved::Quiet(std::marker::PhantomData);
 /// ```
 #[derive(Debug)]
@@ -52,6 +52,35 @@ pub trait Saves {
     ///
     /// [`NotQuiet`] while a job is under way or effects wait.
     fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet>;
+}
+
+/// A reader's root, saved only through [`Saves::saved`], which asks its own
+/// [`Quiets::quiet`] for the token and then opens the save's scope, the
+/// only scope its [`Quiets::write`] writes in: no save takes a token, so
+/// none of another crew's saves it (the listener's root's
+/// `compile_fail` test).
+pub trait Quiets {
+    /// The token it is saved with, given only when it is quiet.
+    ///
+    /// # Errors
+    ///
+    /// [`NotQuiet`] while a job is under way or effects wait.
+    fn quiet(&self) -> Result<Quiet<'_>, NotQuiet>;
+
+    /// Writes its saved form, which refuses outside a save's scope
+    /// ([`scope`]).
+    ///
+    /// # Errors
+    ///
+    /// What the serializer gives, or a record with no saved form.
+    fn write<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error>;
+}
+
+impl<R: Quiets> Saves for R {
+    fn saved(&self) -> Result<Result<Saved, Unsaved>, NotQuiet> {
+        let _quiet = self.quiet()?;
+        Ok(saving(|serializer| self.write(serializer)))
+    }
 }
 
 /// The state a reader's root part holds: its root's saved form, as
@@ -182,7 +211,8 @@ fn scoped<T>(
     body()
 }
 
-/// What `write` writes in a save's scope.
+/// What `write` writes in a save's scope: a root's only through
+/// [`Saves::saved`].
 pub(crate) fn saving(
     write: impl FnOnce(&mut serde_json::Serializer<&mut Vec<u8>>) -> Result<(), serde_json::Error>,
 ) -> Result<Saved, Unsaved> {
@@ -194,18 +224,6 @@ pub(crate) fn saving(
     String::from_utf8(text)
         .map(Saved)
         .map_err(|error| Unsaved(serde::ser::Error::custom(error)))
-}
-
-/// A quiet root's saved form, which `write` writes.
-///
-/// # Errors
-///
-/// [`Unsaved`] when a record holds what has no saved form.
-pub fn save(
-    _quiet: Quiet<'_>,
-    write: impl FnOnce(&mut serde_json::Serializer<&mut Vec<u8>>) -> Result<(), serde_json::Error>,
-) -> Result<Saved, Unsaved> {
-    saving(write)
 }
 
 /// What `read` reads of `saved` in a restore's scope, whose elements on
@@ -268,12 +286,26 @@ impl<E: DeserializeOwned + 'static> Element for E {}
 
 /// A platform whose objects are saved: each as its recording id.
 pub trait SavesObjects:
-    Apis<Element: Serialize, Range: Serialize, Object: Serialize, Ia2: Serialize>
+    Apis<
+        Element: Serialize,
+        Range: Serialize,
+        Object: Serialize,
+        Ia2: Serialize,
+        Request: Serialize,
+        Walker: Serialize,
+    >
 {
 }
 
 impl<P> SavesObjects for P where
-    P: Apis<Element: Serialize, Range: Serialize, Object: Serialize, Ia2: Serialize>
+    P: Apis<
+            Element: Serialize,
+            Range: Serialize,
+            Object: Serialize,
+            Ia2: Serialize,
+            Request: Serialize,
+            Walker: Serialize,
+        >
 {
 }
 
@@ -284,6 +316,8 @@ pub trait RestoresObjects:
         Range: DeserializeOwned,
         Object: DeserializeOwned,
         Ia2: DeserializeOwned,
+        Request: DeserializeOwned,
+        Walker: DeserializeOwned,
     >
 {
 }
@@ -294,33 +328,33 @@ impl<P> RestoresObjects for P where
             Range: DeserializeOwned,
             Object: DeserializeOwned,
             Ia2: DeserializeOwned,
+            Request: DeserializeOwned,
+            Walker: DeserializeOwned,
         >
 {
 }
 
-/// The first entry of a root's saved form, which refuses outside a save's
-/// or a restore's scope, so the root's own `serialize`, which `remote`
-/// makes an inherent function, is called only by its `save`.
+/// The first entry of a root's saved form, which is written only in a
+/// save's scope and read only in a restore's, so the root's own
+/// `serialize`, which `remote` makes an inherent function, writes only
+/// under [`Saves::saved`], and never inside a restore.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Scoped(());
 
 /// [`Scoped`]'s entry: `#[serde(with = "saved::scope")]`.
 pub mod scope {
-    use super::{Deserialize, Deserializer, SCOPE, Scoped, Serializer};
-
-    fn scoped() -> bool {
-        SCOPE.with(|scope| scope.borrow().is_some())
-    }
+    use super::{Deserialize, Deserializer, SCOPE, Scope, Scoped, Serializer};
 
     /// Writes nothing, in a save's scope alone.
     ///
     /// # Errors
     ///
-    /// Outside a save's or a restore's scope.
+    /// Outside a save's scope.
     pub fn serialize<S: Serializer>(_: &Scoped, serializer: S) -> Result<S::Ok, S::Error> {
-        if !scoped() {
+        let saving = SCOPE.with(|scope| matches!(&*scope.borrow(), Some(Scope::Saving)));
+        if !saving {
             return Err(serde::ser::Error::custom(
-                "a reader's root is saved only by its save",
+                "a reader's root is saved only by `Saves::saved`",
             ));
         }
         serializer.serialize_unit()
@@ -330,14 +364,10 @@ pub mod scope {
     ///
     /// # Errors
     ///
-    /// Outside a save's or a restore's scope.
+    /// Outside a restore's scope.
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Scoped, D::Error> {
         <()>::deserialize(deserializer)?;
-        if !scoped() {
-            return Err(serde::de::Error::custom(
-                "a reader's root is restored only by its restore",
-            ));
-        }
+        super::in_restore::<D::Error>()?;
         Ok(Scoped(()))
     }
 }
@@ -377,14 +407,15 @@ pub mod pairs {
     }
 }
 
-/// A collection a quiet turn leaves empty: saved as nothing, refused if it
-/// holds anything, and restored empty: `#[serde(with = "saved::untaken")]`.
+/// What a quiet turn leaves empty, a collection or an idle stage: saved as
+/// nothing, refused if it holds anything, and restored empty:
+/// `#[serde(with = "saved::untaken")]`.
 pub mod untaken {
     use std::collections::VecDeque;
 
     use super::{Deserialize, Deserializer, Serializer};
 
-    /// A collection that may be empty.
+    /// What may be empty, its default.
     pub trait Empty: Default {
         /// Whether it holds nothing.
         fn empty(&self) -> bool;

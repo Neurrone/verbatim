@@ -148,7 +148,9 @@ pub struct Ids<E> {
     objects: BTreeMap<Id, Object<E>>,
     /// How many elements the root has kept.
     kept: u64,
-    /// The releases to be given.
+    /// The releases to be given, saved as nothing: a quiet turn gave
+    /// them.
+    #[serde(with = "crate::saved::untaken")]
     released: Vec<(Slot, Released<E>)>,
 }
 

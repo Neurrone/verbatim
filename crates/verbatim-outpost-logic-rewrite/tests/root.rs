@@ -28,7 +28,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::rig::Element;
-use verbatim_reader_rules_rewrite::saved::NotQuiet;
+use verbatim_reader_rules_rewrite::saved::{NotQuiet, Quiets, Saves};
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop};
 use verbatim_windows_calls::api::{Objects, ProcessApi};
 use verbatim_windows_calls::utf16::Utf16;
@@ -226,9 +226,9 @@ fn a_quiet_outposts_part_restores_and_goes_on_alike() {
     for number in 1..=WINDOW + 3 {
         outpost.message(&asked(number), NOW).unwrap();
     }
-    let saved = outpost.save(outpost.quiet().unwrap()).unwrap();
+    let saved = outpost.saved().unwrap().unwrap();
     let mut restored = Saving::restore(&saved, RUNNING, |_| {}).unwrap();
-    assert_eq!(restored.save(restored.quiet().unwrap()).unwrap(), saved);
+    assert_eq!(restored.saved().unwrap().unwrap(), saved);
     assert_eq!(text(restored.outpost()), text(outpost.outpost()));
     let handled = frame(&ToAssignedOutpost::HeldView(HeldView {
         handled: Handled::Through(Position(NonZeroU64::new(WINDOW).unwrap())),
