@@ -134,6 +134,20 @@ impl<W: Settles, C, X> Table<W, C, X> {
         closed
     }
 
+    /// The closing child of `generation` whose exit has not been taken,
+    /// held until [`Self::exited`] takes it.
+    #[must_use]
+    pub fn exiting(&self, generation: PeerGeneration) -> Option<&C> {
+        match self.entries.get(&generation)? {
+            Entry::Closing {
+                child,
+                ending: Ending::Waiting(_),
+                ..
+            } => Some(child),
+            Entry::Launched { .. } | Entry::Closing { .. } => None,
+        }
+    }
+
     /// Takes a closing child's exit: drops its wait and reads what `read`
     /// reads of the child. `None` when no child of the generation awaits
     /// its exit.

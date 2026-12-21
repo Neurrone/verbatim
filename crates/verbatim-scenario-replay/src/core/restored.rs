@@ -4,7 +4,6 @@
 //! id; and the checkpoint check, which at each quiet turn restores Core
 //! from its own saved form and goes on with it.
 
-use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use verbatim_core_rewrite::{Answered, Idleness, Reducer, Restoring, Saved, Unrestorable};
@@ -14,7 +13,8 @@ use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_windows_calls::object::ObjectId;
 
-use super::{Core, Replaying, State};
+use super::replaying::{Child, Replaying};
+use super::{Core, State};
 
 impl Core {
     /// Restores Core from its root part, its thread's line at `place`, as
@@ -28,7 +28,7 @@ impl Core {
         else {
             self.shell
                 .miss(format_args!("no root part of Core's at place {place}"));
-            self.state = State::Unrestored;
+            self.state = State::Unread;
             return;
         };
         let read = match serde_json::from_str::<RootRead<'_, ObjectId>>(state.text()) {
@@ -36,21 +36,15 @@ impl Core {
             Err(error) => {
                 self.shell
                     .miss(format_args!("Core's root part does not read back: {error}"));
-                self.state = State::Unrestored;
+                self.state = State::Unread;
                 return;
             }
         };
         let saved = read.saved();
         let shell = &mut self.shell;
         for child in read.shell.children {
-            shell.children.insert(child.generation, child.log);
-            if child.closed {
-                shell.closed.insert(child.log);
-            }
-            // The place written last, the one before the next.
-            if let Some(last) = NonZeroU32::new(child.next.get().saturating_sub(1)) {
-                shell.places.insert(child.generation, last);
-            }
+            let held = Child::restored(child.log, child.next, child.closed);
+            shell.children.insert(child.generation, held);
         }
         shell.ignored = read.shell.ignored;
         shell.world.borrow_mut().start_at(place);
@@ -59,7 +53,7 @@ impl Core {
             Ok(reducer) => State::Running(Box::new(reducer)),
             Err(error) => {
                 self.shell.miss(error);
-                State::Unrestored
+                State::Unread
             }
         };
     }
@@ -111,7 +105,7 @@ impl Core {
     /// to the restored Core, from its recorded content.
     pub(crate) fn take_again(&mut self, place: usize) {
         if let Some(Kind::Take(take)) = self.shell.line(place) {
-            self.turn(self.item(take, None));
+            self.take(&take, None);
         }
     }
 }

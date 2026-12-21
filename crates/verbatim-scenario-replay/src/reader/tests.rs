@@ -16,8 +16,7 @@ use verbatim_protocol::peer::message::{
     Ask, Handled, HeldView, ListenerAsk, ToListener, ToUnassignedOutpost,
 };
 use verbatim_protocol::peer::{
-    Assignment, FromListener, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, WinEvent,
-    WinEventTell,
+    Assignment, FromListener, ProcessKey, ProcessRun, RequestNumber, WinEvent, WinEventTell,
 };
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -174,12 +173,11 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
             error: IoFailure::of(&closed()),
         });
     });
-    let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     let (mut reader, _) = Reader::start(
         &Start::Listener {
             ignored: Vec::new(),
         },
-        (generation, TRACE.origin()),
+        TRACE.origin(),
         (&world, super::RecordedEnd::Otherwise, false),
         (thread, lines[0]),
     )
@@ -260,12 +258,11 @@ fn a_hand_off_matches_only_with_its_recorded_trace_id() {
         } = world_of(|memory| {
             let _ = memory.recorder.send(heard_focus(2));
         });
-        let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
         let (mut reader, _) = Reader::start(
             &Start::Listener {
                 ignored: Vec::new(),
             },
-            (generation, TRACE.origin()),
+            TRACE.origin(),
             (&world, super::RecordedEnd::Otherwise, false),
             (thread, lines[0]),
         )
@@ -309,12 +306,11 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
     });
     let (object, cloned) = ids.unwrap();
     assert_eq!(cloned, object, "the clone keeps its object's id");
-    let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     let (reader, _) = Reader::start(
         &Start::Listener {
             ignored: Vec::new(),
         },
-        (generation, TRACE.origin()),
+        TRACE.origin(),
         (&world, super::RecordedEnd::Otherwise, false),
         (thread, lines[0]),
     )
@@ -363,12 +359,11 @@ fn a_roots_own_end_is_listed_past_a_cut() {
                 memory.recorder.pipe_send(FIRST);
             }
         });
-        let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
         let (mut reader, _) = Reader::start(
             &Start::Listener {
                 ignored: Vec::new(),
             },
-            (generation, TRACE.origin()),
+            TRACE.origin(),
             (&world, super::RecordedEnd::Otherwise, false),
             (thread, lines[0]),
         )
@@ -416,10 +411,9 @@ fn given_the_last_message(
         };
         let _received = memory.recorder.receive(places, "Core's message");
     });
-    let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     let (mut reader, _) = Reader::start(
         start,
-        (generation, TRACE.origin()),
+        TRACE.origin(),
         (&world, super::RecordedEnd::Otherwise, false),
         (thread, lines[0]),
     )
@@ -490,12 +484,11 @@ fn a_timers_step_the_root_never_set_is_a_departure() {
         thread,
         lines,
     } = world_of(|_| {});
-    let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     let (mut reader, _) = Reader::start(
         &Start::Listener {
             ignored: Vec::new(),
         },
-        (generation, TRACE.origin()),
+        TRACE.origin(),
         (&world, super::RecordedEnd::Otherwise, false),
         (thread, lines[0]),
     )

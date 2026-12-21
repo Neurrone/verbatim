@@ -144,8 +144,13 @@ impl Shell for Recording {
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D, _: &impl Hands) -> Taken {
-        Taken::Inputs(vec![woken])
+    fn take<D: Steps>(
+        &mut self,
+        Woke(woken): Woke,
+        _: &D,
+        _: &impl Hands,
+    ) -> Result<Taken, Self::Exited> {
+        Ok(Taken::Inputs(vec![woken]))
     }
 }
 
@@ -403,8 +408,13 @@ impl Shell for Launching {
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D, _: &impl Hands) -> Taken {
-        Taken::Inputs(vec![woken])
+    fn take<D: Steps>(
+        &mut self,
+        Woke(woken): Woke,
+        _: &D,
+        _: &impl Hands,
+    ) -> Result<Taken, Self::Exited> {
+        Ok(Taken::Inputs(vec![woken]))
     }
 }
 
@@ -478,11 +488,16 @@ impl Shell for Releasing {
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D, _: &impl Hands) -> Taken {
-        match self.lost.take() {
+    fn take<D: Steps>(
+        &mut self,
+        Woke(woken): Woke,
+        _: &D,
+        _: &impl Hands,
+    ) -> Result<Taken, Self::Exited> {
+        Ok(match self.lost.take() {
             Some(lost) => Taken::Release(lost),
             None => Taken::Inputs(vec![woken]),
-        }
+        })
     }
 }
 
@@ -579,8 +594,13 @@ impl Shell for PanicsAtTheErrorSound {
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D, _: &impl Hands) -> Taken {
-        Taken::Inputs(vec![woken])
+    fn take<D: Steps>(
+        &mut self,
+        Woke(woken): Woke,
+        _: &D,
+        _: &impl Hands,
+    ) -> Result<Taken, Self::Exited> {
+        Ok(Taken::Inputs(vec![woken]))
     }
 }
 

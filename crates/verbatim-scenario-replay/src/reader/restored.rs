@@ -17,7 +17,7 @@ use std::rc::Rc;
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Origin;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
-use verbatim_protocol::peer::{FromListener, FromOutpost, PeerGeneration};
+use verbatim_protocol::peer::{FromListener, FromOutpost};
 use verbatim_reader_rules_rewrite::bench::Element;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::EventTraces;
@@ -128,14 +128,14 @@ where
     ///
     /// Why a part does not restore.
     fn restored(
-        ids: (PeerGeneration, Rc<EventTraces>),
+        traces: Rc<EventTraces>,
         (world, start): (&Rc<RefCell<World>>, &ReaderStart),
         how: (Runs, RecordedEnd, bool),
     ) -> Result<Self, String> {
         let root =
             R::restore(&start.saved, world).map_err(|error| format!("its root part: {error}"))?;
         let sent = start.shell.sent.get().saturating_sub(1);
-        let mut reading = Self::new(root, ids, (world, sent), how);
+        let mut reading = Self::new(root, traces, (world, sent), how);
         for (name, _, saved) in &start.parts {
             match name {
                 PartName::Worker { worker } => reading
@@ -187,24 +187,24 @@ impl Reader {
     /// Why it does not restore, which the replay lists as a miss.
     pub(crate) fn restore(
         (process, started): (&Process, &Start),
-        (generation, origin): (PeerGeneration, Origin),
+        origin: Origin,
         (world, end, restores): (&Rc<RefCell<World>>, RecordedEnd, bool),
         start: &ReaderStart,
     ) -> Result<Self, String> {
         next_read(process, start)?;
         let traces = Rc::new(EventTraces::new(origin));
-        let ids = (generation, Rc::clone(&traces));
+        let given = Rc::clone(&traces);
         match started {
             Start::Listener { .. } => {
                 let how = (Runs::Listener, end, restores);
                 let reading: Reading<ListenerRoot<Element>> =
-                    Reading::restored(ids, (world, start), how)?;
+                    Reading::restored(given, (world, start), how)?;
                 let hooks = seed_hooks(&reading, &traces);
                 Ok(Self::Listener(Box::new(reading), hooks))
             }
             Start::Outpost { remote_operations } => {
                 let runs = Runs::Outpost(ReadsBy::chosen(*remote_operations));
-                let reading = Reading::restored(ids, (world, start), (runs, end, restores))?;
+                let reading = Reading::restored(given, (world, start), (runs, end, restores))?;
                 Ok(Self::Outpost(Box::new(reading)))
             }
             Start::Core(_) | Start::Unreplayed => {

@@ -593,6 +593,22 @@ impl World {
         began
     }
 
+    /// Whether the current turn's recorded `call` never returned, by which
+    /// it is used: the process ended inside it.
+    pub fn never_returned(&mut self, call: &Call) -> bool {
+        let found = self.ahead().into_iter().find(|(_, place)| {
+            matches!(
+                self.process.lines.get(*place).map(|line| &line.kind),
+                Some(Kind::Typed(Typed(recorded))) if recorded == call
+            ) && self.process.answer_of(*place).is_none()
+        });
+        if let Some((at, place)) = found {
+            self.reach(at);
+            self.used.insert(place);
+        }
+        found.is_some()
+    }
+
     /// The recorded answer to the typed `call` made now: the turn's next
     /// unused recorded call equal to it; failing that, none, listed as a
     /// miss, since a call is never answered across a world input's arrival.

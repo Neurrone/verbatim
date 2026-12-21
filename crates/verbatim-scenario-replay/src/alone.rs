@@ -15,7 +15,7 @@ use crate::judge::Judge;
 use crate::reader::{Reader, RecordedEnd, Written};
 use crate::recording::{Process, Role};
 use crate::world::World;
-use crate::{reader_ids, turns};
+use crate::{origin_of, turns};
 
 /// What a reader's replay alone did, and what of it differs from its
 /// recording.
@@ -47,7 +47,7 @@ pub fn replay_reader(
     code: Option<u32>,
 ) -> Result<ReaderReplayed, String> {
     let process = Rc::new(Process::of(log));
-    let ids = reader_ids(process.id).ok_or_else(|| format!("{} is no reader", process.id))?;
+    let origin = origin_of(process.id).ok_or_else(|| format!("{} is no reader", process.id))?;
     let start = process
         .start()
         .ok_or("its log holds no process line")?
@@ -70,7 +70,7 @@ pub fn replay_reader(
         let made: Written = match (&mut reader, thread.role, &line.kind) {
             (None, Role::Root, Kind::Thread(_)) => {
                 let Some((started, made)) =
-                    Reader::start(&start, ids, (&world, RecordedEnd::of(code), false), at)
+                    Reader::start(&start, origin, (&world, RecordedEnd::of(code), false), at)
                 else {
                     return Err(format!("its log starts as no reader's: {start:?}"));
                 };

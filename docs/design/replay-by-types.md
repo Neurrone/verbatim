@@ -22,7 +22,7 @@ What lets the faults be written today:
 | --- | --- | --- | --- |
 | Core: wait | live only, writes `take` lines | live only, writes nothing | it is the source of wake-ups |
 | Core: a write's completion | live only, a failure unrecorded | settled in the wait | success or failure, it changes nothing Core reads: each message's `send` line is written either way |
-| Core: item to inputs | two bodies | shared | |
+| Core: item to inputs | shared (`items::take`) | shared | |
 | Core: key to inputs | shared (`Steps::key`) | shared | |
 | Core: effects | two bodies | shared | |
 | Core: checkpoint between turns | live only | live only | reads `&reducer`; the checkpoint check exercises the saved form |
@@ -114,7 +114,7 @@ impl<T: Serialize> Untaken<T> {
 
 ### One body per kind of turn
 
-- **Core's items.** `inbox::Item<P: Parts>` is already generic over live and recorded parts. One function in `verbatim-core-shell-logic` turns an item into inputs, over a trait for what differs: a launch's resources, an exit's code, a reply.
+- **Core's items** (built). `items::take` in `verbatim-core-shell-logic` turns what Core's thread takes into inputs, over `Outside`, a trait with no default method for what is outside that thread's work: a launch's resources, an exit's process, a reply. The replay first reads each `take` back into the live type, `inbox::Waking`, and holds a key, a message and a child's end against the replay there. A read or a menu's post the recording lacks, or a `take` that does not read back, stops the replayed Core at that point. A fault whose recorded call never returned ends it with nothing listed.
 - **Core's effects.** One `match` in the same crate, over a trait for pipes, speech, sound, the control plane and the window calls. The rules both copies repeat move into it: the hung-window check, opening a program, `Ready`, sending keys. This is the roadmap's item at `docs/roadmap/skeleton.md:229`.
 - **A worker's job.** From the first clock read to the figures, `Worker::turn` in `verbatim-reader-rules-rewrite`. The live loop keeps the channel and the catch.
 - **A registration item.** The rules in `take` (`crates/verbatim-live/src/reader/events.rs:530`) and `Bench::register` (`crates/verbatim-reader-rules-rewrite/src/bench.rs:606`) become one function, with the rule that only releases are made after a panic.
@@ -249,12 +249,14 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 - **Built: `Turns` is sealed** by a private supertrait.
 - **Built: a line after a part is of no turn before it.** A thread writes its part between two turns, so what it writes after the part and before its next input is checked, from a start point there, as a replayed turn's lines are; a deed there that the replay does not make is a miss. Types cannot forbid such a line: a defect logged in Core's wait posts `ErrorLogged` from the log's own callback, and a recorded Windows call needs no `Turn`. An unused `send` there is listed once every line is ("How each last turn ended").
 
-### Core's items and effects, one body each
+### Core's items and effects, one body each (items built)
 
 - **Crates:** `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-live` (the door), `verbatim-speech`, `verbatim-scenario-replay`. No format change.
 - **Deletes:** `Replaying::taken`, `item` and `apply`; `CoreShell::take` and `make`; `now_us` from the door.
 - **Tests:** existing shell tests move to the shared bodies. Before deleting, list what each copy does that the other does not. `compile_fail`: `now_us` from Core's shell.
-- If one builder cannot finish it, items land before effects.
+- **Built with the items, in no step's list before** (Claude, 2026-12-22): Core's reducer is made by `Reducing::reducer`; the ready event's name is parsed by `start::ready_name`; a child's message, its pipe's JSON and its log's name are in `child`; the replay counts a pipe's places with `Places`.
+- **Where each side is right** (Claude, 2026-12-22): a program's exit is always an input, and one not watched is also a logged defect; a refused wake is said and is no miss, since it is Windows' failure and steps nothing.
+- **Left: effects, then the raw clock.** The effects' methods join `Outside`. `serve::Shell` then becomes one sealed implementation over it, so that neither side can write its own `take` or `apply`. A message to a child whose pipe Core closed still takes a place in the replay and none live.
 
 ### A worker's job and a registration item, one body each
 

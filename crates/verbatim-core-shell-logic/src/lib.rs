@@ -15,6 +15,8 @@
 //!
 //! - `checkpoint` is Core's root part's state, Core's saved form and the shell's facts, which the live shell writes at a quiet turn and the replay reads back; `serve` asks the reducer for its saved form only through the live shell's `Waits::between`, so the replay decides no checkpoint.
 //! - `inbox` items are one type for the form Core writes and the form the replay reads, generic over `Parts`: the shell fills them with live parts, the replay with what a line holds of them.
+//! - `child` names what crosses a child's pipe and the child's log, once for both sides.
+//! - `items` is the one body that turns what Core's thread takes into inputs. What it reaches is `outside::Outside`, which has no default method: the live shell implements it over Windows, the replay over a recording. A read the recording lacks ends the replayed Core there.
 //! - `serve` steps `Input::Time` at the start and, for each wait, when the reducer's due has passed; after each step it hands the reducer's view for the keyboard hook to the shell, then applies the step's effects in order, so a key sent or released by an effect is decided by the view of the step that made it. An effect's inline result is stepped after the whole list.
 //! - `Windows` is the reads Core's thread makes of windows inline, at the moment the reducer asks; each is a local call that sends no application a message. Its `Miss` is `Infallible` for the live shell and the replay's `Missed`, which stops the replayed Core there, never a default that looks valid.
 //! - `work` names each kind of inline work, so a new kind fails to compile until the shell answers it.
@@ -28,12 +30,16 @@
         clippy::expect_used,
         clippy::indexing_slicing,
         clippy::panic,
+        clippy::panic_in_result_fn,
         clippy::unwrap_used
     )
 )]
 
 pub mod checkpoint;
+pub mod child;
 pub mod inbox;
+pub mod items;
+pub mod outside;
 pub mod serve;
 pub mod start;
 

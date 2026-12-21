@@ -42,12 +42,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_core_rewrite::{Input as CoreInput, ToChild};
+use verbatim_core_rewrite::ToChild;
+use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Origin;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::{FromListener, FromOutpost, Id, PeerGeneration, Worked};
+use verbatim_protocol::peer::{FromListener, FromOutpost, Id, Worked};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::EventTraces;
@@ -75,16 +76,13 @@ pub enum Reader {
 }
 
 /// What a reader wrote to Core: a message at its place on the pipe, with
-/// Core's input of it.
-pub type Written = Vec<(u32, serde_json::Value, CoreInput)>;
+/// the message itself.
+pub type Written = Vec<(u32, serde_json::Value, FromChild)>;
 
-/// What a reader writes Core, as Core's input.
-pub trait ToCore: Pair + serde::Serialize {
+/// What a reader writes Core.
+pub trait ToCore: Pair + serde::Serialize + Into<FromChild> {
     /// The reader's name, as a departure gives it.
     const NAME: &'static str;
-
-    /// Core's input of `message`, from the reader of `generation`.
-    fn input(generation: PeerGeneration, message: Self) -> CoreInput;
 
     /// The body of Core's message to this reader, as its pipe carries it;
     /// none for a message to another kind of reader.
@@ -94,13 +92,9 @@ pub trait ToCore: Pair + serde::Serialize {
 impl ToCore for FromListener {
     const NAME: &'static str = "the listener";
 
-    fn input(generation: PeerGeneration, message: Self) -> CoreInput {
-        CoreInput::Listener(generation, message)
-    }
-
     fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>> {
         match message {
-            ToChild::Listener(message) => Some(serde_json::to_vec(message)),
+            ToChild::Listener(_) => Some(serde_json::to_vec(&Carried(message))),
             ToChild::Unassigned(_) | ToChild::Assigned(_) => None,
         }
     }
@@ -109,14 +103,11 @@ impl ToCore for FromListener {
 impl ToCore for FromOutpost {
     const NAME: &'static str = "an outpost";
 
-    fn input(generation: PeerGeneration, message: Self) -> CoreInput {
-        CoreInput::Outpost(generation, message)
-    }
-
     fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>> {
         match message {
-            ToChild::Unassigned(message) => Some(serde_json::to_vec(message)),
-            ToChild::Assigned(message) => Some(serde_json::to_vec(message)),
+            ToChild::Unassigned(_) | ToChild::Assigned(_) => {
+                Some(serde_json::to_vec(&Carried(message)))
+            }
             ToChild::Listener(_) => None,
         }
     }
@@ -147,7 +138,6 @@ impl RecordedEnd {
 #[derive(Debug)]
 pub struct Reading<R: Root<Element, Sent: Pair>> {
     root: R,
-    generation: PeerGeneration,
     world: Rc<RefCell<World>>,
     /// Its workers and registration thread, and its main thread's link.
     bench: Bench<R::Sent, Turns>,
@@ -174,18 +164,17 @@ where
     Item<Element, R::Sent>: serde::Serialize + serde::de::DeserializeOwned,
     R: Restores,
 {
-    /// The reader of `generation` whose root is `root`, over `world`, its
+    /// The reader whose root is `root`, over `world`, its
     /// events' traces `traces`, its last message to Core at place `sent`,
     /// restored at each quiet turn when `restores`.
     fn new(
         root: R,
-        (generation, traces): (PeerGeneration, Rc<EventTraces>),
+        traces: Rc<EventTraces>,
         (world, sent): (&Rc<RefCell<World>>, u32),
         (runs, end, restores): (Runs, RecordedEnd, bool),
     ) -> Self {
         Self {
             root,
-            generation,
             world: Rc::clone(world),
             bench: Bench::over(Turns(Rc::clone(world)), runs, traces),
             sent,
@@ -197,15 +186,15 @@ where
         }
     }
 
-    /// The reader of `generation` whose root is `root`, over `world`,
+    /// The reader whose root is `root`, over `world`,
     /// started: its start's effects made. Its events' traces are `traces`.
     fn start(
         root: R,
-        ids: (PeerGeneration, Rc<EventTraces>),
+        traces: Rc<EventTraces>,
         (world, at): (&Rc<RefCell<World>>, (ThreadNo, usize)),
         how: (Runs, RecordedEnd, bool),
     ) -> (Self, Written) {
-        let mut reading = Self::new(root, ids, (world, 0), how);
+        let mut reading = Self::new(root, traces, (world, 0), how);
         let written = reading.stepped(at, |root, bench, left| {
             let started = root.start();
             let start = bench.before();
@@ -321,7 +310,7 @@ where
         for message in sent.take(kept) {
             self.sent = self.sent.saturating_add(1);
             let content = serde_json::to_value(&message).unwrap_or(serde_json::Value::Null);
-            written.push((self.sent, content, R::Sent::input(self.generation, message)));
+            written.push((self.sent, content, message.into()));
         }
         written
     }
@@ -682,19 +671,19 @@ where
 }
 
 impl Reader {
-    /// The reader of a generation and an origin that `start`, its log's `Start`, names,
+    /// The reader of an origin that `start`, its log's `Start`, names,
     /// over `world`, started at its main thread's first line at `place`;
     /// none for a `Start` no reader has.
     /// With the checkpoint check when `restores` (its root restored from
     /// its own saved form at each quiet turn).
     pub fn start(
         start: &Start,
-        (generation, origin): (PeerGeneration, Origin),
+        origin: Origin,
         (world, end, restores): (&Rc<RefCell<World>>, RecordedEnd, bool),
         (thread, place): (ThreadNo, usize),
     ) -> Option<(Self, Written)> {
         let traces = Rc::new(EventTraces::new(origin));
-        let ids = (generation, Rc::clone(&traces));
+        let given = Rc::clone(&traces);
         match start {
             Start::Listener { ignored } => {
                 // The event thread sets the desktop's hooks before the root
@@ -704,7 +693,7 @@ impl Reader {
                 let ignored = ignored.iter().copied().collect();
                 let root = stepping(|| ListenerRoot::new(ignored, set));
                 let how = (Runs::Listener, end, restores);
-                let (reading, written) = Reading::start(root, ids, (world, (thread, place)), how);
+                let (reading, written) = Reading::start(root, given, (world, (thread, place)), how);
                 Some((Self::Listener(Box::new(reading), hooks), written))
             }
             Start::Outpost { remote_operations } => {
@@ -713,7 +702,7 @@ impl Reader {
                 let api = Replayed::new(Turns(Rc::clone(world)));
                 let root = OutpostRoot::new(api);
                 let how = (runs, end, restores);
-                let (reading, written) = Reading::start(root, ids, (world, (thread, place)), how);
+                let (reading, written) = Reading::start(root, given, (world, (thread, place)), how);
                 Some((Self::Outpost(Box::new(reading)), written))
             }
             Start::Core(_) | Start::Unreplayed => None,

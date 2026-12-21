@@ -16,22 +16,6 @@ use crate::table::Settles;
 use crate::tests::Brought;
 use crate::windows::{IgnoredProcesses, Windows};
 
-/// An exit whose code cannot be read is stepped at once as an end that
-/// names the miss, not left to the reducer's bound.
-#[test]
-fn an_unreadable_exit_code_is_an_end_naming_the_miss() {
-    let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
-    let read = Some((
-        Pid::of::<4>(),
-        verbatim_core_shell_logic::ExitRead::Unopened(5),
-    ));
-    let inputs = super::children::exit_input(generation, read);
-    assert_eq!(
-        format!("{inputs:?}"),
-        format!("[Exited({generation:?}, Unread)]")
-    );
-}
-
 /// A child's pipe that breaks: the first write fails, and every later
 /// one is dropped with no defect, since the child's end reaches the
 /// reducer by its pipe's read end (`Unsent::Ended` is a defect only
@@ -248,11 +232,13 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
         child,
         verbatim_core_rewrite::ChildKind::Listener,
     );
-    let launched = shell.launched(
-        verbatim_core_rewrite::LaunchTicket::fixture(GENERATION),
-        resources,
-        &by(),
-    );
+    let ticket = verbatim_core_rewrite::LaunchTicket::fixture(GENERATION);
+    let launched = super::Woken::Item(super::Item::Launched(ticket, resources));
+    let Ok(crate::Taken::Inputs(launched)) =
+        crate::Shell::take(&mut shell, launched, &NoSteps, &by())
+    else {
+        panic!("a launch is an input");
+    };
     let [Input::Launched(open, _)] = <[Input; 1]>::try_from(launched).expect("one input") else {
         panic!("the child is told launched");
     };
@@ -302,11 +288,44 @@ fn inputs_of(
             panic!("no timer is due");
         };
         match crate::Shell::take(shell, item, &NoSteps, &by()) {
-            crate::Taken::Inputs(taken) => inputs.extend(taken),
-            crate::Taken::Release(lost) => panic!("no thread is lost: {lost:?}"),
+            Ok(crate::Taken::Inputs(taken)) => inputs.extend(taken),
+            Ok(crate::Taken::Release(lost)) => panic!("no thread is lost: {lost:?}"),
         }
     }
     inputs
+}
+
+/// The exit of a program's run that Core's shell does not watch is a defect
+/// of the shell's, logged, and is stepped all the same: the run exited.
+#[test]
+fn an_exit_of_a_run_not_watched_is_stepped_and_logged() {
+    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+        pid: std::num::NonZeroU32::MIN,
+        generation: std::num::NonZeroU32::MIN,
+    })
+    .expect("a recorder");
+    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let run = ProcessRun {
+        pid: Pid::of::<4>(),
+        created: 1,
+    };
+    shell
+        .inbox
+        .outside()
+        .send(super::Item::ProgramExited(run))
+        .expect("the shell's inbox");
+    let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
+    let woken = crate::Waits::wait(&mut shell, Some(verbatim_core_rewrite::Wake::Timer(bound)))
+        .expect("Core's wait");
+    let mut inputs = Vec::new();
+    let defects = crate::tests::defects_logged(|| {
+        inputs = inputs_of(&mut shell, memory.recorder, woken);
+    });
+    assert_eq!(defects, 1);
+    assert!(
+        matches!(inputs.as_slice(), [Input::ProgramExited(exited)] if *exited == run),
+        "{inputs:?}"
+    );
 }
 
 /// The reducer the shell's takes are given in a test that steps none.

@@ -150,7 +150,16 @@ pub trait Shell {
     /// reducer's, and a key is resolved against `reducer`'s records as
     /// they are then ([`Steps::key`]); what that hands on to other threads,
     /// by `by`, its turn.
-    fn take<D: Steps>(&mut self, woken: Self::Woken, reducer: &D, by: &impl Hands) -> Taken;
+    ///
+    /// # Errors
+    ///
+    /// Core's end there: a replayed read missed, or a fault ended Core.
+    fn take<D: Steps>(
+        &mut self,
+        woken: Self::Woken,
+        reducer: &D,
+        by: &impl Hands,
+    ) -> Result<Taken, Self::Exited>;
 }
 
 /// A shell that waits for its wakes itself: the live shell. The replay is
@@ -330,7 +339,7 @@ where
                 if reducer.next_due().is_some_and(|due| turn.came(due.at().0)) {
                     steps(reducer, shell, &mut turn, vec![Input::Time]).map_err(Stop::Exited)?;
                 }
-                match shell.take(item, reducer, &turn) {
+                match shell.take(item, reducer, &turn).map_err(Stop::Exited)? {
                     Taken::Inputs(inputs) => {
                         steps(reducer, shell, &mut turn, inputs).map_err(Stop::Exited)?;
                     }

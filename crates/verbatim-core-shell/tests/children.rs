@@ -262,7 +262,7 @@ fn until<T>(
             let Some(Opened::Item(woken, _)) = opened else {
                 break;
             };
-            let Taken::Inputs(inputs) = shell.take(woken, &NoKeys, &by()) else {
+            let Ok(Taken::Inputs(inputs)) = shell.take(woken, &NoKeys, &by()) else {
                 panic!("no thread of the test panicked");
             };
             for input in inputs {

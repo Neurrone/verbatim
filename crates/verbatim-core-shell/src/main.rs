@@ -205,7 +205,7 @@ fn main() -> ExitCode {
         Err(error) => cannot_start(&error),
     };
     let record = sound_file(arguments.generation, &arguments.recording);
-    let ready = ReadyEvent::parse(first::variable(&read, harness::READY_EVENT));
+    let ready = ReadyEvent::parse(read.variable(harness::READY_EVENT));
     let speech = language_and_speech(&settings, &folder, (audio, record), recorder);
     // Both ends of the GUI's channel are made before Core's thread, which
     // uses the handle, so a command it posts before the GUI runs is taken

@@ -12,20 +12,19 @@ use verbatim_input::FromHook;
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, UndecodedFrame};
 
+use crate::child::FromChild;
+
 /// The parts of an item that differ between Core's shell, which holds
 /// them live, and the replay, which reads what a line holds of them.
 pub trait Parts {
-    /// A child's message, whose `receive` line holds it as the child's pair
-    /// writes it.
-    type Message: Debug;
     /// A launch's ticket, written as its generation.
-    type Ticket: Debug;
+    type Ticket: Debug + Serialize;
     /// A launched child's resources, written as a [`LaunchedChild`].
-    type Launched: Debug;
+    type Launched: Debug + Serialize;
     /// A closing child's exit, written as its generation.
-    type Exit: Debug;
+    type Exit: Debug + Serialize + Into<PeerGeneration>;
     /// The thread Core lost.
-    type Lost: Debug;
+    type Lost: Debug + Serialize;
     /// A control request's reply token, never written.
     type Reply: Debug;
 }
@@ -35,15 +34,12 @@ pub trait Parts {
 /// with a `match` of every variant, so a new kind does not compile until
 /// the replay reads it back.
 #[derive(Debug, Serialize)]
-#[serde(
-    untagged,
-    bound(serialize = "Item<P>: Serialize, P::Message: Serialize")
-)]
+#[serde(untagged, bound(serialize = ""))]
 pub enum Waking<P: Parts> {
     /// An item of the inbox, whose `send` line holds it.
     Item(Item<P>),
     /// A child's message, whose `receive` line holds it.
-    Message(#[serde(skip)] PeerGeneration, P::Message),
+    Message(#[serde(skip)] PeerGeneration, FromChild),
     /// A child's frame that did not decode, whose `receive` line holds it.
     Undecoded(UndecodedFrame),
     /// What the keyboard hook told, in the order it decided keys, which the
@@ -55,8 +51,7 @@ pub enum Waking<P: Parts> {
 /// `send` line.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(bound(
-    serialize = "P::Ticket: Serialize, P::Launched: Serialize, P::Exit: Serialize, \
-                 P::Lost: Serialize",
+    serialize = "",
     deserialize = "P::Ticket: Deserialize<'de>, P::Launched: Deserialize<'de>, \
                    P::Exit: Deserialize<'de>, P::Lost: Deserialize<'de>, P::Reply: Default"
 ))]
@@ -106,6 +101,18 @@ pub enum Item<P: Parts> {
         /// The trace the line was written in.
         line: Option<TraceId>,
     },
+}
+
+/// The thread of a [`Item::ReleaseHeldKeys`] line, whatever it names, for
+/// a reader of the line that does not follow Core's end there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "serde::de::IgnoredAny")]
+pub struct UnreadThread;
+
+impl From<serde::de::IgnoredAny> for UnreadThread {
+    fn from(_: serde::de::IgnoredAny) -> Self {
+        Self
+    }
 }
 
 /// A launched child as its item's line holds it.

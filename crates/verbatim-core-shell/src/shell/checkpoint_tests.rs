@@ -292,7 +292,7 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
         let crate::tests::Brought::Item(item) = brought else {
             panic!("the wait's bound passed");
         };
-        let Taken::Inputs(inputs) = shell.take(item, &failing, &by()) else {
+        let Ok(Taken::Inputs(inputs)) = shell.take(item, &failing, &by()) else {
             panic!("no thread is lost");
         };
         crate::tests::started(memory.recorder, |mut turn| {

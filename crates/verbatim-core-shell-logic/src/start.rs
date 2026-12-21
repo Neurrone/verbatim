@@ -5,16 +5,18 @@
 //! held.
 
 use std::io;
+use std::num::NonZeroU32;
 use std::path::Path;
 
 use verbatim_config::{ConfigError, ConfigStore, Settings};
-use verbatim_core_rewrite::Integrity;
 use verbatim_core_rewrite::features::gui::SHOW_GUI;
+use verbatim_core_rewrite::{Integrity, Reducer};
 use verbatim_input::{DecisionConfig, Tables};
 use verbatim_model::pids::{BadPids, IGNORE_PIDS_ENV, parse_pids};
 use verbatim_model::{GestureId, GestureParseError, Message, Pid, ReaderSettings};
-use verbatim_protocol::peer::ProcessRun;
-use verbatim_windows_calls::api::ProcessApi;
+use verbatim_protocol::peer::{ProcessRun, Time};
+use verbatim_windows_calls::api::{ProcessApi, Turn, Turns};
+use verbatim_windows_calls::utf16::Utf16;
 
 use crate::{RunOpened, Windows};
 use verbatim_windows_calls::start::CoreStart;
@@ -38,11 +40,64 @@ pub struct Reducing {
     pub announcement: Option<Message>,
 }
 
+impl Reducing {
+    /// Core's reducer of `generation`, started in `turn`, the turn that took
+    /// this, with the recording's announcement owed.
+    ///
+    /// # Errors
+    ///
+    /// A replayed turn holds no time.
+    pub fn reducer<T: Turns>(
+        self,
+        turn: &mut Turn<'_, T>,
+        generation: NonZeroU32,
+    ) -> Result<Reducer, T::Miss> {
+        let Self {
+            settings,
+            own,
+            own_integrity,
+            announcement,
+        } = self;
+        let now = Time(turn.next_time()?);
+        let mut reducer = Reducer::new(now, &settings, own, generation, own_integrity);
+        if let Some(said) = announcement {
+            reducer.announce_recording(said);
+        }
+        Ok(reducer)
+    }
+}
+
 /// The manual-reset event the end-to-end harness made before the launch,
 /// which Core sets once it is ready: read by Core's start, and named in
 /// Core's recorded `ready` call, which the replay makes where the shell
 /// does.
 pub const READY_EVENT: &str = "VERBATIM_READY_EVENT";
+
+/// The name of the ready event `value`, [`READY_EVENT`]'s, gives: none when
+/// it is unset.
+///
+/// # Errors
+///
+/// A value that names no event, a harness's mistake.
+pub fn ready_name(value: Option<&Utf16>) -> Result<Option<String>, BadReadyName> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    match String::from_utf16(value.units()) {
+        Ok(name) if name.is_empty() => Err(BadReadyName::Empty),
+        Ok(name) => Ok(Some(name)),
+        Err(std::string::FromUtf16Error { .. }) => Err(BadReadyName::NotUnicode),
+    }
+}
+
+/// Why a value of [`READY_EVENT`] names no event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BadReadyName {
+    /// It is empty.
+    Empty,
+    /// It is not Unicode.
+    NotUnicode,
+}
 
 /// The settings `read` from the folder `root` holds: the defaults with the
 /// error for a file that could not be read or parsed.
@@ -177,5 +232,28 @@ pub fn ignored_pids<C>(start: &CoreStart<C>) -> Result<Vec<Pid>, BadPids> {
     match start.variable(IGNORE_PIDS_ENV) {
         Some(list) => parse_pids(&list.lossy()),
         None => Ok(Vec::new()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_windows_calls::utf16::Utf16;
+
+    use super::{BadReadyName, ready_name};
+
+    /// A ready event is named by text alone: an empty value, and one that is
+    /// not Unicode, name none, live and replayed.
+    #[test]
+    fn a_ready_name_that_is_no_text_names_none() {
+        assert_eq!(ready_name(None), Ok(None));
+        assert_eq!(
+            ready_name(Some(&Utf16::from("ready-1"))),
+            Ok(Some("ready-1".to_owned()))
+        );
+        assert_eq!(ready_name(Some(&Utf16::from(""))), Err(BadReadyName::Empty));
+        assert_eq!(
+            ready_name(Some(&Utf16::new(vec![0x72, 0xD800]))),
+            Err(BadReadyName::NotUnicode)
+        );
     }
 }

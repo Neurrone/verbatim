@@ -13,6 +13,7 @@ use verbatim_windows_calls::api::{Recorded, ShellApi as _, Signalled, TestFault}
 pub type Acts = Recorded<Shell>;
 
 pub use verbatim_core_shell_logic::start::READY_EVENT;
+use verbatim_core_shell_logic::start::{BadReadyName, ready_name};
 
 /// `null` plays speech through a silent device, in real time, with the
 /// capture synthesizer registered.
@@ -32,23 +33,21 @@ impl ReadyEvent {
     /// non-Unicode value, which the harness never sets, is logged and names
     /// none.
     #[must_use]
-    pub fn parse(value: Option<OsString>) -> Self {
-        let Some(value) = value else {
-            return Self::Unnamed;
-        };
-        match value.into_string() {
-            Ok(name) if !name.is_empty() => Self::Named(name),
-            Ok(_) => {
+    pub fn parse(value: Option<&Utf16>) -> Self {
+        match ready_name(value) {
+            Ok(Some(name)) => Self::Named(name),
+            Ok(None) => Self::Unnamed,
+            Err(BadReadyName::Empty) => {
                 log::warning!(
                     Category::General,
                     "{READY_EVENT} is empty; no ready event is set"
                 );
                 Self::Unnamed
             }
-            Err(value) => {
+            Err(BadReadyName::NotUnicode) => {
                 log::warning!(
                     Category::General,
-                    ?value,
+                    value = value.map(Utf16::lossy),
                     "{READY_EVENT} is not Unicode; no ready event is set"
                 );
                 Self::Unnamed
@@ -238,8 +237,6 @@ fn act(acts: &mut Acts, fault: TestFault) {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsString;
-
     use super::{Audio, Fault, Keyboard, ReadyEvent, keyboard_in};
 
     /// Core takes its own start faults, none of another process's, and
@@ -259,12 +256,9 @@ mod tests {
     #[test]
     fn the_ready_event_is_named_only_by_a_value() {
         assert_eq!(ReadyEvent::parse(None), ReadyEvent::Unnamed);
+        assert_eq!(ReadyEvent::parse(Some(&"".into())), ReadyEvent::Unnamed);
         assert_eq!(
-            ReadyEvent::parse(Some(OsString::new())),
-            ReadyEvent::Unnamed
-        );
-        assert_eq!(
-            ReadyEvent::parse(Some("ready-1".into())),
+            ReadyEvent::parse(Some(&"ready-1".into())),
             ReadyEvent::Named("ready-1".to_owned())
         );
     }

@@ -2,48 +2,28 @@
 //! to Core's inbox, and each pipe's writer.
 
 use verbatim_control::plane::Responder;
-use verbatim_core_rewrite::{ChildKind, Input, LaunchTicket};
+use verbatim_core_rewrite::{ChildKind, LaunchTicket};
+use verbatim_core_shell_logic::child::{FromChild, child_log};
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::link::{
     Arrived, Decode, Inbox, PipeWriter, Unposted, Unsent, decode,
 };
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
-use verbatim_protocol::peer::{FromListener, FromOutpost, PeerGeneration};
-use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
+use verbatim_protocol::peer::PeerGeneration;
+use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, Sends, Stamped, carrier};
 
 use crate::Lost;
 use crate::launch::Resources;
 use crate::table::Settles;
 
-/// A child's message, of its pair's, written in a recording as the pair
-/// writes it.
-#[derive(Debug, serde::Serialize)]
-#[serde(untagged)]
-pub enum FromChild {
-    /// The listener's.
-    Listener(FromListener),
-    /// An outpost's, in either of its states.
-    Outpost(FromOutpost),
-}
-
-impl FromChild {
-    /// How a child of `kind` has its frames decoded, as its pair's, on the
-    /// I/O thread as each is read.
-    pub(super) fn decode(kind: ChildKind) -> Decode<Self> {
-        match kind {
-            ChildKind::Listener => |parts| decode(parts).map(Self::Listener),
-            ChildKind::Outpost => |parts| decode(parts).map(Self::Outpost),
-        }
-    }
-
-    /// The reducer's input of it, from `generation`.
-    pub(super) fn input(self, generation: PeerGeneration) -> Input {
-        match self {
-            Self::Listener(message) => Input::Listener(generation, message),
-            Self::Outpost(message) => Input::Outpost(generation, message),
-        }
+/// How a child of `kind` has its frames decoded, as its pair's, on the I/O
+/// thread as each is read.
+pub(super) fn decode_of(kind: ChildKind) -> Decode<FromChild> {
+    match kind {
+        ChildKind::Listener => |parts| decode(parts).map(FromChild::Listener),
+        ChildKind::Outpost => |parts| decode(parts).map(FromChild::Outpost),
     }
 }
 
@@ -58,7 +38,6 @@ pub type Item = inbox::Item<Live>;
 pub enum Live {}
 
 impl inbox::Parts for Live {
-    type Message = FromChild;
     type Ticket = LaunchTicket;
     type Launched = Resources;
     type Exit = Exit;
@@ -70,6 +49,12 @@ impl inbox::Parts for Live {
 /// starts the wait makes one, so no other path tells an exit.
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct Exit(pub(super) PeerGeneration);
+
+impl From<Exit> for PeerGeneration {
+    fn from(Exit(generation): Exit) -> Self {
+        generation
+    }
+}
 
 /// What arrives in Core's inbox: an item to take, or the end of the shell
 /// I/O thread.
@@ -172,14 +157,9 @@ impl From<Arrived<FromChild, Item>> for ToCore {
     }
 }
 
-/// An item of Core's thread's turn, as its wait brought it.
-#[derive(Debug, serde::Serialize)]
-#[serde(transparent)]
-pub struct Woken(pub(super) Waking);
-
-/// What an item of Core's turn is, with its live parts, of the one type
-/// the replay reads ([`inbox::Waking`]).
-pub(super) type Waking = inbox::Waking<Live>;
+/// An item of Core's thread's turn, as its wait brought it, with its live
+/// parts, of the one type the replay reads ([`inbox::Waking`]).
+pub type Woken = inbox::Waking<Live>;
 
 /// A child's writer, as its entry holds it.
 #[derive(Debug)]
@@ -228,15 +208,7 @@ pub(super) fn pipe_places(
     generation: PeerGeneration,
 ) -> Option<(Places, Places)> {
     let core = recorder.id()?.generation()?;
-    let child = LogId::Reader {
-        role: match kind {
-            ChildKind::Listener => ReaderRole::Listener,
-            ChildKind::Outpost => ReaderRole::Outpost,
-        },
-        pid: pid.into(),
-        generation: core,
-        peer: generation.0.0,
-    };
+    let child = child_log(core, kind, pid, generation);
     let place = |dir| Places::new(PipeId { child, dir });
     Some((place(Dir::ToChild), place(Dir::ToCore)))
 }

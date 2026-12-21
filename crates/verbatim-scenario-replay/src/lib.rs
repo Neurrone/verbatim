@@ -14,6 +14,7 @@
 //! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
 //! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
 //! - What Core's thread takes is one type, live and replayed (`verbatim_core_shell_logic::inbox::Waking`), so that no kind of it is written that the replay does not read back.
+//! - One body turns it into inputs, live and replayed (`verbatim_core_shell_logic::items`); `core/replaying.rs` is its outside over the recording. A read of Core's shell's the recording lacks, or a `take` that does not read back, is listed and stops Core there; a fault whose recorded call never returned ends it with nothing listed.
 //! - Each part is replayed twice, and the two must say and depart alike.
 //! - Hand-offs and messages are compared whole, trace ids among them: each callback's event takes the number its `delivered` line holds, the one the live sink took before writing it (`World::number_of`); a number given twice is a departure, and a recorded callback never delivered a miss (`World::undelivered`).
 //! - A scenario with no recording is listed in `awaiting-recording.txt`; one with no recording off it, one on it with a recording, and a name on it that is no scenario each fail.
@@ -60,9 +61,9 @@ use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_core_rewrite::{Input, ToChild};
+use verbatim_core_rewrite::ToChild;
+use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_model::{Origin, ReaderGeneration};
-use verbatim_protocol::peer::{PeerGeneration, RequestNumber, UndecodedFrame};
 use verbatim_recording::finalize::exit_codes;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Sent, StopWhy, Take};
@@ -180,7 +181,7 @@ struct Replay {
     to_children: BTreeMap<PipePlace, ToChild>,
     /// The readers' messages to Core, by the place of Core's `receive` of
     /// each, until taken.
-    to_core: BTreeMap<usize, Input>,
+    to_core: BTreeMap<usize, FromChild>,
     /// The readers' messages Core never read, judged at the replay's end.
     unread: Vec<Unread>,
     /// Each process's exit code the recording holds, by its id and
@@ -539,7 +540,7 @@ impl Replay {
             return;
         };
         let recorded = serde_json::from_str::<serde_json::Value>(receive.item.text());
-        let replayed = content_of(&message);
+        let replayed = serde_json::to_value(Carried(&message));
         if recorded.as_ref().ok() != replayed.as_ref().ok() {
             self.world(turn.process).departure(format_args!(
                 "Core's message at place {} differs: replayed {replayed:?}, recorded {recorded:?}",
@@ -560,7 +561,7 @@ impl Replay {
         let Some(process) = self.processes.get(turn.process) else {
             return;
         };
-        let Some((generation, origin)) = reader_ids(process.id) else {
+        let Some(origin) = origin_of(process.id) else {
             return;
         };
         let Some(world) = self.worlds.get(turn.process).map(Rc::clone) else {
@@ -575,7 +576,7 @@ impl Replay {
         let end = self.recorded_end(process);
         let Some((reader, written)) = Reader::start(
             start,
-            (generation, origin),
+            origin,
             (&world, end, self.restores),
             (turn.thread, turn.place),
         ) else {
@@ -609,7 +610,7 @@ impl Replay {
         let Some(child) = self.processes.get(process).map(|process| process.id) else {
             return;
         };
-        for (place, replayed, input) in written {
+        for (place, replayed, message) in written {
             let Some(place) = NonZeroU32::new(place) else {
                 continue;
             };
@@ -629,7 +630,7 @@ impl Replay {
                     "a message to Core at place {place} differs: replayed {replayed}"
                 ));
             }
-            self.to_core.insert(line, as_read(recorded, input));
+            self.to_core.insert(line, message);
         }
     }
 
@@ -667,21 +668,14 @@ fn taken_before(core: &Process, thread: ThreadNo, start: usize) -> Option<usize>
         })
 }
 
-/// What Core's `take` of a replayed reader's message gives: `input`, or the
-/// frame's failure to decode where `recorded`, what Core read, says so.
-fn as_read(recorded: Option<serde_json::Value>, input: Input) -> Input {
-    let frame = recorded.and_then(|item| serde_json::from_value::<UndecodedFrame>(item).ok());
-    frame.map_or(input, |frame| Input::Undecoded(frame.generation))
-}
-
 /// Whether `id` is a reader's log.
 pub(crate) const fn is_reader(id: LogId) -> bool {
     matches!(id, LogId::Reader { .. })
 }
 
-/// The generation and the events' origin of the reader whose log is `id`;
+/// The events' origin of the reader whose log is `id`;
 /// none for another log.
-const fn reader_ids(id: LogId) -> Option<(PeerGeneration, Origin)> {
+const fn origin_of(id: LogId) -> Option<Origin> {
     let LogId::Reader {
         role,
         generation: core,
@@ -692,11 +686,10 @@ const fn reader_ids(id: LogId) -> Option<(PeerGeneration, Origin)> {
         return None;
     };
     let ids = ReaderGeneration { core, peer };
-    let origin = match role {
+    Some(match role {
         ReaderRole::Listener => Origin::Listener(ids),
         ReaderRole::Outpost => Origin::Outpost(ids),
-    };
-    Some((PeerGeneration(RequestNumber(peer)), origin))
+    })
 }
 
 /// Every turn of every thread the replay runs, in recorded order: a
@@ -744,15 +737,6 @@ fn receive_of(
         };
         (receive.at == at).then(|| (place, serde_json::from_str(receive.item.text()).ok()))
     })
-}
-
-/// A message of Core's as its pipe carries it.
-fn content_of(message: &ToChild) -> Result<serde_json::Value, serde_json::Error> {
-    match message {
-        ToChild::Listener(message) => serde_json::to_value(message),
-        ToChild::Unassigned(message) => serde_json::to_value(message),
-        ToChild::Assigned(message) => serde_json::to_value(message),
-    }
 }
 
 /// What the recording's Core said, as its thread's `Speak` hand-offs wrote

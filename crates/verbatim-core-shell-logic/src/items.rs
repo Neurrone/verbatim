@@ -1,0 +1,175 @@
+//! What each item Core's thread takes comes to: the one body, which the
+//! live shell and the replay both run over their [`Outside`].
+
+use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving};
+use verbatim_input::FromHook;
+use verbatim_protocol::peer::PeerGeneration;
+use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
+use verbatim_windows_calls::api::{Hands, MenuAt};
+
+use crate::Windows as _;
+use crate::inbox::{Control, Item, Parts, Stop, Waking};
+use crate::outside::{Defect, Outside, Told};
+use crate::serve::{Steps, Taken};
+
+/// The inputs `woken` comes to for `reducer`, or the thread of Core's it
+/// says is lost; what taking it hands on to other threads, by `by`.
+///
+/// # Errors
+///
+/// What it needs is not in a replay's recording, or Core ended there.
+pub fn take<O: Outside, D: Steps>(
+    outside: &mut O,
+    woken: Waking<O::Parts>,
+    reducer: &D,
+    by: &impl Hands,
+) -> Result<Taken, O::Exited> {
+    let inputs = match woken {
+        Waking::Message(generation, message) => vec![message.input(generation)],
+        Waking::Undecoded(frame) => vec![Input::Undecoded(frame.generation)],
+        Waking::Hooked(FromHook::Key(key)) => reducer.key(&key),
+        Waking::Hooked(FromHook::Handled(number)) => {
+            vec![Input::HarnessKey(HarnessNumber::new(number))]
+        }
+        Waking::Hooked(FromHook::WakeRefused { os_error }) => {
+            outside.tell(Told::WakeRefused { os_error });
+            Vec::new()
+        }
+        Waking::Item(item) => return item_taken(outside, item, reducer, by),
+    };
+    Ok(Taken::Inputs(inputs))
+}
+
+/// What an item of Core's inbox comes to.
+fn item_taken<O: Outside, D: Steps>(
+    outside: &mut O,
+    item: Item<O::Parts>,
+    reducer: &D,
+    by: &impl Hands,
+) -> Result<Taken, O::Exited> {
+    let inputs = match item {
+        Item::Launched(ticket, launched) => {
+            let open = outside.ticket(ticket)?.launched(outside.stray());
+            let pid = outside.adopt(open.generation(), launched, by);
+            vec![Input::Launched(open, pid)]
+        }
+        Item::LaunchFailed(ticket) => vec![Input::LaunchFailed(outside.ticket(ticket)?)],
+        Item::Exited(exit) => exited(outside, exit)?,
+        // Always an input: the run exited, whether or not its watch is held.
+        Item::ProgramExited(run) => {
+            outside.unwatch(run);
+            vec![Input::ProgramExited(run)]
+        }
+        // Core's shell ended it as its pipe closed.
+        Item::Unwaited(generation) => vec![Input::Exited(generation, ChildEnd::EndedByCore)],
+        Item::Ended(generation) | Item::Unjoined(generation) => vec![Input::PipeEnded(generation)],
+        // Ended as Core ends a child it does not want. Core, which holds
+        // the child no more, takes its exit as one of a generation it does
+        // not hold.
+        Item::Strayed(generation) => {
+            outside.close(generation, by);
+            outside.end_child(generation, EndWhy::Unwanted);
+            Vec::new()
+        }
+        Item::Spoke(progress) => vec![Input::SpeechProgress(progress)],
+        Item::Hooked => vec![Input::Hooked],
+        Item::Control(control) => controlled(outside, control, reducer)?,
+        // A replaced Core leaves with no exit sound
+        // (`docs/parity/system.md`, "Replacing a running instance").
+        Item::Stop(stop) => {
+            outside.tell(Told::StopAsked(stop));
+            quit(
+                outside,
+                match stop {
+                    Stop::Quit => Leaving::Quit,
+                    Stop::Replaced => Leaving::Replaced,
+                },
+            )
+        }
+        Item::Quit => {
+            outside.tell(Told::ExitChosen);
+            quit(outside, Leaving::Quit)
+        }
+        Item::ErrorLogged { line } => vec![Input::ErrorLogged(line)],
+        Item::ReleaseHeldKeys(lost) => return Ok(Taken::Release(outside.lost(lost)?)),
+    };
+    Ok(Taken::Inputs(inputs))
+}
+
+/// Each quit: the hook stops before it is stepped, so that no key joins the
+/// unsent keys after it.
+fn quit(outside: &mut impl Outside, leaving: Leaving) -> Vec<Input> {
+    outside.stop_keys();
+    vec![Input::Quit(leaving)]
+}
+
+/// The inputs of a closing child's exit: its code read while its handle is
+/// held, and parsed once, then what it left let go.
+///
+/// # Errors
+///
+/// A replay's recording does not hold the read.
+pub fn exited<O: Outside>(
+    outside: &mut O,
+    exit: <O::Parts as Parts>::Exit,
+) -> Result<Vec<Input>, O::Exited> {
+    let generation: PeerGeneration = exit.into();
+    let Some(pid) = outside.exiting(generation) else {
+        outside.defect(Defect::NoClosingChild(generation));
+        return Ok(Vec::new());
+    };
+    let read = outside.windows().0.exit_code(pid)?;
+    outside.ended(generation, pid, read);
+    Ok(vec![Input::Exited(generation, read.end())])
+}
+
+/// The inputs of a request of the control plane's: a read is answered at
+/// once from the reducer's records, and a menu opened at once.
+fn controlled<O: Outside, D: Steps>(
+    outside: &mut O,
+    control: Control<<O::Parts as Parts>::Reply>,
+    reducer: &D,
+) -> Result<Vec<Input>, O::Exited> {
+    Ok(match control {
+        Control::Read(read) => {
+            outside.read(read, reducer);
+            Vec::new()
+        }
+        Control::AwaitIdle {
+            after,
+            within,
+            reply,
+        } => vec![Input::Control(ControlInput::AwaitIdle {
+            after,
+            within,
+            reply: outside.idle(reply),
+        })],
+        Control::DumpTree { locations, reply } => {
+            vec![Input::Control(ControlInput::DumpTree {
+                locations,
+                reply: outside.tree(reply),
+            })]
+        }
+        Control::Quit => quit(outside, Leaving::Quit),
+        // As a click on the tray icon: at the pointer, without Core's queue
+        // (`verbatim_control::protocol::Request::OpenMenu`).
+        Control::OpenMenu(reply) => {
+            let posted = outside.show_menu(MenuAt::Pointer)?;
+            outside.menu_told(reply, posted);
+            Vec::new()
+        }
+        Control::DumpRecorder(reply) => {
+            outside.dump(reply);
+            Vec::new()
+        }
+        // Raised in this turn, Core's stamp busy: a hang is judged from
+        // that stamp.
+        Control::InjectFault(fault) => {
+            outside.fault(&fault)?;
+            Vec::new()
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests;

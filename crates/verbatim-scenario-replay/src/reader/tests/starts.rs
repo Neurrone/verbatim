@@ -18,8 +18,8 @@ use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet, Subject};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{
-    Ask, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, PeerGeneration,
-    PlainWindow, RequestNumber, Time, ToListener, Worked,
+    Ask, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, PlainWindow, Time,
+    ToListener, Worked,
 };
 use verbatim_reader_rules_rewrite::bench::{Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -311,10 +311,9 @@ fn replayed(log: Log) -> Replay {
     let started = Start::Listener {
         ignored: Vec::new(),
     };
-    let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
     let mut reader = Reader::restore(
         (&process, &started),
-        (generation, TRACE.origin()),
+        TRACE.origin(),
         (&world, RecordedEnd::Otherwise, false),
         &start,
     )

@@ -42,11 +42,8 @@ pub fn started(process: &Process) -> Result<Started, String> {
     })?;
     let settings = start::settings_of(&folder, read.read()).0;
     let ignored = start::ignored_pids(start).map_err(|bad| bad.to_string())?;
-    // As Core's start parses it: an empty name names none.
-    let ready = start
-        .variable(start::READY_EVENT)
-        .filter(|name| !name.units().is_empty())
-        .cloned();
+    let named = start::ready_name(start.variable(start::READY_EVENT));
+    let ready = named.ok().flatten().map(|name| name.as_str().into());
     Ok(Started {
         settings,
         ignored,

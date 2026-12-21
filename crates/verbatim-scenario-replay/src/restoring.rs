@@ -11,7 +11,7 @@ use verbatim_recording::line::Kind;
 
 use crate::reader::Reader;
 use crate::starts::ReaderFrom;
-use crate::{Replay, Turn, reader_ids};
+use crate::{Replay, Turn, origin_of};
 
 impl Replay {
     /// Whether `turn` is a reader's that begins before its thread's start
@@ -56,10 +56,10 @@ impl Replay {
                 .borrow_mut()
                 .start_threads(start.process, start.threads());
             let end = self.recorded_end(&process);
-            let restored = match (process.start(), reader_ids(process.id)) {
-                (Some(started), Some(ids)) => Reader::restore(
+            let restored = match (process.start(), origin_of(process.id)) {
+                (Some(started), Some(origin)) => Reader::restore(
                     (&process, started),
-                    ids,
+                    origin,
                     (&world, end, self.restores),
                     start,
                 ),

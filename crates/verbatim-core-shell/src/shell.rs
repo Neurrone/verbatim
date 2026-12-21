@@ -26,6 +26,7 @@ mod checkpoint;
 mod children;
 mod devices;
 mod dumping;
+mod outside;
 mod overrun;
 mod sending;
 mod start;
@@ -35,8 +36,7 @@ mod waiting;
 use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
 use std::time::Duration;
-use verbatim_core_shell_logic::start::Reducing;
-use verbatim_core_shell_logic::{inbox, live};
+use verbatim_core_shell_logic::{inbox, items, live};
 use verbatim_log::{Category, SpanKind};
 use verbatim_windows_calls::api::{Hands, LiveTurns, Sends, Stamped, Turn, Untaken};
 
@@ -44,13 +44,11 @@ use verbatim_live::core_shell::door::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
 
 use verbatim_control::plane::{Broadcast, ControlPlane, CoreSink, PlaneInbox};
-use verbatim_core_rewrite::{
-    ControlInput, Effect, HarnessNumber, Input, Leaving, Reducer, Wake, Work, WorkAnswered,
-};
-use verbatim_windows_calls::api::{MenuAt, MenuPosted, ShellApi as _};
+use verbatim_core_rewrite::{Effect, Input, Reducer, Wake, Work, WorkAnswered};
+use verbatim_windows_calls::api::{MenuAt, MenuPosted};
 
 use crate::windows::IgnoredProcesses;
-use verbatim_input::FromHook;
+use verbatim_core_shell_logic::child::FromChild;
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_live::core_shell::door::link::Completion;
 use verbatim_live::core_shell::door::link::{Arrived, Inbox, ReadControl, ReadSet, RootPort};
@@ -62,7 +60,6 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 
 use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
 
-use crate::control::{Control, answer_open_menu, dump_reply, idle_reply};
 use crate::harness::{Acts, Fault, Keyboard, ReadyEvent};
 use crate::launch::Launcher;
 use crate::speech::SpeechEffect;
@@ -79,8 +76,8 @@ pub use dumping::{Dumps, NOTHING_TRACED};
 #[cfg(test)]
 pub(crate) use start::test_pipe;
 pub use start::{Start, Unstarted};
-pub use to_core::{CoreInbox, Exit, FromChild, Item, Live, OutsideInbox, ToCore, Woken};
-use to_core::{Waking, Writer, WritingEnd};
+pub use to_core::{CoreInbox, Exit, Item, Live, OutsideInbox, ToCore, Woken};
+use to_core::{Writer, WritingEnd};
 use verbatim_recording::recorder::Recorder;
 use waiting::{Came, Waiting};
 
@@ -107,10 +104,10 @@ pub struct CoreShell<W, D> {
     /// The I/O thread's inbox.
     io: Inbox<ReadControl<FromChild>>,
     table: Table<Writer, Kept, ExitWait>,
-    /// The runs Core has the shell watch, each until its exit is stepped.
+    /// The runs Core has the shell watch, each until its exit is taken.
     programs: std::collections::BTreeMap<ProcessRun, ProgramWatch>,
-    /// The waits of the exits taken for the last step, each holding its
-    /// process open until that step is made, so that no other process
+    /// The waits of the exits taken since Core's thread last waited, each
+    /// holding its process open until its step is made, so that no other process
     /// takes the id while Core still holds a record of the run.
     stepped_exits: Vec<ExitWait>,
     launcher: Launcher,
@@ -204,19 +201,8 @@ pub fn run_core(
     let _stops = watch_stops(stops, &shell.inbox.outside())?;
     let mut turns = LiveTurns::of_thread(verbatim_live::System, before)
         .map_err(|_before| std::io::Error::other("this thread's turns are open already"))?;
-    let Ok((started_with, mut turn)) = Turn::start(&mut turns, reducing);
-    let Reducing {
-        settings,
-        own,
-        own_integrity,
-        announcement,
-    } = started_with;
-    let generation = shell.launcher.generation();
-    let Ok(now) = turn.next_time().map(Time);
-    let mut reducer = Reducer::new(now, &settings, own, generation, own_integrity);
-    if let Some(said) = announcement {
-        reducer.announce_recording(said);
-    }
+    let Ok((reducing, mut turn)) = Turn::start(&mut turns, reducing);
+    let Ok(reducer) = reducing.reducer(&mut turn, shell.launcher.generation());
     if let Err(error) = shell.mark_started(started) {
         verbatim_log::defect!(
             Category::Processes,
@@ -412,65 +398,20 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
         Ok(())
     }
 
-    fn take<S: crate::Steps>(&mut self, woken: Woken, reducer: &S, by: &impl Hands) -> Taken {
-        // The exits taken before were stepped, so their processes close.
-        self.stepped_exits.clear();
-        Taken::Inputs(match woken.0 {
-            Waking::Message(generation, message) => vec![message.input(generation)],
-            Waking::Undecoded(frame) => vec![Input::Undecoded(frame.generation)],
-            Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources, by),
-            Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
-            Waking::Item(Item::Exited(exit)) => self.exited(&exit),
-            Waking::Item(Item::ProgramExited(run)) => self.program_exited(run),
-            Waking::Item(Item::Unwaited(generation)) => Self::unwaited(generation),
-            Waking::Item(Item::Ended(generation) | Item::Unjoined(generation)) => {
-                vec![Input::PipeEnded(generation)]
-            }
-            Waking::Item(Item::Strayed(generation)) => self.strayed(generation, by),
-            Waking::Item(Item::Spoke(progress)) => vec![Input::SpeechProgress(progress)],
-            Waking::Item(Item::Hooked) => vec![Input::Hooked],
-            Waking::Item(Item::Control(control)) => self.control(control, reducer),
-            // The hook stops before each quit is stepped, so that no key
-            // joins the unsent keys after it; a replaced Core leaves with no
-            // exit sound (`docs/parity/system.md`, "Replacing a running
-            // instance").
-            Waking::Item(Item::Stop(stop)) => {
-                verbatim_log::info!(
-                    Category::Processes,
-                    ?stop,
-                    "the guardian asked Core to stop"
-                );
-                self.devices.stop_keys();
-                vec![Input::Quit(match stop {
-                    Stop::Quit => Leaving::Quit,
-                    Stop::Replaced => Leaving::Replaced,
-                })]
-            }
-            Waking::Item(Item::Quit) => {
-                verbatim_log::info!(Category::Processes, "Exit was chosen in Verbatim's menu");
-                self.devices.stop_keys();
-                vec![Input::Quit(Leaving::Quit)]
-            }
-            Waking::Item(Item::ReleaseHeldKeys(lost)) => return Taken::Release(lost),
-            Waking::Item(Item::ErrorLogged { line }) => vec![Input::ErrorLogged(line)],
-            Waking::Hooked(FromHook::Key(key)) => reducer.key(&key),
-            Waking::Hooked(FromHook::Handled(number)) => {
-                vec![Input::HarnessKey(HarnessNumber::new(number))]
-            }
-            Waking::Hooked(FromHook::WakeRefused { os_error }) => {
-                verbatim_log::defect!(
-                    Category::Processes,
-                    ?os_error,
-                    "Windows refused the wake of a key the hook put in Core's ring; it came with a later wake"
-                );
-                Vec::new()
-            }
-        })
+    fn take<S: crate::Steps>(
+        &mut self,
+        woken: Woken,
+        reducer: &S,
+        by: &impl Hands,
+    ) -> Result<Taken, Infallible> {
+        items::take(self, woken, reducer, by)
     }
 }
 
 impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D> {
     fn between<S: crate::Steps>(&mut self, reducer: &S) {
+        // The exits taken were stepped, so their processes close.
+        self.stepped_exits.clear();
         self.checkpoint(reducer);
     }
 
@@ -493,9 +434,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
                 Came::Due(due) | Came::Slept(due) => return Ok(Untaken::due(due.0)),
                 Came::Io(completion) => match self.devices.keys(&completion) {
                     Some(told) => {
-                        let told = told
-                            .into_iter()
-                            .map(|told| told.map(|told| Woken(Waking::Hooked(told))));
+                        let told = told.into_iter().map(|told| told.map(Woken::Hooked));
                         return Ok(Untaken::items(told));
                     }
                     None => self.complete(&completion),
@@ -512,15 +451,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
 /// The failed wait another thread of Core's posted.
 fn given(next: ToCore) -> std::io::Result<Stamped<Woken>> {
     match next {
-        ToCore::Item(item) | ToCore::Arrived(Arrived::Ended(item)) => {
-            Ok(item.map(|item| Woken(Waking::Item(item))))
-        }
+        ToCore::Item(item) | ToCore::Arrived(Arrived::Ended(item)) => Ok(item.map(Woken::Item)),
         ToCore::Arrived(Arrived::Message(generation, message)) => {
-            Ok(message.map(|message| Woken(Waking::Message(generation, message))))
+            Ok(message.map(|message| Woken::Message(generation, message)))
         }
-        ToCore::Arrived(Arrived::Undecoded(frame)) => {
-            Ok(frame.map(|frame| Woken(Waking::Undecoded(frame))))
-        }
+        ToCore::Arrived(Arrived::Undecoded(frame)) => Ok(frame.map(Woken::Undecoded)),
         ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
     }
 }
@@ -545,7 +480,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 self.launcher.launch(ticket, kind, self.inbox.outside());
             }
             Effect::Open(generation, run) => inline.push(self.open(generation, run)),
-            Effect::EndChild(generation, why) => self.end_child(generation, why),
+            Effect::EndChild(generation, why) => self.end_process(generation, why),
             Effect::Check(windows) => {
                 inline.push(live(verbatim_core_shell_logic::check(
                     &mut self.windows,
@@ -629,58 +564,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 );
             },
         ))
-    }
-
-    /// Takes a request of the control plane's: a read answered at once
-    /// from the reducer's records, a menu opened at once, or an input to
-    /// step.
-    fn control<S: crate::Steps>(&mut self, control: Control, reducer: &S) -> Vec<Input> {
-        match control {
-            Control::Read(read) => {
-                crate::control::answer_read(read, reducer);
-                Vec::new()
-            }
-            Control::AwaitIdle {
-                after,
-                within,
-                reply,
-            } => vec![Input::Control(ControlInput::AwaitIdle {
-                after,
-                within,
-                reply: idle_reply(reply),
-            })],
-            Control::DumpTree { locations, reply } => {
-                vec![Input::Control(ControlInput::DumpTree {
-                    locations,
-                    reply: dump_reply(reply),
-                })]
-            }
-            // The hook stops before the quit is stepped, so that no key
-            // joins the unsent keys after it.
-            Control::Quit => {
-                self.devices.stop_keys();
-                vec![Input::Quit(Leaving::Quit)]
-            }
-            // As a click on the tray icon: at the pointer, without Core's
-            // queue (`verbatim_control::protocol::Request::OpenMenu`).
-            Control::OpenMenu(reply) => {
-                answer_open_menu(reply, self.devices.show_menu(MenuAt::Pointer));
-                Vec::new()
-            }
-            // Between turns, never stepped: the shell's own work.
-            Control::DumpRecorder(reply) => {
-                let live = self.table.each(None, |child: &Kept| child.ring.clone());
-                let devices = &mut self.devices;
-                self.dumps.asked(reply, live, || devices.drain_keys());
-                Vec::new()
-            }
-            // Raised in this turn, the stamp busy: each fault ends Core,
-            // and a hang is judged from that stamp.
-            Control::InjectFault(fault) => {
-                let Ok(()) = self.acts.fault(&fault);
-                Vec::new()
-            }
-        }
     }
 }
 

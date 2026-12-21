@@ -166,8 +166,8 @@ fn taken<D: Devices>(shell: &mut CoreShell<NoWindows, D>, reducer: &Reducer) -> 
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     let woken = the_item(woken);
     match shell.take(woken, reducer, &by()) {
-        Taken::Inputs(inputs) => inputs,
-        Taken::Release(lost) => panic!("no thread is lost: {lost:?}"),
+        Ok(Taken::Inputs(inputs)) => inputs,
+        Ok(Taken::Release(lost)) => panic!("no thread is lost: {lost:?}"),
     }
 }
 
@@ -716,7 +716,7 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
     let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     let woken = the_item(woken);
-    let Taken::Release(lost) = shell.take(woken, &reducer, &by()) else {
+    let Ok(Taken::Release(lost)) = shell.take(woken, &reducer, &by()) else {
         panic!("the loop's loss is taken between turns");
     };
     assert_eq!(lost, crate::Lost::GuiLoopEnded);
@@ -767,11 +767,10 @@ fn a_self_posted_failure_is_stepped_as_it_is_taken() {
 enum Line {}
 
 impl verbatim_core_shell_logic::inbox::Parts for Line {
-    type Message = std::convert::Infallible;
     type Ticket = verbatim_protocol::peer::PeerGeneration;
     type Launched = verbatim_core_shell_logic::inbox::LaunchedChild;
     type Exit = verbatim_protocol::peer::PeerGeneration;
-    type Lost = serde::de::IgnoredAny;
+    type Lost = verbatim_core_shell_logic::inbox::UnreadThread;
     type Reply = ();
 }
 

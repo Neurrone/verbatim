@@ -8,15 +8,19 @@ use verbatim_recording::recorder::testing::by;
 
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{Effect, Input, Integrity, Open, Reducer, ToChild};
+use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_model::{Pid, ReaderSettings};
 use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time, UndecodedFrame};
+use verbatim_protocol::peer::{
+    FromListener, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Time, UndecodedFrame,
+};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ReaderRole};
 use verbatim_recording::line::{Apartment, Kind, Sent};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Registered;
 
+use super::read_back::Waking;
 use super::{Core, Started, State, Stopped};
 use crate::judge::Judge;
 use crate::recording::Process;
@@ -136,7 +140,9 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
     let from = (super::From::Start, false, std::collections::BTreeMap::new());
     let mut core = Core::new((id, thread), world, started, from).unwrap();
     let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
-    core.shell.children.insert(generation, child);
+    core.shell
+        .children
+        .insert(generation, super::replaying::Child::new(child));
     let asked = |number| {
         ToChild::Unassigned(ToUnassignedOutpost::Ping {
             number: RequestNumber(number),
@@ -159,7 +165,7 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
 /// A frame that did not decode, its `receive` line the one Core's port
 /// writes for such a frame on a real pipe (`verbatim-process`'s link
 /// tests), and which no replayed reader wrote, is taken as recorded: Core
-/// steps the undecoded frame of that reader. It is listed where the reader's
+/// steps the undecoded frame of that reader, whatever a replayed reader wrote. It is listed where the reader's
 /// turn that sent it is replayed, and only there.
 #[test]
 fn a_frame_that_did_not_decode_is_taken_as_recorded() {
@@ -206,19 +212,17 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         unreachable!("a take");
     };
     let thread = *process.threads.keys().next().unwrap();
-    let own = ProcessRun {
-        pid: Pid::of::<7>(),
-        created: 1,
-    };
-    let reducer = Reducer::new(
-        Time(0),
-        &ReaderSettings::default(),
-        own,
-        one,
-        Integrity::Unreadable,
-    );
     let process = Rc::new(process);
-    for replayed in [true, false] {
+    // The reader's turn is replayed, and wrote nothing or its message, or is
+    // not replayed.
+    let message = || {
+        FromChild::from(FromListener::Process(ProcessKey::Run(ProcessRun {
+            pid: Pid::of::<7>(),
+            created: 1,
+        })))
+    };
+    for (replayed, written) in [(true, None), (true, Some(message())), (false, None)] {
+        let listed = replayed && written.is_none();
         let judge = Rc::new(RefCell::new(Judge::default()));
         let world = Rc::new(RefCell::new(World::new(
             Rc::clone(&process),
@@ -233,17 +237,17 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         let senders = replayed.then_some((child, one)).into_iter().collect();
         let from = (super::From::Start, false, senders);
         let mut core = Core::new((id, thread), world, started, from).unwrap();
-        let inputs = core.shell.taken(&take, &reducer);
+        let taken = core.shell.read_back(&take, written);
         assert!(
-            matches!(inputs.as_slice(), [Input::Undecoded(from)] if *from == generation),
-            "{inputs:?}"
+            matches!(&taken, Some(Waking::Undecoded(frame)) if frame.generation == generation),
+            "{taken:?}"
         );
         let judge = judge.borrow();
         assert_eq!(judge.misses, Vec::<String>::new());
         match judge.departures.as_slice() {
-            [] => assert!(!replayed),
+            [] => assert!(!listed),
             [unwritten] => assert!(
-                replayed && unwritten.contains("which no replayed reader wrote"),
+                listed && unwritten.contains("which no replayed reader wrote"),
                 "{unwritten}"
             ),
             more => panic!("{more:?}"),

@@ -333,8 +333,13 @@ impl crate::Shell for Commits {
         Ok(())
     }
 
-    fn take<D: crate::Steps>(&mut self, Woke(woken): Woke, _: &D, _: &impl Hands) -> crate::Taken {
-        crate::Taken::Inputs(vec![woken])
+    fn take<D: crate::Steps>(
+        &mut self,
+        Woke(woken): Woke,
+        _: &D,
+        _: &impl Hands,
+    ) -> Result<crate::Taken, std::convert::Infallible> {
+        Ok(crate::Taken::Inputs(vec![woken]))
     }
 }
 

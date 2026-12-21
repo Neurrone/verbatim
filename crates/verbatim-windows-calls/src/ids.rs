@@ -180,6 +180,12 @@ impl Places {
         }
     }
 
+    /// The count of `pipe` whose next message takes the place `next`.
+    #[must_use]
+    pub const fn from_next(pipe: PipeId, next: NonZeroU32) -> Self {
+        Self { pipe, next }
+    }
+
     /// Its pipe's direction.
     #[must_use]
     pub const fn pipe(&self) -> PipeId {
