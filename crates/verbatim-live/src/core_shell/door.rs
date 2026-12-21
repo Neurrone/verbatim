@@ -53,7 +53,9 @@ pub mod launch {
 /// Core's shell's dumps (`docs/design/trace.md`, "4. Dumps"): what a dump
 /// holds, where it goes and the one thread that writes each.
 pub mod dump {
-    pub use verbatim_process::crash::{Asked, CrashWatch, DumpWriter, Minidump, Stacks, WriterEnd};
+    pub use verbatim_process::crash::{
+        Asked, Coming, CrashWatch, DumpWriter, Minidump, Stacks, WriterEnd,
+    };
     pub use verbatim_process::recording::dump::{Destination, Dump, Kind, Named, ToCopy};
     pub use verbatim_process::recording::trace::Traced;
 }

@@ -14,7 +14,7 @@ use verbatim_test_temp::TempFolder;
 use verbatim_win32::section::Section;
 
 use super::{Asked, DumpReason, DumpedProcess, Dumping, Dumps, Ended, reason};
-use verbatim_protocol::peer::end::{FAST_FAIL, UNWANTED_BY_CORE};
+use verbatim_protocol::peer::end::FAST_FAIL;
 
 /// How long a test waits for its dump thread.
 const BOUND: Duration = Duration::from_secs(10);
@@ -40,34 +40,77 @@ fn nothing_left() -> Ended {
 
 /// Which exits are dumped, and each dump's reason: a defect's or Core's own
 /// end of a wanted child whether or not its snapshot was asked for, any other
-/// only where it was, a clean one named by whether the child crashed.
+/// only where it was. A clean end, and Core's, are named by whether the child
+/// crashed.
 #[test]
 fn an_exit_is_dumped_for_its_end_or_its_snapshot() {
-    let clean = ReaderEnd::PipeClosed.code();
-    for (code, asked, expected) in [
-        (0xC000_0005, Asked::Crashed, Some(DumpReason::Crashed)),
-        (0xC000_0005, Asked::No, Some(DumpReason::Crashed)),
-        (FAST_FAIL, Asked::No, Some(DumpReason::FastFail)),
+    let (crashed, unrecorded) = (Some(Asked::Crashed), Some(Asked::Unrecorded));
+    // A defect's reason is its own, asked for or not.
+    for (read, reason_of_end) in [
+        (ExitRead::Code(0xC000_0005), DumpReason::Crashed),
+        (ExitRead::Code(FAST_FAIL), DumpReason::FastFail),
+        (ExitRead::Code(1), DumpReason::UnknownEnd),
         (
-            EndWhy::Hung.code(),
-            Asked::Unrecorded,
-            Some(DumpReason::EndedByCore),
+            ExitRead::Code(ReaderEnd::Panicked.code()),
+            DumpReason::Panicked,
         ),
-        (UNWANTED_BY_CORE, Asked::No, None),
         (
-            UNWANTED_BY_CORE,
-            Asked::Crashed,
-            Some(DumpReason::EndedByCore),
+            ExitRead::Code(ReaderEnd::Defect.code()),
+            DumpReason::Deliberate,
         ),
-        (clean, Asked::No, None),
-        (clean, Asked::Crashed, Some(DumpReason::CrashedThenEnded)),
-        (clean, Asked::Unrecorded, Some(DumpReason::HungThenEnded)),
+        (
+            ExitRead::Code(ReaderEnd::Malformed.code()),
+            DumpReason::Deliberate,
+        ),
     ] {
-        assert_eq!(
-            reason(ExitRead::Code(code), asked),
-            expected,
-            "{code:#x} {asked:?}"
-        );
+        for asked in [None, crashed, unrecorded] {
+            assert_eq!(
+                reason(read, asked),
+                Some(reason_of_end),
+                "{read:?} {asked:?}"
+            );
+        }
+    }
+    let (hung, unwanted) = (EndWhy::Hung.code(), EndWhy::Unwanted.code());
+    // Each other end: with no ask, with a crash's, and with no record.
+    let then_ended = [
+        None,
+        Some(DumpReason::CrashedThenEnded),
+        Some(DumpReason::HungThenEnded),
+    ];
+    for (read, reasons) in [
+        (
+            ExitRead::Code(hung),
+            [
+                Some(DumpReason::EndedByCore),
+                Some(DumpReason::CrashedThenEnded),
+                Some(DumpReason::EndedByCore),
+            ],
+        ),
+        (
+            ExitRead::Code(unwanted),
+            [
+                None,
+                Some(DumpReason::CrashedThenEnded),
+                Some(DumpReason::EndedByCore),
+            ],
+        ),
+        (
+            ExitRead::Unread(5),
+            [None, Some(DumpReason::Unread), Some(DumpReason::Unread)],
+        ),
+        (
+            ExitRead::Unopened(5),
+            [None, Some(DumpReason::Unread), Some(DumpReason::Unread)],
+        ),
+        (ExitRead::Code(ReaderEnd::PipeClosed.code()), then_ended),
+        (ExitRead::Code(ReaderEnd::PipeBroke.code()), then_ended),
+        (ExitRead::Code(ReaderEnd::StartFailed.code()), then_ended),
+        (ExitRead::Code(ReaderEnd::ProgramGone.code()), then_ended),
+    ] {
+        for (asked, expected) in [None, crashed, unrecorded].into_iter().zip(reasons) {
+            assert_eq!(reason(read, asked), expected, "{read:?} {asked:?}");
+        }
     }
 }
 

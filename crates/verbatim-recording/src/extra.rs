@@ -126,9 +126,11 @@ pub enum DumpReason {
     UnknownEnd,
     /// A child whose exit code could not be read.
     Unread,
-    /// A child Core ended: hung, or staying once it was snapshotted.
+    /// A child Core ended, which wrote no crash: hung, or staying once it was
+    /// snapshotted.
     EndedByCore,
-    /// A child that crashed and then ended with a clean code.
+    /// A child that crashed and then ended with a clean code, or stayed and was
+    /// ended by Core.
     CrashedThenEnded,
     /// A child snapshotted with no crash of its own, as Core ended it hung,
     /// that then ended with a clean code.

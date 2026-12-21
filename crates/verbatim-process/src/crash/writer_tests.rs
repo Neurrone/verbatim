@@ -349,9 +349,9 @@ fn a_dump_not_told_is_still_being_written_at_a_bound_already_past() {
 }
 
 /// A panic on the dump thread answers, by its drop, the dump it was at, the
-/// one queued behind it and one sent after it, whose watch is left alone on
-/// the sender's thread though its snapshot never comes; the exit then waits
-/// for nothing.
+/// one queued behind it and one sent after it, whose drop on the sender's
+/// thread waits for no snapshot, though its own never comes; the exit then
+/// waits for nothing.
 #[test]
 fn a_panic_on_the_dump_thread_answers_every_dump_by_its_drop() {
     let folder = TempFolder::new("writer-panics");
@@ -377,6 +377,42 @@ fn a_panic_on_the_dump_thread_answers_every_dump_by_its_drop() {
     let after = sent(&mut writer, kept(folder.path(), Some(minidump)));
     assert_eq!(after.recv_timeout(BOUND).map(drop), answered);
     assert_eq!(writer.finish(Instant::now()), WriterEnd::Done);
+}
+
+/// A snapshot that never comes costs its own minidump alone: the trace of
+/// its dump is written, and so is the next dump, both parts of it, while the
+/// capture is still held.
+#[test]
+fn a_stuck_capture_costs_its_own_minidump_alone() {
+    let folder = TempFolder::new("writer-stuck");
+    let mut writer = DumpWriter::default();
+    let (stuck, held) = crate::crash::watch::tests::stuck();
+    let minidump = Minidump {
+        name: CrashDump::new(
+            DumpedProcess::core(NonZeroU32::MIN, GENERATION),
+            DumpReason::Crash,
+        ),
+        stacks: Stacks::Coming(stuck),
+    };
+    let first = sent(&mut writer, kept(folder.path(), Some(minidump)));
+    let target = Target::start();
+    let next = kept(folder.path(), Some(target.minidump(None)));
+    let next = sent(&mut writer, next);
+    let first = first.recv_timeout(BOUND).unwrap();
+    let missed = first.minidump.as_ref().expect("a minidump").as_ref();
+    let missed = missed.unwrap_err().to_string();
+    assert!(missed.contains("did not come"), "{missed}");
+    let next = next.recv_timeout(BOUND).unwrap();
+    next.minidump
+        .as_ref()
+        .expect("a minidump")
+        .as_ref()
+        .unwrap();
+    let (first, next) = (trace_name(&first), trace_name(&next));
+    let minidump = minidump_file(&next);
+    assert_eq!(entries(folder.path()), [first, next, minidump]);
+    drop(held);
+    finished(writer);
 }
 
 /// The variable that makes this test's process the writer's, naming its

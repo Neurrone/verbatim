@@ -148,8 +148,6 @@ impl<W: Settles, C, X> Table<W, C, X> {
         if matches!(ending, Ending::Exited) {
             return None;
         }
-        // The wait has called back, so its drop waits on no more than that
-        // call's return.
         *ending = Ending::Exited;
         let read = read(child);
         self.settle(generation);

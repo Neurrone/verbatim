@@ -30,7 +30,7 @@ use verbatim_recording::ring::{Copied, Input, Slot, copy, parse_slots};
 use verbatim_win32::segment::rename_new;
 
 use super::trace::Traced;
-use crate::crash::{Minidump, MinidumpError, Stacks};
+use crate::crash::{Minidump, MinidumpError};
 
 /// The kind of a dump, by its writer, whose names start with its prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,22 +103,6 @@ enum Contents {
 }
 
 impl Dump {
-    /// Lets go of a dump that cannot be written, on a thread that may not
-    /// block ([`CrashWatch::abandon`](crate::crash::CrashWatch::abandon)).
-    pub(crate) fn abandon(self) {
-        let minidump = match self.0 {
-            Contents::Kept { minidump, .. } => minidump,
-            Contents::Recorded { minidump, .. } => Some(minidump),
-        };
-        if let Some(Minidump {
-            stacks: Stacks::Coming(watch),
-            ..
-        }) = minidump
-        {
-            watch.abandon();
-        }
-    }
-
     /// The dump of `minidump` and `sections` for `to`, `named` where it goes
     /// into the dumps folder: none when there is nothing to write there. A
     /// recorded run's processes have no sections, since their logs are their

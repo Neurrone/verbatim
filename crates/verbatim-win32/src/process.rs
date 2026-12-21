@@ -7,6 +7,8 @@
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 
 use std::convert::Infallible;
+use std::mem::ManuallyDrop;
+use std::sync::Arc;
 
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{Objects, ProcessApi};
@@ -17,7 +19,7 @@ use windows::Win32::System::Threading::{
     CloseThreadpoolWait, CreateThreadpoolWait, GetExitCodeProcess, GetProcessTimes, OpenProcess,
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     PTP_CALLBACK_INSTANCE, PTP_WAIT, QueryFullProcessImageNameW, SetThreadpoolWait,
-    WaitForSingleObject, WaitForThreadpoolWaitCallbacks,
+    SetThreadpoolWaitEx, WaitForSingleObject,
 };
 use windows::core::PWSTR;
 
@@ -264,25 +266,67 @@ impl From<QueryHandle> for Exiting {
 /// What an [`ExitWait`] calls at its process's exit, or its event's set, on a
 /// thread of Windows' pool: it posts to its owner's inbox, or does bounded
 /// work that needs none of its owner's records, such as a child's snapshot.
-type Told = Box<dyn Fn() + Send + Sync>;
+type Told = Box<dyn FnOnce() + Send>;
+
+/// Whether an [`ExitWait`] ended before what it waited for came, as Windows
+/// says once. A process that has since taken its event's set back changes
+/// nothing: the wait it met stays met.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Met {
+    /// It did not come: `told` was not called, never will be, and is freed.
+    No,
+    /// It came: `told` has been called, runs or is about to.
+    Yes,
+}
 
 /// A wait for a process's exit on Windows' thread pool, armed once: at the
-/// exit, its `told` is called once, on a pool thread. Its drop cancels the
-/// wait and returns only once no call of `told` runs or can start, so that
-/// what `told` holds is freed with the wait and nothing is told after the
-/// drop.
-pub struct ExitWait {
-    wait: PTP_WAIT,
-    /// The boxed [`Told`], read by the callback through the pointer the
-    /// pool holds; freed only after the wait's callbacks are waited out.
-    told: *mut Told,
-    /// The process, whose handle the pool waits on while the wait lives.
+/// exit, its `told` is called once, on a pool thread, which then frees what
+/// `told` holds. Its end, by [`Self::end`] or its drop, waits for nothing: a
+/// wait not met is never told and frees what `told` holds there; one that was
+/// met leaves both to the pool's thread, so `told` may still run after it.
+pub struct ExitWait(ManuallyDrop<Armed>);
+
+/// The pool's wait, held by its owner and by what the pool calls, and closed
+/// by the last of them: a close before a queued callback begins can cancel it,
+/// which its documentation does not say.
+struct PoolWait(PTP_WAIT);
+
+// SAFETY: the pool's wait is the process's, not a thread's: any thread may
+// disarm or close it.
+unsafe impl Send for PoolWait {}
+// SAFETY: as above; the pool synchronizes the calls on it.
+unsafe impl Sync for PoolWait {}
+
+impl Drop for PoolWait {
+    /// Where the callback is the last, Windows frees the wait once it returns
+    /// ([`CloseThreadpoolWait`](https://learn.microsoft.com/en-us/windows/win32/api/threadpoolapiset/nf-threadpoolapiset-closethreadpoolwait)).
+    fn drop(&mut self) {
+        // SAFETY: the wait made for this value, closed once, here.
+        unsafe { CloseThreadpoolWait(self.0) };
+    }
+}
+
+/// What the pool gives the callback.
+struct Context {
+    told: Told,
+    /// Given once the wait is made, which takes this value's address, and
+    /// before it is armed.
+    pool: Option<Arc<PoolWait>>,
+}
+
+/// An armed wait, ended once, by [`Armed::end`].
+struct Armed {
+    pool: Arc<PoolWait>,
+    /// The box the pool was given, whose one owner Windows names: the
+    /// callback once the wait is met, else whoever ends the wait.
+    context: *mut Context,
+    /// The process, held open while the wait lives.
     _process: Exiting,
 }
 
-// SAFETY: the pool's wait is the process's, not a thread's, and may be
-// disarmed and closed on any thread; the box behind `told` is `Send` and
-// `Sync`, and the value that owns it frees it once.
+// SAFETY: any thread may disarm the pool's wait; `context` points to a box
+// that is `Send`, and is only read by `Armed::end`, which consumes the value,
+// once Windows has said that no callback will.
 unsafe impl Send for ExitWait {}
 
 impl std::fmt::Debug for ExitWait {
@@ -291,18 +335,20 @@ impl std::fmt::Debug for ExitWait {
     }
 }
 
-/// The pool's callback: calls the wait's [`Told`].
+/// The pool's callback: calls the wait's [`Told`], and frees it.
 unsafe extern "system" fn exited(
     _instance: PTP_CALLBACK_INSTANCE,
     context: *mut core::ffi::c_void,
     _wait: PTP_WAIT,
     _result: u32,
 ) {
-    // SAFETY: `context` is the `Told` its `ExitWait` boxed, which is freed
-    // only after `WaitForThreadpoolWaitCallbacks` has returned, so it lives
-    // while any call of this runs; it is only read.
-    let told = unsafe { &*context.cast::<Told>() };
+    // SAFETY: `context` is the box its wait was given. The wait is armed once,
+    // so this runs once; and `Armed::end` frees the box only where Windows
+    // says no callback runs or will, so it is this call's alone.
+    let context = unsafe { Box::from_raw(context.cast::<Context>()) };
+    let Context { told, pool } = *context;
     told();
+    drop(pool);
 }
 
 impl ExitWait {
@@ -312,56 +358,80 @@ impl ExitWait {
     /// # Errors
     ///
     /// The error when the pool's wait cannot be made.
-    pub fn start(
-        process: Exiting,
-        told: impl Fn() + Send + Sync + 'static,
-    ) -> std::io::Result<Self> {
-        let boxed: Told = Box::new(told);
-        let told: *mut Told = Box::into_raw(Box::new(boxed));
-        // SAFETY: a callback of the pool's signature and a context that
-        // lives until the wait's callbacks are waited out (`Drop`).
-        let made = unsafe { CreateThreadpoolWait(Some(exited), Some(told.cast()), None) };
+    pub fn start(process: Exiting, told: impl FnOnce() + Send + 'static) -> std::io::Result<Self> {
+        let context = Box::into_raw(Box::new(Context {
+            told: Box::new(told),
+            pool: None,
+        }));
+        // SAFETY: a callback of the pool's signature and a context that lives
+        // until the callback, or the end of a wait never met, frees it.
+        let made = unsafe { CreateThreadpoolWait(Some(exited), Some(context.cast()), None) };
         let wait = match made {
             Ok(wait) => wait,
             Err(error) => {
                 // SAFETY: the box made above, which no wait holds.
-                drop(unsafe { Box::from_raw(told) });
+                drop(unsafe { Box::from_raw(context) });
                 return Err(std::io::Error::other(error));
             }
         };
+        let pool = Arc::new(PoolWait(wait));
+        // SAFETY: the box made above, which no callback reads before the wait
+        // is armed below.
+        unsafe { (*context).pool = Some(Arc::clone(&pool)) };
         let handle = HANDLE(process.0.as_raw_handle());
         // SAFETY: a wait just made, and a handle that `_process` keeps open
-        // until the wait is closed; no time out.
+        // until the wait is disarmed; no time out.
         unsafe { SetThreadpoolWait(wait, Some(handle), None) };
-        Ok(Self {
-            wait,
-            told,
+        Ok(Self(ManuallyDrop::new(Armed {
+            pool,
+            context,
             _process: process,
-        })
+        })))
+    }
+
+    /// Ends the wait, as its drop does, and says whether it was met.
+    #[must_use = "a wait that was met leaves what it told to be taken"]
+    pub fn end(self) -> Met {
+        let mut ending = ManuallyDrop::new(self);
+        // SAFETY: taken once: `ending` is never used or dropped after.
+        unsafe { ManuallyDrop::take(&mut ending.0) }.end()
+    }
+}
+
+impl Armed {
+    /// Disarms the wait and lets go of it, waiting for no callback.
+    fn end(self) -> Met {
+        // The wait was set, once, as it was made, so FALSE says that "a
+        // callback is in progress or about to commence", or has run, and
+        // TRUE that it was cancelled, and none will be
+        // (https://learn.microsoft.com/en-us/windows/win32/api/threadpoolapiset/nf-threadpoolapiset-setthreadpoolwaitex).
+        // SAFETY: the wait `pool` keeps open while this value holds it.
+        let cancelled = unsafe { SetThreadpoolWaitEx(self.pool.0, None, None, None) };
+        let met = if cancelled.as_bool() {
+            // SAFETY: the box `start` made, which no callback took or will.
+            drop(unsafe { Box::from_raw(self.context) });
+            Met::No
+        } else {
+            Met::Yes
+        };
+        // Before the process the wait was on.
+        drop(self.pool);
+        met
     }
 }
 
 impl Drop for ExitWait {
     fn drop(&mut self) {
-        // Disarming the wait, then waiting out its callbacks and cancelling
-        // those not begun, leaves none running or to come, so its context is
-        // freed after; this is the one place that does so.
-        // SAFETY: the wait this value made, open until it is closed below.
-        unsafe { SetThreadpoolWait(self.wait, None, None) };
-        // SAFETY: the same; called on no callback of its own, so it cannot
-        // wait on itself.
-        unsafe { WaitForThreadpoolWaitCallbacks(self.wait, true) };
-        // SAFETY: the same, closed once, here.
-        unsafe { CloseThreadpoolWait(self.wait) };
-        // SAFETY: the box `start` made, which no callback can read now.
-        drop(unsafe { Box::from_raw(self.told) });
+        // SAFETY: taken once: this value is never used again.
+        let armed = unsafe { ManuallyDrop::take(&mut self.0) };
+        let _met = armed.end();
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ExitWait, QueryHandle, image};
-    use std::sync::mpsc::{self, TryRecvError};
+    use super::{ExitWait, Exiting, Met, QueryHandle, image};
+    use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
     use std::time::Duration;
 
     /// An image path longer than the buffer first tried is read whole,
@@ -389,8 +459,8 @@ mod tests {
         (child, process)
     }
 
-    /// A wait calls its `told` at its process's exit, and its drop then
-    /// frees what `told` holds.
+    /// A wait calls its `told` at its process's exit, which then frees what
+    /// it holds, and was met.
     #[test]
     fn a_wait_tells_its_process_exit() {
         let (mut child, process) = sort();
@@ -399,8 +469,11 @@ mod tests {
             ExitWait::start(process.into(), move || told.send(()).expect("sent")).expect("a wait");
         drop(child.stdin.take());
         assert_eq!(exits.recv_timeout(Duration::from_secs(30)), Ok(()));
-        drop(wait);
-        assert_eq!(exits.try_recv(), Err(TryRecvError::Disconnected));
+        assert_eq!(wait.end(), Met::Yes);
+        assert_eq!(
+            exits.recv_timeout(Duration::from_secs(30)),
+            Err(RecvTimeoutError::Disconnected)
+        );
         child.wait().expect("the child ends");
     }
 
@@ -412,9 +485,72 @@ mod tests {
         let (told, exits) = mpsc::channel();
         let wait =
             ExitWait::start(process.into(), move || told.send(()).expect("sent")).expect("a wait");
-        drop(wait);
+        assert_eq!(wait.end(), Met::No);
         assert_eq!(exits.try_recv(), Err(TryRecvError::Disconnected));
         drop(child.stdin.take());
         child.wait().expect("the child ends");
+    }
+
+    /// A manual-reset event, not set.
+    fn event() -> std::os::windows::io::OwnedHandle {
+        use std::os::windows::io::FromRawHandle as _;
+        // SAFETY: an unnamed event with default security, owned below.
+        let event =
+            unsafe { windows::Win32::System::Threading::CreateEventW(None, true, false, None) }
+                .expect("an event");
+        // SAFETY: a handle just made, owned by nothing else.
+        unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(event.0) }
+    }
+
+    /// Each wait ended as soon as its event is set, and taken back, was met,
+    /// and its `told` runs though the wait has gone; and an end waits for no
+    /// `told`: the first is held until every wait, on a thread of its own, has
+    /// ended.
+    #[test]
+    fn a_wait_once_met_is_told_though_its_event_is_reset_and_it_has_ended() {
+        use std::os::windows::io::AsRawHandle as _;
+        use windows::Win32::Foundation::HANDLE;
+        use windows::Win32::System::Threading::{ResetEvent, SetEvent};
+
+        const WAITS: usize = 200;
+        let bound = Duration::from_secs(30);
+        let (told, came) = mpsc::channel();
+        let (go, gone) = mpsc::channel::<()>();
+        let mut gone = Some(gone);
+        // The end of a wait on an event set, then taken back, the `number`th.
+        let mut end = move |number: usize| {
+            let event = event();
+            let waited = Exiting::event(event.try_clone().expect("a second handle"));
+            let (told, held) = (told.clone(), gone.take());
+            let wait = ExitWait::start(waited, move || {
+                if let Some(held) = held {
+                    let _ = held.recv();
+                }
+                told.send(number).expect("the test waits");
+            })
+            .expect("a wait");
+            let event = HANDLE(event.as_raw_handle());
+            // SAFETY: the event this turn owns.
+            unsafe { SetEvent(event) }.expect("set");
+            // SAFETY: as above.
+            unsafe { ResetEvent(event) }.expect("reset");
+            wait.end()
+        };
+        let (answer, answered) = mpsc::channel();
+        std::thread::spawn(move || {
+            for number in 0..WAITS {
+                let _ = answer.send(end(number));
+            }
+        });
+        for _ in 0..WAITS {
+            let met = answered.recv_timeout(bound);
+            assert_eq!(met, Ok(Met::Yes), "an end waits for no `told`");
+        }
+        drop(go);
+        let mut numbers: Vec<usize> = (0..WAITS)
+            .map(|_| came.recv_timeout(bound).expect("told"))
+            .collect();
+        numbers.sort_unstable();
+        assert!(numbers.into_iter().eq(0..WAITS));
     }
 }

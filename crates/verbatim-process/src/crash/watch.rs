@@ -6,22 +6,25 @@
 //! The watch, its callback and an ender share the child's link, process and
 //! job, whose last drop only closes handles, so any thread may do it. The
 //! snapshot goes from the callback through the watch's channel to the dump
-//! thread, which frees it.
+//! thread, which frees it. Dropping a watch, or what is [`Coming`] from one,
+//! on any thread waits for no callback and frees no snapshot, by their types:
+//! the pool's wait ends without its callback, and a snapshot on its way is
+//! not freed by its drop.
 
 use std::io;
 use std::mem::ManuallyDrop;
 use std::os::windows::io::OwnedHandle;
-use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, channel};
+use std::sync::{Arc, OnceLock};
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::end::{CRASH_EXIT_BOUND, ENDED_BY_CORE, SNAPSHOT_LIMIT};
-use verbatim_win32::process::{ExitWait, Exiting};
+use verbatim_win32::process::{ExitWait, Exiting, Met};
 use verbatim_win32::threads::MayBlock;
 
 use super::link::{Answered, CrashLink};
-use super::record::CrashRecord;
+use super::record::{CrashRecord, UnwrittenRecord};
 use super::snapshot::Snapshot;
 use crate::guardian::job::ProcessHandle;
 use crate::launch::end_job;
@@ -33,23 +36,55 @@ struct Child {
     process: ProcessHandle,
     job: OwnedHandle,
     pid: Pid,
+    /// That Core ends it as hung, and so has an ender for it: said by Core's
+    /// thread, before its ask, for the callback.
+    hung: OnceLock<()>,
 }
 
-/// The watch over one child, armed until its drop. A drop on Core's thread is
-/// for a child that has exited and not asked ([`Self::asked`]), since it waits
-/// for a callback that runs; any other goes to the dump thread.
+/// The watch over one child, armed until its end ([`Self::close`]) or drop.
 #[derive(Debug)]
 pub struct CrashWatch {
     wait: ExitWait,
-    coming: Receiver<Answered>,
+    answers: Receiver<OnItsWay>,
     child: Arc<Child>,
 }
 
-/// Whether a child, or Core for it, asked for its snapshot.
+/// What a child's callback answered, on its way to the dump thread. Its drop
+/// frees no snapshot, since it may be any thread's: one that is never taken is
+/// left, with its clone of the child's memory, until this process ends.
+struct OnItsWay {
+    record: Result<CrashRecord, UnwrittenRecord>,
+    snapshot: Result<ManuallyDrop<Snapshot>, u32>,
+}
+
+impl OnItsWay {
+    fn of(Answered { record, snapshot }: Answered) -> Self {
+        Self {
+            record,
+            snapshot: snapshot.map(ManuallyDrop::new),
+        }
+    }
+
+    /// The answer, taken: its drop frees the snapshot.
+    fn taken(self) -> Answered {
+        Answered {
+            record: self.record,
+            snapshot: self.snapshot.map(ManuallyDrop::into_inner),
+        }
+    }
+}
+
+/// The snapshot of a child that was asked for, taken or still being taken,
+/// for the dump thread, which alone waits for it and frees it.
+#[derive(Debug)]
+pub struct Coming {
+    answers: Receiver<OnItsWay>,
+    child: Arc<Child>,
+}
+
+/// Who asked for a child's snapshot, by its record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Asked {
-    /// No one did: there is none.
-    No,
     /// The child did, and its record is whole.
     Crashed,
     /// Core did, for a hung child, or a child that wrote no whole record.
@@ -68,7 +103,7 @@ impl CrashWatch {
     pub fn start(
         link: CrashLink,
         (process, job, pid): (ProcessHandle, OwnedHandle, Pid),
-        capture: impl Fn(&ProcessHandle, u32) -> Result<Snapshot, u32> + Send + Sync + 'static,
+        capture: impl FnOnce(&ProcessHandle, u32) -> Result<Snapshot, u32> + Send + 'static,
     ) -> io::Result<Self> {
         let asked = Exiting::event(link.asked().handle().try_clone()?);
         let child = Arc::new(Child {
@@ -76,6 +111,7 @@ impl CrashWatch {
             process,
             job,
             pid,
+            hung: OnceLock::new(),
         });
         let (answers, coming) = channel();
         let watched = Arc::clone(&child);
@@ -91,8 +127,10 @@ impl CrashWatch {
                         taken = answered.snapshot.is_ok(),
                         "a child is snapshotted"
                     );
-                    // With no one to write it, it is freed here.
-                    drop(answers.send(answered));
+                    if let Err(SendError(unwanted)) = answers.send(OnItsWay::of(answered)) {
+                        // With no one to write it, it is freed here.
+                        drop(unwanted.taken());
+                    }
                 },
             );
             if let Err(error) = told {
@@ -102,7 +140,9 @@ impl CrashWatch {
                     "a snapshotted child could not be told to end"
                 );
             }
-            if let Err(error) = ender(&watched, Child::end_lingering) {
+            if watched.hung.get().is_none()
+                && let Err(error) = ender(&watched, Child::end_lingering)
+            {
                 log::warning!(
                     Category::Processes,
                     pid = watched.pid.get(), %error,
@@ -113,20 +153,24 @@ impl CrashWatch {
         })?;
         Ok(Self {
             wait,
-            coming,
+            answers: coming,
             child,
         })
     }
 
-    /// Whether the child's snapshot was asked for, and by whom.
+    /// Ends the watch: what is coming of its snapshot, or none where neither
+    /// the child nor Core had asked for one, and none will be taken. Windows'
+    /// wait holds that it was asked, which the child cannot take back.
     #[must_use]
-    pub fn asked(&self) -> Asked {
-        if !self.child.link.asked().is_set() {
-            Asked::No
-        } else if self.child.link.page().read().is_ok() {
-            Asked::Crashed
-        } else {
-            Asked::Unrecorded
+    pub fn close(self) -> Option<Coming> {
+        let Self {
+            wait,
+            answers,
+            child,
+        } = self;
+        match wait.end() {
+            Met::No => None,
+            Met::Yes => Some(Coming { answers, child }),
         }
     }
 
@@ -140,8 +184,22 @@ impl CrashWatch {
     /// The ask could not be made or the thread could not start; the child is
     /// then its caller's to end.
     pub(crate) fn end_hung(&self) -> io::Result<()> {
+        // Set already where Core ended it before; its first ender ends it.
+        let _again = self.child.hung.set(());
         self.child.link.asked().set()?;
         ender(&self.child, Child::end_answered)
+    }
+}
+
+impl Coming {
+    /// Who asked for it, as the child's page says now.
+    #[must_use]
+    pub fn asked(&self) -> Asked {
+        if self.child.link.page().read().is_ok() {
+            Asked::Crashed
+        } else {
+            Asked::Unrecorded
+        }
     }
 
     /// The snapshot and the record, waited for at most [`SNAPSHOT_LIMIT`].
@@ -149,33 +207,25 @@ impl CrashWatch {
     ///
     /// # Errors
     ///
-    /// The capture failed, or did not end in time: the pool's wait is then
-    /// leaked, since its drop would wait for the stuck callback, which frees
-    /// the snapshot itself if it still comes.
+    /// The capture failed, or did not end in time: its callback then frees the
+    /// snapshot itself if it still comes.
     pub(super) fn resolve(self) -> io::Result<(Snapshot, Option<CrashRecord>)> {
-        let Self { wait, coming, .. } = self;
-        let miss = match coming.recv_timeout(SNAPSHOT_LIMIT) {
-            Ok(Answered { record, snapshot }) => {
-                return snapshot
+        match self.answers.recv_timeout(SNAPSHOT_LIMIT) {
+            Ok(answered) => {
+                let Answered { record, snapshot } = answered.taken();
+                snapshot
                     .map(|snapshot| (snapshot, record.ok()))
                     .map_err(|code| {
                         io::Error::other(format!("the snapshot failed with error {code}"))
-                    });
+                    })
             }
-            Err(RecvTimeoutError::Timeout) => {
-                format!("the snapshot did not come within {SNAPSHOT_LIMIT:?}")
+            Err(RecvTimeoutError::Timeout) => Err(io::Error::other(format!(
+                "the snapshot did not come within {SNAPSHOT_LIMIT:?}"
+            ))),
+            Err(RecvTimeoutError::Disconnected) => {
+                Err(io::Error::other("the snapshot's callback ended"))
             }
-            Err(RecvTimeoutError::Disconnected) => "the snapshot's callback ended".to_owned(),
-        };
-        let _leaked = ManuallyDrop::new(wait);
-        Err(io::Error::other(miss))
-    }
-
-    /// Lets go of the watch of a child that asked, on a thread that may not
-    /// block: it is leaked, with the snapshot it may hold, until the process
-    /// ends, since its drop could wait for the callback and free the snapshot.
-    pub fn abandon(self) {
-        let _leaked = ManuallyDrop::new(self);
+        }
     }
 }
 

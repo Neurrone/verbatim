@@ -33,7 +33,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{BOOL, HSTRING};
 
 use super::record::{CrashRecord, ExceptionAt};
-use super::watch::CrashWatch;
+use super::watch;
 use crate::guardian::job::ProcessHandle;
 use crate::overlapped::win32_error;
 use verbatim_log::{self as log, Category};
@@ -93,7 +93,7 @@ pub enum Stacks {
         record: Option<CrashRecord>,
     },
     /// Coming from the watch of a child that asked.
-    Coming(CrashWatch),
+    Coming(watch::Coming),
 }
 
 impl Stacks {
@@ -106,7 +106,7 @@ impl Stacks {
     pub(crate) fn resolve(self) -> io::Result<(Snapshot, Option<CrashRecord>)> {
         match self {
             Self::Taken { snapshot, record } => Ok((snapshot, record)),
-            Self::Coming(watch) => watch.resolve(),
+            Self::Coming(coming) => coming.resolve(),
         }
     }
 }

@@ -272,14 +272,24 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// and waits for its exit: a wait that cannot start ends the child, and
     /// its exit comes as [`Item::Unwaited`].
     pub(super) fn close_pipe(&mut self, generation: PeerGeneration) {
+        self.close_pipe_by(generation, ExitWait::start);
+    }
+
+    /// [`Self::close_pipe`], its wait started by `start`.
+    pub(super) fn close_pipe_by(
+        &mut self,
+        generation: PeerGeneration,
+        start: impl FnOnce(Exiting, Box<dyn FnOnce() + Send>) -> std::io::Result<ExitWait>,
+    ) {
         let inbox = self.inbox.clone();
         let mut unwaited = None;
         let closed = self.table.close(generation, |child| {
             let exit = Exit(generation);
             let waited = child.process.try_clone().and_then(|process| {
-                ExitWait::start(Exiting::from(process), move || {
-                    let _ = inbox.send(Item::Exited(exit.clone()));
-                })
+                let told = move || {
+                    let _ = inbox.send(Item::Exited(exit));
+                };
+                start(Exiting::from(process), Box::new(told))
             });
             match waited {
                 Ok(wait) => Some(wait),
@@ -292,7 +302,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                             ?generation, %error, "a child could not be ended"
                         );
                     }
-                    unwaited = Some(Ended::of(child));
+                    unwaited = Some(Ended::unwaited(child));
                     None
                 }
             }
@@ -524,7 +534,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let read = self.table.exited(generation, |child| {
             let read = live(self.windows.exit_code(child.pid));
             crate::log::exit_read(&child.log_name, &read);
-            ((child.pid, read), Ended::of(child))
+            ((child.pid, read), Ended::exited(child))
         });
         let (read, ended) = read.unzip();
         let inputs = exit_input(generation, read);

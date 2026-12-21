@@ -3,13 +3,18 @@
 //! take a start fault runs its body in a process of its own given that fault,
 //! since readers inherit it from Core's environment.
 
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use verbatim_core_rewrite::{ChildKind, Effect, Input, LaunchTicket, Open};
+use verbatim_live::core_shell::door::launch::Kept;
+use verbatim_process::crash::{CrashLink, CrashWatch, Snapshot};
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_process::start_fault::VARIABLE;
 use verbatim_protocol::peer::PeerGeneration;
-use verbatim_protocol::peer::end::EndWhy;
+use verbatim_protocol::peer::end::{ChildEnd, ENDED_BY_CORE, EndWhy};
+use verbatim_recording::dump::{DUMP_FILE, DumpRecord};
+use verbatim_recording::ids::LogId;
 use verbatim_test_temp::TempFolder;
 
 use super::dumping::tests::{dumping, entries};
@@ -192,8 +197,10 @@ fn two_children_that_crash_together_each_leave_their_stacks() {
 fn a_hung_child_leaves_its_stacks_as_core_ends_it() {
     let folder = TempFolder::new("core-shell-hung");
     let mut shell = shell(&folder);
-    let (open, _process) = launched(&mut shell, generation(1));
+    let (open, process) = launched(&mut shell, generation(1));
     apply(&mut shell, Effect::EndChild(generation(1), EndWhy::Hung));
+    // Its pipe still open, so that only its ender ends it.
+    assert!(process.wait_exit(BOUND).expect("the wait"), "it is ended");
     exited(&mut shell, open);
     assert_eq!(dumped(shell, &folder), [("ended-by-core".to_owned(), true)]);
 }
@@ -221,4 +228,153 @@ fn a_hung_child_with_no_link_is_ended_and_leaves_its_trace_alone() {
         dumped(shell, &folder),
         [("ended-by-core".to_owned(), false)]
     );
+}
+
+/// Gives `child` a watch it has asked of, whose capture, once it has
+/// snapshotted the child where `snapshots`, is held until the sender is
+/// dropped. Returns once the capture is held.
+fn hold_its_snapshot(child: &mut Kept, snapshots: bool) -> Sender<()> {
+    let link = CrashLink::new().expect("a link");
+    link.asked().set().expect("asked");
+    let handles = (
+        child.process.try_clone().expect("a handle").into(),
+        child.job.try_clone().expect("a handle"),
+        child.pid,
+    );
+    let (reach, reached) = channel();
+    let (go, gone): (Sender<()>, Receiver<()>) = channel();
+    let capture = move |process: &ProcessHandle, pid: u32| {
+        let snapshot = if snapshots {
+            Snapshot::capture(process, pid)
+        } else {
+            Err(0)
+        };
+        let _ = reach.send(());
+        let _ = gone.recv();
+        snapshot
+    };
+    child.watch = Some(CrashWatch::start(link, handles, capture).expect("a watch"));
+    reached.recv_timeout(BOUND).expect("the capture begins");
+    go
+}
+
+/// A launch that comes as Core exits is dropped on Core's thread, which waits
+/// for no snapshot of it: Core's end goes on while the capture is held.
+#[test]
+fn a_launch_that_comes_as_core_exits_holds_it_for_no_snapshot() {
+    let (held, holds) = channel();
+    let (left, leaves) = channel();
+    let core = std::thread::spawn(move || {
+        let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+        let (commands, messages, mut child) = pinging();
+        held.send(hold_its_snapshot(&mut child, false))
+            .expect("the test waits");
+        let resources =
+            crate::launch::Resources::of_parts(commands, messages, child, ChildKind::Listener);
+        let ticket = LaunchTicket::fixture(generation(1));
+        for item in [
+            super::Item::Hooked,
+            super::Item::Launched(ticket, resources),
+        ] {
+            shell.inbox.send(item).expect("Core's inbox takes it");
+        }
+        // The first is the last turn's; the launch is held.
+        drop(crate::Waits::wait(&mut shell, None).expect("Core's wait"));
+        shell.await_exits(Instant::now());
+        left.send(()).expect("the test waits");
+    });
+    let go = holds.recv_timeout(BOUND).expect("the capture is held");
+    leaves
+        .recv_timeout(BOUND)
+        .expect("Core's end waits for no snapshot");
+    drop(go);
+    core.join().expect("Core's thread");
+}
+
+/// A child that wrote no crash and exits with a clean code while it is
+/// snapshotted leaves its minidump, named for both.
+#[test]
+fn a_child_that_exits_cleanly_during_its_snapshot_leaves_it() {
+    let folder = TempFolder::new("core-shell-hung-then-ended");
+    let mut shell = shell(&folder);
+    let (_commands, _messages, mut child) = pinging();
+    let go = hold_its_snapshot(&mut child, true);
+    child.terminate(0).expect("it ends");
+    let process = ProcessHandle::from(child.process.try_clone().expect("a handle"));
+    assert!(process.wait_exit(BOUND).expect("the wait"), "it ends");
+    let writer = Writer {
+        places: None,
+        end: WritingEnd::Broken,
+    };
+    shell.table.insert(generation(1), writer, child);
+    drop(go);
+    shell.close_pipe(generation(1));
+    until(&mut shell, |input| {
+        matches!(input, Input::Exited(..)).then_some(())
+    });
+    assert_eq!(
+        dumped(shell, &folder),
+        [("hung-then-ended".to_owned(), true)]
+    );
+}
+
+/// A child whose exit cannot be waited for is ended as its pipe closes, and
+/// dumped there, its trace not said to be over, since its process may still
+/// write; its end is then stepped as Core's. The child reads no pipe, so that
+/// only Core ends it.
+#[test]
+fn a_child_whose_exit_cannot_be_waited_for_is_ended_and_leaves_its_trace() {
+    let folder = TempFolder::new("core-shell-unwaited");
+    let mut shell = shell(&folder);
+    let (_commands, _messages, mut child) = pinging();
+    let log = LogId::Reader {
+        role: verbatim_recording::ids::ReaderRole::Outpost,
+        pid: std::num::NonZeroU32::from(child.pid),
+        generation: std::num::NonZeroU32::MIN,
+        peer: std::num::NonZeroU64::MIN,
+    };
+    let section = verbatim_win32::section::Section::new(64 * 1024).expect("a section");
+    child.ring = Some(verbatim_live::core_shell::door::dump::Traced::new(
+        log, section,
+    ));
+    let process = ProcessHandle::open(child.pid.get(), Access::Watch).expect("the child is held");
+    let writer = Writer {
+        places: None,
+        end: WritingEnd::Broken,
+    };
+    shell.table.insert(generation(1), writer, child);
+    shell.close_pipe_by(generation(1), |_, _| {
+        Err(std::io::Error::other("refused on purpose"))
+    });
+    assert!(process.wait_exit(BOUND).expect("the wait"), "it is ended");
+    let exit = process.exit();
+    assert!(
+        matches!(exit, verbatim_process::ExitRead::Exited(ENDED_BY_CORE)),
+        "{exit:?}"
+    );
+    let end = until(&mut shell, |input| {
+        if let Input::Exited(ended, end) = input {
+            Some((ended, end))
+        } else {
+            None
+        }
+    });
+    assert_eq!(end, (generation(1), ChildEnd::EndedByCore));
+    assert_eq!(
+        dumped(shell, &folder),
+        [("ended-by-core".to_owned(), false)]
+    );
+    let names = entries(&folder);
+    let [name] = names.as_slice() else {
+        panic!("one dump: {names:?}");
+    };
+    let record = std::fs::read(folder.join(name).join(DUMP_FILE)).expect("the record");
+    let record = DumpRecord::parse(&record).expect("a record");
+    let readers: Vec<bool> = record
+        .sections
+        .iter()
+        .filter(|section| matches!(section.log, LogId::Reader { .. }))
+        .map(|section| section.ended)
+        .collect();
+    assert_eq!(readers, [false]);
 }
