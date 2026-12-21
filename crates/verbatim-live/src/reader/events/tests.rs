@@ -237,6 +237,56 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
     drop(fault);
 }
 
+/// An item is taken in the log of the reader that asked it, though another
+/// reader of the process started after that reader and before the ask.
+#[test]
+fn an_item_is_taken_in_its_own_readers_log_after_another_reader_starts() {
+    use verbatim_recording::ids::{LogId, ReaderRole};
+    use verbatim_recording::memory::Memory;
+
+    use super::Registering;
+
+    let logs = [1, 2].map(|generation| {
+        Memory::start(LogId::Reader {
+            role: ReaderRole::Outpost,
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::new(generation).expect("a generation"),
+            peer: std::num::NonZeroU64::MIN,
+        })
+        .expect("the test's recorder")
+    });
+    let recorders = logs.each_ref().map(|memory| memory.recorder);
+    std::thread::spawn(move || {
+        let mta = Mta::join().expect("the apartment");
+        let [first, second] = recorders.map(|recorder| {
+            let hearing = Hearing::<FollowHeard<Element>>::new(
+                std::sync::Arc::new(|_| {}),
+                TRACE.origin(),
+                recorder,
+            );
+            Registering::<FromOutpost>::start(
+                &hearing,
+                |_, _| {},
+                |_| panic!("no registration item panics here"),
+            )
+            .expect("the registration thread")
+        });
+        first.unregister(request(1), &Carrier::<carrier::Inbox>::of(recorders[0]));
+        // Each end waits for what was asked before it.
+        first.end();
+        second.end();
+        mta.leave();
+    })
+    .join()
+    .expect("the test's thread");
+    let taken = logs.map(|memory| {
+        let written = memory.written().expect("the lines");
+        let takes = written.iter().filter(|(kind, _)| *kind == "take");
+        takes.count()
+    });
+    assert_eq!(taken, [1, 0], "the first reader's item, in its own log");
+}
+
 /// The environment variable that makes the test below its own child.
 const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";
 

@@ -28,8 +28,9 @@ What lets the faults be written today:
 | Core: checkpoint between turns | live only | live only | reads `&reducer`; the checkpoint check exercises the saved form |
 | Core: publishing the hook's view | live only | live only | each key's record holds the view it was decided by |
 | Core: what is handed on before its first turn | live only | live only, by `Carrier<Start>` | its start values and `Hooked`, which the replay reads from their lines |
+| Core: the hook's records | live only | live only, by `Carrier<Keys>` | the replay checks each key's decision against its line |
 | Core: exit (`await_exits`, `drop_items`) | live only | live only, by `Carrier<AtExit>` | no reducer is left; its takes are a listed exception |
-| Hook thread | decisions shared, procedure live | the same, its posts stamped by `Carrier<Hook>` | Windows calls it; decisions are checked from Core's start only |
+| Hook thread | decisions shared, procedure live | the same, its posts stamped by a `HookStamp` | Windows calls it; decisions are checked from Core's start only |
 | Speech and audio threads | live only | live only, by `Carrier<Speech>` and, for what they post, `Carrier<Inbox>`, with routes | until the speech reducer makes them a replayed thread |
 | Core's pipe read, control and exit-wait threads | live only | live only, by `Carrier<Pipe>` and `Carrier<Inbox>` | they only carry outside input |
 | Reader main: messages, items, effects | shared | shared, through the turn | |
@@ -48,7 +49,7 @@ What lets the faults be written today:
 
 `Recorder`'s writing methods are not public. Code gets one of these instead:
 
-- **`Turns`**, one per thread, made once when the thread registers and handed by value to its loop. It opens inputs.
+- **`Turns`**, one at a time on each thread, made once as the thread's loop starts and handed by value to it. It opens inputs. The registration thread's are the exception: made for each item ("The readers' roots on the turn").
 - **`Turn`**, lent by the loop. Sends and pipe writes made inside a turn need it.
 - **`Carrier<K>`**, for what writes outside a turn. `K` is one of the closed list in `crates/verbatim-windows-calls/src/api/carrier.rs`, whose docs say who holds each kind and how the replay treats its lines. Each kind has only its own lines' methods.
 
@@ -59,6 +60,8 @@ Where the line is drawn:
 - **What posts from outside a turn holds `Inbox`, even on Core's own thread** (Claude, 2026-12-21): `ErrorLogged` is posted by the log's callback, `ReleaseHeldKeys` by a lost thread's notice and `Strayed` by a dropped open pipe, and none can be lent a turn.
 - **`Start` is for what a thread hands on before its first turn** (Claude, 2026-12-21). `LiveTurns::of_thread` takes it by value, so nothing is written through it once its thread's turns are made.
 - **`Guardian` is for the guardian's own lines** (Claude, 2026-12-21), which no replay reads as an input.
+- **The hook's thread holds no carrier but a `HookStamp`** (Claude, 2026-12-22), which stamps its posts and holds no recorder, so the hook cannot write a line or wait for the recorder's lock. Core's thread writes the hook's records by `Keys`.
+- **A carrier gives nobody its recorder** (Claude, 2026-12-22) but `verbatim-recording`, which writes the lines whose content only it names, by a key that only it can make (`carrier::Owned`).
 - **A worker's end at its reader's clean end has no line** (Claude, 2026-12-21). The clean end is after the last turn, so the shell drops the worker's channel: the worker still takes what was queued before, then drops its arena and ends. An end the root decides is its `Effect::End`, made in a turn, and keeps its line.
 
 ## The mechanisms
@@ -238,10 +241,10 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
   - The recorder names a frame's pipe by its own log's id, so `Turns` takes only the frame's place, which the live shell counts as it reads.
   - A replayed clock read that misses gives its input back (`Unstepped::Unread`), since the main thread releases no element.
   - An overdue due whose write finds Core's pipe closed keeps the read's end that came with it: the due is stepped only inside an opened input's turn, and a read's own end is judged after its frames. The old loop lost it, which `a_due_whose_write_finds_the_pipe_closed_keeps_the_reads_end` reproduced over a test root; no reader's root has a due.
-- **Built: workers and the registration thread.** Each holds its thread's own `Turns` and takes each item it is given through them, by `Turn::start`; a job's own clock reads stay `ClockApi` calls. A worker's are made as its thread starts and handed by value to its loop, which gives them back at a panic for the takes that follow. The registration thread's loop is `verbatim-uia`'s queue of works, so its `Turns` are kept beside its registrars, made at the reader's start. With recording off, each such item reads the clock once more than before, for a turn time nothing uses.
+- **Built: workers and the registration thread.** Each holds its thread's own `Turns` and takes each item it is given through them, by `Turn::start`; a job's own clock reads stay `ClockApi` calls. A worker's are made as its thread starts and handed by value to its loop, which gives them back at a panic for the takes that follow. The registration thread's loop is `verbatim-uia`'s queue of works, so its `Turns` are made inside each item's work, over the recorder of the reader that asked (Claude, 2026-12-22): the thread is one for its process, and a test process has several readers, so turns kept between works would take one reader's item in another's log. An item that finds the thread's turns open is a defect, logged, and is kept. With recording off, each such item reads the clock once more than before, for a turn time nothing uses.
 - **Built: the closed list of carriers, and the recorder's raw writes private.** "What stops a new live-only write" says how. The ids are in `verbatim-windows-calls` (`ids.rs`), since a carrier's lines name a pipe's place (Claude, 2026-12-21). Format 15 has no `send` or `take` of a worker's end at its reader's clean end.
   - Tests write a line outside any turn by `verbatim_recording::recorder::testing`, behind the `test-support` feature.
-  - `compile_fail` doc tests: a `send` with neither a `Turn` nor a `Carrier`, a reader's message with neither, a carrier of a kind outside the list, a speech carrier's `send`, and a `Stamped` made outside.
+  - `compile_fail` doc tests: a `send` with neither a `Turn` nor a `Carrier`, a reader's message with neither, a carrier of a kind outside the list, a speech carrier's `send`, a hook's stamp writing a line, a carrier asked for its recorder, and a `Stamped` made outside.
 - **Crates:** `verbatim-windows-calls` (`Turns` and `Stamped`), `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-input-windows`, `verbatim-recording`, `verbatim-recording-line`, `verbatim-scenario-replay`, `verbatim-core-shell` (its callers).
 - **Built: `Turns` is sealed** by a private supertrait.
 - **Built: a line after a part is of no turn before it.** A thread writes its part between two turns, so what it writes after the part and before its next input is checked, from a start point there, as a replayed turn's lines are; a deed there that the replay does not make is a miss. Types cannot forbid such a line: a defect logged in Core's wait posts `ErrorLogged` from the log's own callback, and a recorded Windows call needs no `Turn`. An unused `send` there is listed once every line is ("How each last turn ended").

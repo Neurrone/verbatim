@@ -294,26 +294,11 @@ enum Serving {
     Panicked(Served),
 }
 
-/// What the registration thread holds between its works.
-struct Thread {
-    /// Its turns, made at a reader's start over that reader's recorder: a
-    /// process has one of each, and a test process, which has several, the
-    /// last one's.
-    turns: Option<LiveTurns<System>>,
-    /// The registrars it serves, by their registrations' id, each put by
-    /// its start's work and taken by its end's.
-    registrars: BTreeMap<u64, Serving>,
-}
-
 thread_local! {
-    /// What the registration thread holds, reached only by the works run on
-    /// that thread.
-    static SERVED: RefCell<Thread> = const {
-        RefCell::new(Thread {
-            turns: None,
-            registrars: BTreeMap::new(),
-        })
-    };
+    /// The registrars the registration thread serves, kept there between its
+    /// works by their registrations' id, each put by its start's work and
+    /// taken by its end's; only the works run on that thread reach them.
+    static SERVED: RefCell<BTreeMap<u64, Serving>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 impl<S: Registers> Registering<S> {
@@ -341,11 +326,7 @@ impl<S: Registers> Registering<S> {
                 };
                 // The thread's table mints the id, one past its last, so
                 // that no live registrations share one.
-                SERVED.with_borrow_mut(|Thread { turns, registrars }| {
-                    // An earlier reader's are let go first: a thread holds
-                    // one at a time.
-                    *turns = None;
-                    *turns = LiveTurns::of_thread(System, Carrier::of(recorder)).ok();
+                SERVED.with_borrow_mut(|registrars| {
                     let id = registrars
                         .last_key_value()
                         .map_or(1, |(last, _)| last.wrapping_add(1));
@@ -403,7 +384,7 @@ impl<S: Registers> Registering<S> {
     pub fn checkpoint(&self) {
         let (id, recorder) = (self.id, self.recorder);
         let work = move |_: &MayBlock| {
-            SERVED.with_borrow(|thread| match thread.registrars.get(&id) {
+            SERVED.with_borrow(|registrars| match registrars.get(&id) {
                 Some(Serving::Making(served)) => registration_part(&served.registrar, recorder),
                 Some(Serving::Panicked(_)) | None => {
                     log::handled!(
@@ -423,18 +404,27 @@ impl<S: Registers> Registering<S> {
     /// after everything asked of the thread before, under `catching`. Work
     /// the thread cannot take is kept, with its elements, never released on
     /// this thread. After a panic of an item, only releases are made.
+    ///
+    /// The thread's turns are made for each item, over the recorder of the
+    /// reader that asked, and end with it: the thread is one for its process,
+    /// and a test process has several readers, each with its own log.
     fn ask(&self, asked: Asked<S>, by: &impl Hands) {
         let stamped = by.send(asked);
         let hearing = self.hearing.clone();
         let answer = Arc::clone(&self.answer);
         let panicked = Arc::clone(&self.panicked);
-        let id = self.id;
+        let (id, recorder) = (self.id, self.recorder);
         let work = move |may_block: &MayBlock| {
-            SERVED.with_borrow_mut(|Thread { turns, registrars }| {
-                let turns = turns.as_mut();
-                let Some((serving, turns)) =
-                    turns.and_then(|turns| Some((registrars.remove(&id)?, turns)))
-                else {
+            SERVED.with_borrow_mut(|registrars| {
+                let Ok(mut turns) = LiveTurns::of_thread(System, Carrier::of(recorder)) else {
+                    log::defect!(
+                        Category::Events,
+                        "a reader's ask reached the registration thread inside another item's turn; it is kept"
+                    );
+                    std::mem::forget(stamped);
+                    return;
+                };
+                let Some(serving) = registrars.remove(&id) else {
                     log::defect!(
                         Category::Events,
                         "a reader's ask reached the registration thread outside its registrations' life; it is kept"
@@ -442,7 +432,7 @@ impl<S: Registers> Registering<S> {
                     std::mem::forget(stamped);
                     return;
                 };
-                let Ok((asked, turn)) = Turn::start(turns, stamped);
+                let Ok((asked, turn)) = Turn::start(&mut turns, stamped);
                 let serving = match serving {
                     Serving::Making(mut served) => {
                         let made = catching("a reader's registration item", || {
@@ -487,7 +477,7 @@ impl<S: Registers> Registering<S> {
         let (ended, waited) = mpsc::channel();
         let id = self.id;
         let work = move |_: &MayBlock| {
-            let serving = SERVED.with_borrow_mut(|thread| thread.registrars.remove(&id));
+            let serving = SERVED.with_borrow_mut(|registrars| registrars.remove(&id));
             if let Some(Serving::Making(Served { registrar, mut api })) = serving {
                 registrar.end(&mut api);
                 crate::reader::platform::end_api(api).leave();
@@ -496,7 +486,7 @@ impl<S: Registers> Registering<S> {
                     Category::Events,
                     "a reader's registrations are kept unclosed after a panic"
                 );
-                SERVED.with_borrow_mut(|thread| thread.registrars.insert(id, panicked));
+                SERVED.with_borrow_mut(|registrars| registrars.insert(id, panicked));
             } else {
                 log::defect!(
                     Category::Events,

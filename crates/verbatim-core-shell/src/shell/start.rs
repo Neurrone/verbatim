@@ -42,6 +42,8 @@ pub struct Start {
     /// What Core hands on by until its first turn, over the process's
     /// recorder, as `verbatim_live::Live::start` handed it.
     pub(super) before: Carrier<carrier::Start>,
+    /// The process's recorder.
+    pub(super) recorder: &'static Recorder,
     /// Where its dumps go.
     pub(super) dumps: super::Dumps,
 }
@@ -93,6 +95,7 @@ impl Start {
             pipe,
             fault,
             before,
+            recorder,
             dumps,
         }
     }

@@ -86,7 +86,7 @@ impl KeyRing {
 /// Core's end of the ring, which writes each record.
 pub struct KeyRecords {
     ring: Consumer<(Raw, Decided, u64)>,
-    lines: Carrier<carrier::Hook>,
+    lines: Carrier<carrier::Keys>,
 }
 
 impl std::fmt::Debug for KeyRecords {

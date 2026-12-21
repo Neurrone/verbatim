@@ -544,7 +544,7 @@ impl<A: ClockApi> LiveTurns<A> {
         }
         Ok(Self {
             clock,
-            recorder: start.recorder(),
+            recorder: start.through(),
             thread: PhantomData,
         })
     }

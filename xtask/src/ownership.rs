@@ -161,7 +161,7 @@ const AUDIO_FORBIDDEN: [&str; 20] = [
 ];
 
 /// What the hook thread's modules may `use`.
-const HOOK_ALLOWED: [&str; 23] = [
+const HOOK_ALLOWED: [&str; 22] = [
     "std::cell",
     "std::collections",
     "std::sync::Arc",
@@ -188,12 +188,10 @@ const HOOK_ALLOWED: [&str; 23] = [
     "verbatim_process::link::RingSent",
     // Its cancel and pause toggle, posted to the speech queue's completion port.
     "verbatim_speech::QueueItem",
-    // A post's stamp, its key's number and place, which writes no line and
-    // takes no lock (`Carrier::<Hook>::stamp`, `Carrier::<Hook>::refused`).
-    // The trait that writes a hook's lines, `KeyLines`, is not here.
-    "verbatim_recording::recorder::Carrier",
+    // A post's stamp, its key's number and place. It holds no recorder, so
+    // it writes no line and takes no lock; no carrier is here.
     "verbatim_recording::recorder::Stamped",
-    "verbatim_recording::recorder::carrier::Hook",
+    "verbatim_recording::recorder::carrier::HookStamp",
     "crate",
     "super",
 ];

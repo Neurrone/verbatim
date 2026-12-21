@@ -13,7 +13,7 @@ use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, KeyRecords, La
 use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::link::RingPoster;
-use verbatim_recording::recorder::{Carrier, Recorder, Stamped};
+use verbatim_recording::recorder::{Recorder, Stamped};
 use verbatim_speech::QueueItem;
 
 /// How many keys Core's ring holds before the hook keeps the rest on its
@@ -45,11 +45,7 @@ pub fn start(
         config,
         tables.gesture_map(),
         (
-            (
-                KeyPorts::to_core(core, speech, last_key, Carrier::of(recorder)),
-                view,
-                stamp,
-            ),
+            (KeyPorts::to_core(core, speech, last_key), view, stamp),
             crate::core_exit::restart,
         ),
         recorder,

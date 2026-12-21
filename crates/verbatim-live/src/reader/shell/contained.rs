@@ -7,10 +7,12 @@
 //! the panic with no miss and no departure but the reader's end where the
 //! panic ended it, writing Core what the live reader wrote.
 
-use std::io::{BufReader, Write as _};
+use std::io::{BufReader, Read as _, Write as _};
 use std::num::{NonZeroU32, NonZeroU64};
 use std::os::windows::io::OwnedHandle;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
 
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_process::overlapped::{End, Flow, pipe};
@@ -39,6 +41,10 @@ const CHILD: &str = "VERBATIM_TEST_CONTAINED_CHILD";
 
 /// Set in a child to the folder it records into.
 const FOLDER: &str = "VERBATIM_TEST_CONTAINED_FOLDER";
+
+/// How long a case's child may run, far longer than any case takes: one
+/// that hangs is ended, and its test fails with its error output.
+const CHILD_LIMIT: Duration = Duration::from_secs(60);
 
 /// The listener's log.
 const LISTENER: LogId = LogId::Reader {
@@ -455,7 +461,7 @@ fn record(case: Case, test: &str) -> Recorded {
     ));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("the folder");
-    let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
+    let mut child = std::process::Command::new(std::env::current_exe().expect("this test binary"))
         .args([
             test,
             "--exact",
@@ -465,9 +471,32 @@ fn record(case: Case, test: &str) -> Recorded {
         ])
         .env(CHILD, case.name())
         .env(FOLDER, &folder)
-        .output()
-        .expect("the child ran");
-    let code = output.status.code().map(i32::cast_unsigned);
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the child starts");
+    let mut errors = child.stderr.take().expect("the child's error output");
+    let (ended, end) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut said = Vec::new();
+        let read = errors.read_to_end(&mut said).map(|_| said);
+        let _ = ended.send(read);
+    });
+    // Its error output ends as the child does.
+    let stderr = end.recv_timeout(CHILD_LIMIT).unwrap_or_else(|_| {
+        child.kill().expect("the child is ended");
+        let said = end.recv().expect("the reading thread").expect("read");
+        panic!(
+            "the child had not ended after {CHILD_LIMIT:?}:\n{}",
+            String::from_utf8_lossy(&said)
+        );
+    });
+    let stderr = stderr.expect("the child's error output is read");
+    let code = child
+        .wait()
+        .expect("the child ended")
+        .code()
+        .map(i32::cast_unsigned);
     let read: Vec<serde_json::Value> = std::fs::read_to_string(folder.join("read.jsonl"))
         .unwrap_or_default()
         .lines()
@@ -487,7 +516,7 @@ fn record(case: Case, test: &str) -> Recorded {
         blobs,
         read,
         code,
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
     }
 }
 

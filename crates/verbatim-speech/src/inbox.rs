@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
+use verbatim_recording::recorder::carrier::HookStamp;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, Stamped, carrier};
 
 use crate::manager::QueueEvent;
@@ -36,26 +37,18 @@ impl QueueItem {
     /// keeps that order
     /// without making the cancel wait. The keyboard hook posts it to the
     /// queue's completion port itself.
-    /// It is the hook's post number `place` of the key, stamped by `hook`.
+    /// It is the hook's post number `place` of the key, stamped so.
     #[must_use]
-    pub fn cancel_through(
-        hook: Carrier<carrier::Hook>,
-        key: verbatim_model::KeySeq,
-        place: u32,
-    ) -> Self {
-        Self(hook.stamp(key.get(), place, QueueEvent::Cancel(Some(key))))
+    pub fn cancel_through(key: verbatim_model::KeySeq, place: u32) -> Self {
+        Self(HookStamp.stamp(key.get(), place, QueueEvent::Cancel(Some(key))))
     }
 
     /// Shift's toggle: pauses speech where it is, or resumes it when
-    /// paused. It is the hook's post number `place` of key `key`, stamped by
-    /// `hook`.
+    /// paused. It is the hook's post number `place` of key `key`, stamped
+    /// so.
     #[must_use]
-    pub fn toggle_pause(
-        hook: Carrier<carrier::Hook>,
-        key: verbatim_model::KeySeq,
-        place: u32,
-    ) -> Self {
-        Self(hook.stamp(key.get(), place, QueueEvent::TogglePause))
+    pub fn toggle_pause(key: verbatim_model::KeySeq, place: u32) -> Self {
+        Self(HookStamp.stamp(key.get(), place, QueueEvent::TogglePause))
     }
 
     /// The key a key press's cancel names
@@ -197,7 +190,7 @@ pub(crate) fn post_outside(inbox: &dyn SpeechInbox, event: QueueEvent) -> Result
 #[cfg(test)]
 mod tests {
     use verbatim_model::KeySeq;
-    use verbatim_recording::recorder::{Carrier, Stamp, unrecorded};
+    use verbatim_recording::recorder::Stamp;
 
     use super::QueueItem;
 
@@ -207,12 +200,11 @@ mod tests {
     #[test]
     fn a_keys_posts_are_stamped_by_the_key_and_only_its_cancel_names_it() {
         let key = KeySeq::new(12);
-        let hook = Carrier::of(unrecorded());
-        let cancel = QueueItem::cancel_through(hook, key, 1);
+        let cancel = QueueItem::cancel_through(key, 1);
         assert_eq!(cancel.0.stamp(), Stamp::Key { seq: 12, place: 1 });
         assert_eq!(cancel.cancels_through(), Some(key));
         assert_eq!(cancel.speaks(), None);
-        let toggle = QueueItem::toggle_pause(hook, key, 2);
+        let toggle = QueueItem::toggle_pause(key, 2);
         assert_eq!(toggle.0.stamp(), Stamp::Key { seq: 12, place: 2 });
         assert_eq!(toggle.cancels_through(), None);
         assert_eq!(toggle.speaks(), None);

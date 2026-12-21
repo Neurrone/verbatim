@@ -175,9 +175,9 @@ pub fn run_core(
         pipe,
         fault,
         before,
+        recorder,
         dumps,
     } = start;
-    let recorder = before.recorder();
     fault.hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
     let (stamp, started, exiting, stops) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting);

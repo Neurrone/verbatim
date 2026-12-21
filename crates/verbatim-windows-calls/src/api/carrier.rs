@@ -64,12 +64,11 @@ carriers! {
     /// `receive` line of each message. The replay delivers each to Core at
     /// its `take`, from the replayed reader that sent it.
     Pipe,
-    /// The keyboard hook's: on its thread it stamps each post with its key's
-    /// number and place, and writes no line; on Core's thread it writes the
-    /// `key` lines of the records the hook pushed, in Core's wait, before a
-    /// dump and at a quit. The replay checks each key's decision against its
-    /// `key` line, and reads a post from its `take`.
-    Hook,
+    /// Core's thread's, for the keyboard hook's records: it writes the `key`
+    /// lines of those the hook pushed, in Core's wait, before a dump and at a
+    /// quit. The replay checks each key's decision against its `key` line.
+    /// The hook's own thread holds a [`HookStamp`] and never this.
+    Keys,
     /// What any other thread holds to post an item from outside: a launch's
     /// answer, an exit, a stop, a control request, speech's progress, a
     /// callback's event, a pipe's end; and, whichever thread posts it, a
@@ -108,7 +107,7 @@ carriers! {
 /// one end of its turns, [`Start`] and [`AtExit`].
 pub trait Shared: Carries {}
 impl Shared for Pipe {}
-impl Shared for Hook {}
+impl Shared for Keys {}
 impl Shared for Inbox {}
 impl Shared for Speech {}
 impl Shared for Part {}
@@ -159,10 +158,48 @@ impl<K: Carries, R> Carrier<K, R> {
         }
     }
 
-    /// The recorder it writes through.
-    #[must_use]
-    pub const fn recorder(&self) -> &'static R {
+    /// The recorder it writes through, for [`LiveTurns`](super::LiveTurns),
+    /// which takes a carrier's place.
+    pub(super) const fn through(&self) -> &'static R {
         self.recorder
+    }
+}
+
+/// A recorder whose own crate writes the lines this crate does not name.
+pub trait Owned {
+    /// What only the recorder's crate can make: its key to the recorder of a
+    /// carrier, so that no holder of one reaches another kind's lines or the
+    /// recorder's lock through it.
+    type Own;
+}
+
+impl<K: Carries, R: Owned> Carrier<K, R> {
+    /// The recorder it writes through, for the recorder's own crate.
+    #[must_use]
+    pub const fn recorder(&self, _: &R::Own) -> &'static R {
+        self.recorder
+    }
+}
+
+/// What the keyboard hook's thread holds: it stamps each of the hook's
+/// posts with its key's number and place. It holds no recorder, so the hook
+/// can neither write a line nor wait for the recorder's lock. The replay
+/// reads a post from its `take`.
+#[derive(Clone, Copy, Debug)]
+pub struct HookStamp;
+
+impl HookStamp {
+    /// `item`, the hook's post number `place` of the key numbered `seq`,
+    /// stamped by them, with no line written.
+    #[must_use]
+    pub const fn stamp<T>(self, seq: u64, place: u32, item: T) -> Stamped<T> {
+        Stamped::new(Stamp::Key { seq, place }, item)
+    }
+
+    /// The item a ring refused, given back to the hook.
+    #[must_use]
+    pub fn refused<T>(self, refused: Stamped<T>) -> T {
+        refused.into_item()
     }
 }
 
@@ -221,20 +258,5 @@ impl<R: Writes> Carrier<Pipe, R> {
     /// this writes of it.
     pub fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T> {
         stamped(item, |content| self.recorder.receive(at, content, Only(())))
-    }
-}
-
-impl<R> Carrier<Hook, R> {
-    /// `item`, the hook's post number `place` of the key numbered `seq`,
-    /// stamped by them, with no line written.
-    #[must_use]
-    pub const fn stamp<T>(&self, seq: u64, place: u32, item: T) -> Stamped<T> {
-        Stamped::new(Stamp::Key { seq, place }, item)
-    }
-
-    /// The item a ring refused, given back to the hook.
-    #[must_use]
-    pub fn refused<T>(&self, refused: Stamped<T>) -> T {
-        refused.into_item()
     }
 }

@@ -121,6 +121,7 @@ impl CoreInbox {
         OutsideInbox {
             inbox: self.inbox.clone(),
             carrier: Carrier::of(self.recorder),
+            recorder: self.recorder,
         }
     }
 
@@ -137,6 +138,7 @@ impl CoreInbox {
 pub struct OutsideInbox {
     inbox: Inbox<ToCore>,
     carrier: Carrier<carrier::Inbox>,
+    recorder: &'static Recorder,
 }
 
 impl OutsideInbox {
@@ -160,7 +162,7 @@ impl OutsideInbox {
     /// The process's recorder.
     #[must_use]
     pub fn recorder(&self) -> &'static Recorder {
-        self.carrier.recorder()
+        self.recorder
     }
 }
 

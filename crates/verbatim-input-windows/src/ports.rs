@@ -23,8 +23,8 @@ use verbatim_model::KeySeq;
 use verbatim_process::link::{RingPoster, RingRefused, RingSent};
 use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::Time;
-use verbatim_recording::recorder::carrier::Hook;
-use verbatim_recording::recorder::{Carrier, Stamped};
+use verbatim_recording::recorder::Stamped;
+use verbatim_recording::recorder::carrier::HookStamp;
 use verbatim_speech::QueueItem;
 
 use crate::KeyReport;
@@ -124,8 +124,8 @@ impl KeyPorts {
     /// from each key.
     ///
     /// They take no lock: the ring's push is wait-free, and a channel's
-    /// inbox does not type-check. Each post is stamped by `hook`, which
-    /// writes no line.
+    /// inbox does not type-check. Each post is stamped by a [`HookStamp`],
+    /// which holds no recorder, so the hook writes no line.
     ///
     /// ```compile_fail,E0308
     /// # use verbatim_input::FromHook;
@@ -133,20 +133,18 @@ impl KeyPorts {
     /// # use verbatim_input_windows::{KeyPorts, LastKey};
     /// # use verbatim_process::link::RootPort;
     /// # use verbatim_process::port_queue::port_queue;
-    /// # use verbatim_recording::recorder::{Carrier, unrecorded};
     /// let port = RootPort::<FromHook>::new().expect("a port");
     /// let (speech, _taken) = port_queue().expect("a port");
-    /// let _ = KeyPorts::to_core(port.inbox(), speech, Arc::new(LastKey::new()), Carrier::of(unrecorded()));
+    /// let _ = KeyPorts::to_core(port.inbox(), speech, Arc::new(LastKey::new()));
     /// ```
     #[must_use]
     pub fn to_core(
         core: RingPoster<Stamped<FromHook>>,
         speech: Poster<QueueItem>,
         last_key: Arc<LastKey>,
-        hook: Carrier<Hook>,
     ) -> Self {
         Self(Box::new(ToCore {
-            posts: Posts::new(core, speech, hook),
+            posts: Posts::new(core, speech),
             last_key,
         }))
     }
@@ -196,17 +194,12 @@ impl std::fmt::Debug for KeyPorts {
 pub(crate) trait CorePort: Send {
     /// What it carries.
     type Item: Send;
-    /// Sends `item`, the hook's post at `place`, stamped by `hook`, or gives
+    /// Sends `item`, the hook's post at `place`, stamped by it, or gives
     /// it back. A send whose item went but whose wake Windows refused
     /// gives the report Core is to be told of it, to post behind the item:
     /// Core's thread logs it, as the hook thread may not
     /// ([`FromHook::WakeRefused`]).
-    fn send(
-        &mut self,
-        item: Self::Item,
-        place: Place,
-        hook: Carrier<Hook>,
-    ) -> Result<Option<Self::Item>, Self::Item>;
+    fn send(&mut self, item: Self::Item, place: Place) -> Result<Option<Self::Item>, Self::Item>;
     /// Whether its taker is still there: after a send that gave its item
     /// back, true means it was refused for now, and a later send may
     /// succeed.
@@ -221,19 +214,14 @@ impl CorePort for RingPoster<Stamped<FromHook>> {
     type Item = FromHook;
 
     /// The item crosses stamped by its key's number and its place.
-    fn send(
-        &mut self,
-        item: FromHook,
-        place: Place,
-        hook: Carrier<Hook>,
-    ) -> Result<Option<FromHook>, FromHook> {
+    fn send(&mut self, item: FromHook, place: Place) -> Result<Option<FromHook>, FromHook> {
         let reports = !matches!(item, FromHook::WakeRefused { .. });
-        match RingPoster::send(self, place.stamp(hook, item)) {
+        match RingPoster::send(self, place.stamp(item)) {
             Ok(RingSent::Woken) => Ok(None),
             Ok(RingSent::Unwoken(error)) => Ok(reports.then(|| FromHook::WakeRefused {
                 os_error: error.raw_os_error(),
             })),
-            Err(RingRefused::Full(item) | RingRefused::Gone(item)) => Err(hook.refused(item)),
+            Err(RingRefused::Full(item) | RingRefused::Gone(item)) => Err(HookStamp.refused(item)),
         }
     }
 
@@ -253,8 +241,8 @@ pub(crate) struct Place {
 
 impl Place {
     /// `item`, stamped by this place.
-    fn stamp<T>(self, hook: Carrier<Hook>, item: T) -> Stamped<T> {
-        hook.stamp(self.key.get(), self.number, item)
+    fn stamp<T>(self, item: T) -> Stamped<T> {
+        HookStamp.stamp(self.key.get(), self.number, item)
     }
 }
 
@@ -295,7 +283,6 @@ struct ToCore {
 struct Posts<L: CorePort> {
     core: L,
     speech: Poster<QueueItem>,
-    hook: Carrier<Hook>,
     kept_speech: VecDeque<(SpeechPost, KeySeq, Place)>,
     kept_core: VecDeque<(L::Item, Option<KeySeq>, Place)>,
     /// The place of the last post made.
@@ -303,12 +290,11 @@ struct Posts<L: CorePort> {
 }
 
 impl<L: CorePort> Posts<L> {
-    /// Posts over `core` and `speech`, stamped by `hook`, nothing kept.
-    fn new(core: L, speech: Poster<QueueItem>, hook: Carrier<Hook>) -> Self {
+    /// Posts over `core` and `speech`, nothing kept.
+    fn new(core: L, speech: Poster<QueueItem>) -> Self {
         Self {
             core,
             speech,
-            hook,
             kept_speech: VecDeque::new(),
             kept_core: VecDeque::new(),
             last: Place {
@@ -385,10 +371,8 @@ impl<L: CorePort> Posts<L> {
     fn try_speech(&mut self, post: SpeechPost, key_seq: KeySeq, place: Place) -> bool {
         if !refused(true, Some(key_seq)) {
             let item = match post {
-                SpeechPost::Cancel(key) => QueueItem::cancel_through(self.hook, key, place.number),
-                SpeechPost::TogglePause => {
-                    QueueItem::toggle_pause(self.hook, place.key, place.number)
-                }
+                SpeechPost::Cancel(key) => QueueItem::cancel_through(key, place.number),
+                SpeechPost::TogglePause => QueueItem::toggle_pause(place.key, place.number),
             };
             if self.speech.send(item).is_ok() {
                 return false;
@@ -409,7 +393,7 @@ impl<L: CorePort> Posts<L> {
         let sent = if refused(false, key_seq) {
             Err(item)
         } else {
-            self.core.send(item, place, self.hook)
+            self.core.send(item, place)
         };
         match sent {
             Ok(report) => Ok(report),
@@ -494,7 +478,7 @@ mod tests {
     use verbatim_model::{CaretKey, GestureId};
     use verbatim_process::link::{RingTaker, RootPort};
     use verbatim_process::port_queue::{PortQueue, port_queue};
-    use verbatim_recording::recorder::{Stamp, unrecorded};
+    use verbatim_recording::recorder::Stamp;
 
     use super::*;
 
@@ -640,7 +624,7 @@ mod tests {
         let (speech, speech_taken) = port_queue().expect("the speech queue's port");
         let last_key = Arc::new(LastKey::new());
         (
-            KeyPorts::to_core(ring, speech, last_key, Carrier::of(unrecorded())),
+            KeyPorts::to_core(ring, speech, last_key),
             taker,
             port,
             speech_taken,
@@ -833,12 +817,7 @@ mod tests {
     impl CorePort for Unwoken {
         type Item = FromHook;
 
-        fn send(
-            &mut self,
-            item: FromHook,
-            _: Place,
-            _: Carrier<Hook>,
-        ) -> Result<Option<FromHook>, FromHook> {
+        fn send(&mut self, item: FromHook, _: Place) -> Result<Option<FromHook>, FromHook> {
             let reports = !matches!(item, FromHook::WakeRefused { .. });
             self.0.push(item);
             Ok(reports.then_some(FromHook::WakeRefused { os_error: Some(8) }))
@@ -869,7 +848,7 @@ mod tests {
             2,
         );
         let (speech, _speech_taken) = port_queue().expect("the speech queue's port");
-        let mut posts = Posts::new(Unwoken(Vec::new()), speech, Carrier::of(unrecorded()));
+        let mut posts = Posts::new(Unwoken(Vec::new()), speech);
         posts.speech(KeySpeechEffect::Cancel, key);
         posts.core(FromHook::Handled(1), None);
         assert_eq!(posts.core.0, [], "kept behind the refused cut");

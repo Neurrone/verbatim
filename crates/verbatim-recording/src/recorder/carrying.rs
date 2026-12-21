@@ -12,8 +12,24 @@ use crate::line::{
     ExitLine, GenerationLine, Json, KeyRecord, Kind, PartName, Pass, Recorded, Synth,
 };
 
-/// A [`carrier::Carrier`] that writes through a process's recorder.
+/// A [`carrier::Carrier`] that writes through a process's recorder, which no
+/// holder of one reaches:
+///
+/// ```compile_fail,E0061
+/// use verbatim_recording::recorder::{Carrier, Recorder, carrier::Keys};
+/// fn reached(keys: Carrier<Keys>) -> &'static Recorder {
+///     keys.recorder()
+/// }
+/// ```
 pub type Carrier<K> = carrier::Carrier<K, Recorder>;
+
+/// This crate's key to the recorder a [`Carrier`] writes through.
+#[derive(Debug)]
+pub struct Own(());
+
+impl carrier::Owned for Recorder {
+    type Own = Own;
+}
 
 /// A line of speech's, the synthesizer's or the audio device's, which no
 /// reducer takes back.
@@ -41,7 +57,13 @@ impl Observed {
     }
 }
 
-/// The keyboard hook's lines, written on Core's thread, never the hook's.
+/// The keyboard hook's lines, written on Core's thread, never the hook's,
+/// whose [`HookStamp`](carrier::HookStamp) writes none:
+///
+/// ```compile_fail,E0599
+/// use verbatim_recording::recorder::{KeyLines as _, carrier::HookStamp};
+/// HookStamp.lost(std::num::NonZeroU64::MIN);
+/// ```
 pub trait KeyLines {
     /// Writes a key's record, built only when the process records; one that
     /// cannot be written stops recording.
@@ -53,13 +75,13 @@ pub trait KeyLines {
     fn lost(&self, count: NonZeroU64);
 }
 
-impl KeyLines for Carrier<carrier::Hook> {
+impl KeyLines for Carrier<carrier::Keys> {
     fn key(&self, record: impl FnOnce() -> Result<KeyRecord, serde_json::Error>) {
-        self.recorder().observed(|| record().map(Kind::Key));
+        self.recorder(&Own(())).observed(|| record().map(Kind::Key));
     }
 
     fn lost(&self, count: NonZeroU64) {
-        self.recorder().lost(count);
+        self.recorder(&Own(())).lost(count);
     }
 }
 
@@ -72,7 +94,8 @@ pub trait SpeechLines {
 
 impl SpeechLines for Carrier<carrier::Speech> {
     fn observe(&self, line: impl FnOnce() -> Result<Observed, serde_json::Error>) {
-        self.recorder().observed(|| line().map(Observed::into_kind));
+        self.recorder(&Own(()))
+            .observed(|| line().map(Observed::into_kind));
     }
 }
 
@@ -87,11 +110,12 @@ pub trait GuardianLines {
 
 impl GuardianLines for Carrier<carrier::Guardian> {
     fn generation(&self, line: impl FnOnce() -> GenerationLine) {
-        self.recorder().observed(|| Ok(Kind::Generation(line())));
+        self.recorder(&Own(()))
+            .observed(|| Ok(Kind::Generation(line())));
     }
 
     fn exit(&self, line: impl FnOnce() -> ExitLine) {
-        self.recorder().observed(|| Ok(Kind::Exit(line())));
+        self.recorder(&Own(())).observed(|| Ok(Kind::Exit(line())));
     }
 }
 
@@ -115,10 +139,10 @@ pub trait Parts {
 
 impl Parts for Carrier<carrier::Part> {
     fn due(&self) -> Checkpoints<'static> {
-        self.recorder().checkpoint_due()
+        self.recorder(&Own(())).checkpoint_due()
     }
 
     fn part(&self, name: PartName, state: Json) -> Option<NonZeroU64> {
-        self.recorder().part(name, state)
+        self.recorder(&Own(())).part(name, state)
     }
 }
