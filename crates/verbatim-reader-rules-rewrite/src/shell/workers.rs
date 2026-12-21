@@ -1,8 +1,9 @@
 //! The workers a reader's shell holds, and the rules of what the root does
 //! with one, live and replayed: a job, an end or an abandonment of a worker
 //! the shell does not hold is a defect that ends the reader. Only this
-//! module looks a worker up or lets one go, so no shell has a rule of its
-//! own (Claude, 2026-12-22).
+//! module looks a worker up for what the root does, or lets one go, so no
+//! shell has a rule of its own (Claude, 2026-12-22). A shell reaches them
+//! for its own work alone: a checkpoint's items, cancels and the clean end.
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;

@@ -273,7 +273,7 @@ pub trait Link<E: Debug, S: Hears<E>> {
     /// It was not written.
     fn send(&mut self, message: S, by: &impl Sends) -> Result<(), Unsent>;
 
-    /// Its workers, which [`workers`]' rules alone look up.
+    /// Its workers, which [`workers`]' rules alone look up for an effect.
     fn workers(&mut self) -> &mut Workers<Self::Worker>;
 
     /// Starts worker `worker`.
