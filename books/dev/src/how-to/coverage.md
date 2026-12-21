@@ -116,6 +116,14 @@ driver dropped by the switch closes the host's pipes and kills nothing
 closed pipe, whenever that is. A host lost to a failure, one that hung,
 exited or answered out of turn, is still killed and writes no profile.
 
+Two of the guardian's tests expect a job's close to end a Core whose
+guardian is gone, so a coverage build leaves them out, each marked
+`#[cfg_attr(coverage, ignore)]` with its reason:
+`a_squatter_on_the_instance_pipe_is_ended`, whose launch waits for the
+ended squatter's Core to exit, and
+`the_end_of_the_session_writes_the_guardian_s_last_lines`, whose guardian
+exits first as the session ends. Nothing would end either Core there.
+
 The test binaries with a `main` of their own (`harness = false`, run by
 libtest-mimic) return their exit code from `main` rather than calling
 libtest-mimic's `exit()`: that calls `std::process::exit`, which on

@@ -145,7 +145,15 @@ fn a_replacing_launch_that_dies_leaves_verbatim_running() {
 /// a few milliseconds after its own exit, so the launch waits for the
 /// processes it started: the old Core has exited before the new one is
 /// created, by the kernel's own times, and the new one serves the pipe.
+///
+/// Left out of a coverage build, whose jobs do not kill on close: the ended
+/// squatter's Core would run on, and the launch wait for it
+/// (`books/dev/src/how-to/coverage.md`).
 #[test]
+#[cfg_attr(
+    coverage,
+    ignore = "a coverage build's job does not end the squatter's Core"
+)]
 fn a_squatter_on_the_instance_pipe_is_ended() {
     let names = Names::new("squatter");
     let copies = names.copies();

@@ -310,7 +310,15 @@ fn a_panic_of_the_guardian_is_a_line_the_harness_judges() {
 /// tells it, ends the guardian with its last lines, its closing line and its
 /// recording's `stopped` line. It is a copy with no recording process beside
 /// it, so its recording stays as it wrote it.
+///
+/// Left out of a coverage build, whose jobs do not kill on close: nothing
+/// would end Core after the guardian's own exit
+/// (`books/dev/src/how-to/coverage.md`).
 #[test]
+#[cfg_attr(
+    coverage,
+    ignore = "a coverage build's job does not end Core at the guardian's exit"
+)]
 fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
