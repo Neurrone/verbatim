@@ -80,6 +80,15 @@ pub(crate) fn may_drain_keys(text: &str) -> bool {
     }
 }
 
+/// The child whose launch the hand-off holding `text` tells Core of, by its
+/// launch's generation, if it is such a hand-off.
+pub(crate) fn launched(text: &str) -> Option<(PeerGeneration, LaunchedChild)> {
+    match serde_json::from_str(text) {
+        Ok(Item::Launched(launch, child)) => Some((launch, child)),
+        _ => None,
+    }
+}
+
 /// Whether the hand-off holding `text` is Core's own word of a child whose
 /// exit it could not wait for, which it posts once it has dumped it.
 pub(crate) fn ends_unwaited(text: &str) -> bool {

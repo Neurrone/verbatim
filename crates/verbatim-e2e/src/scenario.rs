@@ -62,10 +62,11 @@ use std::time::Duration;
 use verbatim_agent::protocol::{ListPosition, WindowInfo};
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request, StatusInfo};
+use verbatim_scenario::held::Level as Recorded;
 use verbatim_scenario::scenario::Step;
 
 use crate::agent_client::AgentClient;
-use crate::run_recording::RunFolder;
+use crate::run_recording::{Mark, RunFolder};
 use crate::speech::SpeechCollector;
 use crate::timeline::Timeline;
 use crate::{ENDPOINT_ENV, endpoint};
@@ -422,7 +423,16 @@ impl ScenarioRun {
     /// is done.
     pub(crate) fn mark_step(&mut self, step: &Step) -> io::Result<()> {
         match self.run_folders.last() {
-            Some((_, folder)) => folder.mark(&mut self.agent, step),
+            Some((_, folder)) => folder.mark(&mut self.agent, Mark::Step(step)),
+            None => Ok(()),
+        }
+    }
+
+    /// Marks the end of the last step in the current launch's recording, as
+    /// [`Self::mark_step`] marks a step.
+    pub(crate) fn mark_end(&mut self) -> io::Result<()> {
+        match self.run_folders.last() {
+            Some((_, folder)) => folder.mark(&mut self.agent, Mark::End),
             None => Ok(()),
         }
     }
@@ -593,13 +603,9 @@ impl ScenarioRun {
     /// an unrecorded one.
     #[must_use]
     pub fn recording_announcement(&self) -> Option<&'static str> {
-        match crate::run_recording::level() {
-            crate::run_recording::Level::Off => None,
-            crate::run_recording::Level::Detailed => Some("Recording enabled"),
-            crate::run_recording::Level::Video => {
-                Some("Recording with screen and audio capture enabled")
-            }
-        }
+        crate::run_recording::level()
+            .recorded()
+            .map(Recorded::announcement)
     }
 
     /// The Windows Terminal windows shown during the run by a process the

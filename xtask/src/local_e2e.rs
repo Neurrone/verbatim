@@ -1,4 +1,4 @@
-//! `cargo xtask e2e <scenario>... [--local-only] [--runs <n>]`: runs end-to-end scenarios
+//! `cargo xtask e2e <scenario>... [--local-only] [--runs <n>] [--keep-recording [--into <folder>]]`: runs end-to-end scenarios
 //! against this machine, each `n` times, with an agent this command starts
 //! and ends. The
 //! agent is this command's child, inside its job (`crate::contain`), so
@@ -24,6 +24,14 @@
 //! finds nothing to do (Claude, 2026-12-20). The first run after a build
 //! is still slower than the rest: it is the first launch of each new
 //! executable, each of Verbatim's processes starting later.
+//!
+//! `--keep-recording` runs one scenario once on this machine, recorded at
+//! `detailed`, and once it passes has `verbatim-scenario-replay --keep` keep
+//! its recording as the scenario's, or name each reason it may not
+//! (`docs/design/recording-from-a-running-verbatim.md`, "The runner"): the
+//! build that ran it replays it, so more scenarios or runs, another machine
+//! or another level are refused. `--into <folder>` keeps it there instead of
+//! beside the scenario. A recording not kept stays in the run's artifacts.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -39,6 +47,31 @@ use crate::agent::{Agent, ENDPOINT, PORT};
 /// Verbatim it launches.
 type Remote = (String, String);
 
+/// What a command line asks.
+#[derive(Debug, PartialEq, Eq)]
+struct Asked {
+    /// The scenarios, in order.
+    scenarios: Vec<String>,
+    /// How many times each runs.
+    runs: u32,
+    /// The other machine's agent and Verbatim folder, if they are named.
+    remote: Option<Remote>,
+    /// Where to keep the one run's recording, if it is kept.
+    keep: Option<Kept>,
+}
+
+/// Where a run's recording is kept.
+#[derive(Debug, PartialEq, Eq)]
+enum Kept {
+    /// Beside its scenario, as the scenario's recording.
+    Beside,
+    /// In this folder.
+    Into(String),
+}
+
+/// The level a kept recording is made at.
+const KEPT_LEVEL: &str = "detailed";
+
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -48,17 +81,18 @@ fn workspace() -> PathBuf {
 
 /// Runs the scenarios.
 pub fn run(args: &[String]) -> ExitCode {
-    let (scenarios, runs, remote) = match parse(args) {
-        Ok(parsed) => parsed,
+    let level = std::env::var(verbatim_e2e::run_recording::RECORD_ENV).ok();
+    let asked = match parse(args).and_then(|asked| kept_at(asked, level.as_deref())) {
+        Ok(asked) => asked,
         Err(message) => {
             eprintln!("{message}");
             eprintln!(
-                "usage: cargo xtask e2e <scenario>... [--local-only] [--runs <n>] [--endpoint <host:port> --verbatim-dir <folder>]"
+                "usage: cargo xtask e2e <scenario>... [--local-only] [--runs <n>] [--endpoint <host:port> --verbatim-dir <folder>] [--keep-recording [--into <folder>]]"
             );
             return ExitCode::from(2);
         }
     };
-    match run_all(&scenarios, runs, remote.as_ref()) {
+    match run_all(&asked) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(message) => {
@@ -68,25 +102,31 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-/// The scenarios named, how many times each runs, and the other machine's
-/// agent and Verbatim folder, if they are named.
-fn parse(args: &[String]) -> Result<(Vec<String>, u32, Option<Remote>), String> {
+/// What the command line `args` asks.
+fn parse(args: &[String]) -> Result<Asked, String> {
     let mut scenarios = Vec::new();
-    let mut runs = 1;
+    let mut runs = None;
     let (mut endpoint, mut verbatim_dir) = (None, None);
+    let (mut keep, mut into, mut local_only) = (false, None, false);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
-        if arg == "--endpoint" {
+        if arg == "--keep-recording" {
+            keep = true;
+        } else if arg == "--into" {
+            into = Some(args.next().ok_or("--into takes a folder")?.clone());
+        } else if arg == "--endpoint" {
             endpoint = Some(args.next().ok_or("--endpoint takes an address")?.clone());
         } else if arg == "--verbatim-dir" {
             verbatim_dir = Some(args.next().ok_or("--verbatim-dir takes a folder")?.clone());
         } else if arg == "--runs" {
-            runs = args
-                .next()
-                .and_then(|value| value.parse().ok())
-                .filter(|runs| *runs > 0)
-                .ok_or("--runs takes a count above zero")?;
+            runs = Some(
+                args.next()
+                    .and_then(|value| value.parse().ok())
+                    .filter(|runs| *runs > 0)
+                    .ok_or("--runs takes a count above zero")?,
+            );
         } else if arg == "--local-only" {
+            local_only = true;
             scenarios.extend(
                 verbatim_e2e::registry::every()
                     .filter(|def| def.local_only.is_some())
@@ -106,12 +146,59 @@ fn parse(args: &[String]) -> Result<(Vec<String>, u32, Option<Remote>), String> 
         (None, None) => None,
         _ => return Err("--endpoint and --verbatim-dir are given together".to_owned()),
     };
-    Ok((scenarios, runs, remote))
+    let keep = match (keep, into) {
+        (false, Some(_)) => return Err("--into goes with --keep-recording".to_owned()),
+        (false, None) => None,
+        (true, into) => {
+            // Its own build must replay the recording, so it is made here,
+            // once, of one scenario.
+            if scenarios.len() > 1 || local_only {
+                return Err("--keep-recording keeps one scenario's recording".to_owned());
+            }
+            if runs.is_some_and(|runs| runs > 1) {
+                return Err("--keep-recording keeps one run's recording".to_owned());
+            }
+            if remote.is_some() {
+                return Err(
+                    "--keep-recording keeps a run on this machine, which this build replays"
+                        .to_owned(),
+                );
+            }
+            Some(into.map_or(Kept::Beside, Kept::Into))
+        }
+    };
+    Ok(Asked {
+        scenarios,
+        runs: runs.unwrap_or(1),
+        remote,
+        keep,
+    })
 }
 
-/// Builds, starts the agent unless `remote` names one, and runs each
-/// scenario `runs` times, round after round; true when every run passed.
-fn run_all(scenarios: &[String], runs: u32, remote: Option<&Remote>) -> Result<bool, String> {
+/// `asked`, unless it keeps a recording and `level`, the level the
+/// environment asks for, is another than [`KEPT_LEVEL`].
+fn kept_at(asked: Asked, level: Option<&str>) -> Result<Asked, String> {
+    match level {
+        Some(level) if asked.keep.is_some() && level != KEPT_LEVEL => Err(format!(
+            "--keep-recording records at {KEPT_LEVEL}, and {}={level}",
+            verbatim_e2e::run_recording::RECORD_ENV
+        )),
+        Some(_) | None => Ok(asked),
+    }
+}
+
+/// Builds, starts the agent unless `asked` names one, and runs each
+/// scenario as many times as it asks, round after round, keeping the
+/// recording it asks to keep; true when every run passed and the recording was
+/// kept.
+fn run_all(asked: &Asked) -> Result<bool, String> {
+    let Asked {
+        scenarios,
+        runs,
+        remote,
+        keep,
+    } = asked;
+    let (runs, remote) = (*runs, remote.as_ref());
     let root = workspace();
     if remote.is_none() {
         crate::agent::build(&root)?;
@@ -145,7 +232,7 @@ fn run_all(scenarios: &[String], runs: u32, remote: Option<&Remote>) -> Result<b
         for scenario in scenarios {
             let log = logs.join(format!("{scenario}-{run}.log"));
             let started = Instant::now();
-            let passed = run_one(&root, scenario, &log, remote)?;
+            let passed = run_one(&root, scenario, &log, remote, keep.is_some())?;
             let seconds = started.elapsed().as_secs();
             all_passed &= passed;
             // Every run's artifacts are kept, its timeline with them, so a
@@ -160,9 +247,70 @@ fn run_all(scenarios: &[String], runs: u32, remote: Option<&Remote>) -> Result<b
                 log.display(),
                 kept.display()
             );
+            if let Some(kept_as) = keep {
+                // A run with no snapshot has nothing to hold its speech to.
+                let held = passed && result == Some(RunResult::Pass);
+                all_passed &= held && keep_recording(&root, scenario, &kept, kept_as)?;
+            }
         }
     }
     Ok(all_passed)
+}
+
+/// Has `verbatim-scenario-replay` keep the one recording among a run's
+/// artifacts, `kept`, where `kept_as` says; whether it was kept.
+fn keep_recording(
+    root: &Path,
+    scenario: &str,
+    kept: &Path,
+    kept_as: &Kept,
+) -> Result<bool, String> {
+    let folders = recordings(kept)?;
+    let [folder] = folders.as_slice() else {
+        println!(
+            "NOT KEPT: the recording of {scenario}: the run made {} recordings, and one is kept",
+            folders.len()
+        );
+        return Ok(false);
+    };
+    let folder = folder.display().to_string();
+    let mut args = vec!["--keep", scenario, &folder];
+    if let Kept::Into(into) = kept_as {
+        args.extend(["--into", into]);
+    }
+    let mut command = vec![
+        "run",
+        "--quiet",
+        "--package",
+        "verbatim-scenario-replay",
+        "--",
+    ];
+    command.extend(args);
+    let status = Command::new(env!("CARGO"))
+        .args(&command)
+        .current_dir(root)
+        .status()
+        .map_err(|error| format!("could not run cargo {}: {error}", command.join(" ")))?;
+    Ok(status.success())
+}
+
+/// The folders in `artifacts` that hold a sealed recording.
+fn recordings(artifacts: &Path) -> Result<Vec<PathBuf>, String> {
+    let entries = match fs::read_dir(artifacts) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(format!("{}: {error}", artifacts.display())),
+    };
+    let mut folders = Vec::new();
+    for entry in entries {
+        let path = entry
+            .map_err(|error| format!("{}: {error}", artifacts.display()))?
+            .path();
+        if path.join("recording.sqlite").is_file() {
+            folders.push(path);
+        }
+    }
+    Ok(folders)
 }
 
 /// What a batch line says of a run: its summary's result, with a failure's
@@ -222,12 +370,14 @@ fn cargo(root: &Path, args: &[&str]) -> Result<(), String> {
 }
 
 /// Runs `scenario` once, its output in `log`, against the agent `remote`
-/// names or this machine's; true when it passed.
+/// names or this machine's, at [`KEPT_LEVEL`] where it is to be kept; true
+/// when it passed.
 fn run_one(
     root: &Path,
     scenario: &str,
     log: &Path,
     remote: Option<&Remote>,
+    kept: bool,
 ) -> Result<bool, String> {
     let file = fs::File::create(log)
         .map_err(|error| format!("could not create {}: {error}", log.display()))?;
@@ -239,6 +389,9 @@ fn run_one(
         "VERBATIM_E2E_ENDPOINT",
         remote.map_or(ENDPOINT, |(endpoint, _)| endpoint.as_str()),
     );
+    if kept {
+        command.env(verbatim_e2e::run_recording::RECORD_ENV, KEPT_LEVEL);
+    }
     if let Some((_, folder)) = remote {
         let exe = Path::new(folder).join("verbatim.exe");
         command
@@ -271,18 +424,87 @@ fn run_one(
 mod tests {
     use std::fs;
 
-    use super::{RunResult, first_panic_line, keep_artifacts, outcome, parse};
+    use super::{
+        Asked, KEPT_LEVEL, Kept, RunResult, first_panic_line, keep_artifacts, kept_at, outcome,
+        parse, recordings,
+    };
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|&value| value.to_owned()).collect()
+    }
+
+    /// What a run of `scenarios` asks, `runs` times, on this machine.
+    fn asked(scenarios: &[&str], runs: u32) -> Asked {
+        Asked {
+            scenarios: args(scenarios),
+            runs,
+            remote: None,
+            keep: None,
+        }
     }
 
     #[test]
     fn scenarios_and_runs_are_read_in_any_order() {
         assert_eq!(
             parse(&args(&["a", "--runs", "3", "b"])),
-            Ok((args(&["a", "b"]), 3, None))
+            Ok(asked(&["a", "b"], 3))
         );
+    }
+
+    /// A recording is kept of one scenario's one run on this machine, at the
+    /// level the replay is held to, beside the scenario or where `--into`
+    /// says.
+    #[test]
+    fn a_recording_is_kept_of_one_run_here() {
+        let keep = |into: Option<&str>| Asked {
+            keep: Some(into.map_or(Kept::Beside, |into| Kept::Into(into.to_owned()))),
+            ..asked(&["a"], 1)
+        };
+        assert_eq!(parse(&args(&["a", "--keep-recording"])), Ok(keep(None)));
+        assert_eq!(
+            parse(&args(&["--keep-recording", "a", "--into", "f"])),
+            Ok(keep(Some("f")))
+        );
+        assert_eq!(
+            parse(&args(&["a", "--keep-recording", "--runs", "1"])),
+            Ok(keep(None))
+        );
+        for refused in [
+            &["a", "b", "--keep-recording"][..],
+            &["a", "--keep-recording", "--runs", "2"],
+            &["a", "--keep-recording", "--local-only"],
+            &[
+                "a",
+                "--keep-recording",
+                "--endpoint",
+                "h:1",
+                "--verbatim-dir",
+                "v",
+            ],
+            &["a", "--into", "f"],
+        ] {
+            assert!(parse(&args(refused)).is_err(), "{refused:?}");
+        }
+        assert!(kept_at(keep(None), Some("video")).is_err());
+        assert_eq!(kept_at(keep(None), Some(KEPT_LEVEL)), Ok(keep(None)));
+        assert_eq!(kept_at(keep(None), None), Ok(keep(None)));
+        assert_eq!(
+            kept_at(asked(&["a"], 1), Some("video")),
+            Ok(asked(&["a"], 1))
+        );
+    }
+
+    /// The recordings of a run are the folders among its artifacts that hold
+    /// a sealed one.
+    #[test]
+    fn a_runs_recordings_are_its_sealed_folders() {
+        let root = verbatim_test_temp::TempFolder::new("xtask-recordings");
+        assert_eq!(recordings(&root.join("none")), Ok(Vec::new()));
+        fs::create_dir_all(root.join("recording")).unwrap();
+        fs::create_dir_all(root.join("unsealed")).unwrap();
+        fs::write(root.join("recording").join("recording.sqlite"), "").unwrap();
+        fs::write(root.join("summary.txt"), "").unwrap();
+        assert_eq!(recordings(&root), Ok(vec![root.join("recording")]));
     }
 
     #[test]
@@ -295,11 +517,10 @@ mod tests {
                 "--verbatim-dir",
                 r"C:\Verbatim"
             ])),
-            Ok((
-                args(&["a"]),
-                1,
-                Some(("10.0.0.2:44001".to_owned(), r"C:\Verbatim".to_owned()))
-            ))
+            Ok(Asked {
+                remote: Some(("10.0.0.2:44001".to_owned(), r"C:\Verbatim".to_owned())),
+                ..asked(&["a"], 1)
+            })
         );
         assert!(parse(&args(&["a", "--endpoint", "10.0.0.2:44001"])).is_err());
         assert!(parse(&args(&["a", "--verbatim-dir", r"C:\Verbatim"])).is_err());
@@ -308,7 +529,7 @@ mod tests {
     #[test]
     fn no_scenario_or_a_zero_count_is_refused() {
         assert!(parse(&args(&["--runs", "2"])).is_err());
-        let (local, _, _) = parse(&args(&["--local-only"])).unwrap();
+        let local = parse(&args(&["--local-only"])).unwrap().scenarios;
         assert!(
             local.iter().any(|name| name == "notepad_caret"),
             "{local:?}"

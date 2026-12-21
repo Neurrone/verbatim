@@ -1,7 +1,8 @@
 //! Scenarios as files: the scenario
 //! file parsed into types that hold only a valid scenario ([`scenario`]),
 //! the speech files written beside it ([`speech`]), the snapshot written
-//! from what Verbatim said ([`accept`]), the walk that finds every
+//! from what Verbatim said ([`accept`]), the comparison of what a run or its
+//! recording said with that snapshot ([`held`]), the walk that finds every
 //! scenario with the checks on its files ([`files`]). It builds on every
 //! host and runs nothing; `verbatim-e2e` runs scenarios.
 //!
@@ -33,6 +34,7 @@
 
 pub mod accept;
 pub mod files;
+pub mod held;
 pub mod scenario;
 pub mod speech;
 pub mod text;

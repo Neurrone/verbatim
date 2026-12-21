@@ -299,8 +299,18 @@ pub(crate) fn video(path: &Path) -> Result<Option<Video>, LoadDbError> {
     Ok(Some(Video { lines, torn }))
 }
 
+/// The runner's markers in the sealed recording at `path`, by time; none in a
+/// recording no scenario made.
+///
+/// # Errors
+///
+/// The database cannot be read, or holds a marker that does not parse.
+pub fn markers(path: &Path) -> Result<Vec<PlacedMarker>, LoadDbError> {
+    markers_in(&open(path)?)
+}
+
 /// The runner's markers `db` holds, by time.
-fn markers(db: &Connection) -> Result<Vec<PlacedMarker>, LoadDbError> {
+fn markers_in(db: &Connection) -> Result<Vec<PlacedMarker>, LoadDbError> {
     let rows: Vec<(i64, i64, String)> = db
         .prepare("SELECT place, t, json FROM marker ORDER BY t, place")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
@@ -326,7 +336,7 @@ fn markers(db: &Connection) -> Result<Vec<PlacedMarker>, LoadDbError> {
 fn print_marker(placed: &PlacedMarker, out: &mut dyn Write) -> Result<(), LoadDbError> {
     let content = serde_json::to_string(&placed.marker).map_err(|error| LoadDbError::Row {
         table: "marker",
-        row: placed.marker.step.clone(),
+        row: placed.marker.did.to_string(),
         why: error.to_string(),
     })?;
     let line = format!(
@@ -351,7 +361,7 @@ pub fn print_lines(path: &Path, out: &mut dyn Write) -> Result<(), LoadDbError> 
          FROM lines",
     )?;
     let mut rows = query.query([])?;
-    let mut markers = markers(&db)?.into_iter().peekable();
+    let mut markers = markers_in(&db)?.into_iter().peekable();
     let text = |value: Option<String>| -> Result<String, LoadDbError> {
         match value {
             Some(value) => serde_json::to_string(&value).map_err(|error| LoadDbError::Row {

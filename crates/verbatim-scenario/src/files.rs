@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::scenario::{Reference, Scenario};
-use crate::speech::{self, Both, Expected};
+use crate::speech::{self, Both, Expected, Steps};
 
 /// The folders whose features hold scenarios, from the repository's root.
 const ROOTS: [&str; 2] = [
@@ -20,7 +20,7 @@ pub const SNAPSHOT: &str = "snapshot.txt";
 pub const NVDA: &str = "nvda.txt";
 
 /// A scenario and where it is.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     /// The scenario.
     pub scenario: Scenario,
@@ -33,6 +33,21 @@ impl Found {
     #[must_use]
     pub fn folder(&self) -> PathBuf {
         self.beside.join(&self.scenario.name)
+    }
+
+    /// The scenario's snapshot; none while it has none.
+    ///
+    /// # Errors
+    ///
+    /// Its file cannot be read or is no snapshot, naming it.
+    pub fn snapshot(&self) -> Result<Option<Steps<Expected>>, String> {
+        let mut problems = Vec::new();
+        let folder = self.folder();
+        let snapshot = read(&folder, SNAPSHOT, speech::parse_snapshot, &mut problems);
+        match problems.pop() {
+            Some(problem) => Err(format!("{}: {problem}", folder.display())),
+            None => Ok(snapshot),
+        }
     }
 }
 

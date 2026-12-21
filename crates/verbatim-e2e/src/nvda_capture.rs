@@ -12,7 +12,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::scenario_file::{says, spoken};
+use crate::scenario_file::{says, spoken_here};
 use crate::timeline::Timeline;
 use serde::Deserialize;
 use verbatim_scenario::scenario::{Action, Evidence, Keys, Step};
@@ -193,7 +193,7 @@ impl Log {
             .filter_map(|entry| match &entry.did {
                 Did::Say(number, text) => {
                     let heard = self.0.iter().any(|other| other.did == Did::Said(*number));
-                    let text = spoken(text);
+                    let text = spoken_here(text);
                     Some(if heard {
                         Line::Say(text)
                     } else {

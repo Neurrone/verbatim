@@ -3,7 +3,6 @@
 //! runs, and Verbatim's live run ([`Live`]), each step of which is held to
 //! the snapshot. NVDA's recording runs are in [`crate::nvda_run`].
 
-use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -12,10 +11,11 @@ use std::time::Duration;
 
 use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
+use verbatim_scenario::held::{Held, Run, Said, spoken};
 use verbatim_scenario::scenario::{
     Action, Check, Evidence, Fault, Fixture, Keys, Start, Step, Text,
 };
-use verbatim_scenario::speech::{self, Both, Expected, Line, Steps, listed};
+use verbatim_scenario::speech;
 
 use crate::artifacts;
 use crate::scenario::{
@@ -46,11 +46,10 @@ pub fn walked() -> &'static [Found] {
     })
 }
 
-/// What either reader said as the speech files hold it: with `{run}` in place
-/// of this run's token, and with no white space around it, which is not heard
-/// (NVDA removes it, `speech/speech.py`, `processText`).
-pub(crate) fn spoken(said: &str) -> String {
-    speech::without_token(said.trim(), run_token())
+/// What either reader said as the speech files hold it ([`spoken`]), this
+/// run's token its own.
+pub(crate) fn spoken_here(said: &str) -> String {
+    spoken(said, run_token())
 }
 
 /// Whether `said` holds `text`, whatever white space is in either: NVDA breaks
@@ -380,23 +379,18 @@ fn held(until: &Evidence, scenario: &mut ScenarioRun) -> io::Result<()> {
 pub struct Live {
     found: &'static Found,
     windows: Windows,
-    /// `None` until the scenario has one.
-    snapshot: Option<Steps<Expected>>,
-    /// NVDA's worlds whose snapshot the run has said so far, from 0.
-    worlds: Vec<usize>,
-    said: Steps<Expected>,
+    /// What it said, held to the scenario's snapshot, if it has one.
+    held: Held<'static>,
 }
 
 impl Live {
     pub(crate) fn set_up(found: &'static Found, scenario: &mut ScenarioRun) -> io::Result<Self> {
-        let path = found.folder().join(files::SNAPSHOT);
-        let snapshot = if path.exists() {
-            let parsed = speech::parse_snapshot(&fs::read_to_string(&path)?);
-            let refused = |error| io::Error::other(format!("{}: {error}", path.display()));
-            Some(parsed.map_err(refused)?)
-        } else {
-            None
+        let snapshot = found.snapshot().map_err(io::Error::other)?;
+        let run = Run {
+            token: run_token().to_owned(),
+            level: crate::run_recording::level().recorded(),
         };
+        let held = Held::new(&found.scenario, snapshot, run);
         scenario.speech().collect_only();
         // The reader's start is the body's first step, whose speech it is.
         // Such a scenario's fixture opened before the reader started
@@ -407,9 +401,7 @@ impl Live {
             return Ok(Self {
                 found,
                 windows: Windows::default(),
-                snapshot,
-                worlds: vec![0, 1],
-                said: Vec::new(),
+                held,
             });
         }
         // Each fixture's opening is waited for by the line that says it is
@@ -432,9 +424,7 @@ impl Live {
         let live = Self {
             found,
             windows,
-            snapshot,
-            worlds: vec![0, 1],
-            said: Vec::new(),
+            held,
         };
         Ok(live)
     }
@@ -470,15 +460,7 @@ impl Live {
                 .windows
                 .step(step, scenario, speaking)
                 .map_err(|error| error.to_string())
-                .and_then(|()| {
-                    // A Core started after a fault starts as any does,
-                    // with the start sound and the recording's announcement.
-                    let starts = matches!(
-                        step.action,
-                        Action::StartReader | Action::Fault(Fault::Core(_))
-                    );
-                    self.hear((&heading, starts), heard, end, scenario)
-                })
+                .and_then(|()| self.hear(step, heard, end, scenario))
                 .unwrap_or_else(|problem| panic!("{heading}: {problem}"));
             if matches!(step.action, Action::Fault(Fault::Core(_))) {
                 scenario.restart_spoken(&heard);
@@ -489,6 +471,11 @@ impl Live {
         if !scenario.exited() {
             let late = scenario.take_all_queued();
             assert!(late.is_empty(), "said after the last step: {late:?}");
+            // What Verbatim says from here on, as the run's windows close, is
+            // no step's.
+            if let Err(error) = scenario.mark_end() {
+                panic!("the steps' end could not be marked: {error}");
+            }
         }
         match self.found.scenario.check {
             Some(Check::ExitCode(code)) => {
@@ -500,7 +487,7 @@ impl Live {
             // Checked once the run's logs are collected (`crate::registry`).
             Some(Check::Traced) | None => {}
         }
-        if self.snapshot.is_some() {
+        if self.held.has_snapshot() {
             return Walked::HeldToSnapshot;
         }
         assert!(
@@ -518,7 +505,7 @@ impl Live {
     /// some world that the steps before it met too, and returns it all.
     fn hear(
         &mut self,
-        (heading, starts): (&str, bool),
+        step: &Step,
         mut heard: Vec<Heard>,
         end: StepEnd,
         scenario: &mut ScenarioRun,
@@ -526,14 +513,13 @@ impl Live {
         if end == StepEnd::End {
             heard.extend(scenario.take_to_the_end()?);
             return self
-                .keep((heading, starts), &heard, Duration::ZERO, scenario)
+                .keep(step, &heard, Duration::ZERO, scenario)
                 .map(|()| heard);
         }
         heard.extend(scenario.speech().take_collected());
-        let expected = self.expected(heading)?;
-        while let Some(expected) = &expected {
-            let lines: Vec<Line> = heard.iter().map(|said| line(said, None)).collect();
-            if !more_to_come(&self.worlds, expected, &lines) {
+        loop {
+            let so_far: Vec<Said> = heard.iter().map(|heard| said(heard, None)).collect();
+            if !self.held.more_to_come(step, &so_far)? {
                 break;
             }
             heard.push({
@@ -542,68 +528,39 @@ impl Live {
             });
         }
         heard.extend(scenario.take_until_idle());
-        self.keep(
-            (heading, starts),
-            &heard,
-            scenario.speech().bound(),
-            scenario,
-        )
-        .map(|()| heard)
+        self.keep(step, &heard, scenario.speech().bound(), scenario)
+            .map(|()| heard)
     }
 
-    /// The snapshot's speech for the step headed `heading`, in both
-    /// worlds; `None` while the scenario has no snapshot.
-    fn expected(&self, heading: &str) -> Result<Option<[Vec<Line>; 2]>, String> {
-        match &self.snapshot {
-            None => Ok(None),
-            Some(steps) => {
-                let step = steps.iter().find(|(of, _)| of == heading);
-                Ok(Some(
-                    step.ok_or("the snapshot does not have it")?
-                        .1
-                        .speech
-                        .0
-                        .clone(),
-                ))
-            }
-        }
-    }
-
-    /// Keeps what was `heard` at one step among the artifacts, each
-    /// utterance's ending waited for up to `wait`, and holds it to the
-    /// snapshot of some world that the steps before it met too; at the
-    /// reader's start, `starts`, after taking out the recording's
-    /// announcement.
+    /// Holds what was `heard` at one step to the snapshot ([`Held::step`]),
+    /// each utterance's ending waited for up to `wait`, and keeps what the
+    /// run said so far among the artifacts.
     fn keep(
         &mut self,
-        (heading, starts): (&str, bool),
+        step: &Step,
         heard: &[Heard],
         wait: Duration,
         scenario: &mut ScenarioRun,
     ) -> Result<(), String> {
-        let expected = self.expected(heading)?;
-        let mut lines = Vec::new();
-        for said in heard {
-            let ending = scenario.speech().ending_of(said, wait);
-            let ending = ending.ok_or_else(|| format!("{:?} did not end", said.text))?;
-            lines.push(line(said, Some(&ending)));
-        }
-        if starts && let Some(announcement) = scenario.recording_announcement() {
-            take_announcement(&mut lines, &spoken(announcement))?;
-        }
-        let problem =
-            expected.and_then(|expected| kept_worlds(&mut self.worlds, &expected, &lines));
-        let expected = Expected {
-            speech: Both([lines.clone(), lines]),
-            differs: None,
-        };
-        self.said.push((heading.to_owned(), expected));
+        let whole: Vec<Said> = heard
+            .iter()
+            .map(|heard| {
+                let ending = scenario.speech().ending_of(heard, wait);
+                said(heard, ending)
+            })
+            .collect();
+        let judged = self.held.step(step, &whole);
         let name = &self.found.scenario.name;
         let dir = artifacts::scenario_dir(&artifacts::artifacts_root(), name);
         fs::create_dir_all(&dir)
-            .and_then(|()| fs::write(dir.join(SAID), speech::write_snapshot(name, &self.said)))
+            .and_then(|()| {
+                fs::write(
+                    dir.join(SAID),
+                    speech::write_snapshot(name, self.held.said()),
+                )
+            })
             .map_err(|error| format!("{SAID}: {error}"))?;
-        problem.map_or(Ok(()), Err)
+        judged
     }
 }
 
@@ -626,147 +583,20 @@ enum StepEnd {
     End,
 }
 
-/// Whether more of a step's speech is to come after `lines`: some world
-/// still met has its snapshot's start in them and more left, and none is
-/// whole, since once one is whole what follows comes with the idle report.
-fn more_to_come(worlds: &[usize], expected: &[Vec<Line>; 2], lines: &[Line]) -> bool {
-    let left: Vec<usize> = worlds
-        .iter()
-        .filter_map(|world| left(&expected[*world], lines))
-        .collect();
-    !left.is_empty() && !left.contains(&0)
-}
-
-/// Holds a step's whole `lines` to the snapshot of the `worlds` the steps
-/// before it met, keeping the worlds whose snapshot they are; the
-/// difference, when none is left.
-fn kept_worlds(
-    worlds: &mut Vec<usize>,
-    expected: &[Vec<Line>; 2],
-    lines: &[Line],
-) -> Option<String> {
-    let mut differs = format!("Verbatim said\n{}", listed(lines));
-    for world in worlds.iter() {
-        let snapshot = listed(&expected[*world]);
-        let _ = write!(
-            differs,
-            "and its snapshot on world {} is\n{snapshot}",
-            world + 1
-        );
-    }
-    worlds.retain(|world| expected[*world] == lines);
-    worlds.is_empty().then_some(differs)
-}
-
-/// How many of `expected`'s lines are left to say after `lines`, however
-/// those ended; `None` when they are not its start.
-fn left(expected: &[Line], lines: &[Line]) -> Option<usize> {
-    let mut both = expected.iter().zip(lines);
-    let left = expected.len().checked_sub(lines.len());
-    left.filter(|_| both.all(|(expected, line)| expected.says_as(line)))
-}
-
-/// Takes the recording's announcement, `announcement`, out of the first
-/// step's `lines`, since it is the run's level and not the scenario's
-/// speech, after holding it to its rule: heard in full, right after the
-/// start sound and before the focus.
-fn take_announcement(lines: &mut Vec<Line>, announcement: &str) -> Result<(), String> {
-    let said = |line: &Line| match line {
-        Line::Say(text) | Line::Cut(text) => text == announcement,
-        Line::Sound(_) | Line::Tone { .. } => false,
-    };
-    match lines.iter().position(said) {
-        Some(1) if lines.first() == Some(&Line::Sound("start".to_owned())) => {
-            match lines.remove(1) {
-                Line::Say(_) => Ok(()),
-                cut @ (Line::Cut(_) | Line::Sound(_) | Line::Tone { .. }) => Err(format!(
-                    "the recording's announcement was not heard in full: {cut:?}"
-                )),
-            }
-        }
-        Some(at) => Err(format!(
-            "the recording's announcement was said at {at}, not right after the start sound: {lines:?}"
-        )),
-        None => Err(format!(
-            "the recording's announcement was not said: {lines:?}"
-        )),
-    }
-}
-
-/// What Verbatim said as a line of the snapshot, cut off when it ended so,
-/// and taken as heard in full while it has no ending.
-fn line(heard: &Heard, ending: Option<&UtteranceEnding>) -> Line {
-    if let Some(sound) = heard.text.strip_prefix("sound: ") {
-        return Line::Sound(sound.to_owned());
-    }
-    let said = spoken(&heard.text);
-    match ending {
-        None | Some(UtteranceEnding::Completed) => Line::Say(said),
-        Some(_) => Line::Cut(said),
+/// What was `heard`, for the comparison, with how it ended, if it has.
+fn said(heard: &Heard, ending: Option<UtteranceEnding>) -> Said {
+    match heard.text.strip_prefix("sound: ") {
+        Some(sound) => Said::Sound(sound.to_owned()),
+        None => Said::Utterance {
+            text: heard.text.clone(),
+            ending,
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The first step's announcement is taken out when heard in full right
-    /// after the start sound, and refused when cut or out of place.
-    #[test]
-    fn the_announcement_is_taken_only_when_heard_in_its_place() {
-        let start = || Line::Sound("start".to_owned());
-        let say = |text: &str| Line::Say(text.to_owned());
-        let mut lines = vec![start(), say("rec"), say("focus")];
-        assert_eq!(take_announcement(&mut lines, "rec"), Ok(()));
-        assert_eq!(lines, [start(), say("focus")]);
-        let mut cut = vec![start(), Line::Cut("rec".to_owned()), say("focus")];
-        assert!(take_announcement(&mut cut, "rec").is_err());
-        let mut late = vec![start(), say("focus"), say("rec")];
-        assert!(take_announcement(&mut late, "rec").is_err());
-        assert!(take_announcement(&mut vec![start()], "rec").is_err());
-    }
-
-    #[test]
-    fn a_live_run_waits_for_the_rest_of_a_worlds_speech() {
-        let say = |text: &str| Line::Say(text.to_owned());
-        let expected = [say("a"), Line::Cut("b".to_owned())];
-        assert_eq!(left(&expected, &[]), Some(2));
-        assert_eq!(left(&expected, &[say("a")]), Some(1));
-        assert_eq!(left(&expected, &[say("b")]), None);
-        // An utterance still playing has no ending to judge.
-        assert_eq!(left(&expected, &[say("a"), say("b")]), Some(0));
-        assert_eq!(left(&expected, &[say("a"), say("b"), say("c")]), None);
-    }
-
-    #[test]
-    fn a_step_waits_while_a_world_still_met_has_more_and_none_is_whole() {
-        let say = |text: &str| Line::Say(text.to_owned());
-        let expected = [vec![say("a"), say("b")], vec![say("a")]];
-        // World 2 is whole at "a": the rest comes with the idle report.
-        assert!(!more_to_come(&[0, 1], &expected, &[say("a")]));
-        // World 2 no longer met, world 1 has "b" to come.
-        assert!(more_to_come(&[0], &expected, &[say("a")]));
-        assert!(!more_to_come(&[0], &expected, &[say("a"), say("b")]));
-        // Speech that is no world's start waits for nothing more.
-        assert!(!more_to_come(&[0, 1], &expected, &[say("c")]));
-    }
-
-    #[test]
-    fn a_step_keeps_the_worlds_whose_snapshot_it_said_whole() {
-        let say = |text: &str| Line::Say(text.to_owned());
-        let expected = [vec![say("a"), say("b")], vec![say("a")]];
-        let mut worlds = vec![0, 1];
-        assert_eq!(kept_worlds(&mut worlds, &expected, &[say("a")]), None);
-        assert_eq!(worlds, [1]);
-        // A step's speech that is no world's fails, naming every world
-        // still met.
-        let problem = kept_worlds(&mut worlds, &expected, &[say("c")]);
-        assert_eq!(
-            problem.as_deref(),
-            Some("Verbatim said\n  say c\nand its snapshot on world 2 is\n  say a\n")
-        );
-        assert_eq!(worlds, [0usize; 0]);
-    }
 
     #[test]
     fn a_readers_words_hold_a_title_however_it_is_broken() {
@@ -775,6 +605,5 @@ mod tests {
             "verbatim-e2e-x-mwp1l"
         ));
         assert!(!says("terminal", "verbatim-e2e-x-mwp1l"));
-        assert_eq!(spoken("text editor alpha\r\n"), "text editor alpha");
     }
 }

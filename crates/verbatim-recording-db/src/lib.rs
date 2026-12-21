@@ -40,7 +40,7 @@ mod state;
 mod write;
 
 pub use files::{Beside, Files, ListedFile, files, print_files};
-pub use read::{LoadDbError, load, print_lines};
+pub use read::{LoadDbError, load, markers, print_lines};
 pub use state::{FolderState, SealedFolder, Unsealed};
 pub use write::SealFolderError;
 

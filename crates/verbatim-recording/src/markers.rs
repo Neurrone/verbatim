@@ -1,6 +1,6 @@
 //! The runner's own file, `markers.jsonl`: what a scenario's runner did and
-//! when, one JSON object a line, a line for each step, written before the
-//! step's input is sent. A marker holds the recorded machine's raw
+//! when, one JSON object a line: a line for each step, written before the
+//! step's input is sent, and one for the last step's end. A marker holds the recorded machine's raw
 //! performance counter, since the runner has no reading of the run's
 //! clock; sealing places it there by the recording's header.
 
@@ -13,18 +13,46 @@ use crate::line::{Header, placed};
 /// The file's name in a recording's folder.
 pub const MARKERS: &str = "markers.jsonl";
 
-/// One line of `markers.jsonl`: a step about to be done.
+/// One line of `markers.jsonl`: what the runner did.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Marker {
     /// The recorded machine's raw performance counter, read before the
     /// step's input was sent.
     pub counter: i64,
-    /// Which step, as its heading in the scenario's speech files begins:
-    /// `step 2`.
-    pub step: String,
-    /// What it does, all its actions in order, as its heading goes on.
-    pub act: String,
+    /// The token of the runner's run, which the names of what its scenario
+    /// opened hold, and so what Verbatim said of them.
+    pub run: String,
+    /// What it did.
+    pub did: Did,
+}
+
+/// What a runner did.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Did {
+    /// A step is about to be done.
+    Step {
+        /// Which, as its heading in the scenario's speech files begins:
+        /// `step 2`.
+        name: String,
+        /// What it does, all its actions in order, as its heading goes on.
+        act: String,
+    },
+    /// The last step ended, all it said heard: what Verbatim says after is
+    /// no step's. A run whose last step ends with Verbatim's exit has none,
+    /// since Verbatim has gone.
+    End,
+}
+
+/// A step as its heading in the scenario's speech files.
+impl fmt::Display for Did {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Step { name, act } => write!(f, "{name}: {act}"),
+            Self::End => f.write_str("the end of the steps"),
+        }
+    }
 }
 
 impl Marker {
@@ -140,8 +168,11 @@ mod tests {
     fn marker(counter: i64) -> Marker {
         Marker {
             counter,
-            step: "step 1".to_owned(),
-            act: "press alt".to_owned(),
+            run: "mwp1l".to_owned(),
+            did: Did::Step {
+                name: "step 1".to_owned(),
+                act: "press alt".to_owned(),
+            },
         }
     }
 
@@ -150,7 +181,7 @@ mod tests {
         let text = marker(30).text().unwrap();
         assert_eq!(
             text,
-            "{\"counter\":30,\"step\":\"step 1\",\"act\":\"press alt\"}\n"
+            "{\"counter\":30,\"run\":\"mwp1l\",\"did\":{\"step\":{\"name\":\"step 1\",\"act\":\"press alt\"}}}\n"
         );
         let both = format!("{text}{}", marker(45).text().unwrap());
         let placed = |t, counter| PlacedMarker {

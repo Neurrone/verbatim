@@ -60,6 +60,10 @@ mod readers;
 #[path = "guardian/recorded.rs"]
 mod recorded;
 
+/// Whether a recorded run is kept as its scenario's recording.
+#[path = "guardian/kept.rs"]
+mod kept;
+
 /// Whether Windows Error Reporting handles each process's crashes.
 #[path = "guardian/error_mode.rs"]
 mod error_mode;

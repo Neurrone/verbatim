@@ -333,7 +333,7 @@ fn usage() {
         "  recording open  say which extra files a sealed recording has, as recording print does, then replay it with the scenario replay's checks (cargo xtask recording open <recording.sqlite or its folder>)"
     );
     eprintln!(
-        "  scenario replay  replay scenarios' recordings of Verbatim's own runs, twice each, and fail on a miss or where the two replays differ (cargo xtask scenario replay [<name>...] [--exact])"
+        "  scenario replay  replay scenarios' recordings of Verbatim's own runs, twice each, and fail on a miss, where the two replays differ, or where a recording's speech is not its scenario's snapshot (cargo xtask scenario replay [<name>...] [--exact])"
     );
     #[cfg(windows)]
     eprintln!(
@@ -377,7 +377,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  e2e   run end-to-end scenarios against this machine with an agent it starts and ends (cargo xtask e2e <scenario>... [--runs <n>])"
+        "  e2e   run end-to-end scenarios against this machine with an agent it starts and ends (cargo xtask e2e <scenario>... [--runs <n>]); --keep-recording keeps one run's recording as the scenario's where nothing refuses it (cargo xtask e2e <scenario> --keep-recording [--into <folder>])"
     );
     #[cfg(windows)]
     eprintln!(

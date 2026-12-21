@@ -13,12 +13,14 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use verbatim_recording::account::Account;
-use verbatim_recording::markers::{MARKERS, Marker};
+use verbatim_recording::markers::{Did, MARKERS, Marker};
 use verbatim_recording::video::VideoEnd;
 use verbatim_recording_db::{DATABASE, files, load, video_of};
+use verbatim_scenario::held::Level as Recorded;
 use verbatim_scenario::scenario::{Action, Step};
 
 use crate::agent_client::AgentClient;
+use crate::scenario::run_token;
 
 /// The run's recording level: unset or `video`, `detailed`, or `off`
 /// ([`level`]).
@@ -68,31 +70,12 @@ impl Level {
         }
     }
 
-    /// The level's name on Verbatim's command line; none at `off`.
-    fn recorded(self) -> Option<Recorded> {
+    /// What Verbatim records at; none at `off`.
+    pub(crate) fn recorded(self) -> Option<Recorded> {
         match self {
             Self::Off => None,
             Self::Detailed => Some(Recorded::Detailed),
             Self::Video => Some(Recorded::Video),
-        }
-    }
-}
-
-/// A level that records.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Recorded {
-    /// `--record detailed`.
-    Detailed,
-    /// `--record video`.
-    Video,
-}
-
-impl Recorded {
-    /// Its name on Verbatim's command line.
-    fn flag(self) -> &'static str {
-        match self {
-            Self::Detailed => "detailed",
-            Self::Video => "video",
         }
     }
 }
@@ -112,6 +95,15 @@ pub fn level() -> Level {
         }
     };
     Level::parse(value.as_deref()).unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// What a runner marks in its recording.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Mark<'a> {
+    /// A step about to be done.
+    Step(&'a Step),
+    /// The last step's end.
+    End,
 }
 
 /// One launch's recording folder on the agent's machine.
@@ -155,21 +147,31 @@ impl RunFolder {
         }))
     }
 
-    /// Adds `step`'s marker to the folder's `markers.jsonl`: called before
+    /// Adds `mark`'s marker to the folder's `markers.jsonl`: called before
     /// the step's input is sent. The step that starts the reader is marked
     /// once it has started, with the counter read before the launch, since
     /// the guardian refuses a folder that is not empty (Claude,
     /// 2026-12-22).
-    pub(crate) fn mark(&self, agent: &mut AgentClient, step: &Step) -> io::Result<()> {
-        let counter = if step.action == Action::StartReader {
-            self.counter
-        } else {
-            agent.read_counter()?
+    pub(crate) fn mark(&self, agent: &mut AgentClient, mark: Mark<'_>) -> io::Result<()> {
+        let (counter, did) = match mark {
+            Mark::Step(step) => {
+                let counter = if step.action == Action::StartReader {
+                    self.counter
+                } else {
+                    agent.read_counter()?
+                };
+                let did = Did::Step {
+                    name: step.name(),
+                    act: step.words(),
+                };
+                (counter, did)
+            }
+            Mark::End => (agent.read_counter()?, Did::End),
         };
         let marker = Marker {
             counter,
-            step: step.name(),
-            act: step.words(),
+            run: run_token().to_owned(),
+            did,
         };
         let path = format!(r"{}\{MARKERS}", self.path);
         agent.append_file(&path, marker.text()?.as_bytes())
@@ -182,7 +184,7 @@ impl RunFolder {
     pub(crate) fn arguments(&self) -> [String; 4] {
         [
             "--record".to_owned(),
-            self.level.flag().to_owned(),
+            self.level.name().to_owned(),
             "--record-folder".to_owned(),
             self.path.clone(),
         ]
@@ -390,8 +392,9 @@ pub(crate) mod tests {
         let launched = verbatim_process::clock::counter();
         std::fs::create_dir(run.path().join("recording")).unwrap();
         for step in &steps {
-            folder.mark(&mut agent, step).unwrap();
+            folder.mark(&mut agent, Mark::Step(step)).unwrap();
         }
+        folder.mark(&mut agent, Mark::End).unwrap();
         let ended = verbatim_process::clock::counter();
 
         let text = std::fs::read_to_string(run.path().join("recording").join(MARKERS)).unwrap();
@@ -399,22 +402,28 @@ pub(crate) mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        let named: Vec<(&str, &str)> = markers
+        let did: Vec<String> = markers
             .iter()
-            .map(|marker| (marker.step.as_str(), marker.act.as_str()))
+            .map(|marker| marker.did.to_string())
             .collect();
         assert_eq!(
-            named,
+            did,
             [
-                ("step 1", "start-reader"),
-                ("step 2", "press verbatim+v"),
-                ("step 3", "press enter, then press enter"),
+                "step 1: start-reader",
+                "step 2: press verbatim+v",
+                "step 3: press enter, then press enter",
+                "the end of the steps",
             ]
+        );
+        assert!(
+            markers.iter().all(|marker| marker.run == run_token()),
+            "{markers:?}"
         );
         assert!(markers[0].counter <= launched, "{markers:?}");
         assert!(launched <= markers[1].counter, "{markers:?}");
         assert!(markers[1].counter <= markers[2].counter, "{markers:?}");
-        assert!(markers[2].counter <= ended, "{markers:?}");
+        assert!(markers[2].counter <= markers[3].counter, "{markers:?}");
+        assert!(markers[3].counter <= ended, "{markers:?}");
     }
 
     /// A launch that is not recorded has no folder, and the one an earlier

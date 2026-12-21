@@ -536,7 +536,12 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
         );
     }
 
-    fn sound_played(&self, indication: Indication, _: Instant) {
+    fn sound_played(&self, indication: Indication, at: Instant) {
+        let played = placed(at, "sound played");
+        self.record(
+            "sound",
+            &json!({"indication": indication.id(), "at": played.0}),
+        );
         self.report(Broadcast::sound(indication.id(), clock::ToldAt::now()));
     }
 

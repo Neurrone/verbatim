@@ -11,7 +11,7 @@ use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, Json, Pass};
 use verbatim_recording::load::{BLOBS, LoadError, SegmentName, load_folder};
-use verbatim_recording::markers::{MARKERS, Marker, MarkerFault, MarkersError};
+use verbatim_recording::markers::{Did, MARKERS, Marker, MarkerFault, MarkersError};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _};
 use verbatim_recording::seal::SealError;
@@ -161,8 +161,11 @@ fn a_sealed_folder_reads_back_as_its_logs() {
 fn marker(n: u32, counter: i64) -> Marker {
     Marker {
         counter,
-        step: format!("step {n}"),
-        act: format!("press f{n}"),
+        run: "mwp1l".to_owned(),
+        did: Did::Step {
+            name: format!("step {n}"),
+            act: format!("press f{n}"),
+        },
     }
 }
 
@@ -244,7 +247,7 @@ fn the_runners_markers_are_sealed_and_printed_at_their_times() {
     let place = |n: usize| {
         printed
             .iter()
-            .position(|line| line["content"]["step"] == format!("step {n}"))
+            .position(|line| line["content"]["did"]["step"]["name"] == format!("step {n}"))
             .unwrap()
     };
     for n in [1, 2] {

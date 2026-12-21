@@ -5,8 +5,10 @@ use std::collections::BTreeMap;
 use verbatim_recording::recorder::{Carrier, unrecorded};
 
 use std::sync::Mutex;
-use verbatim_config::{ConfigValue, SpeechConfig};
-use verbatim_model::{CallerUtteranceId, SpeechMark, TraceId, UtteranceEnding, UtteranceId};
+use verbatim_config::{ConfigValue, Indication, SpeechConfig};
+use verbatim_model::{
+    CallerUtteranceId, Earcon, SpeechMark, TraceId, UtteranceEnding, UtteranceId,
+};
 
 use verbatim_control::plane::Broadcast;
 use verbatim_core_rewrite::SpeechProgress;
@@ -282,8 +284,8 @@ fn a_saved_number_out_of_range_is_left_out() {
 }
 
 /// Each utterance's queueing, start, mark and end is written as a
-/// `speech` line while the process records, its time aside, and a cut
-/// is written as one.
+/// `speech` line while the process records, its time aside, as is a cut, and
+/// a sound played on its own.
 #[test]
 fn an_utterances_progress_is_written_as_speech_lines() {
     let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
@@ -300,6 +302,7 @@ fn an_utterances_progress_is_written_as_speech_lines() {
     events.mark_reached(CORES, trace(1), SpeechMark(3), now);
     events.utterance_ended(CORES, trace(1), &UtteranceEnding::Completed, now);
     events.utterance_ended(next, trace(1), &UtteranceEnding::Cancelled, now);
+    events.sound_played(Indication::of_earcon(Earcon::Start), now);
     let written: Vec<(&str, serde_json::Value)> = memory
         .written()
         .expect("a log")
@@ -336,6 +339,10 @@ fn an_utterances_progress_is_written_as_speech_lines() {
             (
                 "speech",
                 serde_json::json!({"what": "cut", "item": {"utterance": 2, "ending": "Cancelled"}})
+            ),
+            (
+                "speech",
+                serde_json::json!({"what": "sound", "item": {"indication": "start"}})
             ),
         ]
     );
