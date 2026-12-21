@@ -16,6 +16,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use serde::Serialize;
 
 use super::carrier::{Carrier, Hands, Sends, Start};
+use super::route::HandOff;
 use super::{ClockApi, Missed, Only, Writes};
 use crate::ids::PipePlace;
 use crate::json::Json;
@@ -164,7 +165,7 @@ use sealed::Sealed;
 ///     fn clock(&mut self, _: Only) -> Result<u64, Infallible> {
 ///         Ok(0)
 ///     }
-///     fn send<T: serde::Serialize>(&self, _: T, _: Only) -> Stamped<T> {
+///     fn send<T: verbatim_windows_calls::api::HandOff>(&self, _: T, _: Only) -> Stamped<T> {
 ///         loop {}
 ///     }
 ///     fn pipe_send(&self, _: PipePlace, _: Only) {}
@@ -215,7 +216,7 @@ pub trait Turns: Sealed {
     fn clock(&mut self, only: Only) -> Result<u64, Self::Miss>;
 
     /// Hands `item` on ([`Hands::send`]).
-    fn send<T: Serialize>(&self, item: T, only: Only) -> Stamped<T>;
+    fn send<T: HandOff>(&self, item: T, only: Only) -> Stamped<T>;
 
     /// Tells of a message about to be written ([`Sends::pipe_send`]).
     fn pipe_send(&self, at: PipePlace, only: Only);
@@ -285,7 +286,7 @@ impl<'t, S: Turns> Turn<'t, S> {
 }
 
 impl<S: Turns> Hands for Turn<'_, S> {
-    fn send<T: Serialize>(&self, item: T) -> Stamped<T> {
+    fn send<T: HandOff>(&self, item: T) -> Stamped<T> {
         self.turns.send(item, Only(()))
     }
 }
@@ -499,7 +500,7 @@ impl Turns for At {
         Ok(self.0)
     }
 
-    fn send<T: Serialize>(&self, item: T, _: Only) -> Stamped<T> {
+    fn send<T: HandOff>(&self, item: T, _: Only) -> Stamped<T> {
         Stamped::new(Stamp::Off, item)
     }
 
@@ -591,7 +592,7 @@ impl<A: ClockApi> Turns for LiveTurns<A> {
         Ok(us)
     }
 
-    fn send<T: Serialize>(&self, item: T, _: Only) -> Stamped<T> {
+    fn send<T: HandOff>(&self, item: T, _: Only) -> Stamped<T> {
         stamped(item, |content| self.recorder.send(content, Only(())))
     }
 

@@ -63,6 +63,16 @@ impl<E: Debug, M: Role<E>> ToWorker<E, M> {
     }
 }
 
+/// What a root sends a worker, its job or its end.
+impl<E: Debug, M: Role<E>> verbatim_windows_calls::api::HandOff for ToWorker<E, M>
+where
+    Self: serde::Serialize,
+{
+    fn route(&self) -> verbatim_windows_calls::api::route::Route {
+        verbatim_windows_calls::api::route::Route::RootToWorker
+    }
+}
+
 /// Which [`Message`] a recorded `send` holds, read from its content.
 pub type ToWorkerKind = Message<IgnoredAny, IgnoredAny>;
 

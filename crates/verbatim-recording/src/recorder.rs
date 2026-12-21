@@ -90,7 +90,7 @@ fn put(store: &dyn Store, log: LogId, n: u64, bytes: &[u8]) -> Result<(Hash, u64
 /// The run's shared clock, read under the recorder's lock.
 pub type ClockFn = Box<dyn Fn() -> u64 + Send + Sync>;
 
-pub use verbatim_windows_calls::api::{Hands, Sends, Stamp, Stamped, carrier};
+pub use verbatim_windows_calls::api::{HandOff, Hands, Sends, Stamp, Stamped, carrier, route};
 
 /// Whether [`Recorder::thread`] numbered the thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

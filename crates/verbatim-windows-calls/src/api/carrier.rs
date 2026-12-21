@@ -36,6 +36,7 @@ use std::marker::PhantomData;
 
 use serde::Serialize;
 
+use super::route::HandOff;
 use super::turn::{Stamp, Stamped, stamped};
 use super::{Only, Writes};
 use crate::ids::PipePlace;
@@ -184,7 +185,8 @@ impl<K: Carries, R: Owned> Carrier<K, R> {
 /// What the keyboard hook's thread holds: it stamps each of the hook's
 /// posts with its key's number and place. It holds no recorder, so the hook
 /// can neither write a line nor wait for the recorder's lock. The replay
-/// reads a post from its `take`.
+/// reads a post from its `take`. Its posts need name no route: they write no
+/// line, and their `take` names the hook by its stamp.
 #[derive(Clone, Copy, Debug)]
 pub struct HookStamp;
 
@@ -203,7 +205,7 @@ impl HookStamp {
 pub trait Hands {
     /// `item`, to be given to another thread, stamped by the `send` line
     /// that this writes of it.
-    fn send<T: Serialize>(&self, item: T) -> Stamped<T>;
+    fn send<T: HandOff>(&self, item: T) -> Stamped<T>;
 
     /// The item a channel refused, given back to its sender: its `send` line
     /// stays, and no `take` ever names it.
@@ -225,7 +227,7 @@ pub trait Sends: Hands {
 }
 
 impl<K: Gives, R: Writes> Hands for Carrier<K, R> {
-    fn send<T: Serialize>(&self, item: T) -> Stamped<T> {
+    fn send<T: HandOff>(&self, item: T) -> Stamped<T> {
         stamped(item, |content| self.recorder.send(content, Only(())))
     }
 }
@@ -250,7 +252,7 @@ impl<K: Takes, R: Writes> Carrier<K, R> {
 impl<R: Writes> Carrier<Pipe, R> {
     /// The message `item`, read at `at`, stamped by the `receive` line that
     /// this writes of it.
-    pub fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T> {
+    pub fn receive<T: HandOff>(&self, at: PipePlace, item: T) -> Stamped<T> {
         stamped(item, |content| self.recorder.receive(at, content, Only(())))
     }
 }

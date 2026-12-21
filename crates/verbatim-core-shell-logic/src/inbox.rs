@@ -103,6 +103,29 @@ pub enum Item<P: Parts> {
     },
 }
 
+/// Each kind of item by the thread that posts it.
+impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
+    fn route(&self) -> verbatim_windows_calls::api::route::Route {
+        match self {
+            Self::Spoke(_) => verbatim_windows_calls::api::route::Route::SpeechToCore,
+            Self::Hooked => verbatim_windows_calls::api::route::Route::CoreStart,
+            Self::Launched(..)
+            | Self::LaunchFailed(_)
+            | Self::Ended(_)
+            | Self::Exited(_)
+            | Self::ProgramExited(_)
+            | Self::Unwaited(_)
+            | Self::Unjoined(_)
+            | Self::Strayed(_)
+            | Self::Control(_)
+            | Self::Stop(_)
+            | Self::ReleaseHeldKeys(_)
+            | Self::Quit
+            | Self::ErrorLogged { .. } => verbatim_windows_calls::api::route::Route::CoreInbox,
+        }
+    }
+}
+
 /// A launched child as its item's line holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchedChild {

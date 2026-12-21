@@ -49,6 +49,16 @@ enum Ask<E, R> {
     Release(Vec<UnopenedElement<E>>),
 }
 
+/// What a root asks its registration thread.
+impl<E, R> verbatim_windows_calls::api::HandOff for Asked<E, R>
+where
+    Self: serde::Serialize,
+{
+    fn route(&self) -> verbatim_windows_calls::api::route::Route {
+        verbatim_windows_calls::api::route::Route::RootToRegistration
+    }
+}
+
 impl<E, R> Asked<E, R> {
     /// Make `registration`, and answer.
     pub const fn register(registration: R) -> Self {

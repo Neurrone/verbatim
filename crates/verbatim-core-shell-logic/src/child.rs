@@ -21,6 +21,13 @@ pub enum FromChild {
     Outpost(FromOutpost),
 }
 
+/// Read from a reader's pipe to Core.
+impl verbatim_windows_calls::api::HandOff for FromChild {
+    fn route(&self) -> verbatim_windows_calls::api::route::Route {
+        verbatim_windows_calls::api::route::Route::ReaderToCore
+    }
+}
+
 impl FromChild {
     /// The message of a child of `kind` that `content`, a `receive` line's,
     /// holds.

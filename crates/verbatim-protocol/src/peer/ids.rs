@@ -79,6 +79,13 @@ pub struct UndecodedFrame {
     pub undecoded: String,
 }
 
+/// Read from a reader's pipe to Core.
+impl verbatim_windows_calls::api::HandOff for UndecodedFrame {
+    fn route(&self) -> verbatim_windows_calls::api::route::Route {
+        verbatim_windows_calls::api::route::Route::ReaderToCore
+    }
+}
+
 /// Takes each reference a message holds.
 pub type SeenRef<'a> = dyn FnMut(&mut Reference) + 'a;
 

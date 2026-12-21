@@ -204,6 +204,20 @@ pub enum Item<E: Debug, S: Hears<E>> {
     Delivered(S::Delivered),
 }
 
+/// Each kind of item by the thread that hands it on.
+impl<E: Debug, S: Hears<E>> verbatim_windows_calls::api::HandOff for Item<E, S>
+where
+    Self: serde::Serialize,
+{
+    fn route(&self) -> verbatim_windows_calls::api::route::Route {
+        match self {
+            Self::Completed(..) | Self::Panicked(_) | Self::Unstarted(..) => verbatim_windows_calls::api::route::Route::WorkerToRoot,
+            Self::RegistrationPanicked | Self::Answered(_) => verbatim_windows_calls::api::route::Route::RegistrationToRoot,
+            Self::Delivered(_) => verbatim_windows_calls::api::route::Route::CallbackToRoot,
+        }
+    }
+}
+
 /// What one wait of the main thread brought, not yet taken. A write that
 /// completed, and a completion of no pipe of the reader's, are settled in the
 /// wait: the root never learns of them.

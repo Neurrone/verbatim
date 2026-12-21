@@ -40,6 +40,13 @@ pub struct Reducing {
     pub announcement: Option<Message>,
 }
 
+/// Handed to Core's thread by the thread that starts it.
+impl verbatim_windows_calls::api::HandOff for Reducing {
+    fn route(&self) -> verbatim_windows_calls::api::route::Route {
+        verbatim_windows_calls::api::route::Route::CoreStart
+    }
+}
+
 impl Reducing {
     /// Core's reducer of `generation`, started in `turn`, the turn that took
     /// this, with the recording's announcement owed.

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::os::windows::io::OwnedHandle;
 
-use serde::Serialize;
+use verbatim_recording::recorder::HandOff;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::{PeerGeneration, UndecodedFrame};
 use verbatim_recording::ids::Places;
@@ -80,7 +80,7 @@ pub(super) enum Pipe<M> {
     Cancelled { reader: PortReader },
 }
 
-impl<M: Serialize, E: Serialize, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
+impl<M: HandOff, E: HandOff, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
     /// An empty set, handing what it reads to `out`, Core's inbox, a
     /// pipe's end as the item `ended` makes, and recording to `recorder`.
     #[must_use]

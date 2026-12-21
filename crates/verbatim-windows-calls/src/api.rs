@@ -31,6 +31,7 @@ mod call;
 pub mod carrier;
 mod gate;
 mod replay;
+pub mod route;
 mod shape;
 mod turn;
 
@@ -60,6 +61,7 @@ pub use uia::{UiaApi, UiaCacheApi, UiaCacheCall, UiaCacheKind, UiaCall, UiaKind}
 
 pub use call::Call;
 pub use carrier::{Hands, Sends};
+pub use route::HandOff;
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 #[cfg(feature = "test-support")]
 pub use replay::Unrecorded;

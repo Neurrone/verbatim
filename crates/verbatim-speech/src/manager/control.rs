@@ -54,6 +54,13 @@ pub(crate) enum QueueEvent {
     Shutdown,
 }
 
+/// Every command goes to the speech queue, whoever gives it.
+impl verbatim_recording::recorder::HandOff for QueueEvent {
+    fn route(&self) -> verbatim_recording::recorder::route::Route {
+        verbatim_recording::recorder::route::Route::ToSpeech
+    }
+}
+
 /// A handle for cutting speech off, from any thread, without blocking:
 /// what a key press and a focus change use. Cheap to clone. Each call is
 /// one post to the speech queue's inbox, which in Verbatim takes no lock.

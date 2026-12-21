@@ -29,6 +29,25 @@ struct Note(u32);
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Word(String);
 
+/// The tests' messages are read from a reader's pipe.
+impl verbatim_recording::recorder::HandOff for Note {
+    fn route(&self) -> verbatim_recording::recorder::route::Route {
+        verbatim_recording::recorder::route::Route::ReaderToCore
+    }
+}
+
+impl verbatim_recording::recorder::HandOff for Either {
+    fn route(&self) -> verbatim_recording::recorder::route::Route {
+        verbatim_recording::recorder::route::Route::ReaderToCore
+    }
+}
+
+impl verbatim_recording::recorder::HandOff for Word {
+    fn route(&self) -> verbatim_recording::recorder::route::Route {
+        verbatim_recording::recorder::route::Route::ReaderToCore
+    }
+}
+
 /// What Core's inbox takes of either pair.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
@@ -442,6 +461,13 @@ fn a_message_round_trips_through_the_codec_and_a_raw_section_is_refused() {
 #[derive(Debug, PartialEq, serde::Serialize)]
 struct PipeEnd(PeerGeneration);
 
+/// Posted to Core's inbox by its I/O thread.
+impl verbatim_recording::recorder::HandOff for PipeEnd {
+    fn route(&self) -> verbatim_recording::recorder::route::Route {
+        verbatim_recording::recorder::route::Route::CoreInbox
+    }
+}
+
 /// What a test's set hands on.
 type Read<M> = Arrived<M, PipeEnd>;
 
@@ -453,7 +479,7 @@ struct CoreEnd<M> {
     core: RootPort<Read<M>>,
 }
 
-impl<M: std::fmt::Debug + PartialEq + Serialize> CoreEnd<M> {
+impl<M: std::fmt::Debug + PartialEq + verbatim_recording::recorder::HandOff> CoreEnd<M> {
     fn new() -> Self {
         Self::recorded(Box::leak(Box::new(Recorder::off())))
     }

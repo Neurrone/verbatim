@@ -225,7 +225,7 @@ impl<S: Source> ReplayedTurns<S> {
     }
 
     /// `item`, handed on, and held against its recorded `send`.
-    fn hand<T: serde::Serialize>(&self, item: T) -> Stamped<T> {
+    fn hand<T: super::HandOff>(&self, item: T) -> Stamped<T> {
         // The live turn writes every item's line, so each one serializes.
         let content = serde_json::to_value(&item).unwrap_or(serde_json::Value::Null);
         self.0.handed(&content);
@@ -236,7 +236,7 @@ impl<S: Source> ReplayedTurns<S> {
 /// What a replayed thread hands on before its first turn, as the live one
 /// does by its [`Start`](super::carrier::Start).
 impl<S: Source> Hands for ReplayedTurns<S> {
-    fn send<T: serde::Serialize>(&self, item: T) -> Stamped<T> {
+    fn send<T: super::HandOff>(&self, item: T) -> Stamped<T> {
         self.hand(item)
     }
 }
@@ -282,7 +282,7 @@ impl<S: Source> Turns for ReplayedTurns<S> {
         self.0.now().ok_or(Missed(()))
     }
 
-    fn send<T: serde::Serialize>(&self, item: T, _: Only) -> Stamped<T> {
+    fn send<T: super::HandOff>(&self, item: T, _: Only) -> Stamped<T> {
         self.hand(item)
     }
 
