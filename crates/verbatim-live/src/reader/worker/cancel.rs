@@ -156,8 +156,8 @@ fn after(now: Time) -> Time {
     Time(now.0.saturating_add(interval))
 }
 
-/// The reader's clean end of its workers, each already sent its end with
-/// its lease dropped: cancels the call of each worker whose thread has not
+/// The reader's clean end of its workers, each with its lease dropped and
+/// its channel closed, or sent its end by the root before: cancels the call of each worker whose thread has not
 /// ended, then waits up to [`RECANCEL`] for the first of them, until all
 /// have ended, and joins them. A worker stuck in a call no cancel ends,
 /// such as a window message, holds this until Core's shutdown limit ends

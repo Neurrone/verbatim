@@ -196,8 +196,8 @@ fn a_call_the_first_cancel_does_not_end_ends_at_the_next() {
     );
 }
 
-/// At the reader's clean end every worker's lease is dropped and its end
-/// sent, and its call cancelled until its thread ends: the held call's job
+/// At the reader's clean end every worker's lease is dropped and its
+/// channel closed, and its call cancelled until its thread ends: the held call's job
 /// answers within [`ENDS_WITHIN`], and the thread ends too, though the
 /// release of the object it kept is a call the held application answers
 /// only once cancelled.

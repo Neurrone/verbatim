@@ -29,8 +29,8 @@ What lets the faults be written today:
 | Core: publishing the hook's view | live only | live only | each key's record holds the view it was decided by |
 | Core: what is handed on before its first turn | live only | live only, by `Carrier<Start>` | its start values and `Hooked`, which the replay reads from their lines |
 | Core: exit (`await_exits`, `drop_items`) | live only | live only, by `Carrier<AtExit>` | no reducer is left; its takes are a listed exception |
-| Hook thread | decisions shared, procedure live | the same | Windows calls it; decisions are checked from Core's start only |
-| Speech and audio threads | live only | live only, by `Carrier<Speech>`, with routes | until the speech reducer makes them a replayed thread |
+| Hook thread | decisions shared, procedure live | the same, its posts stamped by `Carrier<Hook>` | Windows calls it; decisions are checked from Core's start only |
+| Speech and audio threads | live only | live only, by `Carrier<Speech>` and, for what they post, `Carrier<Inbox>`, with routes | until the speech reducer makes them a replayed thread |
 | Core's pipe read, control and exit-wait threads | live only | live only, by `Carrier<Pipe>` and `Carrier<Inbox>` | they only carry outside input |
 | Reader main: messages, items, effects | shared | shared, through the turn | |
 | Reader main: its root's start's effects | shared | shared, by `Carrier<Start>` | |
