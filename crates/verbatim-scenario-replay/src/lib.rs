@@ -191,6 +191,22 @@ fn never_read(unread: Vec<Unread>, closed: impl Fn(LogId) -> bool) -> Vec<Unread
         .collect()
 }
 
+/// Whether Core's log `core` ends before Core read the reader's message at
+/// `at`: the log holds no `end` line, so its process still ran when it was
+/// copied, as a dump's Core does, and no `receive` of a later message on
+/// the same pipe, which Core reads in order. A dump copies Core's section
+/// before each reader's, so a reader's section can hold a message sent
+/// as Core's was copied, or after: a spare outpost's answer to Core's
+/// silence `Ping` was one.
+fn in_flight_at_end(core: &Process, at: PipePlace) -> bool {
+    let finalized = matches!(core.lines.last().map(|line| &line.kind), Some(Kind::End(_)));
+    !finalized
+        && !core.lines.iter().any(|line| {
+            matches!(&line.kind, Kind::Receive(receive)
+                if receive.at.pipe == at.pipe && receive.at.place > at.place)
+        })
+}
+
 impl Replay {
     fn new(folder: Folder, options: Options) -> Result<Self, Unloaded> {
         let ends = exit_codes(folder.logs.iter());
@@ -294,7 +310,7 @@ impl Replay {
             world.unreached_failures();
         }
         let mut unread = std::mem::take(&mut self.unread);
-        unread.retain(|each| !self.read_before_window(*each));
+        unread.retain(|each| !self.read_before_window(*each) && !self.in_flight_at_end(*each));
         for each in never_read(unread, |child| self.core.closed(child)) {
             self.world(each.process).departure(format_args!(
                 "a message at place {} that Core never read",
@@ -345,6 +361,14 @@ impl Replay {
             line.t < first.t
                 && matches!(&line.kind, Kind::Send(Sent::Pipe(place)) if *place == each.at)
         })
+    }
+
+    /// Whether the reader's message `each` was in flight at the end of
+    /// Core's log ([`in_flight_at_end`]).
+    fn in_flight_at_end(&self, each: Unread) -> bool {
+        self.processes
+            .get(self.core_at.0)
+            .is_some_and(|core| in_flight_at_end(core, each.at))
     }
 
     /// Whether Core's message at `at` was written before Core's start

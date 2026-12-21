@@ -1,11 +1,12 @@
 //! Core replayed from its checkpoints (`docs/design/trace.md`, "Start
 //! points and the one rule", "5. Load and replay"), over a dump of a real
 //! run: Core traced on a small ring, asked whether it is idle until it has
-//! written several root parts and its ring has wrapped, then dumped. The
-//! loader starts Core at its newest usable root part; the replay from it,
-//! the checkpoint check and the start-at-each-checkpoint check run over the
-//! dump, the last shown failing with the one rule broken on purpose: a
-//! hand-off Core took before its start point delivered again.
+//! written several root parts and its ring has wrapped, then dumped until
+//! a dump's window holds two root parts. The loader starts Core at its
+//! newest usable root part; the replay from it, the checkpoint check and
+//! the start-at-each-checkpoint check run over the dump, the last shown
+//! failing with the one rule broken on purpose: a hand-off Core took
+//! before its start point delivered again.
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +27,48 @@ const RING: &str = "1048576";
 /// How many times Core is asked whether it is idle: each asks every
 /// reader, so that Core takes their answers, hand-offs of both kinds.
 const ASKS: usize = 600;
+
+/// How many times Core is asked again between two dumps: a third of its
+/// window's worth, at about 3,600 bytes each.
+const MORE: usize = 100;
+
+/// The dumps asked for, at most, until Core's window holds two root parts.
+const DUMPS: usize = 5;
+
+/// Asks Core `times` whether it is idle.
+fn ask(client: &mut Client, times: usize) {
+    for _ in 0..times {
+        let frame = client
+            .request(Request::AwaitIdle {
+                after_input: None,
+                timeout_us: 5_000_000,
+            })
+            .expect("the reply");
+        assert!(
+            matches!(
+                frame,
+                Frame::Reply {
+                    payload: ReplyPayload::Idle | ReplyPayload::NotIdle(_),
+                    ..
+                }
+            ),
+            "{frame:?}"
+        );
+    }
+}
+
+/// Asks Core for a dump, and its folder.
+fn dump(client: &mut Client) -> PathBuf {
+    let frame = client.request(Request::DumpRecorder).expect("the reply");
+    let Frame::Reply {
+        payload: ReplyPayload::DumpRecorder { path },
+        ..
+    } = frame
+    else {
+        panic!("a dump's folder: {frame:?}");
+    };
+    PathBuf::from(path)
+}
 
 /// The dump's processes whose window replays: Core's, from where the
 /// loader starts it, and each reader whose ring holds its start; with
@@ -81,10 +124,11 @@ fn loaded(folder: &Path) -> (Folder, Option<std::num::NonZeroU64>, usize) {
 }
 
 /// Core, asked `ASKS` times whether it is idle on a small ring, then
-/// dumped: its window starts at a root part, replays from it with no miss
-/// and no departure, holds through the checkpoint check, which restores
-/// Core, and replays alike from each later root part; delivering a
-/// hand-off taken before Core's start point again fails the last.
+/// dumped, and asked again, until its window holds two root parts: the
+/// window starts at a root part, replays from it with no miss and no
+/// departure, holds through the checkpoint check, which restores Core,
+/// and replays alike from each later root part; delivering a hand-off
+/// taken before Core's start point again fails the last.
 #[test]
 fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     let mut names = Names::new("checkpoints");
@@ -93,35 +137,24 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     guardian.core_started();
     guardian.expect_once("Core is ready");
     let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    for _ in 0..ASKS {
-        let frame = client
-            .request(Request::AwaitIdle {
-                after_input: None,
-                timeout_us: 5_000_000,
-            })
-            .expect("the reply");
-        assert!(
-            matches!(
-                frame,
-                Frame::Reply {
-                    payload: ReplyPayload::Idle | ReplyPayload::NotIdle(_),
-                    ..
-                }
-            ),
-            "{frame:?}"
-        );
+    ask(&mut client, ASKS);
+    // Root parts fall due half a window apart and are written at a later
+    // quiet turn, so whether a window holds two depends on where the dump
+    // falls, and one held only one. Core is asked again until one holds
+    // two, each round under half a window's worth.
+    let mut dumped = None;
+    for _ in 0..DUMPS {
+        let window = loaded(&dump(&mut client));
+        if window.2 >= 2 {
+            dumped = Some(window);
+            break;
+        }
+        eprintln!("Core's window holds {} root parts; asking again", window.2);
+        ask(&mut client, MORE);
     }
-    let frame = client.request(Request::DumpRecorder).expect("the reply");
-    let Frame::Reply {
-        payload: ReplyPayload::DumpRecorder { path },
-        ..
-    } = frame
-    else {
-        panic!("a dump's folder: {frame:?}");
-    };
     quit(&names);
     assert_eq!(guardian.exited(), 0);
-    let (folder, start, parts) = loaded(&PathBuf::from(path));
+    let (folder, start, parts) = dumped.expect("a dump whose window holds two root parts");
     eprintln!(
         "Core's window: {} lines, {parts} root parts, starting at {start:?}; {} logs",
         folder

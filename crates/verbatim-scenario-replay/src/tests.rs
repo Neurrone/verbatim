@@ -7,7 +7,7 @@ use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Gap, Kind, Line};
 use verbatim_recording::memory::Memory;
 
-use super::{Unread, lost, never_read};
+use super::{Unread, in_flight_at_end, lost, never_read};
 use crate::judge::Judge;
 use crate::recording::Process;
 
@@ -77,6 +77,45 @@ fn a_message_core_never_read_departs_only_on_a_pipe_it_never_closed() {
     let open = unread(8, 2);
     let departed = never_read(vec![closed, open], |child| child == closed.at.pipe.child);
     assert_eq!(departed, [open]);
+}
+
+/// Core's log `core` with a `receive` of the message `at`.
+fn received(mut core: Process, at: Unread) -> Process {
+    use verbatim_recording::line::{Json, Receive};
+    let last = core.lines.last().unwrap().clone();
+    core.lines.push(Line {
+        kind: Kind::Receive(Receive {
+            at: at.at,
+            item: Json::of(&serde_json::json!({})).unwrap(),
+        }),
+        ..last
+    });
+    core
+}
+
+/// A reader's message Core's log holds no `receive` of was in flight at
+/// the log's end when the log is not finalized, as a dump's live Core's,
+/// and Core read no later message on its pipe; Core reads each pipe in
+/// order, so one it read past departs, as does any of a finalized log's.
+#[test]
+fn a_message_core_never_read_was_in_flight_only_past_its_last_receive_of_a_live_core() {
+    let message = unread(7, 2);
+    let earlier = unread(7, 1);
+    let later = unread(7, 3);
+    let other = unread(8, 3);
+    let core = received(received(written(), earlier), other);
+    assert!(in_flight_at_end(&core, message.at));
+    let past = received(written(), later);
+    assert!(!in_flight_at_end(&past, message.at));
+    let mut finalized = written();
+    let last = finalized.lines.last().unwrap().clone();
+    finalized.lines.push(Line {
+        kind: Kind::End(verbatim_recording::line::End {
+            exit: verbatim_recording::line::Exit::Code(0),
+        }),
+        ..last
+    });
+    assert!(!in_flight_at_end(&finalized, message.at));
 }
 
 /// A thread whose `thread` line a dump's window lost is named by the root
