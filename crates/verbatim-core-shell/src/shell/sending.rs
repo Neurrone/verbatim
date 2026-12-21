@@ -1,20 +1,17 @@
-//! The keys Core's shell sends for Core, each `SendInput` through the
-//! `ShellApi` act that records it: the unsent keys each step names, the
-//! releases at its exit, and what is left unsent at its end
-//! (ADR 0010, "The guardian").
+//! What Core's shell says of the keys it sends for Core, and what is left
+//! unsent at its end, sent through the `ShellApi` act that records it
+//! (ADR 0010, "The guardian"). A step's own keys are sent by the shared body
+//! of Core's effects (`verbatim_core_shell_logic::effects`).
 
 use std::convert::Infallible;
 
 use verbatim_core_rewrite::{Reducer, Spent};
 use verbatim_log::Category;
-use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_windows_calls::api::{Injected, ShellApi};
 
-/// Sends `keys`, in order, with one `SendInput`, logging any Windows did
-/// not take, which are lost.
-pub(super) fn send_keys<A: ShellApi<Miss = Infallible>>(acts: &mut A, keys: &Vec<SentTransition>) {
-    let Ok(injected) = acts.send_keys(keys);
-    if let Injected::Short { taken, of, code } = injected {
+/// Logs any keys sent that Windows did not take, which are lost.
+pub(super) fn log_sent(sent: Injected) {
+    if let Injected::Short { taken, of, code } = sent {
         verbatim_log::warning!(
             Category::Keyboard,
             taken,
@@ -25,19 +22,16 @@ pub(super) fn send_keys<A: ShellApi<Miss = Infallible>>(acts: &mut A, keys: &Vec
     }
 }
 
-/// Releases each of `strokes` that Windows still has down, at Core's exit.
-pub(super) fn release_at_exit<A: ShellApi<Miss = Infallible>>(acts: &mut A, strokes: &Vec<Stroke>) {
-    let Ok(injected) = acts.release_at_exit(strokes);
-    match injected {
-        Injected::All(released) => verbatim_log::info!(
-            Category::Keyboard,
-            named = strokes.len(),
-            released,
-            "keys released at exit"
-        ),
+/// Logs what Windows took of the releases of `named` strokes, those of them
+/// it still had down, at Core's exit.
+pub(super) fn log_released(named: usize, released: Injected) {
+    match released {
+        Injected::All(released) => {
+            verbatim_log::info!(Category::Keyboard, named, released, "keys released at exit");
+        }
         Injected::Short { taken, of, code } => verbatim_log::warning!(
             Category::Keyboard,
-            named = strokes.len(),
+            named,
             taken,
             of,
             code,
@@ -57,7 +51,8 @@ pub(super) fn send_unsent<A: ShellApi<Miss = Infallible>>(acts: &mut A, reducer:
             keys = keys.len(),
             "Core's end sends its unsent keys"
         );
-        send_keys(acts, &keys);
+        let Ok(injected) = acts.send_keys(&keys);
+        log_sent(injected);
     }
     spent
 }

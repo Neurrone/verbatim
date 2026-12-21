@@ -1,8 +1,9 @@
 //! Core's loop, the shell's neutral half that the live shell and the replay
 //! both run: the wait, each input's take, which gives its [`Turn`], the
 //! check of the reducer's due by the turn's time, and the steps, each step's
-//! effects applied in order. What a shell waits on, takes and applies is its
-//! own ([`Shell`]); the order is this module's alone.
+//! effects applied in order. What it takes and applies through is a
+//! [`Shell`], whose one implementation is over [`Outside`]; the order is this
+//! module's alone.
 
 use std::any::Any;
 use std::collections::VecDeque;
@@ -16,6 +17,10 @@ use verbatim_input::HookedKey;
 use verbatim_model::HookForeground;
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::{Hands, Opened, Sends, Turn, Turns, Untaken};
+
+use crate::inbox::Waking;
+use crate::outside::Outside;
+use crate::{effects, items};
 
 /// What steps Core: its reducer.
 pub trait Steps {
@@ -112,9 +117,35 @@ impl Steps for Reducer {
     }
 }
 
-/// What Core's loop waits on and applies effects through: Core's shell,
-/// live or replayed.
-pub trait Shell {
+/// What Core's loop takes and applies through: the shared bodies
+/// ([`items::take`] and [`effects::apply`]) over a side's [`Outside`]. It is
+/// sealed, so that neither the live shell nor the replay can take an item or
+/// apply an effect by a rule of its own:
+///
+/// ```compile_fail,E0277
+/// use verbatim_core_rewrite::{Effect, Input};
+/// use verbatim_core_shell_logic::serve::{Shell, Steps, Taken};
+/// use verbatim_windows_calls::api::{Hands, Sends};
+/// struct Own;
+/// impl Shell for Own {
+///     type Woken = ();
+///     type Exited = ();
+///     fn publish(&mut self, _: Option<verbatim_model::HookForeground>) {}
+///     fn apply(
+///         &mut self,
+///         _: Effect,
+///         _: verbatim_protocol::peer::Time,
+///         _: &impl Sends,
+///         _: &mut Vec<Input>,
+///     ) -> Result<(), ()> {
+///         Ok(())
+///     }
+///     fn take<D: Steps>(&mut self, (): (), _: &D, _: &impl Hands) -> Result<Taken, ()> {
+///         Ok(Taken::Inputs(Vec::new()))
+///     }
+/// }
+/// ```
+pub trait Shell: sealed::Sealed {
     /// One item a wait brought, as its `take` line writes it.
     type Woken: serde::Serialize;
 
@@ -136,7 +167,8 @@ pub trait Shell {
     ///
     /// # Errors
     ///
-    /// The effect is Core's exit, which ends the loop.
+    /// The effect is Core's exit, or a replayed call missed: each ends the
+    /// loop.
     fn apply(
         &mut self,
         effect: Effect,
@@ -160,6 +192,41 @@ pub trait Shell {
         reducer: &D,
         by: &impl Hands,
     ) -> Result<Taken, Self::Exited>;
+}
+
+mod sealed {
+    /// What keeps [`super::Shell`] to its one implementation.
+    pub trait Sealed {}
+
+    impl<O: crate::outside::Outside> Sealed for O {}
+}
+
+impl<O: Outside> Shell for O {
+    type Woken = Waking<O::Parts>;
+    type Exited = O::Exited;
+
+    fn publish(&mut self, view: Option<HookForeground>) {
+        Outside::publish(self, view);
+    }
+
+    fn apply(
+        &mut self,
+        effect: Effect,
+        now: Time,
+        by: &impl Sends,
+        inline: &mut Vec<Input>,
+    ) -> Result<(), O::Exited> {
+        effects::apply(self, effect, now, by, inline)
+    }
+
+    fn take<D: Steps>(
+        &mut self,
+        woken: Waking<O::Parts>,
+        reducer: &D,
+        by: &impl Hands,
+    ) -> Result<Taken, O::Exited> {
+        items::take(self, woken, reducer, by)
+    }
 }
 
 /// A shell that waits for its wakes itself: the live shell. The replay is

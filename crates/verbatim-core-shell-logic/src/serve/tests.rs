@@ -83,6 +83,8 @@ struct Recording {
     publishes: bool,
 }
 
+impl super::sealed::Sealed for Recording {}
+
 impl Shell for Recording {
     type Woken = Woke;
     type Exited = Infallible;
@@ -385,6 +387,8 @@ struct Launching {
     strays: Arc<AtomicUsize>,
 }
 
+impl super::sealed::Sealed for Launching {}
+
 impl Shell for Launching {
     type Woken = Woke;
     type Exited = Infallible;
@@ -468,6 +472,8 @@ impl From<Infallible> for Exits {
 struct Releasing {
     lost: Option<Lost>,
 }
+
+impl super::sealed::Sealed for Releasing {}
 
 impl Shell for Releasing {
     type Woken = Woke;
@@ -570,6 +576,8 @@ fn a_thread_is_shown_by_its_name() {
 struct PanicsAtTheErrorSound {
     wakes: std::collections::VecDeque<Untaken<Woke>>,
 }
+
+impl super::sealed::Sealed for PanicsAtTheErrorSound {}
 
 impl Shell for PanicsAtTheErrorSound {
     type Woken = Woke;

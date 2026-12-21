@@ -8,6 +8,7 @@ use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_windows_calls::api::{Hands, MenuAt};
 
 use crate::Windows as _;
+use crate::effects;
 use crate::inbox::{Control, Item, Parts, Stop, Waking};
 use crate::outside::{Defect, Outside, Told};
 use crate::serve::{Steps, Taken};
@@ -67,7 +68,7 @@ fn item_taken<O: Outside, D: Steps>(
         // the child no more, takes its exit as one of a generation it does
         // not hold.
         Item::Strayed(generation) => {
-            outside.close(generation, by);
+            effects::close(outside, generation, by);
             outside.end_child(generation, EndWhy::Unwanted);
             Vec::new()
         }
@@ -172,4 +173,4 @@ fn controlled<O: Outside, D: Steps>(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

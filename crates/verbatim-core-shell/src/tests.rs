@@ -2,20 +2,32 @@
 //! defect, the keyboard hook's wiring as Core's shell runs it, and the
 //! hook's view as Core's loop publishes it.
 
+use std::collections::VecDeque;
+use std::convert::Infallible;
+
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
-    Asked, Effect, FocusWindowRead, Input, Integrity, KeySpeech, Peer, Press, Reducer, ToChild,
-    Unopened, sim,
+    ChildKind, DumpAnswer, Effect, FocusWindowRead, IdleAnswer, Idleness, InUse, Input, Integrity,
+    KeySpeech, LaunchTicket, Leaving, Path, Peer, Press, Reducer, Reply, Speech, StartWindow,
+    ToChild, WindowRead, sim,
 };
+use verbatim_core_shell_logic::child::FromChild;
+use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, UnreadThread, Waking};
+use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
+use verbatim_core_shell_logic::start::Ignored;
+use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_input::{
     Act, DecisionConfig, DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource,
     KeyboardLayout, RaisedGesture, Tables,
 };
 use verbatim_input_windows::{ForegroundView, ViewPublisher};
 use verbatim_log::LineKind;
-use verbatim_model::Pid;
-use verbatim_model::{GestureId, HookForeground, KeySeq, ReaderSettings, Role};
+use verbatim_model::{
+    CallerUtteranceId, Earcon, GestureId, HookForeground, KeySeq, Pid, ReaderSettings, Role,
+    TraceId, UtteranceId, WindowHandle,
+};
 use verbatim_protocol::peer::batch::{Done, StepOutcome, Vitals};
+use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::message::{
     ListenerAsk, ListenerResult, OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener,
     ToUnassignedOutpost,
@@ -26,9 +38,13 @@ use verbatim_protocol::peer::{
 };
 use verbatim_recording::recorder::{Carrier, Recorder, unrecorded};
 use verbatim_test_log::{Line, logged};
-use verbatim_windows_calls::api::{Hands, LiveTurns, Opened, Sends, Stamp, Stamped, Turn, Untaken};
+use verbatim_windows_calls::api::{
+    Hands, LiveTurns, MenuAt, MenuPosted, Opened, Sends, Stamp, Stamped, TestFault, Turn, Untaken,
+};
+use verbatim_windows_calls::utf16::Utf16;
 
-use crate::Steps;
+use crate::harness::Acts;
+use crate::{Lost, Steps};
 
 /// How many events `run` logs as a defect.
 pub(crate) fn defects_logged(run: impl FnOnce()) -> usize {
@@ -244,111 +260,216 @@ pub(crate) fn opened<T: serde::Serialize>(
     }
 }
 
-/// An input, as the gap test's shell is woken with it.
+/// The parts of what the gap test's Core takes, its launches answered with
+/// no process behind them.
 #[derive(Debug)]
-struct Woke(Input);
+enum Rigged {}
 
-impl serde::Serialize for Woke {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_str(&format_args!("{:?}", self.0))
-    }
+impl Parts for Rigged {
+    type Ticket = LaunchTicket;
+    type Launched = LaunchedChild;
+    type Exit = PeerGeneration;
+    type Lost = UnreadThread;
+    type Reply = ();
 }
 
-/// Core's children and Windows as the gap test meets them: each launch and
-/// open answered at once, Core's own program found gone as the Core rig's
-/// shell finds it, a ping or a `Barrier` answered by itself, each other
-/// request noted for the test to answer, the window
-/// in front gone, so the foreground object is the focus's outermost
-/// entry, and each published view stored through the hook's own
-/// publisher.
+/// Core's children and Windows as the gap test meets them: each launch
+/// answered as Core next wakes, a ping or a `Barrier` answered by itself so,
+/// each other request noted for the test to answer, and each published view
+/// stored through the hook's own publisher.
 struct Commits {
     publisher: ViewPublisher,
+    windows: Unfronted,
+    ignored: Ignored<()>,
+    acts: Acts,
+    /// What Core is next woken with, in order.
+    woken: VecDeque<Waking<Rigged>>,
     /// Each request sent that no reader answers by itself, with its
     /// child's generation, in order.
     asked: Vec<(PeerGeneration, RequestNumber)>,
 }
 
-impl crate::Shell for Commits {
-    type Woken = Woke;
-    type Exited = std::convert::Infallible;
+/// Windows with the window in front gone, so that the foreground object is
+/// the focus's outermost entry, with no window hung, and with Core's own
+/// program found gone as the Core rig's shell finds it.
+struct Unfronted;
+
+impl crate::windows::Windows for Unfronted {
+    type Miss = Infallible;
+
+    fn hung(&mut self, _: WindowHandle) -> Result<bool, Infallible> {
+        Ok(false)
+    }
+
+    fn in_use(&mut self) -> Result<Option<InUse>, Infallible> {
+        Ok(None)
+    }
+
+    fn event_window(
+        &mut self,
+        _: WindowHandle,
+        _: &dyn Fn(Pid) -> bool,
+    ) -> Result<WindowRead, Infallible> {
+        panic!("only the window in front is asked for")
+    }
+
+    fn focus_window(&mut self, _: StartWindow) -> Result<FocusWindowRead, Infallible> {
+        Ok(FocusWindowRead::Gone)
+    }
+
+    fn foreground_window(&mut self) -> Result<Option<WindowHandle>, Infallible> {
+        panic!("only the focus's window is asked for")
+    }
+
+    fn open_run(&mut self, run: ProcessRun) -> Result<RunOpened, Infallible> {
+        Ok(if run == OWN {
+            RunOpened::Gone
+        } else {
+            RunOpened::Running(Some(CORES_LEVEL))
+        })
+    }
+
+    fn exit_code(&mut self, _: Pid) -> Result<ExitRead, Infallible> {
+        panic!("no child exits")
+    }
+}
+
+/// What the test's Core reaches: nothing but its children and the hook's
+/// view.
+impl Outside for Commits {
+    type Parts = Rigged;
+    type Miss = Infallible;
+    type Windows = Unfronted;
+    type Process = ();
+    type Acts = Acts;
+    type Exited = Infallible;
 
     fn publish(&mut self, view: Option<HookForeground>) {
         self.publisher.set(view);
     }
 
-    fn apply(
+    fn applying(
         &mut self,
-        effect: Effect,
-        _: Time,
+        _: Option<TraceId>,
+        apply: impl FnOnce(&mut Self) -> Result<(), Infallible>,
+    ) -> Result<(), Infallible> {
+        apply(self)
+    }
+
+    fn windows(&mut self) -> (&mut Unfronted, &Ignored<()>) {
+        (&mut self.windows, &self.ignored)
+    }
+
+    fn acts(&mut self) -> &mut Acts {
+        &mut self.acts
+    }
+
+    fn ready_event(&self) -> Option<Utf16> {
+        None
+    }
+
+    fn show_menu(&mut self, at: MenuAt) -> Result<MenuPosted, Infallible> {
+        panic!("no menu is asked for: {at:?}")
+    }
+
+    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Infallible> {
+        Ok(named)
+    }
+
+    fn stray(&self) -> impl Fn(PeerGeneration) + Send + Sync + 'static {
+        |_| {}
+    }
+
+    fn adopt(&mut self, _: PeerGeneration, launched: LaunchedChild, _: &impl Hands) -> Pid {
+        launched.pid
+    }
+
+    fn exiting(&self, _: PeerGeneration) -> Option<Pid> {
+        None
+    }
+
+    fn ended(&mut self, _: PeerGeneration, _: Pid, _: ExitRead) {}
+
+    fn watch(&mut self, _: ProcessRun, _: &impl Hands) {}
+
+    fn unwatch(&mut self, _: ProcessRun) {}
+
+    fn close(&mut self, _: PeerGeneration, _: &impl Hands) -> Result<(), NotOpen> {
+        Ok(())
+    }
+
+    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind) {
+        let pid = Pid::of::<1000>();
+        let launched = Item::Launched(ticket, LaunchedChild { pid, kind });
+        self.woken.push_back(Waking::Item(launched));
+    }
+
+    fn write(
+        &mut self,
+        to: PeerGeneration,
+        message: ToChild,
         _: &impl Sends,
-        inline: &mut Vec<Input>,
-    ) -> Result<(), std::convert::Infallible> {
-        match effect {
-            Effect::Launch(ticket, _) => {
-                inline.push(Input::Launched(ticket.launched(|_| {}), Pid::of::<1000>()));
-            }
-            Effect::Open(generation, run) if run == OWN => {
-                inline.push(Input::Unopened(generation, Unopened::Gone));
-            }
-            Effect::Open(generation, run) => {
-                inline.push(Input::Opened(generation, run, CORES_LEVEL));
-            }
-            Effect::Send(sending) => {
-                let (to, message, _) = sending.into_parts();
-                match answered_by_itself(to, &message) {
-                    Some(answer) => inline.push(answer),
-                    None => self.asked.extend(message.asks().map(|number| (to, number))),
-                }
-            }
-            Effect::Work(work) => {
-                let Asked::FocusWindow(_, answer) = work.ask() else {
-                    panic!("only the window in front is asked for");
-                };
-                inline.push(Input::Worked(answer.done(FocusWindowRead::Gone)));
-            }
-            // Nothing else reaches a child or Windows.
-            Effect::Watch(_)
-            | Effect::ClosePipe(_)
-            | Effect::EndChild(..)
-            | Effect::Say(..)
-            | Effect::Profiles(_)
-            | Effect::StopAllSpeech
-            | Effect::DropStaleSpeech(_)
-            | Effect::SendKeys(_)
-            | Effect::ReleaseAtExit(_)
-            | Effect::Press(_)
-            | Effect::Check(_)
-            | Effect::AbandonWork(_)
-            | Effect::Ready
-            | Effect::OutpostEnded(..)
-            | Effect::Started(_)
-            | Effect::Answer(_)
-            | Effect::AnswerAfterSpeech(_)
-            | Effect::ShowMenu
-            | Effect::Exit(..)
-            | Effect::Play(..)
-            | Effect::Gesture(..)
-            | Effect::Log(..) => {}
+    ) -> Result<(), Unwritten> {
+        match answered_by_itself(&message) {
+            Some(answer) => self.woken.push_back(Waking::Message(to, answer)),
+            None => self.asked.extend(message.asks().map(|number| (to, number))),
         }
         Ok(())
     }
 
-    fn take<D: crate::Steps>(
-        &mut self,
-        Woke(woken): Woke,
-        _: &D,
-        _: &impl Hands,
-    ) -> Result<crate::Taken, std::convert::Infallible> {
-        Ok(crate::Taken::Inputs(vec![woken]))
+    fn end_child(&mut self, _: PeerGeneration, _: EndWhy) {}
+
+    fn say(&mut self, _: CallerUtteranceId, _: KeySeq, _: Speech, _: Path, _: &impl Hands) {}
+
+    fn stop_speech(&mut self, _: &impl Hands) {}
+
+    fn drop_speech(&mut self, _: Vec<UtteranceId>, _: &impl Hands) {}
+
+    fn after_speech(&mut self, _: IdleAnswer, _: &impl Hands) {}
+
+    fn play(&mut self, _: Earcon, _: TraceId, _: &impl Hands) {}
+
+    fn exit(&mut self, _: Leaving, _: TraceId, _: &impl Hands) -> Infallible {
+        panic!("the test's Core does not quit")
+    }
+
+    fn stop_keys(&mut self) {}
+
+    fn lost(&mut self, _: UnreadThread) -> Result<Lost, Infallible> {
+        panic!("no thread is lost")
+    }
+
+    fn read(&mut self, _: Read<()>, _: &impl Steps) {}
+
+    fn idle(&mut self, (): ()) -> Reply<Idleness> {
+        Reply::new(|_| {})
+    }
+
+    fn tree(&mut self, (): ()) -> Reply<DumpAnswer> {
+        Reply::new(|_| {})
+    }
+
+    fn menu_told(&mut self, (): (), _: MenuPosted) {}
+
+    fn dump(&mut self, (): ()) {}
+
+    fn fault(&mut self, fault: &TestFault) -> Result<(), Infallible> {
+        panic!("no fault is asked for: {fault:?}")
+    }
+
+    fn tell(&mut self, _: Told) {}
+
+    fn defect(&mut self, defect: Defect) {
+        panic!("a defect of the shell's: {defect:?}")
     }
 }
 
 /// What a reader answers `message` with by itself, at once, as the Core
 /// rig's readers do: a ping with nothing abandoned, a `Barrier` idle.
-fn answered_by_itself(to: PeerGeneration, message: &ToChild) -> Option<Input> {
+fn answered_by_itself(message: &ToChild) -> Option<FromChild> {
     let pong = Vitals { abandoned: 0 };
-    let listener = |number, result| Input::Listener(to, sim::listener_answer(number, result));
-    let outpost = |number, result| Input::Outpost(to, sim::outpost_answer(number, result));
+    let listener = |number, result| FromChild::Listener(sim::listener_answer(number, result));
+    let outpost = |number, result| FromChild::Outpost(sim::outpost_answer(number, result));
     match message {
         ToChild::Listener(ToListener::Ask(ask)) => match ask.ask {
             ListenerAsk::Ping => Some(listener(ask.number, ListenerResult::Pong(pong))),
@@ -374,6 +495,18 @@ impl Commits {
         let last = asked.find(|(to, _)| *to == generation);
         last.expect("a request was sent").1
     }
+
+    /// Wakes Core, through its own loop's turn, with what waits for it, and
+    /// with what that brings, until nothing does.
+    fn wakes(&mut self, reducer: &mut Reducer) {
+        let clock = verbatim_live::System;
+        let mut turns = LiveTurns::of_thread(clock, Carrier::of(unrecorded())).expect("the one");
+        while let Some(woken) = self.woken.pop_front() {
+            let woken = Untaken::items([Stamped::made(Stamp::Off, woken)]);
+            let turned = verbatim_core_shell_logic::serve::turn(reducer, self, &mut turns, woken);
+            turned.expect("no thread is lost");
+        }
+    }
 }
 
 /// Core's own process in the gap test.
@@ -383,12 +516,12 @@ const OWN: ProcessRun = ProcessRun {
 };
 
 /// Core's integrity level, and the application's.
-const CORES_LEVEL: Integrity = Integrity::Level(0x2000);
+const CORES_LEVEL: u32 = 0x2000;
 
 /// The gap that let every caret key pass unheld: Core's records, stepped
 /// through Core's own loop, must reach the hook's view. The real reducer
 /// commits a focused edit field whose program opened at Core's level,
-/// each step through `serve::steps`, its view stored through the hook's
+/// each input taken and stepped by `serve::turn`, its view stored through the hook's
 /// publisher; then the hook's decision machine, deciding Down with the
 /// permit the hook makes from that view and the view's window in front,
 /// holds it.
@@ -397,6 +530,10 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
     let (writer, reader) = ForegroundView::new();
     let mut world = Commits {
         publisher: writer,
+        windows: Unfronted,
+        ignored: Ignored::none(),
+        acts: Acts::new(verbatim_live::core_shell::Shell, unrecorded()),
+        woken: VecDeque::new(),
         asked: Vec::new(),
     };
     let mut reducer = Reducer::new(
@@ -404,22 +541,27 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         &ReaderSettings::default(),
         OWN,
         std::num::NonZeroU32::MIN,
-        CORES_LEVEL,
+        Integrity::Level(CORES_LEVEL),
     );
     let Ok(()) = started(unrecorded(), |mut turn| {
         verbatim_core_shell_logic::serve::begin(&mut reducer, &mut world, &mut turn)
     });
+    world.wakes(&mut reducer);
     let listener = reducer.serving(Peer::Listener).expect("the listener runs");
-    let steps = |reducer: &mut Reducer, world: &mut Commits, input| {
-        let Ok(()) = started(unrecorded(), |mut turn| {
-            crate::steps(reducer, world, &mut turn, vec![input])
-        });
+    let wake = |reducer: &mut Reducer, world: &mut Commits, from, message| {
+        world.woken.push_back(Waking::Message(from, message));
+        world.wakes(reducer);
     };
     // The listener tells of the focus, then answers its read: an edit
     // field, with nothing above it.
     let focus = ListenerTell::UiaFocus(sim::focus_of(1, 1, None));
     let told = FromListener::Event(Box::new(focus));
-    steps(&mut reducer, &mut world, Input::Listener(listener, told));
+    wake(
+        &mut reducer,
+        &mut world,
+        listener,
+        FromChild::Listener(told),
+    );
     let field = sim::classed(1, Role::Document, "RichEditD2DPT", Some(true));
     let walked = sim::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
     let read = sim::answered([Done::Read(field), walked].map(StepOutcome::Done));
@@ -427,7 +569,12 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         world.last(listener),
         fixtures::answered_as_read(read),
     ));
-    steps(&mut reducer, &mut world, Input::Listener(listener, read));
+    wake(
+        &mut reducer,
+        &mut world,
+        listener,
+        FromChild::Listener(read),
+    );
     // The application, its outpost opened at Core's level, finds it.
     let app = reducer
         .serving(Peer::Outpost(fixtures::RUN))
@@ -437,7 +584,7 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         world.last(app),
         fixtures::answered_as_read(found),
     ));
-    steps(&mut reducer, &mut world, Input::Outpost(app, found));
+    wake(&mut reducer, &mut world, app, FromChild::Outpost(found));
     let published = reader.get().expect("Core published a view");
     let permit = HoldPermit::gate(Some(published), false).map_or(HoldPermit::None, |view| {
         HoldPermit::for_window(view, published.window, 0x28, || false)

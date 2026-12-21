@@ -9,7 +9,8 @@ use verbatim_recording::recorder::testing::by;
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{Effect, Input, Integrity, Open, Reducer, ToChild};
 use verbatim_core_shell_logic::child::FromChild;
-use verbatim_core_shell_logic::serve::Shell as _;
+use verbatim_core_shell_logic::outside::Outside as _;
+use verbatim_core_shell_logic::serve::Shell;
 use verbatim_model::{Pid, ReaderSettings};
 use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
 use verbatim_protocol::peer::{
@@ -152,9 +153,11 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
         })
     };
     core.shell
-        .write(generation, asked(std::num::NonZeroU64::MIN));
+        .write(generation, asked(std::num::NonZeroU64::MIN), &by())
+        .unwrap();
     core.shell
-        .write(generation, asked(std::num::NonZeroU64::MAX));
+        .write(generation, asked(std::num::NonZeroU64::MAX), &by())
+        .unwrap();
     let written: Vec<PipePlace> = core.written().map(|(at, _)| at).collect();
     assert_eq!(written, recorded);
     let judge = judge.borrow();
@@ -311,7 +314,7 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
     // As `serve::steps` makes a step: its view is published, then its
     // effects are applied.
     drop(stepped);
-    core.shell.publish(None);
+    Shell::publish(&mut core.shell, None);
     let ran = core
         .shell
         .apply(Effect::Check(Vec::new()), Time(0), &by(), &mut Vec::new());

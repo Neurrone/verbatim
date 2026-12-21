@@ -6,9 +6,10 @@ use std::os::windows::io::OwnedHandle;
 use std::time::Instant;
 
 use verbatim_control::plane::Finished;
-use verbatim_core_rewrite::{Input, Leaving, ToChild};
+use verbatim_core_rewrite::{Leaving, ToChild};
 use verbatim_core_shell_logic::child::Carried;
-use verbatim_core_shell_logic::{ExitRead, RunOpened, items, live};
+use verbatim_core_shell_logic::outside::{NotOpen, Unwritten};
+use verbatim_core_shell_logic::{ExitRead, items};
 use verbatim_live::core_shell::door::guardian::{ExitingSignal, StampReader, StampWriter};
 use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke, encode};
 use verbatim_live::core_shell::door::process::{
@@ -122,7 +123,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. Nothing is applied after it.
-    pub(super) fn exit(&mut self, leaving: Leaving, trace: TraceId, by: &impl Hands) -> ! {
+    pub(super) fn leave(&mut self, leaving: Leaving, trace: TraceId, by: &impl Hands) -> ! {
         if let ExitTold::Guardian(exiting) = &self.watched.exiting
             && let Err(error) = exiting.set()
         {
@@ -232,56 +233,52 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         }
     }
 
-    /// Sends a message to a child, its line written by `by`, unless the
-    /// request's window is hung.
-    pub(super) fn send(
+    /// Writes a message to a child, its line written by `by`.
+    ///
+    /// # Errors
+    ///
+    /// The child has no open pipe, or the message is too long for a frame.
+    pub(super) fn write_to(
         &mut self,
         generation: PeerGeneration,
         message: &ToChild,
-        window: Option<verbatim_model::WindowHandle>,
         by: &impl Sends,
-        inline: &mut Vec<Input>,
-    ) {
-        if let (Some(number), Some(window)) = (message.asks(), window)
-            && live(self.windows.hung(window))
-        {
-            inline.push(Input::RefusedHung(number));
-            return;
-        }
-        let frame = match encode(&Carried(message)) {
-            Ok(frame) => frame,
-            Err(error) => {
-                log::defect!(Category::Processes, ?generation, %error,
-                    "a message of Core's could not be encoded");
-                return;
-            }
+    ) -> Result<(), Unwritten> {
+        let frame =
+            encode(&Carried(message)).map_err(|error| Unwritten::Unencodable(error.to_string()))?;
+        let Some(writer) = self.table.writer(generation) else {
+            return Err(Unwritten::NotOpen(NotOpen));
         };
-        match self.table.writer(generation) {
-            Some(writer) => write(writer, generation, frame, by),
-            None => {
-                log::defect!(
-                    Category::Processes,
-                    ?generation,
-                    "a message for a child with no open pipe"
-                );
-            }
-        }
+        write(writer, generation, frame, by);
+        Ok(())
     }
 
     /// Closes a child's pipe, which its launch opened, stops reading it,
     /// and waits for its exit: a wait that cannot start ends the child, and
     /// its exit comes as [`Item::Unwaited`], its line written by `by`.
-    pub(super) fn close_pipe(&mut self, generation: PeerGeneration, by: &impl Hands) {
-        self.close_pipe_by(generation, ExitWait::start, by);
+    ///
+    /// # Errors
+    ///
+    /// The child has no open pipe.
+    pub(super) fn close_pipe(
+        &mut self,
+        generation: PeerGeneration,
+        by: &impl Hands,
+    ) -> Result<(), NotOpen> {
+        self.close_pipe_by(generation, ExitWait::start, by)
     }
 
     /// [`Self::close_pipe`], its wait started by `start`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::close_pipe`].
     pub(super) fn close_pipe_by(
         &mut self,
         generation: PeerGeneration,
         start: impl FnOnce(Exiting, Box<dyn FnOnce() + Send>) -> std::io::Result<ExitWait>,
         by: &impl Hands,
-    ) {
+    ) -> Result<(), NotOpen> {
         let inbox = self.inbox.outside();
         let mut unwaited = None;
         let closed = self.table.close(generation, |child| {
@@ -317,18 +314,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             // Refused only as the process ends.
             Closed::Ended => drop(self.inbox.send(Item::Unwaited(generation), by)),
             // Its `Open` was made as its entry was, and is taken here.
-            Closed::NotOpen => {
-                log::defect!(
-                    Category::Processes,
-                    ?generation,
-                    "a close of a child with no open pipe"
-                );
-                return;
-            }
+            Closed::NotOpen => return Err(NotOpen),
         }
         if self.io.send(ReadControl::Close(generation)).is_err() {
             log::defect!(Category::Processes, ?generation, "the I/O thread has gone");
         }
+        Ok(())
     }
 
     /// Ends a child's process with the code of `why`, a hung one's once it is
@@ -349,42 +340,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 "an end of a child no longer held"
             ),
         }
-    }
-
-    /// Opens a program for its outpost, inline, unless the harness names it
-    /// to be ignored: by the one rule for "ended" over Core's recorded
-    /// process calls, then its integrity level read on the same process.
-    pub(super) fn open(&mut self, generation: PeerGeneration, run: ProcessRun) -> Input {
-        let opened = live(self.ignored.open_run(&mut self.windows, run));
-        match opened {
-            RunOpened::Ignored => {
-                log::debug!(
-                    Category::Processes,
-                    ?generation,
-                    ?run,
-                    "an ignored program is not opened"
-                );
-            }
-            RunOpened::Refused => {
-                log::handled!(
-                    Category::Processes,
-                    ?generation,
-                    ?run,
-                    "a program refused its opening"
-                );
-            }
-            RunOpened::Failed(code) => {
-                log::handled!(
-                    Category::Processes,
-                    ?generation,
-                    ?run,
-                    code,
-                    "a program could not be opened"
-                );
-            }
-            RunOpened::Running(_) | RunOpened::Gone => {}
-        }
-        opened.input(generation, run)
     }
 
     /// Holds a launched child's resources, has the I/O thread read its
@@ -443,7 +398,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// pool. A run watched already is not watched again; one that cannot be
     /// opened is not watched, and its exit is never told, as an
     /// `Unopenable` program's is not.
-    pub(super) fn watch(&mut self, run: ProcessRun, by: &impl Hands) {
+    pub(super) fn watch_run(&mut self, run: ProcessRun, by: &impl Hands) {
         if self.programs.contains_key(&run) {
             return;
         }

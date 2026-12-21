@@ -25,6 +25,9 @@ verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+# A test of an effect launches and runs a job by itself, by what only the
+# `sim` feature makes.
+verbatim-core-rewrite = { workspace = true, features = ["sim"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }
 

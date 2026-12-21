@@ -1,27 +1,35 @@
 //! The live shell's outside: Windows, the children, the devices and the
-//! control plane, as the shared body of Core's items
-//! (`verbatim_core_shell_logic::items`) reaches them.
+//! control plane, as the shared bodies of Core's items and effects
+//! (`verbatim_core_shell_logic`'s `items` and `effects`) reach them.
 
 use std::convert::Infallible;
 
-use verbatim_control::plane::Responder;
-use verbatim_core_rewrite::{DumpAnswer, Idleness, LaunchTicket, Reply};
-use verbatim_core_shell_logic::ExitRead;
+use verbatim_control::plane::{Broadcast, Responder};
+use verbatim_core_rewrite::{
+    ChildKind, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Leaving, Path, Reply, Speech,
+    ToChild,
+};
 use verbatim_core_shell_logic::inbox::{Read, Stop};
-use verbatim_core_shell_logic::outside::{Defect, Outside, Told};
+use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
 use verbatim_core_shell_logic::start::Ignored;
+use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_live::core_shell::door::launch::Kept;
-use verbatim_log::Category;
-use verbatim_model::Pid;
+use verbatim_log::{Category, SpanKind};
+use verbatim_model::{
+    CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId,
+};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::{
-    Hands, MenuAt, MenuPosted, Objects, Recorded, ShellApi as _, TestFault,
+    Hands, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
 };
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::to_core::{Item, Live};
-use super::{CoreShell, Devices};
+use super::{CoreShell, Devices, sending};
+use crate::harness::Acts;
 use crate::launch::Resources;
+use crate::speech::SpeechEffect;
 use crate::windows::Windows;
 use crate::{Lost, Steps};
 
@@ -30,11 +38,35 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     type Miss = Infallible;
     type Windows = W;
     type Process = <Recorded<verbatim_live::System> as Objects>::Process;
+    type Acts = Acts;
     /// Core's exit ends its process, so its loop has no end here.
     type Exited = Infallible;
 
+    fn publish(&mut self, view: Option<HookForeground>) {
+        self.devices.publish(view);
+    }
+
+    /// Each effect of a trace's is made under it, so that every line its
+    /// making writes shows it, and the turn's overrun names it.
+    fn applying(
+        &mut self,
+        trace: Option<TraceId>,
+        apply: impl FnOnce(&mut Self) -> Result<(), Infallible>,
+    ) -> Result<(), Infallible> {
+        self.watched.traced(trace);
+        verbatim_log::under(SpanKind::Effect, trace, || apply(self))
+    }
+
     fn windows(&mut self) -> (&mut W, &Ignored<Self::Process>) {
         (&mut self.windows, &self.ignored)
+    }
+
+    fn acts(&mut self) -> &mut Acts {
+        &mut self.acts
+    }
+
+    fn ready_event(&self) -> Option<Utf16> {
+        self.ready.name()
     }
 
     fn show_menu(&mut self, at: MenuAt) -> Result<MenuPosted, Infallible> {
@@ -70,12 +102,61 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.let_go(generation, pid, read);
     }
 
+    fn watch(&mut self, run: ProcessRun, by: &impl Hands) {
+        self.watch_run(run, by);
+    }
+
     fn unwatch(&mut self, run: ProcessRun) {
         self.end_watch(run);
     }
 
-    fn close(&mut self, generation: PeerGeneration, by: &impl Hands) {
-        self.close_pipe(generation, by);
+    fn close(&mut self, generation: PeerGeneration, by: &impl Hands) -> Result<(), NotOpen> {
+        self.close_pipe(generation, by)
+    }
+
+    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind) {
+        self.launcher.launch(ticket, kind, self.inbox.outside());
+    }
+
+    fn write(
+        &mut self,
+        generation: PeerGeneration,
+        message: ToChild,
+        by: &impl Sends,
+    ) -> Result<(), Unwritten> {
+        self.write_to(generation, &message, by)
+    }
+
+    fn say(
+        &mut self,
+        id: CallerUtteranceId,
+        key: KeySeq,
+        speech: Speech,
+        path: Path,
+        by: &impl Hands,
+    ) {
+        self.devices
+            .speak(SpeechEffect::say(id, key, speech, path), by);
+    }
+
+    fn stop_speech(&mut self, by: &impl Hands) {
+        self.devices.speak(SpeechEffect::stop_all(), by);
+    }
+
+    fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands) {
+        self.devices.speak(SpeechEffect::drop_stale(ids), by);
+    }
+
+    fn after_speech(&mut self, answer: IdleAnswer, by: &impl Hands) {
+        self.devices.after_speech(answer, by);
+    }
+
+    fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands) {
+        self.devices.play(earcon, trace, by);
+    }
+
+    fn exit(&mut self, leaving: Leaving, trace: TraceId, by: &impl Hands) -> Infallible {
+        self.leave(leaving, trace, by)
     }
 
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy) {
@@ -127,6 +208,33 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
                 ?os_error,
                 "Windows refused the wake of a key the hook put in Core's ring; it came with a later wake"
             ),
+            Told::Decided(decision) => crate::log::decision(&decision),
+            Told::Gesture(raised) => crate::log::gesture(&raised),
+            // `Decision::Exited` has logged the exit. A plane gone means the
+            // process is ending, here and at an entry's start.
+            Told::OutpostEnded(program, end) => {
+                let _ = self.frames.post(Broadcast::outpost_ended(program, end));
+            }
+            Told::Started(started) => {
+                let _ = self.frames.post(crate::control::job_frame(started));
+            }
+            // Today's speech speaks under the settings it started with:
+            // configuration profiles come with the speech reducer.
+            Told::Profiles(stack) => verbatim_log::debug!(
+                Category::Processes,
+                ?stack,
+                "today's speech takes no profile stack"
+            ),
+            Told::Opened(generation, run, opened) => log_opened(generation, run, opened),
+            Told::Ready => verbatim_log::info!(Category::Processes, "Core is ready"),
+            Told::ReadySet(name, set) => log_ready_set(&name.lossy(), &set),
+            Told::MenuShown(MenuPosted::Taken) => {}
+            Told::MenuShown(MenuPosted::Ended) => verbatim_log::handled!(
+                Category::Processes,
+                "Verbatim's menu was asked for after the GUI ended"
+            ),
+            Told::KeysSent(sent) => sending::log_sent(sent),
+            Told::KeysReleased { named, released } => sending::log_released(named, released),
         }
     }
 
@@ -136,6 +244,31 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
                 Category::Processes,
                 ?generation,
                 "an exit for no closing child"
+            ),
+            Defect::NoOpenPipe(generation) => verbatim_log::defect!(
+                Category::Processes,
+                ?generation,
+                "a close of a child with no open pipe"
+            ),
+            Defect::Unwritten(generation, Unwritten::NotOpen(NotOpen)) => verbatim_log::defect!(
+                Category::Processes,
+                ?generation,
+                "a message for a child with no open pipe"
+            ),
+            Defect::Unwritten(generation, Unwritten::Unencodable(error)) => verbatim_log::defect!(
+                Category::Processes,
+                ?generation,
+                %error,
+                "a message of Core's could not be encoded"
+            ),
+            Defect::UnbuiltWork(work) => verbatim_log::defect!(
+                Category::Processes,
+                work,
+                "Core's shell does no such blocking work yet"
+            ),
+            Defect::PressedChord => verbatim_log::defect!(
+                Category::Processes,
+                "Core pressed a chord, which no command does yet"
             ),
         }
     }
@@ -147,4 +280,50 @@ fn log_stop(stop: Stop) {
         ?stop,
         "the guardian asked Core to stop"
     );
+}
+
+/// Logs what the opening of a program for the outpost of `generation` came
+/// to, when it was not opened.
+fn log_opened(generation: PeerGeneration, run: ProcessRun, opened: RunOpened) {
+    match opened {
+        RunOpened::Ignored => verbatim_log::debug!(
+            Category::Processes,
+            ?generation,
+            ?run,
+            "an ignored program is not opened"
+        ),
+        RunOpened::Refused => verbatim_log::handled!(
+            Category::Processes,
+            ?generation,
+            ?run,
+            "a program refused its opening"
+        ),
+        RunOpened::Failed(code) => verbatim_log::handled!(
+            Category::Processes,
+            ?generation,
+            ?run,
+            code,
+            "a program could not be opened"
+        ),
+        RunOpened::Running(_) | RunOpened::Gone => {}
+    }
+}
+
+/// Logs what became of the harness's ready event `event`.
+fn log_ready_set(event: &str, set: &Signalled) {
+    match set {
+        Signalled::Set => {
+            verbatim_log::info!(Category::General, event, "the ready event is set");
+        }
+        Signalled::Code(code) => verbatim_log::error!(
+            Category::General,
+            event,
+            code,
+            "the ready event could not be set"
+        ),
+        Signalled::Text(error) => verbatim_log::error!(
+            Category::General,
+            event, error = %error.lossy(), "the ready event could not be set"
+        ),
+    }
 }

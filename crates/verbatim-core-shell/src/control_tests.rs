@@ -428,7 +428,10 @@ fn an_entrys_start_reaches_an_event_subscriber() {
     for (event, place, written) in rows {
         let started = Started::fixture((trace, Time(5)), "a job", event, place);
         let effect = Effect::Started(started);
-        assert_eq!(super::trace_of(&effect), Some(trace));
+        assert_eq!(
+            verbatim_core_shell_logic::effects::trace_of(&effect),
+            Some(trace)
+        );
         let mut inline = Vec::new();
         let Ok(()) = shell.apply(effect, crate::tests::now(), &by(), &mut inline);
         assert!(inline.is_empty());

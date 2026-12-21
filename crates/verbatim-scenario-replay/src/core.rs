@@ -389,6 +389,8 @@ fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Result<Ignored<Obje
 }
 
 mod breaking;
+#[cfg(test)]
+mod effect_tests;
 mod finished;
 mod read_back;
 mod replaying;

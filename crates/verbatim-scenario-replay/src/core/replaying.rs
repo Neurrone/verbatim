@@ -1,5 +1,5 @@
 //! Core's shell's replayed half: what it reaches outside its thread, over the
-//! recording ([`Outside`]), and its effects.
+//! recording ([`Outside`]).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -7,17 +7,20 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{
-    Decision, DumpAnswer, Effect, Idleness, Input, LaunchTicket, Reply, ToChild,
+    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Leaving, Path, Reply,
+    Speech, ToChild,
 };
 use verbatim_core_shell_logic::child::child_log;
 use verbatim_core_shell_logic::inbox::{LaunchedChild, Read, UnreadThread};
-use verbatim_core_shell_logic::outside::{Defect, Outside, Told};
-use verbatim_core_shell_logic::serve::{Lost, Shell, Steps, Taken};
+use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
+use verbatim_core_shell_logic::serve::{Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
-use verbatim_core_shell_logic::{Composing, ExitRead, Windows as _, items};
-use verbatim_model::{HookForeground, Pid};
+use verbatim_core_shell_logic::{Composing, ExitRead};
+use verbatim_model::{
+    CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId,
+};
 use verbatim_protocol::peer::end::EndWhy;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::Kind;
 use verbatim_windows_calls::api::{
@@ -29,7 +32,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::breaking::Breaking;
 use super::finished::Finished;
-use super::read_back::{Line, Waking};
+use super::read_back::Line;
 use super::{Spoken, Stopped, number};
 use crate::keys::Hook;
 use crate::world::{Turns, World};
@@ -148,15 +151,10 @@ impl Replaying {
         Some(json.text().to_owned())
     }
 
-    /// Writes `message` to the child of `generation`, at its next place.
-    pub(super) fn write(&mut self, generation: PeerGeneration, message: ToChild) {
-        let Some(child) = self.children.get_mut(&generation) else {
-            self.miss(format_args!(
-                "a message to {generation:?}, which never launched"
-            ));
-            return;
-        };
-        self.outbox.push((child.places.next_place(), message));
+    /// The child of `generation`, whose pipe Core has open.
+    fn open_pipe(&mut self, generation: PeerGeneration) -> Result<&mut Child, NotOpen> {
+        let child = self.children.get_mut(&generation);
+        child.filter(|child| !child.closed).ok_or(NotOpen)
     }
 
     pub(super) fn miss(&self, what: impl std::fmt::Display) {
@@ -176,108 +174,42 @@ impl Replaying {
             ));
         }
     }
-
-    /// Applies `effect`, whose step was made at `now`.
-    fn effect(
-        &mut self,
-        effect: Effect,
-        now: Time,
-        inline: &mut Vec<Input>,
-    ) -> Result<(), Stopped> {
-        match effect {
-            Effect::Send(sending) => {
-                let (generation, message, window) = sending.into_parts();
-                if let (Some(number), Some(window)) = (message.asks(), window)
-                    && self.windows.hung(window).map_err(Stopped::Missed)?
-                {
-                    inline.push(Input::RefusedHung(number));
-                    return Ok(());
-                }
-                self.write(generation, message);
-            }
-            // The child's exit comes as recorded.
-            Effect::ClosePipe(open) => {
-                let generation = open.close();
-                if let Some(child) = self.children.get_mut(&generation) {
-                    child.closed = true;
-                }
-            }
-            Effect::Launch(ticket, _) => {
-                self.tickets.insert(ticket.generation(), ticket);
-            }
-            Effect::Open(generation, run) => {
-                let opened = self.ignored.open_run(&mut self.windows, run);
-                inline.push(opened.map_err(Stopped::Missed)?.input(generation, run));
-            }
-            Effect::Check(windows) => {
-                let checked = verbatim_core_shell_logic::check(&mut self.windows, windows);
-                inline.push(checked.map_err(Stopped::Missed)?);
-            }
-            Effect::Work(work) => {
-                let ignored = |pid| self.ignored.contains(pid);
-                let worked =
-                    verbatim_core_shell_logic::work(&mut self.windows, &ignored, work, |_| {});
-                inline.push(Input::Worked(worked.map_err(Stopped::Missed)?));
-            }
-            Effect::Say(utterance, key, speech, unsaid) => {
-                let _ = unsaid.said(now);
-                let content = serde_json::json!([utterance.id().0, speech.segments(), key.get()]);
-                let said = Spoken::Say(utterance.id().0, content);
-                self.spoken.push((self.at, said));
-            }
-            Effect::StopAllSpeech => self.spoken.push((self.at, Spoken::StopAll)),
-            Effect::DropStaleSpeech(utterances) => {
-                let dropped = utterances.iter().map(|each| each.0).collect();
-                self.spoken.push((self.at, Spoken::DropStale(dropped)));
-            }
-            Effect::Answer(answer) => answer.give(),
-            Effect::AnswerAfterSpeech(answer) => answer.give(),
-            Effect::Exit(..) => return Err(Stopped::Exit),
-            Effect::Log(_, decision) => self.decisions.push(decision),
-            // As the shell sends them; a miss is the world's to list.
-            Effect::SendKeys(keys) => {
-                let _ = self.ready.1.send_keys(&keys);
-            }
-            Effect::ReleaseAtExit(strokes) => {
-                let _ = self.ready.1.release_at_exit(&strokes);
-            }
-            Effect::Press(_) => self.miss("Core pressed a chord, which no command does yet"),
-            // A sound, a gesture's line and an entry's start are no output the
-            // replay compares, and a watched program's exit comes as recorded, as a child's
-            // does.
-            Effect::Play(..)
-            | Effect::Gesture(..)
-            | Effect::Started(_)
-            | Effect::Watch(_)
-            | Effect::EndChild(..)
-            | Effect::Profiles(_)
-            | Effect::AbandonWork(_)
-            | Effect::OutpostEnded(..) => {}
-            // As the shell sets it; a miss is the world's to list.
-            Effect::Ready => {
-                let (name, acts) = &mut self.ready;
-                if let Some(name) = name {
-                    let _ = acts.ready(name);
-                }
-            }
-            // As the shell pops it; a miss is the world's to list, and the
-            // answer only the shell's log.
-            Effect::ShowMenu => {
-                let _ = self.menu.show(&MenuAt::CentreOfDesktop);
-            }
-        }
-        Ok(())
-    }
 }
 
-/// Core's shell's outside in the replay, for the shared body of its items
-/// (`verbatim_core_shell_logic::items`).
+/// Core's shell's outside in the replay, for the shared bodies of its items
+/// and effects (`verbatim_core_shell_logic`'s `items` and `effects`).
 impl Outside for Replaying {
     type Parts = Line;
     type Miss = Missed;
     type Windows = Composing<Replayed<Turns>>;
     type Process = ObjectId;
+    type Acts = Replayed<Turns>;
     type Exited = Stopped;
+
+    /// The hook's key records carry the view each key was decided by, so
+    /// the replay publishes none; it follows each step, which finished.
+    fn publish(&mut self, _: Option<HookForeground>) {
+        self.breaking.step();
+        self.settle();
+    }
+
+    fn applying(
+        &mut self,
+        _: Option<TraceId>,
+        apply: impl FnOnce(&mut Self) -> Result<(), Stopped>,
+    ) -> Result<(), Stopped> {
+        apply(self)?;
+        self.settle();
+        Ok(())
+    }
+
+    fn acts(&mut self) -> &mut Replayed<Turns> {
+        &mut self.ready.1
+    }
+
+    fn ready_event(&self) -> Option<Utf16> {
+        self.ready.0.clone()
+    }
 
     fn windows(&mut self) -> (&mut Self::Windows, &Ignored<ObjectId>) {
         (&mut self.windows, &self.ignored)
@@ -326,13 +258,60 @@ impl Outside for Replaying {
     fn ended(&mut self, _: PeerGeneration, _: Pid, _: ExitRead) {}
 
     /// Each watched run's exit comes as recorded.
+    fn watch(&mut self, _: ProcessRun, _: &impl Hands) {}
+
     fn unwatch(&mut self, _: ProcessRun) {}
 
     /// The child's exit comes as recorded.
-    fn close(&mut self, generation: PeerGeneration, _: &impl Hands) {
-        if let Some(child) = self.children.get_mut(&generation) {
-            child.closed = true;
-        }
+    fn close(&mut self, generation: PeerGeneration, _: &impl Hands) -> Result<(), NotOpen> {
+        self.open_pipe(generation)?.closed = true;
+        Ok(())
+    }
+
+    /// The launch's answer comes as recorded.
+    fn launch(&mut self, ticket: LaunchTicket, _: ChildKind) {
+        self.tickets.insert(ticket.generation(), ticket);
+    }
+
+    /// Kept for the scheduler, which holds its place against the recorded
+    /// `send` line's.
+    fn write(
+        &mut self,
+        generation: PeerGeneration,
+        message: ToChild,
+        _: &impl Sends,
+    ) -> Result<(), Unwritten> {
+        let child = self.open_pipe(generation).map_err(Unwritten::NotOpen)?;
+        let place = child.places.next_place();
+        self.outbox.push((place, message));
+        Ok(())
+    }
+
+    fn say(&mut self, id: CallerUtteranceId, key: KeySeq, speech: Speech, _: Path, _: &impl Hands) {
+        let content = serde_json::json!([id.id().0, speech.segments(), key.get()]);
+        self.spoken.push((self.at, Spoken::Say(id.id().0, content)));
+    }
+
+    fn stop_speech(&mut self, _: &impl Hands) {
+        self.spoken.push((self.at, Spoken::StopAll));
+    }
+
+    fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) {
+        let dropped = ids.iter().map(|each| each.0).collect();
+        self.spoken.push((self.at, Spoken::DropStale(dropped)));
+    }
+
+    /// Given at once: speech is no thread of the replay's, and no step reads
+    /// when an answer was given.
+    fn after_speech(&mut self, answer: IdleAnswer, _: &impl Hands) {
+        answer.give();
+    }
+
+    /// A sound is no output the replay compares.
+    fn play(&mut self, _: Earcon, _: TraceId, _: &impl Hands) {}
+
+    fn exit(&mut self, _: Leaving, _: TraceId, _: &impl Hands) -> Stopped {
+        Stopped::Exit
     }
 
     /// The child's exit comes as recorded.
@@ -375,50 +354,27 @@ impl Outside for Replaying {
         Ok(self.ready.1.fault(fault)?)
     }
 
-    /// Nothing the replay compares.
+    /// The decisions are kept; the rest is nothing the replay compares.
     fn tell(&mut self, told: Told) {
         match told {
-            Told::StopAsked(_) | Told::ExitChosen | Told::WakeRefused { .. } => {}
+            Told::Decided(decision) => self.decisions.push(decision),
+            Told::StopAsked(_)
+            | Told::ExitChosen
+            | Told::WakeRefused { .. }
+            | Told::Gesture(_)
+            | Told::OutpostEnded(..)
+            | Told::Started(_)
+            | Told::Profiles(_)
+            | Told::Opened(..)
+            | Told::Ready
+            | Told::ReadySet(..)
+            | Told::MenuShown(_)
+            | Told::KeysSent(_)
+            | Told::KeysReleased { .. } => {}
         }
     }
 
     fn defect(&mut self, defect: Defect) {
         self.miss(format_args!("a defect of Core's shell's: {defect:?}"));
-    }
-}
-
-/// Core's shell's replayed half: its clock and its effects over the
-/// recording, and what each `take` of its thread gives the reducer.
-impl Shell for Replaying {
-    type Woken = Waking;
-    /// The replay's end of Core's run.
-    type Exited = Stopped;
-
-    /// The hook's key records carry the view each key was decided by, so
-    /// the replay publishes none; it follows each step, which finished.
-    fn publish(&mut self, _: Option<HookForeground>) {
-        self.breaking.step();
-        self.settle();
-    }
-
-    fn apply(
-        &mut self,
-        effect: Effect,
-        now: Time,
-        _: &impl Sends,
-        inline: &mut Vec<Input>,
-    ) -> Result<(), Stopped> {
-        self.effect(effect, now, inline)?;
-        self.settle();
-        Ok(())
-    }
-
-    fn take<D: Steps>(
-        &mut self,
-        woken: Waking,
-        reducer: &D,
-        by: &impl Hands,
-    ) -> Result<Taken, Stopped> {
-        items::take(self, woken, reducer, by)
     }
 }

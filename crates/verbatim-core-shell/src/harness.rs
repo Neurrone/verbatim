@@ -7,7 +7,7 @@ use verbatim_live::core_shell::Shell;
 use verbatim_live::core_shell::door::process::start_fault;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::utf16::Utf16;
-use verbatim_windows_calls::api::{Recorded, ShellApi as _, Signalled, TestFault};
+use verbatim_windows_calls::api::{Recorded, ShellApi as _, TestFault};
 
 /// Core's shell's recorded acts on its process and its harness.
 pub type Acts = Recorded<Shell>;
@@ -55,28 +55,12 @@ impl ReadyEvent {
         }
     }
 
-    /// Sets the event, through `acts`, logging a failure.
-    pub fn set(&self, acts: &mut Acts) {
-        let Self::Named(name) = self else {
-            return;
-        };
-        let Ok(set) = acts.ready(&Utf16::from(name.as_str()));
-        match set {
-            Signalled::Set => log::info!(Category::General, event = name, "the ready event is set"),
-            Signalled::Code(code) => {
-                log::error!(
-                    Category::General,
-                    event = name,
-                    code,
-                    "the ready event could not be set"
-                );
-            }
-            Signalled::Text(error) => {
-                log::error!(
-                    Category::General,
-                    event = name, error = %error.lossy(), "the ready event could not be set"
-                );
-            }
+    /// The event's name, as Core's recorded `ready` call gives it.
+    #[must_use]
+    pub fn name(&self) -> Option<Utf16> {
+        match self {
+            Self::Named(name) => Some(Utf16::from(name.as_str())),
+            Self::Unnamed => None,
         }
     }
 }

@@ -1,0 +1,162 @@
+//! What each effect Core's reducer gives does: the one body, which the live
+//! shell and the replay both run over their [`Outside`].
+
+use verbatim_core_rewrite::{Effect, Input};
+use verbatim_model::TraceId;
+use verbatim_protocol::peer::{PeerGeneration, Time};
+use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
+
+use crate::Windows as _;
+use crate::outside::{Defect, NotOpen, Outside, Told};
+
+/// Applies one effect of the step made at `now`, as
+/// [`crate::serve::Shell::apply`] says.
+///
+/// # Errors
+///
+/// Core's exit, or a call a replay's recording does not hold, past which
+/// nothing is known.
+pub fn apply<O: Outside>(
+    outside: &mut O,
+    effect: Effect,
+    now: Time,
+    by: &impl Sends,
+    inline: &mut Vec<Input>,
+) -> Result<(), O::Exited> {
+    outside.applying(trace_of(&effect), |outside| {
+        applied(outside, effect, now, by, inline)
+    })
+}
+
+/// [`apply`], in the trace of `effect`.
+fn applied<O: Outside>(
+    outside: &mut O,
+    effect: Effect,
+    now: Time,
+    by: &impl Sends,
+    inline: &mut Vec<Input>,
+) -> Result<(), O::Exited> {
+    match effect {
+        Effect::Send(sending) => {
+            let (generation, message, window) = sending.into_parts();
+            if let (Some(number), Some(window)) = (message.asks(), window)
+                && outside.windows().0.hung(window)?
+            {
+                inline.push(Input::RefusedHung(number));
+                return Ok(());
+            }
+            if let Err(why) = outside.write(generation, message, by) {
+                outside.defect(Defect::Unwritten(generation, why));
+            }
+        }
+        Effect::Watch(runs) => {
+            for run in runs.iter() {
+                outside.watch(*run, by);
+            }
+        }
+        Effect::ClosePipe(open) => close(outside, open.close(), by),
+        Effect::Launch(ticket, kind) => outside.launch(ticket, kind),
+        Effect::Open(generation, run) => {
+            let (windows, ignored) = outside.windows();
+            let opened = ignored.open_run(windows, run)?;
+            outside.tell(Told::Opened(generation, run, opened));
+            inline.push(opened.input(generation, run));
+        }
+        Effect::EndChild(generation, why) => outside.end_child(generation, why),
+        Effect::Check(windows) => inline.push(crate::check(outside.windows().0, windows)?),
+        Effect::Work(work) => {
+            let mut unbuilt = None;
+            let (windows, ignored) = outside.windows();
+            let ignored = |pid| ignored.contains(pid);
+            let worked = crate::work(windows, &ignored, work, |kind| unbuilt = Some(kind))?;
+            if let Some(kind) = unbuilt {
+                outside.defect(Defect::UnbuiltWork(kind));
+            }
+            inline.push(Input::Worked(worked));
+        }
+        // Every `Work` is answered at once.
+        Effect::AbandonWork(_) => {}
+        // Stamped by the step's own time, so that no clock is read for it.
+        Effect::Say(id, key, speech, unsaid) => {
+            outside.say(id, key, speech, unsaid.said(now), by);
+        }
+        Effect::StopAllSpeech => outside.stop_speech(by),
+        Effect::DropStaleSpeech(ids) => outside.drop_speech(ids, by),
+        Effect::Play(earcon, trace) => outside.play(earcon, trace, by),
+        Effect::Answer(answer) => answer.give(),
+        Effect::AnswerAfterSpeech(answer) => outside.after_speech(answer, by),
+        Effect::Ready => {
+            outside.tell(Told::Ready);
+            if let Some(name) = outside.ready_event() {
+                let set = outside.acts().ready(&name)?;
+                outside.tell(Told::ReadySet(name, set));
+            }
+        }
+        Effect::ShowMenu => {
+            let posted = outside.show_menu(MenuAt::CentreOfDesktop)?;
+            outside.tell(Told::MenuShown(posted));
+        }
+        Effect::SendKeys(keys) => {
+            let sent = outside.acts().send_keys(&keys)?;
+            outside.tell(Told::KeysSent(sent));
+        }
+        Effect::ReleaseAtExit(strokes) => {
+            let released = outside.acts().release_at_exit(&strokes)?;
+            outside.tell(Told::KeysReleased {
+                named: strokes.len(),
+                released,
+            });
+        }
+        // No command presses a chord yet.
+        Effect::Press(_) => outside.defect(Defect::PressedChord),
+        Effect::Exit(leaving, trace) => return Err(outside.exit(leaving, trace, by)),
+        Effect::Log(_, decision) => outside.tell(Told::Decided(decision)),
+        Effect::Gesture(_, raised) => outside.tell(Told::Gesture(raised)),
+        Effect::OutpostEnded(program, end) => outside.tell(Told::OutpostEnded(program, end)),
+        Effect::Started(started) => outside.tell(Told::Started(started)),
+        Effect::Profiles(stack) => outside.tell(Told::Profiles(stack)),
+    }
+    Ok(())
+}
+
+/// Closes the pipe of the child of `generation`; a close of none open is a
+/// defect.
+pub(crate) fn close(outside: &mut impl Outside, generation: PeerGeneration, by: &impl Hands) {
+    if let Err(NotOpen) = outside.close(generation, by) {
+        outside.defect(Defect::NoOpenPipe(generation));
+    }
+}
+
+/// The trace `effect` is made for, none for one that is of no one trace.
+#[must_use]
+pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
+    match effect {
+        Effect::Log(trace, _) | Effect::Gesture(trace, _) => *trace,
+        Effect::Say(_, _, _, unsaid) => Some(unsaid.trace()),
+        Effect::Work(work) => Some(work.trace()),
+        Effect::Started(started) => Some(started.trace()),
+        Effect::Play(_, trace) | Effect::Exit(_, trace) => Some(*trace),
+        Effect::Send(sending) => sending.message().trace(),
+        Effect::Watch(_)
+        | Effect::ClosePipe(_)
+        | Effect::Launch(..)
+        | Effect::Open(..)
+        | Effect::EndChild(..)
+        | Effect::Check(_)
+        | Effect::Ready
+        | Effect::OutpostEnded(..)
+        | Effect::Answer(_)
+        | Effect::AnswerAfterSpeech(_)
+        | Effect::ShowMenu
+        | Effect::StopAllSpeech
+        | Effect::DropStaleSpeech(_)
+        | Effect::Profiles(_)
+        | Effect::SendKeys(_)
+        | Effect::ReleaseAtExit(_)
+        | Effect::Press(_)
+        | Effect::AbandonWork(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests;

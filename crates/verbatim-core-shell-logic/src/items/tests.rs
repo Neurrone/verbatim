@@ -4,25 +4,31 @@
 use std::convert::Infallible;
 
 use verbatim_core_rewrite::{
-    DumpAnswer, FocusWindowRead, Idleness, InUse, Input, LaunchTicket, Leaving, Reply, StartWindow,
-    WindowRead,
+    ChildKind, DumpAnswer, FocusWindowRead, IdleAnswer, Idleness, InUse, Input, LaunchTicket,
+    Leaving, Path, Reply, Speech, StartWindow, ToChild, WindowRead,
 };
 use verbatim_input::FromHook;
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_model::{
+    CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId, WindowHandle,
+};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::testing::by;
-use verbatim_windows_calls::api::{Hands, MenuAt, MenuPosted, TestFault};
+use verbatim_windows_calls::api::{
+    Hands, Injected, MenuAt, MenuPosted, Objects, Sends, ShellApi, Signalled, TestFault,
+};
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::take;
 use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, UnreadThread, Waking};
-use crate::outside::{Defect, Outside, Told};
+use crate::outside::{Defect, NotOpen, Outside, Told, Unwritten};
 use crate::serve::{Lost, Steps, Taken};
 use crate::start::Ignored;
 use crate::{ExitRead, RunOpened, Windows};
 
 #[derive(Debug)]
-enum Noted {}
+pub(crate) enum Noted {}
 
 impl Parts for Noted {
     type Ticket = LaunchTicket;
@@ -32,30 +38,89 @@ impl Parts for Noted {
     type Reply = ();
 }
 
-/// An outside whose one closing child is process 4, its code read as `code`.
-struct Noting {
+/// An outside whose one closing child is process 4, its code read as `code`,
+/// whose windows are all `hung` or none, and whose children's pipes are all
+/// `open` or none.
+pub(crate) struct Noting {
     code: ExitRead,
     closing: bool,
+    pub(crate) hung: bool,
+    pub(crate) open: bool,
+    pub(crate) ready: Option<Utf16>,
     ignored: Ignored<()>,
-    seen: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    seen: Seen,
     windows: Codes,
+    acts: Acts,
 }
 
-struct Codes {
+/// What an outside was asked, in order.
+type Seen = std::rc::Rc<std::cell::RefCell<Vec<String>>>;
+
+pub(crate) struct Codes {
     code: ExitRead,
-    seen: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    hung: bool,
+    seen: Seen,
+}
+
+/// Acts that note each, and of which Windows takes one key.
+pub(crate) struct Acts {
+    seen: Seen,
+}
+
+impl Objects for Acts {
+    type Element = Infallible;
+    type Range = Infallible;
+    type Object = Infallible;
+    type Ia2 = Infallible;
+    type Process = Infallible;
+    type Request = Infallible;
+    type Walker = Infallible;
+    type Condition = Infallible;
+    type Pattern = Infallible;
+    type Ending = Infallible;
+    type Blob = Vec<u8>;
+    type Miss = Infallible;
+}
+
+impl ShellApi for Acts {
+    fn ready(&mut self, name: &Utf16) -> Result<Signalled, Infallible> {
+        self.seen.borrow_mut().push(format!("set {}", name.lossy()));
+        Ok(Signalled::Set)
+    }
+
+    fn fault(&mut self, _: &TestFault) -> Result<(), Infallible> {
+        panic!("no effect is a fault")
+    }
+
+    fn send_keys(&mut self, keys: &Vec<SentTransition>) -> Result<Injected, Infallible> {
+        self.seen.borrow_mut().push(format!("send {}", keys.len()));
+        Ok(Injected::All(1))
+    }
+
+    fn release_at_exit(&mut self, strokes: &Vec<Stroke>) -> Result<Injected, Infallible> {
+        let released = format!("release {}", strokes.len());
+        self.seen.borrow_mut().push(released);
+        Ok(Injected::All(1))
+    }
 }
 
 impl Noting {
-    fn new(code: ExitRead, closing: bool) -> Self {
-        let seen = std::rc::Rc::default();
+    pub(crate) fn new(code: ExitRead, closing: bool) -> Self {
+        let seen = Seen::default();
         Self {
             code,
             closing,
+            hung: false,
+            open: true,
+            ready: None,
             ignored: Ignored::none(),
             windows: Codes {
                 code,
-                seen: std::rc::Rc::clone(&seen),
+                hung: false,
+                seen: Seen::clone(&seen),
+            },
+            acts: Acts {
+                seen: Seen::clone(&seen),
             },
             seen,
         }
@@ -63,6 +128,11 @@ impl Noting {
 
     fn see(&self, what: impl std::fmt::Debug) {
         self.seen.borrow_mut().push(format!("{what:?}"));
+    }
+
+    /// What was asked since the last call.
+    pub(crate) fn seen(&self) -> Vec<String> {
+        self.seen.take()
     }
 
     /// What taking `woken` gives, and what was asked of it.
@@ -74,7 +144,7 @@ impl Noting {
     }
 }
 
-fn reducer() -> verbatim_core_rewrite::Reducer {
+pub(crate) fn reducer() -> verbatim_core_rewrite::Reducer {
     verbatim_core_rewrite::Reducer::new(
         verbatim_protocol::peer::Time(0),
         &verbatim_model::ReaderSettings::default(),
@@ -97,7 +167,7 @@ impl Windows for Codes {
     type Miss = Infallible;
 
     fn hung(&mut self, _: WindowHandle) -> Result<bool, Infallible> {
-        panic!("no item asks")
+        Ok(self.hung)
     }
 
     fn in_use(&mut self) -> Result<Option<InUse>, Infallible> {
@@ -135,9 +205,32 @@ impl Outside for Noting {
     type Miss = Infallible;
     type Windows = Codes;
     type Process = ();
+    type Acts = Acts;
     type Exited = Infallible;
 
+    fn publish(&mut self, _: Option<HookForeground>) {
+        panic!("no item or effect publishes")
+    }
+
+    fn applying(
+        &mut self,
+        trace: Option<TraceId>,
+        apply: impl FnOnce(&mut Self) -> Result<(), Infallible>,
+    ) -> Result<(), Infallible> {
+        self.see(format_args!("effect of {trace:?}"));
+        apply(self)
+    }
+
+    fn acts(&mut self) -> &mut Acts {
+        &mut self.acts
+    }
+
+    fn ready_event(&self) -> Option<Utf16> {
+        self.ready.clone()
+    }
+
     fn windows(&mut self) -> (&mut Codes, &Ignored<()>) {
+        self.windows.hung = self.hung;
         (&mut self.windows, &self.ignored)
     }
 
@@ -171,8 +264,50 @@ impl Outside for Noting {
         self.see(format_args!("unwatch {}", run.pid.get()));
     }
 
-    fn close(&mut self, _: PeerGeneration, _: &impl Hands) {
+    fn watch(&mut self, run: ProcessRun, _: &impl Hands) {
+        self.see(format_args!("watch {}", run.pid.get()));
+    }
+
+    fn close(&mut self, _: PeerGeneration, _: &impl Hands) -> Result<(), NotOpen> {
         self.see(format_args!("close"));
+        if self.open { Ok(()) } else { Err(NotOpen) }
+    }
+
+    fn launch(&mut self, _: LaunchTicket, kind: ChildKind) {
+        self.see(kind);
+    }
+
+    fn write(&mut self, _: PeerGeneration, _: ToChild, _: &impl Sends) -> Result<(), Unwritten> {
+        self.see(format_args!("write"));
+        if self.open {
+            Ok(())
+        } else {
+            Err(Unwritten::NotOpen(NotOpen))
+        }
+    }
+
+    fn say(&mut self, id: CallerUtteranceId, _: KeySeq, _: Speech, _: Path, _: &impl Hands) {
+        self.see(id);
+    }
+
+    fn stop_speech(&mut self, _: &impl Hands) {
+        self.see(format_args!("stop speech"));
+    }
+
+    fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) {
+        self.see(ids);
+    }
+
+    fn after_speech(&mut self, _: IdleAnswer, _: &impl Hands) {
+        self.see(format_args!("after speech"));
+    }
+
+    fn play(&mut self, earcon: Earcon, _: TraceId, _: &impl Hands) {
+        self.see(earcon);
+    }
+
+    fn exit(&mut self, _: Leaving, _: TraceId, _: &impl Hands) -> Infallible {
+        panic!("an exit ends the process")
     }
 
     fn end_child(&mut self, _: PeerGeneration, why: EndWhy) {

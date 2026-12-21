@@ -1,17 +1,28 @@
 //! What Core's shell reaches outside Core's thread's own work, which is all
 //! that differs between the live shell and the replay's: [`Outside`]. The
-//! rules over it are [`crate::items`]' alone, so none is written twice.
+//! rules over it are [`crate::items`]' and [`crate::effects`]' alone, so none
+//! is written twice.
 
-use verbatim_core_rewrite::{DumpAnswer, Idleness, LaunchTicket, Reply};
-use verbatim_model::Pid;
-use verbatim_protocol::peer::end::EndWhy;
+use verbatim_core_rewrite::settings::Stack;
+use verbatim_core_rewrite::{
+    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Leaving, Path, Reply,
+    Speech, Started, ToChild,
+};
+use verbatim_input::RaisedGesture;
+use verbatim_model::{
+    CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId,
+};
+use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
-use verbatim_windows_calls::api::{Hands, MenuAt, MenuPosted, TestFault};
+use verbatim_windows_calls::api::{
+    Hands, Injected, MenuAt, MenuPosted, Sends, ShellApi, Signalled, TestFault,
+};
+use verbatim_windows_calls::utf16::Utf16;
 
 use crate::inbox::{Parts, Read, Stop};
 use crate::serve::{Lost, Steps};
 use crate::start::Ignored;
-use crate::{ExitRead, Windows};
+use crate::{ExitRead, RunOpened, Windows};
 
 /// The outside of Core's thread: Windows, the children, the devices and the
 /// control plane live, and the recording in the replay. No method has a
@@ -31,12 +42,39 @@ pub trait Outside {
     /// An ignored process as it is held.
     type Process;
 
+    /// Its acts on its process, on the keyboard and on its harness.
+    type Acts: ShellApi<Miss = Self::Miss>;
+
     /// How Core's loop ends here ([`crate::serve::Shell::Exited`]). A miss
     /// is one such end, so no body goes on past one.
     type Exited: From<Self::Miss>;
 
+    /// Gives the keyboard hook its view, after a step and before the step's
+    /// effects.
+    fn publish(&mut self, view: Option<HookForeground>);
+
+    /// Runs `apply`, which applies one effect, made for `trace` when it is
+    /// of one: live, all that it writes shows the trace, and in the replay,
+    /// what it told is Core's once it finished.
+    ///
+    /// # Errors
+    ///
+    /// As `apply`.
+    fn applying(
+        &mut self,
+        trace: Option<TraceId>,
+        apply: impl FnOnce(&mut Self) -> Result<(), Self::Exited>,
+    ) -> Result<(), Self::Exited>;
+
     /// Windows' answers, and the processes Core ignores.
     fn windows(&mut self) -> (&mut Self::Windows, &Ignored<Self::Process>);
+
+    /// Its recorded acts.
+    fn acts(&mut self) -> &mut Self::Acts;
+
+    /// The name of the event Core sets once it is ready, when its harness
+    /// named one.
+    fn ready_event(&self) -> Option<Utf16>;
 
     /// Asks the GUI to pop Verbatim's menu, as `at` says.
     ///
@@ -77,15 +115,64 @@ pub trait Outside {
     /// `read`: what it left is let go.
     fn ended(&mut self, generation: PeerGeneration, pid: Pid, read: ExitRead);
 
+    /// Watches `run` for its exit. Whatever that posts to Core's inbox, `by`
+    /// writes.
+    fn watch(&mut self, run: ProcessRun, by: &impl Hands);
+
     /// The exit of a program's run is taken: its watch ends.
     fn unwatch(&mut self, run: ProcessRun);
 
     /// Closes the pipe of the child of `generation` and has its exit
     /// awaited. Whatever that posts to Core's inbox, `by` writes.
-    fn close(&mut self, generation: PeerGeneration, by: &impl Hands);
+    ///
+    /// # Errors
+    ///
+    /// The child has no open pipe.
+    fn close(&mut self, generation: PeerGeneration, by: &impl Hands) -> Result<(), NotOpen>;
+
+    /// Starts a child of `kind`, whose launch answers with `ticket`.
+    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind);
+
+    /// Writes `message` to the child of `generation`, its `send` line by
+    /// `by`.
+    ///
+    /// # Errors
+    ///
+    /// Nothing was written, and no place of the pipe taken.
+    fn write(
+        &mut self,
+        generation: PeerGeneration,
+        message: ToChild,
+        by: &impl Sends,
+    ) -> Result<(), Unwritten>;
 
     /// Ends the process of the child of `generation`, for `why`.
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy);
+
+    /// Hands speech an utterance, with the `path` it took to be said.
+    fn say(
+        &mut self,
+        id: CallerUtteranceId,
+        key: KeySeq,
+        speech: Speech,
+        path: Path,
+        by: &impl Hands,
+    );
+
+    /// Has speech stop all it says.
+    fn stop_speech(&mut self, by: &impl Hands);
+
+    /// Has speech drop each of these utterances it still holds.
+    fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands);
+
+    /// Gives `answer` once speech has taken everything said before it.
+    fn after_speech(&mut self, answer: IdleAnswer, by: &impl Hands);
+
+    /// Plays `earcon` on `trace`.
+    fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands);
+
+    /// Ends Core, `leaving` as it says, on `trace`: live, with its process.
+    fn exit(&mut self, leaving: Leaving, trace: TraceId, by: &impl Hands) -> Self::Exited;
 
     /// Stops the keyboard hook, so that it tells Core no later key.
     fn stop_keys(&mut self);
@@ -119,7 +206,8 @@ pub trait Outside {
     /// The recorded fault ended Core.
     fn fault(&mut self, fault: &TestFault) -> Result<(), Self::Exited>;
 
-    /// Says `told`, which nothing of Core's reads back.
+    /// Says `told`, in the log or to the control plane's subscribers, which
+    /// nothing of Core's reads back.
     fn tell(&mut self, told: Told);
 
     /// A defect of Core's a body found: logged live, a miss in the replay.
@@ -138,6 +226,48 @@ pub enum Told {
         /// Windows' error code, when it gave one.
         os_error: Option<i32>,
     },
+    /// A decision of the reducer's.
+    Decided(Decision),
+    /// A gesture the user made.
+    Gesture(RaisedGesture),
+    /// The outpost of this program exited, and Core has handled its end.
+    OutpostEnded(ProcessRun, ChildEnd),
+    /// An entry's job starts running.
+    Started(Started),
+    /// The profile stack changed.
+    Profiles(Stack),
+    /// What the opening of a program for the outpost of this generation
+    /// came to.
+    Opened(PeerGeneration, ProcessRun, RunOpened),
+    /// Core is ready.
+    Ready,
+    /// The harness's ready event of this name was set, or could not be.
+    ReadySet(Utf16, Signalled),
+    /// What became of the menu a command asked for.
+    MenuShown(MenuPosted),
+    /// What Windows took of the keys sent.
+    KeysSent(Injected),
+    /// What Windows took of the keys released at Core's exit.
+    KeysReleased {
+        /// How many keys the reducer named.
+        named: usize,
+        /// What Windows took of those still down.
+        released: Injected,
+    },
+}
+
+/// A child has no open pipe.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotOpen;
+
+/// Why a message to a child was not written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unwritten {
+    /// The child has no open pipe.
+    NotOpen(NotOpen),
+    /// It could not be encoded, with the error's text. The replay encodes
+    /// nothing, so it never says so.
+    Unencodable(String),
 }
 
 /// A defect of Core's that its shell finds.
@@ -145,4 +275,12 @@ pub enum Told {
 pub enum Defect {
     /// An exit of a child that is not closing, or whose exit was taken.
     NoClosingChild(PeerGeneration),
+    /// A close of the pipe of a child with none open.
+    NoOpenPipe(PeerGeneration),
+    /// A message to a child, not written.
+    Unwritten(PeerGeneration, Unwritten),
+    /// Blocking work of a kind the shell does not do yet, by its name.
+    UnbuiltWork(&'static str),
+    /// A chord the reducer pressed, which no command does yet.
+    PressedChord,
 }

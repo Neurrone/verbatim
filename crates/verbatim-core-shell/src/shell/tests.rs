@@ -412,7 +412,16 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
         panic!("this process reads as {read:?}");
     };
     let run = ProcessRun { pid, created };
-    shell.open(GENERATION, run)
+    let mut inline = Vec::new();
+    let Ok(()) = crate::Shell::apply(
+        &mut shell,
+        verbatim_core_rewrite::Effect::Open(GENERATION, run),
+        crate::tests::now(),
+        &by(),
+        &mut inline,
+    );
+    let [stepped] = <[Input; 1]>::try_from(inline).expect("one input");
+    stepped
 }
 
 /// A process the harness names to ignore is never opened: its `Open`
@@ -580,6 +589,58 @@ fn a_message_to_a_broken_pipe_has_its_send_line() {
         })
         .collect();
     assert_eq!(sent, [1, 2, 3]);
+}
+
+/// A message to a child whose pipe Core closed is refused and has no `send`
+/// line, so it takes no place on the pipe, as in the replay.
+#[test]
+fn a_message_after_its_pipes_close_has_no_send_line() {
+    use verbatim_core_rewrite::ToChild;
+    use verbatim_core_shell_logic::outside::{NotOpen, Outside as _, Unwritten};
+    use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
+    use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
+    use verbatim_recording::line::{Kind, Sent};
+    let one = std::num::NonZeroU32::MIN;
+    let memory = verbatim_recording::memory::Memory::start(LogId::Core {
+        pid: one,
+        generation: one,
+    })
+    .expect("a memory recorder");
+    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let (_commands, _messages, child) = pinging();
+    let pipe = PipeId {
+        child: LogId::Reader {
+            role: ReaderRole::Outpost,
+            pid: one,
+            generation: one,
+            peer: std::num::NonZeroU64::MIN,
+        },
+        dir: Dir::ToChild,
+    };
+    let writer = Writer {
+        places: Some(Places::new(pipe)),
+        end: WritingEnd::Broken,
+    };
+    shell.table.insert(GENERATION, writer, child);
+    let ping = || {
+        ToChild::Unassigned(ToUnassignedOutpost::Ping {
+            number: GENERATION.0,
+            deadline: None,
+            handled: Handled::NoneYet,
+            trace: verbatim_protocol::peer::fixtures::TRACE,
+        })
+    };
+    let by = Carrier::<carrier::Start>::of(memory.recorder);
+    assert_eq!(shell.write(GENERATION, ping(), &by), Ok(()));
+    assert_eq!(shell.close(GENERATION, &by), Ok(()));
+    let refused = shell.write(GENERATION, ping(), &by);
+    assert_eq!(refused, Err(Unwritten::NotOpen(NotOpen)));
+    assert_eq!(shell.close(GENERATION, &by), Err(NotOpen));
+    let lines = memory.log().expect("the log loads").lines;
+    let sent = lines
+        .iter()
+        .filter(|line| matches!(line.line.kind, Kind::Send(Sent::Pipe(_))));
+    assert_eq!(sent.count(), 1);
 }
 
 /// An exit the inbox gave before the quit's turn, held as Core leaves, is

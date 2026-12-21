@@ -221,7 +221,9 @@ fn a_hung_child_with_no_link_is_ended_and_leaves_its_trace_alone() {
     shell.table.insert(generation(1), writer, child);
     apply(&mut shell, Effect::EndChild(generation(1), EndWhy::Hung));
     assert!(process.wait_exit(BOUND).expect("the wait"), "it is ended");
-    shell.close_pipe(generation(1), &by());
+    shell
+        .close_pipe(generation(1), &by())
+        .expect("its pipe is open");
     until(&mut shell, |input| {
         matches!(input, Input::Exited(..)).then_some(())
     });
@@ -313,7 +315,9 @@ fn a_child_that_exits_cleanly_during_its_snapshot_leaves_it() {
     };
     shell.table.insert(generation(1), writer, child);
     drop(go);
-    shell.close_pipe(generation(1), &by());
+    shell
+        .close_pipe(generation(1), &by())
+        .expect("its pipe is open");
     until(&mut shell, |input| {
         matches!(input, Input::Exited(..)).then_some(())
     });
@@ -348,11 +352,13 @@ fn a_child_whose_exit_cannot_be_waited_for_is_ended_and_leaves_its_trace() {
         end: WritingEnd::Broken,
     };
     shell.table.insert(generation(1), writer, child);
-    shell.close_pipe_by(
-        generation(1),
-        |_, _| Err(std::io::Error::other("refused on purpose")),
-        &by(),
-    );
+    shell
+        .close_pipe_by(
+            generation(1),
+            |_, _| Err(std::io::Error::other("refused on purpose")),
+            &by(),
+        )
+        .expect("its pipe is open");
     assert!(process.wait_exit(BOUND).expect("the wait"), "it is ended");
     let exit = process.exit();
     assert!(
