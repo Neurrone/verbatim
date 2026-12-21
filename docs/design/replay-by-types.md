@@ -299,7 +299,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 ### How each last turn ended, and every line used
 
 - **Builds:** `TurnEnd`, `lacks`, the excused list, `must_use`, `reads` and `acts`, the outcome for each section, and the exact replay of a new recording.
-- **Built:** all but the exact replay of a new recording. No code keeps a recording yet: `--keep-recording`, which the replay's messages name, is no option of `cargo xtask e2e`, so the check is built with it.
+- **Built:** all of it; the exact replay of a new recording is the keep check (`verbatim_scenario_replay::keep`), built with `cargo xtask e2e <scenario> --keep-recording` ([recording from a running Verbatim](recording-from-a-running-verbatim.md), "The runner").
 - **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-scenario-replay`, `verbatim-core-shell` (`unwaited`), `verbatim-guardian` (tests), and the crates that record a scenario. No format change.
 - **Deletes:** `Process.cut`, `past_cut`, `in_flight_at_cut`, `PastPanic`, `RecordedEnd`, `world/ends.rs`, `Call::deed`.
 - **Tests:**

@@ -24,10 +24,10 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 
 ## Replaying a recording
 
-`cargo xtask scenario replay <name>` runs the real Core, listener and readers over the scenario's recorded worlds, with no desktop, and compares what Verbatim says in each step with what NVDA said. The worlds are in today's format until run recording changes it, when they become Verbatim's recordings of its live runs ([the skeleton phase](../roadmap/skeleton.md), "The prototype"). Replay only the recordings your change touches.
+`cargo xtask scenario replay <name>` runs the real Core, listener and readers over the scenario's recording of a live run of Verbatim, with no desktop, and holds what the recording said in each step to the scenario's snapshot. A recording is made and kept by `cargo xtask e2e <name> --keep-recording`, which keeps it only where its own build replays it exactly. Replay only the recordings your change touches.
 
-- Each recording prints `passed`, or `FAILED` for each step that fails, with NVDA's speech, Verbatim's, and the path of a trace of every event, input and effect. Start at the first failed step.
-- `missing from the recording` is a read or an action of Verbatim's that the recording has no answer for, because Verbatim's code now asks something its recorded run did not ask. If NVDA's code does not make it there, correct yours; otherwise the scenario is recorded again, as [the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)'s "Run recording" says. Never edit the recording, the replay or the world crate to get past it. One before step 1 fails nothing.
+- Each recording prints `same speech, no miss` with its departures and what was excused, or `FAILED` with each miss and each step whose speech differs. Start at the first.
+- A miss is a read or an action of Verbatim's that the recording has no answer for, because Verbatim's code now asks something its recorded run did not ask. If NVDA's code does not make it there, correct yours; otherwise the scenario is recorded again, as [the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)'s "Run recording" says. Never edit the recording, the replay or the world crate to get past it. One before step 1 fails nothing.
 - `the run stopped` gives a panic's message. If it names something the replay does not handle, report that too.
 
 A live run's checks, and what to do when one fails, are in [the design](../../books/dev/src/reference/adr/0007-the-rewrite.md); a failure is never rerun on chance.

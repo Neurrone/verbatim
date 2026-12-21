@@ -41,7 +41,7 @@ Committed beside the scenario, in the folder named after it: `recording.jsonl`, 
 
 The two speech files share one layout so they read side by side: a heading per body step, then a line per utterance, `say` heard in full, `cut` not heard to its end, `sound` and `tone`, and `nothing` so that silence is never an omission. The snapshot is exact, since a recording's speech is the same on every replay. A step where it differs from NVDA's speech carries a `differs` line citing the parity entry that explains it; a step equal to NVDA's carries none, so a stale citation fails.
 
-Each live run is judged against the replay of its own recording: a run whose replay differs from its live speech is a defect in the replay or the recording, found to its root cause. `cargo xtask scenario replay` compares Verbatim's replayed speech with `nvda.txt` and never reads the snapshot.
+Each live run is judged against the replay of its own recording: a run whose replay differs from its live speech is a defect in the replay or the recording, found to its root cause. `cargo xtask scenario replay` holds a scenario's recording to its snapshot, by the comparison the live run uses (`verbatim_scenario::held`), and never reads `nvda.txt`; `cargo xtask e2e <scenario> --keep-recording` keeps a run's recording only where that holds and the replay is exact.
 
 `cargo xtask ci` checks on every host, with no NVDA: each scenario parses with evidence on every body step and a unique stem; each speech file's headings are the scenario's body steps in order; a `reference none` scenario has no `nvda.txt`; and each `differs` line cites a parity entry that exists, on a step that differs.
 

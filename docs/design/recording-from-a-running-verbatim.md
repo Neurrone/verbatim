@@ -1,6 +1,6 @@
 # Recording from a running Verbatim, with no gap, kept for a scenario
 
-Status: reviewed; its step "Markers" is built, the others are built in the order of "Build steps", in [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay". Every choice here is (Claude, 2026-12-22) unless that section holds it as Dickson's. What waits for Dickson is under "Questions for Dickson", and nothing there is decided.
+Status: reviewed; its steps "Markers" and "Keeping a recording" are built, the others are built in the order of "Build steps", in [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay". Every choice here is (Claude, 2026-12-22) unless that section holds it as Dickson's. What waits for Dickson is under "Questions for Dickson", and nothing there is decided.
 
 ## In short
 
@@ -17,7 +17,6 @@ Status: reviewed; its step "Markers" is built, the others are built in the order
 - A blob is hashed and written by the calling thread, outside the recorder's lock, through a second trait, `Store`.
 - The keyboard hook writes no line. It pushes a record of every key into a ring of 1,024 with no wake, and Core drains it when a post of the hook's wakes it; a full ring drops the record (`crates/verbatim-input-windows/src/records.rs`). The audio thread does the same towards the delivery thread (`crates/verbatim-audio/src/mixer/passes.rs`).
 - The guardian starts the recording process only at its own start. The recording process finishes only at the guardian's end.
-- `cargo xtask e2e` refuses `--keep-recording` as an unknown option.
 
 ## Speech in each sequence changed
 
@@ -62,6 +61,7 @@ In the asked process one pool wait, as the crash watch's, hands the ask to a seg
 Each step below raises the version by one. The last four ship a one-way converter over the kept recordings ([the recording](../../books/dev/src/explanation/design/recording.md), "Versions"), which none needs while no recording is kept.
 
 - *Markers*, built: the database has the table `marker`, from version 17. No recording could be kept before it, so it has no converter.
+- *Keeping a recording*, built, version 18: a marker holds its run's token and what the runner did, a step or the steps' end, and a sound Core plays on its own is a `speech` line, `sound`, as the live run hears it. No recording was kept before it, so it has no converter.
 - *Waits in place of losses*: a pass and a device opening lose `dropped_before`. Converter: removes it, 0 in every kept recording by the check.
 - *Blobs with their line*: `BlobRef::Stored { n, bytes }` in place of the hash, the log's `n`th blob and its length, in `blobs/<log>-<n>`; the table `blob` is keyed by log and `n`. Converter: numbers each log's blobs in the order its lines name them.
 - *The log's switch*. Converter: the version alone, as no kept recording holds any of these three.
@@ -183,19 +183,22 @@ Core's state and the guardian's are two facts, not one held twice: the guardian'
 ## The runner
 
 - **Markers**, built (`verbatim_recording::markers`; `RunFolder::mark` in `crates/verbatim-e2e/src/run_recording.rs`).
-  - Each step appends one line to `markers.jsonl` in the recording's folder before its input is sent: `{ counter: i64, step: String, act: String }`, with the raw performance counter. `step` is `step 2` and `act` the words of all its actions, so that the two joined by a colon are the step's heading in the speech files.
+  - Each step appends one line to `markers.jsonl` in the recording's folder before its input is sent: `{ counter: i64, run: String, did: { step: { name, act } } }`, with the raw performance counter and the run's token, which names in the recorded speech hold. `name` is `step 2` and `act` the words of all its actions, so that the two joined by a colon are the step's heading in the speech files.
+  - Once the last step's speech is all heard and nothing more came, the runner marks `did: "end"`, since what Verbatim says after, as the run's windows close, is no step's. A run whose last step ends with Verbatim's exit has no end marker, Verbatim having gone (Claude, 2026-12-22).
   - The agent reads the counter and writes the line, so a remote run's counter is the recorded machine's. A marker therefore precedes the exit it causes, and none is written after Verbatim has gone.
   - The step that starts the reader is marked with the counter read before the launch, and its line is written once the reader has started, since the guardian refuses a folder that is not empty. So what the reader says at that start comes after the step's marker.
   - Sealing places each by `verbatim_recording::line::placed`, the clock's own rule, with the header's frequency and offset, into `marker (place INTEGER PRIMARY KEY, t INTEGER NOT NULL, json TEXT NOT NULL)`. A line that does not parse or a counter that cannot be placed refuses the seal. `recording print` shows markers among the lines by time.
-- **`cargo xtask e2e <scenario> --keep-recording`.** One scenario, one run, on this machine, recorded at `detailed`: more, or `--endpoint`, is refused, since its own build must replay the recording. After a run that passed, xtask runs `verbatim-scenario-replay --keep <name> <folder>`, which keeps the recording only if every line below holds, and otherwise names each that does not:
+- **`cargo xtask e2e <scenario> --keep-recording [--into <folder>]`**, built (`xtask/src/local_e2e.rs`, `verbatim_scenario_replay::keep`). One scenario, one run, on this machine, recorded at `detailed`: more, or `--endpoint`, is refused, since its own build must replay the recording. After a run that passed, xtask runs `verbatim-scenario-replay --keep <name> <folder>`, which keeps the recording only if every line below holds, and otherwise names each that does not:
   - the header's commit and profile are this build's;
   - the folder is sealed, its account names no problem, and no log is cut or ends in `stopped: failed`;
   - nothing was lost: no `gap`, and until "Waits in place of losses" is built, no `dropped_before` but 0;
   - there is a log of the guardian's, of each Core, and of every child each Core's log says was `Launched`. A reader with no log would otherwise be replayed from Core's `receive` lines with nothing listed;
   - `whole::check` passes for each Core with no miss and no departure;
   - nothing is excused, but in the last turn of a worker, registration or callback thread that was inside a call that never returned. Core's own last turn is excused nothing, since `stopped: quit` proves it finished; that rule is the roadmap's "How each last turn ended";
-  - the parts' speech from the first marker on, joined in the order of their Cores, is what the scenario's snapshot holds, step by step on one of its worlds, by the comparison the live run uses. The markers give the steps' bounds, and the recorded speech progress says what was cut off. Speech before the first marker is Verbatim's startup, which no step holds; in a `start body` scenario the first step is that startup, and its marker comes before it.
-- Then it copies `recording.sqlite` beside the scenario and deletes the scenario's line in `awaiting-recording.txt`. A refused recording stays in the run's artifacts.
+  - the parts' speech from the first marker on, joined in the order of their Cores, is what the scenario's snapshot holds, step by step on one of its worlds, by the comparison the live run uses (`verbatim_scenario::held`). The markers give the steps' bounds: an utterance or a sound belongs to the step last marked when it was queued or played, by its own time in its `speech` line, and the recorded speech progress says what was cut off. Speech before the first marker is Verbatim's startup, which no step holds; in a `start body` scenario the first step is that startup, and its marker comes before it. Speech after the end marker is no step's. The token in the markers, and the announcement of the level each Core's command line names, are taken out as the live run takes them out (`verbatim_scenario_replay::heard`);
+  - the markers are of one run, and are the scenario's steps in order, then its end unless its last step ends with Verbatim's exit.
+- Then it copies `recording.sqlite` beside the scenario and deletes the scenario's line in `awaiting-recording.txt`; with `--into`, it copies it there and leaves the list as it is, for a recording made to try the check. A refused recording stays in the run's artifacts.
+- Limits (Claude, 2026-12-22): an utterance queued after the idle report that ends a step and before the next step's marker belongs to the earlier step in the recording and to the next one live, so such a recording is refused, never kept with its speech moved; the header's commit says nothing of uncommitted changes, so a recording made from a working tree with changes is kept as its commit's; the live run's exit-code check has no counterpart in the replay.
 - `cargo xtask scenario replay` holds each kept recording's speech to the snapshot in the same way, so it cannot drift from it. `cargo xtask ci` runs it once the six are kept.
 
 The comparison moves from `verbatim-e2e` (`scenario_file.rs`) to `verbatim-scenario`, which both use.
@@ -235,13 +238,13 @@ None sleeps, waits on chance or assumes an order between two processes. Each is 
 - An offer past its limit: the ring is taken at the next write, the segments are dropped.
 - The shell's `Recording` over a scripted outside: every sequence above that Core's shell sees, a launch under way and a closing child among them, one test each. The guardian's logic likewise.
 - The control forms pinned in `protocol/pinned.rs`, and the link's page parsed, malformed values among them.
-- `--keep`: accepted on a good folder, and refused for each condition broken in turn, a reader's log removed among them.
 
 **Process tests, no desktop**, with the guardian's existing test programs
 
 - Start, stop and start again in one run, at `Detailed`, awaiting only the answers: both recordings are sealed and replay exactly.
 - Core ended at a fault point in `Asked` and `Switching`, each for a start and a stop: the next Core records or not, as stated.
 - A reader ended at a fault point after it is asked: the start completes. The recording process ended: the stop answers its exit code.
+- `--keep`, built: a run the test marks as the runner does is refused nothing, its speech what the control pipe was heard to say, and is refused for each condition broken in a copy of it, a reader's log removed among them (`crates/verbatim-guardian/tests/guardian/kept.rs`).
 
 **End to end, on the desktop**: a scenario starts at `Video` in a running Verbatim, tabs once, and stops; the recording replays, and the sound and video cover the step. Its time is the suite's, not the 5 s limit's.
 
@@ -250,7 +253,7 @@ None sleeps, waits on chance or assumes an order between two processes. Each is 
 ## Build steps, in this order
 
 - *Markers.* The runner, sealing and the table. Built.
-- *Keeping a recording.* `--keep-recording`, `--keep`, the shared comparison. Needs the markers and "How each last turn ended". From here a scenario can be recorded and kept.
+- *Keeping a recording.* `--keep-recording`, `--keep`, the shared comparison. Built. From here a scenario can be recorded and kept.
 - *Waits in place of losses.* The `Backlog`, two segments ahead, the segment thread's rule, and the hook's and audio's records.
 - *Blobs with their line.* Numbered blobs, blob 0, shared text answers, `Store` deleted. Needs the waits.
 - *The log's switch.* `Offer`, `from`, `Take::Off` with its place, `StopWhy::Ended`, a section in every process, and the loader.
