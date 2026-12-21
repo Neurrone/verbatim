@@ -198,7 +198,9 @@ impl WordSource for [AtomicU64] {
 pub struct Copied {
     /// The image: every word, with `start_end`, `written` and `reserved`
     /// as the copy loaded them in order, and each panic slot's sequence
-    /// word as loaded before the words.
+    /// word as loaded before the words. While the ring had not wrapped, the
+    /// words past `written` are zeros, never loaded: no frame the copy keeps
+    /// is there.
     pub image: Vec<u64>,
     /// Each panic slot's sequence word as loaded after the words; empty
     /// when the image's layout does not parse.
@@ -249,19 +251,29 @@ impl Copied {
         let Ok(layout) = Layout::of(magic, start_end, whole.len()) else {
             return whole;
         };
-        let reached = written.max(reserved);
-        if reached >= layout.capacity_bytes() {
-            return whole;
-        }
-        let ring_words = usize::try_from(reached.div_ceil(8))
-            .unwrap_or(usize::MAX)
-            .max(MIN_RING_WORDS);
-        let end = layout.ring.saturating_add(ring_words).min(whole.len());
+        let end = layout.reached(written.max(reserved), whole.len());
         whole.get(..end).unwrap_or(whole)
     }
 }
 
-/// Copies a section's words from `source` while its writer may run.
+impl Layout {
+    /// How many of a section's `len` words come before the end of the ring's
+    /// bytes, written up to the absolute offset `reached`: all of them once
+    /// the ring has wrapped.
+    fn reached(&self, reached: u64, len: usize) -> usize {
+        if reached >= self.capacity_bytes() {
+            return len;
+        }
+        let ring_words = usize::try_from(reached.div_ceil(8))
+            .unwrap_or(usize::MAX)
+            .max(MIN_RING_WORDS);
+        self.ring.saturating_add(ring_words).min(len)
+    }
+}
+
+/// Copies a section's words from `source` while its writer may run: those
+/// up to `written` while the ring has not wrapped, since a section is 64 MiB
+/// however little it holds.
 pub fn copy<S: WordSource + ?Sized>(source: &S) -> Copied {
     let start_end = source.load(START_END, Ordering::Acquire);
     let written = source.load(WRITTEN, Ordering::Acquire);
@@ -272,9 +284,14 @@ pub fn copy<S: WordSource + ?Sized>(source: &S) -> Copied {
         .iter()
         .map(|&seq| source.load(seq, Ordering::Acquire))
         .collect();
-    let mut image: Vec<u64> = (0..source.word_count())
-        .map(|index| source.load(index, Ordering::Relaxed))
-        .collect();
+    let len = source.word_count();
+    let end = layout
+        .as_ref()
+        .map_or(len, |layout| layout.reached(written, len));
+    let mut image = vec![0_u64; len];
+    for (index, word) in image.iter_mut().enumerate().take(end) {
+        *word = source.load(index, Ordering::Relaxed);
+    }
     source.acquire();
     let reserved = source.load(RESERVED, Ordering::Relaxed);
     let slots_after = seqs

@@ -95,9 +95,10 @@ fn torn<'a>(
 
 #[test]
 fn a_copy_torn_at_any_load_keeps_only_whole_frames() {
-    // Lines written before the copy, and during it: one frame, a lap, and
+    // Lines written before the copy, and during it: one frame and a lap of a
+    // ring not yet wrapped as the copy begins; then one frame, a lap, and
     // more than a lap of a ring of about three frames.
-    for (before, during) in [(2, 1), (3, 3), (5, 7)] {
+    for (before, during) in [(0, 1), (0, 4), (2, 1), (3, 3), (5, 7)] {
         let (_, loads) = {
             let (_sink, section) = begun(96, 48);
             torn(&section, usize::MAX, Box::new(|| {}))

@@ -261,7 +261,20 @@ fn write_minidump(path: &Path, minidump: Minidump) -> io::Result<PathBuf> {
 /// in the record, and an input that cannot be written in its slot's note;
 /// neither fails the dump. An input's part that cannot be renamed once the
 /// folder is whole is logged, and left to the pruning.
+///
+/// Its first and last lines in the log say when it began and how long the
+/// copying of memory and the writing of files each took, so a dump that is
+/// slow, or never done, shows which step it was in: the minidump, before the
+/// first line, or the disk.
 fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<PathBuf> {
+    let began_us = crate::clock::now_us();
+    let mut copying_us = 0_u64;
+    log::info!(
+        Category::Recording,
+        name,
+        sections = sections.len(),
+        "a dump's sections are being written"
+    );
     let part = folder.join(format!("{name}{PART}"));
     std::fs::create_dir(&part)?;
     let mut record = DumpRecord {
@@ -270,12 +283,15 @@ fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<
     let mut inputs = Vec::new();
     for section in sections {
         let copy = match copy_section(&section.traced, &part) {
-            Ok((clock_us, copied, (written, reserved))) => CopyRecord::Copied {
-                clock_us,
-                written,
-                reserved,
-                slots: write_inputs((folder, name), section.traced.log(), &copied, &mut inputs),
-            },
+            Ok((clock_us, copied, (written, reserved), took_us)) => {
+                copying_us = copying_us.saturating_add(took_us);
+                CopyRecord::Copied {
+                    clock_us,
+                    written,
+                    reserved,
+                    slots: write_inputs((folder, name), section.traced.log(), &copied, &mut inputs),
+                }
+            }
             Err(why) => CopyRecord::Failed { why },
         };
         record.sections.push(SectionRecord {
@@ -296,19 +312,27 @@ fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<
             );
         }
     }
+    let took_us = crate::clock::now_us().saturating_sub(began_us);
+    log::info!(
+        Category::Recording,
+        copying_ms = copying_us / 1000,
+        writing_ms = took_us.saturating_sub(copying_us) / 1000,
+        "a dump's sections were written"
+    );
     Ok(whole)
 }
 
 /// Maps `traced`'s section, reads the run's clock, copies the section and
-/// writes its image in `part`: the clock, the copy and its `written` and
-/// `reserved`, or why not.
-fn copy_section(traced: &Traced, part: &Path) -> Result<(u64, Copied, (u64, u64)), String> {
+/// writes its image in `part`: the clock, the copy, its `written` and
+/// `reserved`, and how many microseconds the copy took, or why not.
+fn copy_section(traced: &Traced, part: &Path) -> Result<(u64, Copied, (u64, u64), u64), String> {
     let view = traced
         .section()
         .map()
         .map_err(|error| format!("the section could not be mapped: {error}"))?;
     let clock_us = crate::clock::now_us();
     let copied = copy(view.words());
+    let took_us = crate::clock::now_us().saturating_sub(clock_us);
     drop(view);
     let (Some(written), Some(reserved)) = (copied.written(), copied.reserved()) else {
         return Err(format!(
@@ -319,19 +343,21 @@ fn copy_section(traced: &Traced, part: &Path) -> Result<(u64, Copied, (u64, u64)
     let path = part.join(ring_file(traced.log()));
     write_image(&path, &copied)
         .map_err(|error| format!("{} could not be written: {error}", path.display()))?;
-    Ok((clock_us, copied, (written, reserved)))
+    Ok((clock_us, copied, (written, reserved), took_us))
 }
 
 /// Writes the words of `copied` a dump holds ([`Copied::used`]),
-/// little-endian, to `path`.
+/// little-endian, to `path`. It is not flushed to the disk: the file
+/// outlives the process without that, and a flush waits behind whatever else
+/// the disk is given, on the thread Core's exit may wait for, while guarding
+/// one file of a dump, whose record and minidump are not flushed, against the
+/// machine's own crash alone (Claude, 2026-12-22).
 fn write_image(path: &Path, copied: &Copied) -> io::Result<()> {
     let mut file = BufWriter::new(File::create_new(path)?);
     for word in copied.used() {
         file.write_all(&word.to_le_bytes())?;
     }
-    file.into_inner()
-        .map_err(io::IntoInnerError::into_error)?
-        .sync_all()
+    file.flush()
 }
 
 /// Writes each panicking input `copied`'s slots hold beside the dump
