@@ -46,6 +46,7 @@ pub mod alone;
 mod caught;
 pub mod checks;
 pub mod core;
+pub mod delivery;
 pub mod heard;
 pub mod judge;
 pub mod keep;

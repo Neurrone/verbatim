@@ -61,11 +61,11 @@ pub use uia::{UiaApi, UiaCacheApi, UiaCacheCall, UiaCacheKind, UiaCall, UiaKind}
 
 pub use call::Call;
 pub use carrier::{Hands, Sends};
-pub use route::HandOff;
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 #[cfg(feature = "test-support")]
 pub use replay::Unrecorded;
 pub use replay::{Missed, Replayed, ReplayedTurns, Source, Unanswered};
+pub use route::HandOff;
 pub use shape::{Arg, Bl, Cd, El, En, I2, Lent, Named, Ob, P, Pr, Pt, Reach, Rn, Rq, Shape, Wk};
 #[cfg(feature = "test-support")]
 pub use turn::At;
