@@ -697,17 +697,16 @@ fn told_focus(read: &[serde_json::Value]) -> bool {
 }
 
 /// The replay missed nothing and departed from nothing, wrote Core what the
-/// live reader wrote, and excused, but for what its code did past a panic,
-/// only `end`, the end its root gave it in its last turn, which no line says.
-fn went_past(ran: &Ran, end: Option<&str>) {
+/// live reader wrote, and excused nothing but what its code did past a panic.
+fn went_past(ran: &Ran) {
     let judge = &ran.replayed.judge;
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert_eq!(judge.departures, Vec::<String>::new());
-    let excused = judge.excused.iter();
-    let excused = excused.filter(|each| !each.contains("past its thread's panic: "));
-    let excused = excused.map(|each| end.is_some_and(|end| each.ends_with(end)));
-    let excused: Vec<bool> = excused.collect();
-    assert_eq!(excused, vec![true; usize::from(end.is_some())], "{judge:?}");
+    let mut excused = judge.excused.iter();
+    assert!(
+        excused.all(|each| each.contains("past its thread's panic: ")),
+        "{judge:?}"
+    );
     assert_eq!(ran.replayed.written, ran.read);
 }
 
@@ -726,7 +725,7 @@ fn a_callback_delivered_inside_its_registration_call_replays_inside_it() {
         ran.inside >= 1,
         "the focus was not delivered inside its registration"
     );
-    went_past(&ran, None);
+    went_past(&ran);
     assert!(told_focus(&ran.read), "{:?}", ran.read);
     let answered = answers(&ran.read);
     assert_eq!(answered.len(), 1, "{:?}", ran.read);
@@ -745,7 +744,7 @@ fn a_contained_worker_panic_replays_past_it() {
         "reader::shell::contained::a_contained_worker_panic_replays_past_it",
     );
     assert_eq!(ran.panics, 1);
-    went_past(&ran, None);
+    went_past(&ran);
     assert!(!ran.replayed.ended);
     let answered = answers(&ran.read);
     assert_eq!(answered.len(), 2, "{:?}", ran.read);
@@ -861,7 +860,7 @@ fn a_contained_registration_panic_replays_past_it() {
         "reader::shell::contained::a_contained_registration_panic_replays_past_it",
     );
     assert_eq!(ran.panics, 1);
-    went_past(&ran, Some("the listener ended: Panicked(Registration)"));
+    went_past(&ran);
     assert!(ran.replayed.ended);
     assert_eq!(ran.code, Some(ReaderEnd::Panicked.code()));
 }
@@ -875,7 +874,7 @@ fn a_contained_main_thread_panic_ends_the_reader_where_it_ended_live() {
         "reader::shell::contained::a_contained_main_thread_panic_ends_the_reader_where_it_ended_live",
     );
     assert_eq!(ran.panics, 1);
-    went_past(&ran, None);
+    went_past(&ran);
     let answered = answers(&ran.read);
     assert_eq!(answered.len(), 1, "{:?}", ran.read);
     assert!(answered[0].contains("Pong"), "{:?}", ran.read);
@@ -894,7 +893,7 @@ fn a_panic_in_the_clean_end_is_not_taken_for_the_last_turns() {
         "reader::shell::contained::a_panic_in_the_clean_end_is_not_taken_for_the_last_turns",
     );
     assert_eq!(ran.panics, 1);
-    went_past(&ran, None);
+    went_past(&ran);
     assert!(told_focus(&ran.read), "{:?}", ran.read);
     assert_eq!(ran.code, Some(ReaderEnd::Panicked.code()));
 }
@@ -913,7 +912,7 @@ fn a_contained_callback_panic_replays_past_it() {
         "the focus was not delivered inside its registration"
     );
     assert_eq!(ran.panics, 1);
-    went_past(&ran, None);
+    went_past(&ran);
     assert!(!told_focus(&ran.read), "{:?}", ran.read);
     let answered = answers(&ran.read);
     assert_eq!(answered.len(), 1, "{:?}", ran.read);
