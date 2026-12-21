@@ -120,6 +120,16 @@ impl Workspace {
         Ok(workspace)
     }
 
+    /// Every program that a member of `packages` declares that its code
+    /// runs, or that any member does for none.
+    pub fn programs_run_by(&self, packages: Option<&BTreeSet<String>>) -> BTreeSet<String> {
+        self.runs
+            .iter()
+            .filter(|(package, _)| packages.is_none_or(|packages| packages.contains(*package)))
+            .flat_map(|(_, runs)| runs.iter().cloned())
+            .collect()
+    }
+
     /// The member whose folder holds `file`, a path from the workspace
     /// root with `/` between its parts: the deepest, when members nest.
     pub fn package_of(&self, file: &str) -> Option<&str> {

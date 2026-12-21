@@ -3,8 +3,8 @@
 //! silent and with no keyboard hook, which a suspended or dumped Core would
 //! stall for every key on the desktop, and the screen reader flag left alone. Each waits only for the
 //! guardian's and Core's own log lines and process exits, up to a bound.
-//! Core's executable, its readers' and the recording process's must be built first:
-//! `cargo build -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder --bins`.
+//! The programs its manifest declares under `runs` must be built first, as
+//! `cargo xtask ci` and `check` build them.
 
 // One test calls Windows directly to end Core's GUI loop from outside.
 // Test code may panic, index, cast and compute freely.
@@ -88,15 +88,22 @@ const BOUND: Duration = Duration::from_secs(60);
 /// The guardian's executable, which cargo builds for this test.
 const GUARDIAN: &str = env!("CARGO_BIN_EXE_verbatim-guardian");
 
-/// Core's executable beside the guardian's.
+/// Core's executable beside the guardian's, with every other program the
+/// guardian's manifest declares that it runs there too.
 fn core() -> PathBuf {
-    let core = Path::new(GUARDIAN).with_file_name("verbatim-core-rewrite.exe");
-    assert!(
-        core.is_file(),
-        "no {}: run `cargo build -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder --bins` first",
-        core.display()
-    );
-    core
+    let manifest = include_str!("../Cargo.toml");
+    let runs = manifest.lines().find(|line| line.starts_with("runs = "));
+    // The names are what the quotes enclose.
+    let programs = runs.expect("the programs it runs").split('"');
+    for program in programs.skip(1).step_by(2) {
+        let path = Path::new(GUARDIAN).with_file_name(format!("{program}.exe"));
+        assert!(
+            path.is_file(),
+            "no {}: run `cargo build --workspace --tests --bin {program}` first, as `cargo xtask ci` does",
+            path.display()
+        );
+    }
+    Path::new(GUARDIAN).with_file_name("verbatim-core-rewrite.exe")
 }
 
 /// One test's names: its instance suffix, its control pipe and its dumps'

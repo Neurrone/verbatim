@@ -10,7 +10,8 @@
 //! Otherwise it prints the reached packages and runs the repository
 //! checks as `ci` does; then, when the change reaches a package, `ci`'s
 //! cargo steps with the tests narrowed to the reached packages: rustfmt
-//! and Clippy as `ci` runs them, the unit tests of the reached packages,
+//! and Clippy as `ci` runs them, the programs the reached packages run
+//! built, the unit tests of the reached packages,
 //! the doctests as `ci` runs them when a reached package has a library,
 //! and the fault steps of the reached fault crates. Every cargo call keeps
 //! `ci`'s package selection, so no package's features change and nothing
@@ -30,7 +31,7 @@ use std::process::{Command, ExitCode};
 use std::time::Instant;
 
 use crate::ci::{
-    SERIAL_TESTS, Step, args, cargo, ci_after_metadata, logs_folder, nextest_step,
+    SERIAL_TESTS, Step, args, cargo, ci_after_metadata, logs_folder, nextest_step, programs_step,
     repository_checks, run_steps, without_the_sim_feature,
 };
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
@@ -137,7 +138,7 @@ pub fn run(rest: &[String]) -> ExitCode {
         }
     };
     print_reach(&reach);
-    let steps = steps(&reach, &workspace.libraries);
+    let steps = steps(&reach, &workspace);
     if only_plan {
         println!("xtask check: the repository checks, then:");
         for (name, cargo_args) in &steps {
@@ -276,11 +277,11 @@ pub(crate) fn git(root: &Path, git_args: &[&str]) -> Result<String, String> {
         .map_err(|error| format!("git {} printed no UTF-8: {error}", git_args.join(" ")))
 }
 
-/// The cargo steps for `reach`, given the workspace's members with a
-/// library, `libraries`: none when it reaches no package, and the
-/// doctests only when a reached package has a library, since only a
-/// library has doctests.
-fn steps(reach: &Reach, libraries: &BTreeSet<String>) -> Vec<Step> {
+/// The cargo steps for `reach` in `workspace`: none when it reaches no
+/// package, the build of the programs the reached packages declare that
+/// they run before their tests, and the doctests only when a reached
+/// package has a library, since only a library has doctests.
+fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
     let reached = &reach.reached;
     if reached.is_empty() {
         return Vec::new();
@@ -306,6 +307,7 @@ fn steps(reach: &Reach, libraries: &BTreeSet<String>) -> Vec<Step> {
         .map(|package| format!("package(={package})"))
         .collect::<Vec<_>>()
         .join(" | ");
+    steps.extend(programs_step(&workspace.programs_run_by(Some(reached))));
     steps.push(nextest_step(
         "unit tests",
         &["nextest", "run", "--no-tests=pass"],
@@ -318,7 +320,7 @@ fn steps(reach: &Reach, libraries: &BTreeSet<String>) -> Vec<Step> {
         &format!("({packages}) & ({SERIAL_TESTS})"),
         true,
     ));
-    if !reached.is_disjoint(libraries) {
+    if !reached.is_disjoint(&workspace.libraries) {
         steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
     }
     steps.extend(
@@ -341,6 +343,7 @@ fn fault_package(cargo_args: &[String]) -> Option<&str> {
 mod tests {
     use super::*;
     use crate::ci::windows_steps;
+    use std::collections::BTreeMap;
 
     fn reach(changed: &[(&str, &str)], reached: &[&str]) -> Reach {
         let mut reach = Reach::default();
@@ -369,8 +372,19 @@ mod tests {
     /// manifest's change runs.
     #[test]
     fn the_steps_are_cis_with_the_tests_narrowed_to_the_reached_packages() {
-        let ci = windows_steps();
-        let libraries = BTreeSet::from(["verbatim-core-rewrite".to_owned()]);
+        let recorder = BTreeSet::from(["verbatim-recorder".to_owned()]);
+        let other = BTreeSet::from(["mockapp".to_owned()]);
+        let ci = windows_steps(&recorder);
+        // What a reached package declares that it runs is built as `ci`
+        // builds it, and nothing another package alone runs.
+        let workspace = Workspace {
+            libraries: BTreeSet::from(["verbatim-core-rewrite".to_owned()]),
+            runs: BTreeMap::from([
+                ("verbatim-scenario-replay".to_owned(), recorder),
+                ("verbatim-e2e".to_owned(), other),
+            ]),
+            ..Workspace::default()
+        };
         let leaf = steps(
             &reach(
                 &[(
@@ -379,9 +393,10 @@ mod tests {
                 )],
                 &["verbatim-core-rewrite", "verbatim-scenario-replay"],
             ),
-            &libraries,
+            &workspace,
         );
-        for same in ["rustfmt", "clippy", "doctests"] {
+        for same in ["rustfmt", "clippy", "programs the tests run", "doctests"] {
+            assert_eq!(named(&leaf, same).len(), 1, "{same}");
             assert_eq!(named(&leaf, same), named(&ci, same), "{same}");
         }
         assert_eq!(
@@ -424,7 +439,7 @@ mod tests {
                 &[("verbatim-audio", "crates/verbatim-audio/src/lib.rs")],
                 &["verbatim-audio", "verbatim-uia"],
             ),
-            &libraries,
+            &workspace,
         );
         assert_eq!(named(&manifest, "workspace-hack").len(), 0);
         assert_eq!(named(&manifest, "clippy without the sim feature").len(), 0);
@@ -439,17 +454,20 @@ mod tests {
         );
         assert_eq!(named(&manifest, "fault clippy").len(), 2);
 
-        assert_eq!(steps(&Reach::default(), &libraries).len(), 0);
+        assert_eq!(steps(&Reach::default(), &workspace).len(), 0);
     }
 
     /// A change that reaches only programs, xtask's among them, runs no
     /// doctests, which only a library has.
     #[test]
     fn the_doctests_run_only_when_a_reached_package_has_a_library() {
-        let libraries = BTreeSet::from(["verbatim-model".to_owned()]);
+        let workspace = Workspace {
+            libraries: BTreeSet::from(["verbatim-model".to_owned()]),
+            ..Workspace::default()
+        };
         let xtask = steps(
             &reach(&[("xtask", "xtask/src/reach.rs")], &["xtask"]),
-            &libraries,
+            &workspace,
         );
         assert_eq!(named(&xtask, "doctests").len(), 0);
         assert_eq!(named(&xtask, "clippy").len(), 1);
@@ -459,7 +477,7 @@ mod tests {
                 &[("verbatim-model", "crates/verbatim-model/src/lib.rs")],
                 &["verbatim-model", "xtask"],
             ),
-            &libraries,
+            &workspace,
         );
         assert_eq!(named(&model, "doctests").len(), 1);
     }

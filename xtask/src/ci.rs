@@ -1,7 +1,7 @@
 //! What `cargo xtask ci` runs: the repository checks, then cargo's steps, each
 //! with a log of its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -71,7 +71,10 @@ pub(super) fn ci_after_metadata(
     // `target/debug`, the same output the end-to-end suite and plain
     // `cargo test` use.
     let steps = if cfg!(windows) {
-        windows_steps()
+        // Metadata that does not read has failed the repository checks.
+        let workspace = metadata.map_err(Clone::clone);
+        let workspace = workspace.and_then(reach::Workspace::from_metadata);
+        windows_steps(&workspace.unwrap_or_default().programs_run_by(None))
     } else {
         other_host_steps()
     };
@@ -526,6 +529,24 @@ pub(super) const SERIAL_TESTS: &str = concat!(
     " | binary_id(verbatim-guardian::guardian)",
 );
 
+/// Builds `programs`, those the tested packages' manifests declare that
+/// they run (`[package.metadata.verbatim] runs`), before any test starts
+/// one; none for none. Cargo builds a package's programs for its own
+/// integration tests alone, so a program with none, as the recording
+/// process has, was there only by chance. `--tests` has the programs built
+/// with the features, and so by the same compilations, as the tests' own
+/// build.
+pub(super) fn programs_step(programs: &BTreeSet<String>) -> Option<Step> {
+    if programs.is_empty() {
+        return None;
+    }
+    let mut cargo_args = args(&["build", "--workspace", "--tests"]);
+    for program in programs {
+        cargo_args.extend(["--bin".to_owned(), program.clone()]);
+    }
+    Some(("programs the tests run", cargo_args))
+}
+
 /// The filter of the unit tests that run many at once: every test but
 /// [`SERIAL_TESTS`].
 pub(super) fn unit_test_filter() -> String {
@@ -552,14 +573,15 @@ pub(super) fn nextest_step(
 }
 
 /// `ci`'s cargo steps on Windows: the workspace-hack checks, rustfmt, and
-/// clippy and unit tests for the whole workspace. The workspace-hack crate
+/// clippy, the build of `programs`, those the tests run
+/// ([`programs_step`]), and unit tests for the whole workspace. The workspace-hack crate
 /// must match what cargo-hakari would generate, and every package must
 /// depend on it, or commands that select different packages build
 /// dependencies apart again. The unit tests run under cargo-nextest, many at once, but for
 /// [`SERIAL_TESTS`], which run after them, one at a time; then the
 /// doctests, which nextest does not run.
-pub(super) fn windows_steps() -> Vec<Step> {
-    vec![
+pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
+    let mut steps = vec![
         ("workspace-hack", args(&["hakari", "generate", "--diff"])),
         (
             "workspace-hack dependencies",
@@ -578,6 +600,9 @@ pub(super) fn windows_steps() -> Vec<Step> {
             ]),
         ),
         without_the_sim_feature(),
+    ];
+    steps.extend(programs_step(programs));
+    steps.extend([
         nextest_step(
             "unit tests",
             &["nextest", "run"],
@@ -591,7 +616,8 @@ pub(super) fn windows_steps() -> Vec<Step> {
             true,
         ),
         ("doctests", args(&["test", "--workspace", "--doc"])),
-    ]
+    ]);
+    steps
 }
 
 /// `ci`'s cargo steps on any other host: clippy (warnings denied, all
@@ -683,7 +709,7 @@ mod tests {
     /// step builds.
     #[test]
     fn both_hosts_lint_the_core_without_the_sim_feature() {
-        for steps in [windows_steps(), other_host_steps()] {
+        for steps in [windows_steps(&BTreeSet::new()), other_host_steps()] {
             let names: Vec<&str> = steps.iter().map(|(name, _)| *name).collect();
             assert!(
                 names.contains(&"clippy without the sim feature"),

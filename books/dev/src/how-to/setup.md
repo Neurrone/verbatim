@@ -176,7 +176,8 @@ xtask and takes a few seconds.
 runs, in its `ci`, `ci-arm64` and `ci-linux` jobs. On Windows its steps are
 the crate tier check, the scans below, the documentation
 check, the workspace-hack check above, rustfmt, and pedantic Clippy with
-warnings denied and unit tests for the whole workspace (below), then the fault step,
+warnings denied, the build of every program a package declares under `runs` in
+its manifest, and unit tests for the whole workspace (below), then the fault step,
 `cargo xtask faults` (Clippy of each crate with a `faults` feature with that
 feature on, one package at a time, then the fault test targets;
 [the verbatim-faults guide](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-faults/src/lib.rs)), all for the host's
