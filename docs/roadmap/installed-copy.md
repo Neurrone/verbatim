@@ -21,6 +21,7 @@ Waiting for Dickson: UIAccess, a trust boundary; capturing NVDA on an elevated c
 - [ ] A key's release whose press is still unsent waits behind it, whatever the permit, so no key is left down as a window Verbatim cannot hold keys in comes to the front; with UIAccess this holds in every window ([verbatim-input](../../crates/verbatim-input/src/lib.rs)).
 - [ ] An elevated console window is read with one name, "Administrator: <title>" or "<title>", matched to NVDA's capture.
 - [ ] The installer and updater.
+- [ ] Investigate a Windows Error Reporting helper for the crashes that end a process at once (a fast fail, a corrupted heap), which run no code of Verbatim's and so leave only the trace: a runtime exception module (`WerRegisterRuntimeExceptionModule`), a DLL Windows loads outside the crashed process, listed in the registry by the installer. Find out whether it can save the call stacks as [crash dumps](../design/crash-dumps.md) does for other crashes, and how long the process is held meanwhile: with Windows' own report that was 2.3 to 3.9 seconds without speech. Build it only if the restart stays fast.
 - [ ] The installed copy's folders, as designed above.
 - [ ] The `.vext` file type registered machine-wide to the helper, as NVDA's installer registers `.nvda-addon` (`nvda/source/installer.py`, `registerAddonFileAssociation`).
 - [ ] Verbatim's own notices raised as Windows toasts: extensions that failed to load and available updates.
