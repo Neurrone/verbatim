@@ -331,6 +331,60 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }
 
+/// A root's own end is listed in a log cut at a dump's common window as in
+/// one not cut, also where the turn holds a `send` still ahead of it: here
+/// a message that does not decode, which the live reader answered. A cut
+/// explains only a read it took (`Ending::Unread`).
+#[test]
+fn a_roots_own_end_is_listed_past_a_cut() {
+    for (cut, answered) in [(true, true), (true, false), (false, true)] {
+        let Logged {
+            world,
+            judge,
+            thread,
+            lines,
+        } = world_cut(cut, |memory| {
+            let places = PipePlace {
+                pipe: PipeId {
+                    child: LISTENER,
+                    dir: Dir::ToChild,
+                },
+                place: NonZeroU32::MIN,
+            };
+            let _received = memory.recorder.receive(places, "Core's message");
+            memory.recorder.clock(7);
+            if answered {
+                memory.recorder.pipe_send(FIRST);
+            }
+        });
+        let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
+        let (mut reader, _) = Reader::start(
+            &Start::Listener {
+                ignored: Vec::new(),
+            },
+            (generation, TRACE.origin()),
+            (&world, super::RecordedEnd::Otherwise, false),
+            (thread, lines[0]),
+        )
+        .unwrap();
+        let received = world
+            .borrow()
+            .process()
+            .lines
+            .iter()
+            .position(|line| matches!(line.kind, Kind::Receive(_)));
+        let written = reader.read((thread, received.unwrap()), b"\"no message\"");
+        assert!(written.is_empty(), "{written:?}");
+        let judge = judge.borrow();
+        assert_eq!(judge.misses, Vec::<String>::new());
+        assert!(
+            matches!(judge.departures.as_slice(), [end] if end.contains("the listener ended: Undecoded(")),
+            "cut {cut}, answered {answered}: {:?}",
+            judge.departures
+        );
+    }
+}
+
 mod starts;
 
 /// A reader whose log a dump cut between Core's message and the clock read

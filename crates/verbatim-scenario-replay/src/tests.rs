@@ -7,7 +7,7 @@ use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Gap, Kind, Line};
 use verbatim_recording::memory::Memory;
 
-use super::{Unread, in_flight_at_cut, lost, never_read};
+use super::{Unread, as_read, in_flight_at_cut, lost, never_read};
 use crate::judge::Judge;
 use crate::recording::Process;
 
@@ -77,6 +77,25 @@ fn a_message_core_never_read_departs_only_on_a_pipe_it_never_closed() {
     let open = unread(8, 2);
     let departed = never_read(vec![closed, open], |child| child == closed.at.pipe.child);
     assert_eq!(departed, [open]);
+}
+
+/// A replayed reader's message is taken as Core read it: where the
+/// recording says the frame did not decode, as that failure, else as the
+/// message.
+#[test]
+fn a_message_core_could_not_decode_is_taken_as_undecoded() {
+    use verbatim_core_rewrite::Input;
+    use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
+    let generation = PeerGeneration(RequestNumber(NonZeroU64::new(5).unwrap()));
+    let frame = serde_json::json!({ "generation": 5, "undecoded": "\"not a note\"" });
+    let taken = as_read(Some(frame), Input::Hooked);
+    assert!(
+        matches!(taken, Input::Undecoded(from) if from == generation),
+        "{taken:?}"
+    );
+    let message = serde_json::json!({ "Process": null });
+    let taken = as_read(Some(message), Input::Hooked);
+    assert!(matches!(taken, Input::Hooked), "{taken:?}");
 }
 
 /// Core's log `core` with a `receive` of the message `at`.

@@ -408,8 +408,10 @@ impl Core {
             // follows was never read by this Core.
             State::Missed(_) | State::Unrestored => return,
             State::Unstarted | State::Exited => {
-                self.shell
-                    .departure("Core's thread woke after Core's run ended");
+                self.shell.departure(format_args!(
+                    "Core's thread woke at line {} after Core's run ended",
+                    self.shell.at
+                ));
                 return;
             }
         };
@@ -553,16 +555,11 @@ impl Replaying {
     }
 
     /// A reader's frame no replayed reader wrote: the recorded one, read
-    /// back. A message is listed only where its reader's turn that sent it
-    /// is replayed, which should have written it; one sent before the
-    /// reader's root part, or by a reader the replay does not run, is
-    /// delivered from its recorded content. A frame that did not decode is
-    /// listed where its reader's message differs from it.
+    /// back. It is listed only where its reader's turn that sent it is
+    /// replayed, which should have written it; one sent before the reader's
+    /// root part, or by a reader the replay does not run, is delivered from
+    /// its recorded content.
     fn unreplayed(&mut self, receive: &verbatim_recording::line::Receive) -> Option<Waking> {
-        let text = receive.item.text();
-        if let Some(frame) = undecoded(text) {
-            return Some(Waking::Undecoded(frame));
-        }
         let child = receive.at.pipe.child;
         if self
             .senders
@@ -573,6 +570,10 @@ impl Replaying {
                 "Core took {:?}, which no replayed reader wrote",
                 receive.at
             ));
+        }
+        let text = receive.item.text();
+        if let Some(frame) = undecoded(text) {
+            return Some(Waking::Undecoded(frame));
         }
         let generation = self.generation_of(child)?;
         let what = "a reader's message";

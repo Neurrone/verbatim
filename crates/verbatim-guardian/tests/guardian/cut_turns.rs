@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::Request;
-use verbatim_recording::ids::LogId;
+use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_scenario_replay::recording::{Process, Role, hand_of, reader_role};
 use verbatim_scenario_replay::{Options, Replayed, replay_with};
-use verbatim_windows_calls::api::{Call, ProcessCall};
+use verbatim_windows_calls::api::{Call, ProcessCall, Registration};
 
 use super::dumps::{Loaded, ask, cut, dump, load};
 use super::{Guardian, Names, quit};
@@ -405,11 +405,18 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     let exits = cuts.iter().filter(|cut| cut.exit).count();
+    let unstepped = cuts.iter().filter(|cut| cut.exit && !cut.stepped).count();
     eprintln!("{exits} cuts in a turn that took an exit, in dump {dumps}");
     let broken = replay_cut(&folder, &whole, cuts);
     assert!(
         broken.unstepped > 0,
-        "in {DUMPS_FOR:?} of dumps, {dumps} of them, a step of Core's timer came first in each turn that took an exit"
+        "the last of {dumps} dumps taken in {DUMPS_FOR:?} {}",
+        match (exits, unstepped) {
+            (0, _) => "holds no turn cut as Core read an exit's code",
+            (_, 0) => "holds only exits' turns that a step of Core's timer came first in",
+            _ =>
+                "holds exits' turns cut before any step, but each began with work of Core's under way, so none could be broken",
+        }
     );
 }
 
@@ -477,11 +484,98 @@ fn a_dump_cut_as_a_reader_takes_an_item_replays() {
         !cuts.is_empty(),
         "no reader read its clock for a callback's event or a worker's outcome: was a window in front as Core started?"
     );
+    assert_cuts_list_nothing(&folder, cuts);
+}
+
+/// When the listener among `processes` had set its hooks: the time of the
+/// answer to the last call that set one.
+fn hooks_set(processes: &[Process]) -> u64 {
+    let mut logs = processes.iter();
+    let listener = logs.find(|log| reader_role(log.id) == Some(ReaderRole::Listener));
+    let listener = listener.expect("the listener's log");
+    let mut set = listener.lines.iter().enumerate().filter(|(_, line)| {
+        matches!(&line.kind, Kind::Typed(typed)
+            if matches!(typed.0, Call::Registration(Registration::WinEvent { .. })))
+    });
+    let (last, _) = set.next_back().expect("a hook set");
+    let answer = listener.answer_of(last).expect("the hook's answer");
+    listener.lines[answer].t
+}
+
+/// Each call `outpost` made as it took its program, and each answer, each
+/// cut away; none for an outpost given no program after `hooked`, when the
+/// listener's hooks were set.
+fn start_cuts(outpost: &Process, hooked: u64) -> Vec<Cut> {
+    let mut found = Vec::new();
+    let threads = outpost.threads.values();
+    for thread in threads.filter(|thread| thread.role == Role::Root) {
+        let mut assigned = None;
+        for place in thread.lines.iter().copied() {
+            let line = &outpost.lines[place];
+            if outpost.begins_turn_at(place) {
+                let assigns = matches!(&line.kind, Kind::Receive(receive)
+                    if receive.item.text().starts_with("{\"Assign\""));
+                assigned = (assigns && line.t > hooked).then_some((outpost.numbers[place], line.t));
+            } else if let (Some((number, began)), Kind::Typed(_) | Kind::Returned(_)) =
+                (assigned, &line.kind)
+                && line.t > began
+            {
+                found.push(Cut {
+                    turn: NonZeroU64::new(number).expect("a line's number"),
+                    at: line.t,
+                    owing: false,
+                    exit: false,
+                    stepped: false,
+                });
+            }
+        }
+    }
+    found
+}
+
+/// An outpost, cut in the calls by which it holds the program it was given,
+/// replays with no miss and no departure: the cut took the answer, so its
+/// replayed root stops there, and no end of the outpost's is made up. Core is
+/// ready only once it has read the focus through an outpost given the
+/// focus's program, which it gives after its listener has registered or told
+/// it of a focus, so after the listener's hooks were set. Only such an
+/// outpost is cut, not Core's own, given its program at Core's start: a dump
+/// cut before the hooks were set says that they were not, which the step
+/// "How each last turn ended" of the design's covers.
+#[test]
+fn a_dump_cut_as_an_outpost_takes_its_program_replays() {
+    let names = Names::new("cut-starts");
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    ask(&mut client, 1, Instant::now() + DUMPS_FOR);
+    let folder = dump(&mut client);
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    let processes = processes(&load(&folder));
+    let hooked = hooks_set(&processes);
+    let logs = processes.iter();
+    let outposts = logs.filter(|log| reader_role(log.id) == Some(ReaderRole::Outpost));
+    let cuts: Vec<Cut> = outposts
+        .flat_map(|outpost| start_cuts(outpost, hooked))
+        .collect();
+    let cuts = outside_deliveries(cuts, &processes);
+    eprintln!("{} cuts", cuts.len());
+    assert!(
+        !cuts.is_empty(),
+        "no outpost was given its program after the listener's hooks were set: was a window in front as Core started?"
+    );
+    assert_cuts_list_nothing(&folder, cuts);
+}
+
+/// The dump in `folder`, cut at each of `cuts`, replays with no miss and no
+/// departure.
+fn assert_cuts_list_nothing(folder: &Path, cuts: Vec<Cut>) {
     let mut found = Vec::new();
     for each in cuts {
-        cut(&folder, each.at);
-        let loaded = load(&folder);
-        let judge = replayed(loaded, Options::default()).judge;
+        cut(folder, each.at);
+        let judge = replayed(load(folder), Options::default()).judge;
         if !judge.misses.is_empty() || !judge.departures.is_empty() {
             found.push((each, judge));
         }

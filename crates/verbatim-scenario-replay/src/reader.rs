@@ -307,13 +307,12 @@ where
             match stopped {
                 // The bench fails a write only where the recording holds the
                 // live write failing, so the replayed reader stopped where the
-                // live one did, which then stepped nothing more. A clock read
-                // the recording lacks is judged where it is made: a miss, or
-                // nothing past a dump's cut.
+                // live one did, which then stepped nothing more. A read the
+                // recording lacks, of the clock or of the root's own calls,
+                // is judged where it is made: a miss, or nothing past a
+                // dump's cut. Any other end is the replayed root's own,
+                // which no cut explains.
                 Stopped::PipeClosed | Stopped::Ends(Ending::Unread(_)) => {}
-                // Past a dump's cut nothing is held against the replay: a
-                // start whose answers the cut took ends the root.
-                Stopped::Ends(_) if world.past_cut() => {}
                 Stopped::Ends(ending) => {
                     world.departure(format_args!("{} ended: {ending:?}", R::Sent::NAME));
                 }

@@ -89,6 +89,9 @@ pub enum Stop {
     Undecoded(Undecoded),
     /// The root ends the reader, with this end.
     Ends(ReaderEnd),
+    /// Only in the replay: a read of the root's own that the recording does
+    /// not hold ([`Ending::Unread`]).
+    Unread(Missed),
 }
 
 /// A frame whose body did not decode as the message expected: why, quoting
@@ -296,9 +299,9 @@ pub enum Ending {
     Panicked(PanickedOn),
     /// A defect of the shell's: the reader ends at once, with no clean end.
     Defect(&'static str),
-    /// Only in the replay: a clock read the recording does not hold, which
-    /// its source judged, so the root steps no more. It says nothing of how
-    /// the recorded reader ended.
+    /// Only in the replay: a clock read, or a call the root made, that the
+    /// recording does not hold, which its source judged, so the root steps
+    /// no more. It says nothing of how the recorded reader ended.
     Unread(Missed),
 }
 
@@ -593,6 +596,7 @@ pub fn message<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
     let effects = root.message(body, now).map_err(|stop| match stop {
         Stop::Undecoded(Undecoded(error)) => Ending::Undecoded(error),
         Stop::Ends(end) => Ending::Root(end),
+        Stop::Unread(missed) => Ending::Unread(missed),
     })?;
     make(link, effects, left)
 }

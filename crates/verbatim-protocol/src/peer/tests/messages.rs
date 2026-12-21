@@ -249,6 +249,54 @@ fn each_outcome_and_a_tell_travel_and_return_the_same() {
     assert_eq!(encoded(&back), text);
 }
 
+/// No message a reader writes Core reads as a frame that did not decode,
+/// and such a frame reads as neither reader's message, so a `receive` line
+/// tells which it holds. Each `match` gives a message of the next kind, so
+/// a new kind joins this test before it compiles.
+#[test]
+fn no_message_reads_as_a_frame_that_did_not_decode() {
+    let number = request(3);
+    let refused = || ended(number, Outcome::Refused);
+    let mut texts = Vec::new();
+    let mut next = Some(fixtures::listener(refused()));
+    while let Some(message) = next {
+        texts.push(encoded(&message));
+        next = match message {
+            FromListener::Answer(_) => {
+                Some(FromListener::Event(Box::new(tell(EventKind::UiaFocus, 5))))
+            }
+            FromListener::Event(_) => Some(FromListener::Process(ProcessKey::Run(fixtures::RUN))),
+            FromListener::Process(_) => None,
+        };
+    }
+    let mut next = Some(fixtures::outpost(refused()));
+    while let Some(message) = next {
+        texts.push(encoded(&message));
+        next = match message {
+            FromOutpost::Answer(_) => Some(FromOutpost::Event {
+                follow: number,
+                tell: Box::new(fixtures::followed(UiaEvent::ElementSelected, 5)),
+            }),
+            FromOutpost::Event { .. } => None,
+        };
+    }
+    for text in texts {
+        let read = serde_json::from_str::<UndecodedFrame>(&text);
+        assert!(read.is_err(), "{text} reads as {read:?}");
+    }
+    let frame = UndecodedFrame {
+        generation: PeerGeneration(number),
+        undecoded: encoded(&fixtures::outpost(refused())),
+    };
+    let text = encoded(&frame);
+    assert_eq!(
+        serde_json::from_str::<UndecodedFrame>(&text).unwrap(),
+        frame
+    );
+    assert!(serde_json::from_str::<FromListener>(&text).is_err());
+    assert!(serde_json::from_str::<FromOutpost>(&text).is_err());
+}
+
 #[test]
 fn an_answers_references_become_cores_own_and_travel_again_as_their_ids() {
     let reader = PeerGeneration(request(2));

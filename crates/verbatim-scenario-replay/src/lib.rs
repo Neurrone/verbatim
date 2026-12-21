@@ -629,12 +629,7 @@ impl Replay {
                     "a message to Core at place {place} differs: replayed {replayed}"
                 ));
             }
-            // A frame Core could not decode is taken as recorded.
-            let undecoded =
-                recorded.is_some_and(|item| serde_json::from_value::<UndecodedFrame>(item).is_ok());
-            if !undecoded {
-                self.to_core.insert(line, input);
-            }
+            self.to_core.insert(line, as_read(recorded, input));
         }
     }
 
@@ -670,6 +665,13 @@ fn taken_before(core: &Process, thread: ThreadNo, start: usize) -> Option<usize>
             let sent = core.place(sent.get()).and_then(|sent| core.lines.get(sent));
             sent.is_some_and(|sent| matches!(sent.kind, Kind::Send(Sent::Hand(_))))
         })
+}
+
+/// What Core's `take` of a replayed reader's message gives: `input`, or the
+/// frame's failure to decode where `recorded`, what Core read, says so.
+fn as_read(recorded: Option<serde_json::Value>, input: Input) -> Input {
+    let frame = recorded.and_then(|item| serde_json::from_value::<UndecodedFrame>(item).ok());
+    frame.map_or(input, |frame| Input::Undecoded(frame.generation))
 }
 
 /// Whether `id` is a reader's log.

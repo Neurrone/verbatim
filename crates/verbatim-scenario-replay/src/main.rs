@@ -62,14 +62,15 @@ fn main() -> ExitCode {
                 println!("{name}: awaiting its recording in the current format");
             }
             let mut passed = true;
-            for (name, path) in chosen.replay {
-                // A recording opened by its path, not a scenario's own.
-                if Path::new(&name) == path {
-                    print_files(&path);
+            for recording in chosen.replay {
+                if let Recorded::Opened(path) = &recording {
+                    print_files(path);
                 }
-                if !replayed(&name, &path, exact) {
+                if !replayed(&recording, exact) {
                     passed = false;
-                    println!("record it again with: cargo xtask e2e {name} --keep-recording");
+                    if let Some(again) = recording.again() {
+                        println!("{again}");
+                    }
                 }
             }
             if passed {
@@ -108,11 +109,15 @@ fn print_files(path: &Path) {
     }
 }
 
-/// Checks each Core of the recording at `path`, called `name`, and prints
-/// what each did, under a heading for each Core where the recording was
-/// opened by its path or holds more than one. Whether all passed, a
-/// departure failing too when `exact`.
-fn replayed(name: &str, path: &Path, exact: bool) -> bool {
+/// Checks each Core of `recording`, and prints what each did, under a
+/// heading for each Core where the recording was opened by its path or
+/// holds more than one. Whether all passed, a departure failing too when
+/// `exact`.
+fn replayed(recording: &Recorded, exact: bool) -> bool {
+    let (name, path) = match recording {
+        Recorded::Scenario { name, path } => (name.clone(), path),
+        Recorded::Opened(path) => (path.display().to_string(), path),
+    };
     let database = database_of(path);
     let checked = verbatim_recording_db::load(&database)
         .map_err(|error| format!("{}: {error}", database.display()))
@@ -124,7 +129,7 @@ fn replayed(name: &str, path: &Path, exact: bool) -> bool {
             return false;
         }
     };
-    let headed = Path::new(name) == path || checked.len() > 1;
+    let headed = matches!(recording, Recorded::Opened(_)) || checked.len() > 1;
     let mut passed = true;
     for part in checked {
         if headed {
@@ -167,12 +172,39 @@ fn heading(part: &Checked) -> String {
 /// line, `#` beginning a comment.
 const AWAITING: &str = include_str!("../awaiting-recording.txt");
 
+/// A recording to replay.
+#[derive(Debug, PartialEq, Eq)]
+enum Recorded {
+    /// A scenario's own.
+    Scenario {
+        /// The scenario's name.
+        name: String,
+        /// Its database's path.
+        path: PathBuf,
+    },
+    /// One opened by its path, its database's or its folder's.
+    Opened(PathBuf),
+}
+
+impl Recorded {
+    /// How to record it again; none for one opened by its path, which no
+    /// scenario made.
+    fn again(&self) -> Option<String> {
+        match self {
+            Self::Scenario { name, .. } => Some(format!(
+                "record it again with: cargo xtask e2e {name} --keep-recording"
+            )),
+            Self::Opened(_) => None,
+        }
+    }
+}
+
 /// What a run replays, and the scenarios it reports as awaiting a
 /// recording.
 #[derive(Debug, PartialEq, Eq)]
 struct Chosen {
-    /// Each scenario to replay, by name, with its recording's path.
-    replay: Vec<(String, PathBuf)>,
+    /// Each recording to replay.
+    replay: Vec<Recorded>,
     /// Each scenario on the awaiting list, by name.
     awaiting: Vec<String>,
 }
@@ -186,7 +218,7 @@ fn awaiting(text: &str) -> Vec<&str> {
 }
 
 /// The scenarios named, or every one; a name that is a database's or a
-/// folder's path is replayed as itself.
+/// folder's path opens the recording there.
 fn chosen(found: &[Found], names: &[String]) -> Result<Chosen, String> {
     let recording = |found: &Found| found.folder().join(verbatim_recording_db::DATABASE);
     if names.is_empty() {
@@ -205,12 +237,15 @@ fn chosen(found: &[Found], names: &[String]) -> Result<Chosen, String> {
         .map(|name| {
             let path = Path::new(name);
             if path.is_file() || path.is_dir() {
-                return Ok((name.clone(), path.to_path_buf()));
+                return Ok(Recorded::Opened(path.to_path_buf()));
             }
             found
                 .iter()
                 .find(|found| found.scenario.name == *name)
-                .map(|found| (name.clone(), recording(found)))
+                .map(|found| Recorded::Scenario {
+                    name: name.clone(),
+                    path: recording(found),
+                })
                 .ok_or_else(|| format!("no scenario is named {name}"))
         })
         .collect::<Result<_, String>>()?;
@@ -241,7 +276,7 @@ fn every(scenarios: Vec<(String, PathBuf, bool)>, awaiting: &[&str]) -> Result<C
     for (name, path, recorded) in scenarios {
         let listed = awaiting.contains(&name.as_str());
         match (recorded, listed) {
-            (true, false) => chosen.replay.push((name, path)),
+            (true, false) => chosen.replay.push(Recorded::Scenario { name, path }),
             (false, true) => chosen.awaiting.push(name),
             (false, false) => problems.push(format!(
                 "{name} has no recording and is not awaiting one: record it with \
@@ -277,7 +312,11 @@ mod tests {
     #[test]
     fn every_scenario_is_replayed_or_awaiting_its_recording() {
         let chosen = super::every(scenarios(), &["waiting"]).unwrap();
-        assert_eq!(chosen.replay, vec![("recorded".to_owned(), "r".into())]);
+        let recorded = super::Recorded::Scenario {
+            name: "recorded".to_owned(),
+            path: "r".into(),
+        };
+        assert_eq!(chosen.replay, vec![recorded]);
         assert_eq!(chosen.awaiting, vec!["waiting".to_owned()]);
         let unlisted = super::every(scenarios(), &[]).unwrap_err();
         assert!(unlisted.contains("waiting has no recording"), "{unlisted}");
@@ -285,6 +324,22 @@ mod tests {
         assert!(stale.contains("recorded has a recording"), "{stale}");
         let unknown = super::every(scenarios(), &["waiting", "gone"]).unwrap_err();
         assert!(unknown.contains("gone is awaiting"), "{unknown}");
+    }
+
+    /// Only a scenario's own recording is said to be recorded again; one
+    /// opened by its path has no scenario to run.
+    #[test]
+    fn only_a_scenarios_recording_is_recorded_again() {
+        let again = |name: &str| {
+            let chosen = super::chosen(&[], &[name.to_owned()]).unwrap();
+            chosen.replay.iter().find_map(super::Recorded::again)
+        };
+        assert_eq!(again(env!("CARGO_MANIFEST_DIR")), None);
+        let chosen = super::every(scenarios(), &["waiting"]).unwrap();
+        assert_eq!(
+            chosen.replay[0].again().unwrap(),
+            "record it again with: cargo xtask e2e recorded --keep-recording"
+        );
     }
 
     /// The committed list names only scenarios, and reads its comments as

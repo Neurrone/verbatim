@@ -3,13 +3,17 @@
 //! the trace as one"), and a reader's. Each recording replays as a whole
 //! (`docs/design/replay-by-types.md`, "A recording of a crash").
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use verbatim_process::guardian::job::{Access, ProcessHandle};
-use verbatim_recording::ids::LogId;
+use verbatim_recording::ids::{Dir, LogId};
+use verbatim_recording::line::{Kind, Sent, Take, Unwritten};
 use verbatim_recording::load::Folder;
 use verbatim_recording_db::{DATABASE, files, load};
+use verbatim_scenario_replay::parts::{Part, split};
+use verbatim_scenario_replay::recording::{Process, Role, hand_of};
 use verbatim_scenario_replay::whole::{Checked, check};
 
 use super::{BOUND, Guardian, InjectedFault, Names, inject, pid_of, quit};
@@ -41,34 +45,107 @@ fn loaded(folder: &std::path::Path) -> Folder {
     })
 }
 
-/// What a Core that crashed departs by: a message its readers wrote that it
-/// had not read as it ended. The step "How each last turn ended" of the
-/// design's removes it, and [`EXITING`] too.
-const UNREAD: &str = "that Core never read";
+/// The departures the replay of `part` lists, read from its logs alone:
+///
+/// - Each item its Core took after the one that made it quit, a reader's
+///   exit or speech's progress, since its reducer had ended.
+/// - Each message a reader wrote that its Core never read, on a pipe the
+///   Core did not close: a Core that quits closes the pipe of each child it
+///   took launched, and no Core of these tests that crashes closes one
+///   before. A write that failed as it was made wrote none.
+///
+/// The step "How each last turn ended, and every line used" of the design's
+/// (`docs/design/replay-by-types.md`) lists neither, and removes this list.
+fn departures(part: &Part) -> Vec<String> {
+    let logs: Vec<Process> = part.logs().cloned().map(Process::of).collect();
+    let core = logs.iter().find(|log| log.id == part.core().id);
+    let core = core.expect("Core's log");
+    let thread = core.threads.values().find(|each| each.role == Role::Core);
+    let mut found = Vec::new();
+    let (mut quit, mut launched) = (false, BTreeSet::new());
+    for place in &thread.expect("Core's thread").lines {
+        let Kind::Take(take) = &core.lines[*place].kind else {
+            continue;
+        };
+        if quit {
+            found.push(format!(
+                "departure {}: Core's thread woke at line {} after Core's run ended",
+                core.id, core.numbers[*place]
+            ));
+            continue;
+        }
+        let Take::Line(sent) = take else {
+            continue;
+        };
+        let sent = core.place(sent.get()).expect("the item's line");
+        let Some(item) = hand_of(&core.lines[sent].kind) else {
+            continue;
+        };
+        let item: serde_json::Value = serde_json::from_str(item).expect("an item's JSON");
+        launched.extend(item["Launched"][0].as_u64());
+        quit = item == "Quit" || !item["Stop"].is_null() || item["Control"] == "Quit";
+    }
+    let read: BTreeSet<_> = core
+        .lines
+        .iter()
+        .filter_map(|line| match &line.kind {
+            Kind::Receive(receive) => Some(receive.at),
+            _ => None,
+        })
+        .collect();
+    for reader in &logs {
+        let LogId::Reader { peer, .. } = reader.id else {
+            continue;
+        };
+        if quit && launched.contains(&peer.get()) {
+            continue;
+        }
+        let failed: BTreeSet<_> = reader
+            .lines
+            .iter()
+            .filter_map(|line| match &line.kind {
+                Kind::Unwritten(Unwritten::Sending { at, .. }) => Some(*at),
+                _ => None,
+            })
+            .collect();
+        for line in &reader.lines {
+            if let Kind::Send(Sent::Pipe(at)) = &line.kind
+                && at.pipe.dir == Dir::ToCore
+                && !read.contains(at)
+                && !failed.contains(at)
+            {
+                found.push(format!(
+                    "departure {}: a message at place {} that Core never read",
+                    reader.id, at.place
+                ));
+            }
+        }
+    }
+    found.sort();
+    found
+}
 
-/// What a Core that quit departs by: each item it took once its reducer had
-/// ended, a reader's exit or speech's progress.
-const EXITING: &str = "Core's thread woke after Core's run ended";
-
-/// Every generation `whole` holds passes every check, and they are those of
-/// `generations`, in order, each with the one departure its end may give;
-/// the replay writes no dump.
-fn replays(names: &Names, whole: Folder, generations: &[(u32, &str)]) {
+/// Every generation `whole` holds passes every check, and they are
+/// `generations`, in order, each with exactly the departures its logs say
+/// it has ([`departures`]); the replay writes no dump.
+fn replays(names: &Names, whole: Folder, generations: &[u32]) {
     let dumps = names.dumps();
+    let parts = split(whole.clone()).expect("it splits by its Cores").parts;
+    let expected: Vec<Vec<String>> = parts.iter().map(departures).collect();
     let checked = check(whole).expect("it splits by its Cores");
     let found: Vec<u32> = checked.iter().map(|part| part.generation.get()).collect();
-    let expected: Vec<u32> = generations.iter().map(|(number, _)| *number).collect();
-    assert_eq!(found, expected);
-    for (part, (_, ends)) in checked.into_iter().zip(generations) {
+    assert_eq!(found, generations);
+    for (part, expected) in checked.into_iter().zip(expected) {
         let Checked {
             generation,
             readers,
             outcome,
         } = part;
         assert!(readers > 0, "Core {generation} had readers");
-        let mut departures = outcome.unwrap_or_else(|failed| panic!("Core {generation}: {failed}"));
-        departures.retain(|departure| !departure.contains(ends));
-        assert_eq!(departures, Vec::<String>::new(), "Core {generation}");
+        let mut listed = outcome.unwrap_or_else(|failed| panic!("Core {generation}: {failed}"));
+        listed.sort();
+        eprintln!("Core {generation}: {} departures expected", expected.len());
+        assert_eq!(listed, expected, "Core {generation}");
     }
     assert_eq!(names.dumps(), dumps);
 }
@@ -105,7 +182,7 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
 
     let whole = loaded(&folder);
     let mut swapped = whole.clone();
-    replays(&names, whole, &[(1, UNREAD), (2, EXITING)]);
+    replays(&names, whole, &[1, 2]);
     for log in &mut swapped.logs {
         if let LogId::Reader { generation, .. } = &mut log.id {
             *generation = NonZeroU32::new(3 - generation.get()).expect("the other Core's");
@@ -136,5 +213,5 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
             guardian.expect("Crashed(3221225477))");
         }
     });
-    replays(&names, loaded(&folder), &[(1, EXITING)]);
+    replays(&names, loaded(&folder), &[1]);
 }

@@ -8,11 +8,13 @@
 
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::AppFailure;
+use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 
 pub use verbatim_windows_calls::failure::{Api, failure};
 
 use crate::platform::{CallError, Value};
+use crate::shell::Stop;
 
 /// `VT_EMPTY`.
 const VT_EMPTY: u16 = 0;
@@ -133,23 +135,23 @@ pub enum Unheld {
     Refused,
     /// A call failed, with its `HRESULT`.
     Failed(i32),
-    /// A read the recording does not answer, which only the replay gives
-    /// and it lists.
+    /// A read the recording does not hold, which only the replay gives.
     Missed(verbatim_windows_calls::api::Missed),
 }
 
 impl Unheld {
-    /// How the outpost ends: `ProgramGone` for a run that has ended, as when
-    /// the program exits and its id is given to another process while the
-    /// outpost starts; `StartFailed` otherwise, since Core opened the same
-    /// run just before and it may still run.
+    /// How the outpost's root stops: it ends as `ProgramGone` for a run that
+    /// has ended, as when the program exits and its id is given to another
+    /// process while the outpost starts, and as `StartFailed` for one not
+    /// opened, since Core opened the same run just before and it may still
+    /// run. A read the recording does not hold is no end of the outpost's
+    /// ([`Stop::Unread`]).
     #[must_use]
-    pub const fn end(self) -> verbatim_protocol::peer::end::ReaderEnd {
+    pub const fn stop(self) -> Stop {
         match self {
-            Self::Gone => verbatim_protocol::peer::end::ReaderEnd::ProgramGone,
-            Self::Refused | Self::Failed(_) | Self::Missed(_) => {
-                verbatim_protocol::peer::end::ReaderEnd::StartFailed
-            }
+            Self::Gone => Stop::Ends(ReaderEnd::ProgramGone),
+            Self::Refused | Self::Failed(_) => Stop::Ends(ReaderEnd::StartFailed),
+            Self::Missed(missed) => Stop::Unread(missed),
         }
     }
 }
@@ -159,12 +161,12 @@ impl Unheld {
 ///
 /// # Errors
 ///
-/// [`Unheld::Missed`], a replay's alone.
+/// A read the recording does not hold, a replay's alone.
 pub fn held_exe<A: verbatim_windows_calls::api::ProcessApi>(
     api: &mut A,
     held: &A::Process,
-) -> Result<windows::ExeName, Unheld> {
-    windows::exe_name(api, held).map_err(|miss| Unheld::Missed(miss.into()))
+) -> Result<windows::ExeName, verbatim_windows_calls::api::Missed> {
+    windows::exe_name(api, held).map_err(Into::into)
 }
 
 /// Holds the program's run an outpost was assigned, `run`, by the one rule

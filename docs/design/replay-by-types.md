@@ -208,7 +208,7 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
 
 ### A recording of a crash (built)
 
-It needs none of the steps below and changes no line kind.
+It needs none of the steps below and changes no line kind; a pipe's end as an item changed a hand-off's content, so the format's version.
 
 - **What Core's thread takes is one type, live and replayed:** `inbox::Waking` in `verbatim-core-shell-logic`, an item, a reader's message, a reader's frame that did not decode, or what the hook told. Both sides match every variant, so a new kind does not compile until the replay reads it back. What crosses by a `send` line is an `inbox::Item`, a pipe's end (`Item::Ended`) among them, and Core's start values are one type too (`start::Reducing`).
 - **Two items read back and are still a miss:** `Strayed`, a defect of Core's, and `ReleaseHeldKeys`, which "How each last turn ended" covers.
@@ -216,7 +216,7 @@ It needs none of the steps below and changes no line kind.
   - Nothing carries over from one Core to the next: each log has its own settings and start values, and the guardian waits, up to a bound, for a dead Core's readers before it starts the next.
   - Speech, its words included, and every check are judged for each part (`whole::check`). The replay compares speech with the recording's own; whatever compares it with a scenario's snapshot joins the parts' speech in order.
   - `recording open` prints a heading for each part and fails if any part fails. Readers with no Core's log are a miss that names the generation.
-- **Limits until "How each last turn ended":** a Core that crashed inside a turn may show misses at its end, a message a reader wrote that the crashed Core had not read is a departure, and so is each item Core takes after its last step as it quits, a reader's exit or speech's progress.
+- **Limits until "How each last turn ended":** a Core that crashed inside a turn may show misses at its end, a message a reader wrote that the crashed Core had not read is a departure, and so is each item Core takes after its last step as it quits, a reader's exit or speech's progress. The guardian's `recorded.rs` works out these departures from the logs and requires exactly them; a message invented by a replayed reader whose pipe Core closed is not among them, and goes unlisted.
 
 ### The readers' roots on the turn
 
@@ -250,7 +250,7 @@ It needs none of the steps below and changes no line kind.
   - **A stop at a chosen point.** Take a real dump and set the bound in its `dump.json` to just after a chosen line: a `panic` line on a main thread, a worker and the registration thread; the line before it; a `delivered` inside an open registration call; the listener's first hook; a job's open call. Each cut log is what a dump at that moment holds.
   - **A killed reader and a crashed Core,** by the harness's existing faults. Each fails with its value forced to `Finished`.
   - An extra call before a recorded `send`, and an extra `clock` line, are listed. A ring damaged on purpose is `Rejected` and Core still loads.
-  - A cut in the middle of a turn of Core's, and one as a reader takes an item, by the bound in `dump.json` (built: `cut_turns.rs` in the guardian's tests).
+  - A cut in the middle of a turn of Core's, one as a reader takes an item, and one as an outpost takes its program, by the bound in `dump.json` (built: `cut_turns.rs` in the guardian's tests).
   - `core_replays_over_its_silences` is renamed for what it shows, that Core's timer steps replay.
 - **The rule for a turn that stops** (built for a lack; the catch around every last turn keeps it for a panic): a turn that stops at a lack or a panic is judged only on what it finished. What the stop drops, such as Core's reducer with its children's open pipes and the replies it owes, or an item a reader's root was never stepped with, is never an output and never a defect, because the live process never dropped it. What a finished step dropped is still judged, in a cut turn too. In Core, `core/finished.rs` settles what its pipes and replies tell after each step and effect, and discards the rest at a stop; a reader's shell keeps an input it did not step in `Left`.
 - **Must also cover:**

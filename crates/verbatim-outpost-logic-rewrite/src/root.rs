@@ -76,7 +76,7 @@ impl<E: Clone + Debug, A: ProcessApi> OutpostRoot<E, A> {
 }
 
 /// Holds the run `assignment` names through `api`, or ends the outpost
-/// before it answers anything, as [`Unheld::end`] says. Its log then names
+/// before it answers anything, as [`Unheld::stop`] says. Its log then names
 /// the program, by its executable too: a name Windows does not give is said
 /// to be unread, and ends nothing.
 fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Process, Stop> {
@@ -90,9 +90,9 @@ fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Proces
                 "the program could not be held"
             );
         }
-        Stop::Ends(unheld.end())
+        unheld.stop()
     })?;
-    let exe = held_exe(api, &held).map_err(|unheld| Stop::Ends(unheld.end()))?;
+    let exe = held_exe(api, &held).map_err(Stop::Unread)?;
     log::read_by_harness!(
         %exe,
         pid = program.pid.get(),

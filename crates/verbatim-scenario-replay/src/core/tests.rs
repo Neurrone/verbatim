@@ -9,7 +9,7 @@ use verbatim_core_rewrite::{Effect, Input, Integrity, Open, Reducer, ToChild};
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_model::{Pid, ReaderSettings};
 use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time, UndecodedFrame};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ReaderRole};
 use verbatim_recording::line::{Apartment, Kind, Sent};
 use verbatim_recording::memory::Memory;
@@ -152,6 +152,101 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
+}
+
+/// A frame that did not decode, its `receive` line the one Core's port
+/// writes for such a frame on a real pipe (`verbatim-process`'s link
+/// tests), and which no replayed reader wrote, is taken as recorded: Core
+/// steps the undecoded frame of that reader. It is listed where the reader's
+/// turn that sent it is replayed, and only there.
+#[test]
+fn a_frame_that_did_not_decode_is_taken_as_recorded() {
+    let one = NonZeroU32::MIN;
+    let id = LogId::Core {
+        pid: one,
+        generation: one,
+    };
+    let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::new(5).unwrap()));
+    let child = LogId::Reader {
+        role: ReaderRole::Outpost,
+        pid: one,
+        generation: one,
+        peer: generation.0.0,
+    };
+    let at = PipePlace {
+        pipe: PipeId {
+            child,
+            dir: Dir::ToCore,
+        },
+        place: one,
+    };
+    let memory = Memory::start(id).unwrap();
+    let received = memory.recorder.receive(
+        at,
+        UndecodedFrame {
+            generation,
+            undecoded: "\"not a note\"".to_owned(),
+        },
+    );
+    memory.recorder.take(received);
+    let process = Process::of(memory.log().unwrap());
+    let line = |found: fn(&Kind) -> bool| process.lines.iter().position(|line| found(&line.kind));
+    let received = line(|kind| matches!(kind, Kind::Receive(_))).unwrap();
+    let Kind::Receive(receive) = &process.lines[received].kind else {
+        unreachable!("a receive");
+    };
+    assert_eq!(
+        receive.item.text(),
+        r#"{"generation":5,"undecoded":"\"not a note\""}"#
+    );
+    let place = line(|kind| matches!(kind, Kind::Take(_))).unwrap();
+    let Kind::Take(take) = process.lines[place].kind.clone() else {
+        unreachable!("a take");
+    };
+    let thread = *process.threads.keys().next().unwrap();
+    let own = ProcessRun {
+        pid: Pid::of::<7>(),
+        created: 1,
+    };
+    let reducer = Reducer::new(
+        Time(0),
+        &ReaderSettings::default(),
+        own,
+        one,
+        Integrity::Unreadable,
+    );
+    let process = Rc::new(process);
+    for replayed in [true, false] {
+        let judge = Rc::new(RefCell::new(Judge::default()));
+        let world = Rc::new(RefCell::new(World::new(
+            Rc::clone(&process),
+            Rc::clone(&judge),
+        )));
+        let started = Started {
+            settings: Settings::default(),
+            ignored: Vec::new(),
+            ready: None,
+            frequency: std::num::NonZeroU64::MIN,
+        };
+        let senders = replayed.then_some((child, one)).into_iter().collect();
+        let from = (super::From::Start, false, senders);
+        let mut core = Core::new((id, thread), world, started, from).unwrap();
+        let inputs = core.shell.taken(&take, &reducer);
+        assert!(
+            matches!(inputs.as_slice(), [Input::Undecoded(from)] if *from == generation),
+            "{inputs:?}"
+        );
+        let judge = judge.borrow();
+        assert_eq!(judge.misses, Vec::<String>::new());
+        match judge.departures.as_slice() {
+            [] => assert!(!replayed),
+            [unwritten] => assert!(
+                replayed && unwritten.contains("which no replayed reader wrote"),
+                "{unwritten}"
+            ),
+            more => panic!("{more:?}"),
+        }
+    }
 }
 
 /// The open pipe of a new Core's listener, which tells `core` of its drop.
