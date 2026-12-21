@@ -188,12 +188,17 @@ fn a_low_integrity_process_is_refused_verbatims_pipes_and_processes() {
     assert_eq!(started, 1, "one Core ran: {log:#?}");
 }
 
-/// The pid of the child Core launched from `exe`, in no fixed order with
-/// its other children, waited for in the guardian's log.
+/// The pid of the first child Core launched from `exe`, in no fixed order
+/// with its other children, waited for in the guardian's log.
 pub fn launched(guardian: &mut Guardian, exe: &str) -> u32 {
+    launched_after(guardian, exe, 0)
+}
+
+/// As [`launched`], the child launched from `exe` after `earlier` others.
+pub fn launched_after(guardian: &mut Guardian, exe: &str, earlier: usize) -> u32 {
     let of = |line: &&String| line.contains("a child was launched") && line.contains(exe);
     loop {
-        if let Some(line) = guardian.log.iter().find(of) {
+        if let Some(line) = guardian.log.iter().filter(of).nth(earlier) {
             return pid_of(line);
         }
         let _ = guardian.expect("a child was launched");

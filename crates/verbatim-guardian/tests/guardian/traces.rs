@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::arguments::GENERATION;
-use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, INPUT_INFIX, KEPT, ring_file};
+use verbatim_recording::dump::{
+    CopyRecord, DUMP_FILE, DumpRecord, INPUT_INFIX, KEPT, PART, ring_file,
+};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::{Dumped, Log, load_dump};
@@ -251,16 +253,21 @@ fn threads_in(bytes: &[u8]) -> Vec<u32> {
 /// A reader of `role` crashed: Core's shell dumped its section, ended,
 /// with Core's, live, each ring holding its own process's start lines, and,
 /// where it ran its exception filter, its minidump of the dump's name, whose
-/// exception is `exception` on one of its threads.
+/// exception is `exception` on one of its threads. Every reader of `role`
+/// ends so, and each dump deletes an older one, so Verbatim is ended first,
+/// and the newest whole dump it left is read.
 pub(super) fn assert_a_reader_s_dump(
-    guardian: &mut Guardian,
+    mut guardian: Guardian,
     names: &Names,
     role: &str,
     exception: Option<u32>,
 ) {
     guardian.expect("a dump was written");
-    let folders = names.folders("trace-");
-    let folder = folders.first().expect("a dump of the trace");
+    quit(names);
+    assert_eq!(guardian.exited(), 0);
+    let mut folders = names.folders("trace-");
+    folders.retain(|folder| !folder.to_string_lossy().ends_with(PART));
+    let folder = folders.last().expect("a dump of the trace");
     let minidump = PathBuf::from(format!("{}.dmp", folder.display()));
     let found = minidump.exists().then(|| {
         let bytes = std::fs::read(&minidump).expect("the minidump");
@@ -409,7 +416,7 @@ fn a_dump_asked_as_core_quits_is_written_and_answered() {
     let parts: Vec<String> = names
         .dumps()
         .into_iter()
-        .filter(|name| name.ends_with(verbatim_recording::dump::PART))
+        .filter(|name| name.ends_with(PART))
         .collect();
     assert_eq!(parts, Vec::<String>::new());
 }

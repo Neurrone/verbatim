@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::Request;
+use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_scenario_replay::recording::{Process, Role, hand_of, reader_role};
@@ -19,6 +20,7 @@ use verbatim_scenario_replay::{Options, Replayed, replay_with};
 use verbatim_windows_calls::api::{Call, ProcessCall, Registration};
 
 use super::dumps::{Loaded, ask, cut, dump, load};
+use super::low::launched_after;
 use super::{Guardian, Names, quit};
 
 /// How many times Core is asked whether it is idle before each dump.
@@ -369,22 +371,31 @@ fn a_dump_cut_in_a_turn_of_cores_replays() {
     );
 }
 
-/// Core, cut as it reads the exit code of a crashed listener, replays
-/// ([`replay_cut`]), one such turn that finished no step before the cut among
-/// them, which lists nothing when it is broken. Every listener of the run
-/// crashes, and Core takes the exit of each. A step of Core's timer comes
-/// first in an exit's turn only where another reader's ping fell due as Core
-/// took it, which nothing here decides, so dumps are taken, each after one
-/// more exit, until one holds a turn it did not come first in.
+/// Core, cut as it reads the exit code of a listener that ended at a defect,
+/// replays ([`replay_cut`]), one such turn that finished no step before the
+/// cut among them, which lists nothing when it is broken. The test ends each
+/// listener itself, so that no dump is written, and none deleted to make room
+/// for it, while one is read: listeners given a crash as their start fault
+/// crash one after another, each leaving a dump.
+///
+/// A step of Core's timer comes first in an exit's turn only where another
+/// reader's ping fell due as Core took it, which nothing here decides. So
+/// listeners are ended, each once Core has replaced the one before, and a dump
+/// taken after each, until a dump holds a turn it did not come first in.
 #[test]
 fn a_dump_cut_as_core_takes_an_exit_replays() {
     let names = Names::new("cut-exits");
-    let mut guardian = Guardian::start(&names, &[], Some("listener:crash"));
+    let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
     let mut client = earliest(&names);
     let until = Instant::now() + DUMPS_FOR;
     let mut dumps = 0;
     let (folder, whole, cuts) = loop {
+        let listener = launched_after(&mut guardian, "verbatim-listener-rewrite.exe", dumps);
+        ProcessHandle::open(listener, Access::WatchAndEnd)
+            .expect("the listener opens")
+            .terminate(1)
+            .expect("the listener ends");
         guardian.expect("decision=Exited(");
         // Core takes the request in a later turn, so that the exit's is not
         // the last.
