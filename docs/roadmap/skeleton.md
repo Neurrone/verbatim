@@ -31,7 +31,7 @@ Each step comes before what is built on it, and everything that changes what a r
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the rest of containment, with `InjectFault` before its tests; containment's two parts that wait for the crash trace's dumps are built with it in step 8. The hook's changes are done: Core's hook view, published after every step (7994c040f).
 8. Recording and replay: the crash trace, which changes what a recording holds, with containment's two parts that wait for its dumps; then the effects run by one function, the runner's markers, the replay of held keys, cut speech and caret waits; then the scenarios recorded, and their replay in CI.
 
-Next action (Claude, 2026-12-21): the crash trace's "The readers' checkpoints written", then the rest of its steps in [its design](../design/trace.md)'s order; then recording from a running Verbatim, the effects function, the runner's markers and the replay of held keys, cut speech and caret waits, before the scenarios are recorded. The replay's two items that blocked every listener replay, a callback delivered inside its registration call and the trace number taken outside the recorder's lock, are built (2026-12-20). Twelve scenarios await a recording in `crates/verbatim-scenario-replay/awaiting-recording.txt`.
+Next action (Claude, 2026-12-21): the crash trace's "The readers replayed from a checkpoint", then the rest of its steps in [its design](../design/trace.md)'s order; then recording from a running Verbatim, the effects function, the runner's markers and the replay of held keys, cut speech and caret waits, before the scenarios are recorded. The replay's two items that blocked every listener replay, a callback delivered inside its registration call and the trace number taken outside the recorder's lock, are built (2026-12-20). Twelve scenarios await a recording in `crates/verbatim-scenario-replay/awaiting-recording.txt`.
 9. The settings owner's saver thread, and the rest in the sections' order.
 
 ## The work
@@ -93,7 +93,7 @@ Next action (Claude, 2026-12-21): the crash trace's "The readers' checkpoints wr
 
 ### Recording and replay
 
-Next action (Claude, 2026-12-21): the crash trace's "The readers' checkpoints written", then the rest of its steps in [its design](../design/trace.md)'s order; then recording from a running Verbatim, the effects function, the runner's markers and the replay of held keys, cut speech and caret waits, before the scenarios are recorded.
+Next action (Claude, 2026-12-21): the crash trace's "The readers replayed from a checkpoint", then the rest of its steps in [its design](../design/trace.md)'s order; then recording from a running Verbatim, the effects function, the runner's markers and the replay of held keys, cut speech and caret waits, before the scenarios are recorded.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.
@@ -128,7 +128,8 @@ Next action (Claude, 2026-12-21): the crash trace's "The readers' checkpoints wr
  - [x] Core's records saved through the `saved` module ([the design](../design/trace.md), "2. Core's state: one root"). Built: 13f53d416 through 69160bcef.
  - [x] Core's checkpoints written ([the design](../design/trace.md), "3. Checkpoints"). Built: 57fd44ad4 and 4966bedb7.
  - [x] Core replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule"). Built: d81a220fb through 9b3d44d33.
- - [ ] The readers' checkpoints written ([the design](../design/trace.md), "3. Checkpoints").
+ - [x] The readers' checkpoints written ([the design](../design/trace.md), "3. Checkpoints"). Built: 403ee3c3c through e2a761de5.
+   - [ ] How often a reader checkpoints in `fast_keys_in_notepad`, measured in a desktop run.
  - [ ] The readers replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule").
  - [ ] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the design](../design/trace.md), "5. Load and replay").
 - [x] The test corpus kept current by a one-way converter per format change. Built: 179fbdf45.
