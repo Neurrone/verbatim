@@ -17,6 +17,7 @@ use verbatim_recording::dump::{
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::{Dumped, Log, load_dump};
+use verbatim_recording::ring::unbegun;
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
 
@@ -251,11 +252,12 @@ fn threads_in(bytes: &[u8]) -> Vec<u32> {
 }
 
 /// A reader of `role` crashed: Core's shell dumped its section, ended,
-/// with Core's, live, each ring holding its own process's start lines, and,
-/// where it ran its exception filter, its minidump of the dump's name, whose
-/// exception is `exception` on one of its threads. Every reader of `role`
-/// ends so, and each dump deletes an older one, so Verbatim is ended first,
-/// and the newest whole dump it left is read.
+/// with Core's, live, each ring holding its own process's start lines, save
+/// that of a live reader launched just before the copy, which may not have
+/// begun it; and, where it ran its exception filter, its minidump of the
+/// dump's name, whose exception is `exception` on one of its threads. Every
+/// reader of `role` ends so, and each dump deletes an older one, so Verbatim
+/// is ended first, and the newest whole dump it left is read.
 pub(super) fn assert_a_reader_s_dump(
     mut guardian: Guardian,
     names: &Names,
@@ -301,7 +303,11 @@ pub(super) fn assert_a_reader_s_dump(
             matches!(section.copy, CopyRecord::Copied { .. }),
             "{record:?}"
         );
-        assert_starts(folder, section.log);
+        let started = section.ended || matches!(section.log, LogId::Core { .. });
+        let image = std::fs::read(folder.join(ring_file(section.log))).expect("the ring's image");
+        if started || !unbegun(&image) {
+            assert_starts(folder, section.log);
+        }
     }
 }
 

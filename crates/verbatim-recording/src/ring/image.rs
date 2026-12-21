@@ -56,7 +56,8 @@ pub(crate) struct Window {
 
 /// Whether `image`'s ring was not begun when it was copied, its process
 /// just started: its start region was not in, so it holds no line to load.
-pub(crate) fn unbegun(image: &[u8]) -> bool {
+#[must_use]
+pub fn unbegun(image: &[u8]) -> bool {
     let (words, _) = image.as_chunks::<8>();
     words
         .get(START_END)
