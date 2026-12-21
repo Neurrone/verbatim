@@ -180,13 +180,18 @@ impl Replaying {
         self.world.borrow().differs(what);
     }
 
-    /// Core's hand-off of the kind `kind` to speech, made now: one the turn
-    /// holds no `send` of is lacking.
-    fn handed(&self, kind: &'static str) {
+    /// Core's hand-off `content` of the kind `kind` to speech, made now, held
+    /// against the turn's first `send` of that kind: content that differs is
+    /// a departure, and one the turn holds no `send` of is lacking.
+    fn handed(&self, kind: &'static str, content: &serde_json::Value) {
         let mut world = self.world.borrow_mut();
         // One whose content no line holds is written as its kind alone.
-        if !world.claim_send(|sent| sent == kind || sent.get(kind).is_some()) {
-            world.lacks(Lack::ToSpeech(kind));
+        match world.claim_send(|sent| sent == kind || sent.get(kind).is_some()) {
+            Some(recorded) if recorded != *content => world.differs(format_args!(
+                "Core's hand-off to speech differs: replayed {content}, recorded {recorded}"
+            )),
+            Some(_) => {}
+            None => world.lacks(Lack::ToSpeech(kind)),
         }
     }
 
@@ -288,7 +293,7 @@ impl Outside for Replaying {
     /// be started told by Core's own thread.
     fn watch(&mut self, _: ProcessRun, _: &impl Hands) {
         let mut world = self.world.borrow_mut();
-        world.claim_send(|sent| !sent["ProgramExited"].is_null());
+        let _ = world.claim_send(|sent| !sent["ProgramExited"].is_null());
     }
 
     fn unwatch(&mut self, _: ProcessRun) {}
@@ -299,7 +304,7 @@ impl Outside for Replaying {
         match self.children.close(generation, |_| Some(())) {
             Closed::Waiting | Closed::Ended => {
                 let mut world = self.world.borrow_mut();
-                world.claim_send(|sent| !sent["Unwaited"].is_null());
+                let _ = world.claim_send(|sent| !sent["Unwaited"].is_null());
                 Ok(())
             }
             Closed::NotOpen => Err(NotOpen),
@@ -335,7 +340,8 @@ impl Outside for Replaying {
             |sent: &serde_json::Value| sent.pointer("/Speak/0").and_then(serde_json::Value::as_u64);
         let mut world = self.world.borrow_mut();
         // Its words are compared with the recording's at the end.
-        if !world.claim_send(|sent| said(sent) == Some(id)) && world.turn_end() != TurnEnd::Finished
+        if world.claim_send(|sent| said(sent) == Some(id)).is_none()
+            && world.turn_end() != TurnEnd::Finished
         {
             world.lacks(Lack::Said(content));
             return;
@@ -345,20 +351,20 @@ impl Outside for Replaying {
     }
 
     fn stop_speech(&mut self, _: &impl Hands) {
-        self.handed("Cancel");
+        self.handed("Cancel", &serde_json::json!({ "Cancel": null }));
         self.spoken.push((self.at, Spoken::StopAll));
     }
 
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) {
-        self.handed("Drop");
-        let dropped = ids.iter().map(|each| each.0).collect();
+        let dropped: Vec<u64> = ids.iter().map(|each| each.0).collect();
+        self.handed("Drop", &serde_json::json!({ "Drop": dropped }));
         self.spoken.push((self.at, Spoken::DropStale(dropped)));
     }
 
     /// Given at once: speech is no thread of the replay's, and no step reads
     /// when an answer was given.
     fn after_speech(&mut self, answer: IdleAnswer, _: &impl Hands) {
-        self.handed("AfterQueued");
+        self.handed("AfterQueued", &serde_json::json!("AfterQueued"));
         answer.give();
     }
 
@@ -367,7 +373,7 @@ impl Outside for Replaying {
     fn play(&mut self, _: Earcon, _: TraceId, _: &impl Hands) {
         let words = |id: u64| id >= UtteranceId::PIPELINE_FIRST.0;
         let mut world = self.world.borrow_mut();
-        world.claim_send(|sent| {
+        let _ = world.claim_send(|sent| {
             sent.pointer("/Speak/0")
                 .and_then(serde_json::Value::as_u64)
                 .is_some_and(words)

@@ -610,12 +610,17 @@ impl World {
     }
 
     /// Uses the turn's first `send` of a hand-off not yet matched whose
-    /// content `is` says, and says whether it holds one: for what the
-    /// replay's Core hands on in a form the replay does not write whole.
-    pub fn claim_send(&mut self, is: impl Fn(&serde_json::Value) -> bool) -> bool {
+    /// content `is` says, and gives its content, if it holds one: for what
+    /// the replay's Core hands on in a form the replay does not write whole,
+    /// or to another thread than its own.
+    pub fn claim_send(
+        &mut self,
+        is: impl Fn(&serde_json::Value) -> bool,
+    ) -> Option<serde_json::Value> {
         let sends = self.hand_offs(None);
-        let found = sends.into_iter().find(|(_, sent)| is(sent));
-        found.is_some_and(|(place, _)| self.used.insert(place))
+        let (place, sent) = sends.into_iter().find(|(_, sent)| is(sent))?;
+        self.used.insert(place);
+        Some(sent)
     }
 
     /// The hand-offs of the current turn not yet matched, each with the

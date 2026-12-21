@@ -127,6 +127,39 @@ fn a_message_with_no_recorded_send_is_listed() {
     }
 }
 
+/// A reader's message to Core past the ones its turn recorded departs in a
+/// turn another follows, as Core's does to a reader, and is excused only past
+/// the last line of its thread's last turn; it is given no place on the pipe.
+#[test]
+fn a_readers_extra_last_message_is_listed() {
+    let sent = PipePlace {
+        pipe: PipeId {
+            child: outpost(1),
+            dir: Dir::ToCore,
+        },
+        place: NonZeroU32::MIN,
+    };
+    for (went_on, found) in [(true, (0, 1, 0)), (false, (0, 0, 1))] {
+        let (turns, judge) = over_log(log_of(outpost(1), threads::MAIN, |recorder| {
+            recorder.pipe_send(sent);
+            if went_on {
+                taken(recorder);
+            }
+        }));
+        let mut world = turns.0.borrow_mut();
+        assert!(world.unwritten().is_none());
+        assert!(world.unwritten().is_none());
+        assert_eq!(world.wrote(), [Some(sent.place), None]);
+        drop(world);
+        assert_eq!(
+            counts(&judge),
+            found,
+            "went on {went_on}: {:?}",
+            judge.borrow()
+        );
+    }
+}
+
 /// What Core's thread sends after its own panic, as its end does, is held
 /// against what the live one sent there: a recorded act the replay never makes
 /// is a miss, and one it lacks is excused only where the live one sent nothing.

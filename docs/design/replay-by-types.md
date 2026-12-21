@@ -205,14 +205,19 @@ pub trait HandOff: Serialize { fn route(&self) -> Route; }   // an exhaustive ma
 
 pub enum Delivery { Held, Remade, Recorded, InFlight, NeverTaken(Why), Unknowable, Broken(Why) }
 
-pub fn deliver(route: Route, sent: Seen, taken: Seen, ends: &Ends, starts: &Starts) -> Delivery;
+pub fn deliver(route: Route, sent: Seen, taken: Seen, ends: Ends) -> Delivery;
 ```
+
+`deliver` is in `crates/verbatim-scenario-replay/src/delivery.rs`, and its table, made as a part loads, in `delivery/table.rs`.
 
 - **The route is a method, not a constant,** because one type travels several: a reader's `Item` comes from a worker, the registration thread or a callback. A new variant asks for its route. A new `Route` does not compile until `deliver`, its sender and where its content lies are answered.
 - **Routes:** Core's start values; Core to a reader; a reader to Core; the hook to Core; Core's inbox; speech to Core; Core, the hook and the audio pass to speech; the root to a worker; a worker to the root; the root to the registration thread, and its answers; a callback to the root.
-- **`sent` comes from the sender's own log and `taken` from the receiver's.** `ends` gives how both threads ended and whether the receiver closed the pipe.
+- **`sent` comes from the sender's own log and `taken` from the receiver's.** Each is `Run`, `Unrun` (before its thread's start point, on a thread no replay runs, or in a reader it does not run: the start points fold in here, Claude, 2026-12-22), `Lost` (the log wrapped, or ends before the other end's line, as a dump's earlier copy does), `Skipped` (the receiver read a later message of the pipe) or `Absent`. `ends` is `Closed` where Core's log holds its `send` of that child's `Exited` or `Unwaited`, else how the receiver's main thread's last turn ended.
+- **What is matched to what:** a message by its place on its pipe; any other hand-off by its log and the number of its `send`, which its `take` names. A replayed hand-off is matched to its turn's first `send` not yet matched, a callback's inside a call to that callback's own, so content that differs is a departure of that hand-off, with no search by content (Claude, 2026-12-22). Core's hand-offs to speech are claimed by kind and held against their recorded content; a sound's, whose utterance id the speech side mints, by kind alone.
+- **The keyboard hook's posts carry no route** (Claude, 2026-12-22): they write no `send` line, the `take` names them by stamp, and `verbatim-input` stays off `verbatim-windows-calls`. `Item::Answered` travels as the registration thread's answer.
+- **A reader's message Core read past, and a reader's `receive` of a Core message that no line of Core's whole log holds, are misses** (Claude, 2026-12-22): every `Broken` delivery is listed once, as the part loads.
 - **`NeverTaken`** covers a pipe Core closed first and a receiver that ended with the item queued. **`InFlight`** needs a recorded `send`. **`Broken`** is a miss.
-- **A hand-off the replay makes that no line records is lacking, so it goes through `lacks`:** a departure, or excused past an `Open` turn's end. At the run's end every message still held is judged so, Core's to a reader among them, which nothing reads today.
+- **A hand-off the replay makes that no line records is lacking, so it goes through `lacks`:** a departure, or excused past an `Open` turn's end. At the run's end every message still held, each way, is judged by its delivery: one the receiver took live is a miss, one in flight, never taken or unknowable is nothing.
 - `deliver` runs once for each recorded hand-off when the recording loads. The scheduler removes each answer as it uses it.
 
 It replaces `before_core_start`, `read_before_window`, `sent_before_core_start`, `never_read`, the departure in `received` with `senders`, `given_at`'s conditions and `match_send`'s. `unnamed_worker` stays: it decides a start.
@@ -314,7 +319,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
   - A child whose pipe Core had closed before a root part: the part does not say whether its exit was taken, so Core restored from it takes one as awaited. A second exit of that child, a defect live with no read of its code, is then listed as a missing read, not as the defect.
 - **Check there:** an `AwaitIdle` pending at a normal exit may give a false `Abandoned` in the replay; an extra clock read after a cut log's last line is not visible; and whether the checkpoint tests' `until_whole` rounds can be set up on purpose instead of waiting.
 
-### Routes and delivery
+### Routes and delivery (built)
 
 - **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-reader-rules-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-scenario-replay`. No format change.
 - **Tests:** one table test of `deliver`, cell by cell; the start-at-each-checkpoint check, failing with one cell reversed; an extra last message each way is a departure; a pipe Core closed first lists nothing. `compile_fail`: a `send` of a type with no route.
