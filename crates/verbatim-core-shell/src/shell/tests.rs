@@ -663,7 +663,7 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
         }
     });
     assert_eq!(end, ChildEnd::EndedByCore);
-    shell
+    let _ = shell
         .dumps
         .finish(std::time::Instant::now() + std::time::Duration::from_secs(10));
     let dumps = super::dumping::tests::entries(&folder);

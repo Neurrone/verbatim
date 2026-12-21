@@ -58,7 +58,7 @@ fn two_dumps_started_in_one_turn_are_both_written() {
             || {},
         );
     }
-    dumps.finish(Instant::now() + BOUND);
+    let _ = dumps.finish(Instant::now() + BOUND);
     let names = entries(&folder);
     assert_eq!(names.len(), 2, "{names:?}");
     for name in &names {
@@ -78,7 +78,7 @@ fn a_dump_being_written_at_the_exit_is_waited_for() {
         (None, Vec::new()),
         || {},
     );
-    dumps.finish(Instant::now() + BOUND);
+    let _ = dumps.finish(Instant::now() + BOUND);
     let names = entries(&folder);
     let [name] = names.as_slice() else {
         panic!("one dump: {names:?}");
@@ -107,7 +107,7 @@ fn a_dumped_end_drains_the_hooks_ring() {
         },
     );
     assert_eq!(drained, 1);
-    dumps.finish(Instant::now() + BOUND);
+    let _ = dumps.finish(Instant::now() + BOUND);
 }
 
 /// A shell tested alone writes no dump, and drains nothing.
@@ -122,5 +122,5 @@ fn an_untraced_shell_writes_no_dump() {
             panic!("nothing is drained");
         },
     );
-    dumps.finish(Instant::now() + BOUND);
+    let _ = dumps.finish(Instant::now() + BOUND);
 }

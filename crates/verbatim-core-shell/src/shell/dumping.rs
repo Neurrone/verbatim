@@ -179,17 +179,25 @@ impl Dumping {
     /// At Core's exit: waits until `deadline` for the dumps sent, so that
     /// each is whole and any `DumpRecorder` is answered before the control
     /// plane's last writes. What is still being written at the deadline is
-    /// logged and left, and ends with Core's process.
-    pub(super) fn finish(&mut self, deadline: Instant) {
-        match std::mem::take(&mut self.writer).finish(deadline) {
-            WriterEnd::Ended => {}
+    /// logged and left, and ends with Core's process. It takes the dumps, so
+    /// that none is sent after it, and gives what Core's end takes.
+    pub(super) fn finish(self, deadline: Instant) -> DumpsFinished {
+        match self.writer.finish(deadline) {
+            WriterEnd::Done => {}
             WriterEnd::StillWriting => log::warning!(
                 Category::Recording,
                 "a dump was still being written at Core's exit bound; it ends with Core"
             ),
         }
+        DumpsFinished(())
     }
 }
+
+/// That the dumps sent were waited for: only [`Dumping::finish`] makes one,
+/// and Core's end at a quit takes it.
+#[derive(Debug)]
+#[must_use]
+pub(super) struct DumpsFinished(());
 
 /// `sections` to copy, their processes `ended` or running.
 fn copies(sections: impl IntoIterator<Item = Traced>, ended: bool) -> impl Iterator<Item = ToCopy> {

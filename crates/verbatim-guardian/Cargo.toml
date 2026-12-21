@@ -28,6 +28,7 @@ serde_json.workspace = true
 verbatim-control.workspace = true
 verbatim-recording-db.workspace = true
 verbatim-scenario-replay.workspace = true
+verbatim-test-temp.workspace = true
 verbatim-windows-calls.workspace = true
 windows.workspace = true
 

@@ -8,7 +8,6 @@
 use std::convert::Infallible;
 use std::io;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::thread::JoinHandle;
 use std::time::Instant;
 
 use verbatim_log::{self as log, Category};
@@ -30,9 +29,9 @@ enum State {
     /// It runs, writing each dump sent to it.
     Running {
         sender: Sender<Sent>,
-        /// Closes as the thread ends.
-        ended: Receiver<Infallible>,
-        thread: JoinHandle<()>,
+        /// Closes once the last dump sent is told, and so every one, since
+        /// the thread tells them in the order they were sent.
+        last: Receiver<Infallible>,
     },
 }
 
@@ -40,16 +39,34 @@ enum State {
 struct Sent {
     dump: Dump,
     told: Box<dyn FnOnce(Written) + Send>,
+    untold: Untold,
 }
 
-/// How [`DumpWriter::finish`] left the thread.
+/// A dump's own token that it is not yet told, dropped once it is: its drop
+/// closes the channel [`State::Running`] holds of the last dump sent.
+struct Untold(#[expect(dead_code, reason = "held for its drop")] Sender<Infallible>);
+
+impl Drop for Untold {
+    /// The thread's panic drops the token of the dump it was at and of each
+    /// after it, none of which is told.
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            log::defect!(
+                Category::Processes,
+                "the dump thread panicked before a dump was told"
+            );
+        }
+    }
+}
+
+/// What [`DumpWriter::finish`] found of the dumps sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use = "its owner logs a dump left unfinished"]
 pub enum WriterEnd {
-    /// It has ended, with nothing left to write.
-    Ended,
-    /// It was still writing at the bound. It ends with the process, and what
-    /// it was writing stays a part.
+    /// None is left to write or to tell.
+    Done,
+    /// One was not yet told at the bound. The thread ends with the process,
+    /// and what it was writing stays a part.
     StillWriting,
 }
 
@@ -59,73 +76,62 @@ impl DumpWriter {
     /// which is logged, or the process ends first, `told` is dropped, so a
     /// token it holds is answered by its drop.
     pub fn write(&mut self, dump: Dump, told: impl FnOnce(Written) + Send + 'static) {
-        if matches!(self.0, State::Unstarted) {
-            match spawn() {
-                Ok(running) => self.0 = running,
-                Err(error) => log::defect!(
-                    Category::Processes,
-                    %error, "the dump thread could not start; no dump"
-                ),
-            }
-        }
-        let State::Running { sender, .. } = &self.0 else {
-            return;
-        };
+        let (untold, last) = channel();
         let sent = Sent {
             dump,
             told: Box::new(told),
+            untold: Untold(untold),
+        };
+        let sender = match std::mem::take(&mut self.0) {
+            State::Running { sender, .. } => sender,
+            State::Unstarted => match spawn() {
+                Ok(sender) => sender,
+                Err(error) => {
+                    log::defect!(
+                        Category::Processes,
+                        %error, "the dump thread could not start; no dump"
+                    );
+                    return;
+                }
+            },
         };
         if sender.send(sent).is_err() {
             log::defect!(Category::Processes, "the dump thread has ended; no dump");
         }
+        self.0 = State::Running { sender, last };
     }
 
-    /// Waits until `until` for every dump sent to be written and told, and
-    /// for the thread's end. It is bounded because a write that never
-    /// returned would hold the process's exit.
+    /// Waits until `until` for every dump sent to be written and told. A
+    /// bound already past asks only whether each has been. It is bounded
+    /// because a write that never returned would hold the process's exit.
     pub fn finish(self, until: Instant) -> WriterEnd {
-        let State::Running {
-            sender,
-            ended,
-            thread,
-        } = self.0
-        else {
-            return WriterEnd::Ended;
+        let State::Running { last, .. } = &self.0 else {
+            return WriterEnd::Done;
         };
-        drop(sender);
-        match ended.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        match last.recv_timeout(until.saturating_duration_since(Instant::now())) {
             Ok(never) => match never {},
             Err(RecvTimeoutError::Timeout) => WriterEnd::StillWriting,
-            Err(RecvTimeoutError::Disconnected) => {
-                if thread.join().is_err() {
-                    log::defect!(Category::Processes, "the dump thread panicked");
-                }
-                WriterEnd::Ended
-            }
+            Err(RecvTimeoutError::Disconnected) => WriterEnd::Done,
         }
     }
 }
 
-/// Starts the dump thread.
-fn spawn() -> io::Result<State> {
+/// Starts the dump thread, which ends once what is sent to it can no longer
+/// come, giving what sends to it.
+fn spawn() -> io::Result<Sender<Sent>> {
     let (sender, receiver) = channel::<Sent>();
-    let (ending, ended) = channel::<Infallible>();
-    let thread = MayBlock::spawn("verbatim-dump", move |_| {
-        // Dropped as the thread ends, however it does.
-        let _ending = ending;
+    let _thread = MayBlock::spawn("verbatim-dump", move |_| {
         prioritize_role("dump", ThreadPriority::BelowNormal);
         // The count of its dumps, which keeps their names apart.
-        for (n, Sent { dump, told }) in (0_u64..).zip(receiver) {
+        for (n, sent) in (0_u64..).zip(receiver) {
+            let Sent { dump, told, untold } = sent;
             let written = write(dump, n);
             log_written(&written);
             told(written);
+            drop(untold);
         }
     })?;
-    Ok(State::Running {
-        sender,
-        ended,
-        thread,
-    })
+    Ok(sender)
 }
 
 /// Logs what became of a dump.

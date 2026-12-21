@@ -21,6 +21,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::MenuEnded;
 
 use super::devices::{Devices, Heard};
+use super::dumping::{Dumping, Dumps, DumpsFinished};
 use super::to_core::{Exit, FromChild, Item, ToCore, Writer, WritingEnd, pipe_places, write};
 use super::{CoreShell, EXIT_LIMIT, PLANE_FINISH};
 use crate::launch::Resources;
@@ -160,7 +161,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             }
         }
         self.await_exits(deadline);
-        self.dumps.finish(deadline);
+        // No step follows, so none is asked of what stays here.
+        let dumps = std::mem::replace(&mut self.dumps, Dumping::new(Dumps::untraced()));
+        let dumped = dumps.finish(deadline);
         match self.plane.finish(PLANE_FINISH) {
             Finished::Done => {}
             Finished::TimedOut => {
@@ -173,9 +176,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 log::warning!(Category::Processes, "the control plane had already ended");
             }
         }
-        log::info!(Category::Processes, "Core has quit; the process ends");
-        verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
-        end_without_detach(CoreEnd::Stopped.code())
+        end_at_quit(dumped)
     }
 
     /// Waits, until `deadline`, for the exits of the readers whose pipes
@@ -515,7 +516,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     }
 
     /// The input of the exit of `generation`'s child, logged; and, when the
-    /// exit is dumped ([`Dumping::dumps_at`](super::dumping::Dumping::dumps_at)),
+    /// exit is dumped ([`Dumping::dumps_at`]),
     /// a dump of its section, Core's and every live child's, the hook's ring
     /// drained first.
     fn take_exit(&mut self, generation: PeerGeneration) -> Vec<Input> {
@@ -559,6 +560,15 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         self.dumps
             .child_ended(read, (ring, live), || devices.drain_keys());
     }
+}
+
+/// Core's end at a quit, its last act: the log's writer drains and the
+/// process ends. It takes what only [`Dumping::finish`] gives, so Core cannot
+/// quit without having waited for its dumps.
+fn end_at_quit(_dumped: DumpsFinished) -> ! {
+    log::info!(Category::Processes, "Core has quit; the process ends");
+    verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
+    end_without_detach(CoreEnd::Stopped.code())
 }
 
 /// The input of a closing child's exit, given its pid and what was read of

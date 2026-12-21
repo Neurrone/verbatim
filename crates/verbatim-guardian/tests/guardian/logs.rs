@@ -28,7 +28,7 @@ fn a_launch_s_folder_holds_every_log() {
     // Its listener is launched, so Core's quit waits for the listener's exit.
     guardian.expect_once("Core is ready");
     let log = guardian.logs.join(VERBATIM_LOG);
-    let copy = names.dumps.with_extension("copies");
+    let copy = names.copies();
     std::fs::create_dir_all(&copy).expect("a folder for the copy");
     std::fs::copy(&log, copy.join(VERBATIM_LOG)).expect("the log is copied while it is written");
     assert!(std::fs::remove_file(&log).is_err(), "the log is deleted");
@@ -273,7 +273,7 @@ fn a_launch_refused_by_the_running_verbatim_shows_why() {
 #[test]
 fn a_launch_that_fails_prunes_no_older_launch() {
     let names = Names::new("failed-launch");
-    let copies = names.dumps.with_extension("copies");
+    let copies = names.copies();
     let logs = copies.join("logs");
     let older: Vec<PathBuf> = (0..12).map(|n| logs.join(format!("older-{n}"))).collect();
     for folder in &older {
@@ -317,7 +317,7 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
         ENDSESSION_LOGOFF, SendMessageW, WM_ENDSESSION, WM_QUERYENDSESSION,
     };
     let names = Names::new("session-end");
-    let copies = names.dumps.with_extension("copies");
+    let copies = names.copies();
     std::fs::create_dir_all(&copies).expect("a folder for the copies");
     let exe = copies.join("verbatim-guardian.exe");
     std::fs::copy(GUARDIAN, &exe).expect("the guardian is copied");
@@ -330,7 +330,7 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
         &["--record", "detailed", "--record-folder", folder],
         None,
     );
-    guardian.core_started();
+    let core = ProcessHandle::open(guardian.core_started(), Access::Watch).expect("Core opens");
     let window = window_of(guardian.child.id(), "Verbatim guardian");
     let logging_off = LPARAM(isize::try_from(ENDSESSION_LOGOFF).expect("it fits"));
     // SAFETY: messages with no pointers, sent to the guardian's window.
@@ -342,6 +342,9 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
     assert_eq!(guardian.exited(), 0);
     let took = told.elapsed();
     assert!(took < Duration::from_secs(5), "{took:?}");
+    // The guardian's job ends Core after the guardian's own exit, and its
+    // copy cannot be removed while it runs.
+    assert!(core.wait_exit(BOUND).expect("the wait"), "Core stays");
     let log = guardian.whole_log();
     // Core may write on until the guardian's job ends it.
     let guardians = |line: &&String| line.contains(" guardian ");
@@ -370,7 +373,7 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
 #[test]
 fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
     let names = Names::new("unmade");
-    let copies = names.dumps.with_extension("copies");
+    let copies = names.copies();
     std::fs::create_dir_all(&copies).expect("a folder for the copy");
     std::fs::write(copies.join("logs"), "a file").expect("a file named logs");
     let exe = copies.join("verbatim-guardian.exe");

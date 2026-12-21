@@ -82,14 +82,15 @@ impl Guardian<'_> {
 
     /// At the guardian's exit: waits for the dumps sent, at most
     /// [`DUMPS_LIMIT`]. One still being written then ends with the process.
-    pub(super) fn finish_dumps(&mut self) {
+    /// It takes the guardian, so that none is sent after it.
+    pub(super) fn finish_dumps(self) {
         #[expect(
             clippy::arithmetic_side_effects,
             reason = "a clock reading plus thirty seconds stays in the clock's range"
         )]
         let until = Instant::now() + DUMPS_LIMIT;
-        match std::mem::take(&mut self.dumps).finish(until) {
-            WriterEnd::Ended => {}
+        match self.dumps.finish(until) {
+            WriterEnd::Done => {}
             WriterEnd::StillWriting => log::defect!(
                 Category::Processes,
                 limit = ?DUMPS_LIMIT,

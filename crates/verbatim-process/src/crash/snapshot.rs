@@ -6,9 +6,8 @@ use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 
-use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::Foundation::{
-    DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, HANDLE, S_FALSE, TRUE,
+    DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, HANDLE, S_FALSE, TRUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Storage::FileSystem::{
     CREATE_ALWAYS, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_NONE,
@@ -28,8 +27,8 @@ use windows::Win32::System::Diagnostics::ProcessSnapshotting::{
     PssQuerySnapshot,
 };
 use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetProcessId, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
-    WaitForSingleObject,
+    GetCurrentProcess, GetProcessId, PROCESS_ACCESS_RIGHTS, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    TerminateProcess, WaitForSingleObject,
 };
 use windows::core::{BOOL, HSTRING};
 
@@ -83,6 +82,28 @@ pub struct Minidump {
     /// What the process wrote as it crashed; none where it did not crash,
     /// or did not write it whole.
     pub record: Option<CrashRecord>,
+}
+
+/// Why a snapshot's minidump could not be written.
+#[derive(Debug)]
+pub enum MinidumpError {
+    /// The snapshot's clone was ended from outside, so nothing of its memory
+    /// is left to write.
+    CloneEnded,
+    /// The file could not be made or written, or the clone's state could not
+    /// be read.
+    Failed(io::Error),
+}
+
+impl From<MinidumpError> for io::Error {
+    fn from(error: MinidumpError) -> Self {
+        match error {
+            MinidumpError::CloneEnded => Self::other(
+                "the snapshot's clone was ended before its memory was written, by something else",
+            ),
+            MinidumpError::Failed(error) => error,
+        }
+    }
 }
 
 /// A snapshot of a process, freed at its drop. It is `Send`, so it moves
@@ -161,14 +182,39 @@ impl Snapshot {
     }
 
     /// Writes a minidump of the snapshot to the file at `path`, made or
-    /// emptied first, with `exception` when there is one. It fails where
-    /// that exception's address cannot be read in the process; the same
-    /// snapshot can then be written without it.
+    /// emptied first, with `exception` when there is one.
+    ///
+    /// Windows writes a minidump with no memory, and gives no error, from a
+    /// clone that has ended, so the clone is checked after the write.
     ///
     /// # Errors
     ///
-    /// The file's creation's error or the dump's.
-    pub fn write_dump(&self, path: &Path, exception: Option<ExceptionAt>) -> io::Result<()> {
+    /// [`MinidumpError::CloneEnded`] whatever the write gave, else the
+    /// file's creation's error or the dump's. The dump fails where
+    /// `exception`'s address cannot be read in the process; the same
+    /// snapshot can then be written without it.
+    pub fn write_dump(
+        &self,
+        path: &Path,
+        exception: Option<ExceptionAt>,
+    ) -> Result<(), MinidumpError> {
+        let written = self.write_unchecked(path, exception);
+        if self.clone_ended().map_err(MinidumpError::Failed)? {
+            return Err(MinidumpError::CloneEnded);
+        }
+        written.map_err(MinidumpError::Failed)
+    }
+
+    /// Whether the snapshot's clone has ended, read without waiting.
+    fn clone_ended(&self) -> io::Result<bool> {
+        let clone = self
+            .clone_handle()
+            .map_err(|code| io::Error::from_raw_os_error(code.cast_signed()))?;
+        has_ended(&with_rights(clone, PROCESS_SYNCHRONIZE).map_err(win32_error)?)
+    }
+
+    /// Writes the minidump, whatever has become of the clone.
+    fn write_unchecked(&self, path: &Path, exception: Option<ExceptionAt>) -> io::Result<()> {
         // SAFETY: a NUL-terminated path; the handle is owned below.
         let file = unsafe {
             CreateFileW(
@@ -258,15 +304,10 @@ enum CloneEnd {
     AlreadyEnded,
 }
 
-/// Ends the clone whose handle is `clone`, through a handle of its own
-/// with the rights to end it and to read its end, which the snapshot's
-/// handle lacks.
-///
-/// # Errors
-///
-/// The duplication's error, or the end's when the clone has not ended.
-fn end_clone(clone: HANDLE) -> windows::core::Result<CloneEnd> {
-    let mut ending = HANDLE::default();
+/// A handle of the caller's own to the clone whose handle is `clone`, with
+/// `rights`, which the snapshot's handle lacks.
+fn with_rights(clone: HANDLE, rights: PROCESS_ACCESS_RIGHTS) -> windows::core::Result<OwnedHandle> {
+    let mut handle = HANDLE::default();
     // SAFETY: this process's pseudo-handle; no precondition.
     let own = unsafe { GetCurrentProcess() };
     // SAFETY: the clone's handle, open while the snapshot lives, duplicated
@@ -276,29 +317,42 @@ fn end_clone(clone: HANDLE) -> windows::core::Result<CloneEnd> {
             own,
             clone,
             own,
-            &raw mut ending,
-            PROCESS_TERMINATE.0 | PROCESS_SYNCHRONIZE.0,
+            &raw mut handle,
+            rights.0,
             false,
             DUPLICATE_HANDLE_OPTIONS(0),
         )
     };
     duplicated?;
     // SAFETY: a handle just duplicated, owned here alone.
-    let ending = unsafe { OwnedHandle::from_raw_handle(ending.0) };
+    Ok(unsafe { OwnedHandle::from_raw_handle(handle.0) })
+}
+
+/// Whether the process of `handle`, which has the right to wait on it, has
+/// ended, read without waiting.
+fn has_ended(handle: &OwnedHandle) -> io::Result<bool> {
+    // SAFETY: an open handle; a wait of no time.
+    match unsafe { WaitForSingleObject(HANDLE(handle.as_raw_handle()), 0) } {
+        WAIT_OBJECT_0 => Ok(true),
+        WAIT_TIMEOUT => Ok(false),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Ends the clone whose handle is `clone`.
+///
+/// # Errors
+///
+/// The duplication's error, or the end's when the clone is not read as
+/// ended.
+fn end_clone(clone: HANDLE) -> windows::core::Result<CloneEnd> {
+    let ending = with_rights(clone, PROCESS_TERMINATE | PROCESS_SYNCHRONIZE)?;
     // SAFETY: a handle with the right to end the process.
     let ended = unsafe { TerminateProcess(HANDLE(ending.as_raw_handle()), 0) };
     match ended {
         Ok(()) => Ok(CloneEnd::Ended),
-        Err(error) => {
-            // SAFETY: a handle with the right to wait on the process; a
-            // wait of no time.
-            let now = unsafe { WaitForSingleObject(HANDLE(ending.as_raw_handle()), 0) };
-            if now == WAIT_OBJECT_0 {
-                Ok(CloneEnd::AlreadyEnded)
-            } else {
-                Err(error)
-            }
-        }
+        Err(_) if matches!(has_ended(&ending), Ok(true)) => Ok(CloneEnd::AlreadyEnded),
+        Err(error) => Err(error),
     }
 }
 
@@ -325,6 +379,8 @@ unsafe extern "system" fn snapshot_callback(
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+
+    use verbatim_test_temp::TempFolder;
 
     use super::Snapshot;
     use crate::guardian::job::{GenerationJob, JobList};
@@ -354,20 +410,19 @@ mod tests {
             matches!(process.exit(), crate::ExitRead::Running),
             "the snapshot leaves the process running"
         );
-        let path =
-            std::env::temp_dir().join(format!("verbatim-snapshot-test-{}.dmp", std::process::id()));
-        let _ = std::fs::remove_file(&path);
+        let folder = TempFolder::new("snapshot");
+        let path = folder.join("core.dmp");
         snapshot.write_dump(&path, None).expect("the dump");
         let size = std::fs::metadata(&path).expect("the dump's file").len();
         assert!(size > 4096, "a dump of {size} bytes");
-        let _ = std::fs::remove_file(&path);
         job.terminate(1).expect("ended");
     }
 
-    /// A clone ended already is found ended, not failed.
+    /// A clone ended already is found ended by its end, which is no failure,
+    /// and by its minidump, which is.
     #[test]
-    fn a_clone_ended_already_is_no_failure() {
-        use super::{CloneEnd, end_clone};
+    fn a_clone_ended_already_is_found_ended() {
+        use super::{CloneEnd, ExceptionAt, MinidumpError, end_clone};
 
         let job = GenerationJob::create().expect("a job");
         let system = std::env::var_os("SystemRoot").expect("SystemRoot");
@@ -379,6 +434,19 @@ mod tests {
         let clone = snapshot.clone_handle().expect("the clone's handle");
         assert_eq!(end_clone(clone), Ok(CloneEnd::Ended));
         assert_eq!(end_clone(clone), Ok(CloneEnd::AlreadyEnded));
+        // With an exception too, so that the write is not tried without it.
+        let folder = TempFolder::new("snapshot-ended");
+        let exception = ExceptionAt {
+            thread: verbatim_model::ThreadId::new(7).expect("an id"),
+            pointers: std::num::NonZeroU64::new(0x1000).expect("an address"),
+        };
+        for exception in [None, Some(exception)] {
+            let written = snapshot.write_dump(&folder.join("core.dmp"), exception);
+            assert!(
+                matches!(written, Err(MinidumpError::CloneEnded)),
+                "{exception:?}: {written:?}"
+            );
+        }
         drop(snapshot);
         job.terminate(1).expect("ended");
     }

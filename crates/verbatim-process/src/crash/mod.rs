@@ -21,5 +21,5 @@ mod writer;
 pub use child::{handshake, install_exception_filter, park_forever, raise_access_violation, take};
 pub use link::{Answered, CRASH, CrashLink};
 pub use record::{CrashReason, CrashRecord, ExceptionAt, UnwrittenRecord};
-pub use snapshot::{Minidump, Snapshot};
+pub use snapshot::{Minidump, MinidumpError, Snapshot};
 pub use writer::{DumpWriter, WriterEnd};

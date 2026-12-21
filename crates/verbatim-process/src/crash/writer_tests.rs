@@ -8,7 +8,7 @@ use std::sync::mpsc::Receiver;
 use std::thread::ThreadId;
 use std::time::Duration;
 
-use verbatim_recording::dump::{KEPT, minidump_file};
+use verbatim_recording::dump::{KEPT, PART, minidump_file};
 use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
 use verbatim_recording::ids::LogId;
 use verbatim_test_temp::TempFolder;
@@ -93,9 +93,9 @@ fn sent(writer: &mut DumpWriter, dump: Dump) -> Receiver<Written> {
     told
 }
 
-/// Waits for `writer`'s thread, which has nothing to hold it.
+/// Waits for `writer`'s dumps, which nothing holds.
 fn finished(writer: DumpWriter) {
-    assert_eq!(writer.finish(Instant::now() + BOUND), WriterEnd::Ended);
+    assert_eq!(writer.finish(Instant::now() + BOUND), WriterEnd::Done);
 }
 
 /// The entries of `folder`, in order.
@@ -217,6 +217,30 @@ fn a_minidump_that_cannot_be_written_leaves_the_trace() {
     finished(writer);
 }
 
+/// A minidump whose snapshot's clone something else ended is told as failed,
+/// though Windows writes one with no memory from it and gives no error, and
+/// the trace of the same dump is still written.
+#[test]
+fn a_minidump_of_a_clone_ended_from_outside_fails_and_leaves_the_trace() {
+    let target = Target::start();
+    let folder = TempFolder::new("writer-ended-clone");
+    let minidump = target.minidump(None);
+    let clone = minidump.snapshot.clone_pid().expect("the clone's pid");
+    let clone = ProcessHandle::open(clone, Access::WatchAndEnd).expect("the clone opens");
+    clone.terminate(1).expect("the clone is ended");
+    assert!(clone.wait_exit(BOUND).expect("the wait"));
+    let mut writer = DumpWriter::default();
+    let dump = kept(folder.path(), Some(minidump));
+    let written = sent(&mut writer, dump).recv_timeout(BOUND).unwrap();
+    let why = written.minidump.as_ref().expect("a minidump").as_ref();
+    let why = why.unwrap_err().to_string();
+    assert!(why.contains("the snapshot's clone was ended"), "{why}");
+    let name = trace_name(&written);
+    let part = format!("{}{PART}", minidump_file(&name));
+    assert_eq!(entries(folder.path()), [name, part]);
+    finished(writer);
+}
+
 /// Of one dump more than are kept, the oldest goes with both its files, and
 /// each of the newest keeps both.
 #[test]
@@ -265,7 +289,7 @@ fn the_exit_waits_for_each_dump_sent() {
     // A bound already past, so that anything waited for would show.
     assert_eq!(
         DumpWriter::default().finish(Instant::now()),
-        WriterEnd::Ended
+        WriterEnd::Done
     );
 
     let folder = TempFolder::new("writer-exit");
@@ -279,6 +303,44 @@ fn the_exit_waits_for_each_dump_sent() {
         .map(|told| trace_name(&told.try_recv().expect("told before the exit")))
         .collect();
     assert_eq!(entries(folder.path()), names);
+}
+
+/// A writer whose every dump is told has none left at a bound already past,
+/// though its thread waits for another.
+#[test]
+fn a_dump_told_is_not_still_being_written_at_a_bound_already_past() {
+    let folder = TempFolder::new("writer-told");
+    let mut writer = DumpWriter::default();
+    writer.write(kept(folder.path(), None), |_written| {});
+    let State::Running { last, .. } = &writer.0 else {
+        panic!("the thread runs");
+    };
+    assert_eq!(
+        last.recv_timeout(BOUND),
+        Err(RecvTimeoutError::Disconnected),
+        "the dump is told"
+    );
+    assert_eq!(writer.finish(Instant::now()), WriterEnd::Done);
+}
+
+/// A dump sent and not told is still being written, at a bound already past
+/// too, though the dump before it was told.
+#[test]
+fn a_dump_not_told_is_still_being_written_at_a_bound_already_past() {
+    let folder = TempFolder::new("writer-untold");
+    let mut writer = DumpWriter::default();
+    let first = sent(&mut writer, kept(folder.path(), None));
+    first.recv_timeout(BOUND).expect("the first is told");
+    let (telling, reached) = channel();
+    let (release, held) = channel::<()>();
+    writer.write(kept(folder.path(), None), move |_written| {
+        telling.send(()).expect("the test waits");
+        // The test's end lets it go.
+        let _ = held.recv();
+    });
+    reached.recv_timeout(BOUND).expect("the second is written");
+    assert_eq!(writer.finish(Instant::now()), WriterEnd::StillWriting);
+    drop(release);
 }
 
 /// The variable that makes this test's process the writer's, naming its
@@ -304,7 +366,7 @@ fn a_write_that_never_returns_holds_the_exit_until_the_bound_alone() {
         let end = writer.finish(Instant::now() + Duration::from_millis(10));
         std::process::exit(match end {
             WriterEnd::StillWriting => 0,
-            WriterEnd::Ended => 1,
+            WriterEnd::Done => 1,
         });
     }
     let folder = TempFolder::new("writer-held");

@@ -30,7 +30,7 @@ use verbatim_recording::ring::{Copied, Input, Slot, copy, parse_slots};
 use verbatim_win32::segment::rename_new;
 
 use super::trace::Traced;
-use crate::crash::Minidump;
+use crate::crash::{Minidump, MinidumpError};
 
 /// The kind of a dump, by its writer, whose names start with its prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,7 +216,7 @@ fn failed_at(path: &Path, error: &io::Error) -> io::Error {
 /// Writes `minidump` to `path` as a part, renamed once it is whole, and
 /// frees its snapshot. The record's exception is at an address the crashed
 /// process wrote; where the dump fails with it, it is written again without,
-/// since the snapshot's stacks are whole. A part that stays says that a dump
+/// since the snapshot's stacks are whole, unless its clone has ended. A part that stays says that a dump
 /// was lost.
 fn write_minidump(path: &Path, minidump: Minidump) -> io::Result<PathBuf> {
     let Minidump {
@@ -225,7 +225,7 @@ fn write_minidump(path: &Path, minidump: Minidump) -> io::Result<PathBuf> {
     let part = part_of(path);
     let exception = record.and_then(|record| record.exception());
     let written = match snapshot.write_dump(&part, exception) {
-        Err(error) if exception.is_some() => {
+        Err(MinidumpError::Failed(error)) if exception.is_some() => {
             log::warning!(
                 Category::Processes,
                 %error, ?exception,
@@ -236,6 +236,7 @@ fn write_minidump(path: &Path, minidump: Minidump) -> io::Result<PathBuf> {
         written => written,
     };
     written
+        .map_err(io::Error::from)
         .and_then(|()| rename_new(&part, path))
         .map_err(|error| failed_at(path, &error))?;
     Ok(path.to_owned())

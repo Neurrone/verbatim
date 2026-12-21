@@ -208,13 +208,14 @@ Why a child is ended and the children's step touch `children.rs`, `launch.rs` an
 | Watch: wait and receiver | made by the launch's thread; dropped by the dump thread, or by Core's thread when `asked` is not set | the child's exit |
 | Snapshot and its clone | the callback, then the dump thread, which frees it | its `.dmp` is written, or Core's end |
 | Ender | itself; nobody joins it | 500 ms, 2 seconds, or Core's end, after which the generation's job ends the child |
-| Dump thread | Core's shell, joined within `EXIT_LIMIT` | Core's end |
+| Dump thread | Core's shell, its dumps waited for within `EXIT_LIMIT` | Core's end |
 
 | Failure | Becomes |
 | --- | --- |
 | No section, event or wait | the child runs unlinked, a warning, as with its trace's section |
 | The snapshot fails, or does not come in 500 ms | a defect line; the trace alone; `taken` is set if it failed |
 | The minidump cannot be written | a defect line; the trace is still written |
+| Something ends the snapshot's clone before its memory is written | as above, the line saying so: Windows writes a file with no memory and gives no error, so `write_dump` checks after the write that the clone still runs |
 
 **States added:** none in Core's reducer. In the watch: nothing sent, a snapshot, or none. **Mechanisms for speed:** none. **Test tools:** the injected crash is raised, not a stray write; it cannot produce a stack overflow or a damaged heap.
 

@@ -92,7 +92,7 @@ pub fn next_reader(guardian: &mut Guardian, image: &str) -> ProcessHandle {
 /// order with its GUI's start.
 fn kept_to_the_end(test: &str, settings: &str) -> [bool; 4] {
     let names = Names::new(test);
-    let copies = names.dumps.with_extension("copies");
+    let copies = names.copies();
     std::fs::create_dir_all(&copies).expect("a folder for the copies");
     let copy = |from: PathBuf| {
         let to = copies.join(from.file_name().expect("a file's name"));

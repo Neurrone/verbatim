@@ -35,6 +35,7 @@ use verbatim_process::guardian::pipe::{self, Opened, instance_name};
 use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 use verbatim_recording::dump::KEPT;
+use verbatim_test_temp::TempFolder;
 use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 
 /// The launch's logs, and the ends that write them.
@@ -107,10 +108,13 @@ fn core() -> PathBuf {
 }
 
 /// One test's names: its instance suffix, its control pipe and its dumps'
-/// folder.
+/// folder, which is in a folder of its own. It is declared before the test's
+/// guardians, so that the folder is removed once they have ended.
 struct Names {
     instance: String,
     control: String,
+    folder: TempFolder,
+    /// The dumps' folder, which the first dump makes.
     dumps: PathBuf,
     /// The size of each traced process's ring, in bytes.
     ring: &'static str,
@@ -119,12 +123,12 @@ struct Names {
 impl Names {
     fn new(test: &str) -> Self {
         let instance = format!("test-{}-{test}", std::process::id());
-        let dumps = std::env::temp_dir().join(format!("verbatim-guardian-{instance}"));
-        let _ = std::fs::remove_dir_all(&dumps);
+        let folder = TempFolder::new(&format!("guardian-{test}"));
         Self {
             control: format!(r"\\.\pipe\verbatim-guardian-{instance}"),
             instance,
-            dumps,
+            dumps: folder.join("dumps"),
+            folder,
             // Rings of 4 MiB, so that each dump writes little.
             ring: "4194304",
         }
@@ -133,6 +137,11 @@ impl Names {
     /// The instance pipe's full name, as the guardian makes it.
     fn instance_pipe(&self) -> String {
         format!("{}-{}", instance_name().expect("the name"), self.instance)
+    }
+
+    /// The folder of the test's copies, which the test makes.
+    fn copies(&self) -> PathBuf {
+        self.folder.join("copies")
     }
 
     /// The dumps written so far.
@@ -151,15 +160,6 @@ impl Names {
             .collect();
         dumps.sort();
         dumps
-    }
-}
-
-impl Drop for Names {
-    /// Removes the test's folders, its dumps' and its copies', declared
-    /// before its guardians and so dropped after them.
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dumps);
-        let _ = std::fs::remove_dir_all(self.dumps.with_extension("copies"));
     }
 }
 
@@ -226,21 +226,17 @@ fn made_since(file: &std::fs::File, since: u64) -> bool {
 /// since the launch, however soon in the clock's tick it is made.
 #[test]
 fn a_log_made_just_after_the_launch_is_followed() {
-    let folder = std::env::temp_dir().join(format!(
-        "verbatim-guardian-file-clock-{}",
-        std::process::id()
-    ));
-    // The folder is made anew each time, as the guardian makes its own: a
-    // file made again under a name just removed from the same folder would
-    // take the removed file's creation time.
-    for _ in 0..100 {
-        let _ = std::fs::remove_dir_all(&folder);
+    let parent = TempFolder::new("guardian-file-clock");
+    // Each file is in a new folder, as the guardian makes its own: a file
+    // made again under a name just removed from the same folder would take
+    // the removed file's creation time.
+    for n in 0..100 {
+        let folder = parent.join(n.to_string());
         let launched = file_clock();
-        std::fs::create_dir_all(&folder).expect("the folder");
+        std::fs::create_dir(&folder).expect("the folder");
         let file = std::fs::File::create(folder.join(VERBATIM_LOG)).expect("the file");
         assert!(made_since(&file, launched));
     }
-    let _ = std::fs::remove_dir_all(&folder);
 }
 
 /// A running guardian, its launch's log followed on a thread.
@@ -940,7 +936,7 @@ fn a_replacing_launch_that_dies_leaves_verbatim_running() {
 #[test]
 fn a_squatter_on_the_instance_pipe_is_ended() {
     let names = Names::new("squatter");
-    let copies = names.dumps.with_extension("copies");
+    let copies = names.copies();
     std::fs::create_dir_all(&copies).expect("a folder for the copies");
     let squatter_exe = copies.join("verbatim-guardian.exe");
     std::fs::copy(GUARDIAN, &squatter_exe).expect("the guardian is copied");

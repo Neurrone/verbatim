@@ -298,7 +298,7 @@ fn a_dump_holds_an_ended_child_s_ring_and_its_panicking_input_beside_it() {
     let path = told.recv().unwrap().trace.expect("a trace").unwrap();
     assert_eq!(
         writer.finish(Instant::now() + Duration::from_secs(120)),
-        WriterEnd::Ended
+        WriterEnd::Done
     );
     assert_eq!(path.parent(), Some(dumps.as_path()));
     let name = path.file_name().unwrap().to_str().unwrap().to_owned();

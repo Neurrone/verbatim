@@ -21,7 +21,7 @@ use super::{BOUND, Guardian, InjectedFault, Names, inject, pid_of, quit};
 /// The folder of a run recorded as Verbatim runs, its harness given `fault`,
 /// from Core's start through `during` to Verbatim's quit, and sealed.
 fn recorded(names: &Names, fault: Option<&str>, during: impl FnOnce(&mut Guardian)) -> PathBuf {
-    let copies = names.dumps.with_extension("copies");
+    let copies = names.copies();
     std::fs::create_dir_all(&copies).expect("a folder for the recording");
     let folder = copies.join("recording");
     let path = folder.to_str().expect("a path of text");
