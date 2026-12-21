@@ -32,7 +32,8 @@ fn a_crash_in_a_recorded_run_lies_beside_its_recording_which_lists_it() {
     let ended = guardian.expect("Core exited abnormally");
     assert!(ended.contains("Crashed(3221225477)"), "{ended}");
     guardian.core_started();
-    guardian.expect("Core is ready");
+    // Core's own line, in no fixed order with the guardian's of its start.
+    guardian.expect_once(" core-2 info processes [-] Core is ready");
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     // It seals the folder once the guardian has ended.

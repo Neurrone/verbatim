@@ -685,9 +685,9 @@ fn breaker_trips(test: &str, fault: InjectedFault, exit: &str) -> Names {
         assert!(line.contains("then=Restart"), "{line}");
     }
     guardian.expect("extensions=Off");
-    // Core logs it before it sets `started`.
-    guardian.expect("started without extensions");
     let core = error_mode::unreported_core(&mut guardian, 3);
+    // Core's own line, in no fixed order with the guardian's.
+    guardian.expect_once("started without extensions");
     inject(&names, fault);
     let line = guardian.expect("Core exited abnormally");
     error_mode::assert_ended_unreported(&core);
