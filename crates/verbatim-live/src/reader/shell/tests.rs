@@ -357,13 +357,13 @@ fn a_frame_core_writes_is_recorded_as_its_body() {
         }
         drop(core);
         let log = memory.log().expect("the log loads");
-        let recorded = log
-            .lines
-            .into_iter()
-            .find_map(|numbered| match numbered.line.kind {
-                Kind::Receive(receive) => Some(receive.item.text().to_owned()),
-                _ => None,
-            });
+        let recorded = log.lines.into_iter().find_map(|numbered| {
+            if let Kind::Receive(receive) = numbered.line.kind {
+                Some(receive.item.text().to_owned())
+            } else {
+                None
+            }
+        });
         (
             body.expect("the frame read"),
             recorded.expect("its receive line"),
