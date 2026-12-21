@@ -428,7 +428,11 @@ fn a_recording_readers_log_begins_with_its_process_and_its_main_thread() {
     let Kind::Thread(start) = &thread.kind else {
         panic!("the starting thread's line second: {thread:?}");
     };
-    assert_eq!(start.name.as_deref(), Some("main"), "{start:?}");
+    assert_eq!(
+        start.name.as_deref(),
+        Some(verbatim_recording::threads::MAIN),
+        "{start:?}"
+    );
     assert_eq!(
         process.th, thread.th,
         "the process line is the starting thread's"

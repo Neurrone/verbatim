@@ -15,7 +15,7 @@ use verbatim_control::protocol::Request;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Take};
-use verbatim_scenario_replay::recording::{Process, Role, hand_of, reader_role};
+use verbatim_scenario_replay::recording::{Process, ReaderThread, Role, hand_of, reader_role};
 use verbatim_scenario_replay::{Options, Replayed, replay_with};
 use verbatim_windows_calls::api::{Call, ProcessCall, Registration};
 
@@ -437,7 +437,7 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
 fn item_cuts(reader: &Process) -> Vec<Cut> {
     let mut found = Vec::new();
     let threads = reader.threads.values();
-    for thread in threads.filter(|thread| thread.role == Role::Root) {
+    for thread in threads.filter(|thread| thread.role == Role::Reader(ReaderThread::Root)) {
         let mut woke = None;
         for place in thread.lines.iter().copied() {
             let line = &reader.lines[place];
@@ -520,7 +520,7 @@ fn hooks_set(processes: &[Process]) -> u64 {
 fn start_cuts(outpost: &Process, hooked: u64) -> Vec<Cut> {
     let mut found = Vec::new();
     let threads = outpost.threads.values();
-    for thread in threads.filter(|thread| thread.role == Role::Root) {
+    for thread in threads.filter(|thread| thread.role == Role::Reader(ReaderThread::Root)) {
         let mut assigned = None;
         for place in thread.lines.iter().copied() {
             let line = &outpost.lines[place];

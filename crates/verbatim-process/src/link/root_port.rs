@@ -455,10 +455,10 @@ impl<T> RingPoster<T> {
     }
 
     /// Puts `item`, in the form `made` gives it, in the ring, behind every
-    /// item put before it, then posts
-    /// the wake that has the port's thread drain the ring. Never waits,
-    /// and never logs, since the keyboard hook's thread sends: a wake the
-    /// port refuses is given to the sender to report ([`RingSent`]).
+    /// item put before it, then posts the wake that has the port's thread
+    /// drain the ring. Never waits, and never logs, since the keyboard
+    /// hook's thread sends: a wake the port refuses is given to the sender
+    /// to report ([`RingSent`]).
     ///
     /// # Errors
     ///

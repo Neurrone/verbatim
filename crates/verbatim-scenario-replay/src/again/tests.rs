@@ -8,6 +8,7 @@ use verbatim_recording::line::{Apartment, Kind};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::threads;
 
 use super::Again;
 use crate::recording::Process;
@@ -72,14 +73,14 @@ fn a_hand_off_that_shows_nothing_twice_is_never_delivered_again() {
     }});
     let dump = json!({"Control": "DumpRecorder"});
     let core = |first: &Value| {
-        log(CORE, "verbatim-core", |recorder| {
+        log(CORE, threads::CORE, |recorder| {
             took(recorder, first);
             took(recorder, &dump);
             recorder.pipe_send(place(Dir::ToChild, 1));
         })
     };
     let reads = |at, message: Value| {
-        let read = log(READER, "main", |recorder| {
+        let read = log(READER, threads::MAIN, |recorder| {
             recorder.take(recorder.receive(place(Dir::ToChild, at), &message));
         });
         [(read, 0)]
@@ -108,14 +109,14 @@ fn a_hand_off_that_shows_nothing_twice_is_never_delivered_again() {
 /// point, not a later request, and only where it answered one after it.
 #[test]
 fn a_reader_is_asked_again_only_what_its_later_answer_shows() {
-    let reader = log(READER, "main", |recorder| {
+    let reader = log(READER, threads::MAIN, |recorder| {
         for (at, what) in [(1, "Barrier"), (2, "Ping"), (3, "Barrier")] {
             recorder.take(recorder.receive(place(Dir::ToChild, at), ask(at.into(), what)));
             recorder.pipe_send(place(Dir::ToCore, at));
         }
     });
     let core = |last: Value| {
-        log(CORE, "verbatim-core", |recorder| {
+        log(CORE, threads::CORE, |recorder| {
             for (at, message) in [(1, idle(1)), (2, json!("Pong")), (3, last)] {
                 recorder.take(recorder.receive(place(Dir::ToCore, at), message));
             }

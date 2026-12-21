@@ -456,21 +456,24 @@ impl Hooks {
     pub fn start(hearing: &Hearing<Listened<Element>>) -> Result<(Self, Vec<DesktopHook>), String> {
         let hearing = hearing.clone();
         let (set_tx, set) = mpsc::channel();
-        let thread = verbatim_ia2::sink_hook::HookThread::spawn("verbatim-event", move || {
-            // Windows' and the processes' reads alone: no API here can make
-            // a call into an application.
-            let api = Rc::new(RefCell::new(Recorded::new(System, hearing.recorder())));
-            forbid_com();
-            let (hooks, desktop) =
-                set_hooks(&mut *api.borrow_mut(), || win_event_sink(&api, &hearing)).map_err(
-                    |failed| format!("the listener's hooks could not be set: {failed:?}"),
-                )?;
-            set_tx
-                .send(desktop)
-                .map_err(|error| format!("the listener's start had ended: {error}"))?;
-            // The hooks first, then the reads their sinks share.
-            Ok((hooks, api))
-        })?;
+        let thread = verbatim_ia2::sink_hook::HookThread::spawn(
+            verbatim_recording::threads::EVENTS,
+            move || {
+                // Windows' and the processes' reads alone: no API here can make
+                // a call into an application.
+                let api = Rc::new(RefCell::new(Recorded::new(System, hearing.recorder())));
+                forbid_com();
+                let (hooks, desktop) =
+                    set_hooks(&mut *api.borrow_mut(), || win_event_sink(&api, &hearing)).map_err(
+                        |failed| format!("the listener's hooks could not be set: {failed:?}"),
+                    )?;
+                set_tx
+                    .send(desktop)
+                    .map_err(|error| format!("the listener's start had ended: {error}"))?;
+                // The hooks first, then the reads their sinks share.
+                Ok((hooks, api))
+            },
+        )?;
         // The thread sent them before it reported its start, which `spawn`
         // waited for.
         let set = set

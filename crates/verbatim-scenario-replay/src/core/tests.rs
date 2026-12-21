@@ -20,6 +20,7 @@ use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ReaderRole}
 use verbatim_recording::line::{Apartment, Kind, Sent};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Registered;
+use verbatim_recording::threads;
 
 use super::read_back::Waking;
 use super::{Core, Started, State, Stopped};
@@ -40,7 +41,9 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
     // Core's main thread, which holds the ignored processes at its start.
     std::thread::scope(|scope| {
         scope.spawn(|| {
-            let registered = memory.recorder.thread("main", "main", Apartment::None);
+            let registered = memory
+                .recorder
+                .thread(threads::MAIN, "main", Apartment::None);
             assert!(matches!(registered, Registered::Now), "{registered:?}");
             let sent = memory.recorder.send("not Core's start");
             memory.recorder.take(sent);
@@ -50,7 +53,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
     let thread = *process
         .threads
         .iter()
-        .find(|(_, thread)| thread.name.as_deref() == Some("main"))
+        .find(|(_, thread)| thread.name.as_deref() == Some(threads::MAIN))
         .unwrap()
         .0;
     let take = process

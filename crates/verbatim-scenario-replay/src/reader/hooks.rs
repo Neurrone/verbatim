@@ -13,6 +13,7 @@ use verbatim_reader_rules_rewrite::shell::Item;
 use verbatim_reader_rules_rewrite::win_event::{DesktopHook, HooksFailed, set_hooks};
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::Delivered;
+use verbatim_recording::threads;
 use verbatim_windows_calls::api::{Callback, MsaaCallback, Replayed, WinEventSink};
 
 use super::Reading;
@@ -131,7 +132,7 @@ pub(super) fn set_listener_hooks(
     traces: &Rc<EventTraces>,
 ) -> (Hooks, Vec<DesktopHook>) {
     let heard = Rc::new(RefCell::new(Vec::new()));
-    let Some(thread) = world.borrow().process().named(EVENT_THREAD) else {
+    let Some(thread) = world.borrow().process().named(threads::EVENTS) else {
         return (Hooks::Set { heard }, Vec::new());
     };
     world.borrow_mut().from_start(thread);
@@ -147,7 +148,3 @@ pub(super) fn set_listener_hooks(
         }
     }
 }
-
-/// The name of the listener's event thread, which sets its hooks and runs
-/// their callbacks (`verbatim-live`'s `Hooks::start`).
-const EVENT_THREAD: &str = "verbatim-event";

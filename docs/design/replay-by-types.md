@@ -122,6 +122,7 @@ impl<T: Serialize> Untaken<T> {
 - **The listener's hooks** (built). `win_event::set_hooks` sets them and says what the root's part holds of them. A hook Windows refused ends the replayed listener before its root's start, with nothing listed.
 - **A key's decision** (built). `KeyDecider::decide` in `crates/verbatim-input/src/deciding.rs` is what the keyboard hook does to decide a key: the order of its reads, the gate that lets a key be held, the presses' numbers and the names its line gives. Each side says, by `KeyReads`, where the reads come from, and only it steps the decision machine, held by `compile_fail` tests (Claude, 2026-12-22). A key's line holds every read, the Alt keys down at a desktop switch and whether an input method composes among them, and the time it was decided by; the replay holds each against its own. Carrying the decision out, by the procedure, is live only.
 - **A reader's start** (built). `shell::begin` makes its root's start's effects.
+- **A thread's name** (built). `verbatim_recording::threads` names each thread the replay runs: the live thread is spawned with it, and the replay reads its role from it (Claude, 2026-12-22).
 - **What a thread is sent is opaque** (Claude, 2026-12-22): only `Serving::take` opens a `ToWorker` or an `Asked`, held by `compile_fail` tests.
 - **Saving takes `&self`,** as it does now. A save that empties a cache does not compile, except through a `RefCell`.
 

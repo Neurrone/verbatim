@@ -31,9 +31,6 @@ use verbatim_protocol::peer::end::CoreEnd;
 use crate::shell::{Item, OutsideInbox};
 use crate::{Lost, ThreadName};
 
-/// The name of Core's thread, the one that runs the reducer.
-pub const CORE_THREAD: &str = "verbatim-core";
-
 /// Core's inbox, set once its shell has started, where another thread's
 /// panic posts `ReleaseHeldKeys`, and the GUI's quit posts.
 static INBOX: OnceLock<OutsideInbox> = OnceLock::new();

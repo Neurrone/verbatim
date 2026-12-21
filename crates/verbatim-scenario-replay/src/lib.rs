@@ -75,7 +75,7 @@ use crate::core::{Core, Spoken};
 use crate::judge::Judge;
 use crate::parts::Part;
 use crate::reader::{Reader, RecordedEnd, Written};
-use crate::recording::{Process, Recording, Role, Unloaded};
+use crate::recording::{Process, ReaderThread, Recording, Role, Unloaded};
 use crate::starts::{ReaderFrom, reader_from};
 use crate::world::World;
 
@@ -474,8 +474,10 @@ impl Replay {
         };
         match thread.role {
             Role::Core => self.core.woken(turn.place, &mut self.to_core),
-            Role::Root if matches!(line.kind, Kind::Thread(_)) => self.start(turn),
-            Role::Root | Role::Worker(_) | Role::Registration | Role::Callbacks => {
+            Role::Reader(ReaderThread::Root) if matches!(line.kind, Kind::Thread(_)) => {
+                self.start(turn);
+            }
+            Role::Reader(ran) => {
                 if let Kind::Receive(receive) = &line.kind {
                     self.receive(turn, receive);
                     return;
@@ -485,16 +487,8 @@ impl Replay {
                         .miss("a turn of a reader the replay never started");
                     return;
                 };
-                match thread.role {
-                    Role::Root => {
-                        let written = reader.main((turn.thread, turn.place), &line.kind);
-                        self.written(turn.process, written);
-                    }
-                    Role::Worker(worker) => reader.work((turn.thread, turn.place), worker),
-                    Role::Registration => reader.register((turn.thread, turn.place)),
-                    Role::Callbacks => reader.callback((turn.thread, turn.place)),
-                    Role::Core | Role::World => {}
-                }
+                let written = reader.turn((ran, &line.kind), (turn.thread, turn.place));
+                self.written(turn.process, written);
             }
             Role::World => {}
         }
@@ -684,7 +678,8 @@ pub(crate) fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
                 let Some(line) = process.lines.get(*place) else {
                     continue;
                 };
-                let start = thread.role == Role::Root && matches!(line.kind, Kind::Thread(_));
+                let start = thread.role == Role::Reader(ReaderThread::Root)
+                    && matches!(line.kind, Kind::Thread(_));
                 if start || process.begins_turn_at(*place) {
                     turns.push(Turn {
                         time: line.t,

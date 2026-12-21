@@ -114,9 +114,12 @@ pub(super) fn running_registrar(
         Slot::Idle | Slot::Started(_) => {
             let (commands, received) = mpsc::channel::<Command>();
             let (ready_tx, ready) = mpsc::channel::<windows::core::Result<()>>();
-            let join = MayBlock::spawn("verbatim-uia-registrations", move |may_block| {
-                serve(&ready_tx, &received, may_block);
-            })
+            let join = MayBlock::spawn(
+                verbatim_recording::threads::REGISTRATIONS,
+                move |may_block| {
+                    serve(&ready_tx, &received, may_block);
+                },
+            )
             .map_err(|e| windows::core::Error::new(E_FAIL, e.to_string()))?;
             match ready.recv() {
                 Ok(Ok(())) => {

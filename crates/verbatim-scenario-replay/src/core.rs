@@ -17,6 +17,7 @@ use verbatim_model::Pid;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::{LogId, PipePlace, ThreadNo};
 use verbatim_recording::line::{Kind, Take};
+use verbatim_recording::threads;
 use verbatim_windows_calls::api::{Missed, Replayed, ReplayedTurns, Turn, Untaken};
 use verbatim_windows_calls::object::ObjectId;
 
@@ -381,7 +382,7 @@ fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Result<Ignored<Obje
         .process()
         .threads
         .iter()
-        .find(|(_, thread)| thread.name.as_deref() == Some("main"))
+        .find(|(_, thread)| thread.name.as_deref() == Some(threads::MAIN))
         .map(|(number, _)| *number);
     if let Some(main) = main {
         world.borrow_mut().from_start(main);

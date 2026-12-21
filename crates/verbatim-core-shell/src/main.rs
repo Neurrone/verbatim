@@ -221,7 +221,7 @@ fn main() -> ExitCode {
         (link, pipe.clone(), fault, dumps),
     );
     let core = std::thread::Builder::new()
-        .name(core_exit::CORE_THREAD.to_owned())
+        .name(verbatim_recording::threads::CORE.to_owned())
         .spawn(move || {
             let ran = panics::catching("Core's thread", || run_core(start, system(recorder)));
             core_unstarted(ran, &pipe)

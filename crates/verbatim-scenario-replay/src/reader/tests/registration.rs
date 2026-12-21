@@ -4,6 +4,7 @@
 
 use super::*;
 
+use verbatim_recording::threads;
 use verbatim_windows_calls::api::{HookScope, WinEventApi, WinEventSink};
 
 /// The listener started over a log its main thread wrote by `record`, what
@@ -78,7 +79,7 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
     recorder.input();
     let first = verbatim_reader_rules_rewrite::win_event::LISTENER_EVENTS[0].0;
     std::thread::Builder::new()
-        .name("verbatim-event".to_owned())
+        .name(threads::EVENTS.to_owned())
         .spawn(move || {
             let mut api = Recorded::new(crate::world::tests::Fake::default(), recorder);
             super::starts::REFUSES.set(true);
@@ -90,7 +91,7 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
         .join()
         .unwrap();
     let process = Process::of(memory.log().unwrap());
-    let event = process.named("verbatim-event");
+    let event = process.named(threads::EVENTS);
     let mut threads = process.threads.iter();
     let main = threads.find(|(thread, _)| Some(**thread) != event);
     let main = main

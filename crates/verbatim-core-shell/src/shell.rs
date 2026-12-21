@@ -155,7 +155,7 @@ pub fn run_core(
     start: Start,
     windows: impl Windows<Miss = Infallible>,
 ) -> Result<Infallible, Unstarted> {
-    prioritize_role(crate::core_exit::CORE_THREAD, PRIORITY);
+    prioritize_role(verbatim_recording::threads::CORE, PRIORITY);
     let Start {
         reducing,
         launcher,

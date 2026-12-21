@@ -88,7 +88,7 @@ pub fn spawn<R: Served>(
     ),
     recorder: &'static Recorder,
 ) -> std::io::Result<WorkerThread> {
-    let name = format!("verbatim-worker-{}", id.get());
+    let name = verbatim_recording::threads::worker(id.get());
     let join = MayBlock::spawn(name, move |may_block| {
         run(
             id,

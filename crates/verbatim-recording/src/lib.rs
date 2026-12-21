@@ -53,6 +53,7 @@ pub mod finalize;
 pub mod hash;
 pub use verbatim_recording_line::ids;
 pub use verbatim_recording_line::line;
+pub use verbatim_recording_line::threads;
 pub mod load;
 pub mod memory;
 pub use verbatim_windows_calls::raw;

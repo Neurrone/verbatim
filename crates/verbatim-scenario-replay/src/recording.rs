@@ -9,6 +9,7 @@ use std::sync::Arc;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Checkpoint, Kind, Line, Origin, Part, Sent, Take, Unwritten};
+use verbatim_recording::threads;
 
 use crate::parts;
 
@@ -18,19 +19,26 @@ use crate::parts;
 pub enum Role {
     /// Core's thread, which runs its reducer.
     Core,
-    /// A reader's main thread, which runs its root.
-    Root,
-    /// A reader's worker.
-    Worker(u64),
-    /// A reader's registration thread.
-    Registration,
-    /// A thread a reader's callbacks run on: the hook thread's, or UI
-    /// Automation's.
-    Callbacks,
+    /// One of a reader's.
+    Reader(ReaderThread),
     /// Any other: the speech side's, a launch's, an exit wait's, the
     /// control plane's, the GUI's. What it hands Core is taken from the
     /// recording.
     World,
+}
+
+/// Which of a reader's threads the replay runs one is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReaderThread {
+    /// Its main thread, which runs its root.
+    Root,
+    /// Its worker of this number.
+    Worker(u64),
+    /// Its registration thread.
+    Registration,
+    /// A thread its callbacks run on: the hook thread's, or UI
+    /// Automation's.
+    Callbacks,
 }
 
 /// One thread's lines.
@@ -446,26 +454,20 @@ fn delivered_inside(
 /// Core's, `calls_back` when callbacks run on it.
 fn role(reader: bool, name: Option<&str>, calls_back: bool) -> Role {
     if !reader {
-        return if name == Some("verbatim-core") {
+        return if name == Some(threads::CORE) {
             Role::Core
         } else {
             Role::World
         };
     }
-    match name {
-        Some("main") => Role::Root,
-        Some("verbatim-uia-registrations") => Role::Registration,
-        Some(name) => match name
-            .strip_prefix("verbatim-worker-")
-            .and_then(|id| id.parse().ok())
-        {
-            Some(id) => Role::Worker(id),
-            None if calls_back => Role::Callbacks,
-            None => Role::World,
-        },
-        None if calls_back => Role::Callbacks,
-        None => Role::World,
-    }
+    let worker = name.and_then(threads::worker_number);
+    Role::Reader(match (name, worker) {
+        (Some(threads::MAIN), _) => ReaderThread::Root,
+        (Some(threads::REGISTRATIONS), _) => ReaderThread::Registration,
+        (_, Some(worker)) => ReaderThread::Worker(worker),
+        _ if calls_back => ReaderThread::Callbacks,
+        _ => return Role::World,
+    })
 }
 
 /// The role of a reader's log.

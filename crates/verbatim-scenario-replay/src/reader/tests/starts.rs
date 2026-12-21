@@ -36,6 +36,7 @@ use verbatim_recording::load::Log;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Checkpoints, Recorder, Stamped, Window};
 use verbatim_recording::start::Start;
+use verbatim_recording::threads::{EVENTS, MAIN, REGISTRATIONS, worker};
 use verbatim_windows_calls::api::At;
 use verbatim_windows_calls::api::{
     HookScope, MsaaCallback, Recorded, Replayed, WinEventApi, WinEventSink,
@@ -44,9 +45,8 @@ use verbatim_windows_calls::object::ObjectId;
 
 use super::super::{Reader, RecordedEnd};
 use super::{LISTENER, bench, heard_focus, world_of};
-use crate::alone::turned;
 use crate::judge::Judge;
-use crate::recording::Process;
+use crate::recording::{Process, Role};
 use crate::starts::{ReaderStart, ThreadStart};
 use crate::turns;
 use crate::world::tests::Fake;
@@ -124,7 +124,7 @@ impl Threads {
             .map(|worker| PartName::Worker { worker: *worker })
             .collect();
         parts.push(PartName::Registrations);
-        self.on("main", move |recorder| {
+        self.on(MAIN, move |recorder| {
             let root = serde_json::value::RawValue::from_string(root).unwrap();
             let shell = ShellFacts {
                 received: NonZeroU32::MIN,
@@ -185,9 +185,6 @@ impl WinEventApi for Fake {
         Ok(Some(event))
     }
 }
-
-/// The event thread's name.
-const EVENTS: &str = "verbatim-event";
 
 /// The event thread sets its hook, for the focus event, whose recording id
 /// it gives.
@@ -328,9 +325,11 @@ fn replayed(log: Log) -> Replay {
         if !start.of_thread(turn.thread).runs(turn.place) {
             continue;
         }
-        let role = process.threads[&turn.thread].role;
+        let Role::Reader(ran) = process.threads[&turn.thread].role else {
+            continue;
+        };
         let kind = &process.lines[turn.place].kind;
-        let made = turned(&mut reader, (role, kind), (turn.thread, turn.place));
+        let made = reader.turn((ran, kind), (turn.thread, turn.place));
         written.extend(made.into_iter().map(|(_, content, _)| content));
     }
     world.borrow().unmade_deeds();
@@ -370,14 +369,14 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
     let (hung, job, late) = abandoned(&mut root, 2);
     assert_eq!(hung, WorkerId::mint(0));
     let hung_late = content(&late);
-    let job = threads.send("main", job);
-    threads.take("verbatim-worker-0", job);
+    let job = threads.send(MAIN, job);
+    threads.take(&worker(0), job);
     called_back(&mut threads);
     let began = memory.log().unwrap().lines.last().unwrap().n;
     let (slow, job, late) = abandoned(&mut root, 3);
     assert_eq!(slow, WorkerId::mint(1));
     let slow_late = content(&late);
-    let slow_job = threads.send("main", job);
+    let slow_job = threads.send(MAIN, job);
 
     let saved = root.saved().unwrap().unwrap();
     threads.root_part(saved.as_str().to_owned(), &[2]);
@@ -385,25 +384,25 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
     let platform = bench(&empty.world).platform();
     let plain = Worker::new(WorkerId::mint(2), platform, ReplayMayBlock);
     threads.part(
-        "verbatim-worker-2",
+        &worker(2),
         PartName::Worker { worker: 2 },
         plain.checkpoint().unwrap().as_str().to_owned(),
     );
     let registrar = Registrar::<Replayed<Turns>>::default();
     threads.part(
-        "verbatim-uia-registrations",
+        REGISTRATIONS,
         PartName::Registrations,
         registrar.save().unwrap().as_str().to_owned(),
     );
 
-    threads.take("verbatim-worker-1", slow_job);
+    threads.take(&worker(1), slow_job);
     let event = threads.send(EVENTS, content(&heard_focus(1)));
-    let slow_late = threads.send("verbatim-worker-1", slow_late);
-    let hung_late = threads.send("verbatim-worker-0", hung_late);
+    let slow_late = threads.send(&worker(1), slow_late);
+    let hung_late = threads.send(&worker(0), hung_late);
     for handed in [event, slow_late, hung_late] {
-        threads.take("main", handed);
+        threads.take(MAIN, handed);
         // The shell's read of the clock for the root's step.
-        threads.on("main", |recorder| recorder.clock(NOW.0));
+        threads.on(MAIN, |recorder| recorder.clock(NOW.0));
     }
     (memory.log().unwrap(), began)
 }
@@ -510,32 +509,28 @@ fn a_worker_starts_at_its_part_at_its_first_line_or_never() {
     let memory = recorder();
     let mut threads = Threads::new(memory.recorder);
     let job = || serde_json::json!({ "Job": [] });
-    let hung = threads.send("main", job());
-    threads.take("verbatim-worker-4", hung);
+    let hung = threads.send(MAIN, job());
+    threads.take(&worker(4), hung);
     let took = memory.log().unwrap().lines.last().unwrap().n;
-    let named = threads.send("main", job());
-    threads.take("verbatim-worker-5", named);
-    let early = threads.send("main", job());
+    let named = threads.send(MAIN, job());
+    threads.take(&worker(5), named);
+    let early = threads.send(MAIN, job());
     hooked(&mut threads);
     threads.root_part("{}".to_owned(), &[5]);
     let part = PartName::Worker { worker: 5 };
-    threads.part("verbatim-worker-5", part, "{}".to_owned());
-    let later = threads.send("main", job());
-    threads.take("verbatim-worker-6", later);
-    threads.part(
-        "verbatim-uia-registrations",
-        PartName::Registrations,
-        "{}".to_owned(),
-    );
-    threads.take("verbatim-worker-1", early);
-    drop(threads.send("verbatim-worker-4", job()));
+    threads.part(&worker(5), part, "{}".to_owned());
+    let later = threads.send(MAIN, job());
+    threads.take(&worker(6), later);
+    threads.part(REGISTRATIONS, PartName::Registrations, "{}".to_owned());
+    threads.take(&worker(1), early);
+    drop(threads.send(&worker(4), job()));
 
     let mut log = memory.log().unwrap();
     log.lines.retain(|line| line.n > took);
     let process = Process::of(log);
     let start = start_of(&process);
-    let thread = |name| process.named(name).unwrap();
-    let of = |name| start.of_thread(thread(name));
+    let thread = |name: &str| process.named(name).unwrap();
+    let of = |name: &str| start.of_thread(thread(name));
     let place = |name| {
         process.lines.iter().position(|line| {
             matches!(&line.kind, Kind::Checkpoint(checkpoint) if checkpoint.part.name() == Some(name))
@@ -543,14 +538,14 @@ fn a_worker_starts_at_its_part_at_its_first_line_or_never() {
     };
     let registrations = place(PartName::Registrations).unwrap();
     assert_eq!(
-        of("verbatim-worker-5"),
+        of(&worker(5)),
         ThreadStart::At(place(PartName::Worker { worker: 5 }).unwrap())
     );
-    let sixth = process.threads[&thread("verbatim-worker-6")].lines[0];
+    let sixth = process.threads[&thread(&worker(6))].lines[0];
     assert!(sixth < registrations, "before the process's start point");
-    assert_eq!(of("verbatim-worker-6"), ThreadStart::At(sixth));
-    assert_eq!(of("verbatim-worker-1"), ThreadStart::Never);
-    assert_eq!(of("verbatim-worker-4"), ThreadStart::Never);
+    assert_eq!(of(&worker(6)), ThreadStart::At(sixth));
+    assert_eq!(of(&worker(1)), ThreadStart::Never);
+    assert_eq!(of(&worker(4)), ThreadStart::Never);
     assert_eq!(of(EVENTS), ThreadStart::At(registrations));
 }
 
@@ -565,11 +560,7 @@ fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
     called_back(&mut threads);
     drop(threads.send(EVENTS, content(&heard_focus(1))));
     threads.root_part("{}".to_owned(), &[]);
-    threads.part(
-        "verbatim-uia-registrations",
-        PartName::Registrations,
-        "{}".to_owned(),
-    );
+    threads.part(REGISTRATIONS, PartName::Registrations, "{}".to_owned());
     called_back(&mut threads);
     drop(threads.send(EVENTS, content(&heard_focus(2))));
 

@@ -16,7 +16,7 @@ use verbatim_reader_rules_rewrite::saved::{RootPart, Saved, ShellFacts};
 use verbatim_recording::ids::{LogId, ThreadNo};
 use verbatim_recording::line::{Checkpoint, Kind, Part, PartName, Take};
 
-use crate::recording::{Process, Role, Thread, taken};
+use crate::recording::{Process, ReaderThread, Role, Thread, taken};
 
 /// Where each reader whose log a dump's ring wrapped starts; a reader
 /// whose log holds its start starts there, unless [`ReadersFrom::At`]
@@ -134,7 +134,7 @@ impl ReaderStart {
             found.push((*name, place, Saved::from_text(state.to_owned())));
         }
         for (number, thread) in &process.threads {
-            if matches!(thread.role, Role::Worker(_)) {
+            if matches!(thread.role, Role::Reader(ReaderThread::Worker(_))) {
                 // A worker with a part has its start already.
                 threads
                     .entry(*number)

@@ -65,6 +65,7 @@ use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Untaken};
 
 use crate::caught::{Caught, catching};
+use crate::recording::ReaderThread;
 use crate::world::{PastPanic, Turns, World};
 
 /// A reader of either kind.
@@ -806,6 +807,20 @@ impl Reader {
         }
     }
 
+    /// Runs one turn of its thread `ran`'s, begun by the line of kind `kind`
+    /// at `at`, Core's message taken as its `receive` line holds it, and
+    /// says what it wrote to Core.
+    pub fn turn(&mut self, (ran, kind): (ReaderThread, &Kind), at: (ThreadNo, usize)) -> Written {
+        match (ran, kind) {
+            (_, Kind::Receive(receive)) => return self.read(at, receive.item.text().as_bytes()),
+            (ReaderThread::Root, kind) => return self.main(at, kind),
+            (ReaderThread::Worker(worker), _) => self.work(at, worker),
+            (ReaderThread::Registration, _) => self.register(at),
+            (ReaderThread::Callbacks, _) => self.callback(at),
+        }
+        Vec::new()
+    }
+
     /// Its root takes Core's message `body` as its pipe carried it, read
     /// at its line at `place` on `thread`.
     pub fn read(&mut self, (thread, place): (ThreadNo, usize), body: &[u8]) -> Written {
@@ -819,7 +834,7 @@ impl Reader {
     /// kind is `kind`: the failure of a write in flight where the line is
     /// its `unwritten` line, its root's own timer where it is the timer's
     /// `take`, else what the `take` there names.
-    pub fn main(&mut self, at: (ThreadNo, usize), kind: &Kind) -> Written {
+    fn main(&mut self, at: (ThreadNo, usize), kind: &Kind) -> Written {
         if let Kind::Unwritten(Unwritten::Completing { error }) = kind {
             self.write_failed(at, error.error())
         } else if matches!(kind, Kind::Take(Take::Timer)) {
@@ -866,7 +881,7 @@ impl Reader {
     }
 
     /// A worker takes what the `take` at `place` on `thread` names.
-    pub fn work(&mut self, (thread, place): (ThreadNo, usize), worker: u64) {
+    fn work(&mut self, (thread, place): (ThreadNo, usize), worker: u64) {
         match self {
             Self::Listener(reading, _) => reading.work(thread, place, worker),
             Self::Outpost(reading) => reading.work(thread, place, worker),
@@ -875,7 +890,7 @@ impl Reader {
 
     /// The registration thread takes what its line at `place` on `thread`
     /// names.
-    pub fn register(&mut self, (thread, place): (ThreadNo, usize)) {
+    fn register(&mut self, (thread, place): (ThreadNo, usize)) {
         match self {
             Self::Listener(reading, _) => reading.register(thread, place),
             Self::Outpost(reading) => reading.register(thread, place),
@@ -883,7 +898,7 @@ impl Reader {
     }
 
     /// A callback runs: its line at `place` on `thread`.
-    pub fn callback(&mut self, (thread, place): (ThreadNo, usize)) {
+    fn callback(&mut self, (thread, place): (ThreadNo, usize)) {
         let world = match self {
             Self::Listener(reading, _) => Rc::clone(&reading.world),
             Self::Outpost(reading) => Rc::clone(&reading.world),

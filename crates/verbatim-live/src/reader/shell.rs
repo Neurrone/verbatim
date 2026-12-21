@@ -242,7 +242,7 @@ pub fn run_listener<R: Root<Element, Sent = FromListener> + Saves>(
 
 /// The main thread's shell, or the process's end when it cannot start.
 fn start<S: Served>(started: Started, runs: Runs) -> Shell<S> {
-    prioritize_role("main", ThreadPriority::Highest);
+    prioritize_role(verbatim_recording::threads::MAIN, ThreadPriority::Highest);
     match Shell::new(started, runs) {
         Ok(shell) => shell,
         Err(error) => {

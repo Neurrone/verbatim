@@ -228,10 +228,7 @@ fn a_keyed_open_is_prepared_and_answered_on_the_registering_thread() {
     let named = Named(named);
     Registration::release_queued(Box::new(move |_: &MayBlock| drop(named)));
     let threads: Vec<String> = dropped.iter().take(2).collect();
-    assert_eq!(
-        threads,
-        ["verbatim-uia-registrations", "verbatim-uia-registrations"]
-    );
+    assert_eq!(threads, [verbatim_recording::threads::REGISTRATIONS; 2]);
 }
 
 /// A reply dropped unanswered, as when the registering thread ends

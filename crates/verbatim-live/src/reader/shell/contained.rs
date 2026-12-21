@@ -241,7 +241,7 @@ fn install_recorder(folder: &Path) -> &'static Recorder {
             },
         },
         ThreadStart {
-            name: Some("main".to_owned()),
+            name: Some(verbatim_recording::threads::MAIN.to_owned()),
             role: ThreadRole::Named("reader main".to_owned()),
             apartment: Apartment::Mta,
         },

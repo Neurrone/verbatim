@@ -27,6 +27,7 @@ use std::num::NonZeroU64;
 
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::load::start_points;
+use verbatim_recording::threads;
 
 use crate::core::Spoken;
 use crate::parts::Part;
@@ -324,7 +325,7 @@ pub fn items_read_back(part: &Part) -> Result<usize, String> {
             continue;
         }
         let process = Process::of(log.clone());
-        let main = process.named("main");
+        let main = process.named(threads::MAIN);
         for (place, line) in process.lines.iter().enumerate() {
             if process.thread_of(place) == main {
                 continue;
