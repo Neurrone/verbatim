@@ -139,15 +139,16 @@ pub fn watched(tell: OutpostTell) -> Job {
 /// built with it, would meet questions no product asks.
 #[cfg(any(test, feature = "sim"))]
 fn happened(cx: &mut Cx, kind: EventKind, element: Option<(&CoreRef<Token>, &Identity)>) {
-    let happened = Happened::new(kind, element.map(|(token, _)| format!("{token:?}")));
     #[cfg(test)]
-    let element = element.map(|(token, identity)| (token.clone(), identity.clone()));
-    cx.change(move |core| {
-        let probe = &mut core.features.probe;
-        probe.told.push(happened);
-        #[cfg(test)]
-        probe.keep_element(element);
-    });
+    {
+        let element = element.map(|(token, identity)| (token.clone(), identity.clone()));
+        cx.change(move |core| core.features.probe.tell(kind, element));
+    }
+    #[cfg(not(test))]
+    {
+        let happened = Happened::new(kind, element.map(|(token, _)| format!("{token:?}")));
+        cx.change(move |core| core.features.probe.told.push(happened));
+    }
 }
 
 /// Keeps what an event a reader told was about, before its list runs: its
@@ -481,9 +482,12 @@ impl Probe {
         self.due = due;
     }
 
-    /// Keeps an event's element, and lets go of the one two events before.
+    /// Takes an event, and keeps its element, letting go of the one two
+    /// events before.
     #[cfg(test)]
-    fn keep_element(&mut self, element: Option<Element>) {
+    pub(crate) fn tell(&mut self, kind: EventKind, element: Option<Element>) {
+        let to = element.as_ref().map(|element| format!("{:?}", element.0));
+        self.told.push(Happened::new(kind, to));
         if self.elements.len() == 2 {
             self.elements.remove(0);
         }

@@ -166,13 +166,14 @@ pub(crate) fn cfg_test_lines(source: &str) -> Vec<bool> {
 
 /// For each line of `code`, already stripped of comments and strings,
 /// whether it lies in an item marked `#[cfg(test)]`: from the attribute to
-/// the item's end ([`item_end`]).
+/// the item's end ([`item_end`]), or, for a field or a variant on one line,
+/// to the end of that line ([`one_line_field`]).
 pub(crate) fn cfg_test_marks(code: &[String]) -> Vec<bool> {
     let mut marked = vec![false; code.len()];
     let mut index = 0;
     while index < code.len() {
         if code[index].trim() == "#[cfg(test)]" {
-            let end = item_end(code, index);
+            let end = one_line_field(code, index).unwrap_or_else(|| item_end(code, index));
             marked[index..end].fill(true);
             index = end;
         } else {
@@ -180,6 +181,26 @@ pub(crate) fn cfg_test_marks(code: &[String]) -> Vec<bool> {
         }
     }
     marked
+}
+
+/// The line after a field or a variant that the attributes on line `start`
+/// and on, already stripped of comments and strings, mark, where it stands on
+/// one line: its first line after them ends in a comma outside any
+/// parentheses or brackets. A field's comma ends it, as `item_end` would read
+/// past it to the struct's end; none for any other item.
+fn one_line_field(code: &[String], start: usize) -> Option<usize> {
+    let mut after = (start..code.len()).skip_while(|line| code[*line].trim().starts_with("#["));
+    let line = after.next()?;
+    let text = code[line].trim_end();
+    let mut depth = 0_i64;
+    for character in text.chars() {
+        match character {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    (depth == 0 && text.ends_with(',')).then_some(line + 1)
 }
 
 /// The line after the end of the item that starts on line `start` of
@@ -321,6 +342,24 @@ mod tests {
         assert_eq!(
             cfg_test_lines(source),
             [false, true, true, true, true, true, false]
+        );
+    }
+
+    /// A field marked `#[cfg(test)]` is test code to its comma, the fields
+    /// after it product code, as a record's `NotSend` marker after one is; a
+    /// marked function whose signature or `where` clause spans lines is test
+    /// code to its closing brace.
+    #[test]
+    fn a_cfg_test_field_is_test_code_to_its_comma() {
+        let source = "struct A {\n    #[cfg(test)]\n    #[serde(with = \"x\")]\n    kept: Vec<(u32, u32)>,\n    _not_send: NotSend,\n}\n";
+        assert_eq!(
+            cfg_test_lines(source),
+            [false, true, true, true, false, false]
+        );
+        let source = "#[cfg(test)]\nfn a<T>(\n    t: T,\n) -> u32\nwhere\n    T: Clone,\n{\n    1\n}\nfn after() {}\n";
+        assert_eq!(
+            cfg_test_lines(source),
+            [true, true, true, true, true, true, true, true, true, false]
         );
     }
 
