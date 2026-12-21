@@ -1,6 +1,6 @@
 # A crashed child's call stacks
 
-When a process Core started crashes natively, Core saves a minidump of it beside its trace, as the guardian does for Core. The child is a reader today and an extension host later; nothing here assumes which. "Steps" says what is built and what of the last step remains. "Measured" means the program in "Measurements".
+When a process Core started crashes natively, Core saves a minidump of it beside its trace, as the guardian does for Core. The child is a reader today and an extension host later; nothing here assumes which. "Steps" says how it is divided; all of it is built. "Measured" means the program in "Measurements".
 
 **Speech:** no words change in any sequence. After a crash the replacement starts later by the snapshot, about 3 ms. No NVDA behaviour is ported.
 
@@ -20,7 +20,7 @@ When a process Core started crashes natively, Core saves a minidump of it beside
 2. The child's exception filter, as now in Core, claims the record, writes it and sets `asked`. It then waits for `taken`, its parent's end or 2 seconds, whichever is first, and ends itself with the exception's code.
 3. Core holds a **crash watch** for each child: one armed wait on `asked` on Windows' thread pool, the mechanism that already waits for the readers' exits (`ExitWait`, `Exiting::event`, `crates/verbatim-win32/src/process.rs`). **Its callback is the only place a snapshot is taken.** It sends the snapshot, or that there is none, to the watch's channel, then sets `taken`.
 4. The child exits. Its exit reaches Core exactly as today, and Core's shell moves the watch to the dump thread with the trace's sections. That thread writes the `.dmp` and the trace under one name.
-5. **To end a hung child,** Core's shell starts a short-lived thread, the **ender**: `asked` is set on Core's thread just before it starts, so that the child's exit always finds it set (Claude, 2026-12-21); the ender waits for `taken` for at most `SNAPSHOT_LIMIT`, 500 ms, then ends the child's job whatever came. The callback starts the same ender after a crash's snapshot, waiting up to 2 seconds for the child's exit instead.
+5. **To end a hung child,** Core's shell starts a short-lived thread, the **ender**: `asked` is set on Core's thread just before it starts, so that the child's exit always finds it set (Claude, 2026-12-21); the ender waits for `taken` for at most `SNAPSHOT_LIMIT`, 500 ms, then ends the child's job whatever came. The callback starts the same ender after the snapshot of a child that asked by itself, waiting up to 2 seconds for the child's exit instead; a hung child has its ender already.
 
 The I/O thread waits only on the pipes, and the exits are already waited for on the pool (`close_pipe`, `shell/children.rs`), so the pool is "the same means".
 
@@ -61,28 +61,30 @@ Shared code moves from `verbatim_process::guardian` to `verbatim_process::crash`
 - **Not Core's thread:** a snapshot takes 2 to 10 ms, on the speech path. **Nor the dump thread:** it may be copying 64 MB for each process while a child waits. **Nor the I/O thread:** it would stop reading every reader's messages.
 - **One dump thread, not one for each dump** (`DumpWriter`, `crates/verbatim-process/src/crash/writer.rs`): Microsoft documents DbgHelp's functions as single-threaded, and two children can crash together, so dumps never overlap each other. They can still overlap the backtrace a panic hook captures on another thread. In Core and the guardian that process is then ending; it is accepted. `DumpRecorder`'s answer travels with its dump. A dump that fails is logged and not tried again.
 - A pool wait's call (`Told`, `crates/verbatim-win32/src/process.rs`) posts, or does bounded work that needs none of its owner's records.
-- **A dump that cannot be sent,** as when its thread cannot start, leaves the watch as it is until Core ends (`CrashWatch::abandon`): Core's thread may neither wait for a callback nor free a snapshot.
+- **Core's thread neither waits for a snapshot nor frees one, by the types** (Claude, 2026-12-21). A watch, or what is coming from it, can be dropped on any thread, as when a launch arrives as Core exits or a dump cannot be sent. Ending the pool's wait does not wait for its callback, which owns what it uses (`ExitWait`), and a snapshot on its way is not freed by its drop: one nobody takes stays until Core ends. Only `Coming::resolve`, on the dump thread, waits and frees.
 
 ## 3. Who owns what, and the order of the ends
 
 - **The shared part, `Arc<Child>`,** holds the link and duplicates of the process and job handles. The watch, the callback and an ender each hold one. It holds no snapshot, so whoever drops it last only closes handles, which Core's thread may do.
-- **The watch** is in the child's table entry: the pool wait, the channel's receiver and an `Arc<Child>`. `take_exit` moves it out before `settle` can drop the entry. Core's thread drops it only when `asked` is not set, so no snapshot exists; otherwise it goes to the dump thread.
+- **The watch** is in the child's table entry: the pool wait, the channel's receiver and an `Arc<Child>`. `take_exit` moves it out before `settle` can drop the entry, and closes it (`CrashWatch::close`). Closing disarms the pool's wait, and Windows says whether the wait was already met. If it was not, no snapshot was or will be taken; if it was, what is coming goes to the dump thread.
+- **That a snapshot was asked for** is a fact of that wait, in Core's own process. A child can reset the `asked` event, but it cannot take back a wait that was met, so Core never reads the event to learn it.
+- **The pool's wait is closed by the last of its owner and its callback.** `SetThreadpoolWaitEx` tells truly whether a callback runs or will, but `CloseThreadpoolWait` cancels a callback that is queued and has not begun, though its documentation does not say so (measured; the test `a_wait_once_met_is_told_though_its_event_is_reset_and_it_has_ended` fails when a wait is closed at once; Claude, 2026-12-21).
 - **The snapshot** goes from the callback through the channel to the dump thread, which writes and frees it. If the receiver has gone, the send gives it back and the callback frees it. Core's thread never holds one.
-- **The dump thread waits at most `SNAPSHOT_LIMIT` for the channel.** A snapshot that has not come is given up: the pool wait is leaked, since dropping it would wait for the stuck callback, a defect is logged, and the trace is written alone. So one stuck snapshot costs one pool thread and no later dump.
+- **The dump thread waits at most `SNAPSHOT_LIMIT` for the channel.** A snapshot that has not come is given up: its callback frees it if it still comes, a defect is logged, and the trace is written alone. So one stuck snapshot costs one pool thread and no later dump.
 - **The job is ended within 500 ms of `EndChild`, whether or not the snapshot returns.** The reducer's bound at a hung child becomes `SNAPSHOT_LIMIT + TERMINATED_BOUND`, so the ended process still has its whole 2 seconds before Core drops it. Without it, a slow snapshot would leave the old reader beside its replacement.
-- **The child exits by itself during a hung child's snapshot,** with code 0 or any other: the entry may leave the table at once. The ender still holds its own handles, wakes at `taken`, and ends an empty job. `asked` is set, so the watch went to the dump thread, and the snapshot is written if it succeeded.
-- **`unwaited`** (no exit wait could start, so Core ended the child at once): `settle` can remove that entry inside `Table::close`, before `Item::Unwaited` is taken, so its trace can be missed today. `close`'s closure gets `&mut` of the child and takes the watch and the ring out; `close_pipe` dumps from them, and `unwaited` only makes the input. No ender runs.
+- **The child exits by itself during a hung child's snapshot,** with code 0 or any other: the entry may leave the table at once. The ender still holds its own handles, wakes at `taken`, and ends an empty job. The wait was met, so what is coming went to the dump thread, and the snapshot is written if it succeeded.
+- **`unwaited`** (no exit wait could start, so Core ended the child at once): `settle` can remove that entry inside `Table::close`, before `Item::Unwaited` is taken, so its trace can be missed today. `close`'s closure gets `&mut` of the child and takes the watch and the ring out; `close_pipe` dumps from them, and `unwaited` only makes the input. No ender runs. The process may not have ended yet, so its section is not said to be over.
 - **The replacement** starts at the exit, as now: later by the snapshot, median 2.6 ms and at most 3.3 for a 30 MB process.
 
 ### Why a child is ended
 
 `Effect::EndChild` and the shell's own ends carry `EndWhy`: `Hung` (`ending_due`) or `Unwanted` (`launched` in `launches.rs`, for a child Core no longer holds, and `strayed`). An unwanted child is healthy: its job is ended at once, with no snapshot and no dump. A child whose exit cannot be waited for is ended as a hung one is, and dumped.
 
-The reason travels in the exit code, so the table keeps no flag: `Unwanted` ends the job with a second code, `UNWANTED_BY_CORE`. `ChildEnd::parse` reads both as `EndedByCore`, because a new variant would change the control protocol (`OutpostEnded`, `crates/verbatim-control/src/protocol/pinned.rs`). The shell's dump rule reads the code. A child that crashed first keeps its own code and is dumped.
+The reason travels in the exit code, so the table keeps no flag: `Unwanted` ends the job with a second code, `UNWANTED_BY_CORE`. `ChildEnd::parse` reads both as `EndedByCore`, because a new variant would change the control protocol (`OutpostEnded`, `crates/verbatim-control/src/protocol/pinned.rs`). The shell's dump rule reads the code. A child that crashed first keeps its own code and is dumped. If Core's end reaches it after its snapshot and before its own end, the code is Core's, and its crash record still names the dump ("Which exits are dumped").
 
 ### Which exits are dumped
 
-An exit is dumped when its end is a defect, or Core ended it and it was not unwanted, or `asked` is set. The name's reason is the end's, as now. Where the end is a clean one, which has none, it is `crashed-then-ended` if the page holds a record and `hung-then-ended` if not.
+An exit is dumped when its end is a defect, or Core ended it and it was not unwanted, or its snapshot was asked for. The name's reason is the end's, as now, with two exceptions. An end by Core of a child whose page holds a crash record is `crashed-then-ended`, since the crash came first (Claude, 2026-12-21). A clean end, which has no reason of its own, is `crashed-then-ended` if the page holds a record and `hung-then-ended` if not.
 
 A fast fail's name says `fast-fail`. The rule is the same in a recorded run, for the minidump alone (`Dumping::child_ended`).
 
@@ -95,7 +97,7 @@ A fast fail's name says `fast-fail`. The rule is the same in a recorded run, for
 - **A crash before Core has taken the child in:** the launch's thread arms the watch right after `CreateProcess`, before it posts `Launched`. `asked` is manual-reset, so one set earlier fires as the wait is armed.
 - **A crash before the child has taken its link,** which it does straight after it parses its line: as today, with no minidump. **A malformed `--crash`, or a handle not open:** a reader warns and runs unlinked, as without one, since a lost dump is no reason to lose the reader. Core refuses to start, as now.
 - **A crash during its clean shutdown:** the watch is still armed, so it is dumped, also when the main thread ends the process first with a clean code.
-- **A child sets `asked` and does not crash or exit:** it is ended 2 seconds after its snapshot, as the guardian ends Core, and dumped as `ended-by-core`. So no snapshot outlives that.
+- **A child sets `asked` and does not crash or exit:** it is ended 2 seconds after its snapshot, as the guardian ends Core, and dumped as `ended-by-core`, or `crashed-then-ended` if it wrote a record. So no snapshot outlives that.
 - **Core ends a hung child:** the ender, as above. The snapshot shows it at the shutdown limit, 21 seconds after its pipe closed until the product phase lowers that. A child with no link, or an ender that cannot start: Core's thread ends the job at once, as today.
 - **A fast fail:** no filter runs, so the trace alone. Its name says `fast-fail`, by the guardian's rule, now shared.
 
@@ -133,6 +135,7 @@ A hostile child holds its own 4 KB section, two unnamed events and a handle to C
 | Set `asked` without crashing | one snapshot in its life, since the wait is armed once; then Core ends it |
 | Write anything in the page | three words, parsed once by `CrashRecord::parse` into a valid record or `UnwrittenRecord`; the section's size is Core's, so no read can fault |
 | Give a false address | the exception is left out, as above |
+| Reset `asked` after setting it | nothing: the pool's wait was met, and Core reads that, never the event. It is snapshotted, ended and dumped as if it had not |
 | Set or reset `taken` | its own wait changes, or the ender waits its 500 ms and ends it |
 | Grow its memory | a longer snapshot on a pool thread: 8 ms at 300 MB |
 
@@ -159,14 +162,15 @@ Unchanged: the guardian's crash, panic, hang and fast-fail tests, the snapshot's
 Each new one is shown failing once:
 
 - **Guardian tests, a real Verbatim:** the two `readers` tests also find a `.dmp` of the dump's name with an exception stream of `0xC0000005` whose thread is in its list. Broken by: the job without breakaway.
-- **`verbatim-core-shell`, real child processes** (`tests/children.rs`): a crash; an uncaught panic; a fast fail with no `.dmp`; a hung child ended by Core, its `.dmp` written; a caught panic followed by a crash, which is still dumped; two children crashing together; a child with no link.
-- **Ends,** over a watch given its capture as a value, held on a channel: a capture that never returns, whose child's job is still ended within the limit and whose next dump is still written; a child that exits with 0 during it, dumped as `hung-then-ended`; a child that sets `asked` and stays, ended; an unwanted child, with no snapshot and no dump. The reducer's bound at a hung child, in `exits.rs`.
+- **`verbatim-core-shell`, real child processes** (`shell/crash_tests.rs`): a crash; an uncaught panic; a fast fail with no `.dmp`; a hung child ended by Core, its `.dmp` written; a caught panic followed by a crash, which is still dumped; two children crashing together; a child with no link; a launch that arrives as Core exits, its capture held; a child whose exit cannot be waited for.
+- **Ends,** over a watch given its capture as a value, held on a channel (`crash/watch_tests.rs`, `crash/writer_tests.rs`): a capture that never returns, whose child's job is still ended within the limit and whose next dump is still written; a child that exits with 0 during it, dumped as `hung-then-ended`; a child that sets `asked` and stays, ended; one that sets it, resets it and exits, whose watch closes and drops while the capture is held; a drop that leaves a snapshot unfreed; an unwanted child, with no snapshot and no dump. The reducer's bound at a hung child, in `exits.rs`.
 - **Parent gone:** a crashing child whose parent has ended exits at once, not after 2 seconds. Broken by: waiting on `taken` alone.
 - **Order:** a child crashes and exits while the test's Core thread is held on a channel; a child sets `asked` before its watch is armed, the launch held the same way.
 - **Hostile page:** bad words, and a valid record with an unreadable address; both leave a `.dmp`. Broken by: no second try.
-- **A host's limits:** a child in a job of one process, with child processes refused, is snapshotted and cannot start one. **Pruning:** a unit test of `stale`, that a name's `.dmp`, folder and inputs go together and count as one.
+- **The link** (`crash/link_tests.rs`): its argument on each reader's line taken back handle for handle; one malformed or not open refused, whose reader warns and runs (`verbatim-reader-windows`, `tests/shell.rs`); a reader inherits its own link's handles and no other's, and its handle to Core allows waiting alone.
+- **A host's limits** (`crash/host_tests.rs`): a child in a job of one process, with child processes refused, is snapshotted and cannot start one. **Pruning:** a unit test of `stale`, that a name's `.dmp`, folder and inputs go together and count as one.
 - **A recorded run:** a listener's crash leaves its `.dmp` beside the database and none in the dumps folder, whose 2 older dumps are still there. Core's own has its test (`a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole`).
-- **End to end:** the existing `fault crash-listener` and `fault crash-outposts` scenarios find the `.dmp`.
+- **End to end:** the scenario `readers_crash_in_notepad`, which has the steps `fault crash-listener` and `fault crash-outposts`, needs a minidump of each crashed reader in Core's log, and the files of the newest to be there.
 
 ## 11. Steps
 
@@ -174,7 +178,7 @@ Each new one is shown failing once:
 2. **The move.** The crash parts to `verbatim_process::crash`, `CrashLink` with `--crash` for Core, the wait on the parent. No other change in behaviour. Built.
 3. **A recording's extra files.** Their names, the list in the database, the seal after the video's join, and Core's own minidump in the recording's folder. Built.
 4. **One writer.** `DumpWriter` for both parents, one name and count, the second try, one destination. A dump's `Minidump` holds its name, known at the exit, apart from its snapshot, so that the children's step can have the thread take the snapshot from the watch's channel. Built.
-5. **The children.** The link in the readers' lines and `launch_kept`, the watch (`crates/verbatim-process/src/crash/watch.rs`), the ender, the bound, the job's flag, `unwaited`, the hook's call. Built, but for two tests of section 10: a host's limits, and the end-to-end scenarios' `.dmp`.
+5. **The children.** The link in the readers' lines and `launch_kept`, the watch (`crates/verbatim-process/src/crash/watch.rs`), the ender, the bound, the job's flag, `unwaited`, the hook's call. Built.
 
 The filter keeps Windows Error Reporting away as it is installed (`error_reporting::keep_away`), and each process follows the setting once its line or settings are read; the move keeps that order. The readers' lines share one `common`, which holds `--windows-crash-dumps` and is where `--crash` goes.
 
@@ -185,7 +189,8 @@ Why a child is ended and the children's step touch `children.rs`, `launch.rs` an
 | Fact | Owner and writer | Readers |
 | --- | --- | --- |
 | Why and where a child crashed | the claiming thread, once, in the page | `CrashLink::answer`, once; the dump rule at a clean exit, for the dump's reason |
-| That it asked | the `asked` event | the pool's wait; the dump rule at its exit |
+| That it asked | the pool's wait on `asked`, met once | the callback; `CrashWatch::close`, at its exit, for the dump rule |
+| That Core ends it as hung | Core's thread, once, in `Child` | the callback, which then starts no ender |
 | Its snapshot | the callback, sent once | the dump thread |
 | How it ended, and whether it was unwanted | its exit code | Core's shell, once; the reducer, as `ChildEnd` |
 
@@ -194,7 +199,7 @@ Why a child is ended and the children's step touch `children.rs`, `launch.rs` an
 | Take a snapshot | the pool callback | `asked`, set by the child or Core, for a hung one | yes: its wait is armed once |
 | End a hung child | Core's reducer; the ender only times it | the shutdown limit | yes |
 | End a child that asked and stays | the ender | its exit, 2 seconds | yes: it waits on the process |
-| Keep a dump | Core's shell, at the exit | the exit code, `asked` | yes: the process has ended |
+| Keep a dump | Core's shell, at the exit | the exit code, whether the wait on `asked` was met | yes: the process has ended |
 
 | Order rule | Kept by |
 | --- | --- |
@@ -206,7 +211,8 @@ Why a child is ended and the children's step touch `children.rs`, `launch.rs` an
 | Resource | Used, blocked on and dropped by | Until |
 | --- | --- | --- |
 | `Arc<Child>`: link, process, job | the watch, the callback, the ender; dropped on any thread | the last of the three ends |
-| Watch: wait and receiver | made by the launch's thread; dropped by the dump thread, or by Core's thread when `asked` is not set | the child's exit |
+| Watch: wait and receiver | made by the launch's thread; closed by Core's thread at the child's exit, or dropped on any thread | the child's exit |
+| What is coming: the receiver | the dump thread | its snapshot came, or 500 ms |
 | Snapshot and its clone | the callback, then the dump thread, which frees it | its `.dmp` is written, or Core's end |
 | Ender | itself; nobody joins it | 500 ms, 2 seconds, or Core's end, after which the generation's job ends the child |
 | Dump thread | Core's shell, its dumps waited for within `EXIT_LIMIT` | Core's end |
