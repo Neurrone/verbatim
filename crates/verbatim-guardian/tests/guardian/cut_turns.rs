@@ -4,9 +4,10 @@
 //! judged only on what the turn finished before it. Each cut is a real
 //! dump's bound set earlier, to the time of such a line.
 
+use std::collections::BTreeSet;
 use std::io::ErrorKind;
 use std::num::NonZeroU64;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
@@ -14,9 +15,11 @@ use verbatim_control::protocol::Request;
 use verbatim_recording::line::{Kind, Take};
 use verbatim_scenario_replay::recording::{Process, Role, hand_of};
 use verbatim_scenario_replay::{Options, Replayed, replay_with};
+use verbatim_windows_calls::api::{Call, ProcessCall};
 
 use super::dumps::{Loaded, ask, cut, dump, load};
-use super::{Guardian, Names, quit};
+use super::held::Held;
+use super::{BOUND, Guardian, Names, error_mode, quit};
 
 /// How many times Core is asked whether it is idle before each dump.
 const ASKS: usize = 20;
@@ -36,46 +39,111 @@ struct Cut {
     at: u64,
     /// Whether Core owed an answer to an `AwaitIdle` as the turn began.
     owing: bool,
+    /// Whether the turn took a child's exit.
+    exit: bool,
+    /// Whether the turn finished a step before the cut. One that did not
+    /// dropped nothing, however it is broken.
+    stepped: bool,
 }
 
-/// In each turn of Core's that makes one later than it began, the cut that
-/// takes away its first clock read or call, once Core has launched the listener, whose open
-/// pipe it then holds. `answered` are the numbers of the lines of the turns
-/// Core answered in.
+/// A turn of Core's, as its log holds it.
+struct Turn {
+    /// The number of its `take`.
+    number: NonZeroU64,
+    /// When it began.
+    began: u64,
+    /// As [`Cut::owing`].
+    owing: bool,
+    /// As [`Cut::exit`].
+    exit: bool,
+    /// The places of its clock reads and calls.
+    reads: Vec<usize>,
+}
+
+impl Turn {
+    /// The cut that takes away its first clock read or call later than it
+    /// began; none where it makes none.
+    fn cut(&self, core: &Process) -> Option<Cut> {
+        let mut times = self.reads.iter().map(|read| core.lines[*read].t);
+        let at = times.find(|at| *at > self.began)?;
+        Some(Cut {
+            turn: self.number,
+            at,
+            owing: self.owing,
+            exit: self.exit,
+            stepped: !self.exit || self.stepped_by(core, at),
+        })
+    }
+
+    /// Whether this turn, which took a child's exit, finished a step before
+    /// `at`. A turn's first step has the time of its `take`, so in any other
+    /// turn what comes later than that follows a step. Core's shell reads an
+    /// exit's code, by three calls, before it steps the exit, so a cut there
+    /// follows a step only where Core's timer was due as the turn began and
+    /// its step came first: the exit's step, the turn's second, then reads
+    /// the clock as its next line.
+    fn stepped_by(&self, core: &Process, at: u64) -> bool {
+        let reads_code = |read: &usize| {
+            matches!(&core.lines[*read].kind, Kind::Typed(typed)
+                if matches!(typed.0, Call::Process(ProcessCall::ExitCode { .. })))
+        };
+        let last = self.reads.iter().position(reads_code);
+        let last = last.expect("the read of the exit's code");
+        let answer = core.answer_of(self.reads[last]).expect("the exit's code");
+        let next = self.reads.get(last + 1);
+        core.lines[answer].t < at
+            || last > 2
+            || next.is_some_and(|next| matches!(core.lines[*next].kind, Kind::Clock(_)))
+    }
+}
+
+/// Each cut of a turn of Core's ([`Turn::cut`]) that began with a child
+/// launched whose exit Core had not taken, so that Core holds an open pipe
+/// to drop. No line says that Core closed a pipe, only that its child exited.
+/// The last turn, which the dump itself may have cut, is left out.
+/// `answered` are the numbers of the lines of the turns Core answered in.
 fn cuts(core: &Process, answered: &[u64]) -> Vec<Cut> {
     let mut found = Vec::new();
     let threads = core.threads.values();
     let mut threads = threads.filter(|thread| thread.role == Role::Core);
     let thread = threads.next().expect("Core's thread");
-    let (mut launched, mut asked) = (false, 0_usize);
-    let mut turn: Option<(NonZeroU64, u64, bool)> = None;
+    let (mut children, mut asked) = (BTreeSet::new(), 0_usize);
+    let mut turn: Option<Turn> = None;
     for place in thread.lines.iter().copied() {
         let line = &core.lines[place];
         match &line.kind {
             Kind::Take(take) => {
+                found.extend(turn.take().and_then(|turn| turn.cut(core)));
                 let number = NonZeroU64::new(core.numbers[place]).expect("a line's number");
                 let before = answered.iter().filter(|at| **at < number.get()).count();
-                turn = launched.then_some((number, line.t, asked > before));
                 let item = match take {
                     Take::Line(sent) => core
                         .place(sent.get())
                         .and_then(|sent| hand_of(&core.lines[sent].kind)),
                     Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer => None,
                 };
-                launched |= item.is_some_and(|item| item.contains("\"Launched\""));
-                asked += usize::from(item.is_some_and(|item| item.contains("\"AwaitIdle\"")));
+                let item: serde_json::Value = item.map_or(serde_json::Value::Null, |item| {
+                    serde_json::from_str(item).expect("an item's JSON")
+                });
+                let exited = item["Exited"].as_u64();
+                if !children.is_empty() {
+                    turn = Some(Turn {
+                        number,
+                        began: line.t,
+                        owing: asked > before,
+                        exit: exited.is_some(),
+                        reads: Vec::new(),
+                    });
+                }
+                children.extend(item["Launched"][0].as_u64());
+                if let Some(exited) = exited {
+                    children.remove(&exited);
+                }
+                asked += usize::from(!item["Control"]["AwaitIdle"].is_null());
             }
             Kind::Typed(_) | Kind::Clock(_) => {
-                if let Some((number, began, owing)) = turn
-                    && line.t > began
-                {
-                    let (turn_at, at) = (number, line.t);
-                    found.push(Cut {
-                        turn: turn_at,
-                        at,
-                        owing,
-                    });
-                    turn = None;
+                if let Some(turn) = &mut turn {
+                    turn.reads.push(place);
                 }
             }
             _ => {}
@@ -156,11 +224,64 @@ fn dumped(guardian: &mut Guardian, names: &Names) -> Dumped {
     })
 }
 
-/// Core, cut in the middle of its turns after the listener's launch, replays
-/// with no miss, no departure and no answer it did not give: what the
-/// replayed Core's stop drops, its records with each child's open pipe and
-/// each reply it owes, is neither Core's defect nor its answer. A child's
-/// open pipe dropped on purpose in a step the cut turn finished is a miss.
+/// How many of the cuts [`replay_cut`] made were of a turn it could break.
+#[derive(Debug, Default)]
+struct Broken {
+    /// Of those after a step, each of which listed the pipes it dropped.
+    stepped: usize,
+    /// Of those before any, none of which listed anything.
+    unstepped: usize,
+}
+
+/// Replays the dump in `folder`, which replays to `whole`, cut at each of
+/// `cuts`: with no miss, no departure and no answer it did not give. What
+/// the replayed Core's stop drops, its records with each child's open pipe
+/// and each reply it owes, is neither Core's defect nor its answer. A
+/// child's open pipe dropped on purpose in the cut turn's first step is a
+/// miss where that step finished, and nothing where the turn stopped before
+/// it.
+fn replay_cut(folder: &Path, whole: &Replayed, cuts: Vec<Cut>) -> Broken {
+    let (mut found, mut broken) = (Vec::new(), Broken::default());
+    for each in cuts {
+        cut(folder, each.at);
+        let loaded = load(folder);
+        let to_break = Loaded {
+            folder: loaded.folder.clone(),
+            core_from: loaded.core_from,
+            wrapped: Vec::new(),
+        };
+        let cut = replayed(loaded, Options::default());
+        // What it answered is what it answered uncut, as far as it goes.
+        let answered = whole.answered.starts_with(&cut.answered);
+        if !answered || !cut.judge.misses.is_empty() || !cut.judge.departures.is_empty() {
+            found.push((each, cut.judge, cut.answered.last().cloned()));
+            continue;
+        }
+        let options = Options {
+            drop_pipes_at: Some(each.turn),
+            ..Options::default()
+        };
+        let misses = replayed(to_break, options).judge.misses;
+        let lists = |what: &str| misses.iter().any(|miss| miss.contains(what));
+        // A turn with work under way as it began has no copy to drop.
+        if lists("could not be broken") {
+            continue;
+        }
+        if each.stepped {
+            assert!(lists("open pipe undischarged"), "{each:?}: {misses:?}");
+            broken.stepped += 1;
+        } else {
+            assert_eq!(misses, Vec::<String>::new(), "{each:?}");
+            broken.unstepped += 1;
+        }
+    }
+    assert!(found.is_empty(), "{} cuts: {found:#?}", found.len());
+    eprintln!("cut turns broken on purpose: {broken:?}");
+    broken
+}
+
+/// Core, cut in the middle of its turns, one with an answer owed among them,
+/// replays ([`replay_cut`]).
 #[test]
 fn a_dump_cut_in_a_turn_of_cores_replays() {
     let names = Names::new("cut-turns");
@@ -179,40 +300,44 @@ fn a_dump_cut_in_a_turn_of_cores_replays() {
         owing > 0,
         "in {DUMPS_FOR:?} of dumps, no turn of Core's read its clock or called Windows with an answer owed: was a window in front as Core started?"
     );
-    let (mut found, mut strayed) = (Vec::new(), 0);
-    for each in cuts {
-        cut(&folder, each.at);
-        let loaded = load(&folder);
-        let broken = Loaded {
-            folder: loaded.folder.clone(),
-            core_from: loaded.core_from,
-            wrapped: Vec::new(),
-        };
-        let cut = replayed(loaded, Options::default());
-        // What it answered is what it answered uncut, as far as it goes.
-        let answered = whole.answered.starts_with(&cut.answered);
-        if !answered || !cut.judge.misses.is_empty() || !cut.judge.departures.is_empty() {
-            found.push((each, cut.judge, cut.answered.last().cloned()));
-            continue;
-        }
-        let options = Options {
-            drop_pipes_at: Some(each.turn),
-            ..Options::default()
-        };
-        let misses = replayed(broken, options).judge.misses;
-        let lists = |what: &str| misses.iter().any(|miss| miss.contains(what));
-        // A turn with work under way as it began has no copy to drop.
-        if !lists("could not be broken") {
-            assert!(lists("open pipe undischarged"), "{each:?}: {misses:?}");
-            strayed += 1;
-        }
-    }
-    assert!(found.is_empty(), "{} cuts: {found:#?}", found.len());
-    eprintln!("{strayed} cut turns broken on purpose listed the pipes they dropped");
+    let broken = replay_cut(&folder, &whole, cuts);
     assert!(
-        strayed > 0,
+        broken.stepped > 0,
         "each cut turn began with work of Core's under way, so none could be broken"
     );
+}
+
+/// Core, cut as it reads the exit code of a listener it judged dead,
+/// replays ([`replay_cut`]): the listener is held still until Core has closed
+/// its pipe. Whether a step of Core's timer came first in the turn is for the
+/// log to say: the other readers' pings are often due at that time.
+#[test]
+fn a_dump_cut_as_core_takes_an_exit_replays() {
+    let names = Names::new("cut-exits");
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    let listener = error_mode::next_reader(&mut guardian, "verbatim-listener-rewrite.exe");
+    guardian.expect_once("Core is ready");
+    let held = Held::hold(listener.pid().expect("its id"));
+    guardian.expect("decision=Ended(Listener");
+    // It finds its pipe closed, and exits.
+    drop(held);
+    guardian.expect("decision=Exited(");
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    // So that the exit's turn is not the last.
+    ask(&mut client, 1, Instant::now() + BOUND);
+    let folder = dump(&mut client);
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    let whole = load(&folder);
+    let core = Process::of(whole.core().clone());
+    let whole = replayed(whole, Options::default());
+    assert_eq!(whole.judge.misses, Vec::<String>::new());
+    let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
+    let cuts = cuts(&core, &answered);
+    let exits = cuts.iter().filter(|cut| cut.exit).count();
+    assert!(exits > 0, "no cut in the turn that took the exit");
+    replay_cut(&folder, &whole, cuts);
 }
 
 /// The main thread's wakes for an item of its own threads' in `reader`'s
@@ -255,6 +380,8 @@ fn item_cuts(reader: &Process) -> Vec<Cut> {
                             turn: NonZeroU64::new(number).expect("a line's number"),
                             at: line.t,
                             owing: false,
+                            exit: false,
+                            stepped: false,
                         });
                     }
                 }
