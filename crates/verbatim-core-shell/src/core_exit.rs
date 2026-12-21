@@ -28,7 +28,7 @@ use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::CoreEnd;
 
-use crate::shell::{CoreInbox, Item};
+use crate::shell::{Item, OutsideInbox};
 use crate::{Lost, ThreadName};
 
 /// The name of Core's thread, the one that runs the reducer.
@@ -36,17 +36,17 @@ pub const CORE_THREAD: &str = "verbatim-core";
 
 /// Core's inbox, set once its shell has started, where another thread's
 /// panic posts `ReleaseHeldKeys`, and the GUI's quit posts.
-static INBOX: OnceLock<CoreInbox> = OnceLock::new();
+static INBOX: OnceLock<OutsideInbox> = OnceLock::new();
 
 /// Core's inbox, waiting until Core's shell has started and connected it.
 /// When Core's thread fails before it connects, it ends the process, and
 /// this wait with it.
-pub fn inbox() -> CoreInbox {
+pub fn inbox() -> OutsideInbox {
     INBOX.wait().clone()
 }
 
 /// Connects the panic path to Core's inbox, once its shell has started.
-pub fn connect(inbox: CoreInbox) {
+pub fn connect(inbox: OutsideInbox) {
     if INBOX.set(inbox).is_err() {
         log::defect!(Category::Processes, "Core's panic path was connected twice");
     }

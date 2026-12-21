@@ -5,6 +5,7 @@
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
+use verbatim_recording::recorder::testing::by;
 
 use verbatim_core_rewrite::{ChildKind, Effect, Input, LaunchTicket, Open};
 use verbatim_live::core_shell::door::launch::Kept;
@@ -58,7 +59,7 @@ fn shell(folder: &TempFolder) -> TestShell {
 
 fn apply(shell: &mut TestShell, effect: Effect) {
     let mut inline = Vec::new();
-    let Ok(()) = crate::Shell::apply(shell, effect, crate::tests::now(), &mut inline);
+    let Ok(()) = crate::Shell::apply(shell, effect, crate::tests::now(), &by(), &mut inline);
     assert!(inline.is_empty(), "{inline:?}");
 }
 
@@ -220,7 +221,7 @@ fn a_hung_child_with_no_link_is_ended_and_leaves_its_trace_alone() {
     shell.table.insert(generation(1), writer, child);
     apply(&mut shell, Effect::EndChild(generation(1), EndWhy::Hung));
     assert!(process.wait_exit(BOUND).expect("the wait"), "it is ended");
-    shell.close_pipe(generation(1));
+    shell.close_pipe(generation(1), &by());
     until(&mut shell, |input| {
         matches!(input, Input::Exited(..)).then_some(())
     });
@@ -276,7 +277,11 @@ fn a_launch_that_comes_as_core_exits_holds_it_for_no_snapshot() {
             super::Item::Hooked,
             super::Item::Launched(ticket, resources),
         ] {
-            shell.inbox.send(item).expect("Core's inbox takes it");
+            shell
+                .inbox
+                .outside()
+                .send(item)
+                .expect("Core's inbox takes it");
         }
         // The first is the last turn's; the launch is held.
         drop(crate::Waits::wait(&mut shell, None).expect("Core's wait"));
@@ -308,7 +313,7 @@ fn a_child_that_exits_cleanly_during_its_snapshot_leaves_it() {
     };
     shell.table.insert(generation(1), writer, child);
     drop(go);
-    shell.close_pipe(generation(1));
+    shell.close_pipe(generation(1), &by());
     until(&mut shell, |input| {
         matches!(input, Input::Exited(..)).then_some(())
     });
@@ -343,9 +348,11 @@ fn a_child_whose_exit_cannot_be_waited_for_is_ended_and_leaves_its_trace() {
         end: WritingEnd::Broken,
     };
     shell.table.insert(generation(1), writer, child);
-    shell.close_pipe_by(generation(1), |_, _| {
-        Err(std::io::Error::other("refused on purpose"))
-    });
+    shell.close_pipe_by(
+        generation(1),
+        |_, _| Err(std::io::Error::other("refused on purpose")),
+        &by(),
+    );
     assert!(process.wait_exit(BOUND).expect("the wait"), "it is ended");
     let exit = process.exit();
     assert!(

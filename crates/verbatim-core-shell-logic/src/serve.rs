@@ -15,7 +15,7 @@ use verbatim_core_rewrite::{
 use verbatim_input::HookedKey;
 use verbatim_model::HookForeground;
 use verbatim_protocol::peer::Time;
-use verbatim_windows_calls::api::{Opened, Turn, Turns, Untaken};
+use verbatim_windows_calls::api::{Hands, Opened, Sends, Turn, Turns, Untaken};
 
 /// What steps Core: its reducer.
 pub trait Steps {
@@ -129,7 +129,8 @@ pub trait Shell {
     /// decided by, does nothing.
     fn publish(&mut self, view: Option<HookForeground>);
 
-    /// Applies one effect of the step made at `now`. An effect whose result
+    /// Applies one effect of the step made at `now`, what it hands on to
+    /// other threads by `by`, the step's turn. An effect whose result
     /// is known at once puts its input on `inline`, to be stepped after the
     /// rest of its list.
     ///
@@ -140,14 +141,16 @@ pub trait Shell {
         &mut self,
         effect: Effect,
         now: Time,
+        by: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), Self::Exited>;
 
     /// What an item a wait brought comes to for the reducer, just
     /// before it is stepped, so that the shell's records move with the
     /// reducer's, and a key is resolved against `reducer`'s records as
-    /// they are then ([`Steps::key`]).
-    fn take<D: Steps>(&mut self, woken: Self::Woken, reducer: &D) -> Taken;
+    /// they are then ([`Steps::key`]); what that hands on to other threads,
+    /// by `by`, its turn.
+    fn take<D: Steps>(&mut self, woken: Self::Woken, reducer: &D, by: &impl Hands) -> Taken;
 }
 
 /// A shell that waits for its wakes itself: the live shell. The replay is
@@ -327,7 +330,7 @@ where
                 if reducer.next_due().is_some_and(|due| turn.came(due.at().0)) {
                     steps(reducer, shell, &mut turn, vec![Input::Time]).map_err(Stop::Exited)?;
                 }
-                match shell.take(item, reducer) {
+                match shell.take(item, reducer, &turn) {
                     Taken::Inputs(inputs) => {
                         steps(reducer, shell, &mut turn, inputs).map_err(Stop::Exited)?;
                     }
@@ -387,7 +390,7 @@ where
         shell.publish(reducer.hook_view());
         let mut inline = Vec::new();
         for effect in effects {
-            shell.apply(effect, now, &mut inline)?;
+            shell.apply(effect, now, &*turn, &mut inline)?;
         }
         queue.extend(inline);
     }

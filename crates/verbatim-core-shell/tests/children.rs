@@ -47,6 +47,8 @@ use verbatim_protocol::peer::message::{
 use verbatim_protocol::peer::{
     Answer, Outcome, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
 };
+use verbatim_recording::recorder::Carrier;
+use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::api::{LiveTurns, Opened, Turn, Turns};
 
 /// How long a test waits for what it is owed before it fails.
@@ -190,7 +192,7 @@ fn now() -> Time {
 /// Applies `effect`, and returns what it gave at once.
 fn apply(shell: &mut CoreShell<Hung, Detached>, effect: Effect) -> Vec<Input> {
     let mut inline = Vec::new();
-    let Ok(()) = shell.apply(effect, now(), &mut inline);
+    let Ok(()) = shell.apply(effect, now(), &by(), &mut inline);
     inline
 }
 
@@ -247,7 +249,8 @@ fn until<T>(
     let bound = Time(now().0 + BOUND_US);
     let mut passed = Vec::new();
     let recorder = verbatim_recording::recorder::unrecorded();
-    let mut turns = LiveTurns::of_thread(verbatim_live::System, recorder).expect("the one");
+    let mut turns =
+        LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder)).expect("the one");
     loop {
         let mut brought = shell.wait(Some(Wake::Timer(bound))).expect("the wait");
         loop {
@@ -259,7 +262,7 @@ fn until<T>(
             let Some(Opened::Item(woken, _)) = opened else {
                 break;
             };
-            let Taken::Inputs(inputs) = shell.take(woken, &NoKeys) else {
+            let Taken::Inputs(inputs) = shell.take(woken, &NoKeys, &by()) else {
                 panic!("no thread of the test panicked");
             };
             for input in inputs {

@@ -7,6 +7,7 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Instant;
+use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{

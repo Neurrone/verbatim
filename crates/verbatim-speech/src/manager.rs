@@ -65,6 +65,7 @@ use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, SegmentContent, SpeechMark, SpeechPriority, TraceId,
     Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
 };
+use verbatim_recording::recorder::{Carrier, Hands, carrier};
 
 use crate::SettingsHost;
 use crate::driver::{SynthDriver, SynthError};
@@ -216,7 +217,7 @@ impl SpeechManager {
             theme,
             inbox: (inbox, mut taker),
         } = config;
-        let queue_recorder = inbox.recorder();
+        let queue_carrier = Carrier::of(inbox.recorder());
         let themes = ThemeHandle::new(theme);
         let theme = ThemePresenter::new(themes.clone());
         // Every ending passes through the waiters on its way to the
@@ -290,7 +291,7 @@ impl SpeechManager {
             .name("verbatim-speech-queue".to_owned())
             .spawn(move || {
                 QueueThread::new(synth_tx, control, queue_events, theme)
-                    .run(&mut *taker, queue_recorder);
+                    .run(&mut *taker, queue_carrier);
             })
             .map_err(|error| {
                 SynthError::Unavailable(format!("failed to start queue thread: {error}"))
@@ -324,16 +325,17 @@ impl SpeechManager {
     )]
     pub fn speak(&self, _token: &SpeakToken, utterance: Utterance) -> UtteranceId {
         let id = mint_utterance();
-        self.speak_as(id, utterance);
+        self.post_speech(id, utterance, None, &self.outside());
         id
     }
 
     /// Runs `done` on the speech queue's thread once it has taken in every
     /// utterance given to it before this call, each announced as queued to
     /// the speech events: the end-to-end harness's barrier, which then knows
-    /// that everything said so far has been announced. Non-blocking.
-    pub fn after_queued(&self, done: impl FnOnce() + Send + 'static) {
-        let _ = inbox::post(&*self.inbox, QueueEvent::AfterQueued(Box::new(done)));
+    /// that everything said so far has been announced. Non-blocking. Its
+    /// line is written by `by`.
+    pub fn after_queued(&self, done: impl FnOnce() + Send + 'static, by: &impl Hands) {
+        let _ = inbox::post(&*self.inbox, QueueEvent::AfterQueued(Box::new(done)), by);
     }
 
     /// Speaks `utterance`, as [`SpeechManager::speak`] does, caused by key
@@ -352,13 +354,13 @@ impl SpeechManager {
         key: Option<KeySeq>,
     ) -> UtteranceId {
         let id = mint_utterance();
-        self.post_speech(id, utterance, key);
+        self.post_speech(id, utterance, key, &self.outside());
         id
     }
 
-    /// Enqueues `utterance` under an id already minted.
-    fn speak_as(&self, id: UtteranceId, utterance: Utterance) {
-        self.post_speech(id, utterance, None);
+    /// What writes the line of an utterance spoken outside a turn.
+    fn outside(&self) -> Carrier<carrier::Inbox> {
+        Carrier::of(self.inbox.recorder())
     }
 
     /// Speaks `segments` under `id`, which the caller minted, as
@@ -372,13 +374,14 @@ impl SpeechManager {
     /// ([`SpeechControl::drop_utterances`]), and no say-all sound, since the
     /// rewrite's say-all speaks plain text, which no theme gives a sound;
     /// its trace id is `trace`, which its callbacks and the speech frames
-    /// carry.
+    /// carry; its line is written by `by`.
     pub fn say_as(
         &self,
         _token: &SpeakToken,
         id: CallerUtteranceId,
         segments: Vec<UtteranceSegment>,
         (key, trace): (KeySeq, TraceId),
+        by: &impl Hands,
     ) {
         let utterance = Utterance {
             trace_id: trace,
@@ -387,17 +390,24 @@ impl SpeechManager {
             source: None,
             say_all: false,
         };
-        self.post_speech(id.id(), utterance, Some(key));
+        self.post_speech(id.id(), utterance, Some(key), by);
     }
 
     /// Posts `utterance` to the speech queue as `id`. One the queue's inbox
     /// gives back ends here, failed, through the observer every ending
     /// passes, with its marks reported failed, so say-all reads on and a
     /// waiter for it returns, as for a failed synthesis.
-    fn post_speech(&self, id: UtteranceId, utterance: Utterance, key: Option<KeySeq>) {
+    fn post_speech(
+        &self,
+        id: UtteranceId,
+        utterance: Utterance,
+        key: Option<KeySeq>,
+        by: &impl Hands,
+    ) {
         let Err(QueueEvent::Speak(_, utterance, _)) = inbox::post(
             &*self.inbox,
             QueueEvent::Speak(id, Box::new(utterance), key),
+            by,
         ) else {
             return;
         };
@@ -447,8 +457,15 @@ impl SpeechManager {
     /// through the token's lane, mixed over any speech and never cancelled
     /// by it, and its words, when the theme speaks it, are queued as
     /// speech on `trace`. Non-blocking: a sound that finds the lane full, which only a
-    /// stalled audio thread leaves it, is not heard, and is logged.
-    pub fn play_earcon(&self, token: &mut SpeakToken, earcon: Earcon, trace: TraceId) {
+    /// stalled audio thread leaves it, is not heard, and is logged. The
+    /// words' line is written by `by`.
+    pub fn play_earcon(
+        &self,
+        token: &mut SpeakToken,
+        earcon: Earcon,
+        trace: TraceId,
+        by: &impl Hands,
+    ) {
         let (sound, words) = self.themes.get().earcon(earcon);
         if let Some((sound, gain)) = sound {
             match token.earcons.play(&sound, gain) {
@@ -462,7 +479,7 @@ impl SpeechManager {
             }
         }
         if let Some(words) = words {
-            self.speak(token, earcon_words(words, trace));
+            self.post_speech(mint_utterance(), earcon_words(words, trace), None, by);
         }
     }
 
@@ -480,6 +497,7 @@ impl SpeechManager {
         token: &mut SpeakToken,
         earcon: Earcon,
         trace: TraceId,
+        by: &impl Hands,
     ) -> EarconHeard {
         let (sound, words) = self.themes.get().earcon(earcon);
         let (ended_tx, ended_rx) = unbounded::<UtteranceId>();
@@ -504,7 +522,7 @@ impl SpeechManager {
             let id = mint_utterance();
             self.waiters.wait_for(id, ended_tx);
             waiting.push(id);
-            self.speak_as(id, earcon_words(words, trace));
+            self.post_speech(id, earcon_words(words, trace), None, by);
         }
         EarconHeard {
             ended: ended_rx,
@@ -539,8 +557,8 @@ impl SpeechManager {
     #[must_use]
     pub fn settle(&self, deadline: Instant) -> bool {
         let (settled_tx, settled_rx) = bounded::<()>(1);
-        let _ = inbox::post(&*self.inbox, QueueEvent::Cancel(None));
-        let posted = inbox::post(
+        let _ = inbox::post_outside(&*self.inbox, QueueEvent::Cancel(None));
+        let posted = inbox::post_outside(
             &*self.inbox,
             QueueEvent::Settle(Box::new(move || {
                 let _ = settled_tx.send(());
@@ -568,7 +586,7 @@ fn earcon_words(words: String, trace_id: TraceId) -> Utterance {
 
 impl Drop for SpeechManager {
     fn drop(&mut self) {
-        let _ = inbox::post(&*self.inbox, QueueEvent::Shutdown);
+        let _ = inbox::post_outside(&*self.inbox, QueueEvent::Shutdown);
         if let Some(handle) = self.queue_handle.take() {
             let _ = handle.join();
         }
@@ -626,7 +644,7 @@ fn playback_listener(
                 }
             });
             events.utterance_ended(utterance, trace_id, &ending, now);
-            let _ = inbox::post(&*queue_tx, QueueEvent::Ended(utterance, ending));
+            let _ = inbox::post_outside(&*queue_tx, QueueEvent::Ended(utterance, ending));
         }
     })
 }

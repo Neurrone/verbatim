@@ -19,7 +19,10 @@ use crate::line::{
 use crate::load::Ending;
 use crate::memory::MemoryStore;
 use crate::raw::Raw;
-use crate::recorder::{Appended, ObjectRef, Recorder, Registered, Stamp, Stamped, Waits};
+use crate::recorder::testing::TestLines as _;
+use crate::recorder::{
+    Appended, Carrier, ObjectRef, Recorder, Registered, SpeechLines as _, Stamp, Stamped, Waits,
+};
 
 #[test]
 fn a_recorded_process_reads_back_whole_and_in_order() {
@@ -332,11 +335,11 @@ fn a_take_of_a_hooks_or_a_passs_item_writes_the_item() {
     let Recorded {
         recorder, bytes, ..
     } = recorder(core, Vec::new(), 0);
-    let key = Stamped::key(9, 2, "down".to_owned());
+    let key = Stamped::made(Stamp::Key { seq: 9, place: 2 }, "down".to_owned());
     assert_eq!(key.stamp(), Stamp::Key { seq: 9, place: 2 });
     assert_eq!(key.item(), "down");
     assert_eq!(recorder.take(key), "down");
-    let pass = Stamped::pass(4, 17_u32);
+    let pass = Stamped::made(Stamp::Pass(4), 17_u32);
     assert_eq!(pass.stamp(), Stamp::Pass(4));
     assert_eq!(recorder.take(pass), 17);
     let log = load(core, &bytes).unwrap();
@@ -374,7 +377,7 @@ fn an_item_taken_or_received_that_cannot_be_written_stops_recording() {
         bytes,
         ..
     } = recorder(core, Vec::new(), 0);
-    let taken = taking.take(Stamped::key(1, 1, unwritable()));
+    let taken = taking.take(Stamped::made(Stamp::Key { seq: 1, place: 1 }, unwritable()));
     assert_eq!(taken, unwritable());
     assert_eq!(
         taking.stopped(),
@@ -400,7 +403,7 @@ fn an_item_taken_or_received_that_cannot_be_written_stops_recording() {
     assert_eq!(kinds(&log), [(1, "process"), (2, "thread"), (3, "stopped")]);
     // A recorder that is off reads a message with no line, stamped off.
     let off = Recorder::off().receive(pipe(outpost, Dir::ToCore, 2), 5_u8);
-    assert_eq!((off.stamp(), off.refused()), (Stamp::Off, 5));
+    assert_eq!(off.parts(), (Stamp::Off, 5));
 }
 
 #[test]
@@ -616,7 +619,7 @@ fn a_start_that_fails_after_writing_abandons_its_sink() {
     }
 }
 
-/// A reducer's clock read is given as read and written as a `clock` line;
+/// A reducer's clock read is written as a `clock` line;
 /// a call writes its arguments before it and its answer after.
 #[test]
 fn a_clock_read_and_a_call_are_written() {
@@ -625,7 +628,7 @@ fn a_clock_read_and_a_call_are_written() {
         generation: NonZeroU32::MIN,
     })
     .unwrap();
-    assert_eq!(memory.recorder.now(|| 42), 42);
+    memory.recorder.clock(42);
     let dead = memory.recorder.call(
         "gate",
         Vec::new,
@@ -659,11 +662,11 @@ fn a_counted_loss_and_an_unwritable_observation_are_written() {
         generation: NonZeroU32::MIN,
     })
     .unwrap();
-    memory.recorder.take(Stamped::pass(1, ()));
+    memory.recorder.input();
     memory.recorder.lost(NonZeroU64::new(3).unwrap());
     memory.recorder.clock(7);
     let unwritable = serde_json::from_str::<u8>("not json").unwrap_err();
-    memory.recorder.observe_json(|| Err(unwritable));
+    Carrier::of(memory.recorder).observe(|| Err(unwritable));
     memory.recorder.clock(8);
     let written = memory.written().unwrap();
     let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();

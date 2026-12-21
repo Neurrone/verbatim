@@ -1,6 +1,7 @@
 use std::io::BufReader;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::thread;
+use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Recorder, Stamped};
 
 use serde::Deserialize;

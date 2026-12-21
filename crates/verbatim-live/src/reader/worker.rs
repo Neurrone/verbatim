@@ -32,11 +32,11 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 pub use crate::{Lease, Leased};
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
 use verbatim_recording::line::{Json, PartName};
-use verbatim_recording::recorder::{Recorder, Stamped};
+use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, Stamped, carrier};
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{LiveTurns, Turn};
 
-use verbatim_process::panics::{Panicked, catching};
+use verbatim_process::panics::catching;
 use verbatim_reader_rules_rewrite::platform::Runs;
 
 use crate::System;
@@ -46,15 +46,19 @@ use cancel::WorkerThread;
 
 pub mod cancel;
 
-/// What a worker tells the root.
+/// A turn of a thread of a reader's, by which it hands on what it tells.
+pub type InTurn<'t> = Turn<'t, LiveTurns<System>>;
+
+/// What a worker tells the root of a job, in the job's turn.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "each is made once a job, and moved into the inbox's item"
+)]
 #[derive(Debug)]
 pub enum Done<R: Served> {
     /// A job's outcome, and its figures: when it began on the run's clock,
     /// how long it ran and its calls (ADR 0011, "Logging and latency").
     Ran(Outcome<Element, R>, Worked),
-    /// The worker could not start, with why: its first and only word, after
-    /// which its thread ends.
-    Unstarted(String),
     /// Its job panicked: its last word, after which it takes only its end.
     Panicked,
 }
@@ -63,9 +67,9 @@ pub enum Done<R: Served> {
 enum JobsEnded {
     /// At its end, or at its channel's close.
     Ended,
-    /// At a panic in a job, its thread's turns given back for the takes
-    /// that follow it.
-    Panicked(Panicked, LiveTurns<System>),
+    /// At a panic in a job, which the root was told of, its thread's turns
+    /// given back for the takes that follow it.
+    Panicked(LiveTurns<System>),
 }
 
 /// What the root sends a worker, stamped by the root's `send` line.
@@ -95,8 +99,10 @@ pub enum Posted<R: Served> {
 }
 
 /// Starts worker `id`'s thread, which runs each job it is sent, with its
-/// `runs`, and gives its outcome to `done`, until its end; one that
-/// cannot start gives `done` that alone. It makes its calls only while
+/// `runs`, and gives its outcome to `done`, in the job's turn, until its end
+/// or its channel's close; one that cannot start tells `unstarted` why, its
+/// first and only word, by what it writes by before its first turn. It makes
+/// its calls only while
 /// `leased`'s lease is held.
 ///
 /// # Errors
@@ -107,12 +113,22 @@ pub fn spawn<R: Served>(
     runs: Runs,
     leased: Leased,
     jobs: Receiver<Posted<R>>,
-    done: impl Fn(WorkerId, Done<R>) + Send + 'static,
+    (done, unstarted): (
+        impl Fn(WorkerId, Done<R>, &InTurn<'_>) + Send + 'static,
+        impl FnOnce(WorkerId, String, &Carrier<carrier::Start>) + Send + 'static,
+    ),
     recorder: &'static Recorder,
 ) -> std::io::Result<WorkerThread> {
     let name = format!("verbatim-worker-{}", id.get());
     let join = MayBlock::spawn(name, move |may_block| {
-        run(id, (runs, leased), &jobs, &done, may_block, recorder);
+        run(
+            id,
+            (runs, leased),
+            &jobs,
+            (&done, unstarted),
+            may_block,
+            recorder,
+        );
     })?;
     WorkerThread::new(join)
 }
@@ -123,38 +139,31 @@ fn run<R: Served>(
     id: WorkerId,
     (runs, leased): (Runs, Leased),
     jobs: &Receiver<Posted<R>>,
-    done: &impl Fn(WorkerId, Done<R>),
+    (done, unstarted): (
+        &impl Fn(WorkerId, Done<R>, &InTurn<'_>),
+        impl FnOnce(WorkerId, String, &Carrier<carrier::Start>),
+    ),
     may_block: &MayBlock,
     recorder: &'static Recorder,
 ) {
-    let Some(turns) = LiveTurns::of_thread(System, recorder) else {
-        let error = "the worker's turns are open already".to_owned();
-        done(id, Done::Unstarted(error));
-        return;
-    };
+    let start = Carrier::of(recorder);
     let platform =
         Mta::join().and_then(|mta| crate::reader::platform::worker(mta, runs, leased, recorder));
     let platform = match platform {
         Ok(platform) => platform,
-        Err(error) => {
-            done(id, Done::Unstarted(error.to_string()));
-            return;
+        Err(error) => return unstarted(id, error.to_string(), &start),
+    };
+    let turns = match LiveTurns::of_thread(System, start) {
+        Ok(turns) => turns,
+        Err(start) => {
+            let error = "the worker's turns are open already".to_owned();
+            return unstarted(id, error, &start);
         }
     };
     let mut worker = Worker::new(id, platform, may_block.clone());
     match serve(id, &mut worker, jobs, done, (may_block, recorder, turns)) {
         JobsEnded::Ended => {}
-        JobsEnded::Panicked(panicked, turns) => {
-            log::defect!(
-                Category::Processes,
-                worker = id.get(),
-                edge = panicked.edge,
-                message = panicked.message(),
-                "a worker's job panicked"
-            );
-            done(id, Done::Panicked);
-            await_end(jobs, may_block, turns);
-        }
+        JobsEnded::Panicked(turns) => await_end(jobs, may_block, turns),
     }
     // Its objects are let go here, before it leaves the apartment.
     let mta = crate::reader::platform::end(worker.end());
@@ -162,12 +171,13 @@ fn run<R: Served>(
 }
 
 /// Runs each job `jobs` sends, under `catching`, giving `done` its
-/// outcome, until its end or a panic.
+/// outcome, until its end, its channel's close or a panic, which `done` is
+/// told of.
 fn serve<R: Served>(
     id: WorkerId,
     worker: &mut Worker<WinApis>,
     jobs: &Receiver<Posted<R>>,
-    done: &impl Fn(WorkerId, Done<R>),
+    done: &impl Fn(WorkerId, Done<R>, &InTurn<'_>),
     (may_block, recorder, mut turns): (&MayBlock, &'static Recorder, LiveTurns<System>),
 ) -> JobsEnded {
     while let Ok(posted) = jobs.recv() {
@@ -178,7 +188,7 @@ fn serve<R: Served>(
                 continue;
             }
         };
-        let Ok((message, _turn)) = Turn::start(&mut turns, message);
+        let Ok((message, turn)) = Turn::start(&mut turns, message);
         match message {
             ToWorker::Job(job, names) => {
                 // The job's figures are the root's input: each clock
@@ -206,10 +216,20 @@ fn serve<R: Served>(
                 });
                 let (outcome, [began, ended], counts) = match ran {
                     Ok(ran) => ran,
-                    Err(panicked) => return JobsEnded::Panicked(panicked, turns),
+                    Err(panicked) => {
+                        log::defect!(
+                            Category::Processes,
+                            worker = id.get(),
+                            edge = panicked.edge,
+                            message = panicked.message(),
+                            "a worker's job panicked"
+                        );
+                        done(id, Done::Panicked, &turn);
+                        return JobsEnded::Panicked(turns);
+                    }
                 };
                 let figures = timed(began, ended, counts.total());
-                done(id, Done::Ran(outcome, figures));
+                done(id, Done::Ran(outcome, figures), &turn);
             }
             // What the root lets go of is released here, off its thread.
             ToWorker::End(outcome) => {
@@ -275,7 +295,7 @@ fn checkpoint(id: WorkerId, worker: &Worker<WinApis>, recorder: &'static Recorde
             let name = PartName::Worker { worker: id.get() };
             // A lost line leaves the checkpoint not whole, which the
             // loader tells.
-            let _written = recorder.part(name, state);
+            let _written = Carrier::<carrier::Part>::of(recorder).part(name, state);
         }
         Err(why) => {
             log::defect!(

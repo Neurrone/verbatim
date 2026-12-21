@@ -3,6 +3,7 @@
 //! segment thread's own, over real files.
 
 use std::num::{NonZeroU32, NonZeroU64};
+use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_recording::line::{
     Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,

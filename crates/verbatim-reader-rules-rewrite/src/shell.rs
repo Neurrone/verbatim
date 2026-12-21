@@ -25,7 +25,9 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{Time, Worked};
-use verbatim_windows_calls::api::{FailedWrite, Frames, Missed, Opened, Turn, Turns, Untaken};
+use verbatim_windows_calls::api::{
+    FailedWrite, Frames, Missed, Opened, Sends, Turn, Turns, Untaken,
+};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -242,14 +244,27 @@ pub struct Defect(pub &'static str);
 
 /// What a reader's main thread reaches beside its root: its pipes, its
 /// workers and its own threads. Each method makes one thing and
-/// decides nothing.
+/// decides nothing. Each that sends takes what lets it write its line: the
+/// turn whose step asked for it, or, for the root's start, the thread's
+/// [`Start`](verbatim_windows_calls::api::carrier::Start). So a wait, which has neither, sends nothing:
+///
+/// ```compile_fail,E0061
+/// use verbatim_protocol::peer::FromListener;
+/// use verbatim_reader_rules_rewrite::shell::Link;
+/// fn waited<E: std::fmt::Debug>(link: &mut impl Link<E, FromListener>, message: FromListener)
+/// where
+///     FromListener: verbatim_reader_rules_rewrite::role::Hears<E>,
+/// {
+///     let _ = link.send(message);
+/// }
+/// ```
 pub trait Link<E: Debug, S: Hears<E>> {
     /// Writes `message` to Core.
     ///
     /// # Errors
     ///
     /// It was not written.
-    fn send(&mut self, message: S) -> Result<(), Unsent>;
+    fn send(&mut self, message: S, by: &impl Sends) -> Result<(), Unsent>;
 
     /// Starts worker `worker`.
     fn start(&mut self, worker: WorkerId);
@@ -259,7 +274,12 @@ pub trait Link<E: Debug, S: Hears<E>> {
     /// # Errors
     ///
     /// The worker has no channel or has ended, which only a defect does.
-    fn job(&mut self, worker: WorkerId, job: Job<E, S>, names: Names<E>) -> Result<(), Defect>;
+    fn job(
+        &mut self,
+        worker: WorkerId,
+        job: (Job<E, S>, Names<E>),
+        by: &impl Sends,
+    ) -> Result<(), Defect>;
 
     /// Ends worker `worker`, which lets go of `outcome` and then of all it
     /// keeps.
@@ -267,7 +287,12 @@ pub trait Link<E: Debug, S: Hears<E>> {
     /// # Errors
     ///
     /// As [`Link::job`].
-    fn end(&mut self, worker: WorkerId, outcome: Outcome<E, S>) -> Result<(), Defect>;
+    fn end(
+        &mut self,
+        worker: WorkerId,
+        outcome: Outcome<E, S>,
+        by: &impl Sends,
+    ) -> Result<(), Defect>;
 
     /// Abandons worker `worker` to the call it is in.
     ///
@@ -278,10 +303,10 @@ pub trait Link<E: Debug, S: Hears<E>> {
 
     /// Makes what the root asked of the reader's own process, without
     /// waiting: its answer comes as an item.
-    fn ask(&mut self, asks: S::Asks);
+    fn ask(&mut self, asks: S::Asks, by: &impl Sends);
 
     /// Has the registration thread release `elements`.
-    fn release(&mut self, elements: Vec<UnopenedElement<E>>);
+    fn release(&mut self, elements: Vec<UnopenedElement<E>>, by: &impl Sends);
 
     /// Logs something the root dropped, of `trace`.
     fn logged(&mut self, trace: Option<TraceId>, what: &'static str);
@@ -411,31 +436,34 @@ impl<E: Debug, S: Hears<E>> Default for Left<E, S> {
     }
 }
 
-/// Serves `root` until its end: its start's effects, then, after
-/// [`Waits::between`], a [`turn`] for each wait, its inputs opened through
-/// `turns`; after a write that found Core's pipe closed, the read's end
+/// Serves `root` until its end: its start's effects, whose lines `start`
+/// writes, then, after [`Waits::between`], a [`turn`] for each wait, its
+/// inputs opened through the turns `turns` makes of `start`, which it gives
+/// up; after a write that found Core's pipe closed, the read's end
 /// ([`read_to_end`]). What is left unstepped and unmade at the end is put
 /// in `left`, which the caller holds, so that a panic the caller catches
 /// around this drops none of it on this thread.
-pub fn serve<E: Debug, R: Root<E> + Saves, L: Waits<E, R::Sent>, T: Turns>(
+pub fn serve<E: Debug, R: Root<E> + Saves, L: Waits<E, R::Sent>, B: Sends, T: Turns>(
     root: &mut R,
     link: &mut L,
-    turns: &mut T,
+    (start, turns): (B, impl FnOnce(B) -> Result<T, Ending>),
     left: &mut Left<E, R::Sent>,
 ) -> Ending
 where
     Item<E, R::Sent>: serde::Serialize,
 {
     let started = root.start();
-    let stopped = match make(link, started, left) {
+    let made = make(link, started, &start, left);
+    let turns = made.and_then(|()| turns(start).map_err(Stopped::Ends));
+    let stopped = match turns {
         Err(stopped) => stopped,
-        Ok(()) => loop {
+        Ok(mut turns) => loop {
             link.between(root);
             let woke = match link.wait(root.next_due()) {
                 Ok(woke) => woke,
                 Err(error) => break Stopped::Ends(Ending::Port(error)),
             };
-            if let Err(stopped) = turn(root, link, turns, woke, left) {
+            if let Err(stopped) = turn(root, link, &mut turns, woke, left) {
                 break stopped;
             }
         },
@@ -633,7 +661,7 @@ fn message<E: Debug, R: Root<E>, L: Link<E, R::Sent>, T: Turns>(
         Stop::Ends(end) => Ending::Root(end),
         Stop::Unread(missed) => Ending::Unread(missed),
     })?;
-    make(link, effects, left)
+    make(link, effects, turn, left)
 }
 
 /// Steps the root with `input` and makes its effects in order; an input it
@@ -653,10 +681,10 @@ fn step<E: Debug, R: Root<E>, L: Link<E, R::Sent>, T: Turns>(
             return Err(Ending::Unread(missed).into());
         }
     };
-    make(link, effects, left)
+    make(link, effects, turn, left)
 }
 
-/// Makes `effects` in order; at one that ends the reader, the rest are kept
+/// Makes `effects` in order, their lines written by `by`; at one that ends the reader, the rest are kept
 /// unmade in `left`, never dropped on this thread.
 ///
 /// # Errors
@@ -665,11 +693,12 @@ fn step<E: Debug, R: Root<E>, L: Link<E, R::Sent>, T: Turns>(
 pub fn make<E: Debug, S: Hears<E>, L: Link<E, S>>(
     link: &mut L,
     effects: Vec<Effect<E, S>>,
+    by: &impl Sends,
     left: &mut Left<E, S>,
 ) -> Result<(), Stopped> {
     let mut effects = effects.into_iter();
     while let Some(made) = effects.next() {
-        if let Err(stopped) = effect(link, made) {
+        if let Err(stopped) = effect(link, made, by) {
             left.effects.extend(effects);
             return Err(stopped);
         }
@@ -681,10 +710,11 @@ pub fn make<E: Debug, S: Hears<E>, L: Link<E, S>>(
 fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
     link: &mut L,
     effect: Effect<E, S>,
+    by: &impl Sends,
 ) -> Result<(), Stopped> {
     let defect = |Defect(what)| Ending::Defect(what);
     match effect {
-        Effect::Send(message) => match link.send(message) {
+        Effect::Send(message) => match link.send(message, by) {
             Ok(()) => {}
             Err(Unsent::Failed(error)) => return Err(write_failed(error)),
             Err(Unsent::AfterEnd) => {
@@ -692,11 +722,14 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
             }
         },
         Effect::Start(worker) => link.start(worker),
-        Effect::Job(posted, job, names) => link.job(posted.worker(), job, names).map_err(defect)?,
-        Effect::End(worker, outcome) => link.end(worker, outcome).map_err(defect)?,
+        Effect::Job(posted, job, names) => {
+            link.job(posted.worker(), (job, names), by)
+                .map_err(defect)?;
+        }
+        Effect::End(worker, outcome) => link.end(worker, outcome, by).map_err(defect)?,
         Effect::Abandon(worker) => link.abandon(worker).map_err(defect)?,
-        Effect::Own(asks) => link.ask(asks),
-        Effect::ReleaseOnRegistration(elements) => link.release(elements),
+        Effect::Own(asks) => link.ask(asks, by),
+        Effect::ReleaseOnRegistration(elements) => link.release(elements, by),
         Effect::Log(trace, what) => link.logged(trace, what),
         Effect::Defect(trace, what) => link.defect(trace, what),
     }

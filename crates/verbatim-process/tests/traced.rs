@@ -21,7 +21,8 @@ use std::ffi::OsString;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use verbatim_windows_calls::api::Stamped;
+use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::{Carrier, KeyLines as _};
 
 use verbatim_process::crash::{DumpWriter, WriterEnd};
 use verbatim_process::guardian::job::start_outside_jobs;
@@ -157,7 +158,7 @@ fn child_writes_a_traced_log() {
         for step in 0..steps {
             recorder.clock(step);
             if step % 10 == 0 {
-                recorder.take(Stamped::pass(1, ()));
+                recorder.input();
             }
             if step % 50 == 0 {
                 let (name, _) = FILES[usize::try_from(step / 50).unwrap() % FILES.len()];
@@ -165,11 +166,11 @@ fn child_writes_a_traced_log() {
                 let Ok(_read) = disk.read(&path);
             }
             if step % 97 == 0 {
-                recorder.lost(NonZeroU64::MIN);
+                Carrier::of(recorder).lost(NonZeroU64::MIN);
             }
         }
     });
-    recorder.take(Stamped::pass(1, ()));
+    recorder.input();
     recorder.panic(
         ("boom", "traced.rs:1:1"),
         PanicCatch::Caught {

@@ -21,8 +21,10 @@ use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 
-use verbatim_recording::recorder::Recorder;
-use verbatim_windows_calls::api::{ClockApi, LiveTurns, Stamp, Stamped, Turn, Turns, Untaken};
+use verbatim_recording::recorder::{Carrier, Recorder};
+use verbatim_windows_calls::api::{
+    ClockApi, Hands, LiveTurns, Sends, Stamp, Stamped, Turn, Turns, Untaken,
+};
 
 use super::{Ended, Lost, Shell, Steps, Taken, ThreadName, Waits, serve, serve_to_end, steps};
 
@@ -47,7 +49,7 @@ impl serde::Serialize for Woke {
 
 /// `input`, as a wait brings it from a sender that does not record.
 fn came(input: Input) -> Untaken<Woke> {
-    Untaken::items([Stamped::new(Stamp::Off, Woke(input))])
+    Untaken::items([Stamped::made(Stamp::Off, Woke(input))])
 }
 
 /// A clock that stands still.
@@ -63,8 +65,9 @@ impl ClockApi for Still {
 
 /// Runs `body` in the turn of this thread's start, with nothing recorded.
 fn started<R>(body: impl FnOnce(Turn<'_, LiveTurns<Still>>) -> R) -> R {
-    let mut turns = LiveTurns::of_thread(Still, &Recorder::Off).expect("the thread's one");
-    let Ok(((), turn)) = Turn::start(&mut turns, Stamped::new(Stamp::Off, ()));
+    let mut turns =
+        LiveTurns::of_thread(Still, Carrier::of(&Recorder::Off)).expect("the thread's one");
+    let Ok(((), turn)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     body(turn)
 }
 
@@ -95,6 +98,7 @@ impl Shell for Recording {
         &mut self,
         effect: Effect,
         _: Time,
+        _: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), Infallible> {
         let name = match &effect {
@@ -140,7 +144,7 @@ impl Shell for Recording {
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D) -> Taken {
+    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D, _: &impl Hands) -> Taken {
         Taken::Inputs(vec![woken])
     }
 }
@@ -386,6 +390,7 @@ impl Shell for Launching {
         &mut self,
         effect: Effect,
         _: Time,
+        _: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), Infallible> {
         if let Effect::Launch(ticket, _) = effect {
@@ -398,7 +403,7 @@ impl Shell for Launching {
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D) -> Taken {
+    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D, _: &impl Hands) -> Taken {
         Taken::Inputs(vec![woken])
     }
 }
@@ -460,14 +465,20 @@ impl Shell for Releasing {
 
     fn publish(&mut self, _: Option<HookForeground>) {}
 
-    fn apply(&mut self, effect: Effect, _: Time, _: &mut Vec<Input>) -> Result<(), Exits> {
+    fn apply(
+        &mut self,
+        effect: Effect,
+        _: Time,
+        _: &impl Sends,
+        _: &mut Vec<Input>,
+    ) -> Result<(), Exits> {
         if let Effect::Exit(..) = effect {
             return Err(Exits);
         }
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D) -> Taken {
+    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D, _: &impl Hands) -> Taken {
         match self.lost.take() {
             Some(lost) => Taken::Release(lost),
             None => Taken::Inputs(vec![woken]),
@@ -555,14 +566,20 @@ impl Shell for PanicsAtTheErrorSound {
         clippy::panic_in_result_fn,
         reason = "the panic in an effect's apply is what the test makes"
     )]
-    fn apply(&mut self, effect: Effect, _: Time, _: &mut Vec<Input>) -> Result<(), Infallible> {
+    fn apply(
+        &mut self,
+        effect: Effect,
+        _: Time,
+        _: &impl Sends,
+        _: &mut Vec<Input>,
+    ) -> Result<(), Infallible> {
         if let Effect::Play(verbatim_model::Earcon::Error, _) = effect {
             panic!("the test's panic in an effect's apply");
         }
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D) -> Taken {
+    fn take<D: Steps>(&mut self, Woke(woken): Woke, _: &D, _: &impl Hands) -> Taken {
         Taken::Inputs(vec![woken])
     }
 }

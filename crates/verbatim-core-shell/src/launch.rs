@@ -27,7 +27,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::{Pid, ReaderGeneration};
 use verbatim_recording::ids::ReaderRole;
 
-use crate::shell::{CoreInbox, Item};
+use crate::shell::{Item, OutsideInbox};
 use verbatim_core_shell_logic::inbox::LaunchedChild;
 
 /// A launched child's resources, handed to Core's thread by move.
@@ -160,7 +160,7 @@ impl Launcher {
 
     /// Launches a child of `kind` on a thread of its own, which answers
     /// on `inbox` with `ticket`.
-    pub fn launch(&self, ticket: LaunchTicket, kind: ChildKind, inbox: CoreInbox) {
+    pub fn launch(&self, ticket: LaunchTicket, kind: ChildKind, inbox: OutsideInbox) {
         let generation = ticket.generation();
         let reply = Reply {
             answer: Some((inbox, ticket)),
@@ -298,7 +298,7 @@ fn start(
 struct Reply {
     /// Where it answers, and the launch's ticket it hands back: taken by
     /// the answer, so that the drop answers only an unanswered reply.
-    answer: Option<(CoreInbox, LaunchTicket)>,
+    answer: Option<(OutsideInbox, LaunchTicket)>,
 }
 
 impl Reply {

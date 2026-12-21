@@ -6,7 +6,7 @@ use verbatim_gui::MenuHandle;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_model::ReaderSettings;
 use verbatim_protocol::peer::ProcessRun;
-use verbatim_recording::recorder::{Recorder, Stamped};
+use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, Stamped, carrier};
 
 use crate::harness::{Fault, Keyboard, ReadyEvent};
 use crate::keys::KeysStart;
@@ -39,8 +39,9 @@ pub struct Start {
     pub(super) pipe: String,
     /// A test's start fault (`harness::Fault`).
     pub(super) fault: Fault,
-    /// The process's recorder, as `verbatim_live::Live::start` handed it.
-    pub(super) recorder: &'static Recorder,
+    /// What Core hands on by until its first turn, over the process's
+    /// recorder, as `verbatim_live::Live::start` handed it.
+    pub(super) before: Carrier<carrier::Start>,
     /// Where its dumps go.
     pub(super) dumps: super::Dumps,
 }
@@ -72,7 +73,8 @@ impl Start {
         (link, pipe, fault, dumps): (GuardianLink, String, Fault, super::Dumps),
     ) -> Self {
         let (own, own_integrity) = own;
-        let reducing = recorder.send(Reducing {
+        let before = Carrier::of(recorder);
+        let reducing = before.send(Reducing {
             settings,
             own,
             own_integrity,
@@ -90,7 +92,7 @@ impl Start {
             link,
             pipe,
             fault,
-            recorder,
+            before,
             dumps,
         }
     }

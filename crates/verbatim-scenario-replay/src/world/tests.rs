@@ -6,6 +6,8 @@ use std::cell::RefCell;
 use std::convert::Infallible;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
+use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 
 use verbatim_core_rewrite::{FocusWindowRead, StartWindow};
 use verbatim_core_shell_logic::start::Ignored;
@@ -610,7 +612,7 @@ fn a_deed_between_a_start_point_and_the_next_take_is_checked() {
     let memory = Memory::windowed(id, window).unwrap();
     let mut api = Recorded::new(Fake::default(), memory.recorder);
     loop {
-        match memory.recorder.checkpoint_due() {
+        match Carrier::<carrier::Part>::of(memory.recorder).due() {
             Checkpoints::Counting(_) => drop(api.send_keys(&right_arrow(true)).unwrap()),
             Checkpoints::Due(due) => {
                 let state = Json::of(&serde_json::json!({})).unwrap();

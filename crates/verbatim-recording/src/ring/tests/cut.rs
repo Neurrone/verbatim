@@ -9,6 +9,7 @@ use crate::ids::{Dir, PipeId, Places, ReaderRole};
 use crate::line::{Json, PartName, Sent};
 use crate::load::{Ending, load_dump_folder};
 use crate::recorder::Checkpoints;
+use crate::recorder::testing::TestLines as _;
 
 /// The log of the outpost of peer generation `peer`.
 fn outpost(peer: u64) -> LogId {

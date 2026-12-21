@@ -32,32 +32,33 @@
 //!
 //! The log keeps each numbered thread's `thread` line and counts the bytes
 //! its sink reports it took since the last root part, which a shell loads
-//! with no lock to decide a checkpoint ([`Recorder::checkpoint_due`])
+//! with no lock to decide a checkpoint ([`Parts::due`])
 //! against its sink's [`Window`]; the root part's line
 //! ([`DueCheckpoint::write`]) holds that thread table and the writing
 //! thread's minted ids, and starts the count again, as a failed attempt
 //! does, and a stop ends it (`docs/design/trace.md`, "3. Checkpoints").
 
+mod carrying;
 mod log;
 mod sink;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
-use serde::Serialize;
-
 use crate::ids::{Dir, LogId, ObjectId, PipeId, PipePlace, RefId, ThreadNo};
 use crate::line::{
-    Apartment, Backtrace, Clock, Copied, Delivered, ExitLine, GenerationLine, Header, IoFailure,
-    Json, KeyRecord, Kind, Panic, PanicCatch, PartName, Pass, ProcessStart, Receive, Recorded,
-    Refused, Release, Returned, Sent, StopWhy, Synth, Take, ThreadRole, ThreadStart, Typed,
-    Unwritten, header_text,
+    Apartment, Backtrace, Clock, Copied, Delivered, Header, IoFailure, Json, Kind, Panic,
+    PanicCatch, PartName, ProcessStart, Receive, Refused, Release, Returned, Sent, StopWhy, Take,
+    ThreadRole, ThreadStart, Typed, Unwritten, header_text,
 };
 pub use verbatim_windows_calls::api::ObjectRef;
 use verbatim_windows_calls::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
 use verbatim_windows_calls::blob::{BlobRef, Hash};
 
+pub use carrying::{Carrier, GuardianLines, KeyLines, Observed, Parts, SpeechLines};
 pub use log::{Checkpoints, DueCheckpoint, Log};
 use log::{Minted, Naming, Own, SERIALS, State, Writing, unwritable};
 pub use sink::{Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store, Window};
@@ -89,7 +90,7 @@ fn put(store: &dyn Store, log: LogId, n: u64, bytes: &[u8]) -> Result<(Hash, u64
 /// The run's shared clock, read under the recorder's lock.
 pub type ClockFn = Box<dyn Fn() -> u64 + Send + Sync>;
 
-pub use verbatim_windows_calls::api::{Stamp, Stamped};
+pub use verbatim_windows_calls::api::{Hands, Sends, Stamp, Stamped, carrier};
 
 /// Whether [`Recorder::thread`] numbered the thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +108,25 @@ pub enum Registered {
     NotRecording,
 }
 
-/// A process's recorder.
+/// A process's recorder. It writes a hand-off, an input or an observation
+/// only for a turn or a [`Carrier`] (`docs/design/replay-by-types.md`, "What
+/// stops a new live-only write"), so nothing else that holds it, such as a
+/// thread's wait, writes one:
+///
+/// ```compile_fail,E0599
+/// fn settled(recorder: &'static verbatim_recording::recorder::Recorder) {
+///     let _ = recorder.send("a write completed");
+/// }
+/// ```
+///
+/// A kind of carrier writes no other kind's lines:
+///
+/// ```compile_fail,E0599
+/// use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier};
+/// fn mixed(recorder: &'static Recorder) {
+///     let _ = Carrier::<carrier::Speech>::of(recorder).send("an item");
+/// }
+/// ```
 #[derive(Clone)]
 pub enum Recorder {
     /// The process does not record.
@@ -126,7 +145,8 @@ impl std::fmt::Debug for Recorder {
 }
 
 /// The recorder writes the input lines of a recorded API
-/// ([`verbatim_windows_calls::api::Recorded`]), which alone can call these methods.
+/// ([`verbatim_windows_calls::api::Recorded`]), of a thread's turns and of
+/// a [`Carrier`], which alone can call these methods.
 impl Writes for Recorder {
     fn typed(&self, call: &mut dyn FnMut() -> Option<ApiCall>, _: Only) -> Option<NonZeroU64> {
         let Self::On(log) = self else {
@@ -161,30 +181,34 @@ impl Writes for Recorder {
         Self::release(self, held);
     }
 
+    fn send(&self, item: &mut dyn FnMut() -> Result<Json, serde_json::Error>, _: Only) -> Stamp {
+        self.write_send(item)
+    }
+
+    fn pipe_send(&self, at: PipePlace, _: Only) {
+        self.write_pipe_send(at);
+    }
+
+    fn unwritten(&self, at: PipePlace, error: &std::io::Error, _: Only) {
+        self.write_unwritten(at, error);
+    }
+
+    fn receive(
+        &self,
+        at: PipePlace,
+        item: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+        _: Only,
+    ) -> Stamp {
+        self.write_receive(at, item)
+    }
+
     fn take(
         &self,
         stamp: Stamp,
         item: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
         _: Only,
     ) -> Option<u64> {
-        let Self::On(log) = self else {
-            return None;
-        };
-        let take = match stamp {
-            Stamp::Line(n) => Ok(Take::Line(n)),
-            Stamp::Key { seq, place } => item().map(|item| Take::Key { seq, place, item }),
-            Stamp::Pass(n) => item().map(|item| Take::Pass { n, item }),
-            Stamp::Off => item().map(|item| Take::Off { item }),
-        };
-        match take {
-            Ok(take) => log.write_at(&Kind::Take(take)).map(|(_, t)| t),
-            Err(error) => {
-                log.stop(StopWhy::Failed(format!(
-                    "a taken item cannot be written as JSON: {error}"
-                )));
-                None
-            }
-        }
+        self.write_take(stamp, item)
     }
 
     fn timer(&self, _: Only) -> Option<u64> {
@@ -231,7 +255,7 @@ impl Writes for Recorder {
     }
 
     fn clock(&self, us: u64, _: Only) {
-        Self::clock(self, us);
+        self.write_clock(us);
     }
 
     fn delivered(
@@ -502,23 +526,13 @@ impl Recorder {
         }
     }
 
-    /// Writes an observation, built only when the process records: a
-    /// key, a speech, synthesizer link, device or pass line, or the
-    /// guardian's `generation` and `exit` lines.
-    pub fn observe(&self, line: impl FnOnce() -> Observed) {
-        if let Self::On(log) = self {
-            log.write(&line().into_kind());
-        }
-    }
-
-    /// Writes an observation whose content is written by its own
-    /// `Serialize`, built only when the process records; content that
-    /// cannot be written stops recording, as a hand-off's does.
-    pub fn observe_json(&self, line: impl FnOnce() -> Result<Observed, serde_json::Error>) {
+    /// Writes the line `line` gives, built only when the process records;
+    /// content that cannot be written stops recording, as a hand-off's does.
+    fn observed(&self, line: impl FnOnce() -> Result<Kind, serde_json::Error>) {
         if let Self::On(log) = self {
             match line() {
                 Ok(line) => {
-                    log.write(&line.into_kind());
+                    log.write(&line);
                 }
                 Err(error) => log.stop(StopWhy::Failed(format!(
                     "an observation cannot be written as JSON: {error}"
@@ -531,35 +545,27 @@ impl Recorder {
     /// the records a thread that may not block dropped when their ring
     /// was full: the next line written follows a `gap` that counts them,
     /// as for lines the sink lost.
-    pub fn lost(&self, count: NonZeroU64) {
+    pub(crate) fn lost(&self, count: NonZeroU64) {
         if let Self::On(log) = self {
             log.lost(count);
         }
     }
 
     /// Writes a clock read `us` given to a reducer.
-    pub fn clock(&self, us: u64) {
+    fn write_clock(&self, us: u64) {
         if let Self::On(log) = self {
             log.write(&Kind::Clock(Clock { us }));
         }
     }
 
-    /// Reads the clock with `read` for a reducer's time, writing the
-    /// reading as a `clock` line, and gives it.
-    pub fn now(&self, read: impl FnOnce() -> u64) -> u64 {
-        let us = read();
-        self.clock(us);
-        us
-    }
-
-    /// Gives `item` to another thread, writing its content, as its own
-    /// `Serialize` writes it ([`Json`]), in a `send` line whose number
-    /// stamps it.
-    pub fn send<T: Serialize>(&self, item: T) -> Stamped<T> {
+    /// Writes the content `item` gives of a hand-off, as its own
+    /// `Serialize` writes it ([`Json`]), in a `send` line, and gives its
+    /// stamp, that line's number.
+    fn write_send(&self, item: &mut dyn FnMut() -> Result<Json, serde_json::Error>) -> Stamp {
         let Self::On(log) = self else {
-            return Stamped::new(Stamp::Off, item);
+            return Stamp::Off;
         };
-        let stamp = match Json::of(&item) {
+        match item() {
             Ok(content) => log
                 .write(&Kind::Send(Sent::Hand(content)))
                 .map_or(Stamp::Off, Stamp::Line),
@@ -569,39 +575,65 @@ impl Recorder {
                 )));
                 Stamp::Off
             }
-        };
-        Stamped::new(stamp, item)
+        }
     }
 
-    /// Takes `stamped` into its receiver's reducer, writing a `take` line:
-    /// by its stamp, or with its content when no line holds it.
-    pub fn take<T: Serialize>(&self, stamped: Stamped<T>) -> T {
-        stamped.taken(self).0
+    /// Writes a `take` line of a hand-off of `stamp`: by its stamp, or with
+    /// its content when no line holds it; and gives the line's time.
+    fn write_take(
+        &self,
+        stamp: Stamp,
+        item: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+    ) -> Option<u64> {
+        let Self::On(log) = self else {
+            return None;
+        };
+        let take = match stamp {
+            Stamp::Line(n) => Ok(Take::Line(n)),
+            Stamp::Key { seq, place } => item().map(|item| Take::Key { seq, place, item }),
+            Stamp::Pass(n) => item().map(|item| Take::Pass { n, item }),
+            Stamp::Off => item().map(|item| Take::Off { item }),
+        };
+        match take {
+            Ok(take) => log.write_at(&Kind::Take(take)).map(|(_, t)| t),
+            Err(error) => {
+                log.stop(StopWhy::Failed(format!(
+                    "a taken item cannot be written as JSON: {error}"
+                )));
+                None
+            }
+        }
     }
 
     /// Writes that the message at `at` is about to be written to its pipe.
-    pub fn pipe_send(&self, at: PipePlace) {
+    fn write_pipe_send(&self, at: PipePlace) {
         if let Self::On(log) = self {
             log.write(&Kind::Send(Sent::Pipe(at)));
         }
     }
 
-    /// Writes that a write to a pipe failed, as `unwritten` says.
-    pub fn unwritten(&self, unwritten: crate::line::Unwritten) {
+    /// Writes that the write of the message at `at` failed as it was made,
+    /// with `error`.
+    fn write_unwritten(&self, at: PipePlace, error: &std::io::Error) {
         if let Self::On(log) = self {
-            log.write(&Kind::Unwritten(unwritten));
+            let error = IoFailure::of(error);
+            log.write(&Kind::Unwritten(Unwritten::Sending { at, error }));
         }
     }
 
-    /// Writes the message `item` read at `at`, with its content, and
-    /// stamps it for its reducer by that line.
-    pub fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T> {
+    /// Writes the message read at `at`, whose content `item` gives, and
+    /// gives its stamp for its reducer, that line's number.
+    fn write_receive(
+        &self,
+        at: PipePlace,
+        item: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+    ) -> Stamp {
         let Self::On(log) = self else {
-            return Stamped::new(Stamp::Off, item);
+            return Stamp::Off;
         };
-        let stamp = match Json::of(&item) {
-            Ok(content) => log
-                .write(&Kind::Receive(Receive { at, item: content }))
+        match item() {
+            Ok(item) => log
+                .write(&Kind::Receive(Receive { at, item }))
                 .map_or(Stamp::Off, Stamp::Line),
             Err(error) => {
                 log.stop(StopWhy::Failed(format!(
@@ -609,8 +641,7 @@ impl Recorder {
                 )));
                 Stamp::Off
             }
-        };
-        Stamped::new(stamp, item)
+        }
     }
 
     /// Writes a panic from the panic hook, waiting for the lock as `waits`
@@ -676,7 +707,7 @@ impl Recorder {
     /// [`Checkpoints::Never`] while the process does not record, once its
     /// recording stopped, and for a sink that keeps every line.
     #[must_use]
-    pub fn checkpoint_due(&self) -> Checkpoints<'_> {
+    pub(crate) fn checkpoint_due(&self) -> Checkpoints<'_> {
         match self {
             Self::Off => Checkpoints::Never,
             Self::On(log) => log.checkpoint_due(),
@@ -688,7 +719,7 @@ impl Recorder {
     /// `Checkpoint` item. Its number; none while the process does not
     /// record, once its recording stopped, or when the line was lost.
     #[must_use]
-    pub fn part(&self, name: PartName, state: Json) -> Option<NonZeroU64> {
+    pub(crate) fn part(&self, name: PartName, state: Json) -> Option<NonZeroU64> {
         match self {
             Self::Off => None,
             Self::On(log) => log.named_part(name, state),
@@ -712,41 +743,6 @@ impl Recorder {
                 State::Recording(_) => None,
                 State::Stopped(why) => Some(why.clone()),
             },
-        }
-    }
-}
-
-/// A line that records what a process observed, written by
-/// [`Recorder::observe`]: the kinds no reducer takes back.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Observed {
-    /// A key the keyboard hook received.
-    Key(KeyRecord),
-    /// An utterance's start, mark, end or cut.
-    Speech(Recorded),
-    /// The synthesizer link.
-    Synth(Synth),
-    /// The audio device.
-    Device(Recorded),
-    /// An audio pass.
-    Pass(Pass),
-    /// The guardian's: a Core generation's start or end.
-    Generation(GenerationLine),
-    /// The guardian's: a process's exit code.
-    Exit(ExitLine),
-}
-
-impl Observed {
-    /// The line's kind.
-    fn into_kind(self) -> Kind {
-        match self {
-            Self::Key(key) => Kind::Key(key),
-            Self::Speech(speech) => Kind::Speech(speech),
-            Self::Synth(synth) => Kind::Synth(synth),
-            Self::Device(device) => Kind::Device(device),
-            Self::Pass(pass) => Kind::Pass(pass),
-            Self::Generation(generation) => Kind::Generation(generation),
-            Self::Exit(exit) => Kind::Exit(exit),
         }
     }
 }

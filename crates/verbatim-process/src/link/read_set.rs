@@ -8,7 +8,7 @@ use serde::Serialize;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::{PeerGeneration, UndecodedFrame};
 use verbatim_recording::ids::Places;
-use verbatim_recording::recorder::{Recorder, Stamped};
+use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, Stamped, carrier};
 
 use super::root_port::{Inbox, RootPort, Unposted, Woke};
 use super::{Decode, Undecoded};
@@ -57,8 +57,10 @@ pub struct ReadSet<M, E, T> {
     /// By port key, which is never used twice.
     pub(super) pipes: BTreeMap<usize, Pipe<M>>,
     out: Inbox<T>,
-    /// Core's recorder, which writes each message's `receive` line.
-    recorder: &'static Recorder,
+    /// What writes each message's `receive` line.
+    messages: Carrier<carrier::Pipe>,
+    /// What writes each end's `send` line.
+    ends: Carrier<carrier::Inbox>,
     /// The item that says a peer's pipe ended.
     ended: fn(PeerGeneration) -> E,
 }
@@ -90,7 +92,8 @@ impl<M: Serialize, E: Serialize, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
         Self {
             pipes: BTreeMap::new(),
             out,
-            recorder,
+            messages: Carrier::of(recorder),
+            ends: Carrier::of(recorder),
             ended,
         }
     }
@@ -219,7 +222,7 @@ impl<M: Serialize, E: Serialize, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
                 let (generation, decode) = (*generation, *decode);
                 let out = &self.out;
                 let mut gone = false;
-                let recorder = self.recorder;
+                let (messages, ends) = (self.messages, self.ends);
                 let reading = reader.take(completion, port.port(), |parts| {
                     let body = parts.body;
                     let arrived = match decode(parts) {
@@ -228,8 +231,8 @@ impl<M: Serialize, E: Serialize, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
                         Ok(message) => Arrived::Message(
                             generation,
                             match places.as_mut() {
-                                Some(places) => recorder.receive(places.next_place(), message),
-                                None => recorder.send(message),
+                                Some(places) => messages.receive(places.next_place(), message),
+                                None => ends.send(message),
                             },
                         ),
                         Err(Undecoded(error)) => {
@@ -244,8 +247,8 @@ impl<M: Serialize, E: Serialize, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
                                 undecoded: String::from_utf8_lossy(body).into_owned(),
                             };
                             Arrived::Undecoded(match places.as_mut() {
-                                Some(places) => recorder.receive(places.next_place(), frame),
-                                None => recorder.send(frame),
+                                Some(places) => messages.receive(places.next_place(), frame),
+                                None => ends.send(frame),
                             })
                         }
                     };
@@ -275,7 +278,7 @@ impl<M: Serialize, E: Serialize, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
     }
 
     fn hand_on_end(&self, generation: PeerGeneration) -> Result<(), CoreGone> {
-        let ended = self.recorder.send((self.ended)(generation));
+        let ended = self.ends.send((self.ended)(generation));
         handed(self.out.send(Arrived::Ended(ended).into()))
     }
 }

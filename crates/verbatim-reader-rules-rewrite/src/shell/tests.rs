@@ -5,8 +5,8 @@
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, Time};
 use verbatim_windows_calls::api::{
-    At, Call, FailedWrite, Frames, ReplayedSink, ReplayedTurns, Source, Stamp, Stamped, Turn,
-    Turns, Untaken, WinEventSink,
+    At, Call, FailedWrite, Frames, ReplayedSink, ReplayedTurns, Sends, Source, Stamp, Stamped,
+    Turn, Turns, Untaken, WinEventSink,
 };
 use verbatim_windows_calls::blob::Hash;
 use verbatim_windows_calls::json::Json;
@@ -47,7 +47,7 @@ impl super::Waits<E, FromListener> for Scripted {
 }
 
 impl Link<E, FromListener> for Scripted {
-    fn send(&mut self, _: FromListener) -> Result<(), Unsent> {
+    fn send(&mut self, _: FromListener, _: &impl Sends) -> Result<(), Unsent> {
         self.made.push("send");
         if self.unsent.is_empty() {
             Ok(())
@@ -60,12 +60,22 @@ impl Link<E, FromListener> for Scripted {
         self.made.push("start");
     }
 
-    fn job(&mut self, _: WorkerId, _: Job<E, FromListener>, _: Names<E>) -> Result<(), Defect> {
+    fn job(
+        &mut self,
+        _: WorkerId,
+        _: (Job<E, FromListener>, Names<E>),
+        _: &impl Sends,
+    ) -> Result<(), Defect> {
         self.made.push("job");
         Ok(())
     }
 
-    fn end(&mut self, _: WorkerId, _: Outcome<E, FromListener>) -> Result<(), Defect> {
+    fn end(
+        &mut self,
+        _: WorkerId,
+        _: Outcome<E, FromListener>,
+        _: &impl Sends,
+    ) -> Result<(), Defect> {
         self.made.push("end");
         Ok(())
     }
@@ -74,11 +84,11 @@ impl Link<E, FromListener> for Scripted {
         Err(Defect("no such worker"))
     }
 
-    fn ask(&mut self, _: ListenerAsks) {
+    fn ask(&mut self, _: ListenerAsks, _: &impl Sends) {
         self.made.push("ask");
     }
 
-    fn release(&mut self, _: Vec<UnopenedElement<E>>) {
+    fn release(&mut self, _: Vec<UnopenedElement<E>>, _: &impl Sends) {
         self.made.push("release");
     }
 
@@ -179,7 +189,9 @@ fn ended(stopped: Stopped) -> Ending {
 
 /// A wake of `items`.
 fn posted(items: Vec<Item<E, FromListener>>) -> Woke<E, FromListener> {
-    let items = items.into_iter().map(|item| Stamped::new(Stamp::Off, item));
+    let items = items
+        .into_iter()
+        .map(|item| Stamped::made(Stamp::Off, item));
     Woke::Own(Untaken::items(items))
 }
 
@@ -208,6 +220,11 @@ fn woken(
     left: &mut Left<E, FromListener>,
 ) -> Result<(), Stopped> {
     woken_at(0, (root, link), woke, left)
+}
+
+/// Serves `root` over `link`, every time 0.
+fn served(root: &mut Writing, link: &mut Scripted, left: &mut Left<E, FromListener>) -> Ending {
+    super::serve(root, link, (At(0).turn(), |_| Ok(At(0))), left)
 }
 
 fn registered() -> Item<E, FromListener> {
@@ -548,7 +565,7 @@ fn serving_steps_each_wake_until_the_reader_ends() {
     };
     let mut left = Left::default();
 
-    let ending = super::serve(&mut root, &mut link, &mut At(0), &mut left);
+    let ending = served(&mut root, &mut link, &mut left);
     assert!(matches!(ending, Ending::Port(_)), "{ending:?}");
     assert_eq!(exit_code(&ending), ReaderEnd::Defect);
     assert_eq!(root.stepped, ["registered"]);
@@ -565,7 +582,7 @@ fn serving_steps_each_wake_until_the_reader_ends() {
     };
     let mut left = Left::default();
 
-    let ending = super::serve(&mut root, &mut link, &mut At(0), &mut left);
+    let ending = served(&mut root, &mut link, &mut left);
     assert!(
         matches!(ending, Ending::Defect("no such worker")),
         "{ending:?}"
@@ -599,7 +616,7 @@ fn a_write_to_a_closed_pipe_waits_for_the_reads_end() {
         };
         let mut left = Left::default();
 
-        let ending = super::serve(&mut root, &mut link, &mut At(0), &mut left);
+        let ending = served(&mut root, &mut link, &mut left);
         assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
         assert_eq!(exit_code(&ending), ReaderEnd::PipeClosed);
         assert_eq!(root.stepped, ["registered"]);
@@ -623,7 +640,7 @@ fn a_write_that_fails_otherwise_still_ends_the_reader_as_a_broken_pipe() {
         wakes: [Ok(posted(vec![registered()])), Ok(read_failed)].into(),
         ..Scripted::default()
     };
-    let ending = super::serve(&mut root, &mut link, &mut At(0), &mut Left::default());
+    let ending = served(&mut root, &mut link, &mut Left::default());
     assert!(matches!(ending, Ending::PipeFailed(_)), "{ending:?}");
     assert_eq!(exit_code(&ending), ReaderEnd::PipeBroke);
 
@@ -643,7 +660,7 @@ fn a_write_that_fails_otherwise_still_ends_the_reader_as_a_broken_pipe() {
             wakes: wakes.into(),
             ..Scripted::default()
         };
-        let ending = super::serve(&mut root, &mut link, &mut At(0), &mut Left::default());
+        let ending = served(&mut root, &mut link, &mut Left::default());
         assert!(matches!(ending, Ending::WriteFailed(_)), "{ending:?}");
         assert_eq!(exit_code(&ending), ReaderEnd::PipeBroke);
     }
@@ -664,7 +681,7 @@ fn a_closed_write_read_with_the_pipes_end_ends_at_once() {
         wakes: [Ok(read)].into(),
         ..Scripted::default()
     };
-    let ending = super::serve(&mut root, &mut link, &mut At(0), &mut Left::default());
+    let ending = served(&mut root, &mut link, &mut Left::default());
     assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
     assert_eq!(root.stepped, ["message"]);
     assert_eq!(link.made, ["wait", "send"]);
@@ -686,6 +703,6 @@ fn a_due_whose_write_finds_the_pipe_closed_keeps_the_reads_end() {
         wakes: [Ok(read)].into(),
         ..Scripted::default()
     };
-    let ending = super::serve(&mut root, &mut link, &mut At(0), &mut Left::default());
+    let ending = served(&mut root, &mut link, &mut Left::default());
     assert!(matches!(ending, Ending::PipeEnded), "{ending:?}");
 }

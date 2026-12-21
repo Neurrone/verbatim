@@ -11,7 +11,9 @@ use verbatim_protocol::peer::{ProcessRun, Time};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::{Checkpoints, Window};
+use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::testing::by;
+use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, Window, carrier};
 use verbatim_windows_calls::api::{Turn, Turns};
 
 use crate::Steps;
@@ -48,7 +50,7 @@ fn parts(memory: &Memory) -> Vec<Checkpoint> {
 /// Writes lines until a checkpoint is due.
 fn fill(memory: &Memory) {
     loop {
-        match memory.recorder.checkpoint_due() {
+        match Carrier::<carrier::Part>::of(memory.recorder).due() {
             Checkpoints::Counting(_) => memory.recorder.clock(1),
             Checkpoints::Due(due) => break due.later(),
             Checkpoints::Never => panic!("no checkpoint will be due"),
@@ -279,6 +281,7 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
     // As the log's hook posts each error line (`shell.rs`).
     shell
         .inbox
+        .outside()
         .send(super::super::Item::ErrorLogged { line: None })
         .expect("Core's inbox takes it");
     let due = Time(crate::tests::now().0 + 5_000_000);
@@ -289,7 +292,7 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
         let crate::tests::Brought::Item(item) = brought else {
             panic!("the wait's bound passed");
         };
-        let Taken::Inputs(inputs) = shell.take(item, &failing) else {
+        let Taken::Inputs(inputs) = shell.take(item, &failing, &by()) else {
             panic!("no thread is lost");
         };
         crate::tests::started(memory.recorder, |mut turn| {
@@ -304,7 +307,10 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
     assert_eq!(failing.attempts.get(), 1, "no second attempt");
     assert_eq!(failing.errors, 1, "one error sound");
     assert!(
-        matches!(memory.recorder.checkpoint_due(), Checkpoints::Counting(_)),
+        matches!(
+            Carrier::<carrier::Part>::of(memory.recorder).due(),
+            Checkpoints::Counting(_)
+        ),
         "the count starts again"
     );
 }

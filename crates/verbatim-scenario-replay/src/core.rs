@@ -23,7 +23,7 @@ use verbatim_protocol::peer::{PeerGeneration, Time, UndecodedFrame};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_windows_calls::api::{
-    MenuApi, MenuAt, Missed, Replayed, ReplayedTurns, ShellApi as _, Stamp, Stamped, Turn, Untaken,
+    Hands, MenuApi, MenuAt, Missed, Replayed, ReplayedTurns, Sends, ShellApi as _, Turn, Untaken,
 };
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
@@ -335,15 +335,15 @@ impl Core {
                         .and_then(|sent| received.remove(&sent)),
                     Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer => None,
                 };
-                self.turn(Self::item(take, message.map(Box::new)));
+                self.turn(self.item(take, message.map(Box::new)));
             }
             Some(_) | None => {}
         }
     }
 
     /// The item of `take`, for its turn to open.
-    fn item(take: Take, message: Option<Box<Input>>) -> Untaken<Woke> {
-        Untaken::items([Stamped::new(Stamp::Off, Woke { take, message })])
+    fn item(&self, take: Take, message: Option<Box<Input>>) -> Untaken<Woke> {
+        Untaken::items([self.turns.given(Woke { take, message })])
     }
 
     /// Starts Core's reducer from its start's `take`, as Core's thread does
@@ -376,7 +376,8 @@ impl Core {
             return;
         };
         // The start's own line gives its first time.
-        let started = Turn::start(&mut self.turns, Stamped::new(Stamp::Off, ()));
+        let given = self.turns.given(());
+        let started = Turn::start(&mut self.turns, given);
         let (mut turn, now) = match started.and_then(|((), mut turn)| {
             let now = turn.next_time()?;
             Ok((turn, now))
@@ -910,13 +911,19 @@ impl Shell for Replaying {
         self.settle();
     }
 
-    fn apply(&mut self, effect: Effect, now: Time, inline: &mut Vec<Input>) -> Result<(), Stopped> {
+    fn apply(
+        &mut self,
+        effect: Effect,
+        now: Time,
+        _: &impl Sends,
+        inline: &mut Vec<Input>,
+    ) -> Result<(), Stopped> {
         self.effect(effect, now, inline)?;
         self.settle();
         Ok(())
     }
 
-    fn take<D: Steps>(&mut self, woken: Woke, reducer: &D) -> Taken {
+    fn take<D: Steps>(&mut self, woken: Woke, reducer: &D, _: &impl Hands) -> Taken {
         Taken::Inputs(match woken.message {
             Some(message) => vec![*message],
             None => self.taken(&woken.take, reducer),

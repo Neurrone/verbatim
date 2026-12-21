@@ -1,7 +1,6 @@
 //! A recording's line format: each
-//! line's kind and fields ([`line`]) and the ids it names its processes,
-//! threads and pipes by ([`ids`]), whose calls and values are
-//! `verbatim-windows-calls`'. Beneath the protocol, so that a message
+//! line's kind and fields ([`line`]), whose calls, values and names of
+//! processes, threads and pipes ([`ids`]) are `verbatim-windows-calls`'. Beneath the protocol, so that a message
 //! change does not rebuild the recording and the window wrappers above it.
 //!
 //! Tier: vocabulary, depending only on `verbatim-windows-calls`, whose calls and values a line frames; `verbatim-recording` re-exports both modules. It runs in whichever process reads or writes a recording's lines.
@@ -28,5 +27,5 @@
     )
 )]
 
-pub mod ids;
+pub use verbatim_windows_calls::ids;
 pub mod line;

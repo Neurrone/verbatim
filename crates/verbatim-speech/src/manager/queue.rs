@@ -10,7 +10,7 @@ use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{
     KeySeq, SpeechMark, SpeechPriority, TraceId, Utterance, UtteranceEnding, UtteranceId,
 };
-use verbatim_recording::recorder::Recorder;
+use verbatim_recording::recorder::{Carrier, carrier};
 
 use super::control::{QueueEvent, Waiting};
 use super::synth::{Job, SynthCommand};
@@ -69,9 +69,9 @@ impl QueueThread {
         }
     }
 
-    pub(super) fn run(mut self, taker: &mut dyn SpeechInboxTaker, recorder: &'static Recorder) {
+    pub(super) fn run(mut self, taker: &mut dyn SpeechInboxTaker, by: Carrier<carrier::Speech>) {
         while let Some(QueueItem(event)) = taker.take() {
-            match recorder.take(event) {
+            match by.take(event) {
                 QueueEvent::Speak(id, utterance, key)
                     if key.is_some_and(|key| key < self.cancelled_through) =>
                 {

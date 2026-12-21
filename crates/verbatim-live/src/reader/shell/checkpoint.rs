@@ -18,7 +18,7 @@ use verbatim_log::Category;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::saved::{NotQuiet, RootPart, Saves, ShellFacts};
 use verbatim_recording::line::{Json, PartName};
-use verbatim_recording::recorder::Checkpoints;
+use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, carrier};
 
 use super::{Leased, Served, Shell};
 
@@ -27,7 +27,7 @@ impl<S: Served> Shell<S> {
     /// root is quiet, and posts the items its workers' and registration
     /// thread's parts are written at.
     pub(super) fn checkpoint<R: Saves>(&mut self, root: &R) {
-        let Checkpoints::Due(due) = self.recorder.checkpoint_due() else {
+        let Checkpoints::Due(due) = Carrier::<carrier::Part>::of(self.recorder).due() else {
             return;
         };
         let saved = match root.saved() {

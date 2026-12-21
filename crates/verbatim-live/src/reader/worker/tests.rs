@@ -12,12 +12,20 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
+use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::{Carrier, carrier};
 
-use super::{Done, Posted, ToWorker, run, spawn};
+use super::{Done, InTurn, Posted, ToWorker, run, spawn};
 use crate::Lease;
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_win32::threads::MayBlock;
 use verbatim_windows_calls::api::LiveTurns;
+
+/// What a worker that could not start tells: the test fails.
+#[expect(clippy::needless_pass_by_value, reason = "the shape `spawn` takes")]
+fn unstarted(_: WorkerId, error: String, _: &Carrier<carrier::Start>) {
+    panic!("the worker did not start: {error}");
+}
 
 /// Two reads of the desktop window's client object's name.
 fn reads() -> Job<crate::reader::platform::Element, FromListener> {
@@ -55,13 +63,15 @@ fn ran(
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
-    let send = move |id: WorkerId, outcome| answers.send((id, outcome)).expect("the test waits");
+    let send = move |id: WorkerId, outcome, _: &InTurn<'_>| {
+        answers.send((id, outcome)).expect("the test waits");
+    };
     let thread = spawn(
         WorkerId::mint(7),
         Runs::Listener,
         leased,
         jobs,
-        send,
+        (send, unstarted),
         verbatim_recording::recorder::unrecorded(),
     )
     .expect("a thread");
@@ -80,10 +90,7 @@ fn ran(
     // The job is timed on the run's clock, inside the test's own reads.
     assert!(worked.began().0 >= before, "{worked:?} before {before}");
     assert!(worked.ended().0 <= after, "{worked:?} after {after}");
-    to.send(Posted::Stamped(Box::new(
-        verbatim_recording::recorder::unrecorded().send(ToWorker::End(Outcome::Done)),
-    )))
-    .expect("the worker waits");
+    drop(to);
     thread.join().expect("the worker ends");
     drop(lease);
     (outcome, worked)
@@ -133,7 +140,7 @@ fn a_jobs_lines_show_the_trace_that_asked() {
                 WorkerId::mint(7),
                 worker,
                 &jobs,
-                &|_, _| {},
+                (&|_, _, _: &InTurn<'_>| {}, unstarted),
                 may_block,
                 recorder,
             );
@@ -166,8 +173,8 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
     let recorder = verbatim_recording::recorder::unrecorded();
-    let send = move |id: WorkerId, done| {
-        let held = LiveTurns::of_thread(crate::System, recorder).is_none();
+    let send = move |id: WorkerId, done, _: &InTurn<'_>| {
+        let held = LiveTurns::of_thread(crate::System, Carrier::of(recorder)).is_err();
         assert!(held, "the worker's thread holds its own turns");
         answers.send((id, done)).expect("the test waits");
     };
@@ -176,7 +183,7 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
         Runs::Listener,
         leased,
         jobs,
-        send,
+        (send, unstarted),
         recorder,
     )
     .expect("a thread");
@@ -220,7 +227,7 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
         Runs::Listener,
         leased,
         jobs,
-        |_, _| {},
+        (|_, _, _: &InTurn<'_>| {}, unstarted),
         recorder,
     )
     .expect("a thread");

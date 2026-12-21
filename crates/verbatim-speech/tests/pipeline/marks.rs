@@ -2,6 +2,7 @@
 //! the synthesizer or by a split.
 
 use std::sync::{Arc, Mutex};
+use verbatim_recording::recorder::testing::by;
 
 use crossbeam_channel::unbounded;
 use verbatim_model::{
@@ -79,9 +80,12 @@ fn utterances_with_marks_cut_off_are_reported_with_their_marks() {
     // The mixer hands the queue thread an ending before it reports it, so
     // everything the queue thread could report of "heard" is before this.
     let (done_tx, done_rx) = unbounded();
-    harness.manager.after_queued(move || {
-        let _ = done_tx.send(());
-    });
+    harness.manager.after_queued(
+        move || {
+            let _ = done_tx.send(());
+        },
+        &by(),
+    );
     done_rx
         .recv_timeout(STEP_TIMEOUT)
         .expect("the queue thread answers");

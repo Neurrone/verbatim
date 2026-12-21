@@ -24,7 +24,7 @@ use verbatim_protocol::peer::{
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::Kind;
+use verbatim_recording::line::{Kind, Sent};
 use verbatim_recording::recorder::{
     Appended, NumberedLine, Offered, Placed, Recorder, Sink, Store,
 };
@@ -64,6 +64,8 @@ enum Case {
     Plain,
     /// The focus handler's invocation panics: Core asks a ping once it has.
     Callback,
+    /// No fault: Core asks a read, and closes its end once it is answered.
+    Read,
     /// As `Plain`, but the main thread panics in the reader's clean end,
     /// outside its catch, once Core has closed its end.
     End,
@@ -77,6 +79,7 @@ impl Case {
             Self::MainThread => "main",
             Self::Plain => "plain",
             Self::Callback => "callback",
+            Self::Read => "read",
             Self::End => "end",
         }
     }
@@ -88,6 +91,7 @@ impl Case {
             Self::MainThread,
             Self::Plain,
             Self::Callback,
+            Self::Read,
             Self::End,
         ]
         .into_iter()
@@ -99,6 +103,7 @@ impl Case {
     fn asks(self) -> Vec<ToListener> {
         match self {
             Self::Job => vec![plain_read(2), ping(3)],
+            Self::Read => vec![plain_read(2)],
             // Core asks nothing and keeps its end open.
             Self::Registration => Vec::new(),
             Self::MainThread => vec![ping(2), ping(3)],
@@ -319,7 +324,7 @@ fn child(case: Case, folder: &Path) -> ! {
     verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
     let recorder = install_recorder(folder);
     let armed = match case {
-        Case::Plain => None,
+        Case::Plain | Case::Read => None,
         Case::Callback => Some(verbatim_faults::arm(
             verbatim_faults::Fault::UiaCallbackPanics,
             |kind: &verbatim_protocol::peer::EventKind| {
@@ -361,7 +366,7 @@ fn child(case: Case, folder: &Path) -> ! {
             after: armed,
             until_focus: false,
         },
-        Case::Job | Case::Registration | Case::MainThread => {
+        Case::Job | Case::Read | Case::Registration | Case::MainThread => {
             // The process ends without dropping it, as the reader ends.
             std::mem::forget(armed);
             Pacing {
@@ -582,6 +587,41 @@ fn a_contained_worker_panic_replays_past_it() {
     assert!(answered[0].contains("\"Ended\""), "{:?}", ran.read);
     assert!(answered[1].contains("Pong"), "{:?}", ran.read);
     assert_eq!(ran.code, Some(ReaderEnd::PipeClosed.code()));
+}
+
+/// A worker ends as its channel closes, at its reader's clean end: Core's
+/// close ends the reader, whose wait for each worker's thread is over, and
+/// no line says it. No `send` holds an end, each worker's last input is its
+/// last job, and the replay, which runs no end either, misses and departs
+/// nothing.
+#[test]
+fn a_worker_ends_as_its_channel_closes_live_and_replayed() {
+    let recorded = record(
+        Case::Read,
+        "reader::shell::contained::a_worker_ends_as_its_channel_closes_live_and_replayed",
+    );
+    assert_eq!(recorded.code, Some(ReaderEnd::PipeClosed.code()));
+    let log = recorded.log();
+    let of_worker = |content: &str| {
+        let content: serde_json::Value = serde_json::from_str(content).expect("an item");
+        ["Job", "End"].map(|kind| usize::from(content.get(kind).is_some()))
+    };
+    let sent = (log.lines.iter()).filter_map(|numbered| {
+        if let Kind::Send(Sent::Hand(content)) = &numbered.line.kind {
+            Some(of_worker(content.text()))
+        } else {
+            None
+        }
+    });
+    let [jobs, ends] = sent.fold([0, 0], |[jobs, ends], [job, end]| [jobs + job, ends + end]);
+    assert!(jobs >= 1, "a worker ran the read");
+    assert_eq!(ends, 0, "no line says a worker's end");
+    let replayed = recorded.replay();
+    let judge = &replayed.judge;
+    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
+    assert_eq!(replayed.written, recorded.read);
+    assert_eq!(answers(&recorded.read).len(), 1, "{:?}", recorded.read);
 }
 
 /// The registration thread's panic, at the desktop's registration, ends the

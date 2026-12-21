@@ -60,9 +60,7 @@ use verbatim_reader_rules_rewrite::shell::{
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Delivered, Kind, PanicCatch, Take, Unwritten};
 use verbatim_recording::start::Start;
-use verbatim_windows_calls::api::{
-    Callback, FailedWrite, Frames, Replayed, ReplayedTurns, Stamp, Stamped, Untaken,
-};
+use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Untaken};
 
 use crate::caught::{Caught, catching};
 use crate::world::{PastPanic, Turns, World};
@@ -210,7 +208,8 @@ where
         let mut reading = Self::new(root, ids, (world, 0), how);
         let written = reading.stepped(at, |root, bench, left| {
             let started = root.start();
-            shell::make(bench, started, left)
+            let start = bench.before();
+            shell::make(bench, started, &start, left)
         });
         (reading, written)
     }
@@ -352,7 +351,7 @@ where
     /// Steps its root with `woke`, the wake its line at `at` records, by
     /// the shell's neutral half, its input opened as that line.
     fn woken(&mut self, at: (ThreadNo, usize), woke: Woke<Element, R::Sent>) -> Written {
-        let mut turns = ReplayedTurns(Turns(Rc::clone(&self.world)));
+        let mut turns = self.bench.before();
         self.stepped(at, |root, bench, left| {
             shell::turn(root, bench, &mut turns, woke, left)
         })
@@ -381,7 +380,7 @@ where
     /// Its root takes `item`, by the shell's neutral half, as its main
     /// thread's wake at its line at `place` on `thread` brought it.
     fn take(&mut self, at: (ThreadNo, usize), item: Item<Element, R::Sent>) -> Written {
-        let items = Untaken::items([Stamped::new(Stamp::Off, item)]);
+        let items = Untaken::items([self.bench.before().given(item)]);
         self.woken(at, Woke::Own(items))
     }
 

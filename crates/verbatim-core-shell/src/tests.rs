@@ -24,9 +24,9 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     FromListener, ListenerTell, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
 };
-use verbatim_recording::recorder::{Recorder, unrecorded};
+use verbatim_recording::recorder::{Carrier, Recorder, unrecorded};
 use verbatim_test_log::{Line, logged};
-use verbatim_windows_calls::api::{LiveTurns, Opened, Stamp, Stamped, Turn, Untaken};
+use verbatim_windows_calls::api::{Hands, LiveTurns, Opened, Sends, Stamp, Stamped, Turn, Untaken};
 
 use crate::Steps;
 
@@ -212,8 +212,9 @@ pub(crate) fn started<R>(
     recorder: &'static Recorder,
     body: impl FnOnce(Turn<'_, LiveTurns<verbatim_live::System>>) -> R,
 ) -> R {
-    let mut turns = LiveTurns::of_thread(verbatim_live::System, recorder).expect("the one");
-    let Ok(((), turn)) = Turn::start(&mut turns, Stamped::new(Stamp::Off, ()));
+    let mut turns =
+        LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder)).expect("the one");
+    let Ok(((), turn)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     body(turn)
 }
 
@@ -230,7 +231,8 @@ pub(crate) fn opened<T: serde::Serialize>(
     recorder: &'static Recorder,
     mut woken: Untaken<T>,
 ) -> Vec<Brought<T>> {
-    let mut turns = LiveTurns::of_thread(verbatim_live::System, recorder).expect("the one");
+    let mut turns =
+        LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder)).expect("the one");
     let mut brought = Vec::new();
     loop {
         let Ok(opened) = woken.open(&mut turns);
@@ -278,6 +280,7 @@ impl crate::Shell for Commits {
         &mut self,
         effect: Effect,
         _: Time,
+        _: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), std::convert::Infallible> {
         match effect {
@@ -330,7 +333,7 @@ impl crate::Shell for Commits {
         Ok(())
     }
 
-    fn take<D: crate::Steps>(&mut self, Woke(woken): Woke, _: &D) -> crate::Taken {
+    fn take<D: crate::Steps>(&mut self, Woke(woken): Woke, _: &D, _: &impl Hands) -> crate::Taken {
         crate::Taken::Inputs(vec![woken])
     }
 }

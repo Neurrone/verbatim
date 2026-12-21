@@ -18,6 +18,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::{CoreThread, Pid, TraceId};
 use verbatim_protocol::peer::end::{ChildEnd, CoreEnd, ENDED_BY_CORE, EndWhy};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_recording::recorder::{Carrier, Hands, Sends, carrier};
 use verbatim_windows_calls::api::MenuEnded;
 
 use super::devices::{Devices, Heard};
@@ -120,7 +121,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. Nothing is applied after it.
-    pub(super) fn exit(&mut self, leaving: Leaving, trace: TraceId) -> ! {
+    pub(super) fn exit(&mut self, leaving: Leaving, trace: TraceId, by: &impl Hands) -> ! {
         if let ExitTold::Guardian(exiting) = &self.watched.exiting
             && let Err(error) = exiting.set()
         {
@@ -138,7 +139,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let ending = self.devices.end_menu(EXIT_LIMIT);
         match leaving {
             Leaving::Quit => {
-                if self.devices.farewell(trace, deadline) == Heard::NotHeard {
+                if self.devices.farewell(trace, deadline, by) == Heard::NotHeard {
                     log::warning!(
                         Category::Processes,
                         bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound"
@@ -215,13 +216,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
 
     /// Takes and drops `items`, but records each reader's exit among them.
     fn drop_items(&mut self, items: impl IntoIterator<Item = ToCore>) {
+        let at_exit = Carrier::<carrier::AtExit>::of(self.recorder);
         for item in items {
             let ToCore::Item(item) = item else {
                 continue;
             };
             // Taken, so that the recording shows what Core's inbox gave
             // it after its last step.
-            let Item::Exited(Exit(generation)) = self.recorder.take(item) else {
+            let Item::Exited(Exit(generation)) = at_exit.take(item) else {
                 continue;
             };
             // Core has stepped its last: the exit is logged, not stepped.
@@ -229,12 +231,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         }
     }
 
-    /// Sends a message to a child, unless the request's window is hung.
+    /// Sends a message to a child, its line written by `by`, unless the
+    /// request's window is hung.
     pub(super) fn send(
         &mut self,
         generation: PeerGeneration,
         message: &ToChild,
         window: Option<verbatim_model::WindowHandle>,
+        by: &impl Sends,
         inline: &mut Vec<Input>,
     ) {
         if let (Some(number), Some(window)) = (message.asks(), window)
@@ -257,7 +261,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             }
         };
         match self.table.writer(generation) {
-            Some(writer) => write(self.recorder, writer, generation, frame),
+            Some(writer) => write(writer, generation, frame, by),
             None => {
                 log::defect!(
                     Category::Processes,
@@ -270,9 +274,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
 
     /// Closes a child's pipe, which its launch opened, stops reading it,
     /// and waits for its exit: a wait that cannot start ends the child, and
-    /// its exit comes as [`Item::Unwaited`].
-    pub(super) fn close_pipe(&mut self, generation: PeerGeneration) {
-        self.close_pipe_by(generation, ExitWait::start);
+    /// its exit comes as [`Item::Unwaited`], its line written by `by`.
+    pub(super) fn close_pipe(&mut self, generation: PeerGeneration, by: &impl Hands) {
+        self.close_pipe_by(generation, ExitWait::start, by);
     }
 
     /// [`Self::close_pipe`], its wait started by `start`.
@@ -280,8 +284,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         &mut self,
         generation: PeerGeneration,
         start: impl FnOnce(Exiting, Box<dyn FnOnce() + Send>) -> std::io::Result<ExitWait>,
+        by: &impl Hands,
     ) {
-        let inbox = self.inbox.clone();
+        let inbox = self.inbox.outside();
         let mut unwaited = None;
         let closed = self.table.close(generation, |child| {
             let exit = Exit(generation);
@@ -314,7 +319,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         match closed {
             Closed::Waiting => {}
             // Refused only as the process ends.
-            Closed::Ended => drop(self.inbox.send(Item::Unwaited(generation))),
+            Closed::Ended => drop(self.inbox.send(Item::Unwaited(generation), by)),
             // Its `Open` was made as its entry was, and is taken here.
             Closed::NotOpen => {
                 log::defect!(
@@ -354,8 +359,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// one it does not want: its pipe closed, its exit awaited, and its process ended. Core,
     /// which holds the child no more, takes its exit as one of a
     /// generation it does not hold.
-    pub(super) fn strayed(&mut self, generation: PeerGeneration) -> Vec<Input> {
-        self.close_pipe(generation);
+    pub(super) fn strayed(&mut self, generation: PeerGeneration, by: &impl Hands) -> Vec<Input> {
+        self.close_pipe(generation, by);
         self.end_child(generation, EndWhy::Unwanted);
         Vec::new()
     }
@@ -399,8 +404,13 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Holds a launched child's resources, has the I/O thread read its
     /// pipe, and says it launched: then, if its writing end could not join
     /// Core's port, that its pipe ended.
-    pub(super) fn launched(&mut self, ticket: LaunchTicket, resources: Resources) -> Vec<Input> {
-        let inbox = self.inbox.clone();
+    pub(super) fn launched(
+        &mut self,
+        ticket: LaunchTicket,
+        resources: Resources,
+        by: &impl Hands,
+    ) -> Vec<Input> {
+        let inbox = self.inbox.outside();
         let open = ticket.launched(move |generation| {
             log::defect!(
                 Category::Processes,
@@ -433,7 +443,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         if !joined {
             drop::<OwnedHandle>(messages);
             // Refused only as the process ends.
-            drop(self.inbox.send(Item::Unjoined(generation)));
+            drop(self.inbox.send(Item::Unjoined(generation), by));
             return vec![Input::Launched(open, pid)];
         }
         if self
@@ -457,7 +467,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// pool. A run watched already is not watched again; one that cannot be
     /// opened is not watched, and its exit is never told, as an
     /// `Unopenable` program's is not.
-    pub(super) fn watch(&mut self, run: ProcessRun) {
+    pub(super) fn watch(&mut self, run: ProcessRun, by: &impl Hands) {
         if self.programs.contains_key(&run) {
             return;
         }
@@ -466,7 +476,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             RunState::Ended => {
                 self.programs.insert(run, ProgramWatch::Told);
                 // Refused only as the process ends.
-                drop(self.inbox.send(Item::ProgramExited(run)));
+                drop(self.inbox.send(Item::ProgramExited(run), by));
                 return;
             }
             RunState::Refused => {
@@ -487,7 +497,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 return;
             }
         };
-        let inbox = self.inbox.clone();
+        let inbox = self.inbox.outside();
         match ExitWait::start(exiting, move || {
             let _ = inbox.send(Item::ProgramExited(run));
         }) {

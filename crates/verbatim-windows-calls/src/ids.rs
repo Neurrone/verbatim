@@ -1,5 +1,6 @@
 //! The names a recording gives its processes, threads, objects and pipes, each parsed
-//! once from its text into a type that holds only a valid name.
+//! once from its text into a type that holds only a valid name. They are
+//! here because a turn writes a pipe's lines (`api::Sends`).
 
 use std::fmt;
 use std::num::{NonZeroU32, NonZeroU64};
@@ -8,8 +9,8 @@ use std::str::FromStr;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize, Serializer};
 
-pub use verbatim_windows_calls::object::{BadName, ObjectId, RefId, ThreadNo};
-use verbatim_windows_calls::object::{as_text, from_text, number};
+pub use crate::object::{BadName, ObjectId, RefId, ThreadNo};
+use crate::object::{as_text, from_text, number};
 
 /// What a reader is: the two processes Core's shell launches that read
 /// applications.

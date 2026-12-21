@@ -188,7 +188,7 @@ An MSAA call stuck in an application is cancelled through COM when its worker is
 - The repeat needs no thread of its own: the main thread's wait times out at the earliest cancel due before the root's due, makes the cancels due and waits again, unseen by the root. Which workers are cancelled is read from the table as the wait is made, and every such timeout cancels, but the one due after the worker's thread has ended, which finds it ended and joins it: one wake more per abandonment, since a thread's end wakes nothing.
 - A wake that cancels one worker cancels every abandoned worker due within the next 50 milliseconds too, so several workers stuck in calls no cancel ends cost the main thread 20 wakes a second in all, not 20 for each (Claude, 2026-12-20).
 - A cancel is made only through the worker's thread handle paired with its id (`verbatim_win32::cancel::CallThread`), so no id outlives its thread's join, after which Windows may give it to another thread.
-- At the clean end every worker's lease is dropped before its end is sent, so a program its cancel stops makes no further call; then the main thread cancels each worker whose thread has not ended and waits up to 50 milliseconds on the first, until all have ended.
+- At the clean end every worker's lease is dropped before its channel is, which ends it, so a program its cancel stops makes no further call; then the main thread cancels each worker whose thread has not ended and waits up to 50 milliseconds on the first, until all have ended.
 - A cancel that finds no call (`RPC_E_NO_CONTEXT`), which a worker between calls or inside a window message answers, is harmless, so the race between the check and the cancel needs no order. A cancelled call fails as any failed call (`AppFailure`); its job's answer is dropped, since the worker was abandoned or the reader is ending.
 - The 50 milliseconds are NVDA's `RECOVER_ATTEMPT_INTERVAL` (`nvda/source/watchdog.py`). A proxy's first call is two COM calls, `accParent` then the one asked for, and one cancel ends only the first; the second ends at the next cancel (`a_call_the_first_cancel_does_not_end_ends_at_the_next` in `crates/verbatim-api-matrix/src/msaa/facts.rs`).
 
@@ -207,8 +207,8 @@ The patterns are this week's (Claude, 2026-12-08): a thread's capability is a `!
 
 - **`panics::Policy`**: `Core`, `Ends`, captured once by the hook `install` sets.
 - **The catching mark**: `Catching`, `Outside` and `Inside { edge }`, one thread-local value written only by `catching`.
-- **A worker's loop**: two functions in turn, `serve(worker, jobs)`, which returns `JobsEnded::Ended` at its end or `JobsEnded::Panicked(Panicked)`, and `await_end(jobs)` after a panic, which takes only `ToWorker::End`; neither stores the other's state.
-- **`Done`**, what a worker tells the root: `Ran(outcome)`, `Unstarted(why)`, `Panicked`.
+- **A worker's loop**: two functions in turn, `serve(worker, jobs)`, which returns `JobsEnded::Ended` at its end or `JobsEnded::Panicked(Panicked)`, and `await_end(jobs)` after a panic, which takes only `ToWorker::End` or its channel's close; neither stores the other's state.
+- **`Done`**, what a worker tells the root: `Ran(outcome)`, `Panicked`. One that could not start posts `Item::Unstarted(worker, why)` before its first turn.
 - **`Retired`**, why a worker is retired: `Panicked`, uncounted, ended with `Effect::End(worker, Outcome::Done)`; `Stuck`, counted, abandoned with `Effect::Abandon`. `Reader::retire(worker, why)` is the one transition for both, in place of the abandoning half of `withdraw`, and acts only on the worker a post holds now.
 - **`Item`**, what a reader's threads post its main thread, gains `Panicked(WorkerId)`.
 - **`CallbackCalls`**, what a UI Automation callback calls through, implementing `CallbackApis` alone; **`CachedId`**, a property a cache can answer.

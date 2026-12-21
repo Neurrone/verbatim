@@ -25,7 +25,7 @@ use verbatim_live::core_shell::door::run as clock;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::Time;
 use verbatim_recording::line::Recorded;
-use verbatim_recording::recorder::{Observed, Recorder};
+use verbatim_recording::recorder::{Carrier, Hands, Observed, Recorder, SpeechLines as _, carrier};
 use verbatim_windows_calls::api::FilesApi;
 
 use verbatim_config::Indication;
@@ -44,7 +44,7 @@ use verbatim_synth_capture::CaptureSynth;
 
 use crate::harness::Audio;
 use crate::latency::Ledger;
-use crate::shell::{CoreInbox, Heard, Item};
+use crate::shell::{Heard, Item, OutsideInbox};
 
 /// The synthesizer host beside Core's executable, which runs every native
 /// synthesizer (decision D18).
@@ -152,7 +152,7 @@ impl Speech {
     pub fn start(
         start: SpeechStart,
         queue: (Poster<QueueItem>, PortQueue<QueueItem>),
-        (core, plane): (CoreInbox, PlaneInbox),
+        (core, plane): (OutsideInbox, PlaneInbox),
         ledger: Arc<Ledger>,
     ) -> std::io::Result<Self> {
         let recorder = core.recorder();
@@ -225,7 +225,7 @@ impl Speech {
             settings: Box::new(ReadOnly(section)),
             mixer,
             events: Arc::new(ToCoreEvents {
-                recorder,
+                lines: Carrier::of(recorder),
                 sink: Shell { core, plane },
                 ledger: Arc::clone(&ledger),
             }),
@@ -248,8 +248,9 @@ impl Speech {
         })
     }
 
-    /// Carries out one of Core's speech effects.
-    pub fn apply(&self, effect: SpeechEffect) {
+    /// Carries out one of Core's speech effects, the line of what it hands
+    /// the speech queue written by `by`.
+    pub fn apply(&self, effect: SpeechEffect, by: &impl Hands) {
         match effect.0 {
             // Caused while `key` was the newest key, so that a later key's
             // cut fences it off.
@@ -259,25 +260,32 @@ impl Speech {
                 let trace = path.cause().trace();
                 self.ledger.said(id.id(), *path);
                 let segments = speech.segments().to_vec();
-                self.manager.say_as(&self.token, id, segments, (key, trace));
+                self.manager
+                    .say_as(&self.token, id, segments, (key, trace), by);
             }
-            Said::StopAll => self.manager.control().cancel(),
-            Said::DropStale(ids) => self.manager.control().drop_utterances(ids),
+            Said::StopAll => self.manager.control().cancel(by),
+            Said::DropStale(ids) => self.manager.control().drop_utterances(ids, by),
         }
     }
 
     /// Plays `earcon` on `trace` as the theme gives it: its sound, its words
-    /// or nothing.
-    pub fn play(&mut self, earcon: Earcon, trace: TraceId) {
-        self.manager.play_earcon(&mut self.token, earcon, trace);
+    /// or nothing, as [`Speech::apply`] hands it on.
+    pub fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands) {
+        self.manager.play_earcon(&mut self.token, earcon, trace, by);
     }
 
     /// Plays the exit sound on `trace` as the theme gives it, and waits
-    /// until it has been heard to its end, or `until`.
-    pub fn farewell(&mut self, trace: TraceId, until: std::time::Instant) -> Heard {
+    /// until it has been heard to its end, or `until`, as [`Speech::apply`]
+    /// hands it on.
+    pub fn farewell(
+        &mut self,
+        trace: TraceId,
+        until: std::time::Instant,
+        by: &impl Hands,
+    ) -> Heard {
         let heard = self
             .manager
-            .play_earcon_heard(&mut self.token, Earcon::Exit, trace);
+            .play_earcon_heard(&mut self.token, Earcon::Exit, trace, by);
         if heard.wait_until(until) {
             Heard::Heard
         } else {
@@ -286,9 +294,9 @@ impl Speech {
     }
 
     /// Gives `answer` once the speech queue has taken everything posted
-    /// before it.
-    pub fn after_queued(&self, answer: IdleAnswer) {
-        self.manager.after_queued(move || answer.give());
+    /// before it, asked as [`Speech::apply`] hands on.
+    pub fn after_queued(&self, answer: IdleAnswer, by: &impl Hands) {
+        self.manager.after_queued(move || answer.give(), by);
     }
 }
 
@@ -384,9 +392,8 @@ struct ToCoreEvents<S = Shell> {
     sink: S,
     /// The latency ledger, which keeps only Core's utterances.
     ledger: Arc<Ledger>,
-    /// The process's recorder, which writes each utterance's queueing,
-    /// start, marks and end.
-    recorder: &'static Recorder,
+    /// What writes each utterance's queueing, start, marks and end.
+    lines: Carrier<carrier::Speech>,
 }
 
 /// Where speech's progress goes: what is told, to Core, and what is
@@ -400,7 +407,7 @@ trait Sink: Send + Sync + 'static {
 
 /// Core's inbox and the control plane's.
 struct Shell {
-    core: CoreInbox,
+    core: OutsideInbox,
     plane: PlaneInbox,
 }
 
@@ -433,8 +440,8 @@ impl<S: Sink> ToCoreEvents<S> {
     /// Writes a `speech` line: `what` happened to an utterance, with
     /// `item` as its content.
     fn record<T: Serialize>(&self, what: &str, item: &T) {
-        self.recorder
-            .observe_json(|| Recorded::of(what, item).map(Observed::Speech));
+        self.lines
+            .observe(|| Recorded::of(what, item).map(Observed::Speech));
     }
 }
 

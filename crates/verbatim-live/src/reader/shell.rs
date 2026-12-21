@@ -49,17 +49,16 @@ use verbatim_reader_rules_rewrite::shell::{
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome};
 use verbatim_win32::threads::Mta;
-use verbatim_windows_calls::api::{FailedWrite, Frames, LiveTurns, Untaken};
+use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, LiveTurns, Sends, Untaken};
 
 use crate::reader::Started;
 use crate::reader::begin::StartFault;
 use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};
 use crate::reader::platform::Element;
 use crate::reader::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
-use crate::reader::worker::{self, Done, Lease, Posted, ToWorker};
+use crate::reader::worker::{self, Done, InTurn, Lease, Posted, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, Places};
-use verbatim_recording::line::{IoFailure, Unwritten};
-use verbatim_recording::recorder::{Recorder, Stamped};
+use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
 
 /// A reader's own part of the shell, named by what it writes Core: what
 /// its callbacks hand the root, and how the process makes what only that
@@ -74,9 +73,9 @@ pub trait Served:
     + Sized
     + 'static
 {
-    /// Makes what the root asked, without waiting: its answer comes to the
-    /// inbox.
-    fn ask(process: &mut Process<Self>, asks: Self::Asks);
+    /// Makes what the root asked, its line written by `by`, without
+    /// waiting: its answer comes to the inbox.
+    fn ask(process: &mut Process<Self>, asks: Self::Asks, by: &impl Hands);
 }
 
 /// What the shell's own part of a reader reaches: the process's hearing
@@ -88,18 +87,18 @@ pub struct Process<S: Served> {
 }
 
 impl Served for FromListener {
-    fn ask(process: &mut Process<Self>, asks: ListenerAsks) {
+    fn ask(process: &mut Process<Self>, asks: ListenerAsks, by: &impl Hands) {
         match asks {
-            ListenerAsks::RegisterDesktop => process.registering.register(()),
+            ListenerAsks::RegisterDesktop => process.registering.register((), by),
         }
     }
 }
 
 impl Served for FromOutpost {
-    fn ask(process: &mut Process<Self>, asks: OutpostAsks<Element>) {
+    fn ask(process: &mut Process<Self>, asks: OutpostAsks<Element>, by: &impl Hands) {
         match asks {
-            OutpostAsks::Register(following) => process.registering.register(following),
-            OutpostAsks::Unregister(number) => process.registering.unregister(number),
+            OutpostAsks::Register(following) => process.registering.register(following, by),
+            OutpostAsks::Unregister(number) => process.registering.unregister(number, by),
         }
     }
 }
@@ -107,11 +106,11 @@ impl Served for FromOutpost {
 /// The main thread's inbox: each item is written in a `send` line by the
 /// thread that sends it, and stamped by that line, which the main thread's
 /// `take` names.
-struct Posts<S: Served>(Inbox<Posting<S>>, &'static Recorder);
+struct Posts<S: Served>(Inbox<Posting<S>>);
 
 impl<S: Served> Clone for Posts<S> {
     fn clone(&self) -> Self {
-        Self(self.0.clone(), self.1)
+        Self(self.0.clone())
     }
 }
 
@@ -125,16 +124,20 @@ impl<S: Served> std::fmt::Debug for Posts<S> {
 type Posting<S> = Stamped<Item<Element, S>>;
 
 impl<S: Served> Posts<S> {
-    /// Sends `item`, stamped.
-    fn send(&self, item: Item<Element, S>) -> Result<(), Box<Unposted<Posting<S>>>> {
-        self.0.send(self.1.send(item)).map_err(Box::new)
+    /// Sends `item`, stamped by the line `by` writes of it.
+    fn send(
+        &self,
+        item: Item<Element, S>,
+        by: &impl Hands,
+    ) -> Result<(), Box<Unposted<Posting<S>>>> {
+        self.0.send(by.send(item)).map_err(Box::new)
     }
 }
 
 /// A worker's channel: each job and end is written in a `send` line by
 /// the main thread and stamped by it, which the worker's `take` names; a
 /// checkpoint item is unstamped.
-struct Jobs<S: Served>(Sender<Posted<S>>, &'static Recorder);
+struct Jobs<S: Served>(Sender<Posted<S>>);
 
 impl<S: Served> std::fmt::Debug for Jobs<S> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -143,10 +146,14 @@ impl<S: Served> std::fmt::Debug for Jobs<S> {
 }
 
 impl<S: Served> Jobs<S> {
-    /// Sends `message`, stamped.
-    fn send(&self, message: ToWorker<S>) -> Result<(), Box<mpsc::SendError<Posted<S>>>> {
+    /// Sends `message`, stamped by the line `by` writes of it.
+    fn send(
+        &self,
+        message: ToWorker<S>,
+        by: &impl Hands,
+    ) -> Result<(), Box<mpsc::SendError<Posted<S>>>> {
         self.0
-            .send(Posted::Stamped(Box::new(self.1.send(message))))
+            .send(Posted::Stamped(Box::new(by.send(message))))
             .map_err(Box::new)
     }
 
@@ -297,10 +304,11 @@ impl<S: Served> Shell<S> {
         let mta = Mta::join().map_err(std::io::Error::other)?;
         forbid_com();
         let mut port = RootPort::new()?;
-        let inbox = Posts(port.inbox(), recorder);
+        let inbox = Posts(port.inbox());
+        let outside = Carrier::<carrier::Inbox>::of(recorder);
         let delivering = inbox.clone();
         let deliver = Arc::new(move |delivered| {
-            let _ = delivering.send(Item::Delivered(delivered));
+            let _ = delivering.send(Item::Delivered(delivered), &outside);
         });
         let hearing = Hearing::new(deliver, origin, recorder);
         // The one registration thread, which makes the reader's
@@ -313,11 +321,11 @@ impl<S: Served> Shell<S> {
         let ending = inbox.clone();
         let registering = Registering::start(
             &hearing,
-            move |answer| {
-                let _ = answering.send(Item::Answered(answer));
+            move |answer, turn| {
+                let _ = answering.send(Item::Answered(answer), turn);
             },
-            move || {
-                let _ = ending.send(Item::RegistrationPanicked);
+            move |turn| {
+                let _ = ending.send(Item::RegistrationPanicked, turn);
             },
         )?;
         let reader = PortReader::new(port.associate(commands)?);
@@ -357,12 +365,13 @@ impl<S: Served> Shell<S> {
         // reader serves its pipes.
         self.fault.raise();
         let mut left = neutral::Left::default();
-        let Some(mut turns) = LiveTurns::of_thread(crate::System, self.recorder) else {
-            let ending = Ending::Defect("the main thread's turns are open already");
-            self.end(&ending, hooks, (root, left))
+        let start = Carrier::<carrier::Start>::of(self.recorder);
+        let turns = |start| {
+            LiveTurns::of_thread(crate::System, start)
+                .map_err(|_start| Ending::Defect("the main thread's turns are open already"))
         };
         let served = catching("a reader's main thread", || {
-            neutral::serve(&mut root, &mut self, &mut turns, &mut left)
+            neutral::serve(&mut root, &mut self, (start, turns), &mut left)
         });
         // After a panic the root is not stepped again: its records are the
         // process's state, and none can be trusted after an unwind.
@@ -464,8 +473,8 @@ impl<S: Served> Shell<S> {
         live.chain(ended)
     }
 
-    /// The clean end: every worker sent its end and waited for,
-    /// abandoned ones included, so that no call is cut off; then every
+    /// The clean end: every worker's channel closed, at which its loop ends,
+    /// with no line, and its thread waited for, abandoned ones included, so that no call is cut off; then every
     /// registration closed, which waits for running callbacks, after every
     /// registration asked before, which the registration thread makes in
     /// order, unless that thread panicked, whose registrations are left
@@ -498,7 +507,7 @@ impl<S: Served> Shell<S> {
             // The lease first, so that a program its cancel stops makes no
             // further call.
             drop(lease);
-            let _ = jobs.send(ToWorker::End(Outcome::Done));
+            drop(jobs);
             threads.push(thread);
         }
         cancel::end_all(threads);
@@ -515,17 +524,16 @@ impl<S: Served> Shell<S> {
 impl<S: Served> Link<Element, S> for Shell<S> {
     /// Writes `send` before the write and, when the write fails as it is
     /// made, its `unwritten` line, so the replay fails the same write.
-    fn send(&mut self, message: S) -> Result<(), Unsent> {
+    fn send(&mut self, message: S, by: &impl Sends) -> Result<(), Unsent> {
         let frame = encode(&message).map_err(Unsent::Failed)?;
         let at = self.sent.as_mut().map(Places::next_place);
         if let Some(at) = at {
-            self.recorder.pipe_send(at);
+            by.pipe_send(at);
         }
         self.writer.send(frame).map_err(|unsent| match unsent {
             verbatim_process::link::Unsent::Failed(error) => {
                 if let Some(at) = at {
-                    let error = IoFailure::of(&error);
-                    self.recorder.unwritten(Unwritten::Sending { at, error });
+                    by.unwritten(at, &error);
                 }
                 Unsent::Failed(error)
             }
@@ -537,17 +545,22 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         let (lease, leased) = Lease::new();
         let (jobs, taken) = mpsc::channel();
         let inbox = self.process.inbox.clone();
-        let done = move |worker, done| {
-            let _ = inbox.send(match done {
+        let done = move |worker, done, turn: &InTurn<'_>| {
+            let item = match done {
                 Done::Ran(outcome, worked) => Item::Completed(worker, outcome, worked),
                 Done::Panicked => Item::Panicked(worker),
-                Done::Unstarted(error) => Item::Unstarted(worker, error),
-            });
+            };
+            let _ = inbox.send(item, turn);
         };
-        match worker::spawn(id, self.runs, leased, taken, done, self.recorder) {
+        let inbox = self.process.inbox.clone();
+        let unstarted = move |worker, error, start: &Carrier<carrier::Start>| {
+            let _ = inbox.send(Item::Unstarted(worker, error), start);
+        };
+        let tells = (done, unstarted);
+        match worker::spawn(id, self.runs, leased, taken, tells, self.recorder) {
             Ok(thread) => {
                 let lease = Leased::Held(lease);
-                let jobs = Jobs(jobs, self.recorder);
+                let jobs = Jobs(jobs);
                 self.workers.insert(
                     id,
                     Live {
@@ -570,25 +583,32 @@ impl<S: Served> Link<Element, S> for Shell<S> {
     fn job(
         &mut self,
         worker: WorkerId,
-        job: Job<Element, S>,
-        names: Names<Element>,
+        (job, names): (Job<Element, S>, Names<Element>),
+        by: &impl Sends,
     ) -> Result<(), Defect> {
         let Some(live) = self.workers.get(&worker) else {
             return Err(Defect("a job for a worker the shell has no channel for"));
         };
-        live.jobs.send(ToWorker::Job(job, names)).map_err(|unsent| {
-            self.unsent.push(unsent.0);
-            Defect("a job for a worker whose thread has ended")
-        })
+        live.jobs
+            .send(ToWorker::Job(job, names), by)
+            .map_err(|unsent| {
+                self.unsent.push(unsent.0);
+                Defect("a job for a worker whose thread has ended")
+            })
     }
 
-    fn end(&mut self, worker: WorkerId, outcome: Outcome<Element, S>) -> Result<(), Defect> {
+    fn end(
+        &mut self,
+        worker: WorkerId,
+        outcome: Outcome<Element, S>,
+        by: &impl Sends,
+    ) -> Result<(), Defect> {
         let Some(live) = self.workers.remove(&worker) else {
             return Err(Defect("the end of a worker the shell has no channel for"));
         };
         // A worker's thread ends only at its end: after a panic it waits for
         // that end.
-        if let Err(unsent) = live.jobs.send(ToWorker::End(outcome)) {
+        if let Err(unsent) = live.jobs.send(ToWorker::End(outcome), by) {
             self.unsent.push(unsent.0);
             return Err(Defect("the end of a worker whose thread has ended"));
         }
@@ -613,12 +633,12 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         }
     }
 
-    fn ask(&mut self, asks: S::Asks) {
-        S::ask(&mut self.process, asks);
+    fn ask(&mut self, asks: S::Asks, by: &impl Sends) {
+        S::ask(&mut self.process, asks, by);
     }
 
-    fn release(&mut self, elements: Vec<UnopenedElement<Element>>) {
-        self.process.registering.release(elements);
+    fn release(&mut self, elements: Vec<UnopenedElement<Element>>, by: &impl Sends) {
+        self.process.registering.release(elements, by);
     }
 
     fn logged(&mut self, trace: Option<TraceId>, what: &'static str) {

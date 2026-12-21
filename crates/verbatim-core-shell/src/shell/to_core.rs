@@ -11,7 +11,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::{FromListener, FromOutpost, PeerGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
-use verbatim_recording::recorder::{Recorder, Stamped};
+use verbatim_recording::recorder::{Carrier, Hands, Recorder, Sends, Stamped, carrier};
 
 use crate::Lost;
 use crate::launch::Resources;
@@ -89,9 +89,10 @@ pub enum ToCore {
     PlaneFailed(std::io::Error),
 }
 
-/// Core's inbox with the process's recorder, which writes each item's
-/// `send` line on the sending thread and stamps it, so that no item is
-/// posted unrecorded and no sender reads a process-wide recorder.
+/// Core's inbox as Core's own thread posts to it, each item's `send` line
+/// written by what the thread hands on by, its turn or, before the first,
+/// its start, so that no item is posted unrecorded. Whatever else posts
+/// holds an [`OutsideInbox`].
 #[derive(Clone, Debug)]
 pub struct CoreInbox {
     inbox: Inbox<ToCore>,
@@ -105,6 +106,40 @@ impl CoreInbox {
         Self { inbox, recorder }
     }
 
+    /// Sends `item`, written in a `send` line by `by` and stamped by it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Inbox::send`].
+    pub fn send(&self, item: Item, by: &impl Hands) -> Result<(), Unposted<ToCore>> {
+        self.inbox.send(ToCore::Item(by.send(item)))
+    }
+
+    /// The inbox for what posts from outside Core's turns.
+    #[must_use]
+    pub fn outside(&self) -> OutsideInbox {
+        OutsideInbox {
+            inbox: self.inbox.clone(),
+            carrier: Carrier::of(self.recorder),
+        }
+    }
+
+    /// The process's recorder.
+    #[must_use]
+    pub fn recorder(&self) -> &'static Recorder {
+        self.recorder
+    }
+}
+
+/// Core's inbox as what is no turn of Core's posts to it: another thread, a
+/// callback, or a token's drop, whichever thread drops it.
+#[derive(Clone, Debug)]
+pub struct OutsideInbox {
+    inbox: Inbox<ToCore>,
+    carrier: Carrier<carrier::Inbox>,
+}
+
+impl OutsideInbox {
     /// Sends `item`, written in a `send` line on this thread and stamped
     /// by it.
     ///
@@ -112,7 +147,7 @@ impl CoreInbox {
     ///
     /// As [`Inbox::send`].
     pub fn send(&self, item: Item) -> Result<(), Unposted<ToCore>> {
-        self.inbox.send(ToCore::Item(self.recorder.send(item)))
+        self.inbox.send(ToCore::Item(self.carrier.send(item)))
     }
 
     /// The inbox itself, for what is not an item: an arrival's reader and
@@ -125,7 +160,7 @@ impl CoreInbox {
     /// The process's recorder.
     #[must_use]
     pub fn recorder(&self) -> &'static Recorder {
-        self.recorder
+        self.carrier.recorder()
     }
 }
 
@@ -204,19 +239,19 @@ pub(super) fn pipe_places(
     Some((place(Dir::ToChild), place(Dir::ToCore)))
 }
 
-/// Writes `frame` to a child's writer, its `send` line first, whether or
+/// Writes `frame` to a child's writer, its `send` line first, by `by`, whether or
 /// not its pipe is broken: a write's failure is a fact of the live shell
 /// alone, which no line tells and the replay needs not know. A write that
 /// fails leaves the end `Broken`, so that no message is given to a failed
 /// writer, which would take it for a defect of Core's.
 pub(super) fn write(
-    recorder: &Recorder,
     writer: &mut Writer,
     generation: PeerGeneration,
     frame: Vec<u8>,
+    by: &impl Sends,
 ) {
     if let Some(places) = &mut writer.places {
-        recorder.pipe_send(places.next_place());
+        by.pipe_send(places.next_place());
     }
     let WritingEnd::Pipe(pipe) = &mut writer.end else {
         return;

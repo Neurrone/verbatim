@@ -13,6 +13,8 @@ use crate::line::{
 };
 use crate::load::{Ending, LoadError, load_folder, load_log};
 use crate::raw::Raw;
+use crate::recorder::testing::TestLines as _;
+use crate::recorder::{Carrier, GuardianLines as _};
 
 #[test]
 fn a_take_of_a_stamp_no_line_holds_is_refused() {
@@ -315,22 +317,20 @@ fn a_folder_entry_that_is_no_part_of_a_recording_is_refused() {
 #[test]
 fn an_exit_line_loads_only_in_the_guardians_log() {
     let one = NonZeroU32::MIN;
-    let exit = || {
-        crate::recorder::Observed::Exit(crate::line::ExitLine {
-            pid: one,
-            created: crate::line::Got::Read(1),
-            code: crate::line::Got::Read(0),
-        })
+    let exit = || crate::line::ExitLine {
+        pid: one,
+        created: crate::line::Got::Read(1),
+        code: crate::line::Got::Read(0),
     };
     let guardian = crate::memory::Memory::start(LogId::Guardian).unwrap();
-    guardian.recorder.observe(exit);
+    Carrier::of(guardian.recorder).exit(exit);
     assert!(guardian.log().is_ok());
     let core = crate::memory::Memory::start(LogId::Core {
         pid: one,
         generation: one,
     })
     .unwrap();
-    core.recorder.observe(exit);
+    Carrier::of(core.recorder).exit(exit);
     assert!(core.log().is_err());
     let reader = crate::memory::Memory::start(LogId::Reader {
         role: ReaderRole::Outpost,
@@ -339,7 +339,7 @@ fn an_exit_line_loads_only_in_the_guardians_log() {
         peer: NonZeroU64::MIN,
     })
     .unwrap();
-    reader.recorder.observe(exit);
+    Carrier::of(reader.recorder).exit(exit);
     assert!(reader.log().is_err());
 }
 

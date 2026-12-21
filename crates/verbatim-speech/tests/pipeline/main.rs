@@ -28,6 +28,7 @@ mod settings;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use verbatim_recording::recorder::testing::by;
 
 use crossbeam_channel::{Receiver, unbounded};
 use verbatim_audio::SpeechLane;
@@ -122,10 +123,13 @@ fn what_runs_after_the_queued_follows_each_announced_queued() {
     let _ = harness.manager.speak(&harness.token, queued("two"));
     let recorder = Arc::clone(&harness.recorder);
     let (done_tx, done_rx) = unbounded();
-    harness.manager.after_queued(move || {
-        recorder.queued.lock().unwrap().push("after".to_owned());
-        let _ = done_tx.send(());
-    });
+    harness.manager.after_queued(
+        move || {
+            recorder.queued.lock().unwrap().push("after".to_owned());
+            let _ = done_tx.send(());
+        },
+        &by(),
+    );
     done_rx
         .recv_timeout(STEP_TIMEOUT)
         .expect("the queue thread answers");

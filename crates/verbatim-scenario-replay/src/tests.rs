@@ -2,6 +2,8 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
+use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Gap, Kind, Line};
@@ -18,7 +20,7 @@ fn written() -> Process {
         generation: NonZeroU32::MIN,
     })
     .unwrap();
-    memory.recorder.now(|| 5);
+    memory.recorder.clock(5);
     Process::of(memory.log().unwrap())
 }
 
@@ -150,7 +152,7 @@ fn a_thread_whose_thread_line_was_lost_is_named_by_the_root_parts_table() {
         });
     });
     loop {
-        match recorder.checkpoint_due() {
+        match Carrier::<carrier::Part>::of(recorder).due() {
             Checkpoints::Counting(_) => recorder.clock(7),
             Checkpoints::Due(due) => {
                 let state = Json::of(&serde_json::json!({})).unwrap();

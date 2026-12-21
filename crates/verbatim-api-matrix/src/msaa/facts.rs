@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use verbatim_live::reader::worker::cancel::{CancelWake, Cancelling, WorkerThread, end_all};
-use verbatim_live::reader::worker::{Done, Lease, Posted, ToWorker, spawn};
+use verbatim_live::reader::worker::{Done, InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{FromOutpost, Time};
@@ -16,9 +16,12 @@ use verbatim_reader_rules_rewrite::arena::Names;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::unrecorded;
 
-use crate::common::{Api, CLIENT, Child, Job, MockApp, Outcome, WAIT, batch, msaa_child, read};
+use crate::common::{
+    Api, CLIENT, Child, Job, MockApp, Outcome, WAIT, batch, msaa_child, never_unstarted, read,
+};
 use crate::messages::object;
 
 /// How soon a cancelled call's job answers: a cancel ends a call through
@@ -53,17 +56,23 @@ impl HeldCall {
         let (lease, leased) = Lease::new();
         let (jobs, taken) = mpsc::channel();
         let (answers, answered) = mpsc::channel();
-        let done = move |_: WorkerId, done: Done<FromOutpost>| match done {
+        let done = move |_: WorkerId, done: Done<FromOutpost>, _: &InTurn<'_>| match done {
             Done::Ran(outcome, _) => {
                 let _ = answers.send((Instant::now(), outcome));
             }
-            Done::Unstarted(error) => panic!("the worker did not start: {error}"),
             // Logged as a defect; no answer comes, which fails the wait.
             Done::Panicked => {}
         };
         let runs = Runs::Outpost(ReadsBy::Calls);
-        let thread = spawn(WorkerId::mint(2), runs, leased, taken, done, unrecorded())
-            .expect("a worker thread");
+        let thread = spawn(
+            WorkerId::mint(2),
+            runs,
+            leased,
+            taken,
+            (done, never_unstarted),
+            unrecorded(),
+        )
+        .expect("a worker thread");
         let notes = msaa_child(app.window(), Child::Notes.place().0);
         let send = |job: Job| {
             jobs.send(Posted::Stamped(Box::new(
@@ -141,10 +150,8 @@ impl HeldCall {
         drop(lease);
         // Its job answers once its call returns, if it has not already.
         let _ = answered.recv_timeout(WAIT);
-        jobs.send(Posted::Stamped(Box::new(unrecorded().send(ToWorker::End(
-            verbatim_reader_rules_rewrite::worker::Outcome::Done,
-        )))))
-        .expect("the worker waits");
+        // As a reader's clean end ends it.
+        drop(jobs);
         thread.join().expect("the worker ends, not unwound");
     }
 }
@@ -208,10 +215,8 @@ fn at_the_clean_end_a_workers_held_call_ends() {
             method,
         } = held;
         drop(lease);
-        jobs.send(Posted::Stamped(Box::new(unrecorded().send(ToWorker::End(
-            verbatim_reader_rules_rewrite::worker::Outcome::Done,
-        )))))
-        .expect("the worker waits");
+        // As a reader's clean end ends it.
+        drop(jobs);
         let origin = Instant::now();
         // On a thread of its own, so that a call no cancel ends fails the
         // test within a bound rather than holding it.

@@ -17,6 +17,7 @@ use crate::line::{Checkpoint, Json, Kind, Line, Part, PartName, Take};
 use crate::load::check::check;
 use crate::load::{Cut, Cuts, Ending, LoadError, Log, Span, header_of};
 use crate::memory::Memory;
+use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Checkpoints, Recorder, Window};
 use crate::utf16::Utf16;
 

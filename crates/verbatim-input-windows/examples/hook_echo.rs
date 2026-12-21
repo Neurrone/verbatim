@@ -37,6 +37,7 @@ fn main() {
     use verbatim_model::GestureId;
     use verbatim_process::link::{RootPort, Woke};
     use verbatim_process::port_queue::port_queue;
+    use verbatim_recording::recorder::{Carrier, unrecorded};
 
     let tables = Tables::for_layout(
         KeyboardLayout::Desktop,
@@ -52,7 +53,12 @@ fn main() {
         DecisionConfig::default(),
         tables.gesture_map(),
         (
-            KeyPorts::to_core(ring, speech, Arc::new(LastKey::new())),
+            KeyPorts::to_core(
+                ring,
+                speech,
+                Arc::new(LastKey::new()),
+                Carrier::of(unrecorded()),
+            ),
             // No view is published, so no key is held.
             ForegroundView::new().1,
             // No Core's thread stamps it, so it always reads waiting.
@@ -69,7 +75,7 @@ fn main() {
         match port.wait(Some(left)).expect("the port's wait") {
             Woke::Io(completion) if taker.woke(&completion) => {
                 for item in taker.take() {
-                    println!("{:?}", item.refused());
+                    println!("{:?}", item.item());
                 }
             }
             Woke::Io(_) | Woke::Inbox(_) => {}

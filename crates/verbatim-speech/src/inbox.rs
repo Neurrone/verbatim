@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
-use verbatim_recording::recorder::{Recorder, Stamped};
+use verbatim_recording::recorder::{Carrier, Hands, Recorder, Stamped, carrier};
 
 use crate::manager::QueueEvent;
 
@@ -36,21 +36,26 @@ impl QueueItem {
     /// keeps that order
     /// without making the cancel wait. The keyboard hook posts it to the
     /// queue's completion port itself.
-    /// It is the hook's post number `place` of the key.
+    /// It is the hook's post number `place` of the key, stamped by `hook`.
     #[must_use]
-    pub fn cancel_through(key: verbatim_model::KeySeq, place: u32) -> Self {
-        Self(Stamped::key(
-            key.get(),
-            place,
-            QueueEvent::Cancel(Some(key)),
-        ))
+    pub fn cancel_through(
+        hook: Carrier<carrier::Hook>,
+        key: verbatim_model::KeySeq,
+        place: u32,
+    ) -> Self {
+        Self(hook.stamp(key.get(), place, QueueEvent::Cancel(Some(key))))
     }
 
     /// Shift's toggle: pauses speech where it is, or resumes it when
-    /// paused. It is the hook's post number `place` of key `key`.
+    /// paused. It is the hook's post number `place` of key `key`, stamped by
+    /// `hook`.
     #[must_use]
-    pub fn toggle_pause(key: verbatim_model::KeySeq, place: u32) -> Self {
-        Self(Stamped::key(key.get(), place, QueueEvent::TogglePause))
+    pub fn toggle_pause(
+        hook: Carrier<carrier::Hook>,
+        key: verbatim_model::KeySeq,
+        place: u32,
+    ) -> Self {
+        Self(hook.stamp(key.get(), place, QueueEvent::TogglePause))
     }
 
     /// The key a key press's cancel names
@@ -167,17 +172,32 @@ impl SpeechInboxTaker for ChannelTaker {
     }
 }
 
-/// Posts `event` to `inbox`, giving it back when it was refused.
-pub(crate) fn post(inbox: &dyn SpeechInbox, event: QueueEvent) -> Result<(), QueueEvent> {
+/// Posts `event` to `inbox`, its `send` line written by `by`, giving it back
+/// when it was refused.
+pub(crate) fn post(
+    inbox: &dyn SpeechInbox,
+    event: QueueEvent,
+    by: &impl Hands,
+) -> Result<(), QueueEvent> {
     inbox
-        .post(QueueItem(inbox.recorder().send(event)))
-        .map_err(|item| item.0.refused())
+        .post(QueueItem(by.send(event)))
+        .map_err(|item| by.refused(item.0))
+}
+
+/// Posts `event` to `inbox` from outside a turn, as [`post`] does: from a
+/// thread of speech's own, or the settings dialog's.
+pub(crate) fn post_outside(inbox: &dyn SpeechInbox, event: QueueEvent) -> Result<(), QueueEvent> {
+    post(
+        inbox,
+        event,
+        &Carrier::<carrier::Inbox>::of(inbox.recorder()),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use verbatim_model::KeySeq;
-    use verbatim_recording::recorder::Stamp;
+    use verbatim_recording::recorder::{Carrier, Stamp, unrecorded};
 
     use super::QueueItem;
 
@@ -187,11 +207,12 @@ mod tests {
     #[test]
     fn a_keys_posts_are_stamped_by_the_key_and_only_its_cancel_names_it() {
         let key = KeySeq::new(12);
-        let cancel = QueueItem::cancel_through(key, 1);
+        let hook = Carrier::of(unrecorded());
+        let cancel = QueueItem::cancel_through(hook, key, 1);
         assert_eq!(cancel.0.stamp(), Stamp::Key { seq: 12, place: 1 });
         assert_eq!(cancel.cancels_through(), Some(key));
         assert_eq!(cancel.speaks(), None);
-        let toggle = QueueItem::toggle_pause(key, 2);
+        let toggle = QueueItem::toggle_pause(hook, key, 2);
         assert_eq!(toggle.0.stamp(), Stamp::Key { seq: 12, place: 2 });
         assert_eq!(toggle.cancels_through(), None);
         assert_eq!(toggle.speaks(), None);

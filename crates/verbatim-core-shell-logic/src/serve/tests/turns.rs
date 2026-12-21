@@ -132,7 +132,8 @@ fn woken_near_a_due(past: i64, item: Option<Input>) -> (Timed<String>, Timed<&'s
     let clock = Set(Arc::new(AtomicU64::new(1_000)));
     let read = clock.clone();
     let memory = Memory::clocked(LOG, Box::new(move || read.read())).unwrap();
-    let mut turns = LiveTurns::of_thread(clock.clone(), memory.recorder).expect("the one");
+    let mut turns =
+        LiveTurns::of_thread(clock.clone(), Carrier::of(memory.recorder)).expect("the one");
     let mut noted = Noted {
         reducer: a_reducer(),
         steps: Vec::new(),
@@ -206,9 +207,9 @@ fn a_timers_wake_is_taken_only_once_due() {
 #[test]
 fn a_key_after_a_panic_has_no_take() {
     let memory = Memory::start(LOG).unwrap();
-    let mut turns = LiveTurns::of_thread(Still, memory.recorder).expect("the one");
-    let Ok(((), start)) = Turn::start(&mut turns, Stamped::new(Stamp::Off, ()));
-    let key = |place, input| Stamped::key(7, place, Woke(input));
+    let mut turns = LiveTurns::of_thread(Still, Carrier::of(memory.recorder)).expect("the one");
+    let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
+    let key = |place, input| Stamped::made(Stamp::Key { seq: 7, place }, Woke(input));
     let mut shell = PanicsAtTheErrorSound {
         wakes: [Untaken::items([
             key(0, Input::ErrorLogged(None)),

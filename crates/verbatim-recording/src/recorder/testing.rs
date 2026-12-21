@@ -1,0 +1,76 @@
+//! Lines a test writes with no turn and no carrier, to fill a log. Behind the
+//! `test-support` feature, which only a dev-dependency enables.
+
+use serde::Serialize;
+
+use super::carrier::Start;
+use super::{Carrier, Recorder, Stamp, Stamped};
+use crate::ids::PipePlace;
+use crate::line::{Json, Kind, Unwritten};
+
+/// What a test hands items on by where nothing records and no turn is
+/// under way.
+#[must_use]
+pub fn by() -> Carrier<Start> {
+    Carrier::of(super::unrecorded())
+}
+
+/// What a test writes through a recorder of its own.
+pub trait TestLines {
+    /// Writes a read of the clock, `us`: a line that is no input.
+    fn clock(&self, us: u64);
+
+    /// Writes an input line, a `take` of nothing.
+    fn input(&self);
+
+    /// Hands `item` on in a `send` line.
+    fn send<T: Serialize>(&self, item: T) -> Stamped<T>;
+
+    /// Takes `given` in a `take` line.
+    fn take<T: Serialize>(&self, given: Stamped<T>) -> T;
+
+    /// Writes the `send` line of the message at `at`.
+    fn pipe_send(&self, at: PipePlace);
+
+    /// Writes the `unwritten` line `failed`.
+    fn unwritten(&self, failed: Unwritten);
+
+    /// Writes the `receive` line of the message `item`, read at `at`.
+    fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T>;
+}
+
+impl TestLines for Recorder {
+    fn clock(&self, us: u64) {
+        self.write_clock(us);
+    }
+
+    fn input(&self) {
+        self.take(Stamped::made(Stamp::Pass(1), ()));
+    }
+
+    fn send<T: Serialize>(&self, item: T) -> Stamped<T> {
+        let stamp = self.write_send(&mut || Json::of(&item));
+        Stamped::made(stamp, item)
+    }
+
+    fn take<T: Serialize>(&self, given: Stamped<T>) -> T {
+        let (stamp, item) = given.parts();
+        self.write_take(stamp, &mut || Json::of(&item));
+        item
+    }
+
+    fn pipe_send(&self, at: PipePlace) {
+        self.write_pipe_send(at);
+    }
+
+    fn unwritten(&self, failed: Unwritten) {
+        if let Self::On(log) = self {
+            log.write(&Kind::Unwritten(failed));
+        }
+    }
+
+    fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T> {
+        let stamp = self.write_receive(at, &mut || Json::of(&item));
+        Stamped::made(stamp, item)
+    }
+}

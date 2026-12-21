@@ -160,7 +160,7 @@ fn due(recorder: &Recorder) -> DueCheckpoint<'_> {
 fn fill(recorder: &Recorder) {
     loop {
         match recorder.checkpoint_due() {
-            Checkpoints::Counting(_) => recorder.clock(7),
+            Checkpoints::Counting(_) => recorder.write_clock(7),
             Checkpoints::Due(due) => break due.later(),
             Checkpoints::Never => panic!("no checkpoint will be due"),
         }
@@ -181,7 +181,7 @@ fn a_checkpoint_is_due_at_half_the_window_and_a_root_part_restarts_the_count() {
             left(recorder),
             500 - u64::try_from(taken(&memory) - start).unwrap()
         );
-        recorder.clock(7);
+        recorder.write_clock(7);
     }
     let state = Json::of(&serde_json::json!({"core": 1})).unwrap();
     assert!(due(recorder).write(state, Vec::new()).is_some());
@@ -201,7 +201,7 @@ fn a_checkpoint_is_due_at_half_the_window_and_a_root_part_restarts_the_count() {
             left(recorder),
             500 - u64::try_from(taken(&memory) - at).unwrap()
         );
-        recorder.clock(7);
+        recorder.write_clock(7);
     }
     due(recorder).later();
 }
@@ -241,7 +241,7 @@ fn a_rings_checkpoint_falls_due_at_half_its_capacity_in_frame_bytes() {
     );
     while written() - start < half {
         assert_eq!(left(recorder), half - (written() - start));
-        recorder.clock(7);
+        recorder.write_clock(7);
     }
     due(recorder).later();
 }
@@ -281,7 +281,7 @@ fn a_sink_keeping_every_line_has_no_checkpoint_due() {
     })
     .unwrap();
     for _ in 0..100 {
-        memory.recorder.clock(7);
+        memory.recorder.write_clock(7);
     }
     assert!(matches!(
         memory.recorder.checkpoint_due(),
@@ -308,7 +308,7 @@ fn a_root_part_holds_the_thread_table_and_its_threads_minted_ids() {
             .unwrap();
         std::thread::Builder::new()
             .name("pool".to_owned())
-            .spawn_scoped(scope, || recorder.clock(1))
+            .spawn_scoped(scope, || recorder.write_clock(1))
             .unwrap()
             .join()
             .unwrap();
@@ -368,16 +368,16 @@ impl verbatim_windows_calls::api::ClockApi for At {
 #[test]
 fn a_thread_has_one_turns_at_a_time() {
     use verbatim_windows_calls::api::LiveTurns;
-    let turns = || LiveTurns::of_thread(At(0), unrecorded());
+    let turns = || LiveTurns::of_thread(At(0), Carrier::of(unrecorded()));
     let first = turns().expect("the thread's first");
-    assert!(turns().is_none(), "a second beside it");
-    assert!(turns().is_none(), "a third, the second's ask over");
+    assert!(turns().is_err(), "a second beside it");
+    assert!(turns().is_err(), "a third, the second's ask over");
     std::thread::scope(|scope| {
-        let other = scope.spawn(|| turns().is_some());
+        let other = scope.spawn(|| turns().is_ok());
         assert!(other.join().unwrap(), "another thread's own");
     });
     drop(first);
-    assert!(turns().is_some(), "free again");
+    assert!(turns().is_ok(), "free again");
 }
 
 /// A thread's timer is taken by one `take` line, whose time is the turn's,
@@ -396,7 +396,7 @@ fn a_timers_wake_before_its_due_writes_no_line() {
     )
     .unwrap();
     let opened = |clock: u64| {
-        let mut turns = LiveTurns::of_thread(At(clock), memory.recorder).unwrap();
+        let mut turns = LiveTurns::of_thread(At(clock), Carrier::of(memory.recorder)).unwrap();
         let mut woken = Untaken::<()>::due(50);
         let Ok(opened) = woken.open(&mut turns);
         opened.map(|opened| match opened {

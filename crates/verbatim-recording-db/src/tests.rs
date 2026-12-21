@@ -3,6 +3,7 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
+use verbatim_recording::recorder::testing::TestLines as _;
 
 use rusqlite::Connection;
 use verbatim_recording::files::Disk;
@@ -11,7 +12,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, Json, Pass};
 use verbatim_recording::load::{BLOBS, LoadError, SegmentName, load_folder};
 use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::Observed;
+use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _};
 use verbatim_recording::seal::SealError;
 use verbatim_recording::utf16::Utf16;
 use verbatim_recording::video::{VideoEnd, VideoLine, line_text};
@@ -61,8 +62,8 @@ fn recorded_folder(folder: &Path, pid: u32) -> LogId {
         let Ok(_) = disk.read(&Utf16::of_path(&path).unwrap());
     }
     memory.recorder.clock(1_765_300_000_000_000);
-    memory.recorder.observe(|| {
-        Observed::Pass(Pass {
+    Carrier::of(memory.recorder).observe(|| {
+        Ok(Observed::Pass(Pass {
             n: 3,
             at: 1_765_300_000_000_001,
             padding: 480,
@@ -70,7 +71,7 @@ fn recorded_folder(folder: &Path, pid: u32) -> LogId {
             hash: 0xABCD,
             underrun: false,
             inputs: Json::of(&serde_json::json!([{"say": 1}])).unwrap(),
-        })
+        }))
     });
     let stamped = memory.recorder.send(7_u8);
     memory.recorder.take(stamped);

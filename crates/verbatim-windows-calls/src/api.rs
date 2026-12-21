@@ -28,6 +28,7 @@
 //! compiler enforces it").
 
 mod call;
+pub mod carrier;
 mod gate;
 mod replay;
 mod shape;
@@ -40,6 +41,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 
 use crate::blob::{BlobRef, Hash, Kept};
+use crate::ids::PipePlace;
 use crate::json::Json;
 use crate::object::{ObjectId, RefId};
 use crate::utf16::Utf16;
@@ -57,6 +59,7 @@ pub use others::{
 pub use uia::{UiaApi, UiaCacheApi, UiaCacheCall, UiaCacheKind, UiaCall, UiaKind};
 
 pub use call::Call;
+pub use carrier::{Hands, Sends};
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 #[cfg(feature = "test-support")]
 pub use replay::Unrecorded;
@@ -90,6 +93,27 @@ pub trait Writes: Debug + Sync {
 
     /// Writes a reference's `release` line.
     fn release(&self, held: ObjectRef, only: Only);
+
+    /// Writes the `send` line of a hand-off whose item `item` writes, and
+    /// gives its stamp: [`Stamp::Off`] when nothing was written.
+    fn send(&self, item: &mut dyn FnMut() -> Result<Json, serde_json::Error>, only: Only) -> Stamp;
+
+    /// Writes the `send` line of the message at `at`, about to be written
+    /// to its pipe.
+    fn pipe_send(&self, at: PipePlace, only: Only);
+
+    /// Writes the `unwritten` line of the write of the message at `at`,
+    /// which failed as it was made, with `error`.
+    fn unwritten(&self, at: PipePlace, error: &std::io::Error, only: Only);
+
+    /// Writes the `receive` line of the message read at `at`, whose content
+    /// `item` writes, and gives its stamp, as [`Writes::send`] does.
+    fn receive(
+        &self,
+        at: PipePlace,
+        item: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+        only: Only,
+    ) -> Stamp;
 
     /// Writes the `take` line of a hand-off of `stamp`, whose item `item`
     /// writes where no line holds it, and gives the line's time; none when

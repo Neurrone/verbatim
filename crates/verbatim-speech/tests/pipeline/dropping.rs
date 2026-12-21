@@ -1,6 +1,7 @@
 //! Speech dropped or held: a cancel, stale speech Core names, and a pause.
 
 use std::time::Duration;
+use verbatim_recording::recorder::testing::by;
 
 use verbatim_model::{CallerUtteranceId, KeySeq, UtteranceEnding, UtteranceId};
 
@@ -16,7 +17,7 @@ fn a_cancel_wakes_a_driver_waiting_for_its_synthesizer() {
     let waiting = harness.manager.speak(&harness.token, queued("wait"));
     assert_eq!(recv_started(&harness.started), "wait");
 
-    harness.manager.control().cancel();
+    harness.manager.control().cancel(&by());
 
     assert_eq!(
         harness
@@ -81,26 +82,33 @@ fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
     let playing = CallerUtteranceId::FIRST;
     let (stale, kept) = (playing.next(), playing.next().next());
     let key = KeySeq::new(1);
-    harness
-        .manager
-        .say_as(&harness.token, playing, said("playing"), (key, TRACE));
+    harness.manager.say_as(
+        &harness.token,
+        playing,
+        said("playing"),
+        (key, TRACE),
+        &by(),
+    );
     assert_eq!(recv_started(&harness.started), "playing");
     harness
         .manager
-        .say_as(&harness.token, stale, said("stale"), (key, TRACE));
+        .say_as(&harness.token, stale, said("stale"), (key, TRACE), &by());
     harness
         .manager
-        .say_as(&harness.token, kept, said("kept"), (key, TRACE));
+        .say_as(&harness.token, kept, said("kept"), (key, TRACE), &by());
 
     harness
         .manager
         .control()
-        .drop_utterances(vec![stale.id(), UtteranceId(99)]);
+        .drop_utterances(vec![stale.id(), UtteranceId(99)], &by());
     harness.finish.send(()).unwrap();
     assert_eq!(recv_started(&harness.started), "kept");
     // Its ending first, so that nothing but the named one is handed on.
     harness.recorder.endings_through(playing.id());
-    harness.manager.control().drop_utterances(vec![kept.id()]);
+    harness
+        .manager
+        .control()
+        .drop_utterances(vec![kept.id()], &by());
 
     let own = harness.manager.speak(&harness.token, queued("own"));
     assert_eq!(

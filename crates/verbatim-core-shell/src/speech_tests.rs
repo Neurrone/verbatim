@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::time::Instant;
+use verbatim_recording::recorder::{Carrier, unrecorded};
 
 use std::sync::Mutex;
 use verbatim_config::{ConfigValue, SpeechConfig};
@@ -42,7 +43,7 @@ fn told() -> ToCoreEvents<Heard> {
     ToCoreEvents {
         sink: Heard::default(),
         ledger: std::sync::Arc::new(crate::latency::Ledger::new(last_key)),
-        recorder: verbatim_recording::recorder::unrecorded(),
+        lines: Carrier::of(unrecorded()),
     }
 }
 
@@ -180,7 +181,7 @@ fn started_speechs_records_are_the_planes_answer() {
         record: None,
     };
     let queue = port_queue().expect("speech's port");
-    let inboxes = (core, plane.inbox());
+    let inboxes = (core.outside(), plane.inbox());
     let _speech = super::Speech::start(start, queue, inboxes, ledger.clone()).expect("speech");
 
     let cause = Cause::new(trace(17), Began::Key(Time(1_000)), Time(1_100));
@@ -292,7 +293,7 @@ fn an_utterances_progress_is_written_as_speech_lines() {
     })
     .expect("a recorder");
     let mut events = told();
-    events.recorder = memory.recorder;
+    events.lines = Carrier::of(memory.recorder);
     let now = Instant::now();
     let next = UtteranceId(CORES.0 + 1);
     events.utterance_queued(CORES, trace(1), "hello", now);

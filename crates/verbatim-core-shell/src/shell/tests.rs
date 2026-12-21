@@ -5,6 +5,9 @@ use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
+use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::testing::by;
+use verbatim_recording::recorder::{Carrier, carrier};
 
 use super::to_core::{Writer, WritingEnd};
 use super::{CoreShell, Detached, ToCore};
@@ -46,12 +49,7 @@ fn a_broken_pipe_takes_later_writes_with_no_defect() {
     let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
     let defects = crate::tests::defects_logged(|| {
         for _ in 0..2 {
-            super::to_core::write(
-                verbatim_recording::recorder::unrecorded(),
-                &mut writer,
-                generation,
-                vec![0; 8],
-            );
+            super::to_core::write(&mut writer, generation, vec![0; 8], &by());
         }
     });
     assert_eq!(defects, 0);
@@ -162,6 +160,7 @@ fn the_io_threads_or_the_planes_failure_fails_cores_wait() {
         let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
         shell
             .inbox
+            .outside()
             .inbox()
             .send(failure(std::io::Error::other(message)))
             .expect("Core's inbox takes it");
@@ -186,6 +185,7 @@ fn readiness_sets_the_named_event() {
         &mut shell,
         verbatim_core_rewrite::Effect::Ready,
         crate::tests::now(),
+        &by(),
         &mut inline,
     );
     assert!(inline.is_empty(), "{inline:?}");
@@ -251,6 +251,7 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
     let launched = shell.launched(
         verbatim_core_rewrite::LaunchTicket::fixture(GENERATION),
         resources,
+        &by(),
     );
     let [Input::Launched(open, _)] = <[Input; 1]>::try_from(launched).expect("one input") else {
         panic!("the child is told launched");
@@ -277,12 +278,14 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
             verbatim_protocol::peer::end::EndWhy::Hung,
         ),
         crate::tests::now(),
+        &by(),
         &mut inline,
     );
     let Ok(()) = crate::Shell::apply(
         &mut shell,
         verbatim_core_rewrite::Effect::ClosePipe(open),
         crate::tests::now(),
+        &by(),
         &mut inline,
     );
 }
@@ -298,7 +301,7 @@ fn inputs_of(
         let Brought::Item(item) = brought else {
             panic!("no timer is due");
         };
-        match crate::Shell::take(shell, item, &NoSteps) {
+        match crate::Shell::take(shell, item, &NoSteps, &by()) {
             crate::Taken::Inputs(taken) => inputs.extend(taken),
             crate::Taken::Release(lost) => panic!("no thread is lost: {lost:?}"),
         }
@@ -437,10 +440,10 @@ fn a_writes_completion_ends_no_wait() {
     };
     shell.table.insert(GENERATION, writer, child);
     super::to_core::write(
-        verbatim_recording::recorder::unrecorded(),
         shell.table.writer(GENERATION).expect("its writer"),
         GENERATION,
         vec![0; FRAME],
+        &by(),
     );
     let read = std::thread::spawn(move || {
         let mut frame = vec![0; FRAME];
@@ -480,7 +483,7 @@ fn what_the_inbox_holds_is_taken_in_the_order_its_lines_say() {
     .expect("a memory recorder");
     let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
     let ended = Arrived::Ended(memory.recorder.send(super::Item::Ended(GENERATION)));
-    let inbox = shell.inbox.inbox().clone();
+    let inbox = shell.inbox.outside().inbox().clone();
     for item in [
         ToCore::from(ended),
         ToCore::Item(memory.recorder.send(super::Item::Hooked)),
@@ -542,7 +545,8 @@ fn a_message_to_a_broken_pipe_has_its_send_line() {
     };
     drop(theirs);
     for _ in 0..3 {
-        super::to_core::write(memory.recorder, &mut writer, GENERATION, vec![0; 8]);
+        let by = Carrier::<carrier::Start>::of(memory.recorder);
+        super::to_core::write(&mut writer, GENERATION, vec![0; 8], &by);
     }
     assert!(matches!(writer.end, WritingEnd::Broken));
     let lines = memory.log().expect("the log loads").lines;
@@ -593,7 +597,11 @@ fn an_exit_held_before_the_quit_is_kept() {
         super::Item::Exited(super::Exit(GENERATION)),
         super::Item::Quit,
     ] {
-        shell.inbox.send(item).expect("Core's inbox takes it");
+        shell
+            .inbox
+            .outside()
+            .send(item)
+            .expect("Core's inbox takes it");
     }
     // The first is the last turn's; the rest are held.
     let woken = crate::Waits::wait(&mut shell, None).expect("Core's wait");
@@ -650,7 +658,7 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
     shell.dumps = super::dumping::tests::dumping(&folder);
     let apply = |shell: &mut CoreShell<NoWindows, Detached>, effect| {
         let mut inline = Vec::new();
-        let Ok(()) = crate::Shell::apply(shell, effect, crate::tests::now(), &mut inline);
+        let Ok(()) = crate::Shell::apply(shell, effect, crate::tests::now(), &by(), &mut inline);
         assert!(inline.is_empty(), "{inline:?}");
     };
     let ticket = LaunchTicket::fixture(GENERATION);

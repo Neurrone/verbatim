@@ -132,7 +132,7 @@ impl SettingsHost {
         reason = "a post fails only because the speech queue has ended, handing the event back"
     )]
     fn post(&self, event: QueueEvent) -> Result<(), SynthError> {
-        crate::inbox::post(&*self.queue_tx, event)
+        crate::inbox::post_outside(&*self.queue_tx, event)
             .map_err(|_| SynthError::Unavailable("speech pipeline stopped".to_owned()))
     }
 }
@@ -184,7 +184,7 @@ impl SpeechSettingsHost for SettingsHost {
     }
 
     fn switch_synthesizer(&self, id: &SynthId, done: SwitchDone) {
-        if let Err(QueueEvent::SwitchSynth { reply, .. }) = crate::inbox::post(
+        if let Err(QueueEvent::SwitchSynth { reply, .. }) = crate::inbox::post_outside(
             &*self.queue_tx,
             QueueEvent::SwitchSynth {
                 id: id.clone(),

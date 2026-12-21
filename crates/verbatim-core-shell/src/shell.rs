@@ -38,7 +38,7 @@ use std::time::Duration;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_core_shell_logic::{inbox, live};
 use verbatim_log::{Category, SpanKind};
-use verbatim_windows_calls::api::{LiveTurns, Stamped, Turn, Untaken};
+use verbatim_windows_calls::api::{Hands, LiveTurns, Sends, Stamped, Turn, Untaken};
 
 use verbatim_live::core_shell::door::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
@@ -79,7 +79,7 @@ pub use dumping::{Dumps, NOTHING_TRACED};
 #[cfg(test)]
 pub(crate) use start::test_pipe;
 pub use start::{Start, Unstarted};
-pub use to_core::{CoreInbox, Exit, FromChild, Item, Live, ToCore, Woken};
+pub use to_core::{CoreInbox, Exit, FromChild, Item, Live, OutsideInbox, ToCore, Woken};
 use to_core::{Waking, Writer, WritingEnd};
 use verbatim_recording::recorder::Recorder;
 use waiting::{Came, Waiting};
@@ -174,9 +174,10 @@ pub fn run_core(
         link,
         pipe,
         fault,
-        recorder,
+        before,
         dumps,
     } = start;
+    let recorder = before.recorder();
     fault.hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
     let (stamp, started, exiting, stops) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting);
@@ -189,17 +190,20 @@ pub fn run_core(
         control,
         (watched, fault, dumps),
         recorder,
-        |port, core| Attached::start(((keys, keyboard, core_thread), speech, menu), port, core),
+        |port, core| {
+            let devices = ((keys, keyboard, core_thread), speech, menu);
+            Attached::start(devices, port, core, &before)
+        },
     )?;
-    crate::core_exit::connect(shell.inbox.clone());
-    let errors = shell.inbox.clone();
+    crate::core_exit::connect(shell.inbox.outside());
+    let errors = shell.inbox.outside();
     verbatim_live::core_shell::door::run::on_error(move |line| {
         // Refused only as the process ends.
         let _ = errors.send(Item::ErrorLogged { line });
     });
-    let _stops = watch_stops(stops, &shell.inbox)?;
-    let mut turns = LiveTurns::of_thread(verbatim_live::System, recorder)
-        .ok_or_else(|| std::io::Error::other("this thread's turns are open already"))?;
+    let _stops = watch_stops(stops, &shell.inbox.outside())?;
+    let mut turns = LiveTurns::of_thread(verbatim_live::System, before)
+        .map_err(|_before| std::io::Error::other("this thread's turns are open already"))?;
     let Ok((started_with, mut turn)) = Turn::start(&mut turns, reducing);
     let Reducing {
         settings,
@@ -232,7 +236,7 @@ pub fn run_core(
 /// Waits on the guardian's two stop events on Windows' pool, each wait's
 /// callback posting its stop to Core's inbox and nothing else, as an exit
 /// wait's does. The waits are held for the process's life.
-fn watch_stops(stops: Stops, inbox: &CoreInbox) -> std::io::Result<[ExitWait; 2]> {
+fn watch_stops(stops: Stops, inbox: &OutsideInbox) -> std::io::Result<[ExitWait; 2]> {
     let Stops { quit, replaced } = stops;
     let wait = |event: OwnedHandle, stop: Stop| {
         let inbox = inbox.clone();
@@ -314,8 +318,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     ) -> Result<Self, Unstarted> {
         let mut port = RootPort::<ToCore>::new()?;
         let inbox = CoreInbox::new(port.inbox(), recorder);
-        let io = start_io(inbox.clone())?;
-        let plane = ControlPlane::start_on(pipe, keyboard, forward_to(inbox.clone()))
+        let io = start_io(inbox.outside())?;
+        let plane = ControlPlane::start_on(pipe, keyboard, forward_to(inbox.outside()))
             .map_err(Unstarted::ControlPipe)?;
         let frames = plane.inbox();
         let devices = attach(&mut port, (&inbox, &frames))?;
@@ -398,22 +402,23 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
         &mut self,
         effect: Effect,
         now: Time,
+        by: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), Infallible> {
         self.watched.traced(trace_of(&effect));
         verbatim_log::under(SpanKind::Effect, trace_of(&effect), || {
-            self.make(effect, now, inline);
+            self.make(effect, now, by, inline);
         });
         Ok(())
     }
 
-    fn take<S: crate::Steps>(&mut self, woken: Woken, reducer: &S) -> Taken {
+    fn take<S: crate::Steps>(&mut self, woken: Woken, reducer: &S, by: &impl Hands) -> Taken {
         // The exits taken before were stepped, so their processes close.
         self.stepped_exits.clear();
         Taken::Inputs(match woken.0 {
             Waking::Message(generation, message) => vec![message.input(generation)],
             Waking::Undecoded(frame) => vec![Input::Undecoded(frame.generation)],
-            Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources),
+            Waking::Item(Item::Launched(ticket, resources)) => self.launched(ticket, resources, by),
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
             Waking::Item(Item::Exited(exit)) => self.exited(&exit),
             Waking::Item(Item::ProgramExited(run)) => self.program_exited(run),
@@ -421,7 +426,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
             Waking::Item(Item::Ended(generation) | Item::Unjoined(generation)) => {
                 vec![Input::PipeEnded(generation)]
             }
-            Waking::Item(Item::Strayed(generation)) => self.strayed(generation),
+            Waking::Item(Item::Strayed(generation)) => self.strayed(generation, by),
             Waking::Item(Item::Spoke(progress)) => vec![Input::SpeechProgress(progress)],
             Waking::Item(Item::Hooked) => vec![Input::Hooked],
             Waking::Item(Item::Control(control)) => self.control(control, reducer),
@@ -522,21 +527,22 @@ fn given(next: ToCore) -> std::io::Result<Stamped<Woken>> {
 
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Makes `effect` of the step made at `now`, pushing the inputs its
-    /// making gives at once.
-    fn make(&mut self, effect: Effect, now: Time, inline: &mut Vec<Input>) {
+    /// making gives at once, the lines of what it hands on written by `by`,
+    /// the step's turn.
+    fn make(&mut self, effect: Effect, now: Time, by: &impl Sends, inline: &mut Vec<Input>) {
         match effect {
             Effect::Send(sending) => {
                 let (generation, message, window) = sending.into_parts();
-                self.send(generation, &message, window, inline);
+                self.send(generation, &message, window, by, inline);
             }
             Effect::Watch(runs) => {
                 for run in runs.iter() {
-                    self.watch(*run);
+                    self.watch(*run, by);
                 }
             }
-            Effect::ClosePipe(open) => self.close_pipe(open.close()),
+            Effect::ClosePipe(open) => self.close_pipe(open.close(), by),
             Effect::Launch(ticket, kind) => {
-                self.launcher.launch(ticket, kind, self.inbox.clone());
+                self.launcher.launch(ticket, kind, self.inbox.outside());
             }
             Effect::Open(generation, run) => inline.push(self.open(generation, run)),
             Effect::EndChild(generation, why) => self.end_child(generation, why),
@@ -548,7 +554,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             }
             Effect::Log(_, decision) => crate::log::decision(&decision),
             Effect::Gesture(_, raised) => crate::log::gesture(&raised),
-            Effect::Play(earcon, trace) => self.devices.play(earcon, trace),
+            Effect::Play(earcon, trace) => self.devices.play(earcon, trace, by),
             Effect::Ready => {
                 verbatim_log::info!(Category::Processes, "Core is ready");
                 self.ready.set(&mut self.acts);
@@ -563,7 +569,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 let _ = self.frames.post(crate::control::job_frame(started));
             }
             Effect::Answer(answer) => answer.give(),
-            Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer),
+            Effect::AnswerAfterSpeech(answer) => self.devices.after_speech(answer, by),
             Effect::ShowMenu => {
                 if self.devices.show_menu(MenuAt::CentreOfDesktop) == MenuPosted::Ended {
                     verbatim_log::handled!(
@@ -572,13 +578,16 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                     );
                 }
             }
-            Effect::Exit(leaving, trace) => self.exit(leaving, trace),
+            Effect::Exit(leaving, trace) => self.exit(leaving, trace, by),
             Effect::Say(id, key, speech, unsaid) => {
                 let path = unsaid.said(now);
-                self.devices.speak(SpeechEffect::say(id, key, speech, path));
+                self.devices
+                    .speak(SpeechEffect::say(id, key, speech, path), by);
             }
-            Effect::StopAllSpeech => self.devices.speak(SpeechEffect::stop_all()),
-            Effect::DropStaleSpeech(ids) => self.devices.speak(SpeechEffect::drop_stale(ids)),
+            Effect::StopAllSpeech => self.devices.speak(SpeechEffect::stop_all(), by),
+            Effect::DropStaleSpeech(ids) => {
+                self.devices.speak(SpeechEffect::drop_stale(ids), by);
+            }
             // Today's speech speaks under the settings it started with:
             // configuration profiles come with the speech reducer.
             Effect::Profiles(stack) => {
@@ -708,7 +717,7 @@ const fn trace_of(effect: &Effect) -> Option<TraceId> {
 /// The plane's sink: each request it forwards posted to Core's inbox, and
 /// its failure as the end of Core's wait. A request Core's inbox refuses,
 /// as the process ends, is dropped, and its token's drop answers it.
-fn forward_to(core: CoreInbox) -> CoreSink {
+fn forward_to(core: OutsideInbox) -> CoreSink {
     Box::new(move |forwarded| {
         let _ = match crate::control::control_of(forwarded) {
             Ok(control) => core.send(Item::Control(control)),
@@ -719,7 +728,7 @@ fn forward_to(core: CoreInbox) -> CoreSink {
 
 /// Starts the shell I/O thread, which reads every child's message pipe and
 /// hands what it reads to `core`, and returns its inbox.
-fn start_io(core: CoreInbox) -> std::io::Result<Inbox<ReadControl<FromChild>>> {
+fn start_io(core: OutsideInbox) -> std::io::Result<Inbox<ReadControl<FromChild>>> {
     let (made, port) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("verbatim-core-io".to_owned())

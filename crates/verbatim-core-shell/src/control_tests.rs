@@ -5,7 +5,8 @@
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use verbatim_windows_calls::api::{MenuAt, MenuEnded, MenuPosted};
+use verbatim_recording::recorder::testing::by;
+use verbatim_windows_calls::api::{Hands, MenuAt, MenuEnded, MenuPosted};
 
 use crate::windows::IgnoredProcesses;
 use verbatim_control::client::Client;
@@ -164,7 +165,7 @@ fn taken<D: Devices>(shell: &mut CoreShell<NoWindows, D>, reducer: &Reducer) -> 
     let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     let woken = the_item(woken);
-    match shell.take(woken, reducer) {
+    match shell.take(woken, reducer, &by()) {
         Taken::Inputs(inputs) => inputs,
         Taken::Release(lost) => panic!("no thread is lost: {lost:?}"),
     }
@@ -318,7 +319,11 @@ fn each_quit_source_stops_the_hook_and_steps_how_core_leaves() {
         Item::Stop(Stop::Quit),
         Item::Stop(Stop::Replaced),
     ] {
-        shell.inbox.send(item).expect("Core's inbox takes it");
+        shell
+            .inbox
+            .outside()
+            .send(item)
+            .expect("Core's inbox takes it");
         taken_by.push(taken(&mut shell, &reducer));
     }
     let leaving = |inputs: &[Input]| match inputs {
@@ -366,6 +371,7 @@ fn an_outposts_end_reaches_an_event_subscriber() {
     let Ok(()) = shell.apply(
         Effect::OutpostEnded(program, end),
         crate::tests::now(),
+        &by(),
         &mut inline,
     );
     assert!(inline.is_empty());
@@ -424,7 +430,7 @@ fn an_entrys_start_reaches_an_event_subscriber() {
         let effect = Effect::Started(started);
         assert_eq!(super::trace_of(&effect), Some(trace));
         let mut inline = Vec::new();
-        let Ok(()) = shell.apply(effect, crate::tests::now(), &mut inline);
+        let Ok(()) = shell.apply(effect, crate::tests::now(), &by(), &mut inline);
         assert!(inline.is_empty());
         assert_eq!(
             client.next_frame().expect("a frame"),
@@ -457,7 +463,7 @@ impl Noting {
 impl Devices for Noting {
     type MenuEnding = ();
 
-    fn speak(&self, _: crate::speech::SpeechEffect) {}
+    fn speak(&self, _: crate::speech::SpeechEffect, _: &impl Hands) {}
 
     fn drain_keys(&mut self) {
         let answered = self
@@ -474,7 +480,7 @@ impl Devices for Noting {
         None
     }
 
-    fn after_speech(&self, answer: verbatim_core_rewrite::IdleAnswer) {
+    fn after_speech(&self, answer: verbatim_core_rewrite::IdleAnswer, _: &impl Hands) {
         answer.give();
     }
 
@@ -486,11 +492,16 @@ impl Devices for Noting {
         self.note("stop keys".to_owned());
     }
 
-    fn play(&mut self, earcon: Earcon, trace: TraceId) {
+    fn play(&mut self, earcon: Earcon, trace: TraceId, _: &impl Hands) {
         self.note(format!("play {earcon:?} {trace}"));
     }
 
-    fn farewell(&mut self, _: TraceId, _: std::time::Instant) -> crate::shell::Heard {
+    fn farewell(
+        &mut self,
+        _: TraceId,
+        _: std::time::Instant,
+        _: &impl Hands,
+    ) -> crate::shell::Heard {
         self.note("farewell".to_owned());
         crate::shell::Heard::Heard
     }
@@ -577,6 +588,7 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     let line = Some("listener-1.1:7".parse().expect("a trace id"));
     shell
         .inbox
+        .outside()
         .send(Item::ErrorLogged { line })
         .expect("Core's inbox takes it");
     let mut inputs = taken(&mut shell, &reducer);
@@ -585,7 +597,7 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     assert!(inputs.is_empty(), "{inputs:?}");
     let plays = |effect: &Effect| matches!(effect, Effect::Play(Earcon::Error, _));
     for effect in effects.into_iter().filter(plays) {
-        let Ok(()) = shell.apply(effect, crate::tests::now(), &mut Vec::new());
+        let Ok(()) = shell.apply(effect, crate::tests::now(), &by(), &mut Vec::new());
     }
     assert_eq!(*noted.lock().expect("noted"), ["play Error listener-1.1:7"]);
 }
@@ -602,6 +614,7 @@ fn each_steps_view_is_published_to_the_devices_before_its_effects() {
     let line = Some("listener-1.1:7".parse().expect("a trace id"));
     shell
         .inbox
+        .outside()
         .send(Item::ErrorLogged { line })
         .expect("Core's inbox takes it");
     let inputs = taken(&mut shell, &reducer);
@@ -650,7 +663,7 @@ fn a_line_written_making_an_effect_shows_its_trace() {
     open.send(&mut effects, ask, None);
     for effect in effects {
         let ((), lines) = logged(|| {
-            let Ok(()) = shell.apply(effect, crate::tests::now(), &mut Vec::new());
+            let Ok(()) = shell.apply(effect, crate::tests::now(), &by(), &mut Vec::new());
         });
         let traces: Vec<_> = lines.iter().map(|line| line.trace).collect();
         assert_eq!(traces, [Some(trace)], "{lines:?}");
@@ -697,12 +710,13 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
     let reducer = reducer();
     shell
         .inbox
+        .outside()
         .send(Item::ReleaseHeldKeys(crate::Lost::GuiLoopEnded))
         .expect("Core's inbox takes it");
     let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     let woken = the_item(woken);
-    let Taken::Release(lost) = shell.take(woken, &reducer) else {
+    let Taken::Release(lost) = shell.take(woken, &reducer, &by()) else {
         panic!("the loop's loss is taken between turns");
     };
     assert_eq!(lost, crate::Lost::GuiLoopEnded);
@@ -731,7 +745,11 @@ fn a_self_posted_failure_is_stepped_as_it_is_taken() {
         verbatim_protocol::peer::PeerGeneration(verbatim_protocol::peer::fixtures::request(3));
     let mut inputs = Vec::new();
     for item in [Item::Unwaited(generation), Item::Unjoined(generation)] {
-        shell.inbox.send(item).expect("Core's inbox takes it");
+        shell
+            .inbox
+            .outside()
+            .send(item)
+            .expect("Core's inbox takes it");
         inputs.push(format!("{:?}", taken(&mut shell, &reducer)));
     }
     assert_eq!(

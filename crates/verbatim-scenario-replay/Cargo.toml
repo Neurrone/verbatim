@@ -25,6 +25,7 @@ verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }
 
 [lints]

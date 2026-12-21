@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use verbatim_model::{KeySeq, Utterance, UtteranceEnding, UtteranceId};
+use verbatim_recording::recorder::Hands;
 
 use crate::SwitchDone;
 use crate::driver::SpeechSequence;
@@ -62,9 +63,10 @@ pub struct SpeechControl {
 }
 
 impl SpeechControl {
-    /// Cancels current and queued speech, and ends a pause.
-    pub fn cancel(&self) {
-        let _ = inbox::post(&*self.inbox, QueueEvent::Cancel(None));
+    /// Cancels current and queued speech, and ends a pause, its line written
+    /// by `by`.
+    pub fn cancel(&self, by: &impl Hands) {
+        let _ = inbox::post(&*self.inbox, QueueEvent::Cancel(None), by);
     }
 
     /// Posts a key press's cancel for key press `key`
@@ -75,7 +77,7 @@ impl SpeechControl {
     /// which), is the caller's to post again or drop.
     #[must_use]
     pub fn cancel_through(&self, key: KeySeq) -> bool {
-        inbox::post(&*self.inbox, QueueEvent::Cancel(Some(key))).is_ok()
+        inbox::post_outside(&*self.inbox, QueueEvent::Cancel(Some(key))).is_ok()
     }
 
     /// Whether the speech queue still takes what is posted
@@ -92,7 +94,7 @@ impl SpeechControl {
     /// to post again or drop.
     #[must_use]
     pub fn toggle_pause(&self) -> bool {
-        inbox::post(&*self.inbox, QueueEvent::TogglePause).is_ok()
+        inbox::post_outside(&*self.inbox, QueueEvent::TogglePause).is_ok()
     }
 
     /// Drops the utterances `ids`, each where the queue still holds it, as
@@ -101,9 +103,10 @@ impl SpeechControl {
     /// synthesizer and the mixer, everything handed on is stopped, speech
     /// handed on after it included, where NVDA speaks that
     /// speech again (`docs/parity/focus-events.md`, "When speech is cut
-    /// off"). An id the queue no longer holds is ignored.
-    pub fn drop_utterances(&self, ids: Vec<UtteranceId>) {
-        let _ = inbox::post(&*self.inbox, QueueEvent::Drop(ids));
+    /// off"). An id the queue no longer holds is ignored. Its line is written
+    /// by `by`.
+    pub fn drop_utterances(&self, ids: Vec<UtteranceId>, by: &impl Hands) {
+        let _ = inbox::post(&*self.inbox, QueueEvent::Drop(ids), by);
     }
 }
 

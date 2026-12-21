@@ -10,6 +10,8 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
+use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::WindowHandle;
@@ -130,7 +132,7 @@ impl Threads {
             };
             let state = Json::of(&RootPart { root: &root, shell }).unwrap();
             loop {
-                match recorder.checkpoint_due() {
+                match Carrier::<carrier::Part>::of(recorder).due() {
                     Checkpoints::Counting(_) => recorder.clock(1),
                     Checkpoints::Due(due) => {
                         due.write(state, parts).unwrap();
@@ -147,7 +149,8 @@ impl Threads {
     fn part(&mut self, name: &str, part: PartName, state: String) {
         self.on(name, move |recorder| {
             let state = serde_json::value::RawValue::from_string(state).unwrap();
-            recorder.part(part, Json::of(&state).unwrap()).unwrap();
+            let lines = Carrier::<carrier::Part>::of(recorder);
+            lines.part(part, Json::of(&state).unwrap()).unwrap();
         });
     }
 }

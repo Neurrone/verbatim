@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use verbatim_live::reader::events::{self, Hearing};
 use verbatim_live::reader::platform::{Element, WinPlatform, end, worker};
-use verbatim_live::reader::worker::{Done, Lease, Posted, ToWorker, spawn};
+use verbatim_live::reader::worker::{Done, InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{FollowGroup, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -38,6 +38,8 @@ use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::registration::Following;
 use verbatim_reader_rules_rewrite::run::{Opened, Run};
 use verbatim_reader_rules_rewrite::worker::{OpenedFollow, Opening, OutpostJob};
+use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_win32::threads::{MayBlock, Mta};
 
 pub use mock::MockApp;
@@ -309,6 +311,12 @@ pub fn hung_after(
     (held, second)
 }
 
+/// What a worker that could not start tells: the test fails.
+#[expect(clippy::needless_pass_by_value, reason = "the shape `spawn` takes")]
+pub fn never_unstarted(_: WorkerId, error: String, _: &Carrier<carrier::Start>) {
+    panic!("the worker did not start: {error}");
+}
+
 /// What `job` gives on a worker on a thread of its own when the root lets
 /// go of its lease while mockapp holds the job's first provider call: the
 /// provider method held, and the job's outcome. `job` is made once
@@ -321,9 +329,8 @@ pub fn abandoned(
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let (answers, answered) = mpsc::channel();
-    let send = move |_: WorkerId, done: Done<FromOutpost>| match done {
+    let send = move |_: WorkerId, done: Done<FromOutpost>, _: &InTurn<'_>| match done {
         Done::Ran(outcome, _) => answers.send(outcome).expect("the test waits"),
-        Done::Unstarted(error) => panic!("the worker did not start: {error}"),
         // The worker logged its job's panic as a defect; no answer comes,
         // which fails the test's wait for it.
         Done::Panicked => {}
@@ -333,7 +340,7 @@ pub fn abandoned(
         Runs::Outpost(ReadsBy::Calls),
         leased,
         jobs,
-        send,
+        (send, never_unstarted),
         verbatim_recording::recorder::unrecorded(),
     )
     .expect("a worker thread");
@@ -366,10 +373,8 @@ pub fn abandoned(
     drop(lease);
     app.release();
     let outcome = answered.recv_timeout(WAIT).expect("the worker answers");
-    to.send(Posted::Stamped(Box::new(
-        verbatim_recording::recorder::unrecorded().send(ToWorker::End(Outcome::Done)),
-    )))
-    .expect("the worker waits");
+    // As a reader's clean end ends it.
+    drop(to);
     thread.join().expect("the worker ends");
     (held, outcome)
 }

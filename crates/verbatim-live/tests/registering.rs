@@ -14,6 +14,8 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::sync::mpsc;
+use verbatim_live::reader::worker::InTurn;
+use verbatim_recording::recorder::{Carrier, carrier};
 
 use verbatim_live::reader::events::{Hearing, Registering};
 use verbatim_live::reader::platform::{Element, WinApis, end, worker};
@@ -119,10 +121,10 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
         let (answer, answers) = mpsc::channel();
         let registering = Registering::<FromOutpost>::start(
             &hearing,
-            move |made| {
+            move |made, _: &InTurn<'_>| {
                 let _ = answer.send(made);
             },
-            || panic!("no registration item panics here"),
+            |_: &InTurn<'_>| panic!("no registration item panics here"),
         )
         .expect("the registration thread");
         let (lease, leased) = verbatim_live::Lease::new();
@@ -141,16 +143,20 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
             .window_element(desktop, &[])
             .expect("the desktop's element");
         let root = lines(memory).last().expect("the element's answer").th;
-        registering.register(Following {
-            number,
-            elements: vec![FollowedElement {
-                element: UnopenedElement::of::<WinApis>(element),
-                window: desktop,
-            }],
-            group: FollowGroup::Base,
-            trace: verbatim_protocol::peer::fixtures::TRACE,
-        });
-        registering.unregister(number);
+        let by = Carrier::<carrier::Start>::of(recorder);
+        registering.register(
+            Following {
+                number,
+                elements: vec![FollowedElement {
+                    element: UnopenedElement::of::<WinApis>(element),
+                    window: desktop,
+                }],
+                group: FollowGroup::Base,
+                trace: verbatim_protocol::peer::fixtures::TRACE,
+            },
+            &by,
+        );
+        registering.unregister(number, &by);
         let answered = answers.recv().expect("the registration's answer");
         // A stray, once the removal is made: its release follows it there.
         let stray = platform

@@ -7,6 +7,8 @@ use verbatim_model::Pid;
 
 use crate::ids::LogId;
 use crate::memory::Memory;
+use crate::recorder::testing::TestLines as _;
+use crate::recorder::{Carrier, GuardianLines as _};
 use crate::utf16::Utf16;
 use verbatim_windows_calls::api::{
     MsaaCallback, Objects, ProcessApi, Recorded, WinEventApi, WinEventSink,
@@ -267,12 +269,10 @@ fn exit_codes_are_read_from_cores_calls_and_the_guardians_lines() {
     recorded.exit_code(&process).unwrap().unwrap();
     drop(process);
     let guardian = Memory::start(LogId::Guardian).unwrap();
-    guardian.recorder.observe(|| {
-        crate::recorder::Observed::Exit(crate::line::ExitLine {
-            pid: NonZeroU32::new(9).unwrap(),
-            created: crate::line::Got::Read(3),
-            code: crate::line::Got::Read(1),
-        })
+    Carrier::of(guardian.recorder).exit(|| crate::line::ExitLine {
+        pid: NonZeroU32::new(9).unwrap(),
+        created: crate::line::Got::Read(3),
+        code: crate::line::Got::Read(1),
     });
     let logs = [core.log().unwrap(), guardian.log().unwrap()];
     assert_eq!(

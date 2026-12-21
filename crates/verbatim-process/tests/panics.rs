@@ -21,6 +21,7 @@ use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_process::child::end_without_detach;
 use verbatim_process::panics::{KeyHookThread, Policy, catching, install};

@@ -475,6 +475,7 @@ mod tests {
         Windows,
     };
     use verbatim_recording::recorder::Recorder;
+    use verbatim_recording::recorder::testing::TestLines as _;
     use verbatim_recording::utf16::Utf16;
     use verbatim_test_log::logged;
     use verbatim_test_temp::TempFolder;

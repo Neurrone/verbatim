@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
+use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_core_rewrite::ToChild;
 use verbatim_model::objects::MsaaIds;
@@ -129,7 +130,8 @@ fn a_write_that_failed_as_it_was_made_stops_the_reader_there() {
     });
     let mut bench = bench(&world);
     let mut left = Left::default();
-    let made = shell::make(&mut bench, send_then_start(), &mut left);
+    let start = bench.before();
+    let made = shell::make(&mut bench, send_then_start(), &start, &mut left);
     assert!(matches!(made, Err(Stopped::PipeClosed)), "{made:?}");
     assert_eq!(bench.did(), [], "neither the message nor the worker");
     assert_eq!(left.effects.len(), 1, "the worker's start, left unmade");
@@ -145,7 +147,8 @@ fn a_write_that_was_made_is_made_in_the_replay() {
     let Logged { world, judge, .. } = world_of(|memory| memory.recorder.pipe_send(FIRST));
     let mut bench = bench(&world);
     let mut left = Left::default();
-    let made = shell::make(&mut bench, send_then_start(), &mut left);
+    let start = bench.before();
+    let made = shell::make(&mut bench, send_then_start(), &start, &mut left);
     assert!(made.is_ok(), "{made:?}");
     assert_eq!(bench.did(), [Did::Sent(told()), Did::Started(1)]);
     assert!(

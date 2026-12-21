@@ -17,6 +17,7 @@ use super::{
     Replayed, Source, Stamp, Unmade, Writes,
 };
 use crate::blob::{BlobRef, Hash};
+use crate::ids::PipePlace;
 use crate::json::Json;
 use crate::object::{ObjectId, RefId, ThreadNo, as_text};
 use crate::start::FileRead;
@@ -207,6 +208,27 @@ impl Writes for Written {
         if let ObjectRef::Id { object, reference } = held {
             self.push(Kind::Release(Release { reference, object }));
         }
+    }
+
+    fn send(&self, _: &mut dyn FnMut() -> Result<Json, serde_json::Error>, _: Only) -> Stamp {
+        panic!("the API's tests hand nothing on")
+    }
+
+    fn pipe_send(&self, at: PipePlace, _: Only) {
+        panic!("the API's tests write no pipe: {at:?}")
+    }
+
+    fn unwritten(&self, at: PipePlace, _: &std::io::Error, _: Only) {
+        panic!("the API's tests write no pipe: {at:?}")
+    }
+
+    fn receive(
+        &self,
+        at: PipePlace,
+        _: &mut dyn FnMut() -> Result<Json, serde_json::Error>,
+        _: Only,
+    ) -> Stamp {
+        panic!("the API's tests read no pipe: {at:?}")
     }
 
     fn take(

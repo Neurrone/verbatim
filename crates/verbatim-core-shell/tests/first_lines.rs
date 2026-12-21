@@ -13,6 +13,7 @@
 )]
 
 use std::num::NonZeroU32;
+use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_core_shell::first;
 use verbatim_core_shell_logic::start::Reducing;

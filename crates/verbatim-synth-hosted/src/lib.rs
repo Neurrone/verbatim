@@ -82,8 +82,7 @@ use std::time::{Duration, Instant};
 use verbatim_log::{self as log, Category};
 use verbatim_recording::hash::fnv1a;
 use verbatim_recording::line::{Json, Synth};
-use verbatim_recording::recorder::Observed;
-use verbatim_recording::recorder::Recorder;
+use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
 use verbatim_model::UtteranceId;
 use verbatim_process::clock::now_us;
@@ -141,8 +140,8 @@ struct Host {
     silent_since: Instant,
     /// Ends the process when dropped.
     contained: Contained,
-    /// The process's recorder.
-    recorder: &'static Recorder,
+    /// What writes its commands and answers to the process's recording.
+    lines: Carrier<carrier::Speech>,
 }
 
 /// What a wait for the host brought.
@@ -345,7 +344,7 @@ impl Host {
             draining: VecDeque::new(),
             silent_since: Instant::now(),
             contained,
-            recorder,
+            lines: Carrier::of(recorder),
         };
         match host.next(None) {
             Ok(Next::Message(FromHost::Ready(description))) => Ok((host, description)),
@@ -376,9 +375,8 @@ impl Host {
         }
         let deadline = self.hung_at();
         let commands = &mut self.commands;
-        self.recorder.observe_json(|| {
-            Json::of(message).map(|command| Observed::Synth(Synth::Command(command)))
-        });
+        self.lines
+            .observe(|| Json::of(message).map(|command| Observed::Synth(Synth::Command(command))));
         stamped(now_us, || {
             write_by(commands, deadline, |buffer| {
                 put_frame(buffer, |body| encode_to_host(message, body))
@@ -426,12 +424,12 @@ impl Host {
         let Self {
             replies,
             read,
-            recorder,
+            lines,
             ..
         } = self;
         let taken = replies.take(|parts| {
             let message = decode_from_host(parts.body, parts.raw)?;
-            recorder.observe_json(|| {
+            lines.observe(|| {
                 Json::of(&answer(&message)).map(|answer| Observed::Synth(Synth::Answer(answer)))
             });
             read.push_back(message);

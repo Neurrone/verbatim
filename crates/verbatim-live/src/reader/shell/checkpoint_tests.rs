@@ -9,6 +9,7 @@ use std::cell::Cell;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::mpsc;
 use std::time::Duration;
+use verbatim_recording::recorder::testing::TestLines as _;
 
 use verbatim_log::LineKind;
 use verbatim_process::overlapped::{End, Flow, pipe};
@@ -23,7 +24,7 @@ use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Checkpoint, Kind, Part, PartName, Sent, Take};
 use verbatim_recording::load::{Log, usable};
 use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::{Checkpoints, Window};
+use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, Window, carrier};
 use verbatim_test_log::logged;
 
 use super::super::{Shell, Started};
@@ -62,7 +63,7 @@ fn shell(memory: &'static Memory) -> Shell<FromListener> {
 /// Writes lines until a checkpoint is due.
 fn fill(memory: &Memory) {
     loop {
-        match memory.recorder.checkpoint_due() {
+        match Carrier::<carrier::Part>::of(memory.recorder).due() {
             Checkpoints::Counting(_) => memory.recorder.clock(1),
             Checkpoints::Due(due) => break due.later(),
             Checkpoints::Never => panic!("no checkpoint will be due"),
@@ -72,7 +73,7 @@ fn fill(memory: &Memory) {
 
 /// Whether a checkpoint is due, the token put off.
 fn due(memory: &Memory) -> bool {
-    match memory.recorder.checkpoint_due() {
+    match Carrier::<carrier::Part>::of(memory.recorder).due() {
         Checkpoints::Due(due) => {
             due.later();
             true
@@ -202,8 +203,9 @@ fn a_quiet_turn_writes_a_whole_checkpoint() {
         let before = hand_offs(&memory.log().expect("the log loads"));
         shell.between(&quiet);
         // Each worker takes its end after its item.
+        let by = Carrier::<carrier::Start>::of(memory.recorder);
         for id in [held, abandoned] {
-            Link::end(&mut shell, id, Outcome::Done).expect("a worker");
+            Link::end(&mut shell, id, Outcome::Done, &by).expect("a worker");
         }
         for ended in std::mem::take(&mut shell.ended) {
             ended.into_thread().join().expect("the worker ends");
@@ -260,7 +262,10 @@ fn a_registrar_that_panicked_writes_no_part() {
             move |of: &u64| *of == id,
             1,
         );
-        shell.process.registering.unregister(request(1));
+        shell
+            .process
+            .registering
+            .unregister(request(1), &Carrier::<carrier::Start>::of(memory.recorder));
         registrations_settled();
         drop(fault);
         fill(memory);

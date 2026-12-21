@@ -18,7 +18,7 @@ use std::convert::Infallible;
 use verbatim_core_shell_logic::checkpoint::{ChildFacts, ShellFacts, root_state};
 use verbatim_log::Category;
 use verbatim_protocol::peer::PeerGeneration;
-use verbatim_recording::recorder::Checkpoints;
+use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, carrier};
 
 use super::to_core::Writer;
 use super::{CoreShell, Devices};
@@ -28,7 +28,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Writes Core's root part from `reducer` when one is due and Core is
     /// quiet.
     pub(super) fn checkpoint<S: crate::Steps>(&self, reducer: &S) {
-        let Checkpoints::Due(due) = self.recorder.checkpoint_due() else {
+        let Checkpoints::Due(due) = Carrier::<carrier::Part>::of(self.recorder).due() else {
             return;
         };
         let saved = match reducer.saved() {

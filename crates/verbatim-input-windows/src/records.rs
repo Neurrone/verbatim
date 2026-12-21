@@ -15,7 +15,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::json;
 use verbatim_model::{CoreReading, HookForeground, KeySeq};
 use verbatim_recording::line::{Json, KeyRecord};
-use verbatim_recording::recorder::{Observed, Recorder};
+use verbatim_recording::recorder::{Carrier, KeyLines as _, Recorder, carrier};
 
 /// How many records the ring holds: more keys than a stalled Core can be
 /// sent in its own ring.
@@ -86,7 +86,7 @@ impl KeyRing {
 /// Core's end of the ring, which writes each record.
 pub struct KeyRecords {
     ring: Consumer<(Raw, Decided, u64)>,
-    recorder: &'static Recorder,
+    lines: Carrier<carrier::Hook>,
 }
 
 impl std::fmt::Debug for KeyRecords {
@@ -100,10 +100,9 @@ impl KeyRecords {
     pub fn drain(&mut self) {
         while let Ok((raw, decided, dropped)) = self.ring.pop() {
             if let Some(dropped) = NonZeroU64::new(dropped) {
-                self.recorder.lost(dropped);
+                self.lines.lost(dropped);
             }
-            self.recorder
-                .observe_json(|| Ok(Observed::Key(record(raw, decided)?)));
+            self.lines.key(|| record(raw, decided));
         }
     }
 
@@ -112,7 +111,7 @@ impl KeyRecords {
     pub(crate) fn end(&mut self, ended: &KeyRing) {
         self.drain();
         if let Some(dropped) = NonZeroU64::new(ended.dropped) {
-            self.recorder.lost(dropped);
+            self.lines.lost(dropped);
         }
     }
 }
@@ -127,7 +126,7 @@ pub(crate) fn ends(recorder: &'static Recorder) -> Option<(KeyRing, KeyRecords)>
         KeyRing { ring, dropped: 0 },
         KeyRecords {
             ring: taken,
-            recorder,
+            lines: Carrier::of(recorder),
         },
     ))
 }
@@ -219,9 +218,7 @@ mod tests {
         records.drain();
         ring.dropped = 3;
         records.end(&ring);
-        memory
-            .recorder
-            .observe(|| Observed::Key(record(raw(0x42), Decided::PassedOn).unwrap()));
+        Carrier::of(memory.recorder).key(|| record(raw(0x42), Decided::PassedOn));
         assert_eq!(
             memory.written().unwrap(),
             [

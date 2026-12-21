@@ -39,14 +39,15 @@ use verbatim_reader_rules_rewrite::registration::{
 use verbatim_reader_rules_rewrite::role::{FollowRegistered, Hears, ListenerAnswer};
 use verbatim_reader_rules_rewrite::win_event::{DesktopHook, hooked_tell, set_hooks};
 use verbatim_recording::line::{Json, PartName};
-use verbatim_recording::recorder::Recorder;
+use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{
-    EventNumbers, LiveTurns, MsaaCallback, Recorded, Turn, UiaSink, WinEventSink,
+    EventNumbers, Hands, LiveTurns, MsaaCallback, Recorded, Turn, UiaSink, WinEventSink,
 };
 
 use crate::reader::platform::{Element, WinApis};
+use crate::reader::worker::InTurn;
 
 /// Where callbacks hand what they heard, `D`: the root's inbox.
 pub type Deliver<D> = Arc<dyn Fn(D) + Send + Sync>;
@@ -241,6 +242,9 @@ enum Asked<S: Registers> {
     Release(Vec<UnopenedElement<Element>>),
 }
 
+/// Where the registration thread tells an item's `T`, in the item's turn.
+type Tell<T> = Arc<dyn Fn(T, &InTurn<'_>) + Send + Sync>;
+
 /// The registrations of the process, made on its one registration thread,
 /// `verbatim_uia`'s registering thread, which also releases what a thread
 /// that must stay responsive dropped (`CallbackApis::blocking`): each ask the root
@@ -257,11 +261,11 @@ pub struct Registering<S: Registers> {
     /// Each callback's way to the root.
     hearing: Hearing<S::Delivered>,
     /// Where each registration's answer goes, from the registration thread.
-    answer: Arc<dyn Fn(S::Answer) + Send + Sync>,
+    answer: Tell<S::Answer>,
     /// What the registration thread tells the main thread at a panic in
     /// one of its items.
-    panicked: Arc<dyn Fn() + Send + Sync>,
-    /// The process's recorder, which each ask is written to.
+    panicked: Arc<dyn Fn(&InTurn<'_>) + Send + Sync>,
+    /// The process's recorder, which each part is written to.
     recorder: &'static Recorder,
 }
 
@@ -315,16 +319,16 @@ thread_local! {
 impl<S: Registers> Registering<S> {
     /// Has the registration thread make its client, and waits until it is
     /// made, so that the root's first registration waits for no start;
-    /// each answer goes to
-    /// `answer`, from the thread.
+    /// each answer goes to `answer`, from the thread, in its ask's turn, as
+    /// a panic does to `panicked`.
     ///
     /// # Errors
     ///
     /// The thread could not start, or could not make its client.
     pub fn start(
         hearing: &Hearing<S::Delivered>,
-        answer: impl Fn(S::Answer) + Send + Sync + 'static,
-        panicked: impl Fn() + Send + Sync + 'static,
+        answer: impl Fn(S::Answer, &InTurn<'_>) + Send + Sync + 'static,
+        panicked: impl Fn(&InTurn<'_>) + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let recorder = hearing.recorder();
         let (ready, started) = mpsc::channel();
@@ -341,7 +345,7 @@ impl<S: Registers> Registering<S> {
                     // An earlier reader's are let go first: a thread holds
                     // one at a time.
                     *turns = None;
-                    *turns = LiveTurns::of_thread(System, recorder);
+                    *turns = LiveTurns::of_thread(System, Carrier::of(recorder)).ok();
                     let id = registrars
                         .last_key_value()
                         .map_or(1, |(last, _)| last.wrapping_add(1));
@@ -373,21 +377,22 @@ impl<S: Registers> Registering<S> {
         self.id
     }
 
-    /// Has the thread make `registration`, after everything asked before.
-    pub fn register(&self, registration: S::Registration) {
-        self.ask(Asked::Register(registration));
+    /// Has the thread make `registration`, after everything asked before,
+    /// the ask's line written by `by`.
+    pub fn register(&self, registration: S::Registration, by: &impl Hands) {
+        self.ask(Asked::Register(registration), by);
     }
 
     /// Has the thread remove the follow `number`'s registrations, after
-    /// everything asked before.
-    pub fn unregister(&self, number: RequestNumber) {
-        self.ask(Asked::Unregister(number));
+    /// everything asked before, as [`Registering::register`] asks.
+    pub fn unregister(&self, number: RequestNumber, by: &impl Hands) {
+        self.ask(Asked::Unregister(number), by);
     }
 
     /// Has the thread release `elements`, which no worker keeps, after
-    /// everything asked before.
-    pub fn release(&self, elements: Vec<UnopenedElement<Element>>) {
-        self.ask(Asked::Release(elements));
+    /// everything asked before, as [`Registering::register`] asks.
+    pub fn release(&self, elements: Vec<UnopenedElement<Element>>, by: &impl Hands) {
+        self.ask(Asked::Release(elements), by);
     }
 
     /// Has the thread write the registration part after everything asked
@@ -414,12 +419,12 @@ impl<S: Registers> Registering<S> {
         }
     }
 
-    /// Writes `asked` in a `send` line, and has the thread take and make it,
+    /// Writes `asked` in a `send` line by `by`, and has the thread take and make it,
     /// after everything asked of the thread before, under `catching`. Work
     /// the thread cannot take is kept, with its elements, never released on
     /// this thread. After a panic of an item, only releases are made.
-    fn ask(&self, asked: Asked<S>) {
-        let stamped = self.recorder.send(asked);
+    fn ask(&self, asked: Asked<S>, by: &impl Hands) {
+        let stamped = by.send(asked);
         let hearing = self.hearing.clone();
         let answer = Arc::clone(&self.answer);
         let panicked = Arc::clone(&self.panicked);
@@ -437,7 +442,7 @@ impl<S: Registers> Registering<S> {
                     std::mem::forget(stamped);
                     return;
                 };
-                let Ok((asked, _turn)) = Turn::start(turns, stamped);
+                let Ok((asked, turn)) = Turn::start(turns, stamped);
                 let serving = match serving {
                     Serving::Making(mut served) => {
                         let made = catching("a reader's registration item", || {
@@ -447,7 +452,8 @@ impl<S: Registers> Registering<S> {
                                 "a registration item panics at its fault point"
                             );
                             let Served { registrar, api } = &mut served;
-                            take::<S>(registrar, api, may_block, &hearing, &*answer, asked);
+                            let answer = |made| answer(made, &turn);
+                            take::<S>(registrar, api, may_block, &hearing, &answer, asked);
                         });
                         match made {
                             Ok(()) => Serving::Making(served),
@@ -455,7 +461,7 @@ impl<S: Registers> Registering<S> {
                                 log::defect!(Category::Events, edge = caught.edge,
                                     message = caught.message(),
                                     "a registration item panicked; the reader ends, its registrations kept");
-                                panicked();
+                                panicked(&turn);
                                 Serving::Panicked(served)
                             }
                         }
@@ -521,7 +527,10 @@ fn registration_part(registrar: &Registrar<WinApis>, recorder: &'static Recorder
     match state {
         // A lost line leaves the checkpoint not whole, which the loader
         // tells.
-        Ok(state) => drop(recorder.part(PartName::Registrations, state)),
+        Ok(state) => {
+            let part = Carrier::<carrier::Part>::of(recorder);
+            let _written = part.part(PartName::Registrations, state);
+        }
         Err(why) => log::defect!(
             Category::Events,
             why,
@@ -688,297 +697,4 @@ fn win_event_sink(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    use verbatim_reader_rules_rewrite::event::Listened;
-
-    use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaApi as _, WindowsApi};
-
-    use verbatim_log::{self as log, Category};
-    use verbatim_model::TraceId;
-    use verbatim_model::objects::{FollowGroup, objid};
-    use verbatim_protocol::peer::FromOutpost;
-    use verbatim_protocol::peer::fixtures::{TRACE, request};
-    use verbatim_reader_rules_rewrite::registration::{FollowHeard, Following, Registrar};
-    use verbatim_recording::recorder::unrecorded;
-    use verbatim_test_log::{Line, logged};
-    use verbatim_win32::threads::{MayBlock, Mta};
-
-    use windows::Win32::UI::WindowsAndMessaging::{
-        EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE,
-    };
-
-    use super::{Asked, Hearing, forbid_com, take, win_event_sink};
-    use crate::System;
-    use crate::reader::platform::Element;
-
-    /// Callbacks of a reader's, which hand what they hear nowhere.
-    fn hearing() -> Hearing<FollowHeard<Element>> {
-        Hearing::new(std::sync::Arc::new(|_| {}), TRACE.origin(), unrecorded())
-    }
-
-    /// The trace each of `lines` shows.
-    fn traces(lines: &[Line]) -> Vec<Option<TraceId>> {
-        lines.iter().map(|line| line.trace).collect()
-    }
-
-    /// What the callback of an event says of dropping it shows the event's
-    /// own trace, the next event's another.
-    #[test]
-    fn a_dropped_events_line_shows_the_events_trace() {
-        let hearing = hearing();
-        let (begun, lines) = logged(|| {
-            let numbers = hearing.numbers();
-            [1, 2].map(|event| {
-                hearing.event(numbers.next(), |trace| {
-                    log::handled!(Category::Uia, event, "an event is dropped");
-                    trace
-                })
-            })
-        });
-        assert_eq!(begun[0], TRACE);
-        assert_ne!(begun[0], begun[1]);
-        assert_eq!(traces(&lines), begun.map(Some));
-    }
-
-    /// Each `WinEvent` writes one line under its own trace, the one the
-    /// listener's filter drops too: here a move of the desktop window's
-    /// client, which it drops, then a focus on it, which it keeps.
-    #[test]
-    fn each_win_event_kept_or_dropped_writes_one_line_under_its_trace() {
-        let (handed, kept) = std::sync::mpsc::channel();
-        let hearing: Hearing<Listened<Element>> = Hearing::new(
-            std::sync::Arc::new(move |heard| {
-                if let Listened::WinEvent(tell) = heard {
-                    let _ = handed.send(tell.trace);
-                }
-            }),
-            TRACE.origin(),
-            unrecorded(),
-        );
-        let Ok(desktop) = WindowsApi::desktop(&mut System);
-        let desktop = desktop.expect("the desktop window");
-        let window = isize::try_from(desktop.get()).expect("a handle");
-        let api = Rc::new(RefCell::new(Recorded::new(System, unrecorded())));
-        let sink = win_event_sink(&api, &hearing);
-        let ((), lines) = logged(|| {
-            for event in [EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_FOCUS] {
-                sink.deliver(MsaaCallback::WinEvent {
-                    event,
-                    window,
-                    object: objid::CLIENT,
-                    child: 7,
-                    thread: 0,
-                    time: 0,
-                });
-            }
-        });
-        let said: Vec<_> = (lines.iter())
-            .map(|line| {
-                let kept = line.fields.iter().find(|(name, _)| *name == "kept");
-                (line.message.as_str(), kept.map(|(_, kept)| kept.as_str()))
-            })
-            .collect();
-        let received = "WinEvent received";
-        assert_eq!(said, [(received, Some("false")), (received, Some("true"))]);
-        let handed: Vec<_> = kept.try_iter().map(Some).collect();
-        let traces = traces(&lines);
-        assert_eq!(traces[0], Some(TRACE));
-        assert_ne!(traces[0], traces[1]);
-        assert_eq!(traces[1..], handed);
-    }
-
-    /// What is written while a follow is registered shows the trace it was
-    /// asked for.
-    #[test]
-    fn a_registrations_lines_show_the_trace_that_asked() {
-        let lines = MayBlock::spawn("registering".to_owned(), |may_block| {
-            let mta = Mta::join().expect("the apartment");
-            let live = crate::Live::new(mta, crate::Charge::Unleased).expect("a client");
-            let mut api = Recorded::new(live, unrecorded());
-            let following = Following {
-                number: request(1),
-                elements: Vec::new(),
-                group: FollowGroup::Base,
-                trace: TRACE,
-            };
-            let ((), lines) = logged(|| {
-                take::<FromOutpost>(
-                    &mut Registrar::default(),
-                    &mut api,
-                    may_block,
-                    &hearing(),
-                    &|_| log::info!(Category::Uia, "registered"),
-                    Asked::Register(following),
-                );
-            });
-            crate::reader::platform::end_api(api).leave();
-            lines
-        })
-        .expect("a thread")
-        .join()
-        .expect("the registering thread");
-        assert_eq!(traces(&lines), [Some(TRACE)]);
-    }
-
-    /// A panic in an item of the registration thread's tells the main
-    /// thread once; from then on the registrar makes only releases, a
-    /// registration asked after is dropped unanswered, and its end keeps
-    /// what it registered.
-    #[test]
-    fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
-        use std::sync::mpsc;
-
-        use verbatim_reader_rules_rewrite::platform::{
-            ReadsBy, Runs, UnopenedElement, Windows as _,
-        };
-        use verbatim_recording::ids::{LogId, ReaderRole};
-        use verbatim_recording::line::Kind;
-        use verbatim_recording::memory::Memory;
-
-        use super::Registering;
-        use crate::reader::platform::{WinApis, end, worker};
-
-        let memory = Memory::start(LogId::Reader {
-            role: ReaderRole::Outpost,
-            pid: std::num::NonZeroU32::MIN,
-            generation: std::num::NonZeroU32::MIN,
-            peer: std::num::NonZeroU64::MIN,
-        })
-        .expect("the test's recorder");
-        let memory: &'static Memory = Box::leak(Box::new(memory));
-        let recorder = memory.recorder;
-        let release_lines = || {
-            let log = memory.log().expect("the log");
-            let lines = log.lines.into_iter().map(|numbered| numbered.line);
-            lines
-                .filter(|line| matches!(line.kind, Kind::Release(_)))
-                .count()
-        };
-        let (answered, released, fault) = std::thread::spawn(move || {
-            let mta = Mta::join().expect("the apartment");
-            let hearing = Hearing::<FollowHeard<Element>>::new(
-                std::sync::Arc::new(|_| {}),
-                TRACE.origin(),
-                recorder,
-            );
-            let (answer, answers) = mpsc::channel();
-            let (told, panics) = mpsc::channel();
-            let registering = Registering::<FromOutpost>::start(
-                &hearing,
-                move |made| {
-                    let _ = answer.send(made);
-                },
-                // Told inside the item, on the registration thread.
-                move || {
-                    let held = super::LiveTurns::of_thread(System, recorder).is_none();
-                    let _ = told.send(held);
-                },
-            )
-            .expect("the registration thread");
-            let id = registering.id;
-            let fault = verbatim_faults::arm(
-                verbatim_faults::Fault::RegistrationItemPanics,
-                move |of: &u64| *of == id,
-                1,
-            );
-            registering.unregister(request(1));
-            // Bounded only so that a thread that unwound, which never tells,
-            // fails the test rather than hanging it.
-            let held = panics
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .expect("the main thread is told");
-            assert!(held, "the thread holds its own turns");
-            registering.register(Following {
-                number: request(2),
-                elements: Vec::new(),
-                group: FollowGroup::Base,
-                trace: TRACE,
-            });
-            let (lease, leased) = crate::Lease::new();
-            let joined = Mta::join().expect("the apartment");
-            let mut platform =
-                worker(joined, Runs::Outpost(ReadsBy::Calls), leased, recorder).expect("a client");
-            let desktop = platform
-                .desktop()
-                .expect("a live read misses nothing")
-                .expect("the desktop's window");
-            let element = platform
-                .window_element(desktop, &[])
-                .expect("the desktop's element");
-            let before = release_lines();
-            registering.release(vec![UnopenedElement::of::<WinApis>(element)]);
-            registering.end();
-            let released = release_lines() - before;
-            end(platform).leave();
-            drop(lease);
-            drop(hearing);
-            mta.leave();
-            (answers.try_recv().ok(), released, fault)
-        })
-        .join()
-        .expect("the test's thread");
-        assert!(answered.is_none(), "{answered:?}");
-        assert_eq!(released, 1, "the release asked after the panic is made");
-        drop(fault);
-    }
-
-    /// The environment variable that makes the test below its own child.
-    const RELEASING: &str = "VERBATIM_TEST_RELEASE_ON_A_REFUSING_THREAD";
-
-    /// An element released on a thread marked to release no COM object, as
-    /// a reader's main thread is, ends the process in a debug build, with
-    /// why on standard error; the same release on the thread before it is
-    /// marked does not. The test runs itself as its
-    /// child, which makes the release.
-    #[test]
-    fn an_element_released_on_a_refusing_thread_ends_the_process() {
-        if std::env::var_os(RELEASING).is_some() {
-            let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
-            let live = crate::Live::new(mta, crate::Charge::Unleased).expect("a client");
-            let mut api = Recorded::new(live, verbatim_recording::recorder::unrecorded());
-            let request = api.cache_request(&Vec::new()).unwrap().unwrap();
-            let first = api
-                .root_element(&request)
-                .unwrap()
-                .expect("the desktop's root");
-            drop(request);
-            let second = first.clone();
-            drop(first);
-            forbid_com();
-            drop(second);
-            println!("the release was let through");
-            return;
-        }
-        let output = std::process::Command::new(std::env::current_exe().expect("this test binary"))
-            .args([
-                "--exact",
-                "reader::events::tests::an_element_released_on_a_refusing_thread_ends_the_process",
-                "--nocapture",
-                "--test-threads=1",
-            ])
-            .env(RELEASING, "1")
-            .output()
-            .expect("the child ran");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        if cfg!(debug_assertions) {
-            // `std::process::abort` ends the process by a fast fail.
-            assert_eq!(
-                output.status.code(),
-                Some(0xC000_0409_u32.cast_signed()),
-                "{stdout}{stderr}"
-            );
-            assert!(
-                stderr.lines().any(|line| line
-                    == "a COM object was released on the thread \"reader::events::tests::an_element_released_on_a_refusing_thread_ends_the_process\", which must stay responsive"),
-                "{stderr}"
-            );
-            assert!(!stdout.contains("the release was let through"), "{stdout}");
-        } else {
-            assert!(output.status.success(), "{stdout}{stderr}");
-        }
-    }
-}
+mod tests;

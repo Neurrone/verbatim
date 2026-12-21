@@ -21,6 +21,7 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
+use verbatim_recording::recorder::testing::by;
 
 use verbatim_audio::{AudioTap, DeviceFormat, MixerBuilder, Sound};
 use verbatim_config::{
@@ -343,7 +344,7 @@ fn an_event_without_a_sound_to_play_is_spoken_instead() {
     let mut harness = harness();
     harness
         .manager
-        .play_earcon(&mut harness.token, Earcon::BrowseMode, TRACE);
+        .play_earcon(&mut harness.token, Earcon::BrowseMode, TRACE, &by());
     let endings = harness
         .recorder
         .endings
@@ -390,7 +391,7 @@ fn waiting_for_an_event_returns_once_its_sound_has_played_to_its_end() {
     assert!(
         harness
             .manager
-            .play_earcon_heard(&mut harness.token, Earcon::Exit, TRACE)
+            .play_earcon_heard(&mut harness.token, Earcon::Exit, TRACE, &by())
             .wait_until(Instant::now() + STEP_TIMEOUT),
         "the exit sound is heard within the bound"
     );
@@ -419,7 +420,7 @@ fn waiting_for_an_event_without_a_sound_returns_once_its_words_are_heard() {
     assert!(
         harness
             .manager
-            .play_earcon_heard(&mut harness.token, Earcon::Exit, TRACE)
+            .play_earcon_heard(&mut harness.token, Earcon::Exit, TRACE, &by())
             .wait_until(Instant::now() + STEP_TIMEOUT)
     );
     let endings: Vec<UtteranceEnding> = harness

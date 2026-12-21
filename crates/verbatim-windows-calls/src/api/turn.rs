@@ -15,7 +15,9 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::Serialize;
 
+use super::carrier::{Carrier, Hands, Sends, Start};
 use super::{ClockApi, Missed, Only, Writes};
+use crate::ids::PipePlace;
 use crate::json::Json;
 
 /// A hand-off's stamp.
@@ -38,10 +40,21 @@ pub enum Stamp {
     Pass(u64),
 }
 
-/// An item crossing between threads with its stamp, made by the recorder's
-/// `send` and `receive`, which write the line that holds its content, by the
-/// numbering of the one thread that mints it, or by the replay from the
-/// recorded line. It is opened by its `take` line alone.
+/// An item crossing between threads with its stamp, made by a [`Turn`] or a
+/// [`Carrier`] as it writes the line that holds its content, by the
+/// keyboard hook's numbering of its posts, or by the replay from the
+/// recorded line ([`ReplayedTurns`](super::ReplayedTurns)). It is opened by
+/// its `take` line alone, and nothing else makes one:
+///
+/// ```compile_fail,E0451
+/// use verbatim_windows_calls::api::{Stamp, Stamped};
+/// let _made = Stamped { stamp: Stamp::Off, item: 1 };
+/// ```
+///
+/// ```compile_fail,E0624
+/// use verbatim_windows_calls::api::{Stamp, Stamped};
+/// let _made = Stamped::new(Stamp::Off, 1);
+/// ```
 #[derive(Debug, PartialEq, Eq)]
 pub struct Stamped<T> {
     stamp: Stamp,
@@ -50,21 +63,24 @@ pub struct Stamped<T> {
 
 impl<T> Stamped<T> {
     /// `item` with `stamp`, the one its line gave.
-    #[must_use]
-    pub const fn new(stamp: Stamp, item: T) -> Self {
+    pub(super) const fn new(stamp: Stamp, item: T) -> Self {
         Self { stamp, item }
     }
 
-    /// An item the keyboard hook posts, numbered by its key.
+    /// `item` with `stamp`, for a test, which hands on with no line. Behind
+    /// the `test-support` feature, which only a dev-dependency enables.
+    #[cfg(feature = "test-support")]
     #[must_use]
-    pub const fn key(seq: u64, place: u32, item: T) -> Self {
-        Self::new(Stamp::Key { seq, place }, item)
+    pub const fn made(stamp: Stamp, item: T) -> Self {
+        Self::new(stamp, item)
     }
 
-    /// An item the audio thread gives, numbered by its pass.
+    /// Its stamp and its item, for a test, with no line: behind
+    /// `test-support`, as [`Stamped::made`] is.
+    #[cfg(feature = "test-support")]
     #[must_use]
-    pub const fn pass(n: u64, item: T) -> Self {
-        Self::new(Stamp::Pass(n), item)
+    pub fn parts(self) -> (Stamp, T) {
+        (self.stamp, self.item)
     }
 
     /// Its stamp.
@@ -79,10 +95,8 @@ impl<T> Stamped<T> {
         &self.item
     }
 
-    /// The item a channel refused, given back to its sender: its `send`
-    /// line stays, and no `take` ever names it.
-    #[must_use]
-    pub fn refused(self) -> T {
+    /// The item, with no line.
+    pub(super) fn into_item(self) -> T {
         self.item
     }
 
@@ -94,7 +108,7 @@ impl<T> Stamped<T> {
 
     /// Takes it, writing its `take` line, with the line's time; none when
     /// no line was written.
-    pub fn taken(self, recorder: &dyn Writes) -> (T, Option<u64>)
+    pub(super) fn taken(self, recorder: &dyn Writes) -> (T, Option<u64>)
     where
         T: Serialize,
     {
@@ -102,6 +116,15 @@ impl<T> Stamped<T> {
         let at = recorder.take(stamp, &mut || Json::of(&item), Only(()));
         (item, at)
     }
+}
+
+/// `item`, stamped by the line `write` writes of its content.
+pub(super) fn stamped<T: Serialize>(
+    item: T,
+    write: impl FnOnce(&mut dyn FnMut() -> Result<Json, serde_json::Error>) -> Stamp,
+) -> Stamped<T> {
+    let stamp = write(&mut || Json::of(&item));
+    Stamped::new(stamp, item)
 }
 
 /// What seals [`Turns`]: private to this crate's `api`.
@@ -118,6 +141,7 @@ use sealed::Sealed;
 /// ```compile_fail,E0277
 /// use std::{convert::Infallible, io, num::NonZeroU32};
 /// use verbatim_windows_calls::api::{Only, Stamped, Turns};
+/// use verbatim_windows_calls::ids::PipePlace;
 /// struct Mine;
 /// impl Turns for Mine {
 ///     type Miss = Infallible;
@@ -140,6 +164,11 @@ use sealed::Sealed;
 ///     fn clock(&mut self, _: Only) -> Result<u64, Infallible> {
 ///         Ok(0)
 ///     }
+///     fn send<T: serde::Serialize>(&self, _: T, _: Only) -> Stamped<T> {
+///         loop {}
+///     }
+///     fn pipe_send(&self, _: PipePlace, _: Only) {}
+///     fn unwritten(&self, _: PipePlace, _: &io::Error, _: Only) {}
 /// }
 /// ```
 pub trait Turns: Sealed {
@@ -184,10 +213,20 @@ pub trait Turns: Sealed {
     ///
     /// Only a replayed one, when the recording holds no such line.
     fn clock(&mut self, only: Only) -> Result<u64, Self::Miss>;
+
+    /// Hands `item` on ([`Hands::send`]).
+    fn send<T: Serialize>(&self, item: T, only: Only) -> Stamped<T>;
+
+    /// Tells of a message about to be written ([`Sends::pipe_send`]).
+    fn pipe_send(&self, at: PipePlace, only: Only);
+
+    /// Tells of a write that failed as it was made ([`Sends::unwritten`]).
+    fn unwritten(&self, at: PipePlace, error: &io::Error, only: Only);
 }
 
 /// One input's turn, which its thread's loop steps by and lends to each
-/// step. No code outside a loop reads its clock.
+/// step. No code outside a loop reads its clock. What the turn hands to other
+/// threads and writes to a pipe, it writes by it ([`Hands`], [`Sends`]).
 #[derive(Debug)]
 pub struct Turn<'t, S> {
     turns: &'t mut S,
@@ -242,6 +281,22 @@ impl<'t, S: Turns> Turn<'t, S> {
     #[must_use]
     pub const fn end(self) -> &'t mut S {
         self.turns
+    }
+}
+
+impl<S: Turns> Hands for Turn<'_, S> {
+    fn send<T: Serialize>(&self, item: T) -> Stamped<T> {
+        self.turns.send(item, Only(()))
+    }
+}
+
+impl<S: Turns> Sends for Turn<'_, S> {
+    fn pipe_send(&self, at: PipePlace) {
+        self.turns.pipe_send(at, Only(()));
+    }
+
+    fn unwritten(&self, at: PipePlace, error: &io::Error) {
+        self.turns.unwritten(at, error, Only(()));
     }
 }
 
@@ -424,7 +479,7 @@ impl Turns for At {
     type Miss = std::convert::Infallible;
 
     fn take<T: Serialize>(&mut self, given: Stamped<T>, _: Only) -> Result<(T, u64), Self::Miss> {
-        Ok((given.refused(), self.0))
+        Ok((given.into_item(), self.0))
     }
 
     fn timer(&mut self, due: u64, _: Only) -> Result<Option<u64>, Self::Miss> {
@@ -443,6 +498,14 @@ impl Turns for At {
         self.0 = self.0.saturating_add(1);
         Ok(self.0)
     }
+
+    fn send<T: Serialize>(&self, item: T, _: Only) -> Stamped<T> {
+        Stamped::new(Stamp::Off, item)
+    }
+
+    fn pipe_send(&self, _: PipePlace, _: Only) {}
+
+    fn unwritten(&self, _: PipePlace, _: &io::Error, _: Only) {}
 }
 
 thread_local! {
@@ -466,15 +529,22 @@ pub struct LiveTurns<A> {
 }
 
 impl<A: ClockApi> LiveTurns<A> {
-    /// The calling thread's; none while it has one.
-    #[must_use]
-    pub fn of_thread(clock: A, recorder: &'static dyn Writes) -> Option<Self> {
+    /// The calling thread's, over the recorder of `start`, what it wrote by
+    /// before its first turn, which it gives up here.
+    ///
+    /// # Errors
+    ///
+    /// `start`, given back while the thread has its turns already.
+    pub fn of_thread<R: Writes>(
+        clock: A,
+        start: Carrier<Start, R>,
+    ) -> Result<Self, Carrier<Start, R>> {
         if OPENED.replace(true) {
-            return None;
+            return Err(start);
         }
-        Some(Self {
+        Ok(Self {
             clock,
-            recorder,
+            recorder: start.recorder(),
             thread: PhantomData,
         })
     }
@@ -519,5 +589,17 @@ impl<A: ClockApi> Turns for LiveTurns<A> {
         let us = self.clock.now()?;
         self.recorder.clock(us, Only(()));
         Ok(us)
+    }
+
+    fn send<T: Serialize>(&self, item: T, _: Only) -> Stamped<T> {
+        stamped(item, |content| self.recorder.send(content, Only(())))
+    }
+
+    fn pipe_send(&self, at: PipePlace, _: Only) {
+        self.recorder.pipe_send(at, Only(()));
+    }
+
+    fn unwritten(&self, at: PipePlace, error: &io::Error, _: Only) {
+        self.recorder.unwritten(at, error, Only(()));
     }
 }

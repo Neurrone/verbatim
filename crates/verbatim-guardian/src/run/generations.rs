@@ -18,7 +18,7 @@ use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOW
 use verbatim_recording::extra::DumpReason;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::GenerationLine;
-use verbatim_recording::recorder::{Observed, Recorder};
+use verbatim_recording::recorder::{Carrier, GuardianLines as _, carrier};
 use verbatim_win32::section::Section;
 
 use super::dumps::{exit_reason, minidump};
@@ -53,7 +53,7 @@ pub(super) struct DeadGeneration {
 }
 
 /// The generation's job as the generation wait reaches it.
-struct JobView<'a>(&'a GenerationJob, &'a Recorder);
+struct JobView<'a>(&'a GenerationJob, Carrier<carrier::Guardian>);
 
 impl Generation for JobView<'_> {
     type Process = Process;
@@ -169,7 +169,7 @@ impl Guardian<'_> {
         let exit = match core.process.exit() {
             ExitRead::Exited(exit_code) => {
                 write_exit(
-                    self.options.recording.log(),
+                    self.options.recording.lines(),
                     core.pid,
                     &core.process,
                     exit_code,
@@ -207,12 +207,13 @@ impl Guardian<'_> {
         }
         self.tripped(counted, then);
         let why = format!("{exit:?}, then {then:?}");
-        self.options.recording.log().observe(|| {
-            Observed::Generation(GenerationLine::End {
+        self.options
+            .recording
+            .lines()
+            .generation(|| GenerationLine::End {
                 n: core.generation,
                 why,
-            })
-        });
+            });
         let CoreRun {
             job,
             crash,
@@ -236,7 +237,7 @@ impl Guardian<'_> {
         let trace = traced.then(|| core_trace(ring, pid, generation)).flatten();
         let dump = self.dump_of((minidump, trace), pid, exit_reason(exit));
         match GenerationWait::after_exit(
-            &JobView(&job, self.options.recording.log()),
+            &JobView(&job, self.options.recording.lines()),
             now,
             SHUTDOWN_LIMIT,
         ) {
@@ -365,12 +366,13 @@ impl Guardian<'_> {
             End::Hung(reason) => format!("hung at {}, then {then:?}", reason.word()),
             End::Replaced => format!("replaced as it started, then {then:?}"),
         };
-        self.options.recording.log().observe(|| {
-            Observed::Generation(GenerationLine::End {
+        self.options
+            .recording
+            .lines()
+            .generation(|| GenerationLine::End {
                 n: generation,
                 why: ended,
-            })
-        });
+            });
         let wait = GenerationWait::after_ending(Process { handle: process }, pid.get(), now);
         Phase::Ending {
             generation: DeadGeneration { job, wait, dump },
@@ -389,7 +391,7 @@ impl Guardian<'_> {
     ) -> Next {
         let DeadGeneration { job, wait, dump } = generation;
         match wait.step(
-            &JobView(&job, self.options.recording.log()),
+            &JobView(&job, self.options.recording.lines()),
             event,
             now,
             SHUTDOWN_LIMIT,
@@ -511,13 +513,16 @@ impl Guardian<'_> {
                 );
                 let pid = core.pid;
                 match core.process.created() {
-                    Ok(created) => self.options.recording.log().observe(|| {
-                        Observed::Generation(GenerationLine::Start {
-                            n: generation,
-                            pid,
-                            created,
-                        })
-                    }),
+                    Ok(created) => {
+                        self.options
+                            .recording
+                            .lines()
+                            .generation(|| GenerationLine::Start {
+                                n: generation,
+                                pid,
+                                created,
+                            });
+                    }
                     Err(error) => log::warning!(
                         Category::Processes,
                         %error,

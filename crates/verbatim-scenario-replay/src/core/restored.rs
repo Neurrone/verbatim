@@ -111,7 +111,7 @@ impl Core {
     /// to the restored Core, from its recorded content.
     pub(crate) fn take_again(&mut self, place: usize) {
         if let Some(Kind::Take(take)) = self.shell.line(place) {
-            self.turn(Self::item(take, None));
+            self.turn(self.item(take, None));
         }
     }
 }

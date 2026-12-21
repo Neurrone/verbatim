@@ -123,7 +123,7 @@ impl SynthThread {
                     // writes it from the driver already.
                     self.mirror
                         .refresh_values(snapshot_values(self.driver.as_ref()));
-                    let _ = inbox::post(queue_tx, QueueEvent::SynthFinished);
+                    let _ = inbox::post_outside(queue_tx, QueueEvent::SynthFinished);
                 }
                 SynthCommand::SetSetting { id, value, change } => {
                     if let Err(error) = self.driver.set_setting(&id, value) {

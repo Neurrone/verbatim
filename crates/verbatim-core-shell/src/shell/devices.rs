@@ -13,7 +13,7 @@ use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort, port_queue};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Earcon, HookForeground, TraceId};
-use verbatim_recording::recorder::{Recorder, Stamped};
+use verbatim_recording::recorder::{Carrier, Hands, Recorder, Stamped, carrier};
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
 use super::to_core::{CoreInbox, Item, ToCore};
@@ -39,8 +39,9 @@ pub trait Devices {
     /// An end asked of the GUI, which its wait takes.
     type MenuEnding;
 
-    /// Carries out one of Core's speech effects.
-    fn speak(&self, effect: SpeechEffect);
+    /// Carries out one of Core's speech effects, in a turn, by which, as
+    /// `by`, it writes the line of what it hands to speech.
+    fn speak(&self, effect: SpeechEffect, by: &impl Hands);
 
     /// What the hook told, when `completion` is its ring's wake; `None`
     /// for any other completion.
@@ -50,8 +51,9 @@ pub trait Devices {
     /// so that Core's ring holds every key decided so far.
     fn drain_keys(&mut self);
 
-    /// Gives `answer` once speech has taken everything said before it.
-    fn after_speech(&self, answer: IdleAnswer);
+    /// Gives `answer` once speech has taken everything said before it, asked
+    /// as [`Devices::speak`] asks.
+    fn after_speech(&self, answer: IdleAnswer, by: &impl Hands);
 
     /// Publishes the keyboard hook's view of the window in front, after a
     /// step and before its effects.
@@ -63,12 +65,13 @@ pub trait Devices {
 
     /// Plays `earcon` outside any utterance, on `trace`, as the theme gives
     /// it: the start sound as Core starts, the error sound for an error
-    /// logged.
-    fn play(&mut self, earcon: Earcon, trace: TraceId);
+    /// logged; its words, if the theme speaks it, as [`Devices::speak`]
+    /// says.
+    fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands);
 
     /// Plays the exit sound on `trace` and waits until it has been heard,
-    /// or `until`.
-    fn farewell(&mut self, trace: TraceId, until: Instant) -> Heard;
+    /// or `until`, asked as [`Devices::play`] asks.
+    fn farewell(&mut self, trace: TraceId, until: Instant, by: &impl Hands) -> Heard;
 
     /// Asks the GUI to pop Verbatim's menu, as `at` says.
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
@@ -195,7 +198,8 @@ impl Attached {
     /// keyboard hook, whose ring wakes `port`, unless `keyboard` is
     /// unhooked: speech first, so that the hook's first cut has a queue.
     /// It holds `menu`, the GUI's handle, and the hook's view's publisher,
-    /// made here on Core's thread, which it cannot leave.
+    /// made here on Core's thread, which it cannot leave. `before` writes
+    /// the line of what it hands Core, before Core's first turn.
     ///
     /// # Errors
     ///
@@ -209,6 +213,7 @@ impl Attached {
         ),
         port: &mut RootPort<ToCore>,
         (core, plane): (&CoreInbox, &PlaneInbox),
+        before: &Carrier<carrier::Start>,
     ) -> std::io::Result<Self> {
         let (cuts, queue) = port_queue()?;
         let last_key = Arc::new(LastKey::new());
@@ -216,7 +221,7 @@ impl Attached {
         let speech = Speech::start(
             speech,
             (cuts.clone(), queue),
-            (core.clone(), plane.clone()),
+            (core.outside(), plane.clone()),
             ledger,
         )?;
         let (ring, taker) = port.ring(RING_KEYS)?;
@@ -241,7 +246,7 @@ impl Attached {
         };
         // Taken at Core's first wait, after its first `Time`: with no hook,
         // the keyboard is as ready as it will be.
-        core.send(Item::Hooked).map_err(|unposted| {
+        core.send(Item::Hooked, before).map_err(|unposted| {
             std::io::Error::other(format!(
                 "Core could not be told its hook is installed: {unposted:?}"
             ))
@@ -259,8 +264,8 @@ impl Attached {
 impl Devices for Attached {
     type MenuEnding = MenuEnding;
 
-    fn speak(&self, effect: SpeechEffect) {
-        self.speech.apply(effect);
+    fn speak(&self, effect: SpeechEffect, by: &impl Hands) {
+        self.speech.apply(effect, by);
     }
 
     fn keys(&mut self, completion: &Completion) -> Option<Vec<Stamped<FromHook>>> {
@@ -280,8 +285,8 @@ impl Devices for Attached {
         self.hook.drain();
     }
 
-    fn after_speech(&self, answer: IdleAnswer) {
-        self.speech.after_queued(answer);
+    fn after_speech(&self, answer: IdleAnswer, by: &impl Hands) {
+        self.speech.after_queued(answer, by);
     }
 
     fn publish(&self, view: Option<HookForeground>) {
@@ -292,12 +297,12 @@ impl Devices for Attached {
         self.hook.stop();
     }
 
-    fn play(&mut self, earcon: Earcon, trace: TraceId) {
-        self.speech.play(earcon, trace);
+    fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands) {
+        self.speech.play(earcon, trace, by);
     }
 
-    fn farewell(&mut self, trace: TraceId, until: Instant) -> Heard {
-        self.speech.farewell(trace, until)
+    fn farewell(&mut self, trace: TraceId, until: Instant, by: &impl Hands) -> Heard {
+        self.speech.farewell(trace, until, by)
     }
 
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
@@ -343,7 +348,7 @@ impl Detached {
 impl Devices for Detached {
     type MenuEnding = MenuEnding;
 
-    fn speak(&self, effect: SpeechEffect) {
+    fn speak(&self, effect: SpeechEffect, _: &impl Hands) {
         log::debug!(
             Category::Speech,
             ?effect,
@@ -358,7 +363,7 @@ impl Devices for Detached {
     fn drain_keys(&mut self) {}
 
     /// With no speech, nothing was said before it.
-    fn after_speech(&self, answer: IdleAnswer) {
+    fn after_speech(&self, answer: IdleAnswer, _: &impl Hands) {
         answer.give();
     }
 
@@ -367,7 +372,7 @@ impl Devices for Detached {
 
     fn stop_keys(&mut self) {}
 
-    fn play(&mut self, earcon: Earcon, _: TraceId) {
+    fn play(&mut self, earcon: Earcon, _: TraceId, _: &impl Hands) {
         log::debug!(
             Category::Speech,
             ?earcon,
@@ -375,7 +380,7 @@ impl Devices for Detached {
         );
     }
 
-    fn farewell(&mut self, _: TraceId, _: Instant) -> Heard {
+    fn farewell(&mut self, _: TraceId, _: Instant, _: &impl Hands) -> Heard {
         Heard::Heard
     }
 

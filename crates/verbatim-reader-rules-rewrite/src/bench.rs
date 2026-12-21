@@ -37,8 +37,7 @@ use crate::rig::Shown;
 use crate::saved::Saved;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
-use verbatim_windows_calls::api::{Replayed, Source};
-use verbatim_windows_calls::api::{ReplayedSink, Route};
+use verbatim_windows_calls::api::{Replayed, ReplayedSink, ReplayedTurns, Route, Sends, Source};
 use verbatim_windows_calls::object::ObjectId;
 
 /// An element as the replay holds it: its recording id.
@@ -448,7 +447,8 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     pub fn take(&mut self, effects: Vec<Effect<Element, M>>) {
         unstrayed(|| {
             let mut left = Left::default();
-            if let Err(ending) = shell::make(self, effects, &mut left) {
+            let start = self.before();
+            if let Err(ending) = shell::make(self, effects, &start, &mut left) {
                 panic!("an effect ended the bench's reader: {ending:?}");
             }
         });
@@ -799,13 +799,22 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     }
 }
 
+impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
+    /// Its thread's turns, by which it hands on what its root's start
+    /// makes, before its first turn.
+    #[must_use]
+    pub fn before(&self) -> ReplayedTurns<S> {
+        ReplayedTurns(self.answers.clone())
+    }
+}
+
 /// The bench's link: what the shell's neutral half makes, written down
 /// for a test, or the replay, to take ([`Bench::did`]), the workers and
 /// registration thread run when the replay says.
 impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
     /// Fails exactly where the recording holds the write failing as it was
     /// made, so the replayed reader stops where the live one did.
-    fn send(&mut self, message: M) -> Result<(), Unsent> {
+    fn send(&mut self, message: M, _: &impl Sends) -> Result<(), Unsent> {
         if let Some(error) = self.answers.unwritten() {
             return Err(Unsent::Failed(error));
         }
@@ -822,8 +831,8 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
     fn job(
         &mut self,
         worker: WorkerId,
-        job: Job<Element, M>,
-        names: Names<Element>,
+        (job, names): (Job<Element, M>, Names<Element>),
+        _: &impl Sends,
     ) -> Result<(), Defect> {
         let given = Given::of(&job);
         self.jobs.push_back((worker, job, names));
@@ -831,7 +840,12 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
         Ok(())
     }
 
-    fn end(&mut self, worker: WorkerId, outcome: Outcome<Element, M>) -> Result<(), Defect> {
+    fn end(
+        &mut self,
+        worker: WorkerId,
+        outcome: Outcome<Element, M>,
+        _: &impl Sends,
+    ) -> Result<(), Defect> {
         // The worker lets go of it, then of all it keeps.
         outcome.let_go(&ReplayMayBlock);
         self.workers.remove(&worker);
@@ -844,12 +858,12 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
         Ok(())
     }
 
-    fn ask(&mut self, asks: M::Asks) {
+    fn ask(&mut self, asks: M::Asks, _: &impl Sends) {
         let did = M::ask(self, asks);
         self.did.push(did);
     }
 
-    fn release(&mut self, elements: Vec<UnopenedElement<Element>>) {
+    fn release(&mut self, elements: Vec<UnopenedElement<Element>>, _: &impl Sends) {
         let count = elements.len();
         self.registry.push_back(Asked::Release(elements));
         self.did.push(Did::ReleasesOnRegistration(count));

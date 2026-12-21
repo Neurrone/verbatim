@@ -3,6 +3,8 @@
 use std::cell::RefCell;
 use std::num::NonZeroU32;
 use std::rc::Rc;
+use verbatim_recording::recorder::testing::TestLines as _;
+use verbatim_recording::recorder::testing::by;
 
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{Effect, Input, Integrity, Open, Reducer, ToChild};
@@ -308,7 +310,7 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
     core.shell.publish(None);
     let ran = core
         .shell
-        .apply(Effect::Check(Vec::new()), Time(0), &mut Vec::new());
+        .apply(Effect::Check(Vec::new()), Time(0), &by(), &mut Vec::new());
     assert!(matches!(ran, Err(Stopped::Missed(_))), "{ran:?}");
     drop(unfinished);
     core.ended(&ran);

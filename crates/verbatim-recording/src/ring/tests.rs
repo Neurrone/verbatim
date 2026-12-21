@@ -8,7 +8,6 @@ mod window;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use verbatim_windows_calls::api::Stamped;
 
 use super::layout::{Layout, RESERVED, WRITTEN, frame_words};
 use super::{Copied, Held, Input, Slot, copy, parse_slots, ring};
@@ -18,6 +17,7 @@ use crate::line::{
     ThreadStart, VERSION, VideoStart, Windows,
 };
 use crate::load::{Dumped, LoadError, Log, load_dump};
+use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Recorder, Sink, Store, Waits};
 use crate::start::{CoreStart, FileRead, Start};
 use crate::utf16::Utf16;
@@ -157,7 +157,7 @@ fn a_ring_loads_as_the_log_its_recorder_wrote() {
     let stamped = recorder.send(7_u32);
     recorder.clock(5);
     assert_eq!(recorder.take(stamped), 7);
-    recorder.take(Stamped::pass(1, ()));
+    recorder.input();
     let Dumped::FromStart(log) = dumped(&section).unwrap() else {
         panic!("an unwrapped ring replays from its start");
     };
@@ -506,7 +506,7 @@ fn a_panic_line_names_its_threads_last_input_and_its_slot_holds_it() {
 fn the_ninth_panic_overwrites_the_oldest_slot() {
     let (recorder, section) = traced(8192, 1024);
     for _ in 0..9 {
-        recorder.take(Stamped::pass(1, ()));
+        recorder.input();
         panic(&recorder);
     }
     let numbers: Vec<(u64, u64)> = held(&copy(&*section))
@@ -532,7 +532,7 @@ fn the_ninth_panic_overwrites_the_oldest_slot() {
 #[test]
 fn a_slot_marks_an_overwritten_or_too_long_input_and_keeps_its_numbers() {
     let (recorder, section) = traced(640, 64);
-    recorder.take(Stamped::pass(1, ()));
+    recorder.input();
     let clocks = 80;
     for us in 1..=clocks {
         recorder.clock(us);
@@ -554,7 +554,7 @@ fn a_slot_marks_an_overwritten_or_too_long_input_and_keeps_its_numbers() {
 fn a_slot_torn_by_the_copy_or_past_its_bounds_is_not_read() {
     let (recorder, section) = traced(4096, 1024);
     for _ in 0..3 {
-        recorder.take(Stamped::pass(1, ()));
+        recorder.input();
         panic(&recorder);
     }
     let copy = copy(&*section);

@@ -11,6 +11,7 @@ use super::{CORE, section};
 use crate::line::Kind;
 use crate::load::{Dumped, Log, Numbered, load_dump};
 use crate::memory::Memory;
+use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Store, hash_of};
 use crate::ring::layout::Layout;
 use crate::ring::{FrameKind, RingStore, copy, parse, ring};

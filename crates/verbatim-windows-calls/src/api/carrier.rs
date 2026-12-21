@@ -1,0 +1,237 @@
+//! The closed list of what writes a recording's hand-offs outside a turn
+//! (`docs/design/replay-by-types.md`, "What stops a new live-only write"):
+//! a [`Carrier`] of one of the kinds declared here, each of which says who
+//! holds it and how the replay treats its lines. Whatever a turn hands on, it
+//! hands on by its [`Turn`](super::Turn).
+//!
+//! A write made with neither does not compile, since the recorder's own
+//! writes take an [`Only`]:
+//!
+//! ```compile_fail,E0061
+//! use verbatim_windows_calls::api::Writes;
+//! fn settled(recorder: &'static dyn Writes) {
+//!     let _ = recorder.send(&mut || verbatim_windows_calls::json::Json::of(&1));
+//! }
+//! ```
+//!
+//! nor does a carrier of a kind outside the list, which no other crate can
+//! add to:
+//!
+//! ```compile_fail,E0277
+//! use verbatim_windows_calls::api::carrier::Carrier;
+//! struct Wait;
+//! fn carrying<R>(recorder: &'static R) -> Carrier<Wait, R> {
+//!     Carrier::of(recorder)
+//! }
+//! ```
+//!
+//! ```compile_fail,E0277
+//! struct Wait;
+//! impl verbatim_windows_calls::api::carrier::Carries for Wait {}
+//! ```
+
+use std::fmt;
+use std::io;
+use std::marker::PhantomData;
+
+use serde::Serialize;
+
+use super::turn::{Stamp, Stamped, stamped};
+use super::{Only, Writes};
+use crate::ids::PipePlace;
+
+mod sealed {
+    /// Implemented by this module's kinds alone.
+    pub trait Sealed {}
+}
+
+/// A kind on the list, which only this module adds to.
+pub trait Carries: sealed::Sealed {}
+
+/// Declares the list.
+macro_rules! carriers {
+    ($($(#[$doc:meta])* $kind:ident),+ $(,)?) => {$(
+        $(#[$doc])*
+        #[derive(Debug)]
+        pub enum $kind {}
+        impl sealed::Sealed for $kind {}
+        impl Carries for $kind {}
+    )+};
+}
+
+carriers! {
+    /// Core's I/O thread's, which reads its children's pipes: it writes the
+    /// `receive` line of each message. The replay delivers each to Core at
+    /// its `take`, from the replayed reader that sent it.
+    Pipe,
+    /// The keyboard hook's: on its thread it stamps each post with its key's
+    /// number and place, and writes no line; on Core's thread it writes the
+    /// `key` lines of the records the hook pushed, in Core's wait, before a
+    /// dump and at a quit. The replay checks each key's decision against its
+    /// `key` line, and reads a post from its `take`.
+    Hook,
+    /// What any other thread holds to post an item from outside: a launch's
+    /// answer, an exit, a stop, a control request, speech's progress, a
+    /// callback's event, a pipe's end; and, whichever thread posts it, a
+    /// defect the log's callback tells, a lost thread, and a dropped open
+    /// pipe. It writes the item's `send` line. The replay takes Core's from
+    /// the line, and a reader's from the replayed callback that made it.
+    Inbox,
+    /// The speech, synthesizer and audio threads': it writes speech's own
+    /// lines, and the speech queue's takes. No replayed thread reads them:
+    /// the replay compares the words Core says, not these lines.
+    Speech,
+    /// A thread's that writes its part, between two of its turns: it writes a
+    /// `checkpoint`. The replay never writes one; it may start from one.
+    Part,
+    /// Core's, at its exit: it takes what the inbox still gives after the
+    /// last step. The replay steps none of it.
+    AtExit,
+    /// A thread's until its [`Turns`](super::Turns) are made, which takes
+    /// it by value ([`LiveTurns::of_thread`](super::LiveTurns::of_thread)):
+    /// it writes what the thread hands on before its first turn, which are
+    /// Core's start values, written by the thread that starts Core, and its
+    /// `Hooked`, a reader's root's start's effects, and a worker's word that
+    /// it could not start. The replay makes a reader's start's effects as
+    /// the live one does, and reads Core's from their lines.
+    Start,
+    /// The guardian's, which takes no input: it writes its `generation` and
+    /// `exit` lines. No replay reads one as an input; the replay splits a
+    /// recording by its Cores with them.
+    Guardian,
+}
+
+/// A kind any number of holders may share: all but the two a thread has at
+/// one end of its turns, [`Start`] and [`AtExit`].
+pub trait Shared: Carries {}
+impl Shared for Pipe {}
+impl Shared for Hook {}
+impl Shared for Inbox {}
+impl Shared for Speech {}
+impl Shared for Part {}
+impl Shared for Guardian {}
+
+/// A kind that hands items to other threads, each in a `send` line.
+pub trait Gives: Carries {}
+impl Gives for Inbox {}
+impl Gives for Start {}
+
+/// A kind that takes items outside a replayed turn, each in a `take` line.
+pub trait Takes: Carries {}
+impl Takes for Speech {}
+impl Takes for AtExit {}
+
+/// The right to write the lines of the kind `K`, and no others, through the
+/// recorder `R`. The lines whose content this crate does not name are
+/// `verbatim-recording`'s to write, by its traits on it.
+///
+/// The type says what its holder may write, not who holds it: whoever is
+/// given the recorder can make one, by naming its kind.
+pub struct Carrier<K, R: 'static> {
+    recorder: &'static R,
+    kind: PhantomData<fn() -> K>,
+}
+
+impl<K, R> fmt::Debug for Carrier<K, R> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Carrier").finish_non_exhaustive()
+    }
+}
+
+impl<K: Shared, R> Clone for Carrier<K, R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<K: Shared, R> Copy for Carrier<K, R> {}
+
+impl<K: Carries, R> Carrier<K, R> {
+    /// The kind `K`'s, writing through `recorder`.
+    #[must_use]
+    pub const fn of(recorder: &'static R) -> Self {
+        Self {
+            recorder,
+            kind: PhantomData,
+        }
+    }
+
+    /// The recorder it writes through.
+    #[must_use]
+    pub const fn recorder(&self) -> &'static R {
+        self.recorder
+    }
+}
+
+/// What hands items to other threads: a [`Turn`](super::Turn), an [`Inbox`],
+/// a [`Start`], or, for a replayed thread's start, its
+/// [`ReplayedTurns`](super::ReplayedTurns).
+pub trait Hands {
+    /// `item`, to be given to another thread, stamped by the `send` line
+    /// that this writes of it.
+    fn send<T: Serialize>(&self, item: T) -> Stamped<T>;
+
+    /// The item a channel refused, given back to its sender: its `send` line
+    /// stays, and no `take` ever names it.
+    fn refused<T>(&self, refused: Stamped<T>) -> T {
+        refused.into_item()
+    }
+}
+
+/// What writes a reader's messages to Core: a [`Turn`](super::Turn), or,
+/// before the first, a [`Start`] or a replayed thread's
+/// [`ReplayedTurns`](super::ReplayedTurns).
+pub trait Sends: Hands {
+    /// Writes that the message at `at` is about to be written to its pipe.
+    fn pipe_send(&self, at: PipePlace);
+
+    /// Writes that the write of the message at `at` failed as it was made,
+    /// with `error`.
+    fn unwritten(&self, at: PipePlace, error: &io::Error);
+}
+
+impl<K: Gives, R: Writes> Hands for Carrier<K, R> {
+    fn send<T: Serialize>(&self, item: T) -> Stamped<T> {
+        stamped(item, |content| self.recorder.send(content, Only(())))
+    }
+}
+
+impl<R: Writes> Sends for Carrier<Start, R> {
+    fn pipe_send(&self, at: PipePlace) {
+        self.recorder.pipe_send(at, Only(()));
+    }
+
+    fn unwritten(&self, at: PipePlace, error: &io::Error) {
+        self.recorder.unwritten(at, error, Only(()));
+    }
+}
+
+impl<K: Takes, R: Writes> Carrier<K, R> {
+    /// Takes `given`, writing its `take` line.
+    pub fn take<T: Serialize>(&self, given: Stamped<T>) -> T {
+        given.taken(self.recorder).0
+    }
+}
+
+impl<R: Writes> Carrier<Pipe, R> {
+    /// The message `item`, read at `at`, stamped by the `receive` line that
+    /// this writes of it.
+    pub fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T> {
+        stamped(item, |content| self.recorder.receive(at, content, Only(())))
+    }
+}
+
+impl<R> Carrier<Hook, R> {
+    /// `item`, the hook's post number `place` of the key numbered `seq`,
+    /// stamped by them, with no line written.
+    #[must_use]
+    pub const fn stamp<T>(&self, seq: u64, place: u32, item: T) -> Stamped<T> {
+        Stamped::new(Stamp::Key { seq, place }, item)
+    }
+
+    /// The item a ring refused, given back to the hook.
+    #[must_use]
+    pub fn refused<T>(&self, refused: Stamped<T>) -> T {
+        refused.into_item()
+    }
+}

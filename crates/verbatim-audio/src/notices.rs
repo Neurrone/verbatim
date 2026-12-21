@@ -17,7 +17,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use verbatim_recording::recorder::Recorder;
+use verbatim_recording::recorder::{Carrier, Recorder, SpeechLines as _, carrier};
 
 use crate::Waker;
 
@@ -55,8 +55,8 @@ struct Inner {
     /// the device's place, and of what then asks for a reopen.
     outcome: Mutex<Outcome>,
     waker: Waker,
-    /// The process's recorder, which each notice is written to.
-    recorder: &'static Recorder,
+    /// What writes each notice to the process's recording.
+    lines: Carrier<carrier::Speech>,
 }
 
 /// How the last open ended, or that one is under way.
@@ -85,7 +85,7 @@ impl DeviceNotices {
                 property_changed: AtomicBool::new(false),
                 outcome: Mutex::new(Outcome::Open),
                 waker,
-                recorder,
+                lines: Carrier::of(recorder),
             }),
         }
     }
@@ -104,7 +104,7 @@ impl DeviceNotices {
             DeviceNotice::Available => "available",
             DeviceNotice::PropertyChanged => "property changed",
         };
-        self.inner.recorder.observe_json(|| {
+        self.inner.lines.observe(|| {
             verbatim_recording::line::Recorded::of(what, &())
                 .map(verbatim_recording::recorder::Observed::Device)
         });

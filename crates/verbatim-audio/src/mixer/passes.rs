@@ -12,7 +12,7 @@ use std::time::Instant;
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::json;
 use verbatim_recording::line::{Pass, Recorded};
-use verbatim_recording::recorder::{Observed, Recorder};
+use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
 use crate::DeviceFormat;
 
@@ -146,7 +146,7 @@ impl Passes {
 /// pass's time is placed on the run's clock.
 pub(crate) struct PassWriter {
     ring: Consumer<Entry>,
-    recorder: &'static Recorder,
+    lines: Carrier<carrier::Speech>,
     clock: fn(Instant) -> u64,
 }
 
@@ -167,7 +167,7 @@ impl PassWriter {
                     .recorded()
                     .map(|&(cancel, paused)| json!({"cancel": cancel, "paused": paused}))
                     .collect();
-                self.recorder.observe_json(|| {
+                self.lines.observe(|| {
                     let inputs = verbatim_recording::line::Json::of(&json!({
                         "sources": sources,
                         "sources_unrecorded": pass.sources.unrecorded(),
@@ -185,7 +185,7 @@ impl PassWriter {
                     }))
                 });
             }
-            AudioRecord::Opened { format, how } => self.recorder.observe_json(|| {
+            AudioRecord::Opened { format, how } => self.lines.observe(|| {
                 Recorded::of(
                     "open",
                     &json!({
@@ -220,7 +220,7 @@ pub(crate) fn ends(
         },
         PassWriter {
             ring: taken,
-            recorder,
+            lines: Carrier::of(recorder),
             clock,
         },
     ))

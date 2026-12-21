@@ -7,9 +7,10 @@ use serde::Deserialize;
 
 use super::call::Call;
 use super::shape::Shape;
+use super::{Hands, Only, Sends, Stamp, Stamped, Turns};
 use super::{Ids, Objects, callback};
-use super::{Only, Stamped, Turns};
 use crate::blob::Hash;
+use crate::ids::PipePlace;
 use crate::json::Json;
 use crate::object::ObjectId;
 
@@ -193,6 +194,29 @@ impl From<std::convert::Infallible> for Missed {
 #[derive(Clone, Debug)]
 pub struct ReplayedTurns<S>(pub S);
 
+impl<S: Source> ReplayedTurns<S> {
+    /// `item`, an input of the recording's, for the replay's scheduler to
+    /// give a thread's loop: its line is the one the scheduler entered.
+    #[must_use]
+    pub const fn given<T>(&self, item: T) -> Stamped<T> {
+        Stamped::new(Stamp::Off, item)
+    }
+}
+
+/// What a replayed thread hands on before its first turn, as the live one
+/// does by its [`Start`](super::carrier::Start), and nothing written of it.
+impl<S: Source> Hands for ReplayedTurns<S> {
+    fn send<T: serde::Serialize>(&self, item: T) -> Stamped<T> {
+        self.given(item)
+    }
+}
+
+impl<S: Source> Sends for ReplayedTurns<S> {
+    fn pipe_send(&self, _: PipePlace) {}
+
+    fn unwritten(&self, _: PipePlace, _: &std::io::Error) {}
+}
+
 impl<S: Source> super::turn::sealed::Sealed for ReplayedTurns<S> {}
 
 impl<S: Source> Turns for ReplayedTurns<S> {
@@ -204,7 +228,7 @@ impl<S: Source> Turns for ReplayedTurns<S> {
         _: Only,
     ) -> Result<(T, u64), Missed> {
         let began = self.0.began().ok_or(Missed(()))?;
-        Ok((given.refused(), began))
+        Ok((given.into_item(), began))
     }
 
     fn timer(&mut self, due: u64, _: Only) -> Result<Option<u64>, Missed> {
@@ -227,6 +251,16 @@ impl<S: Source> Turns for ReplayedTurns<S> {
     fn clock(&mut self, _: Only) -> Result<u64, Missed> {
         self.0.now().ok_or(Missed(()))
     }
+
+    /// Nothing: what a replayed turn hands on is matched to its recorded
+    /// line by its content, where the replay delivers it.
+    fn send<T: serde::Serialize>(&self, item: T, _: Only) -> Stamped<T> {
+        self.given(item)
+    }
+
+    fn pipe_send(&self, _: PipePlace, _: Only) {}
+
+    fn unwritten(&self, _: PipePlace, _: &std::io::Error, _: Only) {}
 }
 
 impl<S: Source> Replayed<S> {
