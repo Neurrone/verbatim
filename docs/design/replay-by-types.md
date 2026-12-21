@@ -206,10 +206,24 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
   - `drop_items` keeps an exit that was held before the quit.
 - **`compile_fail`:** opening an `Untaken` outside the loop; making a `Turns`; stepping with a `Time`.
 
+### A recording of a crash
+
+It needs none of the steps below and changes no format. Neither fault is fixed yet.
+
+- **A reader whose pipe ended.** A dump that holds one gives the miss "an item that does not read back". Core's I/O thread hands the end on as a bare generation number (`Arrived::Ended`, `Waking::Ended`), and `Replaying::item` reads only an `inbox::Item`. A recording is expected to have the same fault, since it is replayed by the same code; the first test shows whether it has.
+- **A restarted Core.** `Replay::new` runs only the first Core of a recording but is given every Core's turns, and the speech is compared across all of them. Instead one function splits the loaded folder by `LogId::generation()` into parts that each hold exactly one Core's log, its readers' logs and the guardian's log, and `Replay::new` takes one part.
+  - Nothing carries over from one Core to the next: each log has its own settings and start values, and the guardian waits, up to a bound, for a dead Core's readers before it starts the next.
+  - Speech, its words included, and every check are judged for each part. A scenario's snapshot is compared with the parts' speech joined in order.
+  - `recording open` prints a heading for each part and fails if any part fails. Readers with no Core's log are a miss that names the generation.
+- **Tests:** a reader crashed on purpose in a recorded run, replaced by Core, and the whole replayed, with no dump written by the replay; Core crashed on purpose and restarted, the whole replayed, and shown failing with one part given the other's readers. The second replaces the loop over generations in the guardian's `recorded.rs`.
+- **Limit until "How each last turn ended":** a Core that crashed inside a turn may show misses at its end.
+
 ### The readers' roots on the turn
 
 - **Builds:** the same for both roots, with a successful write settled in the wait and a failed one opened by `failed`, a message by `frame`; the closed list of `Carrier`s; the recorder's raw writes made private. Workers' and the registration thread's loops hold their own `Turns`.
-- **Crates:** `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-input-windows`, `verbatim-recording`, `verbatim-recording-line`, `verbatim-scenario-replay`, `verbatim-core-shell` (its callers).
+- **Crates:** `verbatim-windows-calls` (`Turns` and `Stamped`), `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-input-windows`, `verbatim-recording`, `verbatim-recording-line`, `verbatim-scenario-replay`, `verbatim-core-shell` (its callers).
+- **Also closes** what the review of Core's turn left open: `Turns` sealed by a private supertrait; who can make a `Stamped` restricted (`Stamped::new`, `refused` and `Recorder::take` are open today); and a line Core's thread writes between a root part and its next `take`, which counts as the turn before the start point and is not checked.
+- **Check there:** in the readers' `woken`, if an overdue due's write finds Core's pipe closed, the read completion that came with it is dropped, and may hold the pipe's end that `read_to_end` then waits for. Found by reading only, and no live root has a due today.
 - **Deletes:** `Kind::Due`, which nothing writes by then; `due_if_passed`, `Link::due`, `Link::received`.
 - **Tests:** the readers' loop over a test root that has a due, for the two faults hidden today: a completed write reads no clock, and a due is stepped only once its time has come. `compile_fail`: a `send` with neither a `Turn` nor a `Carrier`.
 
@@ -243,7 +257,9 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
   - Core ending because another of its threads was lost, which takes `ReleaseHeldKeys`: that is an ending, not "an item the replay does not take".
   - Keys sent as Core ends (`end_core`'s `SendKeys`): they belong with the takes made at the exit.
   - Speech said past an `Open` end: listed as excused, not as a difference.
-- **Check there:** an `AwaitIdle` pending at a normal exit may give a false `Abandoned` in the replay.
+  - A dump cut inside an open registration call that had callbacks delivered in it, which gives misses today.
+  - A program closed before a dump is taken, and the dump replayed.
+- **Check there:** an `AwaitIdle` pending at a normal exit may give a false `Abandoned` in the replay; an extra clock read after a cut log's last line is not visible; and whether `core_replays_over_its_silences`, which waits for real pings, and the checkpoint tests' `until_whole` rounds can be set up on purpose instead of waiting.
 
 ### Routes and delivery
 
@@ -252,7 +268,7 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
 
 ### What must come before what
 
-- **Before the six scenarios are recorded:** lines name objects, Core's turn, the readers' roots, Core's items and effects, a worker's job and a registration item, and how each last turn ended. The first three change what a log holds. The bodies come first because a difference between a body's two copies would make a good recording be refused. The last decides whether a new recording is accepted.
+- **Before the six scenarios are recorded:** lines name objects, Core's turn, the readers' roots, Core's items and effects, a worker's job and a registration item, and how each last turn ended. The first three change what a log holds. The bodies come first because a difference between a body's two copies would make a good recording be refused. The last decides whether a new recording is accepted. A recording of a crash is built before all of those left, and waits for none of them.
 - **Before the harness collects dumps and replays one end to end:** all of those, and routes and delivery. Hung readers and crashed Cores are the dumps it will collect.
 
 ## The findings
