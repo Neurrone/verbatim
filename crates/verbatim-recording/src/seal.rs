@@ -230,7 +230,7 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
         .filter(|log: &&Log| {
             matches!(
                 log.ending,
-                Ending::Unfinalized { .. } | Ending::Unstored { .. }
+                Ending::Unfinalized { .. } | Ending::Unstored { .. } | Ending::Cut { .. }
             )
         })
         .map(|log| log.id)

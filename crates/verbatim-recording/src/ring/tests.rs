@@ -1,6 +1,7 @@
 //! The ring's tests: a recorder's log read back from its ring's copy, a
 //! wrap and the numbers it overwrote, images no writer leaves, and the panic slots.
 
+mod cut;
 mod tearing;
 mod window;
 
@@ -16,7 +17,7 @@ use crate::line::{
     ThreadStart, VERSION, VideoStart, Windows,
 };
 use crate::load::{Dumped, LoadError, Log, load_dump};
-use crate::recorder::{Recorder, Waits};
+use crate::recorder::{Recorder, Sink, Store, Waits};
 use crate::start::{CoreStart, FileRead, Start};
 use crate::utf16::Utf16;
 
@@ -54,10 +55,23 @@ fn traced(words: usize, slot_bytes: usize) -> (Recorder, Arc<[AtomicU64]>) {
     let section = section(words);
     let (sink, store) = ring(Arc::clone(&section), slot_bytes).unwrap();
     let clock = AtomicU64::new(1);
-    let recorder = Recorder::start(
-        Box::new(sink),
-        Box::new(store),
-        CORE,
+    let clock = Box::new(move || clock.fetch_add(1, Ordering::Relaxed));
+    let recorder = started(CORE, Box::new(sink), Box::new(store), clock);
+    (recorder, section)
+}
+
+/// A recorder of the log `id` into `sink` and `store`, its lines timed by
+/// `clock`, started with settings as a blob.
+fn started(
+    id: LogId,
+    sink: Box<dyn Sink>,
+    store: Box<dyn Store>,
+    clock: Box<dyn Fn() -> u64 + Send + Sync>,
+) -> Recorder {
+    Recorder::start(
+        sink,
+        store,
+        id,
         &header(),
         ProcessStart {
             pid: NonZeroU32::MIN,
@@ -75,10 +89,9 @@ fn traced(words: usize, slot_bytes: usize) -> (Recorder, Arc<[AtomicU64]>) {
             role: ThreadRole::Named("core".to_owned()),
             apartment: Apartment::None,
         },
-        Box::new(move || clock.fetch_add(1, Ordering::Relaxed)),
+        clock,
     )
-    .unwrap();
-    (recorder, section)
+    .unwrap()
 }
 
 /// The section's dump loaded.

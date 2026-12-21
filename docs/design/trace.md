@@ -217,7 +217,14 @@ The dying process writes nothing: its section outlives it and its parent copies 
 
 **Core's section at its end.** The guardian's `CoreLink` owns Core's section, and `drop(link)` runs at Core's exit and in `end_core` (`crates/verbatim-guardian/src/run/generations.rs`), before `generation_gone`. So the link gives up its section before each `drop(link)`, and the generation's end carries it, beside the `Dump` if any, to `generation_gone`, which hands it to the dump thread. A reader's message to Core is in Core's log as its `receive` line, so Core's replay needs no reader's ring.
 
-**The common window.** For a dump of several sections, the loader chooses it from `dump.json`: a section whose process ended before the copy is complete; a live section is bounded by the clock read just before its `written` load; every log is cut at the least bound over the live sections. A `send` line is written before its pipe write and a `receive` after the read, so a kept `receive` always has its `send`. A guardian dump has one section and no cut.
+**The common window.** For a dump of several sections, the loader (`load_dump_folder`) takes one bound from `dump.json`: the least, over the sections whose process still ran, of the clock read just before that section's `written` load. It cuts every log at it, keeping the lines timed before it. A section whose process ended before its copy is whole, so it sets no bound, and loses only what is timed at or after the cut. A section with no line before the cut, a reader begun since, is left out. A guardian dump has one section, of an ended process, and no cut.
+
+- A log's lines are in order of their times, whichever threads wrote them: a line's time is read under the lock that numbers it. So the cut takes a log's end off, never a line from its middle.
+- A live section may still lack a line timed before its bound: a writer reads the time, then publishes `written`, and the copy may fall between. It is one line at most, the one being written under the lock.
+- A kept `receive` still has its `send`. A message is given to its pipe only once its `send` is published, so where the sender's copy lacks the `send`, the message was read after that copy's clock read, at or after the cut, and its `receive` is cut. Where the copy holds the `send`, it is timed no later than the `receive`. This is why a line timed at the bound itself is cut. It holds for both directions of a reader's pipes, the one hand-off between two traced processes that both write; a reader's launch and its exit are lines of Core's alone.
+- A message whose `send` is kept and whose `receive` is not was in flight at the cut, and is no departure. One of a reader's that Core read past before the cut, since Core's log holds a later message of the same pipe, was skipped and departs.
+- A checkpoint is usable only where its root part and each part it names come before the cut.
+- A thread's last turn may stop anywhere at the cut. What the replay does there past the thread's last recorded call and clock read is not held against the recording.
 
 **Files.** The guardian derives the one dumps folder (`options.dumps`, or `VERBATIM_GUARDIAN_TEST_DUMPS` in a debug build, `crates/verbatim-guardian/src/main.rs`) and passes it to Core on its command line.
 
@@ -236,7 +243,7 @@ The dying process writes nothing: its section outlives it and its parent copies 
 
 ## 5. Load and replay
 
-The loader gains `load_dump`. For each raw image it parses the four words strictly and walks back from `written` over the ring's sequence, keeping only frames above `max(written, reserved)` less the capacity; counts the line numbers overwritten below the window; takes the blob frames as the store; starts each thread at its start point from the newest whole checkpoint whose named blobs are all held; and cuts every log at the common window.
+The loader gains `load_dump`. For each raw image it parses the four words strictly and walks back from `written` over the ring's sequence, keeping only frames above `max(written, reserved)` less the capacity; counts the line numbers overwritten below the window; takes the blob frames as the store; starts each thread at its start point from the newest whole checkpoint whose named blobs are all held; and `load_dump_folder` cuts every log of a dump at its common window.
 
 Both replays run the resulting logs unchanged. A dump becomes a test only when an agent commits it with a fix, with its snapshot: the speech its first passing replay gives, reviewed as any snapshot is.
 
@@ -245,6 +252,7 @@ As built:
 - `load_dump` gives `Dumped::FromStart` for an unwrapped window, `Dumped::FromCheckpoint` with the newest usable root part for a wrapped one, and `Dumped::NoWholeCheckpoint` where none is usable. The replay starts Core where its caller says (`Options::core_from`), and each reader whose window wrapped at its newest usable root part (`ReadersFrom`), as the loader does; a wrapped reader with none is not run, a miss.
 - A window keeps a line naming a blob its ring overwrote (`Cuts::Kept`), where a log read from its segments ends before it; `usable` then refuses every root part at or before that line.
 - A root part's thread table must match every `thread` line the log holds and number at least as many threads as the log does, and each part's `minted` must cover every id its thread gave before it and none it gave after. A part that fails refuses the whole log, since its process's numbering is then not what the log says.
+- A log cut at the common window ends in `Ending::Cut`, which alone tells the replay so: what was in flight, and what a last turn did next, are judged by it.
 - A sealed recording is whole, so its loader starts each process at its start; the checks below start Core and each reader at their root parts.
 
 The two checks (`crates/verbatim-scenario-replay/src/checks.rs`):
@@ -395,6 +403,7 @@ Section 3 gives the hand-offs around start points. These are the dumps':
 - **Core dies while a dump thread copies an ended child.** The thread dies with Core and leaves a `.part`, which the next prune deletes. The guardian's dump holds Core's section; the readers' windows are lost (Limits).
 - **A dump request during a terminal flood.** The thread copies without a lock, so no reducer waits. If a writer laps the copy, it moves `reserved`, and the loader excludes the overwritten bytes.
 - **A ring that wraps past its only checkpoint.** The listener checkpoints at 0 and is due at 32 MiB, but a flood gives no quiet turn until 70 MiB. A dump at 66 MiB holds no whole checkpoint for the listener; the loader says so, and Core replays with the listener's messages from their recorded content.
+- **A message crosses the copies.** Core's bound is 20.0 s; at 20.1 s Core pings an outpost, which reads the ping before its own section is copied. The outpost's log is cut at 20.0 s with Core's, so neither holds the ping.
 - **Two processes' clocks.** Every process reads the performance counter plus the guardian's one offset. An outpost idle since 10 s and Core active until 300 s: the outpost's bound is the clock read just before its `written` load, about 300 s, so the cut keeps Core's fault.
 - **Core hangs with keys undrained.** Core's thread stalls in a step at 50.0 s and the hook passes 300 keys. The guardian judges the hang, snapshots and ends Core. Core's section holds every key Core took; the 300 records in the hook's in-memory ring are lost (Limits), and Core's replay ends at its last line.
 - **A hostile reader.** It sets `written` past its section, writes frames whose lengths disagree, and a panic slot whose length exceeds 64 KiB. The dump writer rejects the slot at its length word; the loader clamps to the image's size and stops the walk at the first break.
@@ -425,7 +434,8 @@ In landing order. Each step lands with its review, `cargo xtask ci` and GitHub's
 | Core replayed from a start point | the loader's checkpoint choice (blobs and content lines held), Core's restore with its shell facts, its part-less threads at its start point, keys from their `take` lines after a checkpoint and the stand-in's `HookedKey` compared from the start one, no departure where the sender is not replayed, epochs from the start point, the checkpoint check and the start-at-each-checkpoint check over Core | `verbatim-scenario-replay` | 9 |
 | The readers' checkpoints | two commits landed together: the crew's `quiet()`, the root's saved form, the derives, the caches saved in a worker's part, `Hooks::start` returning its hooks; then the reader shell's decision and its root, worker and registration parts as unstamped items. The checkpoint rate in `fast_keys_in_notepad` measured | `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`; then `verbatim-live` | 26 |
 | The readers replayed from a start point | worker and registration parts restored, `World` seeded through `hooked` and `handled`, the fallbacks of a reader's `receive` and of the items its root takes, both checks over the readers | `verbatim-scenario-replay` | 8 |
-| The harness and the end-to-end dump | the harness collecting the dumps folder, the debug ring size, the end-to-end test; the logs cut at the common window, so that a message Core sent after its section was copied, which a reader's later copy holds received, is no false departure or miss (today the guardian's checkpoint tests ask for another dump, `tests/guardian/dumps.rs`) | `verbatim-e2e`, `verbatim-core-shell`, `verbatim-guardian` | 6 |
+| The common window | `load_dump_folder`, the cut and `Ending::Cut`; the replay judging what was in flight and a last turn by it | `verbatim-recording`, `verbatim-scenario-replay` | 6 |
+| The harness and the end-to-end dump | the harness collecting the dumps folder, the debug ring size, the end-to-end test | `verbatim-e2e`, `verbatim-core-shell`, `verbatim-guardian` | 6 |
 
 About 172 files in all, of which the saved records' derives are about 45 one-line changes in Core. The ring, tracing and dumps do not depend on the state refactor and land first, since containment's two waiting parts need the dumps and the refactor touches only Core's crate; saving Core's records needs the refactor; and the readers' checkpoints and replay come after Core's replay from a start point, so Core's checkpoints and the start-point rule are proven first (Claude, 2026-12-20).
 
@@ -481,5 +491,7 @@ Claude's (2026-12-20), recorded in their homes when built:
 - Core's failed writes to a child are not modelled: the replay knows a broken pipe only from a root part's shell facts, so a write that failed live after the start point is made in the replay.
 - An ended child whose dump is being written when Core dies, or still at Core's exit bound, loses its window.
 - A panic while another thread holds the recorder's lock writes no `panic` line and fills no panic slot ([the recording](../../books/dev/src/explanation/design/recording.md), "Limits", item 10).
+- A dump cut while a registration call was running with a callback delivered inside it may list a miss: the log lacks the call's answer, which gives the callback's handler its id.
+- A reader whose main thread panicked before the cut and whose exit Core read after it is replayed as one that did not panic: only Core's exit read says that the panic ended it. The dump its end writes holds both.
 - A dump holds at most the newest 8 panicking inputs per process, each at most 64 KiB.
 - A blob longer than the ring stops the process's recording.

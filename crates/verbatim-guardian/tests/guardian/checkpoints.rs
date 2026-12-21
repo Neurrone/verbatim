@@ -11,6 +11,8 @@
 //! before its start point delivered again.
 
 use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_recording::line::Kind;
@@ -18,7 +20,7 @@ use verbatim_recording::load::start_points;
 use verbatim_scenario_replay::checks::{Broken, from_each_checkpoint, restored_at_quiet_turns};
 use verbatim_scenario_replay::{Options, replay_with};
 
-use super::dumps::{Loaded, RING, until_whole};
+use super::dumps::{Loaded, RING, ask, now, until_whole};
 use super::{Guardian, Names, quit};
 
 /// How many times Core is asked whether it is idle before the first dump,
@@ -155,4 +157,64 @@ fn core_replays_over_its_silences() {
     .expect("the dump replays");
     assert_eq!(replayed.judge.misses, Vec::<String>::new());
     assert_eq!(replayed.judge.departures, Vec::<String>::new());
+}
+
+/// How many dumps with a message across the cut are looked for, dumps taken
+/// one on another, and how long for: Core pings a silent reader every few
+/// seconds, and a dump copies its sections over a tenth of one.
+const CROSSED: usize = 2;
+const DUMPS_FOR: Duration = Duration::from_secs(60);
+
+/// Every dump taken while another client keeps Core asking its readers and
+/// taking their answers replays with no miss and no departure, those that
+/// cut a message Core sent after its own copy among them, none skipped.
+#[test]
+fn a_dump_taken_as_core_works_replays() {
+    let names = Names::new("busy-dumps");
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    let connect = || Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let (mut client, mut busy) = (connect(), connect());
+    let asking = AtomicBool::new(true);
+    let until = Instant::now() + DUMPS_FOR;
+    let dumps = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while asking.load(Ordering::Relaxed) && Instant::now() < until {
+                ask(&mut busy, 1, until);
+            }
+        });
+        let mut dumps = Vec::new();
+        let mut crossed = 0;
+        while crossed < CROSSED && Instant::now() < until {
+            dumps.push(now(&mut client));
+            crossed += dumps.last().map_or(0, |(_, crossed)| usize::from(*crossed));
+        }
+        asking.store(false, Ordering::Relaxed);
+        dumps
+    });
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    let crossed = dumps.iter().filter(|(_, crossed)| *crossed).count();
+    let taken = dumps.len();
+    eprintln!("{crossed} of {taken} dumps were taken with a message across the cut");
+    let mut found = Vec::new();
+    for (at, (loaded, crossed)) in dumps.into_iter().enumerate() {
+        let loaded = loaded.expect("a dump that replays");
+        let options = Options {
+            core_from: loaded.core_from,
+            ..Options::default()
+        };
+        let judge = replay_with(loaded.folder, options)
+            .expect("the dump replays")
+            .judge;
+        if !judge.misses.is_empty() || !judge.departures.is_empty() {
+            found.push((at, crossed, judge));
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+    assert_eq!(
+        crossed, CROSSED,
+        "dumps taken with a message across their cut"
+    );
 }

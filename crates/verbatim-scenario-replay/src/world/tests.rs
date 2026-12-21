@@ -280,6 +280,43 @@ fn a_call_past_the_recorded_ones_is_a_miss() {
     );
 }
 
+/// In a log cut at a dump's common window, what a thread's last turn does
+/// past its last recorded call is unknown and not listed; a call before
+/// that point that the turn lacks is, as is any in a log that was not cut.
+#[test]
+fn past_the_cut_a_thread_does_what_no_line_says() {
+    let (seven, eight) = (Pid::of::<7>(), Pid::of::<8>());
+    let differs = |cut: bool, calls: &[Pid]| {
+        let (turns, judge) = replaying(|mut api| {
+            api.open(&seven).unwrap().unwrap();
+        });
+        Rc::get_mut(&mut turns.0.borrow_mut().process).unwrap().cut = cut;
+        let mut replayed = Replayed::new(turns);
+        for call in calls {
+            let _ = replayed.open(call);
+        }
+        judge.borrow().misses.len()
+    };
+    assert_eq!(differs(true, &[seven, eight]), 0, "past the last call");
+    assert_eq!(differs(true, &[eight, seven]), 1, "before the last call");
+    assert_eq!(differs(false, &[seven, eight]), 1, "a log not cut");
+    // A job cut between its two clock reads ends no earlier than it began.
+    let memory = Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .unwrap();
+    memory.recorder.clock(9);
+    let mut process = Process::of(memory.log().unwrap());
+    process.cut = true;
+    let thread = *process.threads.keys().next().unwrap();
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
+    world.resume(thread, 0);
+    assert_eq!((world.now(), world.now()), (9, 9));
+    assert_eq!(judge.borrow().departures, Vec::<String>::new());
+}
+
 /// Core's window reads replay through the typed calls as they ran: the
 /// window in front, read for the focus, is process 7's program, with no
 /// miss and no departure.

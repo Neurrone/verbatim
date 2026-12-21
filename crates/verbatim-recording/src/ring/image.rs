@@ -5,9 +5,9 @@
 use std::num::NonZeroU64;
 
 use super::layout::{
-    FRAME_HEAD, KIND_BLOB, KIND_HEADER, KIND_LINE, Layout, RESERVED, SLOT_COPIED, SLOT_HEAD,
-    SLOT_NOT_IN_RING, SLOT_OVERWRITTEN, SLOT_TOO_LONG, START_END, WRITTEN, frame_words, unpacked,
-    word,
+    FRAME_HEAD, KIND_BLOB, KIND_HEADER, KIND_LINE, Layout, NOT_BEGUN, RESERVED, SLOT_COPIED,
+    SLOT_HEAD, SLOT_NOT_IN_RING, SLOT_OVERWRITTEN, SLOT_TOO_LONG, START_END, WRITTEN, frame_words,
+    unpacked, word,
 };
 use super::words::Copied;
 use crate::blob::Hash;
@@ -52,6 +52,15 @@ pub(crate) struct Window {
     /// Whether the window reaches the ring's first frame, so that no
     /// frame was overwritten before it.
     pub(crate) from_start: bool,
+}
+
+/// Whether `image`'s ring was not begun when it was copied, its process
+/// just started: its start region was not in, so it holds no line to load.
+pub(crate) fn unbegun(image: &[u8]) -> bool {
+    let (words, _) = image.as_chunks::<8>();
+    words
+        .get(START_END)
+        .is_some_and(|word| u64::from_le_bytes(*word) == NOT_BEGUN)
 }
 
 /// The image's words, `image`, read as a ring.

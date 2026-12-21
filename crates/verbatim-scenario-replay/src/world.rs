@@ -27,7 +27,8 @@ struct Turn {
     at: usize,
     /// The place in its lines of its next turn's first line, or its end.
     limit: usize,
-    /// The turn's time, given to a clock read it has no `clock` line for.
+    /// The turn's time, or that of the last clock read it made, given to a
+    /// clock read it has no `clock` line for: the clock never goes back.
     time: u64,
 }
 
@@ -570,9 +571,32 @@ impl World {
         })
     }
 
+    /// Whether the code running now is past its thread's last line in a log
+    /// cut at a dump's common window: the turn is the thread's last, and the
+    /// replay has used every call and clock line it holds. What the live
+    /// thread did next is not in the recording, so nothing the replay's does
+    /// is held against it.
+    #[must_use]
+    pub fn past_cut(&self) -> bool {
+        let last = self.turn.is_some_and(|turn| {
+            let thread = self.process.threads.get(&turn.thread);
+            thread.is_some_and(|thread| turn.limit >= thread.lines.len())
+        });
+        self.process.cut
+            && last
+            && !self.ahead().into_iter().any(|(_, place)| {
+                let kind = self.process.lines.get(place).map(|line| &line.kind);
+                !self.used.contains(&place) && matches!(kind, Some(Kind::Typed(_) | Kind::Clock(_)))
+            })
+    }
+
     /// Whether what the code running now reads that its turn lacks goes
-    /// unlisted: only once it has reached the live panic ([`PastPanic`]).
+    /// unlisted: only once it is past the log's cut ([`Self::past_cut`]) or
+    /// has reached the live panic ([`PastPanic`]).
     fn unlisted(&self) -> bool {
+        if self.past_cut() {
+            return true;
+        }
         match self.past_panic {
             PastPanic::No => false,
             PastPanic::At {
@@ -716,6 +740,9 @@ impl World {
         if let Some((at, place, us)) = clock {
             self.reach(at);
             self.used.insert(place);
+            if let Some(turn) = &mut self.turn {
+                turn.time = us;
+            }
             return us;
         }
         let time = self.turn.map_or(0, |turn| turn.time);

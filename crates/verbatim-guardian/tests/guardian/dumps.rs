@@ -3,6 +3,7 @@
 //! which depends on where the dump falls between two checkpoints. The
 //! rounds end at a bound, and say what the last dump lacked.
 
+use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -12,7 +13,7 @@ use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_recording::dump::{DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Sent};
-use verbatim_recording::load::{Dumped, Folder, Log, load_dump};
+use verbatim_recording::load::{Dumped, Folder, Log, load_dump, load_dump_folder};
 
 /// The ring's size: a checkpoint falls due each half of it.
 pub const RING: &str = "1048576";
@@ -47,7 +48,7 @@ fn core_of(folder: &Folder) -> Option<&Log> {
 /// Asks Core `times` times whether it is idle, or until `until`: each asks
 /// every reader, so that Core and they hand on, and take, messages of both
 /// ways.
-fn ask(client: &mut Client, times: usize, until: Instant) {
+pub fn ask(client: &mut Client, times: usize, until: Instant) {
     for _ in 0..times {
         if Instant::now() >= until {
             return;
@@ -72,8 +73,9 @@ fn ask(client: &mut Client, times: usize, until: Instant) {
 }
 
 /// Asks Core `first` times whether it is idle, then dumps it, and asks it
-/// `more` times before each next dump, until `lacks` finds nothing a dump lacks: that dump, or what the
-/// last one lacked, once the rounds' bound has passed.
+/// `more` times before each next dump, until `lacks` finds nothing a dump
+/// lacks: that dump, or what the last one lacked, once the rounds' bound has
+/// passed.
 pub fn until_whole(
     client: &mut Client,
     (first, more): (usize, usize),
@@ -85,10 +87,8 @@ pub fn until_whole(
     let mut rounds = 0;
     loop {
         rounds += 1;
-        let whole = loaded(sections(&dumped(client))).and_then(|loaded| {
-            let lacking = in_flight(&loaded.folder).or_else(|| lacks(&loaded));
-            lacking.map_or(Ok(loaded), Err)
-        });
+        let whole =
+            loaded(dumped(client)).and_then(|loaded| lacks(&loaded).map_or(Ok(loaded), Err));
         let lacking = match whole {
             Ok(loaded) => {
                 eprintln!("the dump of round {rounds}, {:?} in", started.elapsed());
@@ -106,8 +106,14 @@ pub fn until_whole(
     }
 }
 
-/// A dump's folder, from its reply.
-fn dumped(client: &mut Client) -> PathBuf {
+/// Asks Core for a dump, and gives its sections, each ring loading with no
+/// error, cut at the dump's common window.
+fn dumped(client: &mut Client) -> Vec<(LogId, Dumped)> {
+    load_dump_folder(&dump(client)).expect("the dump loads")
+}
+
+/// Asks Core for a dump, and gives its folder.
+fn dump(client: &mut Client) -> PathBuf {
     let frame = client.request(Request::DumpRecorder).expect("the reply");
     let Frame::Reply {
         payload: ReplyPayload::DumpRecorder { path },
@@ -119,22 +125,36 @@ fn dumped(client: &mut Client) -> PathBuf {
     PathBuf::from(path)
 }
 
-/// Each section's log in the dump in `folder`, each ring loading with no
-/// error. A reader launched just before the copy whose ring is unbegun is
-/// left out.
-fn sections(folder: &Path) -> Vec<(LogId, Dumped)> {
+/// A dump taken now, whatever it holds, with whether a message crossed its
+/// cut ([`crossed`]).
+pub fn now(client: &mut Client) -> (Result<Loaded, String>, bool) {
+    let folder = dump(client);
+    let sections = load_dump_folder(&folder).expect("the dump loads");
+    (loaded(sections), crossed(&folder))
+}
+
+/// Whether a reader's section of the dump in `folder`, before any cut,
+/// holds read a message Core's, copied earlier, does not hold sent.
+fn crossed(folder: &Path) -> bool {
     let text = std::fs::read(folder.join(DUMP_FILE)).expect("the dump's record");
     let record = DumpRecord::parse(&text).expect("a dump's record");
-    let mut sections = Vec::new();
+    let (mut sent, mut read) = (BTreeSet::new(), BTreeSet::new());
     for section in &record.sections {
         let image = std::fs::read(folder.join(ring_file(section.log))).expect("the ring");
-        if !matches!(section.log, LogId::Core { .. }) && image.iter().all(|byte| *byte == 0) {
+        // A ring not begun, which holds no line.
+        let Ok(Dumped::FromStart(log)) = load_dump(section.log, &image) else {
             continue;
+        };
+        let core = matches!(log.id, LogId::Core { .. });
+        for line in &log.lines {
+            if let (Kind::Send(Sent::Pipe(at)), true) = (&line.line.kind, core) {
+                sent.insert(*at);
+            } else if let (Kind::Receive(receive), false) = (&line.line.kind, core) {
+                read.insert(receive.at);
+            }
         }
-        let loaded = load_dump(section.log, &image).expect("the ring loads");
-        sections.push((section.log, loaded));
     }
-    sections
+    !read.is_subset(&sent)
 }
 
 /// A dump's `sections`, without each reader whose window holds no whole
@@ -169,34 +189,4 @@ fn loaded(sections: Vec<(LogId, Dumped)>) -> Result<Loaded, String> {
         core_from,
         wrapped,
     })
-}
-
-/// Why `folder` does not yet replay cleanly: a reader read a message Core
-/// sent after its own section was copied, since a dump copies Core's before
-/// each reader's and the logs are not yet cut at a common window
-/// (`docs/design/trace.md`, section 9, "The harness and the end-to-end
-/// dump"). Core's log holds no `send` of it, and its last line is older than
-/// the read.
-fn in_flight(folder: &Folder) -> Option<String> {
-    let core = core_of(folder)?;
-    let last = core.lines.last()?.line.t;
-    for log in &folder.logs {
-        for line in &log.lines {
-            let Kind::Receive(receive) = &line.line.kind else {
-                continue;
-            };
-            let sent = || {
-                core.lines.iter().any(|line| {
-                    matches!(&line.line.kind, Kind::Send(Sent::Pipe(at)) if *at == receive.at)
-                })
-            };
-            if log.id != core.id && line.line.t > last && !sent() {
-                return Some(format!(
-                    "Core's send of the message at place {} that {} read, sent after Core's copy",
-                    receive.at.place, log.id
-                ));
-            }
-        }
-    }
-    None
 }

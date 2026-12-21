@@ -7,7 +7,7 @@ use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Gap, Kind, Line};
 use verbatim_recording::memory::Memory;
 
-use super::{Unread, in_flight_at_end, lost, never_read};
+use super::{Unread, in_flight_at_cut, lost, never_read};
 use crate::judge::Judge;
 use crate::recording::Process;
 
@@ -93,29 +93,23 @@ fn received(mut core: Process, at: Unread) -> Process {
     core
 }
 
-/// A reader's message Core's log holds no `receive` of was in flight at
-/// the log's end when the log is not finalized, as a dump's live Core's,
-/// and Core read no later message on its pipe; Core reads each pipe in
-/// order, so one it read past departs, as does any of a finalized log's.
+/// A reader's message Core's log holds no `receive` of was in flight when
+/// the log was cut at a dump's common window and Core read no later message
+/// on its pipe; Core reads each pipe in order, so one it read past before
+/// the cut departs, as does any a log that was not cut lacks.
 #[test]
-fn a_message_core_never_read_was_in_flight_only_past_its_last_receive_of_a_live_core() {
+fn a_message_core_never_read_was_in_flight_only_past_its_last_receive_of_a_cut_core() {
     let message = unread(7, 2);
     let earlier = unread(7, 1);
     let later = unread(7, 3);
     let other = unread(8, 3);
-    let core = received(received(written(), earlier), other);
-    assert!(in_flight_at_end(&core, message.at));
-    let past = received(written(), later);
-    assert!(!in_flight_at_end(&past, message.at));
-    let mut finalized = written();
-    let last = finalized.lines.last().unwrap().clone();
-    finalized.lines.push(Line {
-        kind: Kind::End(verbatim_recording::line::End {
-            exit: verbatim_recording::line::Exit::Code(0),
-        }),
-        ..last
-    });
-    assert!(!in_flight_at_end(&finalized, message.at));
+    let mut core = received(received(written(), earlier), other);
+    assert!(!in_flight_at_cut(&core, message.at), "never cut");
+    core.cut = true;
+    assert!(in_flight_at_cut(&core, message.at));
+    let mut past = received(written(), later);
+    past.cut = true;
+    assert!(!in_flight_at_cut(&past, message.at), "read past");
 }
 
 /// A thread whose `thread` line a dump's window lost is named by the root

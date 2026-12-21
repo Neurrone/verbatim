@@ -71,6 +71,10 @@ pub struct Process {
     pub blobs: BTreeMap<Hash, Arc<[u8]>>,
     /// The performance counter's frequency, as its header gives it.
     pub frequency: NonZeroU64,
+    /// Whether its log was cut at a dump's common window
+    /// (`verbatim_recording::load::Ending::Cut`), so that what it did next
+    /// is unknown.
+    pub cut: bool,
 }
 
 impl Process {
@@ -94,6 +98,7 @@ impl Process {
             log.lines.into_iter().map(|n| (n.n.get(), n.line)),
         );
         process.blobs = log.blobs;
+        process.cut = matches!(log.ending, verbatim_recording::load::Ending::Cut { .. });
         process
     }
 
@@ -331,6 +336,7 @@ fn index(
         callback_ends: HashMap::new(),
         blobs: BTreeMap::new(),
         frequency,
+        cut: false,
     };
     for (place, line) in lines.iter().enumerate() {
         let answered = if let Kind::Answer(answer) = &line.kind {

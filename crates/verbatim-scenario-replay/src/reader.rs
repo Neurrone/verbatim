@@ -616,6 +616,8 @@ where
             Some(place) => {
                 self.given.insert(place, item);
             }
+            // Handed on after the cut, as the live thread may have.
+            None if self.world.borrow().past_cut() => {}
             None => self
                 .world
                 .borrow()

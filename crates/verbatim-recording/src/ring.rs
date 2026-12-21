@@ -43,7 +43,7 @@ use crate::recorder::{
     Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store, Window,
 };
 
-pub(crate) use image::{Frame, FrameKind, parse};
+pub(crate) use image::{Frame, FrameKind, parse, unbegun};
 pub use image::{Held, Input, Slot, Slots, parse_slots};
 use layout::{
     FRAME_HEAD, HEADER_WORDS, KIND_BLOB, KIND_HEADER, KIND_LINE, Layout, MAX_SLOT_WORDS,
