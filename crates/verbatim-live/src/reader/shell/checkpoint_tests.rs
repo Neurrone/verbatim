@@ -18,6 +18,7 @@ use verbatim_protocol::peer::fixtures::request;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
+use verbatim_reader_rules_rewrite::registration::Asked;
 use verbatim_reader_rules_rewrite::saved::{NotQuiet, RootPart, Saved, Saves, Unsaved};
 use verbatim_reader_rules_rewrite::shell::{self, Left, Waits};
 use verbatim_reader_rules_rewrite::worker::Outcome;
@@ -267,10 +268,10 @@ fn a_registrar_that_panicked_writes_no_part() {
             move |of: &u64| *of == id,
             1,
         );
-        shell
-            .process
-            .registering
-            .unregister(request(1), &Carrier::<carrier::Start>::of(memory.recorder));
+        shell.process.registering.ask(
+            Asked::unregister(request(1)),
+            &Carrier::<carrier::Start>::of(memory.recorder),
+        );
         registrations_settled();
         drop(fault);
         fill(memory);

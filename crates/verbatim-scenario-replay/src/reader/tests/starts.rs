@@ -164,6 +164,8 @@ fn recorder() -> &'static Memory {
 thread_local! {
     /// The sink of the hook this thread set.
     static SINK: RefCell<Option<WinEventSink>> = const { RefCell::new(None) };
+    /// Whether Windows refuses this thread's hooks.
+    pub(super) static REFUSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// A hook whose sink its thread keeps, for a test to call back.
@@ -176,6 +178,9 @@ impl WinEventApi for Fake {
         _: HookScope,
         sink: WinEventSink,
     ) -> Result<Option<u32>, Infallible> {
+        if REFUSES.get() {
+            return Ok(None);
+        }
         SINK.with(|kept| kept.replace(Some(sink)));
         Ok(Some(event))
     }
@@ -430,6 +435,56 @@ fn delivered_once(log: Log) {
 fn hand_offs_of_turns_not_re_run_are_delivered_from_recorded_content() {
     let (log, _) = around_a_checkpoint();
     delivered_once(log);
+}
+
+/// A reader restored at a checkpoint holds the workers its root had
+/// abandoned, which wrote no part, so that their end, sent after it, is no
+/// defect of the shell's.
+#[test]
+fn a_restored_reader_holds_the_workers_its_root_abandoned() {
+    let (log, _) = around_a_checkpoint();
+    let process = Rc::new(Process::of(log));
+    let start = start_of(&process);
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let world = Rc::new(RefCell::new(World::new(Rc::clone(&process), judge)));
+    let started = Start::Listener {
+        ignored: Vec::new(),
+    };
+    let how = (&world, RecordedEnd::Otherwise, false);
+    let reader = Reader::restore((&process, &started), TRACE.origin(), how, &start).unwrap();
+    let Reader::Listener(reading, _) = &reader else {
+        unreachable!("a listener");
+    };
+    let held = [0, 1, 2, 3].map(|worker| reading.bench.holds_worker(WorkerId::mint(worker)));
+    assert_eq!(
+        held,
+        [true, true, true, false],
+        "two abandoned, one with a part"
+    );
+}
+
+/// The effects by which a new root gives its plain worker a read, request
+/// `number`: the worker, started, and its job.
+pub(super) fn plain_read(number: u64) -> Vec<Effect<Element, FromListener>> {
+    let mut root = ListenerRoot::<Element>::new(BTreeSet::new(), Vec::new());
+    drop(root.start());
+    let plain = Op::Read(BatchStep::boxed(Read {
+        subject: Subject::<CoreRef<PlainWindow>>::plain(WindowHandle::of::<10>()).into(),
+        set: ReadSet::new(),
+    }));
+    let asked = FromListener::ask_steps(Ask {
+        trace: TRACE,
+        number: request(number),
+        deadline: None,
+        held: HeldView {
+            handled: Handled::NoneYet,
+            ids: BTreeSet::new(),
+        },
+        ask: Batch::new(vec![plain], Vec::new()).unwrap(),
+    });
+    let mut effects = told(&mut root, &asked);
+    effects.retain(|effect| matches!(effect, Effect::Job(..)));
+    effects
 }
 
 /// The same when the ring has overwritten the hung worker's `take` and the

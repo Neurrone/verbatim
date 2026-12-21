@@ -101,7 +101,7 @@ fn every_event(mut script: Script) -> Script {
 #[test]
 fn the_listener_hooks_each_event_nvda_hooks() {
     let mut api = Replayed::new(every_event(Script::default()));
-    let hooks = set_hooks(&mut api, || {
+    let (hooks, desktop) = set_hooks(&mut api, || {
         WinEventSink::new(std::sync::Arc::default(), |_, _| {})
     })
     .unwrap();
@@ -111,8 +111,13 @@ fn the_listener_hooks_each_event_nvda_hooks() {
         .map(|(event, _)| hook(*event, HookScope::AllProcesses))
         .collect();
     assert_eq!(api.source().made, calls);
-    let (events, hooks): (Vec<u32>, Vec<_>) = hooks.into_iter().unzip();
-    assert_eq!(events, LISTENER_EVENTS.map(|(event, _)| event));
+    let held: Vec<_> = (LISTENER_EVENTS.iter().zip(&hooks))
+        .map(|((event, _), hook)| DesktopHook {
+            event: *event,
+            hook: Some(*hook),
+        })
+        .collect();
+    assert_eq!(desktop, held, "what the root's part holds of them");
     assert_eq!(api.source().hooked, hooks);
 }
 

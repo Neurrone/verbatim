@@ -348,7 +348,7 @@ pub fn abandoned(
     .expect("a worker thread");
     let run = |job: Job| {
         to.send(Posted::Stamped(Box::new(
-            verbatim_recording::recorder::unrecorded().send(ToWorker::Job(job, Names::new())),
+            verbatim_recording::recorder::unrecorded().send(ToWorker::job(job, Names::new())),
         )))
         .expect("the worker waits");
         answered.recv_timeout(WAIT).expect("the worker answers")
@@ -368,7 +368,7 @@ pub fn abandoned(
     let job = job(&run, subject);
     app.hold();
     to.send(Posted::Stamped(Box::new(
-        verbatim_recording::recorder::unrecorded().send(ToWorker::Job(job, Names::new())),
+        verbatim_recording::recorder::unrecorded().send(ToWorker::job(job, Names::new())),
     )))
     .expect("the worker waits");
     let held = app.held();

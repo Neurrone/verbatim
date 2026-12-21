@@ -8,13 +8,15 @@
 //! outpost for a follow's ([`Following`]).
 //!
 //! The plan of what each registration listens for, the calls that make it
-//! through the API ([`Registrar`]), and the routing of each handler's
+//! through the API ([`Registrar`]), what the thread does with each thing it
+//! is asked ([`Serving`]), and the routing of each handler's
 //! invocation to what its callback hands the root ([`Of`], [`heard`]) are
 //! here, so that the replay makes the registrations and routes each
 //! recorded invocation as the live registration thread and callbacks do.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::num::NonZeroU64;
 use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -73,6 +75,10 @@ pub trait Of: Copy {
     /// The registration its handlers are added for.
     fn route(self) -> Route;
 
+    /// The registration `route` names, for a restored handler's sink; none
+    /// for a route no registration of this kind has.
+    fn routed(route: Route) -> Option<Self>;
+
     /// Builds what was heard of `sender`, an event that began `trace`, on the callback's thread, with no
     /// call into the application: the sender's properties come from the
     /// event's cache, and a follow's window is the one its registration was
@@ -102,6 +108,13 @@ impl Of for Desktop {
         Route::Desktop
     }
 
+    fn routed(route: Route) -> Option<Self> {
+        match route {
+            Route::Desktop => Some(Self),
+            Route::Follow { .. } => None,
+        }
+    }
+
     fn heard<P: CallbackApis>(
         self,
         api: &mut P,
@@ -128,6 +141,15 @@ impl Of for Follow {
             number: number.0.get(),
             window: isize::from(window),
         }
+    }
+
+    fn routed(route: Route) -> Option<Self> {
+        let Route::Follow { number, window } = route else {
+            return None;
+        };
+        let number = RequestNumber(NonZeroU64::new(number)?);
+        let window = WindowHandle::try_from(u64::from_ne_bytes(window.to_ne_bytes())).ok()?;
+        Some(Self(number, window))
     }
 
     fn heard<P: CallbackApis>(
@@ -159,7 +181,7 @@ impl Of for Follow {
 ///
 /// Only with the `faults` feature, on a thread whose fault point is armed
 /// (`crate::faults`).
-pub fn heard<P: CallbackApis, O: Of>(
+pub(crate) fn heard<P: CallbackApis, O: Of>(
     api: &mut P,
     of: O,
     kind: EventKind,
@@ -719,6 +741,9 @@ impl<A: Apis + UiaEventApi> Registrar<A> {
         }
     }
 }
+
+mod serving;
+pub use serving::{Asked, Registers, Serving};
 
 #[cfg(test)]
 mod tests;

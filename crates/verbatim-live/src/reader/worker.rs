@@ -137,10 +137,11 @@ fn run<R: Served>(
 }
 
 /// The live worker's catch of a job's panic, which it logs as a defect.
-struct Contained;
+struct Contained(WorkerId);
 
 impl Catch for Contained {
-    fn catch<T>(self, worker: WorkerId, run: impl FnOnce() -> T) -> Result<T, Unwound> {
+    fn catch<T>(self, run: impl FnOnce() -> T) -> Result<T, Unwound> {
+        let Self(worker) = self;
         catching("a reader's worker job", || {
             #[cfg(test)]
             assert!(
@@ -180,7 +181,7 @@ fn serve<R: Served>(
             }
         };
         let Ok((message, turn)) = Turn::start(&mut turns, message);
-        let Ok(taken) = serving.take(message, Contained);
+        let Ok(taken) = serving.take(message, Contained(id));
         match taken {
             Taken::Told(item) => done(item, &turn),
             Taken::LetGo => log::defect!(

@@ -10,9 +10,11 @@ use verbatim_protocol::peer::batch::{Op, StepOutcome, Subject};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NamesIds, NodeRef, UiaNode};
 use verbatim_protocol::peer::{FromOutpost, RequestNumber};
+use verbatim_reader_rules_rewrite::registration::Asked;
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_reader_rules_rewrite::shell::Item;
 use verbatim_recording::recorder::testing::by;
 use verbatim_win32::threads::Mta;
 
@@ -53,13 +55,14 @@ impl Reader {
         let (answered, answers) = mpsc::channel();
         let registering = Registering::start(
             &hearing,
-            move |registered, _: &InTurn<'_>| {
-                // The test may have stopped waiting.
-                let _ = answered.send(registered);
-            },
             // A panicked item is logged as a defect, and its answer never
             // comes, which fails the test that waits for it.
-            |_: &InTurn<'_>| {},
+            move |item, _: &InTurn<'_>| {
+                if let Item::Answered(made) = item {
+                    // The test may have stopped waiting.
+                    let _ = answered.send(made);
+                }
+            },
         )
         .expect("the registration thread starts");
         Self {
@@ -74,7 +77,8 @@ impl Reader {
     /// Has the registration thread register what a follow's job found, as
     /// the shell does; its one answer comes to [`Self::answers`].
     pub fn registers(&self, opened: Outcome) {
-        self.registering().register(registering(opened), &by());
+        self.registering()
+            .ask(Asked::register(registering(opened)), &by());
     }
 
     /// The registration thread's answers, in the order asked.
@@ -93,7 +97,7 @@ impl Reader {
     /// Has the registration thread remove the follow `number`'s
     /// registrations.
     pub fn unregister(&self, number: RequestNumber) {
-        self.registering().unregister(number, &by());
+        self.registering().ask(Asked::unregister(number), &by());
     }
 
     fn registering(&self) -> &Registering<FromOutpost> {

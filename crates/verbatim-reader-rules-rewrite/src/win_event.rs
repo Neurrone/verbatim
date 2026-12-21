@@ -12,8 +12,10 @@ use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::{EventKind, EventThread, Time, WinEvent as Told, WinEventTell};
 use verbatim_windows_calls::api::{
-    ClockApi, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
+    ClockApi, Held, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
 };
+
+use verbatim_windows_calls::object::ObjectId;
 
 use crate::platform::Read;
 
@@ -603,7 +605,7 @@ pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Read<Option<(To
 /// the time; nothing
 /// for an event dropped, or one whose filter stopped at a replayed read the
 /// recording lacks, which the replay listed.
-pub fn hooked_tell<A: WindowsApi + ClockApi>(
+pub(crate) fn hooked_tell<A: WindowsApi + ClockApi>(
     api: &mut A,
     callback: MsaaCallback,
     trace: TraceId,
@@ -657,7 +659,7 @@ pub struct DesktopHook {
     /// The raw event.
     pub event: u32,
     /// The hook's recording id.
-    pub hook: Option<verbatim_windows_calls::object::ObjectId>,
+    pub hook: Option<ObjectId>,
 }
 
 /// A desktop hook as its saved form reads, before its id is checked.
@@ -665,7 +667,7 @@ pub struct DesktopHook {
 #[serde(deny_unknown_fields)]
 struct SavedHook {
     event: u32,
-    hook: Option<verbatim_windows_calls::object::ObjectId>,
+    hook: Option<ObjectId>,
 }
 
 impl TryFrom<SavedHook> for DesktopHook {
@@ -685,26 +687,51 @@ impl TryFrom<SavedHook> for DesktopHook {
     }
 }
 
+/// A hook's recording id, which its [`DesktopHook`] holds.
+pub trait HookId {
+    /// Its id; none in a process that records nothing.
+    fn hook_id(&self) -> Option<ObjectId>;
+}
+
+impl<H> HookId for Held<H> {
+    fn hook_id(&self) -> Option<ObjectId> {
+        self.id()
+    }
+}
+
+impl HookId for ObjectId {
+    fn hook_id(&self) -> Option<ObjectId> {
+        Some(*self)
+    }
+}
+
 /// Sets the listener's hooks through `api`, one per raw event of
 /// [`LISTENER_EVENTS`] over every process, as NVDA sets one per event
 /// (`IAccessibleHandler/internalWinEventHandler.py` 214 to 224), each with
-/// the sink `sink` makes, each with its event. On a failure the hooks
-/// already set are removed, as they are dropped.
+/// the sink `sink` makes: the hooks, held for their lives, and what the
+/// root's part holds of them. On a failure the hooks already set are
+/// removed, as they are dropped.
 ///
 /// # Errors
 ///
 /// [`HooksFailed`].
-pub fn set_hooks<A: WinEventApi>(
+pub fn set_hooks<A: WinEventApi<Hook: HookId>>(
     api: &mut A,
     sink: impl Fn() -> WinEventSink,
-) -> Result<Vec<(u32, A::Hook)>, HooksFailed> {
+) -> Result<(Vec<A::Hook>, Vec<DesktopHook>), HooksFailed> {
     let mut hooks = Vec::new();
+    let mut desktop = Vec::new();
     for (event, _) in LISTENER_EVENTS {
         let set = api.set_win_event_hook(event, HookScope::AllProcesses, sink());
         let hook = set.map_err(|miss| HooksFailed::Missed(miss.into()))?;
-        hooks.push((event, hook.ok_or(HooksFailed::Refused { event })?));
+        let hook = hook.ok_or(HooksFailed::Refused { event })?;
+        desktop.push(DesktopHook {
+            event,
+            hook: hook.hook_id(),
+        });
+        hooks.push(hook);
     }
-    Ok(hooks)
+    Ok((hooks, desktop))
 }
 
 /// The hook's reads through `api`'s [`WindowsApi`], each passing a

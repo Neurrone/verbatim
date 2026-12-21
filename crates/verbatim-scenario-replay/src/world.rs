@@ -29,6 +29,8 @@ struct Turn {
     /// The time of the line that begins it, which is its first step's; none
     /// when the log holds no such line.
     began: Option<u64>,
+    /// The last reading of the clock it gave.
+    clock: Option<u64>,
 }
 
 /// One process's world.
@@ -136,6 +138,7 @@ impl World {
             at,
             limit,
             began,
+            clock: None,
         });
     }
 
@@ -165,6 +168,7 @@ impl World {
             at: 0,
             limit,
             began,
+            clock: None,
         });
     }
 
@@ -561,7 +565,9 @@ impl World {
     }
 
     /// A clock read made now: the turn's next `clock` line; none, listed as
-    /// a miss, for a read it holds none for.
+    /// a miss, for a read it holds none for, or one that goes back before the
+    /// last the turn gave, which the run's clock never does: a damaged
+    /// recording's.
     pub fn now(&mut self) -> Option<u64> {
         let ahead = self.ahead();
         let clock = ahead.into_iter().find_map(|(at, place)| {
@@ -579,6 +585,13 @@ impl World {
         };
         self.reach(at);
         self.used.insert(place);
+        let turn = self.turn.as_mut()?;
+        if let Some(last) = turn.clock.replace(us).filter(|last| us < *last) {
+            self.miss(format_args!(
+                "the recording's clock goes back in a turn, from {last} to {us}, at place {place}"
+            ));
+            return None;
+        }
         Some(us)
     }
 

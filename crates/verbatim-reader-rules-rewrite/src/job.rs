@@ -22,28 +22,57 @@ use crate::saved::{Saved, SavesObjects, Unsaved};
 use crate::shell::Item;
 use crate::worker::{Job, Outcome, Worker};
 
-/// What the root sends a worker, as its `send` line holds it.
-#[derive(Debug, serde::Serialize)]
-#[serde(bound(serialize = "E: serde::Serialize, Job<E, M>: serde::Serialize, \
-                           Outcome<E, M>: serde::Serialize"))]
-pub enum ToWorker<E: Debug, M: Role<E>> {
-    /// A job, with the elements lent for it.
-    Job(
-        Job<E, M>,
-        #[serde(serialize_with = "crate::arena::names_as_pairs")] Names<E>,
-    ),
-    /// The end, with the outcome the root lets go of here.
-    End(Outcome<E, M>),
+/// What a root sends a worker, the one list of its kinds: a job, `J`, or
+/// the end, with the outcome the root lets go of there, `O`.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub enum Message<J, O> {
+    /// A job.
+    Job(J),
+    /// The end.
+    End(O),
 }
 
-/// Which [`ToWorker`] a recorded `send` holds, read from its content.
-#[derive(Debug, serde::Deserialize)]
-pub enum ToWorkerKind {
-    /// [`ToWorker::Job`].
-    Job(IgnoredAny),
-    /// [`ToWorker::End`].
-    End(IgnoredAny),
+/// What the root sends a worker, as its `send` line holds it. Only
+/// [`Serving::take`] opens it, so no side has a rule of its own:
+///
+/// ```compile_fail,E0616
+/// use verbatim_reader_rules_rewrite::job::ToWorker;
+/// fn opened<E: std::fmt::Debug, M: verbatim_reader_rules_rewrite::role::Role<E>>(
+///     message: ToWorker<E, M>,
+/// ) {
+///     let _ = message.0;
+/// }
+/// ```
+#[derive(Debug, serde::Serialize)]
+#[serde(
+    transparent,
+    bound(serialize = "E: serde::Serialize, Job<E, M>: serde::Serialize, \
+                       Outcome<E, M>: serde::Serialize")
+)]
+pub struct ToWorker<E: Debug, M: Role<E>>(pub(crate) Message<Lent<E, M>, Outcome<E, M>>);
+
+impl<E: Debug, M: Role<E>> ToWorker<E, M> {
+    /// `job`, with the elements `names` lent for it.
+    pub const fn job(job: Job<E, M>, names: Names<E>) -> Self {
+        Self(Message::Job(Lent(job, names)))
+    }
+
+    /// The end, with the outcome the root lets go of.
+    pub const fn end(outcome: Outcome<E, M>) -> Self {
+        Self(Message::End(outcome))
+    }
 }
+
+/// Which [`Message`] a recorded `send` holds, read from its content.
+pub type ToWorkerKind = Message<IgnoredAny, IgnoredAny>;
+
+/// A job, with the elements lent for it.
+#[derive(Debug, serde::Serialize)]
+#[serde(bound(serialize = "E: serde::Serialize, Job<E, M>: serde::Serialize"))]
+pub(crate) struct Lent<E: Debug, M: Role<E>>(
+    pub(crate) Job<E, M>,
+    #[serde(serialize_with = "crate::arena::names_as_pairs")] pub(crate) Names<E>,
+);
 
 /// What a worker did with a message.
 #[derive(Debug)]
@@ -61,19 +90,19 @@ pub enum Taken<E: Debug, M: Hears<E>> {
     Ended,
 }
 
-/// A job's body unwound, its panic told by the side that caught it.
+/// A job or a registration item unwound, its panic told by the side that caught it.
 #[derive(Clone, Copy, Debug)]
 pub struct Unwound;
 
-/// How a job's panic is caught: live, by the thread's catch; in the replay,
+/// How a job's or a registration item's panic is caught: live, by the thread's catch; in the replay,
 /// as the recording says.
 pub trait Catch {
-    /// Runs worker `worker`'s job, `run`.
+    /// Runs `run`, a worker's job or an item of the registration thread's.
     ///
     /// # Errors
     ///
-    /// The job panicked.
-    fn catch<T>(self, worker: WorkerId, run: impl FnOnce() -> T) -> Result<T, Unwound>;
+    /// It panicked.
+    fn catch<T>(self, run: impl FnOnce() -> T) -> Result<T, Unwound>;
 }
 
 /// Only in the replay: a job stopped at a clock read the recording lacks,
@@ -139,20 +168,20 @@ impl<P: Apis> Serving<P> {
         message: ToWorker<P::Element, M>,
         catch: impl Catch,
     ) -> Took<P::Element, P::Miss, M> {
-        match (message, self.state) {
+        match (message.0, self.state) {
             // What the root lets go of is released here, off its thread.
-            (ToWorker::End(outcome), State::Running | State::Unwound) => {
+            (Message::End(outcome), State::Running | State::Unwound) => {
                 outcome.let_go(self.worker.may_block());
                 Ok(Taken::Ended)
             }
-            (ToWorker::Job(job, names), State::Unwound) => {
+            (Message::Job(Lent(job, names)), State::Unwound) => {
                 drop((job, names));
                 Ok(Taken::LetGo)
             }
-            (ToWorker::Job(job, names), State::Running) => {
+            (Message::Job(Lent(job, names)), State::Running) => {
                 let (id, worker) = (self.id, &mut self.worker);
                 let trace = job.trace();
-                let ran = catch.catch(id, || {
+                let ran = catch.catch(|| {
                     log::under(SpanKind::Job, trace, || timed_run(id, worker, job, names))
                 });
                 let Ok(ran) = ran else {
@@ -230,7 +259,8 @@ fn timed_run<P: Apis, M: Role<P::Element>>(
 #[expect(
     clippy::expect_used,
     reason = "the run's clock is the performance counter, which never goes back (Microsoft's \
-              QueryPerformanceCounter documentation), and its reading saturates at its last value"
+              QueryPerformanceCounter documentation), its reading saturates at its last \
+              value, and the replay's source gives no reading of a recording's that goes back"
 )]
 fn figures(began: Time, ended: Time, calls: u32) -> Worked {
     Worked::between(began, ended, calls).expect("the run's clock never goes back")

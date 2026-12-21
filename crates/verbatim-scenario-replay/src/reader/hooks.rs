@@ -3,16 +3,17 @@
 //! into its hook's sink.
 
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_reader_rules_rewrite::bench::Element;
+use verbatim_reader_rules_rewrite::callbacks::{self, Callbacks, HookCallbacks};
 use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::shell::Item;
-use verbatim_reader_rules_rewrite::win_event::{DesktopHook, hooked_tell, set_hooks};
+use verbatim_reader_rules_rewrite::win_event::{DesktopHook, HooksFailed, set_hooks};
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::Delivered;
-use verbatim_windows_calls::api::{Callback, Replayed, WinEventSink};
+use verbatim_windows_calls::api::{Callback, MsaaCallback, Replayed, WinEventSink};
 
 use super::Reading;
 use crate::world::{Turns, World};
@@ -26,7 +27,10 @@ pub enum Hooks {
         /// What the hooks heard, until it is handed to the root.
         heard: Rc<RefCell<Vec<Listened<Element>>>>,
     },
-    /// Their setting failed, which was listed.
+    /// Windows refused one, as the recording holds, so the reader ended
+    /// before its root's start.
+    Refused,
+    /// The recording lacks one, which was listed.
     Failed,
 }
 
@@ -66,25 +70,52 @@ pub(super) fn delivered_to_hooks(
     reading.hand_heard(thread);
 }
 
-/// The sink of one of the listener's hooks, as the live hook thread's:
-/// what it keeps of each callback goes to `heard`, for the root.
+/// The callbacks of the listener's hooks: over the recording's answers,
+/// what is heard kept in `heard` for the root.
+struct HookHearing {
+    world: Weak<RefCell<World>>,
+    traces: Rc<EventTraces>,
+    heard: Rc<RefCell<Vec<Listened<Element>>>>,
+}
+
+impl Callbacks<Listened<Element>> for HookHearing {
+    type Api = Replayed<Turns>;
+
+    fn traces(&self) -> &EventTraces {
+        &self.traces
+    }
+
+    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Option<T> {
+        let world = self.world.upgrade()?;
+        Some(read(&mut Replayed::new(Turns(world))))
+    }
+
+    fn hand(&self, heard: Listened<Element>) {
+        self.heard.borrow_mut().push(heard);
+    }
+}
+
+impl HookCallbacks<Listened<Element>> for HookHearing {
+    /// Nothing: only the live log says it.
+    fn received(&self, _: MsaaCallback, _: bool) {}
+}
+
+/// The sink of one of the listener's hooks: what it keeps of each callback
+/// goes to `heard`, for the root.
 pub(super) fn hook_sink(
     world: &Rc<RefCell<World>>,
     traces: &Rc<EventTraces>,
     heard: &Rc<RefCell<Vec<Listened<Element>>>>,
 ) -> WinEventSink {
-    let world = Rc::downgrade(world);
-    let (heard, traces) = (Rc::clone(heard), Rc::clone(traces));
+    let hearing = HookHearing {
+        world: Rc::downgrade(world),
+        traces: Rc::clone(traces),
+        heard: Rc::clone(heard),
+    };
     // The replay delivers each callback with its line's number
     // (`WinEventSink::numbered`), never drawing one from the count.
     WinEventSink::new(traces.numbers(), move |callback, number| {
-        let Some(world) = world.upgrade() else {
-            return;
-        };
-        let mut api = Replayed::new(Turns(world));
-        if let Some(tell) = hooked_tell(&mut api, callback, traces.of(number)) {
-            heard.borrow_mut().push(Listened::WinEvent(tell));
-        }
+        callbacks::win_event(&hearing, callback, number);
     })
 }
 
@@ -104,14 +135,9 @@ pub(super) fn set_listener_hooks(
     world.borrow_mut().from_start(thread);
     let mut api = Replayed::new(Turns(Rc::clone(world)));
     match set_hooks(&mut api, || hook_sink(world, traces, &heard)) {
-        Ok(set) => {
-            let set = set.into_iter().map(|(event, hook)| DesktopHook {
-                event,
-                hook: Some(hook),
-            });
-            (Hooks::Set { heard }, set.collect())
-        }
-        Err(failed) => {
+        Ok((_, desktop)) => (Hooks::Set { heard }, desktop),
+        Err(HooksFailed::Refused { .. }) => (Hooks::Refused, Vec::new()),
+        Err(failed @ HooksFailed::Missed(_)) => {
             world.borrow().miss(format_args!(
                 "the listener's hooks were not set: {failed:?}"
             ));

@@ -44,7 +44,7 @@ const FOLDER: &str = "VERBATIM_TEST_CONTAINED_FOLDER";
 
 /// How long a case's child may run, far longer than any case takes: one
 /// that hangs is ended, and its test fails with its error output.
-const CHILD_LIMIT: Duration = Duration::from_secs(60);
+const CHILD_LIMIT: Duration = Duration::from_secs(10);
 
 /// The listener's log.
 const LISTENER: LogId = LogId::Reader {
@@ -289,7 +289,7 @@ fn play_core(
     };
     if let Some(after) = pacing.after {
         assert!(
-            after.wait_fired(std::time::Duration::from_secs(30)),
+            after.wait_fired(std::time::Duration::from_secs(5)),
             "the fault point never fired"
         );
         // The process ends without dropping it, as the reader ends.

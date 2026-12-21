@@ -420,6 +420,22 @@ impl<E: Debug, S: Hears<E>> Default for Left<E, S> {
     }
 }
 
+/// Starts `root`: makes its start's effects in order, their lines written
+/// by `by`, before the thread's first turn.
+///
+/// # Errors
+///
+/// As [`make`].
+pub fn begin<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
+    root: &mut R,
+    link: &mut L,
+    by: &impl Sends,
+    left: &mut Left<E, R::Sent>,
+) -> Result<(), Stopped> {
+    let started = root.start();
+    make(link, started, by, left)
+}
+
 /// Serves `root` until its end: its start's effects, whose lines `start`
 /// writes, then, after [`Waits::between`], a [`turn`] for each wait, its
 /// inputs opened through the turns `turns` makes of `start`, which it gives
@@ -436,8 +452,7 @@ pub fn serve<E: Debug, R: Root<E> + Saves, L: Waits<E, R::Sent>, B: Sends, T: Tu
 where
     Item<E, R::Sent>: serde::Serialize,
 {
-    let started = root.start();
-    let made = make(link, started, &start, left);
+    let made = begin(root, link, &start, left);
     let turns = made.and_then(|()| turns(start).map_err(Stopped::Ends));
     let stopped = match turns {
         Err(stopped) => stopped,
@@ -710,11 +725,11 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
             link.workers().hold(id, worker);
         }
         Effect::Job(posted, job, names) => {
-            let job = ToWorker::Job(job, names);
+            let job = ToWorker::job(job, names);
             workers::job(link, posted.worker(), job, by).map_err(defect)?;
         }
         Effect::End(worker, outcome) => {
-            workers::end(link, worker, ToWorker::End(outcome), by).map_err(defect)?;
+            workers::end(link, worker, ToWorker::end(outcome), by).map_err(defect)?;
         }
         Effect::Abandon(worker) => workers::abandon(link, worker).map_err(defect)?,
         Effect::Own(asks) => link.ask(asks, by),

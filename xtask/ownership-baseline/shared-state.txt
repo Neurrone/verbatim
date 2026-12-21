@@ -63,7 +63,8 @@ crates/verbatim-input-windows/src/ports.rs 1
 # thread, a thread-local that thread alone reads, holds each reader's
 # registrar between the work items queued to it, which are boxed closures
 # that cannot carry it from one to the next; it copies no fact.
-crates/verbatim-live/src/reader/events.rs 1
+# The hook thread's one API is shared by its hooks' sinks, which name it.
+crates/verbatim-live/src/reader/events.rs 2
 crates/verbatim-process/src/clock.rs 1
 # reason: the panic hook and the exception filter are called with nothing of
 # their caller's, so the crash link and the one claim are set once.
@@ -106,7 +107,8 @@ crates/verbatim-process/src/transport/sender.rs 1
 # root's main thread through a channel, as the live ones are: the messages
 # sent and not taken, and the list of what the root did, each held by the
 # bench and by every worker's channel.
-crates/verbatim-reader-rules-rewrite/src/bench.rs 5
+# What the handlers' sinks heard is the bench's too, which each sink names.
+crates/verbatim-reader-rules-rewrite/src/bench.rs 6
 # reason: a test's fault point, armed on its own thread alone, so a live
 # child running the same binary and the tests beside it never hit it.
 crates/verbatim-reader-rules-rewrite/src/faults.rs 1
@@ -170,7 +172,8 @@ crates/verbatim-scenario-replay/src/reader.rs 2
 # reason: what a replayed hook's sink heard, handed from the sink, which the
 # world keeps and the delivery calls, to the root that the delivery then
 # steps: the hand-off itself, emptied at each delivery.
-crates/verbatim-scenario-replay/src/reader/hooks.rs 1
+# The sink names the world, weakly, and that list, and adds no state.
+crates/verbatim-scenario-replay/src/reader/hooks.rs 3
 # reason: the one list of misses and departures, which every process's
 # answers add to as the replay runs; it is read once, at the end. And
 # `Turns`, the replayed APIs' source, the handle on a process's recorded

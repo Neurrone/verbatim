@@ -39,7 +39,7 @@ use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Runs, UnopenedElement};
-use verbatim_reader_rules_rewrite::role::{ListenerAsks, OutpostAsks};
+use verbatim_reader_rules_rewrite::registration::{Asked, Registers};
 use verbatim_reader_rules_rewrite::saved::Saves;
 use verbatim_reader_rules_rewrite::shell::workers::{Workers, Works};
 use verbatim_reader_rules_rewrite::shell::{
@@ -51,54 +51,41 @@ use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, LiveTurns, Sends, 
 
 use crate::reader::Started;
 use crate::reader::begin::StartFault;
-use crate::reader::events::{Hearing, Hooks, Registering, Registers, forbid_com};
+use crate::reader::events::{Hearing, Hooks, Registering, forbid_com};
 use crate::reader::platform::Element;
 use crate::reader::worker::cancel::{self, CancelWake, Cancelling, WorkerThread};
 use crate::reader::worker::{self, InTurn, Lease, Posted, ToWorker};
 use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
 
-/// A reader's own part of the shell, named by what it writes Core: what
-/// its callbacks hand the root, and how the process makes what only that
-/// reader asks ([`Role::Asks`]).
+/// A reader whose shell this is: what its root asks and is told crosses its
+/// threads, and is written in their lines.
 pub trait Served:
     Registers<
+        Element,
         Job: Send + serde::Serialize,
         Done: Send + serde::Serialize,
         Asks: Send,
         Answer: Send + serde::Serialize,
+        Delivered: Send + serde::Serialize + 'static,
+        Registration: Send + serde::Serialize + 'static,
     > + serde::Serialize
     + Sized
     + 'static
 {
-    /// Makes what the root asked, its line written by `by`, without
-    /// waiting: its answer comes to the inbox.
-    fn ask(process: &mut Process<Self>, asks: Self::Asks, by: &impl Hands);
 }
 
-/// What the shell's own part of a reader reaches: the process's hearing
+impl Served for FromListener {}
+
+impl Served for FromOutpost {}
+
+/// What a reader's callbacks and registration thread are reached by: the
+/// process's hearing, its registrations
 /// and the main thread's inbox.
 pub struct Process<S: Served> {
     hearing: Hearing<S::Delivered>,
     registering: Registering<S>,
     inbox: Posts<S>,
-}
-
-impl Served for FromListener {
-    fn ask(process: &mut Process<Self>, asks: ListenerAsks, by: &impl Hands) {
-        match asks {
-            ListenerAsks::RegisterDesktop => process.registering.register((), by),
-        }
-    }
-}
-
-impl Served for FromOutpost {
-    fn ask(process: &mut Process<Self>, asks: OutpostAsks<Element>, by: &impl Hands) {
-        match asks {
-            OutpostAsks::Register(following) => process.registering.register(following, by),
-            OutpostAsks::Unregister(number) => process.registering.unregister(number, by),
-        }
-    }
 }
 
 /// The main thread's inbox: each item is written in a `send` line by the
@@ -315,17 +302,10 @@ impl<S: Served> Shell<S> {
         // made before the root, so that its first registration waits for no
         // start.
         verbatim_uia::start_registering_thread().map_err(std::io::Error::other)?;
-        let answering = inbox.clone();
-        let ending = inbox.clone();
-        let registering = Registering::start(
-            &hearing,
-            move |answer, turn| {
-                let _ = answering.send(Item::Answered(answer), turn);
-            },
-            move |turn| {
-                let _ = ending.send(Item::RegistrationPanicked, turn);
-            },
-        )?;
+        let telling = inbox.clone();
+        let registering = Registering::start(&hearing, move |item, turn| {
+            let _ = telling.send(item, turn);
+        })?;
         let reader = PortReader::new(port.associate(commands)?);
         // The first read starts as a posted wake of the reader's key.
         port.port().post(reader.key())?;
@@ -602,11 +582,11 @@ impl<S: Served> Link<Element, S> for Shell<S> {
     }
 
     fn ask(&mut self, asks: S::Asks, by: &impl Sends) {
-        S::ask(&mut self.process, asks, by);
+        self.process.registering.ask(S::to_ask(asks), by);
     }
 
     fn release(&mut self, elements: Vec<UnopenedElement<Element>>, by: &impl Sends) {
-        self.process.registering.release(elements, by);
+        self.process.registering.ask(Asked::release(elements), by);
     }
 
     fn logged(&mut self, trace: Option<TraceId>, what: &'static str) {

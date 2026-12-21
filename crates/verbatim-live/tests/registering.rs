@@ -24,8 +24,9 @@ use verbatim_protocol::peer::FromOutpost;
 use verbatim_reader_rules_rewrite::platform::{
     CallbackApis as _, ReadsBy, Runs, UnopenedElement, Windows as _,
 };
-use verbatim_reader_rules_rewrite::registration::{FollowHeard, Following};
+use verbatim_reader_rules_rewrite::registration::{Asked, FollowHeard, Following};
 use verbatim_reader_rules_rewrite::run::FollowedElement;
+use verbatim_reader_rules_rewrite::shell::Item;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Line, Origin};
 use verbatim_recording::memory::Memory;
@@ -119,14 +120,18 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
             recorder,
         );
         let (answer, answers) = mpsc::channel();
-        let registering = Registering::<FromOutpost>::start(
-            &hearing,
-            move |made, _: &InTurn<'_>| {
-                let _ = answer.send(made);
-            },
-            |_: &InTurn<'_>| panic!("no registration item panics here"),
-        )
-        .expect("the registration thread");
+        let registering =
+            Registering::<FromOutpost>::start(&hearing, move |item, _: &InTurn<'_>| match item {
+                Item::Answered(made) => {
+                    let _ = answer.send(made);
+                }
+                other @ (Item::Completed(..)
+                | Item::Panicked(_)
+                | Item::Unstarted(..)
+                | Item::RegistrationPanicked
+                | Item::Delivered(_)) => panic!("no registration item panics here: {other:?}"),
+            })
+            .expect("the registration thread");
         let (lease, leased) = verbatim_live::Lease::new();
         let mut platform = worker(
             Mta::join().expect("the apartment"),
@@ -144,8 +149,8 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
             .expect("the desktop's element");
         let root = lines(memory).last().expect("the element's answer").th;
         let by = Carrier::<carrier::Start>::of(recorder);
-        registering.register(
-            Following {
+        registering.ask(
+            Asked::register(Following {
                 number,
                 elements: vec![FollowedElement {
                     element: UnopenedElement::of::<WinApis>(element),
@@ -153,10 +158,10 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
                 }],
                 group: FollowGroup::Base,
                 trace: verbatim_protocol::peer::fixtures::TRACE,
-            },
+            }),
             &by,
         );
-        registering.unregister(number, &by);
+        registering.ask(Asked::unregister(number), &by);
         let answered = answers.recv().expect("the registration's answer");
         // A stray, once the removal is made: its release follows it there.
         let stray = platform

@@ -5,24 +5,29 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use verbatim_reader_rules_rewrite::event::Listened;
+use verbatim_reader_rules_rewrite::platform::UnopenedElement;
+use verbatim_reader_rules_rewrite::run::FollowedElement;
 
-use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaApi as _, WindowsApi};
+use verbatim_windows_calls::api::{MsaaCallback, Recorded, UiaApi as _, UiaCallback, WindowsApi};
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::TraceId;
 use verbatim_model::objects::{FollowGroup, objid};
-use verbatim_protocol::peer::FromOutpost;
+use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
-use verbatim_reader_rules_rewrite::registration::{FollowHeard, Following, Registrar};
+use verbatim_protocol::peer::{EventKind, FromOutpost};
+use verbatim_reader_rules_rewrite::registration::{
+    Asked, Follow, FollowHeard, Following, Registrar,
+};
+use verbatim_reader_rules_rewrite::shell::Item;
 use verbatim_recording::recorder::{Carrier, carrier, unrecorded};
 use verbatim_test_log::{Line, logged};
 use verbatim_win32::threads::{MayBlock, Mta};
 
 use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_FOCUS, EVENT_OBJECT_LOCATIONCHANGE};
 
-use super::{Asked, Hearing, forbid_com, take, win_event_sink};
+use super::{Contained, Hearing, Serving, forbid_com, sink, win_event_sink};
 use crate::System;
-use crate::reader::platform::Element;
+use crate::reader::platform::{Element, WinApis};
 
 /// Callbacks of a reader's, which hand what they hear nowhere.
 fn hearing() -> Hearing<FollowHeard<Element>> {
@@ -34,23 +39,39 @@ fn traces(lines: &[Line]) -> Vec<Option<TraceId>> {
     lines.iter().map(|line| line.trace).collect()
 }
 
-/// What the callback of an event says of dropping it shows the event's
-/// own trace, the next event's another.
+/// What a UI Automation callback says of dropping its event shows the
+/// event's own trace, the next event's another.
 #[test]
 fn a_dropped_events_line_shows_the_events_trace() {
-    let hearing = hearing();
-    let (begun, lines) = logged(|| {
-        let numbers = hearing.numbers();
-        [1, 2].map(|event| {
-            hearing.event(numbers.next(), |trace| {
-                log::handled!(Category::Uia, event, "an event is dropped");
-                trace
-            })
-        })
-    });
-    assert_eq!(begun[0], TRACE);
-    assert_ne!(begun[0], begun[1]);
-    assert_eq!(traces(&lines), begun.map(Some));
+    let lines = MayBlock::spawn("calling back".to_owned(), |_| {
+        let mta = Mta::join().expect("the apartment");
+        let live = crate::Live::new(mta, crate::Charge::Unleased).expect("a client");
+        let mut api = Recorded::new(live, unrecorded());
+        let cache = api.cache_request(&Vec::new()).unwrap().unwrap();
+        let sender = api.root_element(&cache).unwrap().expect("the root");
+        drop(cache);
+        let follow = Follow(request(1), WindowHandle::of::<1>());
+        let sink = sink(&hearing(), follow, EventKind::UiaTextChanged);
+        let ((), lines) = logged(|| {
+            // Its cache holds no property, so it is not heard.
+            for _ in 0..2 {
+                sink.deliver(UiaCallback::Event {
+                    sender: sender.clone(),
+                    event: 20015,
+                });
+            }
+        });
+        drop(sender);
+        crate::reader::platform::end_api(api).leave();
+        lines
+    })
+    .expect("a thread")
+    .join()
+    .expect("the calling thread");
+    let traces = traces(&lines);
+    let (first, last) = (traces[0], traces[traces.len() - 1]);
+    assert_eq!(first, Some(TRACE));
+    assert!(last.is_some() && last != first, "{lines:?}");
 }
 
 /// Each `WinEvent` writes one line under its own trace, the one the
@@ -108,29 +129,43 @@ fn a_registrations_lines_show_the_trace_that_asked() {
         let mta = Mta::join().expect("the apartment");
         let live = crate::Live::new(mta, crate::Charge::Unleased).expect("a client");
         let mut api = Recorded::new(live, unrecorded());
+        let cache = api.cache_request(&Vec::new()).unwrap().unwrap();
+        let root = api.root_element(&cache).unwrap();
+        let element = root.expect("the desktop's root");
+        drop(cache);
+        let Ok(window) = WindowsApi::desktop(&mut System);
         let following = Following {
             number: request(1),
-            elements: Vec::new(),
+            elements: vec![FollowedElement {
+                element: UnopenedElement::of::<WinApis>(element),
+                window: window.expect("the desktop window"),
+            }],
             group: FollowGroup::Base,
             trace: TRACE,
         };
-        let ((), lines) = logged(|| {
-            take::<FromOutpost>(
-                &mut Registrar::default(),
-                &mut api,
-                may_block,
-                &hearing(),
-                &|_| log::info!(Category::Uia, "registered"),
-                Asked::Register(following),
-            );
+        let hearing = hearing();
+        let mut serving = Serving::new(Registrar::default(), api);
+        let (told, lines) = logged(|| {
+            let sink = |of, kind| {
+                log::info!(Category::Uia, ?kind, "a handler is made");
+                sink(&hearing, of, kind)
+            };
+            let asked = Asked::register(following);
+            serving.take::<FromOutpost>(asked, may_block, sink, Contained { id: 0 })
         });
+        assert!(matches!(told, Some(Item::Answered(_))), "{told:?}");
+        let api = serving.end().expect("no item panicked");
         crate::reader::platform::end_api(api).leave();
         lines
     })
     .expect("a thread")
     .join()
     .expect("the registering thread");
-    assert_eq!(traces(&lines), [Some(TRACE)]);
+    assert!(!lines.is_empty(), "a line for each handler");
+    assert!(
+        traces(&lines).iter().all(|trace| *trace == Some(TRACE)),
+        "{lines:?}"
+    );
 }
 
 /// A panic in an item of the registration thread's tells the main
@@ -141,13 +176,13 @@ fn a_registrations_lines_show_the_trace_that_asked() {
 fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
     use std::sync::mpsc;
 
-    use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs, UnopenedElement, Windows as _};
+    use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs, Windows as _};
     use verbatim_recording::ids::{LogId, ReaderRole};
     use verbatim_recording::line::Kind;
     use verbatim_recording::memory::Memory;
 
     use super::Registering;
-    use crate::reader::platform::{WinApis, end, worker};
+    use crate::reader::platform::{end, worker};
 
     let memory = Memory::start(LogId::Reader {
         role: ReaderRole::Outpost,
@@ -176,13 +211,19 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
         let (told, panics) = mpsc::channel();
         let registering = Registering::<FromOutpost>::start(
             &hearing,
-            move |made, _| {
-                let _ = answer.send(made);
-            },
-            // Told inside the item, on the registration thread.
-            move |_| {
-                let held = super::LiveTurns::of_thread(System, Carrier::of(recorder)).is_err();
-                let _ = told.send(held);
+            // Told in the item's turn, on the registration thread.
+            move |item, _| match item {
+                Item::RegistrationPanicked => {
+                    let held = super::LiveTurns::of_thread(System, Carrier::of(recorder)).is_err();
+                    let _ = told.send(held);
+                }
+                item @ (Item::Completed(..)
+                | Item::Panicked(_)
+                | Item::Unstarted(..)
+                | Item::Answered(_)
+                | Item::Delivered(_)) => {
+                    let _ = answer.send(item);
+                }
             },
         )
         .expect("the registration thread");
@@ -193,20 +234,20 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
             move |of: &u64| *of == id,
             1,
         );
-        registering.unregister(request(1), &by);
+        registering.ask(Asked::unregister(request(1)), &by);
         // Bounded only so that a thread that unwound, which never tells,
         // fails the test rather than hanging it.
         let held = panics
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the main thread is told");
         assert!(held, "the thread holds its own turns");
-        registering.register(
-            Following {
+        registering.ask(
+            Asked::register(Following {
                 number: request(2),
                 elements: Vec::new(),
                 group: FollowGroup::Base,
                 trace: TRACE,
-            },
+            }),
             &by,
         );
         let (lease, leased) = crate::Lease::new();
@@ -221,7 +262,10 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
             .window_element(desktop, &[])
             .expect("the desktop's element");
         let before = release_lines();
-        registering.release(vec![UnopenedElement::of::<WinApis>(element)], &by);
+        registering.ask(
+            Asked::release(vec![UnopenedElement::of::<WinApis>(element)]),
+            &by,
+        );
         registering.end();
         let released = release_lines() - before;
         end(platform).leave();
@@ -264,14 +308,13 @@ fn an_item_is_taken_in_its_own_readers_log_after_another_reader_starts() {
                 TRACE.origin(),
                 recorder,
             );
-            Registering::<FromOutpost>::start(
-                &hearing,
-                |_, _| {},
-                |_| panic!("no registration item panics here"),
-            )
+            Registering::<FromOutpost>::start(&hearing, |item, _| {
+                panic!("a removal tells nothing: {item:?}")
+            })
             .expect("the registration thread")
         });
-        first.unregister(request(1), &Carrier::<carrier::Inbox>::of(recorders[0]));
+        let by = Carrier::<carrier::Inbox>::of(recorders[0]);
+        first.ask(Asked::unregister(request(1)), &by);
         // Each end waits for what was asked before it.
         first.end();
         second.end();

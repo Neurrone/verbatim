@@ -19,7 +19,6 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -27,17 +26,17 @@ use std::sync::mpsc;
 use crate::Charge;
 use crate::{CallbackCalls, Live, System};
 use verbatim_ia2::event_clock;
-use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::{Origin, Tenths, TraceId};
+use verbatim_log::{self as log, Category};
+use verbatim_model::{Origin, Tenths};
 use verbatim_process::panics::catching;
-use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost, RequestNumber};
+use verbatim_protocol::peer::EventKind;
+use verbatim_reader_rules_rewrite::callbacks::{self, Callbacks, HookCallbacks};
 use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
-use verbatim_reader_rules_rewrite::platform::UnopenedElement;
-use verbatim_reader_rules_rewrite::registration::{
-    self, Desktop, FollowHeard, Following, Of, Registrar,
-};
-use verbatim_reader_rules_rewrite::role::{FollowRegistered, Hears, ListenerAnswer};
-use verbatim_reader_rules_rewrite::win_event::{DesktopHook, hooked_tell, set_hooks};
+use verbatim_reader_rules_rewrite::job::{Catch, Unwound};
+use verbatim_reader_rules_rewrite::registration::{Asked, Of, Registers, Registrar, Serving};
+use verbatim_reader_rules_rewrite::saved::{Saved, Unsaved};
+use verbatim_reader_rules_rewrite::shell::Item;
+use verbatim_reader_rules_rewrite::win_event::{DesktopHook, set_hooks};
 use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;
@@ -90,14 +89,6 @@ impl<D> Hearing<D> {
         }
     }
 
-    /// Runs `callback` for one event Windows delivers, numbered `number`
-    /// as its sink was entered, with the event's trace, which each line it
-    /// logs shows.
-    fn event<T>(&self, number: NonZeroU64, callback: impl FnOnce(TraceId) -> T) -> T {
-        let trace = self.traces.of(number);
-        log::under(SpanKind::Event, trace, || callback(trace))
-    }
-
     /// The count its events are numbered from, which each of its sinks
     /// takes.
     fn numbers(&self) -> Arc<EventNumbers> {
@@ -123,85 +114,29 @@ pub fn forbid_com() {
     calls::forbid_com();
 }
 
-/// What a reader registers for events, by what its root writes Core: the
-/// plan's registration it makes on the registration thread, and what its
-/// callbacks hand the root.
-pub trait Registers:
-    Hears<Element, Delivered: Send + serde::Serialize + 'static> + Sized + 'static
-{
-    /// A registration its root asks for.
-    type Registration: serde::Serialize + Send + 'static;
-
-    /// Makes `registration` through `api`, on the registration thread, each
-    /// handler's invocations handed to the root through `hearing`, and
-    /// gives its answer.
-    fn register(
-        registrar: &mut Registrar<WinApis>,
-        api: &mut WinApis,
-        may_block: &MayBlock,
-        hearing: &Hearing<Self::Delivered>,
-        registration: Self::Registration,
-    ) -> Self::Answer;
-
-    /// The trace `registration` was asked for; `None` for the listener's,
-    /// which its start asks.
-    fn asked_for(registration: &Self::Registration) -> Option<TraceId>;
-}
-
-impl Registers for FromListener {
-    /// The desktop's.
-    type Registration = ();
-
-    fn register(
-        registrar: &mut Registrar<WinApis>,
-        api: &mut WinApis,
-        _: &MayBlock,
-        hearing: &Hearing<Listened<Element>>,
-        (): (),
-    ) -> ListenerAnswer {
-        ListenerAnswer::Registered(registrar.desktop(api, |kind| sink(hearing, Desktop, kind)))
-    }
-
-    fn asked_for((): &()) -> Option<TraceId> {
-        None
-    }
-}
-
-impl Registers for FromOutpost {
-    type Registration = Following<Element>;
-
-    fn register(
-        registrar: &mut Registrar<WinApis>,
-        api: &mut WinApis,
-        may_block: &MayBlock,
-        hearing: &Hearing<FollowHeard<Element>>,
-        following: Following<Element>,
-    ) -> FollowRegistered {
-        registrar.follow(api, may_block, following, |of, kind| {
-            sink(hearing, of, kind)
-        })
-    }
-
-    fn asked_for(following: &Following<Element>) -> Option<TraceId> {
-        Some(following.trace)
-    }
-}
-
-/// The sink of a handler of `of`'s that hears events of `kind`: on UI
-/// Automation's thread, over an API made for the call, which holds only the
-/// thread's proof of the apartment, it builds what was heard by the shared
-/// routing (`registration::heard`) and hands it to the root.
-fn sink<O: Of + Send + Sync + 'static>(
-    hearing: &Hearing<O::Delivered<Element>>,
-    of: O,
+/// The callbacks of one handler, which hears events of `kind`, on UI
+/// Automation's threads: each reads over an API made for the call, which
+/// holds only the thread's proof of the apartment.
+struct HandlerCallbacks<D> {
+    hearing: Hearing<D>,
+    /// What a test's fault selects.
+    #[cfg(test)]
     kind: EventKind,
-) -> UiaSink<Element>
-where
-    O::Delivered<Element>: 'static,
-{
-    let hearing = hearing.clone();
-    let recorder = hearing.recorder();
-    let heard = move |callback, trace| {
+}
+
+impl<D> Callbacks<D> for HandlerCallbacks<D> {
+    type Api = Recorded<CallbackCalls>;
+
+    fn traces(&self) -> &EventTraces {
+        &self.hearing.traces
+    }
+
+    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Option<T> {
+        #[cfg(test)]
+        assert!(
+            !verbatim_faults::hit(verbatim_faults::Fault::UiaCallbackPanics, &self.kind),
+            "a UI Automation callback panics at its fault point"
+        );
         let mta = match Mta::join() {
             Ok(mta) => mta,
             Err(error) => {
@@ -210,40 +145,36 @@ where
                 return None;
             }
         };
-        let mut api = Recorded::new(CallbackCalls::new(mta), recorder);
-        let delivered = registration::heard(&mut api, of, kind, callback, trace);
+        let mut api = Recorded::new(CallbackCalls::new(mta), self.hearing.recorder());
+        let read = read(&mut api);
         api.into_api().end().leave();
-        delivered
+        Some(read)
+    }
+
+    fn hand(&self, heard: D) {
+        self.hearing.deliver(heard);
+    }
+}
+
+/// The sink of a handler of `of`'s that hears events of `kind`.
+fn sink<O: Of<Delivered<Element> = D> + Send + Sync + 'static, D: 'static>(
+    hearing: &Hearing<D>,
+    of: O,
+    kind: EventKind,
+) -> UiaSink<Element> {
+    let callbacks = HandlerCallbacks {
+        hearing: hearing.clone(),
+        #[cfg(test)]
+        kind,
     };
     UiaSink::new(hearing.numbers(), move |callback, number| {
-        hearing.event(number, |trace| {
-            #[cfg(test)]
-            assert!(
-                !verbatim_faults::hit(verbatim_faults::Fault::UiaCallbackPanics, &kind),
-                "a UI Automation callback panics at its fault point"
-            );
-            if let Some(delivered) = heard(callback, trace) {
-                hearing.deliver(delivered);
-            }
-        });
+        callbacks::uia(&callbacks, (of, kind), callback, number);
     })
 }
 
-/// What the registration thread is asked, in order, stamped by the root's
-/// `send` line, which its `take` names.
-#[derive(serde::Serialize)]
-#[serde(bound = "")]
-enum Asked<S: Registers> {
-    /// A registration the root asked for.
-    Register(S::Registration),
-    /// The removal of a follow's registrations.
-    Unregister(RequestNumber),
-    /// Elements no worker keeps, released here.
-    Release(Vec<UnopenedElement<Element>>),
-}
-
-/// Where the registration thread tells an item's `T`, in the item's turn.
-type Tell<T> = Arc<dyn Fn(T, &InTurn<'_>) + Send + Sync>;
+/// Where the registration thread tells what an item of its gave the root, in
+/// the item's turn.
+type Tell<S> = Arc<dyn Fn(Item<Element, S>, &InTurn<'_>) + Send + Sync>;
 
 /// The registrations of the process, made on its one registration thread,
 /// `verbatim_uia`'s registering thread, which also releases what a thread
@@ -252,24 +183,22 @@ type Tell<T> = Arc<dyn Fn(T, &InTurn<'_>) + Send + Sync>;
 /// before, through the recorded API with the plan
 /// (`registration::Registrar`), so that every handler is added and removed
 /// on one thread and no worker waits for a registration.
-/// The registrar and its API live
+/// What it does with each is [`Serving::take`], which the replay runs too.
+/// A reader's registrations as it serves them live
 /// in that thread's [`SERVED`], under the registrations' id, from the
 /// start's work to the end's: a reader has one, a test process several.
-pub struct Registering<S: Registers> {
+pub struct Registering<S: Registers<Element>> {
     /// Its registrar's key on the registration thread.
     id: u64,
     /// Each callback's way to the root.
     hearing: Hearing<S::Delivered>,
-    /// Where each registration's answer goes, from the registration thread.
-    answer: Tell<S::Answer>,
-    /// What the registration thread tells the main thread at a panic in
-    /// one of its items.
-    panicked: Arc<dyn Fn(&InTurn<'_>) + Send + Sync>,
+    /// Where what the thread tells the root goes, from that thread.
+    tell: Tell<S>,
     /// The process's recorder, which each part is written to.
     recorder: &'static Recorder,
 }
 
-impl<S: Registers> std::fmt::Debug for Registering<S> {
+impl<S: Registers<Element>> std::fmt::Debug for Registering<S> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Registering")
@@ -277,60 +206,46 @@ impl<S: Registers> std::fmt::Debug for Registering<S> {
     }
 }
 
-/// A reader's registrar on the registration thread and the recorded API
-/// it registers through, kept there between its works.
-struct Served {
-    registrar: Registrar<WinApis>,
-    api: WinApis,
-}
-
-/// Where a reader's registrar on the registration thread stands.
-enum Serving {
-    /// It makes what it is asked.
-    Making(Served),
-    /// An item of its panicked: what it registered is kept, never closed,
-    /// since it is not trusted after the unwind, until the process ends;
-    /// it makes only releases.
-    Panicked(Served),
-}
-
 thread_local! {
     /// The registrars the registration thread serves, kept there between its
     /// works by their registrations' id, each put by its start's work and
     /// taken by its end's; only the works run on that thread reach them.
-    static SERVED: RefCell<BTreeMap<u64, Serving>> = const { RefCell::new(BTreeMap::new()) };
+    static SERVED: RefCell<BTreeMap<u64, Serving<WinApis>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
-impl<S: Registers> Registering<S> {
+impl<S> Registering<S>
+where
+    S: Registers<
+            Element,
+            Delivered: Send + serde::Serialize + 'static,
+            Registration: serde::Serialize + Send + 'static,
+        > + 'static,
+{
     /// Has the registration thread make its client, and waits until it is
     /// made, so that the root's first registration waits for no start;
-    /// each answer goes to `answer`, from the thread, in its ask's turn, as
-    /// a panic does to `panicked`.
+    /// what an item gives the root goes to `tell`, from the thread, in the
+    /// item's turn.
     ///
     /// # Errors
     ///
     /// The thread could not start, or could not make its client.
     pub fn start(
         hearing: &Hearing<S::Delivered>,
-        answer: impl Fn(S::Answer, &InTurn<'_>) + Send + Sync + 'static,
-        panicked: impl Fn(&InTurn<'_>) + Send + Sync + 'static,
+        tell: impl Fn(Item<Element, S>, &InTurn<'_>) + Send + Sync + 'static,
     ) -> std::io::Result<Self> {
         let recorder = hearing.recorder();
         let (ready, started) = mpsc::channel();
         verbatim_uia::Registration::run_queued(Box::new(move |_: &MayBlock| {
             let made = Mta::join().and_then(|mta| Live::new(mta, Charge::Unleased));
             let _ = ready.send(made.map(|live| {
-                let served = Served {
-                    registrar: Registrar::default(),
-                    api: Recorded::new(live, recorder),
-                };
+                let serving = Serving::new(Registrar::default(), Recorded::new(live, recorder));
                 // The thread's table mints the id, one past its last, so
                 // that no live registrations share one.
                 SERVED.with_borrow_mut(|registrars| {
                     let id = registrars
                         .last_key_value()
                         .map_or(1, |(last, _)| last.wrapping_add(1));
-                    registrars.insert(id, Serving::Making(served));
+                    registrars.insert(id, serving);
                     id
                 })
             }));
@@ -340,8 +255,7 @@ impl<S: Registers> Registering<S> {
             Ok(Ok(id)) => Ok(Self {
                 id,
                 hearing: hearing.clone(),
-                answer: Arc::new(answer),
-                panicked: Arc::new(panicked),
+                tell: Arc::new(tell),
                 recorder,
             }),
             Ok(Err(error)) => Err(std::io::Error::other(error)),
@@ -358,24 +272,6 @@ impl<S: Registers> Registering<S> {
         self.id
     }
 
-    /// Has the thread make `registration`, after everything asked before,
-    /// the ask's line written by `by`.
-    pub fn register(&self, registration: S::Registration, by: &impl Hands) {
-        self.ask(Asked::Register(registration), by);
-    }
-
-    /// Has the thread remove the follow `number`'s registrations, after
-    /// everything asked before, as [`Registering::register`] asks.
-    pub fn unregister(&self, number: RequestNumber, by: &impl Hands) {
-        self.ask(Asked::Unregister(number), by);
-    }
-
-    /// Has the thread release `elements`, which no worker keeps, after
-    /// everything asked before, as [`Registering::register`] asks.
-    pub fn release(&self, elements: Vec<UnopenedElement<Element>>, by: &impl Hands) {
-        self.ask(Asked::Release(elements), by);
-    }
-
     /// Has the thread write the registration part after everything asked
     /// before: the shell's unstamped `Checkpoint` item, which writes no
     /// `send` or `take` line. A registrar that panicked, or whose
@@ -384,13 +280,15 @@ impl<S: Registers> Registering<S> {
     pub fn checkpoint(&self) {
         let (id, recorder) = (self.id, self.recorder);
         let work = move |_: &MayBlock| {
-            SERVED.with_borrow(|registrars| match registrars.get(&id) {
-                Some(Serving::Making(served)) => registration_part(&served.registrar, recorder),
-                Some(Serving::Panicked(_)) | None => {
-                    log::handled!(
-                        Category::Events,
-                        "a registrar that panicked or ended writes no part"
-                    );
+            SERVED.with_borrow(|registrars| {
+                match registrars.get(&id).and_then(Serving::checkpoint) {
+                    Some(saved) => registration_part(saved, recorder),
+                    None => {
+                        log::handled!(
+                            Category::Events,
+                            "a registrar that panicked or ended writes no part"
+                        );
+                    }
                 }
             });
         };
@@ -400,19 +298,18 @@ impl<S: Registers> Registering<S> {
         }
     }
 
-    /// Writes `asked` in a `send` line by `by`, and has the thread take and make it,
-    /// after everything asked of the thread before, under `catching`. Work
+    /// Writes `asked` in a `send` line by `by`, and has the thread take it,
+    /// after everything asked of the thread before ([`Serving::take`]). Work
     /// the thread cannot take is kept, with its elements, never released on
-    /// this thread. After a panic of an item, only releases are made.
+    /// this thread.
     ///
     /// The thread's turns are made for each item, over the recorder of the
     /// reader that asked, and end with it: the thread is one for its process,
     /// and a test process has several readers, each with its own log.
-    fn ask(&self, asked: Asked<S>, by: &impl Hands) {
+    pub fn ask(&self, asked: Asked<Element, S::Registration>, by: &impl Hands) {
         let stamped = by.send(asked);
         let hearing = self.hearing.clone();
-        let answer = Arc::clone(&self.answer);
-        let panicked = Arc::clone(&self.panicked);
+        let tell = Arc::clone(&self.tell);
         let (id, recorder) = (self.id, self.recorder);
         let work = move |may_block: &MayBlock| {
             SERVED.with_borrow_mut(|registrars| {
@@ -424,7 +321,7 @@ impl<S: Registers> Registering<S> {
                     std::mem::forget(stamped);
                     return;
                 };
-                let Some(serving) = registrars.remove(&id) else {
+                let Some(serving) = registrars.get_mut(&id) else {
                     log::defect!(
                         Category::Events,
                         "a reader's ask reached the registration thread outside its registrations' life; it is kept"
@@ -433,35 +330,10 @@ impl<S: Registers> Registering<S> {
                     return;
                 };
                 let Ok((asked, turn)) = Turn::start(&mut turns, stamped);
-                let serving = match serving {
-                    Serving::Making(mut served) => {
-                        let made = catching("a reader's registration item", || {
-                            #[cfg(test)]
-                            assert!(
-                                !verbatim_faults::hit(verbatim_faults::Fault::RegistrationItemPanics, &id),
-                                "a registration item panics at its fault point"
-                            );
-                            let Served { registrar, api } = &mut served;
-                            let answer = |made| answer(made, &turn);
-                            take::<S>(registrar, api, may_block, &hearing, &answer, asked);
-                        });
-                        match made {
-                            Ok(()) => Serving::Making(served),
-                            Err(caught) => {
-                                log::defect!(Category::Events, edge = caught.edge,
-                                    message = caught.message(),
-                                    "a registration item panicked; the reader ends, its registrations kept");
-                                panicked(&turn);
-                                Serving::Panicked(served)
-                            }
-                        }
-                    }
-                    Serving::Panicked(served) => {
-                        released_only(asked, may_block);
-                        Serving::Panicked(served)
-                    }
-                };
-                registrars.insert(id, serving);
+                let sink = |of, kind| sink(&hearing, of, kind);
+                if let Some(told) = serving.take(asked, may_block, sink, Contained { id }) {
+                    tell(told, &turn);
+                }
             });
         };
         if let Err(error) = verbatim_uia::Registration::run_queued(Box::new(work)) {
@@ -478,20 +350,19 @@ impl<S: Registers> Registering<S> {
         let id = self.id;
         let work = move |_: &MayBlock| {
             let serving = SERVED.with_borrow_mut(|registrars| registrars.remove(&id));
-            if let Some(Serving::Making(Served { registrar, mut api })) = serving {
-                registrar.end(&mut api);
-                crate::reader::platform::end_api(api).leave();
-            } else if let Some(panicked @ Serving::Panicked(_)) = serving {
-                log::handled!(
-                    Category::Events,
-                    "a reader's registrations are kept unclosed after a panic"
-                );
-                SERVED.with_borrow_mut(|registrars| registrars.insert(id, panicked));
-            } else {
-                log::defect!(
+            match serving.map(Serving::end) {
+                Some(Ok(api)) => crate::reader::platform::end_api(api).leave(),
+                Some(Err(unwound)) => {
+                    log::handled!(
+                        Category::Events,
+                        "a reader's registrations are kept unclosed after a panic"
+                    );
+                    SERVED.with_borrow_mut(|registrars| registrars.insert(id, *unwound));
+                }
+                None => log::defect!(
                     Category::Events,
                     "a reader's registrations were ended twice on the registration thread"
-                );
+                ),
             }
             let _ = ended.send(());
         };
@@ -505,11 +376,39 @@ impl<S: Registers> Registering<S> {
     }
 }
 
-/// Writes `registrar`'s part; one that could not be saved is a defect,
-/// logged.
-fn registration_part(registrar: &Registrar<WinApis>, recorder: &'static Recorder) {
-    let state = registrar
-        .save()
+/// The registration thread's catch of an item's panic, of the registrations
+/// `id`, which it logs as a defect.
+struct Contained {
+    #[cfg_attr(not(test), expect(dead_code, reason = "a test's fault selects by it"))]
+    id: u64,
+}
+
+impl Catch for Contained {
+    fn catch<T>(self, run: impl FnOnce() -> T) -> Result<T, Unwound> {
+        catching("a reader's registration item", || {
+            #[cfg(test)]
+            assert!(
+                !verbatim_faults::hit(verbatim_faults::Fault::RegistrationItemPanics, &self.id),
+                "a registration item panics at its fault point"
+            );
+            run()
+        })
+        .map_err(|caught| {
+            log::defect!(
+                Category::Events,
+                edge = caught.edge,
+                message = caught.message(),
+                "a registration item panicked; the reader ends, its registrations kept"
+            );
+            Unwound
+        })
+    }
+}
+
+/// Writes the registration part, `saved`; one that could not be saved is a
+/// defect, logged.
+fn registration_part(saved: Result<Saved, Unsaved>, recorder: &'static Recorder) {
+    let state = saved
         .map_err(|unsaved| unsaved.to_string())
         .and_then(|saved| {
             Json::parse(saved.as_str().as_bytes()).map_err(|error| error.to_string())
@@ -526,57 +425,6 @@ fn registration_part(registrar: &Registrar<WinApis>, recorder: &'static Recorder
             why,
             "the registration part was not written"
         ),
-    }
-}
-
-/// Makes what of `asked` a registrar that panicked still makes: a release.
-/// A registration or a removal is dropped, its elements straying to this
-/// thread's releases.
-fn released_only<S: Registers>(asked: Asked<S>, may_block: &MayBlock) {
-    match asked {
-        Asked::Release(elements) => {
-            for element in elements {
-                drop(element.open(may_block));
-            }
-        }
-        dropped @ (Asked::Register(_) | Asked::Unregister(_)) => {
-            log::handled!(
-                Category::Events,
-                "a registration asked after the registration thread panicked is dropped"
-            );
-            drop(dropped);
-        }
-    }
-}
-
-/// Makes `asked` on the registration thread.
-fn take<S: Registers>(
-    registrar: &mut Registrar<WinApis>,
-    api: &mut WinApis,
-    may_block: &MayBlock,
-    hearing: &Hearing<S::Delivered>,
-    answer: &dyn Fn(S::Answer),
-    asked: Asked<S>,
-) {
-    match asked {
-        Asked::Register(registration) => {
-            let asked_for = S::asked_for(&registration);
-            log::under(SpanKind::Job, asked_for, || {
-                answer(S::register(
-                    registrar,
-                    api,
-                    may_block,
-                    hearing,
-                    registration,
-                ));
-            });
-        }
-        Asked::Unregister(number) => registrar.unfollow(api, number),
-        Asked::Release(elements) => {
-            for element in elements {
-                drop(element.open(may_block));
-            }
-        }
     }
 }
 
@@ -613,14 +461,12 @@ impl Hooks {
             // a call into an application.
             let api = Rc::new(RefCell::new(Recorded::new(System, hearing.recorder())));
             forbid_com();
-            let hooks = set_hooks(&mut *api.borrow_mut(), || win_event_sink(&api, &hearing))
-                .map_err(|failed| format!("the listener's hooks could not be set: {failed:?}"))?;
-            let desktop = hooks.iter().map(|(event, hook)| DesktopHook {
-                event: *event,
-                hook: hook.id(),
-            });
+            let (hooks, desktop) =
+                set_hooks(&mut *api.borrow_mut(), || win_event_sink(&api, &hearing)).map_err(
+                    |failed| format!("the listener's hooks could not be set: {failed:?}"),
+                )?;
             set_tx
-                .send(desktop.collect::<Vec<_>>())
+                .send(desktop)
                 .map_err(|error| format!("the listener's start had ended: {error}"))?;
             // The hooks first, then the reads their sinks share.
             Ok((hooks, api))
@@ -634,28 +480,40 @@ impl Hooks {
     }
 }
 
-/// The sink of one of the listener's `WinEvent` hooks: it filters each event
-/// over `api`, hands the root one it keeps, and writes one line for each,
-/// kept or dropped, under the event's trace.
-fn win_event_sink(
-    api: &Rc<RefCell<Recorded<System>>>,
-    hearing: &Hearing<Listened<Element>>,
-) -> WinEventSink {
-    let api = Rc::clone(api);
-    let hearing = hearing.clone();
-    let heard = move |callback, trace| {
+/// The callbacks of the listener's `WinEvent` hooks, on the hook thread,
+/// over its one API.
+struct WinEventCallbacks {
+    api: Rc<RefCell<Recorded<System>>>,
+    hearing: Hearing<Listened<Element>>,
+}
+
+impl Callbacks<Listened<Element>> for WinEventCallbacks {
+    type Api = Recorded<System>;
+
+    fn traces(&self) -> &EventTraces {
+        &self.hearing.traces
+    }
+
+    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Option<T> {
         // Each event arrives from the loop, never inside another's handling
         // or a hook's setting.
-        let Ok(mut api) = api.try_borrow_mut() else {
+        let Ok(mut api) = self.api.try_borrow_mut() else {
             log::defect!(
                 Category::Events,
                 "a WinEvent arrived while the hook thread's reads were in use; it is dropped"
             );
             return None;
         };
-        hooked_tell(&mut *api, callback, trace)
-    };
-    WinEventSink::new(hearing.numbers(), move |callback, number| {
+        Some(read(&mut api))
+    }
+
+    fn hand(&self, heard: Listened<Element>) {
+        self.hearing.deliver(heard);
+    }
+}
+
+impl HookCallbacks<Listened<Element>> for WinEventCallbacks {
+    fn received(&self, callback: MsaaCallback, kept: bool) {
         let MsaaCallback::WinEvent {
             event,
             window,
@@ -667,22 +525,32 @@ fn win_event_sink(
         // How long ago Windows raised it, which only the log shows: delivery
         // to an out-of-context hook waits for this thread's message loop.
         let raised_ago = Tenths(u64::from(event_clock().wrapping_sub(time)) * 1_000);
-        hearing.event(number, |trace| {
-            let tell = heard(callback, trace);
-            log::debug!(
-                Category::Events,
-                event = format_args!("{event:#06x}"),
-                hwnd = window,
-                id_object = object,
-                id_child = child,
-                raised_ago_ms = %raised_ago,
-                kept = tell.is_some(),
-                "WinEvent received"
-            );
-            if let Some(tell) = tell {
-                hearing.deliver(Listened::WinEvent(tell));
-            }
-        });
+        log::debug!(
+            Category::Events,
+            event = format_args!("{event:#06x}"),
+            hwnd = window,
+            id_object = object,
+            id_child = child,
+            raised_ago_ms = %raised_ago,
+            kept,
+            "WinEvent received"
+        );
+    }
+}
+
+/// The sink of one of the listener's `WinEvent` hooks: it filters each event
+/// over `api`, hands the root one it keeps, and writes one line for each,
+/// kept or dropped, under the event's trace.
+fn win_event_sink(
+    api: &Rc<RefCell<Recorded<System>>>,
+    hearing: &Hearing<Listened<Element>>,
+) -> WinEventSink {
+    let callbacks = WinEventCallbacks {
+        api: Rc::clone(api),
+        hearing: hearing.clone(),
+    };
+    WinEventSink::new(hearing.numbers(), move |callback, number| {
+        callbacks::win_event(&callbacks, callback, number);
     })
 }
 

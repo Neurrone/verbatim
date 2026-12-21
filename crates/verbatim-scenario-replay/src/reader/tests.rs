@@ -386,6 +386,7 @@ fn a_roots_own_end_is_listed_past_a_cut() {
     }
 }
 
+mod registration;
 mod starts;
 mod workers;
 

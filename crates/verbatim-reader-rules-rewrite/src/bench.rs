@@ -26,61 +26,37 @@ use verbatim_protocol::peer::{
     RequestNumber, Spent, ToAssignedOutpost, ToListener,
 };
 
+use crate::callbacks::{self, Callbacks};
 use crate::crew::WorkerId;
 use crate::event::EventTraces;
-use crate::job::{Catch, Serving, Taken, ToWorker, Took, Unwound};
+use crate::job::{self, Catch, Lent, Message, Taken, ToWorker, Took, Unwound};
 use crate::outbox::Outgoing;
 use crate::platform::UnopenedElement;
 use crate::platform::{Platform, ReplayMayBlock, Runs};
 use crate::reader::Effect;
-use crate::registration::{self, Desktop, Follow, Following, Handler, Of, Registrar};
+use crate::registration::{Asked, Handler, Of, Registers, Registrar, Serving};
 use crate::rig::Shown;
 use crate::saved::Saved;
-use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::EventKind;
-use verbatim_windows_calls::api::{
-    Missed, Replayed, ReplayedSink, ReplayedTurns, Route, Sends, Source,
-};
+use verbatim_windows_calls::api::{Missed, Replayed, ReplayedSink, ReplayedTurns, Sends, Source};
 use verbatim_windows_calls::object::ObjectId;
 
 /// An element as the replay holds it: its recording id.
 pub type Element = ObjectId;
 use crate::rig::unstrayed;
 pub use crate::rig::{Did, Given};
-use crate::role::{FollowRegistered, Hears, ListenerAnswer, ListenerAsks, OutpostAsks, Role};
+use crate::role::Role;
 use crate::shell::workers::{Workers, Works};
 use crate::shell::{self, Item, Left, Link, Unsent};
 use crate::worker::{Outcome, Worker};
 
 /// A reader's side of its pair, as a test writes Core's messages to it
 /// and reads its answers, with what its process does for its role alone.
-pub trait Pair: Shown<Element> + Hears<Element, Delivered: 'static> {
+pub trait Pair:
+    Shown<Element> + Registers<Element, Delivered: 'static, Registration: serde::Serialize>
+{
     /// What Core writes the reader.
     type To: std::fmt::Debug;
-
-    /// A registration its root asks for, which the registration thread
-    /// makes.
-    type Registration: std::fmt::Debug + serde::Serialize;
-
-    /// Does what its root asks of its process alone, and says what it did.
-    fn ask<S: Source + Clone + 'static>(bench: &mut Bench<Self, S>, asks: Self::Asks) -> Did<Self>;
-
-    /// Makes a registration through the registration thread's API, as the
-    /// shell's registration thread does, and gives its answer.
-    fn make<S: Source + Clone + 'static>(
-        bench: &mut Bench<Self, S>,
-        registration: Self::Registration,
-    ) -> Self::Answer;
-
-    /// The sink a handler of a restored registration, which hears events
-    /// of `kind` and routes them by `route`, delivers into, as
-    /// [`Pair::make`]'s registration made it; none for a route this
-    /// reader never registers.
-    fn seed<S: Source + Clone + 'static>(
-        bench: &Bench<Self, S>,
-        route: Route,
-        kind: EventKind,
-    ) -> Option<ReplayedSink>;
 
     /// A request of steps.
     fn ask_steps(ask: Ask<Batch>) -> Self::To;
@@ -103,65 +79,6 @@ pub trait Pair: Shown<Element> + Hears<Element, Delivered: 'static> {
 
 impl Pair for FromOutpost {
     type To = ToAssignedOutpost;
-    type Registration = Following<Element>;
-
-    fn ask<S: Source + Clone + 'static>(
-        bench: &mut Bench<Self, S>,
-        asks: OutpostAsks<Element>,
-    ) -> Did<Self> {
-        match asks {
-            OutpostAsks::Register(following) => {
-                let did = Did::Registers(following.number.0.get());
-                bench.registry.push_back(Asked::Register(following));
-                did
-            }
-            OutpostAsks::Unregister(number) => {
-                bench.registry.push_back(Asked::Unregister(number));
-                Did::Unregisters(number.0.get())
-            }
-        }
-    }
-
-    fn make<S: Source + Clone + 'static>(
-        bench: &mut Bench<Self, S>,
-        following: Following<Element>,
-    ) -> FollowRegistered {
-        let (answers, heard) = (bench.answers.clone(), Rc::clone(&bench.heard));
-        let traces = Rc::clone(&bench.traces);
-        bench.registrar.follow(
-            &mut bench.registering,
-            &ReplayMayBlock,
-            following,
-            |of, kind| {
-                sink(
-                    answers.clone(),
-                    of,
-                    kind,
-                    Rc::clone(&traces),
-                    Rc::clone(&heard),
-                )
-            },
-        )
-    }
-
-    fn seed<S: Source + Clone + 'static>(
-        bench: &Bench<Self, S>,
-        route: Route,
-        kind: EventKind,
-    ) -> Option<ReplayedSink> {
-        let Route::Follow { number, window } = route else {
-            return None;
-        };
-        let number = RequestNumber(NonZeroU64::new(number)?);
-        let window = WindowHandle::try_from(u64::from_ne_bytes(window.to_ne_bytes())).ok()?;
-        Some(sink(
-            bench.answers.clone(),
-            Follow(number, window),
-            kind,
-            Rc::clone(&bench.traces),
-            Rc::clone(&bench.heard),
-        ))
-    }
 
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
         ToAssignedOutpost::Ask(Ask {
@@ -213,51 +130,6 @@ impl Pair for FromOutpost {
 
 impl Pair for FromListener {
     type To = ToListener;
-    /// The desktop's.
-    type Registration = ();
-
-    fn ask<S: Source + Clone + 'static>(
-        bench: &mut Bench<Self, S>,
-        asks: ListenerAsks,
-    ) -> Did<Self> {
-        match asks {
-            ListenerAsks::RegisterDesktop => {
-                bench.registry.push_back(Asked::Register(()));
-                Did::RegistersDesktop
-            }
-        }
-    }
-
-    fn make<S: Source + Clone + 'static>(bench: &mut Bench<Self, S>, (): ()) -> ListenerAnswer {
-        let (answers, heard) = (bench.answers.clone(), Rc::clone(&bench.heard));
-        let traces = Rc::clone(&bench.traces);
-        ListenerAnswer::Registered(bench.registrar.desktop(&mut bench.registering, |kind| {
-            sink(
-                answers.clone(),
-                Desktop,
-                kind,
-                Rc::clone(&traces),
-                Rc::clone(&heard),
-            )
-        }))
-    }
-
-    fn seed<S: Source + Clone + 'static>(
-        bench: &Bench<Self, S>,
-        route: Route,
-        kind: EventKind,
-    ) -> Option<ReplayedSink> {
-        match route {
-            Route::Desktop => Some(sink(
-                bench.answers.clone(),
-                Desktop,
-                kind,
-                Rc::clone(&bench.traces),
-                Rc::clone(&bench.heard),
-            )),
-            Route::Follow { .. } => None,
-        }
-    }
 
     fn ask_steps(ask: Ask<Batch>) -> Self::To {
         let batch = ListenerBatch::from(Addressed::fixture(ask.ask));
@@ -308,36 +180,48 @@ impl Pair for FromListener {
     }
 }
 
-/// What the registration thread is asked, in order, of a reader whose
-/// registrations are `R`, written as the shell's root sends it.
-#[derive(Debug, serde::Serialize)]
-pub enum Asked<R> {
-    /// A registration.
-    Register(R),
-    /// The removal of a follow's registrations.
-    Unregister(RequestNumber),
-    /// Elements no worker keeps, released there.
-    Release(Vec<UnopenedElement<Element>>),
+/// The replay's side of a UI Automation handler's callbacks: over the
+/// recording's answers, what is heard kept for the root.
+struct Heard<S, D> {
+    answers: S,
+    traces: Rc<EventTraces>,
+    into: Rc<RefCell<Vec<D>>>,
 }
 
-/// The sink of a handler of `of`'s that hears events of `kind`, as the
-/// shell's: over the recording's answers, it builds what
-/// was heard by the shared routing and keeps it in `heard` for the root.
-fn sink<S: Source + Clone + 'static, O: Of + 'static>(
-    answers: S,
-    of: O,
-    kind: EventKind,
-    traces: Rc<EventTraces>,
-    heard: Rc<RefCell<Vec<O::Delivered<Element>>>>,
-) -> ReplayedSink {
-    ReplayedSink::new(move |callback, number| {
-        let mut api = Replayed::new(answers.clone());
-        let trace = traces.of(number);
-        if let Some(delivered) = registration::heard(&mut api, of, kind, callback, trace) {
-            heard.borrow_mut().push(delivered);
-        }
-    })
+impl<S: Source + Clone, D> Callbacks<D> for Heard<S, D> {
+    type Api = Replayed<S>;
+
+    fn traces(&self) -> &EventTraces {
+        &self.traces
+    }
+
+    fn reading<T>(&self, read: impl FnOnce(&mut Replayed<S>) -> T) -> Option<T> {
+        Some(read(&mut Replayed::new(self.answers.clone())))
+    }
+
+    fn hand(&self, heard: D) {
+        self.into.borrow_mut().push(heard);
+    }
 }
+
+impl<S: Source + Clone + 'static, D: 'static> Heard<S, D> {
+    /// The sink of a handler of `of`'s that hears events of `kind`.
+    fn sink<O: Of<Delivered<Element> = D> + 'static>(
+        &self,
+        of: O,
+        kind: EventKind,
+    ) -> ReplayedSink {
+        let callbacks = Self {
+            answers: self.answers.clone(),
+            traces: Rc::clone(&self.traces),
+            into: Rc::clone(&self.into),
+        };
+        ReplayedSink::new(move |callback, number| {
+            callbacks::uia(&callbacks, (of, kind), callback, number);
+        })
+    }
+}
+
 /// A reader's workers and its registration thread, and what its root asked
 /// for, which writes Core messages `M`.
 #[derive(Debug)]
@@ -346,9 +230,8 @@ pub struct Bench<M: Pair, S: Source + Clone> {
     answers: S,
     /// How its workers' platforms run their steps, from its `Start`.
     runs: Runs,
-    /// The registration thread's API and its registrations.
-    registering: Replayed<S>,
-    registrar: Registrar<Replayed<S>>,
+    /// Its registrations, as its registration thread serves them.
+    registration: Serving<Replayed<S>>,
     /// The traces its events begin.
     traces: Rc<EventTraces>,
     /// What its handlers heard, until the root is handed it.
@@ -358,25 +241,12 @@ pub struct Bench<M: Pair, S: Source + Clone> {
     /// Its workers as its root's main thread reaches them.
     workers: Workers<Channel<M>>,
     /// Its workers' threads, each until it takes its end.
-    serving: BTreeMap<WorkerId, Serving<Replayed<S>>>,
+    serving: BTreeMap<WorkerId, job::Serving<Replayed<S>>>,
     /// What its workers were sent and have not taken, in order.
     posted: Rc<RefCell<Queued<M>>>,
     /// What the registration thread is asked and has not made.
-    registry: VecDeque<Asked<M::Registration>>,
-    /// Where its registration thread stands.
-    registration: Registration,
+    registry: VecDeque<Asked<Element, M::Registration>>,
     did: Rc<RefCell<Vec<Did<M>>>>,
-}
-
-/// Where a bench's registration thread stands, as the live one's registrar
-/// does (`verbatim-live`'s `Serving`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Registration {
-    /// It makes what it is asked.
-    Making,
-    /// An item of its unwound: it makes only releases, and drops a
-    /// registration or a removal unmade.
-    Unwound,
 }
 
 /// What a bench's workers were sent, with the worker of each.
@@ -396,7 +266,7 @@ impl<M: Pair> Works<Element, M> for Channel<M> {
     type Unsent = Infallible;
 
     fn post(&mut self, message: ToWorker<Element, M>, _: &impl Sends) -> Result<(), Infallible> {
-        if let ToWorker::Job(job, _) = &message {
+        if let Message::Job(Lent(job, _)) = &message.0 {
             let given = Given::of(job);
             self.did.borrow_mut().push(Did::Gave(self.id.get(), given));
         }
@@ -415,9 +285,9 @@ impl<M: Pair> Works<Element, M> for Channel<M> {
 struct Unstrayed<C>(C);
 
 impl<C: Catch> Catch for Unstrayed<C> {
-    fn catch<T>(self, worker: WorkerId, run: impl FnOnce() -> T) -> Result<T, Unwound> {
+    fn catch<T>(self, run: impl FnOnce() -> T) -> Result<T, Unwound> {
         let strays = crate::rig::Strays::before();
-        let ran = self.0.catch(worker, run)?;
+        let ran = self.0.catch(run)?;
         strays.none();
         Ok(ran)
     }
@@ -428,41 +298,9 @@ impl<C: Catch> Catch for Unstrayed<C> {
 pub struct Uncaught;
 
 impl Catch for Uncaught {
-    fn catch<T>(self, _: WorkerId, run: impl FnOnce() -> T) -> Result<T, Unwound> {
+    fn catch<T>(self, run: impl FnOnce() -> T) -> Result<T, Unwound> {
         Ok(run())
     }
-}
-
-/// What the registration thread's take makes: what it was asked, as the
-/// root's `send` wrote it, a registration's answer, and what an unwound
-/// thread drops unmade.
-pub type Made<M> = (
-    serde_json::Value,
-    Option<<M as Role<Element>>::Answer>,
-    Option<Asked<<M as Pair>::Registration>>,
-);
-
-/// What the registration thread took: what it was asked, as the root's
-/// `send` wrote it, with a registration's answer.
-pub type Registered<M> = (serde_json::Value, Option<<M as Role<Element>>::Answer>);
-
-/// Runs `body` under the replay's `catch` of the live thread's panic,
-/// checking that it dropped no unopened element on its way only when it
-/// returned, so that a failed check is never caught as `body`'s panic,
-/// and what an unwind drops strays, as it does live.
-///
-/// # Panics
-///
-/// When `body` returned and dropped one.
-#[track_caller]
-fn caught_unstrayed<T, C>(
-    catch: impl FnOnce(&mut dyn FnMut() -> T) -> Result<T, C>,
-    body: &mut dyn FnMut() -> T,
-) -> Result<T, C> {
-    let strays = crate::rig::Strays::before();
-    let ran = catch(body)?;
-    strays.none();
-    Ok(ran)
 }
 
 impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
@@ -472,9 +310,8 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     pub fn over(answers: S, runs: Runs, traces: Rc<EventTraces>) -> Self {
         Self {
             runs,
-            registering: Replayed::new(answers.clone()),
+            registration: Serving::new(Registrar::default(), Replayed::new(answers.clone())),
             answers,
-            registrar: Registrar::default(),
             traces,
             heard: Rc::new(RefCell::new(Vec::new())),
             held: HeldView {
@@ -485,7 +322,6 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             serving: BTreeMap::new(),
             posted: Rc::default(),
             registry: VecDeque::new(),
-            registration: Registration::Making,
             did: Rc::default(),
         }
     }
@@ -549,12 +385,12 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         let mut busy = BTreeSet::new();
         let mut ending = Vec::new();
         for (id, message) in self.posted.borrow().iter() {
-            match message {
-                ToWorker::Job(..) => {
+            match message.0 {
+                Message::Job(..) => {
                     busy.insert(*id);
                 }
-                ToWorker::End(_) if !busy.contains(id) => ending.push(*id),
-                ToWorker::End(_) => {}
+                Message::End(_) if !busy.contains(id) => ending.push(*id),
+                Message::End(_) => {}
             }
         }
         for id in ending {
@@ -612,7 +448,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
 
     /// Holds `worker` as worker `id`, for its main thread and as its thread.
     fn man(&mut self, id: WorkerId, worker: Worker<Replayed<S>>) -> Channel<M> {
-        self.serving.insert(id, Serving::new(id, worker));
+        self.serving.insert(id, job::Serving::new(id, worker));
         Channel {
             id,
             posted: Rc::clone(&self.posted),
@@ -626,12 +462,6 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         let worker = Worker::new(id, self.platform(), ReplayMayBlock);
         let channel = self.man(id, worker);
         self.workers.hold(id, channel);
-    }
-
-    /// An item of the registration thread's unwound: from now on it makes
-    /// only releases, as the live one does.
-    pub fn registration_unwound(&mut self) {
-        self.registration = Registration::Unwound;
     }
 
     /// Worker `id` restored from its part `part`, as a replay from a
@@ -667,69 +497,55 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
                 Handler::Group { handler, .. } => *handler,
                 Handler::Focus(focus) => *focus,
             };
-            let sink = M::seed(self, registration.route, registration.kind).ok_or_else(|| {
+            let of = M::Of::routed(registration.route).ok_or_else(|| {
                 format!(
                     "handler {handler} of the registration part routes to {:?}, which this reader never registers",
                     registration.route
                 )
             })?;
+            let sink = self.handlers().sink(of, registration.kind);
             self.answers.handled(handler, sink);
         }
-        self.registrar = registrar;
+        self.registration = Serving::new(registrar, Replayed::new(self.answers.clone()));
         Ok(())
     }
 
-    /// Has the registration thread take the first thing it was asked and
-    /// not yet taken, as the shell's registration thread takes them in
-    /// order, and make it through its API: what it was asked, as the root's
-    /// `send` wrote it, with a registration's answer; `None` when it was
-    /// asked nothing more. Every element it takes is opened on it, but
-    /// those of a registration or a removal an unwound thread drops, which
-    /// stray as they do live. It runs under `catch`, the replay's of the live
-    /// thread's panic, and one that returned is checked to drop no element on
-    /// its way.
-    ///
-    /// # Errors
-    ///
-    /// `catch`'s, when the item panicked.
+    /// The callbacks of the handlers its registration thread adds.
+    fn handlers(&self) -> Heard<S, M::Delivered> {
+        Heard {
+            answers: self.answers.clone(),
+            traces: Rc::clone(&self.traces),
+            into: Rc::clone(&self.heard),
+        }
+    }
+
+    /// The first thing the registration thread was asked and has not taken,
+    /// as the live root's `send` writes it; `None` when it was asked nothing
+    /// more.
     ///
     /// # Panics
     ///
-    /// When what it was asked does not serialize, which all does, or an
-    /// item that returned dropped an element.
+    /// When it does not serialize, which all does.
+    #[must_use]
+    pub fn asked(&self) -> Option<serde_json::Value> {
+        let asked = self.registry.front()?;
+        Some(serde_json::to_value(asked).expect("what is asked serializes"))
+    }
+
+    /// Has the registration thread take the first thing it was asked and
+    /// has not taken, by the body the live one runs, under `catch`, and
+    /// gives what it tells the root. An item that returned is checked to
+    /// drop no element on its way.
+    ///
+    /// # Panics
+    ///
+    /// When an item that returned dropped an element.
     #[track_caller]
-    pub fn register<C>(
-        &mut self,
-        catch: impl FnOnce(&mut dyn FnMut() -> Option<Made<M>>) -> Result<Option<Made<M>>, C>,
-    ) -> Result<Option<Registered<M>>, C> {
-        let made = caught_unstrayed(catch, &mut || {
-            let asked = self.registry.pop_front()?;
-            let content = serde_json::to_value(&asked).expect("what is asked serializes");
-            let (answer, dropped) = match (asked, self.registration) {
-                (Asked::Register(registration), Registration::Making) => {
-                    (Some(M::make(self, registration)), None)
-                }
-                (Asked::Unregister(number), Registration::Making) => {
-                    self.registrar.unfollow(&mut self.registering, number);
-                    (None, None)
-                }
-                (dropped @ (Asked::Register(_) | Asked::Unregister(_)), Registration::Unwound) => {
-                    (None, Some(dropped))
-                }
-                (Asked::Release(elements), _) => {
-                    // A recording id holds nothing to release.
-                    for element in elements {
-                        let _: Element = element.open(&ReplayMayBlock);
-                    }
-                    (None, None)
-                }
-            };
-            Some((content, answer, dropped))
-        })?;
-        Ok(made.map(|(content, answer, dropped)| {
-            drop(dropped);
-            (content, answer)
-        }))
+    pub fn register(&mut self, catch: impl Catch) -> Option<Item<Element, M>> {
+        let asked = self.registry.pop_front()?;
+        let handlers = self.handlers();
+        let sink = |of, kind| handlers.sink(of, kind);
+        (self.registration).take(asked, &ReplayMayBlock, sink, Unstrayed(catch))
     }
 
     /// What its handlers heard since this was last asked, in order.
@@ -938,13 +754,13 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
     }
 
     fn ask(&mut self, asks: M::Asks, _: &impl Sends) {
-        let did = M::ask(self, asks);
-        self.did.borrow_mut().push(did);
+        self.did.borrow_mut().push(M::asked(&asks));
+        self.registry.push_back(M::to_ask(asks));
     }
 
     fn release(&mut self, elements: Vec<UnopenedElement<Element>>, _: &impl Sends) {
         let count = elements.len();
-        self.registry.push_back(Asked::Release(elements));
+        self.registry.push_back(Asked::release(elements));
         self.did
             .borrow_mut()
             .push(Did::ReleasesOnRegistration(count));

@@ -112,7 +112,7 @@ fn a_workers_end_is_the_one_its_root_sent() {
             thread,
             lines,
         } = world_of(|memory| {
-            let end: ToWorker<Element, FromListener> = ToWorker::End(Outcome::Done);
+            let end: ToWorker<Element, FromListener> = ToWorker::end(Outcome::Done);
             memory.recorder.input();
             let end = memory.recorder.send(end);
             memory.recorder.take(end);
@@ -149,4 +149,93 @@ fn a_workers_end_is_the_one_its_root_sent() {
             judge.departures
         );
     }
+}
+
+/// What worker 40 took, two reads of a root's, the first panicking where
+/// `panicked`, the clock reading `clocks` in the first's turn: the misses
+/// after each. The recorded jobs are the replayed ones.
+fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
+    let read = || {
+        let mut read = super::starts::plain_read(2);
+        let Some(Effect::Job(posted, job, names)) = read.pop() else {
+            panic!("the plain worker is given the read");
+        };
+        (posted, ToWorker::<Element, FromListener>::job(job, names))
+    };
+    let id = read().0.worker();
+    let Logged {
+        world,
+        judge,
+        thread,
+        ..
+    } = world_of(|memory| {
+        let recorder = memory.recorder;
+        recorder.input();
+        recorder.take(recorder.send(serde_json::to_value(read().1).unwrap()));
+        for clock in clocks {
+            recorder.clock(*clock);
+        }
+        if panicked {
+            let told: Item<Element, FromListener> = Item::Panicked(id);
+            let _ = recorder.send(told);
+        }
+        recorder.take(recorder.send(serde_json::to_value(read().1).unwrap()));
+    });
+    let mut bench = bench(&world);
+    let start = bench.before();
+    let mut effects = vec![Effect::Start(id)];
+    effects.extend(super::starts::plain_read(2));
+    effects.extend(super::starts::plain_read(2));
+    shell::make(&mut bench, effects, &start, &mut Left::default()).unwrap();
+    let takes: Vec<usize> = {
+        let world = world.borrow();
+        let lines = &world.process().lines;
+        (0..lines.len())
+            .filter(|place| matches!(lines[*place].kind, Kind::Take(_)))
+            .collect()
+    };
+    let (mut reader, _) = Reader::start(
+        &Start::Listener {
+            ignored: Vec::new(),
+        },
+        TRACE.origin(),
+        (&world, super::super::RecordedEnd::Otherwise, false),
+        (thread, 0),
+    )
+    .unwrap();
+    let Reader::Listener(reading, _) = &mut reader else {
+        unreachable!("a listener");
+    };
+    reading.bench = bench;
+    // The turn's own input is taken before them.
+    let [.., first, second] = takes.as_slice() else {
+        panic!("two takes: {takes:?}");
+    };
+    [*first, *second].map(|take| {
+        judge.borrow_mut().misses.clear();
+        reader.work((thread, take), id.get());
+        judge.borrow().misses.clone()
+    })
+}
+
+/// A job sent to a worker whose job panicked, which the live shell logs as a
+/// defect, is a miss, and does not run.
+#[test]
+fn a_job_sent_after_a_panic_is_a_miss() {
+    let [_, after] = took_two(true, &[7, 8]);
+    assert!(
+        matches!(after.as_slice(), [miss] if miss.contains("whose job panicked")),
+        "{after:?}"
+    );
+}
+
+/// A recording whose clock goes back inside a job is damaged: a miss, where
+/// the job stops, never a panic of the replay's.
+#[test]
+fn a_clock_that_goes_back_in_a_job_is_a_miss() {
+    let [damaged, _] = took_two(false, &[7, 5]);
+    assert!(
+        damaged.iter().any(|miss| miss.contains("clock goes back")),
+        "{damaged:?}"
+    );
 }
