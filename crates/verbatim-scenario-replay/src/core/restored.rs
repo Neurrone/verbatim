@@ -27,7 +27,7 @@ impl Core {
         })) = self.shell.line(place)
         else {
             self.shell
-                .miss(format_args!("no root part of Core's at place {place}"));
+                .wrong(format_args!("no root part of Core's at place {place}"));
             self.state = State::Unread;
             return;
         };
@@ -35,7 +35,7 @@ impl Core {
             Ok(read) => read,
             Err(error) => {
                 self.shell
-                    .miss(format_args!("Core's root part does not read back: {error}"));
+                    .wrong(format_args!("Core's root part does not read back: {error}"));
                 self.state = State::Unread;
                 return;
             }
@@ -57,7 +57,7 @@ impl Core {
         self.state = match self.shell.restored(&saved) {
             Ok(reducer) => State::Running(Box::new(reducer)),
             Err(error) => {
-                self.shell.miss(error);
+                self.shell.wrong(error);
                 State::Unread
             }
         };
@@ -79,7 +79,7 @@ impl Core {
             None => return,
             Some(Ok(saved)) => saved,
             Some(Err(unsaved)) => {
-                self.shell.miss(unsaved);
+                self.shell.wrong(unsaved);
                 return;
             }
         };
@@ -92,7 +92,7 @@ impl Core {
             }
             Err(error) => {
                 self.shell.tickets = tickets;
-                self.shell.miss(error);
+                self.shell.wrong(error);
             }
         }
     }

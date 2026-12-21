@@ -12,7 +12,7 @@ use verbatim_core_rewrite::{
     ToChild, WindowRead, sim,
 };
 use verbatim_core_shell_logic::child::FromChild;
-use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, UnreadThread, Waking};
+use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
@@ -279,7 +279,7 @@ impl Parts for Rigged {
     type Ticket = LaunchTicket;
     type Launched = LaunchedChild;
     type Exit = PeerGeneration;
-    type Lost = UnreadThread;
+    type Lost = Lost;
     type Reply = ();
 }
 
@@ -445,7 +445,7 @@ impl Outside for Commits {
 
     fn stop_keys(&mut self) {}
 
-    fn lost(&mut self, _: UnreadThread) -> Result<Lost, Infallible> {
+    fn lost(&mut self, _: Lost) -> Result<Lost, Infallible> {
         panic!("no thread is lost")
     }
 

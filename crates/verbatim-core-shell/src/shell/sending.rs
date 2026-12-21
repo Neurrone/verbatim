@@ -6,6 +6,7 @@
 use std::convert::Infallible;
 
 use verbatim_core_rewrite::{Reducer, Spent};
+use verbatim_core_shell_logic::serve;
 use verbatim_log::Category;
 use verbatim_windows_calls::api::{Injected, ShellApi};
 
@@ -40,18 +41,13 @@ pub(super) fn log_released(named: usize, released: Injected) {
     }
 }
 
-/// Core's end's first part: its unsent keys sent, in order, with one
-/// `SendInput`, none when a panic tore them; its records given back, to be
-/// held until the process ends.
+/// Core's end's first part ([`serve::send_unsent`]), logged; its records given
+/// back, to be held until the process ends.
 pub(super) fn send_unsent<A: ShellApi<Miss = Infallible>>(acts: &mut A, reducer: Reducer) -> Spent {
-    let (keys, spent) = reducer.into_unsent_keys();
-    if !keys.is_empty() {
-        verbatim_log::info!(
-            Category::Keyboard,
-            keys = keys.len(),
-            "Core's end sends its unsent keys"
-        );
-        let Ok(injected) = acts.send_keys(&keys);
+    let (keys_sent, spent) = serve::send_unsent(acts, reducer, |keys| {
+        verbatim_log::info!(Category::Keyboard, keys, "Core's end sends its unsent keys");
+    });
+    if let Some(Ok(injected)) = keys_sent {
         log_sent(injected);
     }
     spent

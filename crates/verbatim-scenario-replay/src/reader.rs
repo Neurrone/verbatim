@@ -20,26 +20,28 @@
 //!   callback delivered inside a call whose own lines hold one (`World`'s
 //!   `entered_callback`).
 //! - A main thread's turn that holds a `panic` line its catch wrote
-//!   (`PanicCatch::Caught`), of a reader whose process Core read ending
-//!   with `ReaderEnd::Panicked`'s code, ends the reader there as
+//!   (`PanicCatch::Caught`) ends the reader there as
 //!   `Ending::Panicked(PanickedOn::MainThread)`, keeping only the writes to
 //!   Core the turn holds. A panic in the reader's clean end, after its last
 //!   turn, is no catch's, so it is not taken for that turn's.
 //!
 //! The job, item or turn still runs, under the replay's catch
-//! ([`crate::caught`]), its reads past the live panic unlisted once it has
-//! reached it (`PastPanic`), so a departure before it is listed: a panic of
-//! its own is held against the turn's `panic` line by message and file, a
-//! difference listed as a departure, and none means the live panic was in
-//! code only the live reader runs. A callback delivered inside a call is
-//! caught on its own, a panic there listed before it unwinds on (`World`'s
-//! `called_back`). Anywhere else nothing is caught, so a panic the
-//! recording does not hold fails the replay, as does every failed check of
-//! the replay's own, which runs outside any catch.
+//! ([`crate::caught`]), what it does past the live panic excused once it has
+//! used what the turn holds before it (`Judge::lacks`), so a lack before it is
+//! listed: a panic of its own is held against the turn's `panic` line by
+//! message and file, a difference listed as a departure, and none means the
+//! live panic was in code only the live reader runs. A thread's last turn,
+//! which may have stopped at any point, runs under the same catch: a panic
+//! past its last line is excused, and ends what it would live, a job, an item
+//! or the reader. A callback delivered inside a call is caught on its own, a
+//! panic there listed before it unwinds on (`World`'s `called_back`). Anywhere
+//! else nothing is caught, so a panic the recording does not hold fails the
+//! replay, as does every failed check of the replay's own, which runs outside
+//! any catch.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_core_rewrite::ToChild;
@@ -47,7 +49,6 @@ use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Origin;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
-use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair, Uncaught};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -60,13 +61,14 @@ use verbatim_reader_rules_rewrite::shell::{
     self, Ending, Item, Left, PanickedOn, Reading as PipeReading, Root, Stopped, Woke,
 };
 use verbatim_recording::ids::ThreadNo;
-use verbatim_recording::line::{Delivered, Kind, PanicCatch, Take, Unwritten};
+use verbatim_recording::line::{Delivered, Kind, Take, Unwritten};
 use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Untaken};
 
-use crate::caught::{Caught, catching};
-use crate::recording::ReaderThread;
-use crate::world::{PastPanic, Turns, World};
+use crate::caught::{Caught, catching, judged};
+use crate::judge::As;
+use crate::recording::{ReaderThread, TurnEnd};
+use crate::world::{Turns, World};
 
 /// A reader of either kind.
 #[derive(Debug)]
@@ -115,52 +117,30 @@ impl ToCore for FromOutpost {
     }
 }
 
-/// How Core read the reader's process ending: with a main thread's turn's
-/// `panic` line, the evidence that its main thread caught a panic there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RecordedEnd {
-    /// With `ReaderEnd::Panicked`'s code.
-    Panicked,
-    /// With any other code, or none Core read.
-    Otherwise,
-}
-
-impl RecordedEnd {
-    /// The end exit code `code` records.
-    #[must_use]
-    pub fn of(code: Option<u32>) -> Self {
-        match code.and_then(ReaderEnd::of_code) {
-            Some(ReaderEnd::Panicked) => Self::Panicked,
-            Some(_) | None => Self::Otherwise,
-        }
-    }
-}
-
 /// How a job or a registration item of the replay's is caught.
 enum Catching<'a> {
     /// Nothing is: the recording holds no panic of it, so one here fails
     /// the replay.
     Uncaught,
+    /// Its live thread may have stopped at any point past its turn's last
+    /// line, in a panic too: one here is kept to be judged.
+    Open(&'a mut Option<Caught>),
     /// The recording holds it panicking: it runs, and has unwound whatever it
     /// did here, its own panic, if any, kept to be held against the recorded
     /// one.
-    AsRecorded {
-        world: &'a RefCell<World>,
-        past: PastPanic,
-        caught: &'a mut Option<Caught>,
-    },
+    AsRecorded(&'a mut Option<Caught>),
 }
 
 impl Catch for Catching<'_> {
     fn catch<T>(self, run: impl FnOnce() -> T) -> Result<T, Unwound> {
         match self {
             Self::Uncaught => Uncaught.catch(run),
-            Self::AsRecorded {
-                world,
-                past,
-                caught,
-            } => {
-                *caught = World::running(world, past, || catching(run)).err();
+            Self::Open(caught) => catching(run).map_err(|panic| {
+                *caught = Some(panic);
+                Unwound
+            }),
+            Self::AsRecorded(caught) => {
+                *caught = catching(run).err();
                 Err(Unwound)
             }
         }
@@ -181,8 +161,6 @@ pub struct Reading<R: Root<Element, Sent: Pair>> {
     given: BTreeMap<usize, Item<Element, R::Sent>>,
     /// Whether it ended.
     ended: bool,
-    /// How Core read its process ending.
-    end: RecordedEnd,
     /// How many times the checkpoint check restored its root from its own
     /// saved form at a quiet turn; none where the check does not run.
     restores: Option<usize>,
@@ -205,7 +183,7 @@ where
         root: R,
         traces: Rc<EventTraces>,
         (world, sent): (&Rc<RefCell<World>>, u32),
-        (runs, end, restores): (Runs, RecordedEnd, bool),
+        (runs, restores): (Runs, bool),
     ) -> Self {
         Self {
             root,
@@ -214,7 +192,6 @@ where
             sent,
             given: BTreeMap::new(),
             ended: false,
-            end,
             restores: restores.then_some(0),
             recorded: 0,
         }
@@ -225,11 +202,11 @@ where
     fn start(
         root: R,
         traces: Rc<EventTraces>,
-        (world, at): (&Rc<RefCell<World>>, (ThreadNo, usize)),
-        how: (Runs, RecordedEnd, bool),
+        world: &Rc<RefCell<World>>,
+        how: (Runs, bool),
     ) -> (Self, Written) {
         let mut reading = Self::new(root, traces, (world, 0), how);
-        let written = reading.stepped(at, |root, bench, left| {
+        let written = reading.stepped(|root, bench, left| {
             let by = bench.before();
             shell::begin(root, bench, &by, left)
         });
@@ -237,13 +214,12 @@ where
     }
 
     /// Steps its root by `step` on its main thread, in the turn its line
-    /// at `place` on `thread` begins, as the shell's neutral half does, and
+    /// begins, which the world entered, as the shell's neutral half does, and
     /// says what it wrote to Core. Where the turn holds the main thread's
-    /// contained panic (the module's docs), the step runs under the catch,
-    /// and the reader ends there with only the writes the turn holds.
+    /// contained panic, or may have stopped anywhere past its last line, the
+    /// step runs under the catch (the module's docs).
     fn stepped(
         &mut self,
-        (thread, place): (ThreadNo, usize),
         step: impl FnOnce(
             &mut R,
             &mut Bench<R::Sent, Turns>,
@@ -251,61 +227,37 @@ where
         ) -> Result<(), Stopped>,
     ) -> Written {
         let mut left = Left::default();
-        let recorded = match self.end {
-            RecordedEnd::Panicked => self
-                .world
-                .borrow()
-                .panic_in_turn(thread, place)
-                .filter(|(_, panic)| matches!(panic.catch, PanicCatch::Caught { .. })),
-            RecordedEnd::Otherwise => None,
-        };
+        let end = self.world.borrow().turn_end();
         let (root, bench) = (&mut self.root, &mut self.bench);
-        let Some((panic, recorded)) = recorded else {
+        if end == TurnEnd::Finished {
             let ran = stepping(|| step(root, bench, &mut left));
             self.ran(ran);
-            let written = self.written(usize::MAX);
+            let written = self.written();
             self.restore_quiet();
             return written;
-        };
-        let writes = self.world.borrow().writes_in_turn((thread, place));
+        }
         let steps = Steps::before();
-        let past = PastPanic::At {
-            thread,
-            from: place,
-            panic,
+        let ran = match catching(|| step(root, bench, &mut left)) {
+            Ok(ran) => {
+                steps.stepped();
+                ran
+            }
+            Err(caught) => {
+                judged(&self.world.borrow(), &caught);
+                Err(Ending::from(Unwound).into())
+            }
         };
-        let ran = World::running(&self.world, past, || {
-            catching(|| step(root, bench, &mut left))
+        let panicked = matches!(end, TurnEnd::Panicked { .. });
+        self.ran(if panicked {
+            Err(Ending::from(Unwound).into())
+        } else {
+            ran
         });
-        match ran {
-            Ok(_) => steps.stepped(),
-            Err(caught) => self.held_against(&caught, &recorded),
+        let written = self.written();
+        if !self.ended {
+            self.restore_quiet();
         }
-        self.ran(Err(Ending::Panicked(PanickedOn::MainThread).into()));
-        self.written(writes)
-    }
-
-    /// Holds a panic the replay caught against the `panic` line `recorded`
-    /// of the live one, by message and file: a line and a column differ
-    /// with every edit above them.
-    fn held_against(&self, caught: &Caught, recorded: &verbatim_recording::line::Panic) {
-        let file = |location: &str| {
-            location
-                .rsplitn(3, ':')
-                .nth(2)
-                .unwrap_or(location)
-                .to_owned()
-        };
-        let replayed = (caught.message(), caught.location.as_deref().map(file));
-        let live = (
-            Some(recorded.message.as_str()),
-            Some(file(&recorded.location)),
-        );
-        if replayed != live {
-            self.world.borrow().departure(format_args!(
-                "a contained panic differs: replayed {replayed:?}, recorded {live:?}"
-            ));
-        }
+        written
     }
 
     /// Lists the reader's end, when it ended.
@@ -318,23 +270,33 @@ where
                 // live write failing, so the replayed reader stopped where the
                 // live one did, which then stepped nothing more. A read the
                 // recording lacks, of the clock or of the root's own calls,
-                // is judged where it is made: a miss, or nothing past a
-                // dump's cut. Any other end is the replayed root's own,
-                // which no cut explains.
+                // is judged where it is made. A panic the turn holds is the
+                // recording's. Any other end is the replayed root's own, for
+                // which the log holds no line.
                 // A worker that could not start is the recording's word alone
                 // (`given_at`), and ends the reader as it did live.
                 Stopped::PipeClosed
-                | Stopped::Ends(Ending::Unread(_) | Ending::WorkerUnstarted(..)) => {}
+                | Stopped::Ends(
+                    Ending::Unread(_)
+                    | Ending::WorkerUnstarted(..)
+                    | Ending::Panicked(PanickedOn::MainThread),
+                ) => {}
                 Stopped::Ends(ending) => {
-                    world.departure(format_args!("{} ended: {ending:?}", R::Sent::NAME));
+                    world.lacks(
+                        As::Departure,
+                        format_args!("{} ended: {ending:?}", R::Sent::NAME),
+                    );
                 }
             }
         }
     }
 
     /// Its messages to Core since this was last asked, each at its place,
-    /// the first `kept` of them.
-    fn written(&mut self, kept: usize) -> Written {
+    /// those its turn holds the `send` of: any other was judged as it was
+    /// made, and no live reader wrote it. One whose `send` is of another
+    /// place than the pipe's next departs, as an answer made twice does, and
+    /// is taken for the message there.
+    fn written(&mut self) -> Written {
         let mut written = Vec::new();
         let sent = self.bench.did().into_iter().filter_map(|did| {
             if let Did::Sent(message) = did {
@@ -343,8 +305,18 @@ where
                 None
             }
         });
-        for message in sent.take(kept) {
-            self.sent = self.sent.saturating_add(1);
+        let places = self.world.borrow_mut().wrote();
+        for (message, place) in sent.zip(places) {
+            let Some(place) = place.map(NonZeroU32::get) else {
+                continue;
+            };
+            let next = self.sent.saturating_add(1);
+            if place != next {
+                self.world.borrow().differs(format_args!(
+                    "a message to Core at place {next} was recorded at place {place}"
+                ));
+            }
+            self.sent = place;
             let content = serde_json::to_value(&message).unwrap_or(serde_json::Value::Null);
             written.push((self.sent, content, message.into()));
         }
@@ -359,11 +331,11 @@ where
             Some(Err(error)) => {
                 self.world
                     .borrow()
-                    .miss(format_args!("Core's message does not write: {error}"));
+                    .wrong(format_args!("Core's message does not write: {error}"));
                 return Vec::new();
             }
             None => {
-                self.world.borrow().miss(format_args!(
+                self.world.borrow().wrong(format_args!(
                     "another reader's message on {}'s pipe",
                     R::Sent::NAME
                 ));
@@ -373,13 +345,11 @@ where
         self.read(thread, place, &body)
     }
 
-    /// Steps its root with `woke`, the wake its line at `at` records, by
-    /// the shell's neutral half, its input opened as that line.
-    fn woken(&mut self, at: (ThreadNo, usize), woke: Woke<Element, R::Sent>) -> Written {
+    /// Steps its root with `woke`, the wake the line the world entered
+    /// records, by the shell's neutral half, its input opened as that line.
+    fn woken(&mut self, woke: Woke<Element, R::Sent>) -> Written {
         let mut turns = self.bench.before();
-        self.stepped(at, |root, bench, left| {
-            shell::turn(root, bench, &mut turns, woke, left)
-        })
+        self.stepped(|root, bench, left| shell::turn(root, bench, &mut turns, woke, left))
     }
 
     /// Its root takes Core's message `body`, as its pipe carried it, read
@@ -387,10 +357,10 @@ where
     fn read(&mut self, thread: ThreadNo, place: usize, body: &[u8]) -> Written {
         self.world.borrow_mut().enter(thread, place);
         // The recording, not a count here, checks its place on the pipe.
-        let mut uncounted = std::num::NonZeroU32::MIN;
+        let mut uncounted = NonZeroU32::MIN;
         let frames = Frames::read(&mut uncounted, vec![body.to_vec()]);
         let then = PipeReading::Going;
-        self.woken((thread, place), Woke::Read { frames, then })
+        self.woken(Woke::Read { frames, then })
     }
 
     /// Its main thread takes the failure of a write in flight, `error`, the
@@ -399,14 +369,14 @@ where
     fn write_failed(&mut self, thread: ThreadNo, place: usize, error: std::io::Error) -> Written {
         self.world.borrow_mut().enter(thread, place);
         let failed = FailedWrite::new(error);
-        self.woken((thread, place), Woke::Failed(failed))
+        self.woken(Woke::Failed(failed))
     }
 
     /// Its root takes `item`, by the shell's neutral half, as its main
-    /// thread's wake at its line at `place` on `thread` brought it.
-    fn take(&mut self, at: (ThreadNo, usize), item: Item<Element, R::Sent>) -> Written {
+    /// thread's wake at the line the world entered brought it.
+    fn take(&mut self, item: Item<Element, R::Sent>) -> Written {
         let items = Untaken::items([self.bench.before().given(item)]);
-        self.woken(at, Woke::Own(items))
+        self.woken(Woke::Own(items))
     }
 
     /// Its root's own timer, at its line at `place` on `thread`, by the
@@ -415,13 +385,13 @@ where
     fn timer(&mut self, (thread, place): (ThreadNo, usize)) -> Written {
         self.world.borrow_mut().enter(thread, place);
         let Some(due) = self.root.next_due() else {
-            self.world.borrow().departure(format_args!(
+            self.world.borrow().differs(format_args!(
                 "a step of {}'s timer, which the replayed root has not set",
                 R::Sent::NAME
             ));
             return Vec::new();
         };
-        self.woken((thread, place), Woke::Own(Untaken::due(due.0)))
+        self.woken(Woke::Own(Untaken::due(due.0)))
     }
 
     /// The registration thread takes what the `take` at `place` on
@@ -432,18 +402,18 @@ where
         let Some(recorded) = self.recorded_send(place) else {
             self.world
                 .borrow()
-                .miss(format_args!("the take at {place} names no send that reads"));
+                .wrong(format_args!("the take at {place} names no send that reads"));
             return;
         };
         self.world.borrow_mut().enter(thread, place);
         let Some(asked) = self.bench.asked() else {
-            self.world.borrow().miss(format_args!(
+            self.world.borrow().wrong(format_args!(
                 "the registration thread took {recorded}, which its root never asked"
             ));
             return;
         };
         if asked != recorded {
-            self.world.borrow().departure(format_args!(
+            self.world.borrow().differs(format_args!(
                 "the registration thread was asked otherwise: replayed {asked}, recorded {recorded}"
             ));
         }
@@ -452,39 +422,38 @@ where
             &Item::RegistrationPanicked,
             |bench, catch| bench.register(catch),
         );
-        self.hand_heard(thread);
+        self.hand_heard();
         if let Some(told) = told {
-            self.hand(thread, told);
+            self.hand(told);
         }
     }
 
     /// Runs `run`, what `thread` took at its line at `place`, under the catch
-    /// the recording asks: where the turn holds the thread's `send` of
-    /// `panicked`, the item its catch makes, as the live one's panic (the
-    /// module's docs).
+    /// the recording asks: as the live one's panic where the turn holds its
+    /// `panic` line, or the thread's `send` of `panicked`, the item its catch
+    /// makes (the module's docs).
     fn caught<T>(
         &mut self,
         (thread, place): (ThreadNo, usize),
         panicked: &Item<Element, R::Sent>,
         run: impl FnOnce(&mut Bench<R::Sent, Turns>, Catching<'_>) -> T,
     ) -> T {
+        let end = self.world.borrow().turn_end();
         let held = serde_json::to_value(panicked).is_ok_and(|content| {
-            self.world
-                .borrow()
-                .holds_send_in_turn((thread, place), &content)
+            let world = self.world.borrow();
+            world.holds_send_in_turn((thread, place), &content)
         });
-        if !held {
-            return run(&mut self.bench, Catching::Uncaught);
-        }
         let mut caught = None;
-        let recorded = Catching::AsRecorded {
-            world: &self.world,
-            past: self.past_panic((thread, place)),
-            caught: &mut caught,
+        let catch = match end {
+            // A panic inside the recorder's locked section writes no line.
+            TurnEnd::Panicked { .. } => Catching::AsRecorded(&mut caught),
+            TurnEnd::Finished | TurnEnd::Open { .. } if held => Catching::AsRecorded(&mut caught),
+            TurnEnd::Finished => Catching::Uncaught,
+            TurnEnd::Open { .. } => Catching::Open(&mut caught),
         };
-        let ran = run(&mut self.bench, recorded);
+        let ran = run(&mut self.bench, catch);
         if let Some(caught) = caught {
-            self.held_against_turn((thread, place), &caught);
+            judged(&self.world.borrow(), &caught);
         }
         ran
     }
@@ -497,13 +466,13 @@ where
         let Callback::Uia(callback) = delivered.callback.clone() else {
             self.world
                 .borrow()
-                .miss("a WinEvent delivered to a UI Automation handler");
+                .wrong("a WinEvent delivered to a UI Automation handler");
             return;
         };
         self.world.borrow_mut().enter(thread, place);
         let sink = self.world.borrow().handler_sink(delivered.to);
         let Some(sink) = sink else {
-            self.world.borrow().miss(format_args!(
+            self.world.borrow().wrong(format_args!(
                 "a callback of handler {}, which the reader never added",
                 delivered.to
             ));
@@ -513,15 +482,15 @@ where
             return;
         };
         sink.deliver(callback, number);
-        self.hand_heard(thread);
+        self.hand_heard();
     }
 
-    /// Hands the root what the handlers' sinks heard on `thread`, each
-    /// matched to the thread's recorded `send`: a callback's, or those of
+    /// Hands the root what the handlers' sinks heard in the current turn, each
+    /// matched to its recorded `send`: a callback's, or those of
     /// the callbacks delivered inside the calls of the thread's turn.
-    fn hand_heard(&mut self, thread: ThreadNo) {
+    fn hand_heard(&mut self) {
         for heard in self.bench.heard() {
-            self.hand(thread, Item::Delivered(heard));
+            self.hand(Item::Delivered(heard));
         }
     }
 
@@ -533,14 +502,14 @@ where
         let Some(recorded) = self.recorded_send(place) else {
             self.world
                 .borrow()
-                .miss(format_args!("the take at {place} names no send that reads"));
+                .wrong(format_args!("the take at {place} names no send that reads"));
             return;
         };
         let id = WorkerId::mint(number);
         let kind = match serde_json::from_value(recorded.clone()) {
             Ok(kind) => kind,
             Err(error) => {
-                self.world.borrow().miss(format_args!(
+                self.world.borrow().wrong(format_args!(
                     "worker {number} took what no root sends: {error}"
                 ));
                 return;
@@ -552,7 +521,7 @@ where
                 ToWorkerKind::End(_) => "an end",
                 ToWorkerKind::Job(_) => "a job",
             };
-            self.world.borrow().miss(format_args!(
+            self.world.borrow().wrong(format_args!(
                 "worker {number} took {what} its root never gave"
             ));
             return;
@@ -560,23 +529,23 @@ where
         match serde_json::from_str::<serde_json::Value>(&content) {
             Ok(replayed) => {
                 if replayed != recorded {
-                    self.world.borrow().departure(format_args!(
+                    self.world.borrow().differs(format_args!(
                         "worker {number}'s message differs: replayed {replayed}, recorded {recorded}"
                     ));
                 }
             }
-            Err(error) => self.world.borrow().miss(format_args!(
+            Err(error) => self.world.borrow().wrong(format_args!(
                 "worker {number}'s message does not read: {error}"
             )),
         }
         let took = self.caught((thread, place), &Item::Panicked(id), |bench, catch| {
             bench.serve(id, catch)
         });
-        self.hand_heard(thread);
+        self.hand_heard();
         match took {
-            Some(Ok(Taken::Told(item))) => self.hand(thread, item),
+            Some(Ok(Taken::Told(item))) => self.hand(item),
             // The live shell logs it as a defect.
-            Some(Ok(Taken::LetGo)) => self.world.borrow().miss(format_args!(
+            Some(Ok(Taken::LetGo)) => self.world.borrow().wrong(format_args!(
                 "a job was sent to worker {number}, whose job panicked"
             )),
             // A read the recording lacks is listed: the job stops at it.
@@ -586,31 +555,7 @@ where
             None => self
                 .world
                 .borrow()
-                .miss(format_args!("worker {number} was never started")),
-        }
-    }
-
-    /// Holds a panic the replay caught in the turn of `thread` that its
-    /// line at `place` begins against the turn's `panic` line, when the
-    /// hook wrote one.
-    fn held_against_turn(&self, (thread, place): (ThreadNo, usize), caught: &Caught) {
-        let recorded = self.world.borrow().panic_in_turn(thread, place);
-        if let Some((_, recorded)) = recorded {
-            self.held_against(caught, &recorded);
-        }
-    }
-
-    /// How far the code of `thread`'s turn that its line at `place` begins,
-    /// which the recording holds panicking, may read what the turn lacks:
-    /// past its `panic` line, or, with none, nowhere, every miss listed.
-    fn past_panic(&self, (thread, place): (ThreadNo, usize)) -> PastPanic {
-        match self.world.borrow().panic_in_turn(thread, place) {
-            Some((panic, _)) => PastPanic::At {
-                thread,
-                from: place,
-                panic,
-            },
-            None => PastPanic::No,
+                .wrong(format_args!("worker {number} was never started")),
         }
     }
 
@@ -641,29 +586,21 @@ where
         process.place(number.get())
     }
 
-    /// Hands what a thread made to the root, matched to `thread`'s recorded
-    /// `send` of the same content.
-    fn hand(&mut self, thread: ThreadNo, item: Item<Element, R::Sent>) {
+    /// Hands what the thread of the current turn made to the root, matched to
+    /// its recorded `send` of the same content.
+    fn hand(&mut self, item: Item<Element, R::Sent>) {
         let content = match serde_json::to_value(&item) {
             Ok(content) => content,
             Err(error) => {
                 self.world
                     .borrow()
-                    .miss(format_args!("an item that does not write: {error}"));
+                    .wrong(format_args!("an item that does not write: {error}"));
                 return;
             }
         };
-        let matched = self.world.borrow_mut().match_send(thread, &content);
-        match matched {
-            Some(place) => {
-                self.given.insert(place, item);
-            }
-            // Handed on after the cut, as the live thread may have.
-            None if self.world.borrow().past_cut() => {}
-            None => self
-                .world
-                .borrow()
-                .departure(format_args!("{content} has no recorded send")),
+        let matched = self.world.borrow_mut().match_send(&content);
+        if let Some(place) = matched {
+            self.given.insert(place, item);
         }
     }
 
@@ -690,7 +627,7 @@ where
         if !unstarted && !before {
             // Forgotten, so that no element of it strays.
             std::mem::forget(read);
-            self.world.borrow().departure(format_args!(
+            self.world.borrow().differs(format_args!(
                 "{} took line {sent:?}, which no replayed thread made",
                 R::Sent::NAME
             ));
@@ -704,7 +641,7 @@ where
                 Some(item)
             }
             Err(why) => {
-                self.world.borrow().miss(format_args!(
+                self.world.borrow().wrong(format_args!(
                     "{}'s take at place {place} is not delivered from its recorded content: {why}",
                     R::Sent::NAME
                 ));
@@ -723,7 +660,7 @@ impl Reader {
     pub fn start(
         start: &Start,
         origin: Origin,
-        (world, end, restores): (&Rc<RefCell<World>>, RecordedEnd, bool),
+        (world, restores): (&Rc<RefCell<World>>, bool),
         (thread, place): (ThreadNo, usize),
     ) -> Option<(Self, Written)> {
         let traces = Rc::new(EventTraces::new(origin));
@@ -736,14 +673,14 @@ impl Reader {
                 world.borrow_mut().enter(thread, place);
                 let ignored = ignored.iter().copied().collect();
                 let root = stepping(|| ListenerRoot::new(ignored, set));
-                let how = (Runs::Listener, end, restores);
-                let (reading, written) = if matches!(hooks, Hooks::Refused) {
+                let how = (Runs::Listener, restores);
+                let (reading, written) = if matches!(hooks, Hooks::Unset) {
                     // The live reader ended there, before its root's start.
                     let mut reading = Reading::new(root, given, (world, 0), how);
                     reading.ended = true;
                     (reading, Vec::new())
                 } else {
-                    Reading::start(root, given, (world, (thread, place)), how)
+                    Reading::start(root, given, world, how)
                 };
                 Some((Self::Listener(Box::new(reading), hooks), written))
             }
@@ -752,8 +689,8 @@ impl Reader {
                 let runs = Runs::Outpost(ReadsBy::chosen(*remote_operations));
                 let api = Replayed::new(Turns(Rc::clone(world)));
                 let root = OutpostRoot::new(api);
-                let how = (runs, end, restores);
-                let (reading, written) = Reading::start(root, given, (world, (thread, place)), how);
+                let how = (runs, restores);
+                let (reading, written) = Reading::start(root, given, world, how);
                 Some((Self::Outpost(Box::new(reading)), written))
             }
             Start::Core(_) | Start::Unreplayed => None,
@@ -853,14 +790,14 @@ impl Reader {
             Self::Listener(reading, _) => {
                 reading.world.borrow_mut().enter(thread, place);
                 match reading.given_at(place) {
-                    Some(item) => reading.take((thread, place), item),
+                    Some(item) => reading.take(item),
                     None => Vec::new(),
                 }
             }
             Self::Outpost(reading) => {
                 reading.world.borrow_mut().enter(thread, place);
                 match reading.given_at(place) {
-                    Some(item) => reading.take((thread, place), item),
+                    Some(item) => reading.take(item),
                     None => Vec::new(),
                 }
             }
@@ -919,7 +856,7 @@ impl Reader {
             (Self::Outpost(_), Callback::Msaa(_)) => {
                 world
                     .borrow()
-                    .miss("a WinEvent delivered to an outpost, which sets no hook");
+                    .wrong("a WinEvent delivered to an outpost, which sets no hook");
             }
             (Self::Listener(reading, _), Callback::Uia(_)) => {
                 reading.handled((thread, place), &delivered);

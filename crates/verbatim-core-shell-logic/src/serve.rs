@@ -11,12 +11,12 @@ use std::panic::AssertUnwindSafe;
 
 use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{
-    Committed, Effect, Input, QueueReport, Reducer, Saved, Status, Unsaved, Wake,
+    Committed, Effect, Input, QueueReport, Reducer, Saved, Spent, Status, Unsaved, Wake,
 };
 use verbatim_input::HookedKey;
 use verbatim_model::HookForeground;
 use verbatim_protocol::peer::Time;
-use verbatim_windows_calls::api::{Hands, Opened, Sends, Turn, Turns, Untaken};
+use verbatim_windows_calls::api::{Hands, Injected, Opened, Sends, ShellApi, Turn, Turns, Untaken};
 
 use crate::inbox::Waking;
 use crate::outside::Outside;
@@ -275,6 +275,13 @@ impl serde::Serialize for ThreadName {
     }
 }
 
+/// Read back from a hand-off's line by the replay, as shown there.
+impl<'de> serde::Deserialize<'de> for ThreadName {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(Self::Named)
+    }
+}
+
 impl std::fmt::Display for ThreadName {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -286,7 +293,7 @@ impl std::fmt::Display for ThreadName {
 
 /// A thread of Core's that Core cannot trust any more, as its
 /// `ReleaseHeldKeys` carries it: Core ends on the restart path.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Lost {
     /// This thread panicked.
     Panicked {
@@ -416,6 +423,24 @@ where
         }
     }
     Ok(())
+}
+
+/// Core's end's first part, live and replayed, once its loop stopped for a
+/// lost thread, a panic of its own or a failed wait: its unsent keys sent, in
+/// order, with one `SendInput`, none when a panic tore them. `sending` hears
+/// how many before they go. Gives its records back, to be held until the
+/// process ends, with what the send came to, where one was made.
+pub fn send_unsent<A: ShellApi>(
+    acts: &mut A,
+    reducer: Reducer,
+    sending: impl FnOnce(usize),
+) -> (Option<Result<Injected, A::Miss>>, Spent) {
+    let (keys, spent) = reducer.into_unsent_keys();
+    if keys.is_empty() {
+        return (None, spent);
+    }
+    sending(keys.len());
+    (Some(acts.send_keys(&keys)), spent)
 }
 
 /// Serves `reducer` until a wait fails, another thread's panic is taken or

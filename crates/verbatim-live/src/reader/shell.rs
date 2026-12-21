@@ -356,7 +356,8 @@ impl<S: Served> Shell<S> {
         });
         // After a panic the root is not stepped again: its records are the
         // process's state, and none can be trusted after an unwind.
-        let ending = served.unwrap_or(Ending::Panicked(PanickedOn::MainThread));
+        let ending =
+            served.unwrap_or_else(|_| Ending::from(verbatim_reader_rules_rewrite::job::Unwound));
         self.end(&ending, hooks, (root, left))
     }
 

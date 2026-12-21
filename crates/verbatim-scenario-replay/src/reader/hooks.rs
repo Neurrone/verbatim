@@ -28,11 +28,10 @@ pub enum Hooks {
         /// What the hooks heard, until it is handed to the root.
         heard: Rc<RefCell<Vec<Listened<Element>>>>,
     },
-    /// Windows refused one, as the recording holds, so the reader ended
-    /// before its root's start.
-    Refused,
-    /// The recording lacks one, which was listed.
-    Failed,
+    /// Not all of them: Windows refused one, as the recording holds, or the
+    /// recording lacks one, which was judged. The reader ended before its
+    /// root's start.
+    Unset,
 }
 
 /// Delivers the recorded callback `delivered`, the hook thread's line at
@@ -51,7 +50,7 @@ pub(super) fn delivered_to_hooks(
     reading.world.borrow_mut().enter(thread, place);
     let sink = reading.world.borrow().hook_sink(delivered.to);
     let Some(sink) = sink else {
-        reading.world.borrow().miss(format_args!(
+        reading.world.borrow().wrong(format_args!(
             "a callback of hook {}, which the listener never set",
             delivered.to
         ));
@@ -66,9 +65,9 @@ pub(super) fn delivered_to_hooks(
     sink.numbered(callback, number);
     let made: Vec<_> = heard.borrow_mut().drain(..).collect();
     for heard in made {
-        reading.hand(thread, Item::Delivered(heard));
+        reading.hand(Item::Delivered(heard));
     }
-    reading.hand_heard(thread);
+    reading.hand_heard();
 }
 
 /// The callbacks of the listener's hooks: over the recording's answers,
@@ -139,12 +138,6 @@ pub(super) fn set_listener_hooks(
     let mut api = Replayed::new(Turns(Rc::clone(world)));
     match set_hooks(&mut api, || hook_sink(world, traces, &heard)) {
         Ok((_, desktop)) => (Hooks::Set { heard }, desktop),
-        Err(HooksFailed::Refused { .. }) => (Hooks::Refused, Vec::new()),
-        Err(failed @ HooksFailed::Missed(_)) => {
-            world.borrow().miss(format_args!(
-                "the listener's hooks were not set: {failed:?}"
-            ));
-            (Hooks::Failed, Vec::new())
-        }
+        Err(HooksFailed::Refused { .. } | HooksFailed::Missed(_)) => (Hooks::Unset, Vec::new()),
     }
 }

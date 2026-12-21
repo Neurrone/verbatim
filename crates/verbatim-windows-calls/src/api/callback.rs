@@ -24,7 +24,9 @@ use serde::ser::SerializeSeq;
 use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
 
-use super::{Call, Held, Missed, ObjectRef, Objects, Only, Recorded, Replayed, Source, Writes};
+use super::{
+    Call, Held, Missed, ObjectRef, Objects, Only, Recorded, Replayed, Source, Unanswered, Writes,
+};
 use crate::json::Json;
 use crate::object::ObjectId;
 use crate::raw::Raw;
@@ -822,17 +824,19 @@ impl<S: Source> UiaEventApi for Replayed<S> {
         route: Route,
         sink: ReplayedSink,
     ) -> Result<Result<ObjectId, i32>, Missed> {
-        let made: Result<ObjectId, i32> =
+        let made: Result<Result<ObjectId, i32>, Missed> =
             self.answer(&Call::Registration(Registration::UiaHandler {
                 group: *group,
                 handled: handled.clone(),
                 request: *request,
                 route,
-            }))?;
-        if let Ok(handler) = made {
-            self.source_mut().handled(handler, sink);
+            }));
+        match &made {
+            Ok(Ok(added)) => self.source_mut().handled(*added, sink),
+            Ok(Err(_)) => {}
+            Err(_missed) => self.source_mut().unanswered(Unanswered::Uia(sink)),
         }
-        Ok(made)
+        made
     }
 
     fn add_event_handler_group(
@@ -863,14 +867,16 @@ impl<S: Source> UiaEventApi for Replayed<S> {
         request: &ObjectId,
         sink: ReplayedSink,
     ) -> Result<Result<ObjectId, i32>, Missed> {
-        let made: Result<ObjectId, i32> =
+        let made: Result<Result<ObjectId, i32>, Missed> =
             self.answer(&Call::Registration(Registration::UiaFocus {
                 request: *request,
-            }))?;
-        if let Ok(handler) = made {
-            self.source_mut().handled(handler, sink);
+            }));
+        match &made {
+            Ok(Ok(added)) => self.source_mut().handled(*added, sink),
+            Ok(Err(_)) => {}
+            Err(_missed) => self.source_mut().unanswered(Unanswered::Uia(sink)),
         }
-        Ok(made)
+        made
     }
 
     fn remove_focus_handler(&mut self, focus: &ObjectId) -> Result<Result<(), i32>, Missed> {
@@ -892,10 +898,12 @@ impl<S: Source> WinEventApi for Replayed<S> {
         sink: WinEventSink,
     ) -> Result<Option<ObjectId>, Self::Miss> {
         let call = Call::Registration(Registration::WinEvent { event, process });
-        let made: Option<ObjectId> = self.answer(&call)?;
-        if let Some(hook) = made {
-            self.source_mut().hooked(hook, sink);
+        let made: Result<Option<ObjectId>, Self::Miss> = self.answer(&call);
+        match &made {
+            Ok(Some(hook)) => self.source_mut().hooked(*hook, sink),
+            Ok(None) => {}
+            Err(_missed) => self.source_mut().unanswered(Unanswered::Hook(sink)),
         }
-        Ok(made)
+        made
     }
 }

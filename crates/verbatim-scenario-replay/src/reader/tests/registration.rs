@@ -16,7 +16,7 @@ fn started(record: impl FnOnce(&Memory)) -> (Reader, Logged) {
             ignored: Vec::new(),
         },
         TRACE.origin(),
-        (&logged.world, super::super::RecordedEnd::Otherwise, false),
+        (&logged.world, false),
         (logged.thread, logged.lines[0]),
     )
     .unwrap();
@@ -105,7 +105,7 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
             ignored: Vec::new(),
         },
         TRACE.origin(),
-        (&world, super::super::RecordedEnd::Otherwise, false),
+        (&world, false),
         main,
     )
     .unwrap();

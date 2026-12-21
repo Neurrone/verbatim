@@ -11,7 +11,7 @@ use verbatim_recording::line::Kind;
 use verbatim_recording::load::Log;
 
 use crate::judge::Judge;
-use crate::reader::{Reader, RecordedEnd, Written};
+use crate::reader::{Reader, Written};
 use crate::recording::{Process, ReaderThread, Role};
 use crate::world::World;
 use crate::{origin_of, turns};
@@ -29,8 +29,7 @@ pub struct ReaderReplayed {
 }
 
 /// Replays the reader whose log is `log` alone. `read` is what Core read
-/// from it, in order, and `code` its process's exit code, as Core would
-/// have read them.
+/// from it, in order.
 ///
 /// # Errors
 ///
@@ -40,11 +39,7 @@ pub struct ReaderReplayed {
 ///
 /// When the code under test panics where the recording holds no contained
 /// panic, which stops the replay there.
-pub fn replay_reader(
-    log: Log,
-    read: &[serde_json::Value],
-    code: Option<u32>,
-) -> Result<ReaderReplayed, String> {
+pub fn replay_reader(log: Log, read: &[serde_json::Value]) -> Result<ReaderReplayed, String> {
     let process = Rc::new(Process::of(log));
     let origin = origin_of(process.id).ok_or_else(|| format!("{} is no reader", process.id))?;
     let start = process
@@ -71,8 +66,7 @@ pub fn replay_reader(
         };
         let made: Written = match (&mut reader, ran, &line.kind) {
             (None, ReaderThread::Root, Kind::Thread(_)) => {
-                let Some((started, made)) =
-                    Reader::start(&start, origin, (&world, RecordedEnd::of(code), false), at)
+                let Some((started, made)) = Reader::start(&start, origin, (&world, false), at)
                 else {
                     return Err(format!("its log starts as no reader's: {start:?}"));
                 };
@@ -83,7 +77,7 @@ pub fn replay_reader(
             (None, _, _) => {
                 world
                     .borrow()
-                    .miss("a turn of a reader the replay never started");
+                    .wrong("a turn of a reader the replay never started");
                 Vec::new()
             }
         };
@@ -91,19 +85,20 @@ pub fn replay_reader(
     }
     {
         let world = world.borrow();
+        world.settle();
         world.unmade_deeds();
         world.undelivered();
         world.unreached_failures();
         for (place, (replayed, recorded)) in written.iter().zip(read).enumerate() {
             if replayed != recorded {
-                world.departure(format_args!(
+                world.differs(format_args!(
                     "a message to Core at place {} differs: replayed {replayed}, read {recorded}",
                     place.saturating_add(1)
                 ));
             }
         }
         if written.len() != read.len() {
-            world.departure(format_args!(
+            world.differs(format_args!(
                 "the replay wrote Core {} messages, and Core read {}",
                 written.len(),
                 read.len()

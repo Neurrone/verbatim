@@ -8,6 +8,7 @@ use std::num::NonZeroU32;
 use verbatim_recording::load::Folder;
 
 use crate::checks::Base;
+use crate::judge::Judge;
 use crate::parts::{Part, Unsplit, split};
 use crate::report::{Verdict, verdict};
 use crate::{Replayed, replay};
@@ -19,12 +20,21 @@ pub struct Checked {
     pub generation: NonZeroU32,
     /// How many readers of its the recording holds.
     pub readers: usize,
-    /// Its departures, which fail nothing.
+    /// What it listed, which fails nothing.
     ///
     /// # Errors
     ///
     /// What failed, to print.
-    pub outcome: Result<Vec<String>, String>,
+    pub outcome: Result<Listed, String>,
+}
+
+/// What the replay of a generation that passed listed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listed {
+    /// Its departures.
+    pub departures: Vec<String>,
+    /// What it did past the last line of a turn that may have stopped there.
+    pub excused: Vec<String>,
 }
 
 /// Checks each generation the recording `folder` holds, in order; one whose
@@ -52,8 +62,8 @@ pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
 
 /// Replays `part` twice: each must say what the recording said with no
 /// miss, and the two must do the same; then the two checks over its
-/// checkpoints, against the second, their base. Gives its departures.
-fn check_part(part: &Part) -> Result<Vec<String>, String> {
+/// checkpoints, against the second, their base. Gives what it listed.
+fn check_part(part: &Part) -> Result<Listed, String> {
     let first = replay(part.clone()).map_err(|error| error.to_string())?;
     if let Verdict::Differs(text) = verdict(&first) {
         return Err(text);
@@ -62,16 +72,24 @@ fn check_part(part: &Part) -> Result<Vec<String>, String> {
     twice(&first, second.replayed())?;
     second.restored_at_quiet_turns()?;
     second.replay_from_each_checkpoint()?;
-    Ok(first.judge.departures)
+    let Judge {
+        departures,
+        excused,
+        ..
+    } = first.judge;
+    Ok(Listed {
+        departures,
+        excused,
+    })
 }
 
-/// The run-twice check: two replays of one recording said and departed
-/// alike.
+/// The run-twice check: two replays of one recording said the same and were
+/// judged alike.
 fn twice(first: &Replayed, second: &Replayed) -> Result<(), String> {
-    if first.spoken != second.spoken || first.judge.departures != second.judge.departures {
+    if first.spoken != second.spoken || first.judge != second.judge {
         return Err(format!(
             "two replays differ:\n  first {:?}\n  second {:?}",
-            first.judge.departures, second.judge.departures
+            first.judge, second.judge
         ));
     }
     Ok(())
@@ -94,6 +112,7 @@ mod tests {
             judge: Judge {
                 misses: Vec::new(),
                 departures,
+                excused: Vec::new(),
             },
             answered: Vec::new(),
             restored: 0,

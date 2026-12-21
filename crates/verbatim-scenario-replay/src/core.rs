@@ -11,8 +11,8 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{Reducer, ToChild};
 use verbatim_core_shell_logic::Composing;
 use verbatim_core_shell_logic::child::FromChild;
-use verbatim_core_shell_logic::serve;
 use verbatim_core_shell_logic::start::{Ignored, Reducing};
+use verbatim_core_shell_logic::{items, serve};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::{LogId, PipePlace, ThreadNo};
@@ -21,7 +21,9 @@ use verbatim_recording::threads;
 use verbatim_windows_calls::api::{Missed, Replayed, ReplayedTurns, Turn, Untaken};
 use verbatim_windows_calls::object::ObjectId;
 
+use crate::caught::{catching, judged};
 use crate::keys::{Hook, Keys};
+use crate::recording::TurnEnd;
 use crate::world::{Turns, World};
 use breaking::Breaking;
 use finished::Finished;
@@ -62,8 +64,31 @@ enum Stopped {
     Missed(Missed),
     /// What its thread took did not read back ([`State::Unread`]).
     Unread,
-    /// A test's fault its shell acted ended its process.
-    Faulted,
+    /// Its thread panicked, or another of Core's threads was lost: its loop
+    /// stopped, and its end sends its unsent keys.
+    Ends,
+}
+
+/// Runs `run`, work of the current turn's of Core's thread: under the
+/// replay's catch where the turn is its last, whose live thread may have
+/// panicked past its last line, or did.
+fn contained(
+    world: &Rc<RefCell<World>>,
+    run: impl FnOnce() -> Result<(), Stopped>,
+) -> Result<(), Stopped> {
+    let end = world.borrow().turn_end();
+    if end == TurnEnd::Finished {
+        return run();
+    }
+    match (catching(run), end) {
+        (Ok(ran), TurnEnd::Finished | TurnEnd::Open { .. }) => ran,
+        // The live panic was in code only the live Core runs.
+        (Ok(_), TurnEnd::Panicked { .. }) => Err(Stopped::Ends),
+        (Err(caught), _) => {
+            judged(&world.borrow(), &caught);
+            Err(Stopped::Ends)
+        }
+    }
 }
 
 impl std::convert::From<Missed> for Stopped {
@@ -187,14 +212,6 @@ impl Core {
         self.reducer()?.next_due().map(|due| due.at().0)
     }
 
-    /// Whether Core closed the pipe of the child whose log is `child`, so
-    /// that it read none of the child's messages after.
-    #[must_use]
-    pub fn closed(&self, child: LogId) -> bool {
-        let mut children = self.shell.children.writers();
-        children.any(|(_, pipe, closed)| closed && pipe.log() == child)
-    }
-
     /// The messages Core wrote to its children since the last call, each
     /// at its place.
     pub fn written(&mut self) -> std::vec::Drain<'_, (PipePlace, ToChild)> {
@@ -225,7 +242,7 @@ impl Core {
                     && let Err(differs) = keys.decide(&record)
                 {
                     self.shell
-                        .miss(format_args!("a key decided otherwise: {differs}"));
+                        .wrong(format_args!("a key decided otherwise: {differs}"));
                 }
             }
             Some(Kind::Take(take)) if matches!(self.state, State::Unstarted) => self.start(&take),
@@ -235,7 +252,7 @@ impl Core {
                     (Some(due), _) => self.turn(Untaken::due(due)),
                     (None, State::Running(_)) => self
                         .shell
-                        .departure("a step of Core's timer, which the replayed Core has not set"),
+                        .differs("a step of Core's timer, which the replayed Core has not set"),
                     (None, _) => self.turn(Untaken::items([])),
                 }
             }
@@ -260,9 +277,12 @@ impl Core {
     /// it, if one did. What it names is read back first: Core stops where it
     /// does not.
     fn take(&mut self, take: &Take, message: Option<FromChild>) {
-        if !matches!(self.state, State::Running(_)) {
-            self.turn(Untaken::items([]));
-            return;
+        match self.state {
+            State::Running(_) => {}
+            State::Exited => return self.at_exit(take, message),
+            State::Unstarted | State::Missed(_) | State::Unread => {
+                return self.turn(Untaken::items([]));
+            }
         }
         match self.shell.read_back(take, message) {
             Some(waking) => self.turn(Untaken::items([self.turns.given(waking)])),
@@ -279,19 +299,19 @@ impl Core {
         };
         let Some(text) = reducing else {
             self.shell
-                .miss(format_args!("Core took {take:?} before its start"));
+                .wrong(format_args!("Core took {take:?} before its start"));
             return;
         };
         let reducing = match serde_json::from_str::<Reducing>(&text) {
             Ok(reducing) => reducing,
             Err(error) => {
                 self.shell
-                    .miss(format_args!("a malformed `Reducing` line: {error}"));
+                    .wrong(format_args!("a malformed `Reducing` line: {error}"));
                 return;
             }
         };
         let Some(generation) = self.shell.log.generation() else {
-            self.shell.miss("Core's log names no generation");
+            self.shell.wrong("Core's log names no generation");
             return;
         };
         // The start's own line gives its first time.
@@ -311,7 +331,10 @@ impl Core {
         let State::Running(reducer) = &mut self.state else {
             return;
         };
-        let ran = serve::begin(reducer.as_mut(), &mut self.shell, &mut turn);
+        let world = Rc::clone(&self.shell.world);
+        let ran = contained(&world, || {
+            serve::begin(reducer.as_mut(), &mut self.shell, &mut turn)
+        });
         self.ended(&ran);
     }
 
@@ -320,24 +343,61 @@ impl Core {
         self.break_at();
         let reducer = match &mut self.state {
             State::Running(reducer) => reducer,
-            // Stopped at a miss its replay listed, which fails it: what
-            // follows was never read by this Core.
+            // Stopped at a miss its replay listed, which fails it, or
+            // excused, and then this turn is its thread's last: what follows
+            // was never read by this Core.
             State::Missed(_) | State::Unread => return,
             State::Unstarted | State::Exited => {
-                self.shell.departure(format_args!(
+                self.shell.differs(format_args!(
                     "Core's thread woke at line {} after Core's run ended",
                     self.shell.at
                 ));
                 return;
             }
         };
-        let ran = match serve::turn(reducer.as_mut(), &mut self.shell, &mut self.turns, woken) {
-            Ok(()) => Ok(()),
-            Err(serve::Stop::Exited(stopped)) => Err(stopped),
-            // `Outside::lost` stops Core before its loop hears of it.
-            Err(serve::Stop::Released(_)) => Err(Stopped::Unread),
-        };
+        let world = Rc::clone(&self.shell.world);
+        let ran = contained(&world, || {
+            match serve::turn(reducer.as_mut(), &mut self.shell, &mut self.turns, woken) {
+                Ok(()) => Ok(()),
+                Err(serve::Stop::Exited(stopped)) => Err(stopped),
+                Err(serve::Stop::Released(_)) => Err(Stopped::Ends),
+            }
+        });
         self.ended(&ran);
+    }
+
+    /// Takes what `take` names after Core's end, by the body the live one runs
+    /// at its exit. A live thread that did more there had not ended.
+    fn at_exit(&mut self, take: &Take, message: Option<FromChild>) {
+        if let Some(Waking::Item(item)) = self.shell.read_back(take, message) {
+            // A read the recording lacks is judged where it is made.
+            drop(items::at_exit(&mut self.shell, item));
+        }
+        // The live one drops what it takes there.
+        self.shell.finished.discard();
+        let unused = self.shell.world.borrow().unused();
+        if let Some(unused) = unused {
+            self.shell.differs(format_args!(
+                "Core's thread went on after Core's run ended: {unused}"
+            ));
+        }
+    }
+
+    /// Core's end once its loop stopped, by the body the live one runs: its
+    /// unsent keys sent. Its records, which the live one holds until its
+    /// process ends, are dropped here, and what that drop tells is not
+    /// Core's.
+    fn end(&mut self) {
+        let state = std::mem::replace(&mut self.state, State::Exited);
+        if let State::Running(reducer) = state {
+            // A send the recording lacks is judged where it is made.
+            drop(serve::send_unsent(
+                &mut self.shell.ready.1,
+                *reducer,
+                |_| {},
+            ));
+        }
+        self.shell.finished.discard();
     }
 
     /// A turn ended as `ran` says. One a miss stopped is judged only on
@@ -359,11 +419,7 @@ impl Core {
                 self.state = State::Unread;
                 self.shell.finished.discard();
             }
-            // Its process ended there, its reducer never dropped.
-            Err(Stopped::Faulted) => {
-                self.state = State::Exited;
-                self.shell.finished.discard();
-            }
+            Err(Stopped::Ends) => self.end(),
         }
         self.restore_quiet();
     }

@@ -40,11 +40,19 @@ pub(super) const CHILD: LogId = LogId::Reader {
     peer: NonZeroU64::MIN,
 };
 
-/// A running Core over the lines `write` wrote on its thread, with one
-/// launched child, and its judge.
+/// A running Core over the lines `write` wrote on its thread, which went on
+/// to another turn, with one launched child, and its judge.
 pub(super) fn running(write: impl FnOnce(&'static Recorder)) -> (Core, Rc<RefCell<Judge>>) {
+    running_to(true, write)
+}
+
+/// [`running`], its thread going on to another turn only where it `went_on`.
+fn running_to(went_on: bool, write: impl FnOnce(&'static Recorder)) -> (Core, Rc<RefCell<Judge>>) {
     let memory = Memory::start(CORE).unwrap();
     write(memory.recorder);
+    if went_on {
+        taken(memory.recorder, serde_json::json!("Hooked"));
+    }
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
@@ -74,17 +82,73 @@ pub(super) fn running(write: impl FnOnce(&'static Recorder)) -> (Core, Rc<RefCel
     (core, judge)
 }
 
-/// Runs the turn of the last `take` line of the log.
+/// Runs the turn of the first `take` line of the log.
 fn wake(core: &mut Core) {
     let take = {
         let world = core.world().borrow();
         let lines = &world.process().lines;
         lines
             .iter()
-            .rposition(|line| matches!(line.kind, Kind::Take(_)))
+            .position(|line| matches!(line.kind, Kind::Take(_)))
             .unwrap()
     };
     core.woken(take, &mut BTreeMap::new());
+}
+
+/// A read Core's turn lacks is excused only where that turn is its thread's
+/// last, whether a dump's cut, a kill or a crash ended it, and nothing recorded
+/// is still ahead of it.
+#[test]
+fn a_read_past_cores_last_line_is_excused() {
+    for (went_on, ahead) in [(false, false), (true, false), (false, true)] {
+        let (mut core, judge) = running_to(went_on, |recorder| {
+            taken(recorder, serde_json::json!({ "Exited": 1 }));
+            if ahead {
+                drop(recorder.send(serde_json::json!({ "Drop": [1] })));
+            }
+        });
+        core.shell.close(GENERATION, &by()).unwrap();
+        wake(&mut core);
+        core.world().borrow().settle();
+        let judge = judge.borrow();
+        let listed = usize::from(went_on || ahead);
+        assert_eq!(
+            (judge.misses.len(), judge.excused.len()),
+            (listed, 1 - listed),
+            "{judge:?}"
+        );
+    }
+}
+
+/// Another thread's loss ends Core, by the end the live one runs, with nothing
+/// listed; an item taken after it that did more than be taken is listed.
+#[test]
+fn a_lost_threads_word_ends_core() {
+    for works in [false, true] {
+        let (mut core, judge) = running_to(false, |recorder| {
+            let lost = serde_json::json!({ "Panicked": { "thread": "a thread" } });
+            taken(recorder, serde_json::json!({ "ReleaseHeldKeys": lost }));
+            recorder.clock(1);
+            taken(recorder, serde_json::json!("Hooked"));
+            if works {
+                recorder.clock(1);
+            }
+        });
+        core.shell.publish(None);
+        wake(&mut core);
+        assert!(matches!(core.state, State::Exited), "{:?}", core.state);
+        let last = {
+            let world = core.world().borrow();
+            let lines = &world.process().lines;
+            lines
+                .iter()
+                .rposition(|line| matches!(line.kind, Kind::Take(_)))
+        };
+        core.woken(last.unwrap(), &mut BTreeMap::new());
+        let judge = judge.borrow();
+        assert_eq!(judge.misses, Vec::<String>::new());
+        assert_eq!(judge.departures.len(), usize::from(works), "{judge:?}");
+    }
 }
 
 /// Writes `item` handed on and taken.
@@ -172,13 +236,13 @@ fn a_menu_the_recording_lacks_stops_core() {
 }
 
 /// A fault acted by Core's shell whose recorded call has no answer ended
-/// Core there: the replayed Core ends with nothing listed, and what its end
+/// Core there: the replayed Core ends with the call excused, and what its end
 /// drops is no output of its. One that returned, such as a panic asked of
 /// another thread, ends nothing.
 #[test]
 fn a_fault_ends_core_where_its_call_has_no_answer() {
     for (returns, fault) in [(false, TestFault::Hang), (true, TestFault::PanicThread)] {
-        let (mut core, judge) = running(|recorder| {
+        let (mut core, judge) = running_to(returns, |recorder| {
             taken(
                 recorder,
                 serde_json::json!({ "Control": { "InjectFault": fault } }),
@@ -187,7 +251,9 @@ fn a_fault_ends_core_where_its_call_has_no_answer() {
         });
         wake(&mut core);
         assert_eq!(core.reducer().is_some(), returns, "{:?}", core.state);
+        core.world().borrow().settle();
         let judge = judge.borrow();
+        assert_eq!(judge.excused.len(), usize::from(!returns), "{judge:?}");
         assert_eq!(judge.misses, Vec::<String>::new());
         assert_eq!(judge.departures, Vec::<String>::new());
     }

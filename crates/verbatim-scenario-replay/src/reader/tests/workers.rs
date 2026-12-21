@@ -35,6 +35,10 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
             thread,
             lines,
         } = world_of(|memory| {
+            if effects.len() > 1 {
+                let end: ToWorker<Element, FromListener> = ToWorker::end(Outcome::Done);
+                let _ = memory.recorder.send(end);
+            }
             memory.recorder.input();
             let recorder = memory.recorder;
             let told = std::thread::spawn(move || {
@@ -49,7 +53,7 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
                 ignored: Vec::new(),
             },
             TRACE.origin(),
-            (&world, super::super::RecordedEnd::Otherwise, false),
+            (&world, false),
             (thread, lines[0]),
         )
         .unwrap();
@@ -116,11 +120,12 @@ fn a_workers_end_is_the_one_its_root_sent() {
             TRACE,
         ))
     };
-    // What the root sent it, and how many misses and departures that lists.
+    // What the root sent it, and how many misses and departures that lists:
+    // another's content differs as it is sent, and as it is taken.
     for (sent, abandoned, listed) in [
         (Some(Outcome::Done), false, (0, 0)),
         (Some(Outcome::Done), true, (0, 0)),
-        (Some(own()), false, (0, 1)),
+        (Some(own()), false, (0, 2)),
         (None, false, (1, 0)),
     ] {
         let Logged {
@@ -130,7 +135,6 @@ fn a_workers_end_is_the_one_its_root_sent() {
             lines,
         } = world_of(|memory| {
             let end: ToWorker<Element, FromListener> = ToWorker::end(Outcome::Done);
-            memory.recorder.input();
             let end = memory.recorder.send(end);
             memory.recorder.take(end);
         });
@@ -139,7 +143,7 @@ fn a_workers_end_is_the_one_its_root_sent() {
                 ignored: Vec::new(),
             },
             TRACE.origin(),
-            (&world, super::super::RecordedEnd::Otherwise, false),
+            (&world, false),
             (thread, lines[0]),
         )
         .unwrap();
@@ -216,7 +220,7 @@ fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
             ignored: Vec::new(),
         },
         TRACE.origin(),
-        (&world, super::super::RecordedEnd::Otherwise, false),
+        (&world, false),
         (thread, 0),
     )
     .unwrap();

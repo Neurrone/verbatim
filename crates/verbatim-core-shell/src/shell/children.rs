@@ -230,11 +230,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             };
             // Taken, so that the recording shows what Core's inbox gave
             // it after its last step.
-            let Item::Exited(exit) = at_exit.take(item) else {
-                continue;
-            };
-            // Core has stepped its last: the exit is logged, not stepped.
-            let Ok(_unstepped) = items::exited(self, exit);
+            let Ok(()) = items::at_exit(self, at_exit.take(item));
         }
     }
 

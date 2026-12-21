@@ -107,70 +107,13 @@ fn processes(whole: &Loaded) -> Vec<Process> {
     logs.map(Process::of).collect()
 }
 
-/// `cuts` without each that falls inside a registration call, of any of the
-/// readers' among `processes`, that had a callback delivered in it: later
-/// than the first callback's line and no later than the call's answer, so
-/// that the cut log holds a callback inside a call that never returned. The
-/// replay delivers such a callback only as its call returns, so it misses
-/// it. The step "How each last turn ended" of the design's covers such a
-/// dump, and removes this rule.
-fn outside_deliveries(mut cuts: Vec<Cut>, processes: &[Process]) -> Vec<Cut> {
-    let mut inside = Vec::new();
-    let readers = processes.iter().filter(|log| reader_role(log.id).is_some());
-    for reader in readers {
-        for (place, line) in reader.lines.iter().enumerate() {
-            let registers = matches!(&line.kind, Kind::Typed(typed)
-                if matches!(typed.0, Call::Registration(_)));
-            let delivered = reader.delivered_inside(place).first();
-            if let (true, Some(first)) = (registers, delivered) {
-                let answer = reader.answer_of(place);
-                let answer = answer.expect("the answer callbacks came before");
-                inside.push((reader.lines[*first].t, reader.lines[answer].t));
-            }
-        }
-    }
-    let made = cuts.len();
-    cuts.retain(|cut| {
-        let mut inside = inside.iter();
-        !inside.any(|(first, answer)| *first < cut.at && cut.at <= *answer)
-    });
-    eprintln!(
-        "{} of {made} cuts left out, inside a registration call with a callback delivered in it",
-        made - cuts.len()
-    );
-    cuts
-}
-
-/// Whether a reader of `processes` ended inside a registration call that had
-/// a callback delivered in it: the log [`outside_deliveries`] leaves out as a
-/// cut's, made by the reader's end. The same step covers it, and removes this.
-fn ended_in_a_delivery(processes: &[Process]) -> bool {
-    let mut readers = processes.iter().filter(|log| reader_role(log.id).is_some());
-    readers.any(|reader| {
-        reader.threads.values().any(|thread| {
-            // Nothing the thread did follows a call that never returned but
-            // the callbacks delivered in it.
-            let open = thread.lines.iter().position(|place| {
-                matches!(&reader.lines[*place].kind, Kind::Typed(typed)
-                    if matches!(typed.0, Call::Registration(_)))
-                    && reader.answer_of(*place).is_none()
-            });
-            open.is_some_and(|open| {
-                let mut later = thread.lines[open..].iter();
-                later.any(|place| matches!(reader.lines[*place].kind, Kind::Delivered(_)))
-            })
-        })
-    })
-}
-
 /// Each cut of a turn of Core's ([`Turn::cut`]) that began with a child
 /// launched whose pipe's end and exit Core had not taken, so that Core holds
 /// an open pipe to drop. A pipe that ended is an item Core takes, in a turn
 /// of its own before the child's exit, and Core closes the pipe there; no
 /// line says that Core closed the pipe of a child it judged dead, only that
 /// the child exited.
-/// The last turn, which the dump itself may have cut, is left out, and so is
-/// each cut [`outside_deliveries`] leaves out of the dump's `processes`.
+/// The last turn, which the dump itself may have cut, is left out.
 /// `answered` are the numbers of the lines of the turns Core answered in.
 fn cuts(processes: &[Process], answered: &[u64]) -> Vec<Cut> {
     let mut logs = processes.iter();
@@ -222,7 +165,7 @@ fn cuts(processes: &[Process], answered: &[u64]) -> Vec<Cut> {
             _ => {}
         }
     }
-    outside_deliveries(found, processes)
+    found
 }
 
 /// Replays `loaded` as `options` say, from where the loader starts Core.
@@ -403,9 +346,7 @@ fn a_dump_cut_in_a_turn_of_cores_replays() {
 /// A step of Core's timer comes first in an exit's turn only where another
 /// reader's ping fell due as Core took it, which nothing here decides. So
 /// listeners are ended, each once Core has replaced the one before, and a dump
-/// taken after each, until a dump holds a turn it did not come first in. A
-/// dump of a listener that ended as [`ended_in_a_delivery`] says is passed
-/// over.
+/// taken after each, until a dump holds a turn it did not come first in.
 #[test]
 fn a_dump_cut_as_core_takes_an_exit_replays() {
     let names = Names::new("cut-exits");
@@ -427,9 +368,6 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
         dumps += 1;
         let whole = load(&folder);
         let processes = processes(&whole);
-        if ended_in_a_delivery(&processes) && Instant::now() < until {
-            continue;
-        }
         let whole = replayed(whole, Options::default());
         assert_eq!(whole.judge.misses, Vec::<String>::new());
         let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
@@ -515,8 +453,7 @@ fn a_dump_cut_as_a_reader_takes_an_item_replays() {
     assert_eq!(guardian.exited(), 0);
     let whole = load(&folder);
     let processes = processes(&whole);
-    let cuts = processes.iter().flat_map(item_cuts).collect();
-    let cuts = outside_deliveries(cuts, &processes);
+    let cuts: Vec<Cut> = processes.iter().flat_map(item_cuts).collect();
     eprintln!("{} cuts", cuts.len());
     assert!(
         !cuts.is_empty(),
@@ -525,25 +462,60 @@ fn a_dump_cut_as_a_reader_takes_an_item_replays() {
     assert_cuts_list_nothing(&folder, cuts);
 }
 
-/// When the listener among `processes` had set its hooks: the time of the
-/// answer to the last call that set one.
-fn hooks_set(processes: &[Process]) -> u64 {
-    let mut logs = processes.iter();
-    let listener = logs.find(|log| reader_role(log.id) == Some(ReaderRole::Listener));
-    let listener = listener.expect("the listener's log");
-    let mut set = listener.lines.iter().enumerate().filter(|(_, line)| {
+/// A cut of a reader's at `at`, a time of its log's line numbered `number`.
+fn cut_at(number: u64, at: u64) -> Cut {
+    Cut {
+        turn: NonZeroU64::new(number).expect("a line's number"),
+        at,
+        owing: false,
+        exit: false,
+        stepped: false,
+    }
+}
+
+/// The call and the answer of the first, the middle and the last hook the
+/// listener's event thread set, each cut away.
+fn hook_cuts(listener: &Process) -> Vec<Cut> {
+    let hooks = listener.lines.iter().enumerate().filter(|(_, line)| {
         matches!(&line.kind, Kind::Typed(typed)
             if matches!(typed.0, Call::Registration(Registration::WinEvent { .. })))
     });
-    let (last, _) = set.next_back().expect("a hook set");
-    let answer = listener.answer_of(last).expect("the hook's answer");
-    listener.lines[answer].t
+    let hooks: Vec<usize> = hooks.map(|(place, _)| place).collect();
+    let chosen = [hooks.first(), hooks.get(hooks.len() / 2), hooks.last()];
+    let lines = chosen.into_iter().flatten();
+    let lines = lines.flat_map(|place| [Some(*place), listener.answer_of(*place)]);
+    lines
+        .flatten()
+        .map(|place| cut_at(listener.numbers[place], listener.lines[place].t))
+        .collect()
+}
+
+/// Each line `reader` wrote inside a registration call that had a callback
+/// delivered in it, after the first callback's, and the call's answer, each
+/// cut away: the cut log holds a callback inside a call that never returned.
+fn delivery_cuts(reader: &Process) -> Vec<Cut> {
+    let mut found = Vec::new();
+    for thread in reader.threads.values() {
+        for place in &thread.lines {
+            let Some(first) = reader.delivered_inside(*place).first() else {
+                continue;
+            };
+            let answer = reader.answer_of(*place).expect("the call's answer");
+            let mut inside = thread.lines.iter().copied();
+            found.extend(
+                inside
+                    .by_ref()
+                    .filter(|line| first < line && *line <= answer)
+                    .map(|line| cut_at(reader.numbers[line], reader.lines[line].t)),
+            );
+        }
+    }
+    found
 }
 
 /// Each call `outpost` made as it took its program, and each answer, each
-/// cut away; none for an outpost given no program after `hooked`, when the
-/// listener's hooks were set.
-fn start_cuts(outpost: &Process, hooked: u64) -> Vec<Cut> {
+/// cut away.
+fn start_cuts(outpost: &Process) -> Vec<Cut> {
     let mut found = Vec::new();
     let threads = outpost.threads.values();
     for thread in threads.filter(|thread| thread.role == Role::Reader(ReaderThread::Root)) {
@@ -553,35 +525,26 @@ fn start_cuts(outpost: &Process, hooked: u64) -> Vec<Cut> {
             if outpost.begins_turn_at(place) {
                 let assigns = matches!(&line.kind, Kind::Receive(receive)
                     if receive.item.text().starts_with("{\"Assign\""));
-                assigned = (assigns && line.t > hooked).then_some((outpost.numbers[place], line.t));
+                assigned = assigns.then_some((outpost.numbers[place], line.t));
             } else if let (Some((number, began)), Kind::Typed(_) | Kind::Returned(_)) =
                 (assigned, &line.kind)
                 && line.t > began
             {
-                found.push(Cut {
-                    turn: NonZeroU64::new(number).expect("a line's number"),
-                    at: line.t,
-                    owing: false,
-                    exit: false,
-                    stepped: false,
-                });
+                found.push(cut_at(number, line.t));
             }
         }
     }
     found
 }
 
-/// An outpost, cut in the calls by which it holds the program it was given,
-/// replays with no miss and no departure: the cut took the answer, so its
-/// replayed root stops there, and no end of the outpost's is made up. Core is
-/// ready only once it has read the focus through an outpost given the
-/// focus's program, which it gives after its listener has registered or told
-/// it of a focus, so after the listener's hooks were set. Only such an
-/// outpost is cut, not Core's own, given its program at Core's start: a dump
-/// cut before the hooks were set says that they were not, which the step
-/// "How each last turn ended" of the design's covers.
+/// Readers cut where each starts: an outpost in the calls by which it holds
+/// the program it was given, the listener as it sets its hooks, and each
+/// reader inside a registration call that had a callback delivered in it.
+/// Each cut replays with no miss and no departure: the replayed thread stops
+/// where the cut took a line, no end of its reader's is made up, and a
+/// callback inside a call that never returned is delivered inside it.
 #[test]
-fn a_dump_cut_as_an_outpost_takes_its_program_replays() {
+fn a_dump_cut_as_its_readers_start_replays() {
     let names = Names::new("cut-starts");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
@@ -591,18 +554,24 @@ fn a_dump_cut_as_an_outpost_takes_its_program_replays() {
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     let processes = processes(&load(&folder));
-    let hooked = hooks_set(&processes);
-    let logs = processes.iter();
-    let outposts = logs.filter(|log| reader_role(log.id) == Some(ReaderRole::Outpost));
-    let cuts: Vec<Cut> = outposts
-        .flat_map(|outpost| start_cuts(outpost, hooked))
-        .collect();
-    let cuts = outside_deliveries(cuts, &processes);
-    eprintln!("{} cuts", cuts.len());
+    let of = |role: ReaderRole| {
+        let logs = processes.iter();
+        logs.filter(move |log| reader_role(log.id) == Some(role))
+    };
+    let programs: Vec<Cut> = of(ReaderRole::Outpost).flat_map(start_cuts).collect();
+    let hooks: Vec<Cut> = of(ReaderRole::Listener).flat_map(hook_cuts).collect();
+    let deliveries: Vec<Cut> = processes.iter().flat_map(delivery_cuts).collect();
+    let made = [programs.len(), hooks.len(), deliveries.len()];
+    eprintln!("cuts of programs, hooks and deliveries: {made:?}");
     assert!(
-        !cuts.is_empty(),
-        "no outpost was given its program after the listener's hooks were set: was a window in front as Core started?"
+        made.iter().all(|made| *made > 0),
+        "{made:?} cuts of programs, hooks and deliveries: was a window in front as Core started?"
     );
+    let cuts = programs
+        .into_iter()
+        .chain(hooks)
+        .chain(deliveries)
+        .collect();
     assert_cuts_list_nothing(&folder, cuts);
 }
 

@@ -8,9 +8,10 @@
 //!
 //! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks; it is judged only on what the turn finished, never on what the stop drops (`core/finished.rs`).
 //! - Each recorded deed (`Call::deed`) that no replayed call took is a miss at the end.
-//! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs); what the replay's code reads that the recording lacks is listed until it has reached the live panic. Any other panic stops the replay there, one in a callback delivered inside a call listed first. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
+//! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs); what the replay's code does past the live panic is excused once it has used every line before it. A panic in a thread's last turn, which may have stopped anywhere past its last line, is judged as any other lack is; any other stops the replay there, one in a callback delivered inside a call listed first. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
 //! - A callback delivered inside a call, its `delivered` line between the call's line and its answer on the call's thread, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, its lines its own (`Process::delivered_inside`, `Turns`'s `called_back`), and what it heard is handed over at the turn's end.
 //! - Every line and saved part names an object by its one id, whichever clone the live thread held, as the replay's own references do, so calls, hand-offs and parts are compared as they were written.
+//! - Everything the replay makes that the recording lacks is judged by one function, `Judge::lacks`, by how the turn ended (`recording::TurnEnd`): a thread's last turn may have stopped anywhere past its last line, however its process ended, so what comes past every line of it is excused, in a list of its own; with a recorded line still ahead, or in any other turn, it is a miss or a departure. Every hand-off a replayed turn makes is held against that turn's own `send` lines.
 //! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
 //! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
 //! - What Core's thread takes is one type, live and replayed (`verbatim_core_shell_logic::inbox::Waking`), so that no kind of it is written that the replay does not read back.
@@ -66,7 +67,6 @@ use std::rc::Rc;
 use verbatim_core_rewrite::ToChild;
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_model::{Origin, ReaderGeneration};
-use verbatim_recording::finalize::exit_codes;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, Sent, StopWhy};
 use verbatim_recording::load::start_points;
@@ -74,7 +74,7 @@ use verbatim_recording::load::start_points;
 use crate::core::{Core, Spoken};
 use crate::judge::Judge;
 use crate::parts::Part;
-use crate::reader::{Reader, RecordedEnd, Written};
+use crate::reader::{Reader, Written};
 use crate::recording::{Process, ReaderThread, Recording, Role, Unloaded};
 use crate::starts::{ReaderFrom, reader_from};
 use crate::world::World;
@@ -182,9 +182,6 @@ struct Replay {
     to_core: BTreeMap<usize, FromChild>,
     /// The readers' messages Core never read, judged at the replay's end.
     unread: Vec<Unread>,
-    /// Each process's exit code the recording holds, by its id and
-    /// creation time ([`exit_codes`]).
-    ends: BTreeMap<(NonZeroU32, u64), u32>,
     /// Core's process, and its start point's place: its root part's, or
     /// none from its start.
     core_at: (usize, Option<usize>),
@@ -205,37 +202,21 @@ struct Unread {
     at: PipePlace,
 }
 
-/// The messages of `unread` that Core should have read: those on a pipe
-/// Core never closed, as `closed` says of each reader's log. Core reads a
-/// pipe until it closes it, and its close drops what it had not read, so a
-/// message written just before Core closed the pipe is not read, and is no
-/// departure. So are the frames a write that failed as it completed lost:
-/// the replay made their sends, as the live reader did. A write that failed
-/// as it was made is none of these: its `unwritten` line failed the
-/// replayed reader's same write, which wrote nothing.
-fn never_read(unread: Vec<Unread>, closed: impl Fn(LogId) -> bool) -> Vec<Unread> {
-    unread
-        .into_iter()
-        .filter(|each| !closed(each.at.pipe.child))
-        .collect()
-}
-
-/// Whether the reader's message at `at`, which Core's log `core` holds no
-/// `receive` of, was in flight at the log's cut: the log was cut at a
-/// dump's common window, and holds no `receive` of a later message on the
-/// same pipe, which Core reads in order. A message Core read past before
-/// the cut was skipped, and one a log that was not cut lacks was never read.
-fn in_flight_at_cut(core: &Process, at: PipePlace) -> bool {
-    core.cut
-        && !core.lines.iter().any(|line| {
-            matches!(&line.kind, Kind::Receive(receive)
-                if receive.at.pipe == at.pipe && receive.at.place > at.place)
-        })
+/// Whether Core's log `core` holds a `receive` of a message after the one at
+/// `at` on the same pipe, which Core reads in order, so that it read past
+/// that one. A message the live reader wrote that Core read none after was in
+/// flight as either ended, or dropped as Core closed the pipe, so nothing of
+/// the replay's differs in it; one the live reader never wrote is lacking
+/// where the replay made it (`World::unwritten`).
+fn read_past(core: &Process, at: PipePlace) -> bool {
+    core.lines.iter().any(|line| {
+        matches!(&line.kind, Kind::Receive(receive)
+            if receive.at.pipe == at.pipe && receive.at.place > at.place)
+    })
 }
 
 impl Replay {
     fn new(part: Part, options: Options) -> Result<Self, Unloaded> {
-        let ends = exit_codes(part.logs());
         let points: BTreeMap<LogId, Vec<NonZeroU64>> = part
             .logs()
             .filter(|log| is_reader(log.id))
@@ -324,7 +305,6 @@ impl Replay {
             to_children: BTreeMap::new(),
             to_core: BTreeMap::new(),
             unread: Vec::new(),
-            ends,
             core_at: (at, start),
             readers_at,
             restores: options.restore_at_quiet,
@@ -343,6 +323,7 @@ impl Replay {
                 continue;
             }
             self.turn(turn);
+            self.world(turn.process).settle();
             let number = self
                 .processes
                 .get(turn.process)
@@ -351,7 +332,7 @@ impl Replay {
             for answer in answers {
                 match number {
                     Some(number) => self.answered.push((number, answer)),
-                    None => self.world(turn.process).miss(format_args!(
+                    None => self.world(turn.process).wrong(format_args!(
                         "an answer in the turn at place {}, which its log does not number",
                         turn.place
                     )),
@@ -364,14 +345,19 @@ impl Replay {
                 continue;
             }
             let world = world.borrow();
+            world.settle();
             world.unmade_deeds();
             world.undelivered();
             world.unreached_failures();
         }
         let mut unread = std::mem::take(&mut self.unread);
-        unread.retain(|each| !self.read_before_window(*each) && !self.in_flight_at_cut(*each));
-        for each in never_read(unread, |child| self.core.closed(child)) {
-            self.world(each.process).departure(format_args!(
+        let core = self.processes.get(self.core_at.0).map(Rc::clone);
+        unread.retain(|each| {
+            !self.read_before_window(*each)
+                && core.as_ref().is_some_and(|core| read_past(core, each.at))
+        });
+        for each in unread {
+            self.world(each.process).differs(format_args!(
                 "a message at place {} that Core never read",
                 each.at.place
             ));
@@ -425,14 +411,6 @@ impl Replay {
         })
     }
 
-    /// Whether the reader's message `each` was in flight at the cut of
-    /// Core's log ([`in_flight_at_cut`]).
-    fn in_flight_at_cut(&self, each: Unread) -> bool {
-        self.processes
-            .get(self.core_at.0)
-            .is_some_and(|core| in_flight_at_cut(core, each.at))
-    }
-
     /// Whether Core's message at `at` was written before Core's start
     /// point, so that the replayed Core never writes it: its `send` line
     /// comes before its root part, or a dump's window lost it.
@@ -484,7 +462,7 @@ impl Replay {
                 }
                 let Some(reader) = self.readers.get_mut(&turn.process) else {
                     self.world(turn.process)
-                        .miss("a turn of a reader the replay never started");
+                        .wrong("a turn of a reader the replay never started");
                     return;
                 };
                 let written = reader.turn((ran, &line.kind), (turn.thread, turn.place));
@@ -510,7 +488,7 @@ impl Replay {
             Ok(true) => {
                 let Some(reader) = self.readers.get_mut(&turn.process) else {
                     self.world(turn.process)
-                        .miss("a message to a reader the replay never started");
+                        .wrong("a message to a reader the replay never started");
                     return;
                 };
                 let text = receive.item.text().as_bytes();
@@ -519,12 +497,12 @@ impl Replay {
                 return;
             }
             Err(miss) => {
-                self.world(turn.process).miss(miss);
+                self.world(turn.process).wrong(miss);
                 return;
             }
         }
         let Some(message) = self.to_children.remove(&at) else {
-            self.world(turn.process).departure(format_args!(
+            self.world(turn.process).differs(format_args!(
                 "a message at place {} that replayed Core never wrote",
                 at.place
             ));
@@ -533,14 +511,14 @@ impl Replay {
         let recorded = serde_json::from_str::<serde_json::Value>(receive.item.text());
         let replayed = serde_json::to_value(Carried(&message));
         if recorded.as_ref().ok() != replayed.as_ref().ok() {
-            self.world(turn.process).departure(format_args!(
+            self.world(turn.process).differs(format_args!(
                 "Core's message at place {} differs: replayed {replayed:?}, recorded {recorded:?}",
                 at.place
             ));
         }
         let Some(reader) = self.readers.get_mut(&turn.process) else {
             self.world(turn.process)
-                .miss("a message to a reader the replay never started");
+                .wrong("a message to a reader the replay never started");
             return;
         };
         let written = reader.message((turn.thread, turn.place), &message);
@@ -561,17 +539,16 @@ impl Replay {
         let Some(start) = process.start() else {
             self.judge
                 .borrow_mut()
-                .miss(&process.id, format_args!("its log holds no process line"));
+                .wrong(&process.id, format_args!("its log holds no process line"));
             return;
         };
-        let end = self.recorded_end(process);
         let Some((reader, written)) = Reader::start(
             start,
             origin,
-            (&world, end, self.restores),
+            (&world, self.restores),
             (turn.thread, turn.place),
         ) else {
-            self.judge.borrow_mut().miss(
+            self.judge.borrow_mut().wrong(
                 &process.id,
                 format_args!("its log starts as no reader's: {start:?}"),
             );
@@ -579,19 +556,6 @@ impl Replay {
         };
         self.readers.insert(turn.process, reader);
         self.written(turn.process, written);
-    }
-
-    /// How Core read the process ending: by the exit code the recording
-    /// holds for its `process` line's id and creation time.
-    fn recorded_end(&self, process: &Process) -> RecordedEnd {
-        let end = process.lines.iter().find_map(|line| {
-            if let Kind::Process(started) = &line.kind {
-                self.ends.get(&(started.pid, started.created)).copied()
-            } else {
-                None
-            }
-        });
-        RecordedEnd::of(end)
     }
 
     /// Holds what a reader wrote to Core against Core's recorded
@@ -617,7 +581,7 @@ impl Replay {
                 continue;
             };
             if Some(&replayed) != recorded.as_ref() {
-                self.world(process).departure(format_args!(
+                self.world(process).differs(format_args!(
                     "a message to Core at place {place} differs: replayed {replayed}"
                 ));
             }
@@ -786,7 +750,7 @@ fn lost(processes: &[Rc<Process>], judge: &mut Judge) {
     for process in processes {
         for line in &process.lines {
             if let Kind::Gap(gap) = &line.kind {
-                judge.miss(
+                judge.wrong(
                     &process.id,
                     format_args!("its log lost {} lines at {}", gap.lost, line.t),
                 );
@@ -794,7 +758,7 @@ fn lost(processes: &[Rc<Process>], judge: &mut Judge) {
             if let Kind::Stopped(stopped) = &line.kind
                 && let StopWhy::Failed(why) = &stopped.why
             {
-                judge.miss(&process.id, format_args!("its log stopped short: {why}"));
+                judge.wrong(&process.id, format_args!("its log stopped short: {why}"));
             }
         }
     }

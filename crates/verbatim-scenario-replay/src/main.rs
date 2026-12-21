@@ -25,7 +25,7 @@ use std::thread;
 use std::time::Duration;
 
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario_replay::whole::{self, Checked};
+use verbatim_scenario_replay::whole::{self, Checked, Listed};
 
 /// How long the replays may take, many times what they do: the committed
 /// recordings, each replayed twice, take about 40 seconds in a debug build.
@@ -136,17 +136,21 @@ fn replayed(recording: &Recorded, exact: bool) -> bool {
             println!("{}", heading(&part));
         }
         match part.outcome {
-            Ok(departures) if exact && !departures.is_empty() => {
+            Ok(Listed { departures, .. }) if exact && !departures.is_empty() => {
                 passed = false;
                 println!("FAILED {name}:\n{}", departures.join("\n"));
             }
-            Ok(departures) => {
+            Ok(Listed {
+                departures,
+                excused,
+            }) => {
                 println!(
-                    "{name}: same speech, no miss, {} departures",
-                    departures.len()
+                    "{name}: same speech, no miss, {} departures, {} excused",
+                    departures.len(),
+                    excused.len()
                 );
-                for departure in departures {
-                    println!("  {departure}");
+                for listed in departures.iter().chain(&excused) {
+                    println!("  {listed}");
                 }
             }
             Err(text) => {

@@ -44,7 +44,7 @@ impl Core {
     /// replay passes for one that was broken.
     pub(crate) fn broken_nowhere(&self) {
         if let Breaking::At(at) = self.shell.breaking {
-            self.shell.miss(format_args!(
+            self.shell.wrong(format_args!(
                 "Core was not broken in its turn at line {at}, which it never took"
             ));
         }
@@ -61,7 +61,7 @@ impl Core {
         }
         self.shell.breaking = Breaking::No;
         let Some(Ok(saved)) = self.reducer().and_then(Steps::saved) else {
-            self.shell.miss(format_args!(
+            self.shell.wrong(format_args!(
                 "Core could not be broken in its turn at line {at}: it is not quiet"
             ));
             return;
@@ -76,7 +76,7 @@ impl Core {
                     _copy: Box::new(copy),
                 };
             }
-            Err(error) => self.shell.miss(error),
+            Err(error) => self.shell.wrong(error),
         }
     }
 }

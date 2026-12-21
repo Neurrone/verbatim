@@ -454,6 +454,10 @@ impl Source for Lines {
         self.handlers.push((handler, sink));
     }
 
+    fn unanswered(&mut self, _: super::replay::Unanswered) {}
+
+    fn handed(&self, _: &serde_json::Value) {}
+
     fn refused(&mut self) -> bool {
         let next_call = self
             .calls

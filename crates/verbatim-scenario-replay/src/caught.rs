@@ -14,6 +14,12 @@ use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, PanicHookInfo};
 use std::sync::Once;
 
+use verbatim_recording::line::Kind;
+
+use crate::judge::As;
+use crate::recording::TurnEnd;
+use crate::world::World;
+
 /// A panic the replay caught.
 pub struct Caught {
     /// Its payload.
@@ -47,6 +53,32 @@ impl std::fmt::Debug for Caught {
             .field("message", &self.message())
             .field("location", &self.location)
             .finish_non_exhaustive()
+    }
+}
+
+/// Judges `caught`, a panic of the replay's own in `world`'s current turn: held
+/// against the turn's `panic` line, by message and file, since a line and a
+/// column differ with every edit above them; and lacking where it holds none.
+pub fn judged(world: &World, caught: &Caught) {
+    let TurnEnd::Panicked { at } = world.turn_end() else {
+        return world.lacks(As::Miss, format_args!("a panic, {caught:?}"));
+    };
+    let Some(Kind::Panic(recorded)) = world.process().lines.get(at).map(|line| &line.kind) else {
+        return;
+    };
+    let file = |location: &str| {
+        let file = location.rsplitn(3, ':').nth(2);
+        file.unwrap_or(location).to_owned()
+    };
+    let replayed = (caught.message(), caught.location.as_deref().map(file));
+    let live = (
+        Some(recorded.message.as_str()),
+        Some(file(&recorded.location)),
+    );
+    if replayed != live {
+        world.differs(format_args!(
+            "a contained panic differs: replayed {replayed:?}, recorded {live:?}"
+        ));
     }
 }
 

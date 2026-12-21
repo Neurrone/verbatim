@@ -30,7 +30,7 @@ use verbatim_recording::line::{Kind, PartName};
 use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Replayed, Source as _};
 
-use super::{Hooks, Reader, Reading, RecordedEnd, ToCore, hook_sink};
+use super::{Hooks, Reader, Reading, ToCore, hook_sink};
 use crate::recording::Process;
 use crate::starts::ReaderStart;
 use crate::world::{Turns, World};
@@ -143,7 +143,7 @@ where
     fn restored(
         traces: Rc<EventTraces>,
         (world, start): (&Rc<RefCell<World>>, &ReaderStart),
-        how: (Runs, RecordedEnd, bool),
+        how: (Runs, bool),
     ) -> Result<Self, String> {
         let root =
             R::restore(&start.saved, world).map_err(|error| format!("its root part: {error}"))?;
@@ -180,7 +180,7 @@ where
             Err(NotQuiet::Job | NotQuiet::Effects) => return,
             Ok(Ok(saved)) => saved,
             Ok(Err(unsaved)) => {
-                self.world.borrow().miss(unsaved);
+                self.world.borrow().wrong(unsaved);
                 return;
             }
         };
@@ -189,7 +189,7 @@ where
                 std::mem::forget(std::mem::replace(&mut self.root, restored));
                 self.restores = Some(count.saturating_add(1));
             }
-            Err(error) => self.world.borrow().miss(error),
+            Err(error) => self.world.borrow().wrong(error),
         }
     }
 }
@@ -205,7 +205,7 @@ impl Reader {
     pub(crate) fn restore(
         (process, started): (&Process, &Start),
         origin: Origin,
-        (world, end, restores): (&Rc<RefCell<World>>, RecordedEnd, bool),
+        (world, restores): (&Rc<RefCell<World>>, bool),
         start: &ReaderStart,
     ) -> Result<Self, String> {
         next_read(process, start)?;
@@ -213,7 +213,7 @@ impl Reader {
         let given = Rc::clone(&traces);
         match started {
             Start::Listener { .. } => {
-                let how = (Runs::Listener, end, restores);
+                let how = (Runs::Listener, restores);
                 let reading: Reading<ListenerRoot<Element>> =
                     Reading::restored(given, (world, start), how)?;
                 let hooks = seed_hooks(&reading, &traces);
@@ -221,7 +221,7 @@ impl Reader {
             }
             Start::Outpost { remote_operations } => {
                 let runs = Runs::Outpost(ReadsBy::chosen(*remote_operations));
-                let reading = Reading::restored(given, (world, start), (runs, end, restores))?;
+                let reading = Reading::restored(given, (world, start), (runs, restores))?;
                 Ok(Self::Outpost(Box::new(reading)))
             }
             Start::Core(_) | Start::Unreplayed => {
@@ -239,7 +239,7 @@ fn seed_hooks(reading: &Reading<ListenerRoot<Element>>, traces: &Rc<EventTraces>
     for hook in reading.root.hooks() {
         match hook.hook {
             Some(id) => source.hooked(id, hook_sink(&reading.world, traces, &heard)),
-            None => reading.world.borrow().miss(format_args!(
+            None => reading.world.borrow().wrong(format_args!(
                 "the desktop hook for event {:#x} has no recorded id",
                 hook.event
             )),

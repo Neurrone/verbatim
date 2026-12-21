@@ -181,7 +181,7 @@ pub trait Outside {
     ///
     /// # Errors
     ///
-    /// The replay does not follow Core's end as a thread is lost.
+    /// None of either side's: it is the exit's type that the rest share.
     fn lost(&mut self, named: <Self::Parts as Parts>::Lost) -> Result<Lost, Self::Exited>;
 
     /// Answers a read of `reducer`'s records.

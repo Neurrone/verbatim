@@ -11,7 +11,7 @@ use verbatim_core_rewrite::{
     Speech, ToChild,
 };
 use verbatim_core_shell_logic::child::child_log;
-use verbatim_core_shell_logic::inbox::{LaunchedChild, Read, UnreadThread};
+use verbatim_core_shell_logic::inbox::{LaunchedChild, Read};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
 use verbatim_core_shell_logic::serve::{Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
@@ -25,8 +25,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::Kind;
 use verbatim_windows_calls::api::{
-    Call, Hands, MenuApi as _, MenuAt, MenuPosted, Missed, Replayed, Sends, ShellApi as _,
-    ShellCall, TestFault,
+    Hands, MenuApi as _, MenuAt, MenuPosted, Missed, Replayed, Sends, ShellApi as _, TestFault,
 };
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
@@ -35,7 +34,9 @@ use super::breaking::Breaking;
 use super::finished::Finished;
 use super::read_back::Line;
 use super::{Spoken, Stopped, number};
+use crate::judge::As;
 use crate::keys::Hook;
+use crate::recording::TurnEnd;
 use crate::world::{Turns, World};
 
 /// Core's shell in the replay: what it applies, read back from the
@@ -132,7 +133,7 @@ impl Replaying {
         let number = self.world.borrow().process().numbers.get(place).copied();
         match number {
             Some(number) => self.at = number,
-            None => self.miss(format_args!(
+            None => self.wrong(format_args!(
                 "Core's turn at place {place}, which its log does not number"
             )),
         }
@@ -157,18 +158,31 @@ impl Replaying {
         self.children.insert(generation, pipe, log);
     }
 
-    pub(super) fn miss(&self, what: impl std::fmt::Display) {
-        self.world.borrow().miss(what);
+    pub(super) fn wrong(&self, what: impl std::fmt::Display) {
+        self.world.borrow().wrong(what);
     }
 
-    pub(super) fn departure(&self, what: impl std::fmt::Display) {
-        self.world.borrow().departure(what);
+    pub(super) fn differs(&self, what: impl std::fmt::Display) {
+        self.world.borrow().differs(what);
+    }
+
+    /// Core's hand-off of the kind `kind` to speech, made now: one the turn
+    /// holds no `send` of is lacking.
+    fn handed(&self, kind: &str) {
+        let mut world = self.world.borrow_mut();
+        // One whose content no line holds is written as its kind alone.
+        if !world.claim_send(|sent| sent == kind || sent.get(kind).is_some()) {
+            world.lacks(
+                As::Departure,
+                format_args!("a hand-off to speech, {kind}, has no recorded send"),
+            );
+        }
     }
 
     /// The work under way finished: lists each open pipe it dropped.
     pub(super) fn settle(&mut self) {
         for strayed in self.finished.settle() {
-            self.miss(format_args!(
+            self.wrong(format_args!(
                 "Core dropped a launched child's open pipe undischarged, of generation {}",
                 number(strayed)
             ));
@@ -221,7 +235,7 @@ impl Outside for Replaying {
 
     fn ticket(&mut self, named: PeerGeneration) -> Result<LaunchTicket, Stopped> {
         self.tickets.remove(&named).ok_or_else(|| {
-            self.miss(format_args!(
+            self.wrong(format_args!(
                 "a launch of generation {}, which Core never asked",
                 number(named)
             ));
@@ -245,7 +259,7 @@ impl Outside for Replaying {
                 let log = child_log(core, kind, pid, generation);
                 self.launched(generation, log);
             }
-            None => self.miss("Core's log names no generation"),
+            None => self.wrong("Core's log names no generation"),
         }
         pid
     }
@@ -259,15 +273,24 @@ impl Outside for Replaying {
         let _ = self.children.exited(generation, |_| ());
     }
 
-    /// Each watched run's exit comes as recorded.
-    fn watch(&mut self, _: ProcessRun, _: &impl Hands) {}
+    /// Each watched run's exit comes as recorded, one whose watch could not
+    /// be started told by Core's own thread.
+    fn watch(&mut self, _: ProcessRun, _: &impl Hands) {
+        let mut world = self.world.borrow_mut();
+        world.claim_send(|sent| !sent["ProgramExited"].is_null());
+    }
 
     fn unwatch(&mut self, _: ProcessRun) {}
 
-    /// The child's exit comes as recorded.
+    /// The child's exit comes as recorded, one that could not be waited for
+    /// told by Core's own thread.
     fn close(&mut self, generation: PeerGeneration, _: &impl Hands) -> Result<(), NotOpen> {
         match self.children.close(generation, |_| Some(())) {
-            Closed::Waiting | Closed::Ended => Ok(()),
+            Closed::Waiting | Closed::Ended => {
+                let mut world = self.world.borrow_mut();
+                world.claim_send(|sent| !sent["Unwaited"].is_null());
+                Ok(())
+            }
             Closed::NotOpen => Err(NotOpen),
         }
     }
@@ -288,20 +311,35 @@ impl Outside for Replaying {
         let Some(ToChildPipe(places)) = self.children.writer(generation) else {
             return Err(Unwritten::NotOpen(NotOpen));
         };
-        self.outbox.push((places.next_place(), message));
+        let at = places.next_place();
+        self.world.borrow_mut().match_pipe_send(at);
+        self.outbox.push((at, message));
         Ok(())
     }
 
     fn say(&mut self, id: CallerUtteranceId, key: KeySeq, speech: Speech, _: Path, _: &impl Hands) {
-        let content = serde_json::json!([id.id().0, speech.segments(), key.get()]);
-        self.spoken.push((self.at, Spoken::Say(id.id().0, content)));
+        let id = id.id().0;
+        let content = serde_json::json!([id, speech.segments(), key.get()]);
+        let said =
+            |sent: &serde_json::Value| sent.pointer("/Speak/0").and_then(serde_json::Value::as_u64);
+        let mut world = self.world.borrow_mut();
+        // Its words are compared with the recording's at the end.
+        if !world.claim_send(|sent| said(sent) == Some(id)) && world.turn_end() != TurnEnd::Finished
+        {
+            world.lacks(As::Miss, format_args!("Core said {content}"));
+            return;
+        }
+        drop(world);
+        self.spoken.push((self.at, Spoken::Say(id, content)));
     }
 
     fn stop_speech(&mut self, _: &impl Hands) {
+        self.handed("Cancel");
         self.spoken.push((self.at, Spoken::StopAll));
     }
 
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) {
+        self.handed("Drop");
         let dropped = ids.iter().map(|each| each.0).collect();
         self.spoken.push((self.at, Spoken::DropStale(dropped)));
     }
@@ -309,11 +347,21 @@ impl Outside for Replaying {
     /// Given at once: speech is no thread of the replay's, and no step reads
     /// when an answer was given.
     fn after_speech(&mut self, answer: IdleAnswer, _: &impl Hands) {
+        self.handed("AfterQueued");
         answer.give();
     }
 
-    /// A sound is no output the replay compares.
-    fn play(&mut self, _: Earcon, _: TraceId, _: &impl Hands) {}
+    /// A sound is no output the replay compares; one whose theme gives it
+    /// words is an utterance of the speech pipeline's own.
+    fn play(&mut self, _: Earcon, _: TraceId, _: &impl Hands) {
+        let words = |id: u64| id >= UtteranceId::PIPELINE_FIRST.0;
+        let mut world = self.world.borrow_mut();
+        world.claim_send(|sent| {
+            sent.pointer("/Speak/0")
+                .and_then(serde_json::Value::as_u64)
+                .is_some_and(words)
+        });
+    }
 
     fn exit(&mut self, _: Leaving, _: TraceId, _: &impl Hands) -> Stopped {
         Stopped::Exit
@@ -325,12 +373,8 @@ impl Outside for Replaying {
     /// The hook's keys come as recorded.
     fn stop_keys(&mut self) {}
 
-    /// Core's end at another thread's loss, which the replay does not
-    /// follow yet (`docs/design/replay-by-types.md`, "How each last turn
-    /// ended").
-    fn lost(&mut self, _: UnreadThread) -> Result<Lost, Stopped> {
-        self.miss("Core's end as another of its threads was lost, which is not replayed");
-        Err(Stopped::Unread)
+    fn lost(&mut self, named: Lost) -> Result<Lost, Stopped> {
+        Ok(named)
     }
 
     /// The control plane's answer, which nothing compares.
@@ -350,12 +394,9 @@ impl Outside for Replaying {
     /// The live shell's dump thread's work.
     fn dump(&mut self, (): ()) {}
 
-    /// A fault whose recorded call has no answer ended Core.
+    /// A fault that ended Core is a call it never left, which stops its turn
+    /// there as any other does.
     fn fault(&mut self, fault: &TestFault) -> Result<(), Stopped> {
-        let call = Call::Shell(ShellCall::Fault { fault: *fault });
-        if self.world.borrow_mut().never_returned(&call) {
-            return Err(Stopped::Faulted);
-        }
         Ok(self.ready.1.fault(fault)?)
     }
 
@@ -380,6 +421,6 @@ impl Outside for Replaying {
     }
 
     fn defect(&mut self, defect: Defect) {
-        self.miss(format_args!("a defect of Core's shell's: {defect:?}"));
+        self.wrong(format_args!("a defect of Core's shell's: {defect:?}"));
     }
 }

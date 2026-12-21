@@ -8,8 +8,11 @@ use std::sync::Arc;
 
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Checkpoint, Kind, Line, Origin, Part, Sent, Take, Unwritten};
+use verbatim_recording::line::{
+    Checkpoint, Kind, Line, Origin, PanicCatch, Part, Sent, Take, Typed, Unwritten,
+};
 use verbatim_recording::threads;
+use verbatim_windows_calls::api::Call;
 
 use crate::parts;
 
@@ -39,6 +42,26 @@ pub enum ReaderThread {
     /// A thread its callbacks run on: the hook thread's, or UI
     /// Automation's.
     Callbacks,
+}
+
+/// How one turn of a thread ended, as its log proves it
+/// ([`Process::turn_end`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnEnd {
+    /// The log proves that it ran to its end.
+    Finished,
+    /// It is its thread's last, and nothing proves its end: it may have
+    /// stopped at any point after its last line, at a dump's cut, a kill, a
+    /// crash or a power loss alike.
+    Open {
+        /// The place of the call it is in, whose answer the log lacks.
+        in_call: Option<usize>,
+    },
+    /// Its thread panicked in it.
+    Panicked {
+        /// The place of its `panic` line.
+        at: usize,
+    },
 }
 
 /// One thread's lines.
@@ -80,10 +103,6 @@ pub struct Process {
     pub blobs: BTreeMap<Hash, Arc<[u8]>>,
     /// The performance counter's frequency, as its header gives it.
     pub frequency: NonZeroU64,
-    /// Whether its log was cut at a dump's common window
-    /// (`verbatim_recording::load::Ending::Cut`), so that what it did next
-    /// is unknown.
-    pub cut: bool,
 }
 
 impl Process {
@@ -107,7 +126,6 @@ impl Process {
             log.lines.into_iter().map(|n| (n.n.get(), n.line)),
         );
         process.blobs = log.blobs;
-        process.cut = matches!(log.ending, verbatim_recording::load::Ending::Cut { .. });
         process
     }
 
@@ -151,6 +169,77 @@ impl Process {
     #[must_use]
     pub fn delivered_inside(&self, call: usize) -> &[usize] {
         self.inside.get(&call).map_or(&[], Vec::as_slice)
+    }
+
+    /// How the turn of `thread` ended that its line at index `at` of its lines
+    /// begins, the next one's first line at index `limit`: the one answer for
+    /// every turn, whatever ended its process.
+    ///
+    /// A turn followed by another is finished, or panicked where it holds a
+    /// `panic` line of its own, which on a reader's main thread only a
+    /// caught panic's is: one outside its catch, in its clean end, is no
+    /// turn's. A thread's last turn is open unless the log proves its end:
+    ///
+    /// - A worker or the registration thread sent what the turn came to,
+    ///   which is the last thing it does, or took its end.
+    /// - The listener's hooks were set: its main thread, which waits for
+    ///   them, sent or took something after.
+    #[must_use]
+    pub fn turn_end(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> TurnEnd {
+        let Some(of) = self.threads.get(&thread) else {
+            return TurnEnd::Open { in_call: None };
+        };
+        let kind = |place: usize| self.lines.get(place).map(|line| &line.kind);
+        let end = of.lines.get(limit).copied().unwrap_or(usize::MAX);
+        let own = self.own_lines(&of.lines, at, |place| place >= end);
+        let root = of.role == Role::Reader(ReaderThread::Root);
+        let panicked = own.iter().copied().find(|place| {
+            matches!(kind(*place), Some(Kind::Panic(panic))
+                if !root || matches!(panic.catch, PanicCatch::Caught { .. }))
+        });
+        if let Some(at) = panicked {
+            return TurnEnd::Panicked { at };
+        }
+        if limit < of.lines.len() {
+            return TurnEnd::Finished;
+        }
+        let proven = match of.role {
+            Role::Reader(ReaderThread::Worker(_) | ReaderThread::Registration) => {
+                let took_end = of.lines.get(at).is_some_and(|place| {
+                    let Some(Kind::Take(Take::Line(sent))) = kind(*place) else {
+                        return false;
+                    };
+                    let sent = self.place(sent.get()).and_then(kind).and_then(hand_of);
+                    sent.is_some_and(|text| text.starts_with("{\"End\""))
+                });
+                took_end || own.iter().any(|at| kind(*at).and_then(hand_of).is_some())
+            }
+            _ if of.name.as_deref() == Some(threads::EVENTS) => self.root_went_on(),
+            Role::Core | Role::Reader(_) | Role::World => false,
+        };
+        if proven {
+            return TurnEnd::Finished;
+        }
+        let in_call = own.into_iter().rev().find(|place| {
+            matches!(kind(*place), Some(Kind::Typed(_))) && self.answer_of(*place).is_none()
+        });
+        TurnEnd::Open { in_call }
+    }
+
+    /// Whether a reader's main thread sent or took anything, which it does
+    /// only once its root started.
+    fn root_went_on(&self) -> bool {
+        let mut threads = self.threads.values();
+        let root = threads.find(|each| each.role == Role::Reader(ReaderThread::Root));
+        root.is_some_and(|root| {
+            root.lines.iter().any(|place| {
+                self.begins_turn_at(*place)
+                    || matches!(
+                        self.lines.get(*place).map(|line| &line.kind),
+                        Some(Kind::Send(_))
+                    )
+            })
+        })
     }
 
     /// The place the callback delivered inside a call at its `delivered`
@@ -336,7 +425,6 @@ fn index(
         callback_ends: HashMap::new(),
         blobs: BTreeMap::new(),
         frequency,
-        cut: false,
     };
     for (place, line) in lines.iter().enumerate() {
         let answered = if let Kind::Answer(answer) = &line.kind {
@@ -396,10 +484,9 @@ fn index(
     let inside = delivered_inside(&lines, &threads, &answers);
     let mut callback_ends = HashMap::new();
     for (call, delivered) in &inside {
-        let Some(answer) = answers.get(call) else {
-            continue;
-        };
-        let mut ends = delivered.iter().skip(1).chain(std::iter::once(answer));
+        // One inside a call with no answer runs to its log's end.
+        let answer = answers.get(call).copied().unwrap_or(lines.len());
+        let mut ends = delivered.iter().skip(1).chain(std::iter::once(&answer));
         for place in delivered {
             if let Some(end) = ends.next() {
                 callback_ends.insert(*place, *end);
@@ -416,8 +503,10 @@ fn index(
 
 /// The `delivered` lines of the callbacks delivered inside each call, by
 /// the call's place: those on the call's thread between its call line and
-/// its answer, outside any call made inside it. A call with no answer is
-/// none's, since nothing says where it ended.
+/// its answer, outside any call made inside it. A registration with no answer
+/// runs to its thread's last line: the thread wrote nothing after it but what
+/// Windows ran inside it. No other call with no answer has any, since only a
+/// registration's callbacks name what the replay can deliver them to.
 fn delivered_inside(
     lines: &[Line],
     threads: &BTreeMap<ThreadNo, Thread>,
@@ -434,8 +523,14 @@ fn delivered_inside(
             }
             match lines.get(place).map(|line| &line.kind) {
                 Some(Kind::Typed(_) | Kind::Call(_)) => {
-                    if let Some(answer) = answers.get(&place) {
-                        running.push((place, *answer));
+                    let registers = matches!(
+                        lines.get(place).map(|line| &line.kind),
+                        Some(Kind::Typed(Typed(Call::Registration(_))))
+                    );
+                    match answers.get(&place) {
+                        Some(answer) => running.push((place, *answer)),
+                        None if registers => running.push((place, usize::MAX)),
+                        None => {}
                     }
                 }
                 Some(Kind::Delivered(_)) => {
@@ -498,3 +593,6 @@ pub fn hand_of(kind: &Kind) -> Option<&str> {
         None
     }
 }
+
+#[cfg(test)]
+mod tests;

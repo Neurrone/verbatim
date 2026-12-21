@@ -5,7 +5,8 @@
 //! launches. What does not read back is listed, and stops Core.
 
 use verbatim_core_shell_logic::child::{FromChild, kind_of, undecoded};
-use verbatim_core_shell_logic::inbox::{self, Control, LaunchedChild, Parts, UnreadThread};
+use verbatim_core_shell_logic::inbox::{self, Control, LaunchedChild, Parts};
+use verbatim_core_shell_logic::serve::Lost;
 use verbatim_input::FromHook;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::LogId;
@@ -23,7 +24,7 @@ impl Parts for Line {
     type Ticket = PeerGeneration;
     type Launched = LaunchedChild;
     type Exit = PeerGeneration;
-    type Lost = UnreadThread;
+    type Lost = Lost;
     type Reply = ();
 }
 
@@ -50,7 +51,7 @@ impl Replaying {
             Take::Line(number) => {
                 let place = self.world.borrow().process().place(number.get());
                 let Some(place) = place else {
-                    self.miss(format_args!("a take of line {number}, which the log lacks"));
+                    self.wrong(format_args!("a take of line {number}, which the log lacks"));
                     return None;
                 };
                 match self.line(place) {
@@ -60,7 +61,7 @@ impl Replaying {
                         self.known(item).map(Waking::Item)
                     }
                     Some(_) | None => {
-                        self.miss(format_args!(
+                        self.wrong(format_args!(
                             "a take of line {number}, which is no hand-off"
                         ));
                         None
@@ -71,7 +72,7 @@ impl Replaying {
                 FromHook::Key(told) => match self.hook.reached(told) {
                     Ok(key) => Some(Waking::Hooked(FromHook::Key(key))),
                     Err(differs) => {
-                        self.miss(differs);
+                        self.wrong(differs);
                         None
                     }
                 },
@@ -80,7 +81,7 @@ impl Replaying {
                 }
             },
             Take::Pass { .. } | Take::Off { .. } | Take::Timer => {
-                self.miss(format_args!("a take Core's thread never makes: {take:?}"));
+                self.wrong(format_args!("a take Core's thread never makes: {take:?}"));
                 None
             }
         }
@@ -95,7 +96,7 @@ impl Replaying {
             &item
             && !self.children.holds(*generation)
         {
-            self.miss(format_args!(
+            self.wrong(format_args!(
                 "an end of generation {}, which Core never launched",
                 number(*generation)
             ));
@@ -104,7 +105,7 @@ impl Replaying {
         if let Item::Unwaited(generation) = &item
             && self.children.exited(*generation, |_| ()).is_none()
         {
-            self.miss(format_args!(
+            self.wrong(format_args!(
                 "an end of generation {}, whose pipe Core never closed",
                 number(*generation)
             ));
@@ -112,7 +113,7 @@ impl Replaying {
         }
         // A defect of Core's, which fails the replay as it does Core.
         if let Item::Strayed(generation) = &item {
-            self.miss(format_args!(
+            self.wrong(format_args!(
                 "Core's shell was told of a stray open pipe, of generation {}",
                 number(*generation)
             ));
@@ -125,7 +126,7 @@ impl Replaying {
     fn parsed<T: serde::de::DeserializeOwned>(&self, what: &str, text: &str) -> Option<T> {
         serde_json::from_str(text)
             .inspect_err(|error| {
-                self.miss(format_args!(
+                self.wrong(format_args!(
                     "{what} that does not read back: {error}: {text}"
                 ));
             })
@@ -142,7 +143,7 @@ impl Replaying {
         let child = receive.at.pipe.child;
         let sender = self.senders.get(&child);
         if replayed.is_none() && sender.is_some_and(|first| receive.at.place >= *first) {
-            self.departure(format_args!(
+            self.differs(format_args!(
                 "Core took {:?}, which no replayed reader wrote",
                 receive.at
             ));
@@ -152,7 +153,7 @@ impl Replaying {
             return Some(Waking::Undecoded(frame));
         }
         let Some(generation) = self.generation_of(child) else {
-            self.miss(format_args!(
+            self.wrong(format_args!(
                 "a message of {child:?}, which Core never launched"
             ));
             return None;
@@ -161,13 +162,13 @@ impl Replaying {
             (Some(message), _) => message,
             (None, LogId::Reader { role, .. }) => FromChild::read(kind_of(role), text)
                 .inspect_err(|error| {
-                    self.miss(format_args!(
+                    self.wrong(format_args!(
                         "a reader's message that does not read back: {error}: {text}"
                     ));
                 })
                 .ok()?,
             (None, LogId::Guardian | LogId::Core { .. }) => {
-                self.miss(format_args!("a message of {child:?}, which is no reader"));
+                self.wrong(format_args!("a message of {child:?}, which is no reader"));
                 return None;
             }
         };

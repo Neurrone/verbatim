@@ -21,7 +21,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::take;
-use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, UnreadThread, Waking};
+use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, Waking};
 use crate::outside::{Defect, NotOpen, Outside, Told, Unwritten};
 use crate::serve::{Lost, Steps, Taken};
 use crate::start::Ignored;
@@ -34,7 +34,7 @@ impl Parts for Noted {
     type Ticket = LaunchTicket;
     type Launched = LaunchedChild;
     type Exit = PeerGeneration;
-    type Lost = UnreadThread;
+    type Lost = Lost;
     type Reply = ();
 }
 
@@ -318,7 +318,7 @@ impl Outside for Noting {
         self.see(format_args!("stop keys"));
     }
 
-    fn lost(&mut self, _: UnreadThread) -> Result<Lost, Infallible> {
+    fn lost(&mut self, _: Lost) -> Result<Lost, Infallible> {
         Ok(Lost::GuiLoopEnded)
     }
 

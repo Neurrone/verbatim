@@ -46,7 +46,7 @@ impl Replay {
             let start = match self.readers_at.get(&at) {
                 Some(ReaderFrom::Checkpoint(start)) => start,
                 Some(ReaderFrom::Unrun(why)) => {
-                    self.judge.borrow_mut().miss(&process.id, why);
+                    self.judge.borrow_mut().wrong(&process.id, why);
                     continue;
                 }
                 None => continue,
@@ -54,14 +54,10 @@ impl Replay {
             world
                 .borrow_mut()
                 .start_threads(start.process, start.threads());
-            let end = self.recorded_end(&process);
             let restored = match (process.start(), origin_of(process.id)) {
-                (Some(started), Some(origin)) => Reader::restore(
-                    (&process, started),
-                    origin,
-                    (&world, end, self.restores),
-                    start,
-                ),
+                (Some(started), Some(origin)) => {
+                    Reader::restore((&process, started), origin, (&world, self.restores), start)
+                }
                 (None, _) => Err("its log holds no process line".to_owned()),
                 (_, None) => Err("its log is no reader's".to_owned()),
             };
@@ -71,7 +67,7 @@ impl Replay {
                 }
                 Err(why) => {
                     let why = format!("it does not restore: {why}");
-                    self.judge.borrow_mut().miss(&process.id, &why);
+                    self.judge.borrow_mut().wrong(&process.id, &why);
                     self.readers_at.insert(at, ReaderFrom::Unrun(why));
                 }
             }

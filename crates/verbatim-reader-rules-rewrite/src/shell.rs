@@ -740,6 +740,15 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
     Ok(())
 }
 
+/// The end of a reader whose main thread's catch caught a panic, live and
+/// replayed: its root is not stepped again, since nothing it holds can be
+/// trusted after an unwind.
+impl From<crate::job::Unwound> for Ending {
+    fn from(_: crate::job::Unwound) -> Self {
+        Self::Panicked(PanickedOn::MainThread)
+    }
+}
+
 /// The end of a reader that ends for `ending`, logged with why, whose code
 /// is its exit code: `PipeClosed`, 0, only at the end of Core's pipe between
 /// frames.

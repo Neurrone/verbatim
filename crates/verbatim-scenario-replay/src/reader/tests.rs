@@ -67,18 +67,14 @@ struct Logged {
 }
 
 /// The world over the listener's log, its main thread's lines written by
-/// `record`.
+/// `record` after what its root's start hands on.
 fn world_of(record: impl FnOnce(&Memory)) -> Logged {
-    world_cut(false, record)
-}
-
-/// [`world_of`], its log cut after its last line, at a dump's common
-/// window, or not.
-fn world_cut(cut: bool, record: impl FnOnce(&Memory)) -> Logged {
     let memory = Memory::start(LISTENER).unwrap();
+    let _ = memory
+        .recorder
+        .send(serde_json::json!({ "Register": null }));
     record(&memory);
-    let mut process = Process::of(memory.log().unwrap());
-    process.cut = cut;
+    let process = Process::of(memory.log().unwrap());
     let (thread, lines) = process.threads.iter().next().unwrap();
     let (thread, lines) = (*thread, lines.lines.clone());
     let judge = Rc::new(RefCell::new(Judge::default()));
@@ -178,7 +174,7 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
             ignored: Vec::new(),
         },
         TRACE.origin(),
-        (&world, super::RecordedEnd::Otherwise, false),
+        (&world, false),
         (thread, lines[0]),
     )
     .unwrap();
@@ -263,14 +259,14 @@ fn a_hand_off_matches_only_with_its_recorded_trace_id() {
                 ignored: Vec::new(),
             },
             TRACE.origin(),
-            (&world, super::RecordedEnd::Otherwise, false),
+            (&world, false),
             (thread, lines[0]),
         )
         .unwrap();
         let Reader::Listener(reading, _) = &mut reader else {
             unreachable!("a listener");
         };
-        reading.hand(thread, heard_focus(replayed));
+        reading.hand(heard_focus(replayed));
         let judge = judge.borrow();
         assert!(judge.misses.is_empty(), "{:?}", judge.misses);
         assert_eq!(
@@ -311,7 +307,7 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
             ignored: Vec::new(),
         },
         TRACE.origin(),
-        (&world, super::RecordedEnd::Otherwise, false),
+        (&world, false),
         (thread, lines[0]),
     )
     .unwrap();
@@ -333,30 +329,25 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }
 
-/// A root's own end is listed in a log cut at a dump's common window as in
-/// one not cut, also where the turn holds a `send` still ahead of it: here
-/// a message that does not decode, which the live reader answered. A cut
-/// explains only a read it took (`Ending::Unread`).
+/// A root's own end in its thread's last turn is excused, since a reader's
+/// end has no line, and listed where the turn holds a `send` still ahead of
+/// it, or another turn comes after: here a message that does not decode,
+/// which the live reader answered, or read another after.
 #[test]
-fn a_roots_own_end_is_listed_past_a_cut() {
-    for (cut, answered) in [(true, true), (true, false), (false, true)] {
+fn a_roots_own_end_is_excused_only_past_its_threads_last_line() {
+    for (answered, went_on) in [(false, false), (true, false), (false, true)] {
         let Logged {
             world,
             judge,
             thread,
             lines,
-        } = world_cut(cut, |memory| {
-            let places = PipePlace {
-                pipe: PipeId {
-                    child: LISTENER,
-                    dir: Dir::ToChild,
-                },
-                place: NonZeroU32::MIN,
-            };
-            let _received = memory.recorder.receive(places, "Core's message");
-            memory.recorder.clock(7);
+        } = world_of(|memory| {
+            let _received = memory.recorder.receive(to_child(1), "Core's message");
             if answered {
                 memory.recorder.pipe_send(FIRST);
+            }
+            if went_on {
+                let _received = memory.recorder.receive(to_child(2), "another");
             }
         });
         let (mut reader, _) = Reader::start(
@@ -364,72 +355,81 @@ fn a_roots_own_end_is_listed_past_a_cut() {
                 ignored: Vec::new(),
             },
             TRACE.origin(),
-            (&world, super::RecordedEnd::Otherwise, false),
+            (&world, false),
             (thread, lines[0]),
         )
         .unwrap();
-        let received = world
-            .borrow()
-            .process()
-            .lines
-            .iter()
-            .position(|line| matches!(line.kind, Kind::Receive(_)));
-        let written = reader.read((thread, received.unwrap()), b"\"no message\"");
+        let received = received_at(&world);
+        let written = reader.read((thread, received), b"\"no message\"");
+        world.borrow().settle();
         assert!(written.is_empty(), "{written:?}");
         let judge = judge.borrow();
         assert_eq!(judge.misses, Vec::<String>::new());
-        assert!(
-            matches!(judge.departures.as_slice(), [end] if end.contains("the listener ended: Undecoded(")),
-            "cut {cut}, answered {answered}: {:?}",
-            judge.departures
-        );
+        let end = |found: &[String]| matches!(found, [end] if end.contains("the listener ended: Undecoded("));
+        let listed = answered || went_on;
+        assert_eq!(end(&judge.departures), listed, "{:?}", *judge);
+        assert_eq!(end(&judge.excused), !listed, "{:?}", *judge);
     }
+}
+
+/// The place `place` on Core's pipe to the listener.
+fn to_child(place: u32) -> PipePlace {
+    PipePlace {
+        pipe: PipeId {
+            child: LISTENER,
+            dir: Dir::ToChild,
+        },
+        place: NonZeroU32::new(place).unwrap(),
+    }
+}
+
+/// The place of the first `receive` of `world`'s log.
+fn received_at(world: &Rc<RefCell<World>>) -> usize {
+    let world = world.borrow();
+    let mut lines = world.process().lines.iter();
+    let received = lines.position(|line| matches!(line.kind, Kind::Receive(_)));
+    received.unwrap()
 }
 
 mod registration;
 mod starts;
 mod workers;
 
-/// A reader's log that ends at Core's first message, cut there or not, with
-/// a reader started from `start`, which the message `message` is given to:
-/// what it wrote, whether it ended, and the misses and departures.
-fn given_the_last_message(
-    cut: bool,
+/// A reader started from `start`, whose log ends at Core's first message, or
+/// where it `went_on`, holds another after, `answered` where the log holds a
+/// message it wrote Core in the first one's turn; given `message` as the
+/// first: how many it wrote, whether it ended, and what was found.
+fn given_the_first_message(
+    (went_on, answered): (bool, bool),
     start: &Start,
     message: &ToChild,
-) -> (usize, bool, Vec<String>, Vec<String>) {
+) -> (usize, bool, Judge) {
     let Logged {
         world,
         judge,
         thread,
         lines,
-    } = world_cut(cut, |memory| {
-        let places = PipePlace {
-            pipe: PipeId {
-                child: LISTENER,
-                dir: Dir::ToChild,
-            },
-            place: NonZeroU32::MIN,
-        };
-        let _received = memory.recorder.receive(places, "Core's message");
+    } = world_of(|memory| {
+        let _received = memory.recorder.receive(to_child(1), "Core's message");
+        if answered {
+            memory.recorder.pipe_send(FIRST);
+        }
+        if went_on {
+            let _received = memory.recorder.receive(to_child(2), "another");
+        }
     });
-    let (mut reader, _) = Reader::start(
-        start,
-        TRACE.origin(),
-        (&world, super::RecordedEnd::Otherwise, false),
-        (thread, lines[0]),
-    )
-    .unwrap();
-    let written = reader.message((thread, *lines.last().unwrap()), message);
-    let judge = judge.borrow();
-    let (misses, departures) = (judge.misses.clone(), judge.departures.clone());
-    (written.len(), reader.ended(), misses, departures)
+    let (mut reader, _) =
+        Reader::start(start, TRACE.origin(), (&world, false), (thread, lines[0])).unwrap();
+    let written = reader.message((thread, received_at(&world)), message);
+    world.borrow().settle();
+    let judge = judge.borrow().clone();
+    (written.len(), reader.ended(), judge)
 }
 
-/// An outpost whose log a dump cut between Core's `Assign` and the process
-/// calls of its step stops there with nothing listed, since its live thread
-/// went on past the cut; in a log not cut, the call is the one miss, and no
-/// end is made up beside it.
+/// An outpost whose log ends between Core's `Assign` and the process calls of
+/// its step stops there, the call excused, since its live thread may have
+/// ended there; where it read another message after, the call is the one miss,
+/// and no end is made up beside it.
 #[test]
 fn a_message_whose_calls_the_log_lacks_is_judged_once() {
     let assign = ToChild::Unassigned(ToUnassignedOutpost::Assign(Assignment {
@@ -438,22 +438,27 @@ fn a_message_whose_calls_the_log_lacks_is_judged_once() {
     let start = Start::Outpost {
         remote_operations: false,
     };
-    let none = Vec::<String>::new;
-    let (written, ended, misses, departures) = given_the_last_message(true, &start, &assign);
-    assert_eq!(
-        (written, ended, misses, departures),
-        (0, true, none(), none())
-    );
-    let (written, ended, misses, departures) = given_the_last_message(false, &start, &assign);
-    assert_eq!((written, ended, departures), (0, true, none()));
+    let call = |found: &[String]| matches!(found, [call] if call.contains("none in its turn"));
+    let (written, ended, judge) = given_the_first_message((false, false), &start, &assign);
+    assert_eq!((written, ended), (0, true));
+    assert!(call(&judge.excused), "{judge:?}");
     assert!(
-        matches!(misses.as_slice(), [call] if call.contains("none in its turn")),
-        "{misses:?}"
+        judge.misses.is_empty() && judge.departures.is_empty(),
+        "{judge:?}"
+    );
+    let (written, ended, judge) = given_the_first_message((true, false), &start, &assign);
+    assert_eq!((written, ended), (0, true));
+    assert!(call(&judge.misses), "{judge:?}");
+    assert!(
+        judge.excused.is_empty() && judge.departures.is_empty(),
+        "{judge:?}"
     );
 }
 
 /// A message's step is made at the time of its own line, so a log with no
-/// `clock` line after it replays with nothing listed.
+/// `clock` line after it replays with nothing listed. A message the root
+/// writes Core that the log holds no `send` of is written to nobody: excused
+/// in its thread's last turn, and a departure in one before.
 #[test]
 fn a_message_is_stepped_at_its_lines_time() {
     let ping = ToChild::Listener(ToListener::Ask(Ask {
@@ -469,10 +474,29 @@ fn a_message_is_stepped_at_its_lines_time() {
     let start = Start::Listener {
         ignored: Vec::new(),
     };
-    let none = Vec::<String>::new;
     assert_eq!(
-        given_the_last_message(false, &start, &ping),
-        (1, false, none(), none())
+        given_the_first_message((true, true), &start, &ping),
+        (1, false, Judge::default())
+    );
+    let (written, ended, judge) = given_the_first_message((false, false), &start, &ping);
+    assert_eq!(
+        (written, ended, judge.excused.len()),
+        (0, false, 1),
+        "{judge:?}"
+    );
+    assert!(
+        judge.misses.is_empty() && judge.departures.is_empty(),
+        "{judge:?}"
+    );
+    let (written, ended, judge) = given_the_first_message((true, false), &start, &ping);
+    assert_eq!(
+        (written, ended, judge.departures.len()),
+        (0, false, 1),
+        "{judge:?}"
+    );
+    assert!(
+        judge.misses.is_empty() && judge.excused.is_empty(),
+        "{judge:?}"
     );
 }
 
@@ -491,7 +515,7 @@ fn a_timers_step_the_root_never_set_is_a_departure() {
             ignored: Vec::new(),
         },
         TRACE.origin(),
-        (&world, super::RecordedEnd::Otherwise, false),
+        (&world, false),
         (thread, lines[0]),
     )
     .unwrap();

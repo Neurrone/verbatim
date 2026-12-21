@@ -227,14 +227,24 @@ fn session<A: ProcessApi>(api: &mut A) -> Result<(u64, u64, i32), A::Miss> {
 }
 
 /// The world over what `record` wrote through a recorded API, with its
-/// judge, in a turn of the writing thread that holds every line.
+/// judge, in a turn of the writing thread that holds every line and that
+/// another turn follows, so that whatever it lacks is listed.
 fn replaying(record: impl FnOnce(Recorded<Fake>)) -> (Turns, Rc<RefCell<Judge>>) {
+    replaying_to(true, record)
+}
+
+/// [`replaying`], another turn following only where it `went_on`.
+fn replaying_to(went_on: bool, record: impl FnOnce(Recorded<Fake>)) -> (Turns, Rc<RefCell<Judge>>) {
     let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     })
     .unwrap();
     record(Recorded::new(Fake::default(), memory.recorder));
+    if went_on {
+        let next = memory.recorder.send("next");
+        let _ = memory.recorder.take(next);
+    }
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
@@ -317,49 +327,45 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
     let mut replayed = Replayed::new(Turns(Rc::clone(&world)));
     assert_eq!(replayed.created(&object).unwrap(), created);
     let handed = serde_json::json!([object]);
-    assert!(world.borrow_mut().match_send(thread, &handed).is_some());
+    assert!(world.borrow_mut().match_send(&handed).is_some());
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }
 
-/// In a log cut at a dump's common window, what a thread's last turn does
-/// past its last recorded call is unknown and not listed; a call before
-/// that point that the turn lacks is, as is any in a log that was not cut.
+/// What a thread's last turn does past its last recorded call, no line says:
+/// it is excused. A call made with a recorded one still ahead is listed, as is
+/// any in a turn another follows.
 #[test]
-fn past_the_cut_a_thread_does_what_no_line_says() {
+fn past_its_last_line_a_thread_does_what_no_line_says() {
     let (seven, eight) = (Pid::of::<7>(), Pid::of::<8>());
-    let differs = |cut: bool, calls: &[Pid]| {
-        let (turns, judge) = replaying(|mut api| {
+    let found = |went_on: bool, calls: &[Pid]| {
+        let (turns, judge) = replaying_to(went_on, |mut api| {
             api.open(&seven).unwrap().unwrap();
         });
-        Rc::get_mut(&mut turns.0.borrow_mut().process).unwrap().cut = cut;
+        let world = Rc::clone(&turns.0);
         let mut replayed = Replayed::new(turns);
         for call in calls {
             let _ = replayed.open(call);
         }
-        judge.borrow().misses.len()
+        world.borrow().settle();
+        let judge = judge.borrow();
+        (judge.misses.len(), judge.excused.len())
     };
-    assert_eq!(differs(true, &[seven, eight]), 0, "past the last call");
-    assert_eq!(differs(true, &[eight, seven]), 1, "before the last call");
-    assert_eq!(differs(false, &[seven, eight]), 1, "a log not cut");
-    // A job cut between its two clock reads has no second time, and none is
+    assert_eq!(found(false, &[seven, eight]), (0, 1), "past the last call");
+    assert_eq!(found(false, &[eight]), (1, 0), "before the last call");
+    assert_eq!(
+        found(true, &[seven, eight]),
+        (1, 0),
+        "a turn another follows"
+    );
+    // A job stopped between its two clock reads has no second time, and none is
     // made up for it.
-    let memory = Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap();
-    memory.recorder.clock(9);
-    let mut process = Process::of(memory.log().unwrap());
-    process.cut = true;
-    let thread = *process.threads.keys().next().unwrap();
-    let judge = Rc::new(RefCell::new(Judge::default()));
-    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.from_start(thread);
-    assert_eq!((world.now(), world.now()), (Some(9), None));
-    assert_eq!(judge.borrow().misses, Vec::<String>::new());
-    assert_eq!(judge.borrow().departures, Vec::<String>::new());
+    let (turns, judge) = replaying_to(false, |_| {});
+    let world = Rc::clone(&turns.0);
+    assert_eq!(world.borrow_mut().now(), None);
+    world.borrow().settle();
+    assert_eq!(judge.borrow().excused.len(), 1);
 }
 
 /// Core's window reads replay through the typed calls as they ran: the
@@ -728,8 +734,8 @@ fn a_program_that_selects_is_a_deed_and_one_that_reads_is_not() {
 
 /// The world over a turn whose live thread opened processes 7 and 8 and
 /// then panicked, its `panic` line written by the recorder as the hook
-/// writes it, with the past-panic rule of that turn and its judge.
-fn past_a_panic() -> (Turns, super::PastPanic, Rc<RefCell<Judge>>) {
+/// writes it, with its judge.
+fn past_a_panic() -> (Turns, Rc<RefCell<Judge>>) {
     use verbatim_recording::line::{Backtrace, PanicCatch};
     use verbatim_recording::recorder::Waits;
     let memory = Memory::start(LogId::Core {
@@ -749,38 +755,28 @@ fn past_a_panic() -> (Turns, super::PastPanic, Rc<RefCell<Judge>>) {
         Waits::ForTheLock,
     );
     let process = Process::of(memory.log().unwrap());
-    let (thread, lines) = process.threads.iter().next().unwrap();
-    let thread = *thread;
-    let from = lines.lines[0];
-    let panic = (0..process.lines.len())
-        .find(|place| matches!(process.lines[*place].kind, Kind::Panic(_)))
-        .unwrap();
+    let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));
     world.from_start(thread);
-    let past = super::PastPanic::At {
-        thread,
-        from,
-        panic,
-    };
-    (Turns(Rc::new(RefCell::new(world))), past, judge)
+    (Turns(Rc::new(RefCell::new(world))), judge)
 }
 
-/// Code that may go past a live panic has what it reads past it unlisted
-/// only once it has used every call before the panic: a call the turn
-/// lacks, made after both recorded opens, is not listed.
+/// What the replay's code does past a live panic is excused only once it has
+/// used every call before the panic: a call the turn lacks, made after both
+/// recorded opens.
 #[test]
-fn a_call_past_the_live_panic_is_not_listed() {
-    let (turns, past, judge) = past_a_panic();
+fn a_call_past_the_live_panic_is_excused() {
+    let (turns, judge) = past_a_panic();
     let world = Rc::clone(&turns.0);
-    World::running(&world, past, || {
-        let mut replayed = Replayed::new(turns);
-        assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
-        assert!(replayed.open(&Pid::of::<8>()).unwrap().is_ok());
-        assert!(replayed.open(&Pid::of::<9>()).is_err());
-    });
+    let mut replayed = Replayed::new(turns);
+    assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
+    assert!(replayed.open(&Pid::of::<8>()).unwrap().is_ok());
+    assert!(replayed.open(&Pid::of::<9>()).is_err());
+    world.borrow().settle();
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
+    assert_eq!(judge.excused.len(), 1, "{:?}", judge.excused);
 }
 
 /// A call the turn lacks, made before the replay reached the live panic,
@@ -788,17 +784,13 @@ fn a_call_past_the_live_panic_is_not_listed() {
 /// live thread never made, so it is listed.
 #[test]
 fn a_call_before_the_live_panic_is_listed() {
-    let (turns, past, judge) = past_a_panic();
+    let (turns, judge) = past_a_panic();
     let world = Rc::clone(&turns.0);
-    World::running(&world, past, || {
-        let mut replayed = Replayed::new(turns);
-        assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
-        assert!(replayed.open(&Pid::of::<9>()).is_err());
-    });
-    assert_eq!(
-        judge.borrow().misses.len(),
-        1,
-        "{:?}",
-        judge.borrow().misses
-    );
+    let mut replayed = Replayed::new(turns);
+    assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
+    assert!(replayed.open(&Pid::of::<9>()).is_err());
+    world.borrow().settle();
+    let judge = judge.borrow();
+    assert_eq!(judge.misses.len(), 1, "{:?}", judge.misses);
+    assert_eq!(judge.excused.len(), 0, "{:?}", judge.excused);
 }

@@ -59,6 +59,10 @@ impl Source for Script {
         panic!("the hooks add no UI Automation handler");
     }
 
+    fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
+
+    fn handed(&self, _: &serde_json::Value) {}
+
     fn refused(&mut self) -> bool {
         panic!("a hook's filter makes no counted call; the gate is never asked");
     }

@@ -147,7 +147,7 @@ In a reader, a `receive` whose message Core sent before its own start point is d
 
 **Which root parts are usable.** `usable` (`crates/verbatim-recording/src/load/start.rs`) is the one decider, from the loaded log alone: a root part is usable when no line at or after it names a blob the log's blobs lack, and every take after it names a line the log holds. Only `process` and `returned` lines name blobs, a `returned` line's read as its call's answer type. The loader and the checks both ask it, so they never disagree on where a replay may start.
 
-**Messages Core never read.** A reader's message with no `receive` in Core's log is a departure, unless it was sent before the first line of Core's dump window, where the ring can have overwritten its `receive`, or it was in flight at the end of Core's log: the log has no `end` line, as a live Core's in a dump, and holds no `receive` of a later message on that pipe, which Core reads in order (Claude, 2026-12-21). A dump copies Core's section before each reader's, so a reader's can hold a message Core had not read by its copy; a spare outpost's answer to a silence `Ping` failed CI so. Core's message that a reader received is delivered from the reader's recorded `receive` when its `send` comes before Core's start point, or when a dump's window lost the `send`; a whole log with no `send` of it is a miss.
+**Messages Core never read.** A message a replayed reader writes that its live one did not, its turn holding no `send` of it, is judged where it is written. One whose `send` the log holds and whose `receive` Core's log lacks was in flight as either process ended, or dropped as Core closed the pipe, so nothing of the replay's differs in it. It is a departure only where Core's log holds a `receive` of a later message on that pipe, which Core reads in order, and the message was sent after the first line of Core's dump window, before which the ring can have overwritten its `receive`. Core's message that a reader received is delivered from the reader's recorded `receive` when its `send` comes before Core's start point, or when a dump's window lost the `send`; a whole log with no `send` of it is a miss.
 
 | Hand-off | Send line, thread | Take line, thread | Sender starts at |
 | --- | --- | --- | --- |
@@ -222,9 +222,9 @@ The dying process writes nothing: its section outlives it and its parent copies 
 - A log's lines are in order of their times, whichever threads wrote them: a line's time is read under the lock that numbers it. So the cut takes a log's end off, never a line from its middle.
 - A live section may still lack a line timed before its bound: a writer reads the time, then publishes `written`, and the copy may fall between. It is one line at most, the one being written under the lock.
 - A kept `receive` still has its `send`. A message is given to its pipe only once its `send` is published, so where the sender's copy lacks the `send`, the message was read after that copy's clock read, at or after the cut, and its `receive` is cut. Where the copy holds the `send`, it is timed no later than the `receive`. This is why a line timed at the bound itself is cut. It holds for both directions of a reader's pipes, the one hand-off between two traced processes that both write; a reader's launch and its exit are lines of Core's alone.
-- A message whose `send` is kept and whose `receive` is not was in flight at the cut, and is no departure. One of a reader's that Core read past before the cut, since Core's log holds a later message of the same pipe, was skipped and departs.
+- A message whose `send` is kept and whose `receive` is not was in flight at the cut, unless the receiver's log holds a later message of the same pipe.
 - A checkpoint is usable only where its root part and each part it names come before the cut.
-- A thread's last turn may stop anywhere at the cut. What the replay does there past the thread's last recorded call and clock read is not held against the recording.
+- A thread's last turn may stop anywhere at the cut, as at a kill or a crash. What the replay does there past its last line is excused and listed so ([one route for every input](replay-by-types.md), "How a thread's last turn ended").
 
 **Files.** The guardian derives the one dumps folder (`options.dumps`, or `VERBATIM_GUARDIAN_TEST_DUMPS` in a debug build, `crates/verbatim-guardian/src/main.rs`) and passes it to Core on its command line.
 
@@ -252,7 +252,7 @@ As built:
 - `load_dump` gives `Dumped::FromStart` for an unwrapped window, `Dumped::FromCheckpoint` with the newest usable root part for a wrapped one, and `Dumped::NoWholeCheckpoint` where none is usable. The replay starts Core where its caller says (`Options::core_from`), and each reader whose window wrapped at its newest usable root part (`ReadersFrom`), as the loader does; a wrapped reader with none is not run, a miss.
 - A window keeps a line naming a blob its ring overwrote (`Cuts::Kept`), where a log read from its segments ends before it; `usable` then refuses every root part at or before that line.
 - A root part's thread table must match every `thread` line the log holds and number at least as many threads as the log does, and each part's `minted` must cover every id its thread gave before it and none it gave after. A part that fails refuses the whole log, since its process's numbering is then not what the log says.
-- A log cut at the common window ends in `Ending::Cut`, which alone tells the replay so: what was in flight, and what a last turn did next, are judged by it.
+- A log cut at the common window ends in `Ending::Cut`. The replay does not read it: a last turn is judged by what its lines prove, however its log ended.
 - A sealed recording is whole, so its loader starts each process at its start; the checks below start Core and each reader at their root parts.
 
 The two checks (`crates/verbatim-scenario-replay/src/checks.rs`):
@@ -491,7 +491,5 @@ Claude's (2026-12-20), recorded in their homes when built:
 - Core's failed writes to a child are not in the log, and the replay does not need them: Core writes the `send` line of every message it means to send, its pipe broken or not, and learns of a child's end only from its pipe's.
 - An ended child whose dump is being written when Core dies, or still at Core's exit bound, loses its window.
 - A panic while another thread holds the recorder's lock writes no `panic` line and fills no panic slot ([the recording](../../books/dev/src/explanation/design/recording.md), "Limits", item 10).
-- A dump cut while a registration call was running with a callback delivered inside it may list a miss: the log lacks the call's answer, which gives the callback's handler its id.
-- A reader whose main thread panicked before the cut and whose exit Core read after it is replayed as one that did not panic: only Core's exit read says that the panic ended it. The dump its end writes holds both.
 - A dump holds at most the newest 8 panicking inputs per process, each at most 64 KiB.
 - A blob longer than the ring stops the process's recording.

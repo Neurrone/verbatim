@@ -145,6 +145,10 @@ impl Source for Plan {
         self.handlers.push(handler);
     }
 
+    fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
+
+    fn handed(&self, _: &serde_json::Value) {}
+
     fn refused(&mut self) -> bool {
         panic!("a registration is no counted call; the gate is never asked");
     }

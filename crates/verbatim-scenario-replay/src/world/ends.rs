@@ -23,7 +23,7 @@ impl World {
                     Some(number) => format!("line {number}"),
                     None => format!("place {place}"),
                 };
-                self.miss(format_args!(
+                self.wrong(format_args!(
                     "a recorded deed the replay never made, {line}: {} {call:?}",
                     call.kind()
                 ));
@@ -45,7 +45,7 @@ impl World {
                     Some(number) => format!("line {number}"),
                     None => format!("place {place}"),
                 };
-                self.miss(format_args!(
+                self.wrong(format_args!(
                     "a recorded failed write the replay never made, {line}: place {} on its pipe, {}",
                     at.place, error.kind
                 ));
@@ -66,7 +66,7 @@ impl World {
                     Some(number) => format!("line {number}"),
                     None => format!("place {place}"),
                 };
-                self.miss(format_args!(
+                self.wrong(format_args!(
                     "a recorded callback the replay never delivered, {line}: event {}",
                     delivered.trace
                 ));

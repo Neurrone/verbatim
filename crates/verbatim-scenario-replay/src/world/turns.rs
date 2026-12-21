@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use verbatim_recording::blob::Hash;
 use verbatim_recording::line::{Json, Kind};
-use verbatim_windows_calls::api::{Call as Typed, Callback, ReplayedSink, Source, WinEventSink};
+use verbatim_windows_calls::api::{
+    Call as Typed, Callback, ReplayedSink, Source, Unanswered, WinEventSink,
+};
 use verbatim_windows_calls::object::ObjectId;
 
 use super::World;
@@ -43,7 +45,7 @@ impl Turns {
                 Some(Inside::Dropped) | None => {}
             });
             if let Err(caught) = ran {
-                self.0.borrow().miss(format_args!(
+                self.0.borrow().wrong(format_args!(
                     "a callback inside a call, at place {delivered}, panicked where the recording holds none: {caught:?}"
                 ));
                 caught.resume();
@@ -78,7 +80,7 @@ impl World {
     fn entered_callback(&mut self, delivered: usize) -> Option<Inside> {
         let Some(Kind::Delivered(line)) = self.process.lines.get(delivered).map(|line| &line.kind)
         else {
-            self.miss(format_args!("no callback at place {delivered}"));
+            self.wrong(format_args!("no callback at place {delivered}"));
             return None;
         };
         let line = line.clone();
@@ -87,7 +89,7 @@ impl World {
             .and_then(|turn| self.process.threads.get(&turn.thread))
             .map_or_else(Vec::new, |thread| thread.lines.clone());
         let Some(at) = lines.iter().position(|each| *each == delivered) else {
-            self.miss(format_args!(
+            self.wrong(format_args!(
                 "a callback at place {delivered} inside a call of another thread's"
             ));
             return None;
@@ -119,7 +121,7 @@ impl World {
                 .map(|sink| Inside::Hook(Rc::clone(sink), callback, number)),
         };
         if sink.is_none() {
-            self.miss(format_args!(
+            self.wrong(format_args!(
                 "a callback inside a call, of {}, which the replay never registered",
                 line.to
             ));
@@ -135,12 +137,12 @@ impl World {
     pub fn number_of(&mut self, delivered: usize) -> Option<NonZeroU64> {
         let Some(Kind::Delivered(line)) = self.process.lines.get(delivered).map(|line| &line.kind)
         else {
-            self.miss(format_args!("no callback at place {delivered} to number"));
+            self.wrong(format_args!("no callback at place {delivered} to number"));
             return None;
         };
         let number = line.trace;
         if !self.numbered.insert(number) {
-            self.departure(format_args!(
+            self.differs(format_args!(
                 "event {number} was delivered twice, the second at place {delivered}"
             ));
         }
@@ -170,6 +172,9 @@ impl Source for Turns {
     /// once, or, for a registration that takes a sink and made it, once the
     /// sink is kept (`handled`, `hooked`), since Windows held the sink
     /// before it ran them.
+    ///
+    /// The callbacks a registration that never returned had delivered inside
+    /// it wait for its sink too, in `unanswered`.
     fn answer(&mut self, call: &Typed) -> Option<Json> {
         let answer = self.0.borrow_mut().typed(call);
         let takes_sink = match (call, &answer) {
@@ -179,6 +184,7 @@ impl Source for Turns {
                         .answered(answer)
                         .is_ok_and(|made| !made.is_empty())
             }
+            (Typed::Registration(registration), None) => registration.takes_sink(),
             _ => false,
         };
         if !takes_sink {
@@ -188,7 +194,7 @@ impl Source for Turns {
     }
 
     fn unparsed(&mut self, call: &Typed, error: &serde_json::Error) {
-        self.0.borrow().miss(format_args!(
+        self.0.borrow().wrong(format_args!(
             "{call:?}: its recorded answer does not read: {error}"
         ));
     }
@@ -202,7 +208,7 @@ impl Source for Turns {
     }
 
     fn undue(&mut self, due: u64) {
-        self.0.borrow().departure(format_args!(
+        self.0.borrow().differs(format_args!(
             "a step of the thread's timer before the replayed one's due, {due}"
         ));
     }
@@ -216,6 +222,35 @@ impl Source for Turns {
         self.0.borrow_mut().handlers.insert(handler, Rc::new(sink));
         self.called_back();
     }
+
+    /// Keeps the sink of a registration the recording holds no answer of
+    /// under the id the callbacks delivered inside it name, and delivers
+    /// them: Windows held it as it ran them, and the process ended before
+    /// the call returned.
+    fn unanswered(&mut self, sink: Unanswered) {
+        let mut world = self.0.borrow_mut();
+        let first = world.inside.first().copied();
+        let to = first.and_then(|first| {
+            let Kind::Delivered(delivered) = &world.process.lines.get(first)?.kind else {
+                return None;
+            };
+            Some(delivered.to)
+        });
+        let Some(to) = to else {
+            return;
+        };
+        match sink {
+            Unanswered::Uia(sink) => drop(world.handlers.insert(to, Rc::new(sink))),
+            Unanswered::Hook(sink) => drop(world.hooks.insert(to, Rc::new(sink))),
+        }
+        drop(world);
+        self.called_back();
+    }
+
+    fn handed(&self, content: &serde_json::Value) {
+        let _ = self.0.borrow_mut().match_send(content);
+    }
+
     fn refused(&mut self) -> bool {
         self.0.borrow_mut().refused()
     }
@@ -228,7 +263,7 @@ impl Source for Turns {
         let world = self.0.borrow();
         let found = world.process.blobs.get(&hash).map(Arc::clone);
         if found.is_none() {
-            world.miss(format_args!(
+            world.wrong(format_args!(
                 "{call:?}: its answer's blob {hash} is not in the recording"
             ));
         }

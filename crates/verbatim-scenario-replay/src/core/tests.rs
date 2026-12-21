@@ -142,6 +142,7 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
         frequency: std::num::NonZeroU64::MIN,
     };
     let from = (super::From::Start, false, std::collections::BTreeMap::new());
+    world.borrow_mut().from_start(thread);
     let mut core = Core::new((id, thread), world, started, from).unwrap();
     let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
     core.shell.launched(generation, child);

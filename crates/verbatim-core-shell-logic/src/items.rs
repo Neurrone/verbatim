@@ -124,6 +124,20 @@ pub fn exited<O: Outside>(
     Ok(vec![Input::Exited(generation, read.end())])
 }
 
+/// Takes `item` at Core's exit, after its reducer's last step: a closing
+/// child's exit is read and logged, so that a recording holds every reader's
+/// code, and nothing is stepped.
+///
+/// # Errors
+///
+/// A replay's recording does not hold the read.
+pub fn at_exit<O: Outside>(outside: &mut O, item: Item<O::Parts>) -> Result<(), O::Exited> {
+    if let Item::Exited(exit) = item {
+        let _unstepped = exited(outside, exit)?;
+    }
+    Ok(())
+}
+
 /// The inputs of a request of the control plane's: a read is answered at
 /// once from the reducer's records, and a menu opened at once.
 fn controlled<O: Outside, D: Steps>(

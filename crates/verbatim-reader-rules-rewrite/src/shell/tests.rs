@@ -323,6 +323,10 @@ impl Source for Unclocked {
 
     fn handled(&mut self, _: ObjectId, _: ReplayedSink) {}
 
+    fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
+
+    fn handed(&self, _: &serde_json::Value) {}
+
     fn refused(&mut self) -> bool {
         false
     }

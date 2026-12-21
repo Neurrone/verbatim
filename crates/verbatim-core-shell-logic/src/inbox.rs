@@ -103,18 +103,6 @@ pub enum Item<P: Parts> {
     },
 }
 
-/// The thread of a [`Item::ReleaseHeldKeys`] line, whatever it names, for
-/// a reader of the line that does not follow Core's end there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "serde::de::IgnoredAny")]
-pub struct UnreadThread;
-
-impl From<serde::de::IgnoredAny> for UnreadThread {
-    fn from(_: serde::de::IgnoredAny) -> Self {
-        Self
-    }
-}
-
 /// A launched child as its item's line holds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchedChild {

@@ -136,21 +136,23 @@ pub enum TurnEnd {
 }
 ```
 
-One function computes it at load for any turn. A turn followed by another on its thread is `Finished`, or `Panicked` if it holds a `panic` line. **A thread's last turn is `Open` unless its log proves the end**: Core took its exit, a worker or the registration thread sent the turn's result, or the thread took its end. So a dump's cut, a killed reader, a crashed Core, a power loss and a worker inside a call at its reader's end are one case, and no reader asks how the process ended.
+`Process::turn_end` computes it from the loaded log for any turn. A turn followed by another on its thread is `Finished`, or `Panicked` if it holds a `panic` line. **A thread's last turn is `Open` unless its log proves the end**: a worker or the registration thread sent the turn's result, the thread took its end, or the listener's main thread, which waits for its hooks, went on after they were set (Claude, 2026-12-22). So a dump's cut, a killed reader, a crashed Core, a power loss and a worker inside a call at its reader's end are one case, and no reader asks how the process ended. The takes Core makes at its exit follow its last turn, so that turn is `Finished`.
 
-It replaces `Process.cut`, `past_cut`, `in_flight_at_cut`, `PastPanic` and `RecordedEnd`.
 
-**One function judges everything missing.** `Judge`'s `miss` and `departure` become private to `judge.rs`. Every site calls `lacks(turn, what)`, which needs the turn and so its `TurnEnd`. It answers:
+**One function judges everything missing,** `Judge::lacks`. It takes the turn's `TurnEnd` and the first of the turn's lines still unused, so nothing is judged without them. `Judge`'s `miss` and `departure` are private to `judge.rs`; its other two entries are for what no end of a turn's explains: `differs`, what the recording holds otherwise, and `wrong`, what no sound recording holds. In an `Open` or `Panicked` turn a lack is judged as the turn ends, when what the replay used of it is known (Claude, 2026-12-22): what a callback heard is matched to its `send` only after the call it ran inside. `lacks` answers:
 
 - **Excused**, listed with its reason in a third list, only if the turn is `Open` or `Panicked` and every line of it that `must_use` names is used. A recorded `send`, `refused` or failed write still ahead proves that the live thread went on.
 - Otherwise a miss or a departure, by what is lacking.
 
 What follows from it:
 
-- **Every last turn runs under the existing catch.** A panic past an `Open` turn's last line is excused and ends that thread; on a main thread it ends the reader. A main thread's recorded panic belongs to its turn only where its line says a catch contained it (`PanicCatch::Caught`). A panic anywhere else with no `panic` line is a miss. So a cut just before, or just after, a panic's line stops no replay.
-- **A call with no answer ends the thread's turn there.** If it is a registration, the callbacks recorded inside it are delivered inside it, to its sink, kept under the id in their `delivered` line's `to`. `delivered_inside` therefore includes unanswered calls.
-- **An excused miss leaves that thread stopped.** If the log holds a later turn of it, that is a miss, never a silent return as `State::Missed` is now.
-- The listener's "hooks were not set" goes through `lacks` like every other.
+- **Every last turn runs under the existing catch.** A panic past an `Open` turn's last line is excused and ends that thread; on a main thread it ends the reader, by the rule the live catch uses (`From<Unwound> for Ending`), and on Core's it ends Core (`serve::send_unsent`). A main thread's recorded panic belongs to its turn only where its line says a catch contained it (`PanicCatch::Caught`). A panic in a `Finished` turn with no `panic` line is not caught and fails the replay (Claude, 2026-12-22). So a cut just before, or just after, a panic's line stops no replay.
+- **A call with no answer ends the thread's turn there.** If it is a registration, the callbacks recorded inside it are delivered inside it, to its sink, kept under the id in their `delivered` line's `to` (`Source::unanswered`).
+- **An excused miss leaves that thread stopped,** and its log holds no later turn of it, since only a last turn is `Open`.
+- A hook the recording lacks is judged once, where it is set, and ends the replayed listener before its root's start.
+- **Every hand-off a replayed turn makes is held against that turn's own `send` lines** (Claude, 2026-12-22), so that a `send` still ahead is evidence: a root's to its workers and registration thread by `Source::handed`, a message to a pipe by its place, and Core's to speech by its kind. A hand-off whose `send` the turn lacks is lacking: a departure, or excused.
+- **Core's takes at its exit** are replayed by the body the live one runs (`items::at_exit`), which reads a closing child's exit and steps nothing. A line of theirs that this leaves unused is a departure: the live Core had not ended.
+- **Speech past an `Open` end** is excused, and left out of the comparison; ahead of a recorded line it is a miss.
 
 Limits: in an `Open` turn whose lines are all used, extra work by the replay is excused, not failed, and the list shows it. Scenario recordings assert that excuses come only from threads' last turns.
 
@@ -236,7 +238,6 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
   - Nothing carries over from one Core to the next: each log has its own settings and start values, and the guardian waits, up to a bound, for a dead Core's readers before it starts the next.
   - Speech, its words included, and every check are judged for each part (`whole::check`). The replay compares speech with the recording's own; whatever compares it with a scenario's snapshot joins the parts' speech in order.
   - `recording open` prints a heading for each part and fails if any part fails. Readers with no Core's log are a miss that names the generation.
-- **Limits until "How each last turn ended":** a Core that crashed inside a turn may show misses at its end, a message a reader wrote that the crashed Core had not read is a departure, and so is each item Core takes after its last step as it quits, a reader's exit or speech's progress. The guardian's `recorded.rs` works out these departures from the logs and requires exactly them; a message invented by a replayed reader whose pipe Core closed is not among them, and goes unlisted.
 
 ### The readers' roots on the turn (built; formats 14 and 15)
 
@@ -274,6 +275,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 ### How each last turn ended, and every line used
 
 - **Builds:** `TurnEnd`, `lacks`, the excused list, `must_use`, `reads` and `acts`, the outcome for each section, and the exact replay of a new recording.
+- **Built:** `TurnEnd`, `lacks`, the excused list, every last turn under the catch, `must_use` as `lacks` reads it, and what they delete. `world/ends.rs` still makes the end checks, by `Call::deed`.
 - **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-scenario-replay`, `verbatim-core-shell` (`unwaited`), `verbatim-guardian` (tests), and the crates that record a scenario. No format change.
 - **Deletes:** `Process.cut`, `past_cut`, `in_flight_at_cut`, `PastPanic`, `RecordedEnd`, `world/ends.rs`, `Call::deed`.
 - **Tests:**
@@ -285,10 +287,6 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
   - `core_replays_over_its_silences` is renamed for what it shows, that Core's timer steps replay.
 - **The rule for a turn that stops** (built for a lack; the catch around every last turn keeps it for a panic): a turn that stops at a lack or a panic is judged only on what it finished. What the stop drops, such as Core's reducer with its children's open pipes and the replies it owes, or an item a reader's root was never stepped with, is never an output and never a defect, because the live process never dropped it. What a finished step dropped is still judged, in a cut turn too. In Core, `core/finished.rs` settles what its pipes and replies tell after each step and effect, and discards the rest at a stop; a reader's shell keeps an input it did not step in `Left`.
 - **Must also cover:**
-  - Core ending because another of its threads was lost, which takes `ReleaseHeldKeys`: that is an ending, not "an item the replay does not take".
-  - Keys sent as Core ends (`end_core`'s `SendKeys`): they belong with the takes made at the exit.
-  - Speech said past an `Open` end: listed as excused, not as a difference.
-  - A dump cut inside an open registration call that had callbacks delivered in it, which gives misses today.
   - A program closed before a dump is taken, and the dump replayed.
   - A child whose pipe Core had closed before a root part: the part does not say whether its exit was taken, so Core restored from it takes one as awaited. A second exit of that child, a defect live with no read of its code, is then listed as a missing read, not as the defect.
 - **Check there:** an `AwaitIdle` pending at a normal exit may give a false `Abandoned` in the replay; an extra clock read after a cut log's last line is not visible; and whether the checkpoint tests' `until_whole` rounds can be set up on purpose instead of waiting.

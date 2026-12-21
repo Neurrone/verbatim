@@ -53,7 +53,8 @@ use crate::worker::{Outcome, Worker};
 /// A reader's side of its pair, as a test writes Core's messages to it
 /// and reads its answers, with what its process does for its role alone.
 pub trait Pair:
-    Shown<Element> + Registers<Element, Delivered: 'static, Registration: serde::Serialize>
+    Shown<Element, Job: serde::Serialize, Done: serde::Serialize>
+    + Registers<Element, Delivered: 'static, Registration: serde::Serialize>
 {
     /// What Core writes the reader.
     type To: std::fmt::Debug;
@@ -265,7 +266,8 @@ impl<M: Pair> Works<Element, M> for Channel<M> {
     /// the root's main thread holds it no more.
     type Unsent = Infallible;
 
-    fn post(&mut self, message: ToWorker<Element, M>, _: &impl Sends) -> Result<(), Infallible> {
+    fn post(&mut self, message: ToWorker<Element, M>, by: &impl Sends) -> Result<(), Infallible> {
+        let _ = by.send(&message);
         if let Message::Job(Lent(job, _)) = &message.0 {
             let given = Given::of(job);
             self.did.borrow_mut().push(Did::Gave(self.id.get(), given));
@@ -753,14 +755,18 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
         match unsent {}
     }
 
-    fn ask(&mut self, asks: M::Asks, _: &impl Sends) {
+    fn ask(&mut self, asks: M::Asks, by: &impl Sends) {
         self.did.borrow_mut().push(M::asked(&asks));
-        self.registry.push_back(M::to_ask(asks));
+        let asked = M::to_ask(asks);
+        let _ = by.send(&asked);
+        self.registry.push_back(asked);
     }
 
-    fn release(&mut self, elements: Vec<UnopenedElement<Element>>, _: &impl Sends) {
+    fn release(&mut self, elements: Vec<UnopenedElement<Element>>, by: &impl Sends) {
         let count = elements.len();
-        self.registry.push_back(Asked::release(elements));
+        let asked = Asked::release(elements);
+        let _ = by.send(&asked);
+        self.registry.push_back(asked);
         self.did
             .borrow_mut()
             .push(Did::ReleasesOnRegistration(count));

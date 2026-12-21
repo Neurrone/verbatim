@@ -23,6 +23,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_reader_rules_rewrite::bench::{Element, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
+use verbatim_reader_rules_rewrite::job::ToWorker;
 use verbatim_reader_rules_rewrite::platform::ReplayMayBlock;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::registration::Registrar;
@@ -31,6 +32,7 @@ use verbatim_reader_rules_rewrite::saved::{RootPart, Saves, ShellFacts};
 use verbatim_reader_rules_rewrite::shell::{self, Item, Left, Root, ShellInput};
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
 use verbatim_reader_rules_rewrite::worker::{Job, Outcome, Worker};
+use verbatim_recording::ids::{Dir, PipeId, PipePlace};
 use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName};
 use verbatim_recording::load::Log;
 use verbatim_recording::memory::Memory;
@@ -43,7 +45,7 @@ use verbatim_windows_calls::api::{
 };
 use verbatim_windows_calls::object::ObjectId;
 
-use super::super::{Reader, RecordedEnd};
+use super::super::Reader;
 use super::{LISTENER, bench, heard_focus, world_of};
 use crate::judge::Judge;
 use crate::recording::{Process, Role};
@@ -316,7 +318,7 @@ fn replayed(log: Log) -> Replay {
     let mut reader = Reader::restore(
         (&process, &started),
         TRACE.origin(),
-        (&world, RecordedEnd::Otherwise, false),
+        (&world, false),
         &start,
     )
     .unwrap();
@@ -368,14 +370,14 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
 
     let (hung, job, late) = abandoned(&mut root, 2);
     assert_eq!(hung, WorkerId::mint(0));
-    let hung_late = content(&late);
+    let hung_late = late;
     let job = threads.send(MAIN, job);
     threads.take(&worker(0), job);
     called_back(&mut threads);
     let began = memory.log().unwrap().lines.last().unwrap().n;
     let (slow, job, late) = abandoned(&mut root, 3);
     assert_eq!(slow, WorkerId::mint(1));
-    let slow_late = content(&late);
+    let slow_late = late;
     let slow_job = threads.send(MAIN, job);
 
     let saved = root.saved().unwrap().unwrap();
@@ -397,12 +399,39 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
 
     threads.take(&worker(1), slow_job);
     let event = threads.send(EVENTS, content(&heard_focus(1)));
-    let slow_late = threads.send(&worker(1), slow_late);
-    let hung_late = threads.send(&worker(0), hung_late);
-    for handed in [event, slow_late, hung_late] {
-        threads.take(MAIN, handed);
-        // The shell's read of the clock for the root's step.
-        threads.on(MAIN, |recorder| recorder.clock(NOW.0));
+    let slow_sent = threads.send(&worker(1), content(&slow_late));
+    let hung_sent = threads.send(&worker(0), content(&hung_late));
+    let mut written = 0;
+    for (sent, item) in [
+        (event, heard_focus(1)),
+        (slow_sent, slow_late),
+        (hung_sent, hung_late),
+    ] {
+        threads.take(MAIN, sent);
+        let input = if let Item::Completed(worker, outcome, figures) = item {
+            ShellInput::Completed(worker, Box::new(outcome), figures)
+        } else if let Item::Delivered(heard) = item {
+            ShellInput::Delivered(heard)
+        } else {
+            panic!("no such item is handed: {item:?}");
+        };
+        // What the root hands on, as its shell writes it.
+        for effect in root.step(input, &mut At(NOW.0).turn()).unwrap() {
+            if let Effect::Send(_) = effect {
+                written += 1;
+                let at = PipePlace {
+                    pipe: PipeId {
+                        child: LISTENER,
+                        dir: Dir::ToCore,
+                    },
+                    place: NonZeroU32::new(written).unwrap(),
+                };
+                threads.on(MAIN, move |recorder| recorder.pipe_send(at));
+            } else if let Effect::End(_, outcome) = effect {
+                let end = ToWorker::<Element, FromListener>::end(outcome);
+                drop(threads.send(MAIN, serde_json::to_value(&end).unwrap()));
+            }
+        }
     }
     (memory.log().unwrap(), began)
 }
@@ -449,7 +478,7 @@ fn a_restored_reader_holds_the_workers_its_root_abandoned() {
     let started = Start::Listener {
         ignored: Vec::new(),
     };
-    let how = (&world, RecordedEnd::Otherwise, false);
+    let how = (&world, false);
     let mut reader = Reader::restore((&process, &started), TRACE.origin(), how, &start).unwrap();
     let Reader::Listener(reading, _) = &mut reader else {
         unreachable!("a listener");
@@ -568,13 +597,16 @@ fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
     let start = start_of(&process);
     let events = process.named(EVENTS).unwrap();
     let last = *process.threads[&events].lines.last().unwrap();
+    let mut lines = process.threads[&events].lines.iter().rev();
+    let last_turn = *lines.find(|at| process.begins_turn_at(**at)).unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));
     world.start_threads(start.process, start.threads());
     let differing = content(&heard_focus(3));
-    assert_eq!(world.match_send(events, &differing), Some(last));
+    world.enter(events, last_turn);
+    assert_eq!(world.match_send(&differing), Some(last));
     assert_eq!(judge.borrow().departures.len(), 1);
     // The one sent before the start point is matched to none.
     let before = content(&heard_focus(1));
-    assert_eq!(world.match_send(events, &before), None);
+    assert_eq!(world.match_send(&before), None);
 }

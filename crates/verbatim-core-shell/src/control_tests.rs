@@ -773,7 +773,7 @@ impl verbatim_core_shell_logic::inbox::Parts for Line {
     type Ticket = verbatim_protocol::peer::PeerGeneration;
     type Launched = verbatim_core_shell_logic::inbox::LaunchedChild;
     type Exit = verbatim_protocol::peer::PeerGeneration;
-    type Lost = verbatim_core_shell_logic::inbox::UnreadThread;
+    type Lost = verbatim_core_shell_logic::serve::Lost;
     type Reply = ();
 }
 

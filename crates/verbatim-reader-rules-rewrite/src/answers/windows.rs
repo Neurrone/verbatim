@@ -838,6 +838,10 @@ mod tests {
             panic!("no handler");
         }
 
+        fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
+
+        fn handed(&self, _: &serde_json::Value) {}
+
         fn refused(&mut self) -> bool {
             panic!("no counted call");
         }

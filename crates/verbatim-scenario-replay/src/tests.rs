@@ -9,7 +9,7 @@ use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Gap, Kind, Line};
 use verbatim_recording::memory::Memory;
 
-use super::{Unread, in_flight_at_cut, lost, never_read};
+use super::{lost, read_past};
 use crate::judge::Judge;
 use crate::recording::Process;
 
@@ -50,44 +50,29 @@ fn a_gap_is_a_miss() {
     );
 }
 
-/// A message to Core on the pipe of the reader of process id `pid`, at
-/// `place`.
-fn unread(pid: u32, place: u32) -> Unread {
-    Unread {
-        process: 1,
-        at: PipePlace {
-            pipe: PipeId {
-                child: LogId::Reader {
-                    role: ReaderRole::Listener,
-                    pid: NonZeroU32::new(pid).unwrap(),
-                    generation: NonZeroU32::MIN,
-                    peer: NonZeroU64::MIN,
-                },
-                dir: Dir::ToCore,
+/// The place `place` on the pipe to Core of the reader of process id `pid`.
+fn at(pid: u32, place: u32) -> PipePlace {
+    PipePlace {
+        pipe: PipeId {
+            child: LogId::Reader {
+                role: ReaderRole::Listener,
+                pid: NonZeroU32::new(pid).unwrap(),
+                generation: NonZeroU32::MIN,
+                peer: NonZeroU64::MIN,
             },
-            place: NonZeroU32::new(place).unwrap(),
+            dir: Dir::ToCore,
         },
+        place: NonZeroU32::new(place).unwrap(),
     }
 }
 
-/// A reader's message that Core never read is no departure when Core
-/// closed the reader's pipe, as it does at its quit, dropping what it had
-/// not read; one on a pipe Core never closed is a departure.
-#[test]
-fn a_message_core_never_read_departs_only_on_a_pipe_it_never_closed() {
-    let closed = unread(7, 4);
-    let open = unread(8, 2);
-    let departed = never_read(vec![closed, open], |child| child == closed.at.pipe.child);
-    assert_eq!(departed, [open]);
-}
-
-/// Core's log `core` with a `receive` of the message `at`.
-fn received(mut core: Process, at: Unread) -> Process {
+/// Core's log `core` with a `receive` of the message at `at`.
+fn received(mut core: Process, at: PipePlace) -> Process {
     use verbatim_recording::line::{Json, Receive};
     let last = core.lines.last().unwrap().clone();
     core.lines.push(Line {
         kind: Kind::Receive(Receive {
-            at: at.at,
+            at,
             item: Json::of(&serde_json::json!({})).unwrap(),
         }),
         ..last
@@ -95,23 +80,15 @@ fn received(mut core: Process, at: Unread) -> Process {
     core
 }
 
-/// A reader's message Core's log holds no `receive` of was in flight when
-/// the log was cut at a dump's common window and Core read no later message
-/// on its pipe; Core reads each pipe in order, so one it read past before
-/// the cut departs, as does any a log that was not cut lacks.
+/// Core read past a message where its log holds a later one of the same
+/// pipe's, which it reads in order; one it read none after was in flight as
+/// either process ended, or dropped with its pipe.
 #[test]
-fn a_message_core_never_read_was_in_flight_only_past_its_last_receive_of_a_cut_core() {
-    let message = unread(7, 2);
-    let earlier = unread(7, 1);
-    let later = unread(7, 3);
-    let other = unread(8, 3);
-    let mut core = received(received(written(), earlier), other);
-    assert!(!in_flight_at_cut(&core, message.at), "never cut");
-    core.cut = true;
-    assert!(in_flight_at_cut(&core, message.at));
-    let mut past = received(written(), later);
-    past.cut = true;
-    assert!(!in_flight_at_cut(&past, message.at), "read past");
+fn core_read_past_a_message_only_where_it_read_a_later_one_of_its_pipes() {
+    let core = received(received(written(), at(7, 1)), at(8, 3));
+    assert!(!read_past(&core, at(7, 2)), "in flight");
+    let past = received(written(), at(7, 3));
+    assert!(read_past(&past, at(7, 2)), "read past");
 }
 
 /// A thread whose `thread` line a dump's window lost is named by the root

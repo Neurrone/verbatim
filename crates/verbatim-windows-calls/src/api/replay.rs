@@ -46,6 +46,15 @@ pub trait Source {
     /// invocations into it.
     fn handled(&mut self, handler: ObjectId, sink: callback::ReplayedSink);
 
+    /// Keeps `sink`, given to a registration the source had no answer to, so
+    /// that the replay delivers into it the callbacks the recording holds
+    /// inside a call that never returned.
+    fn unanswered(&mut self, sink: Unanswered);
+
+    /// Tells of `content`, a hand-off a replayed turn made, or a thread
+    /// before its first, which the source holds against its recorded `send`.
+    fn handed(&self, content: &serde_json::Value);
+
     /// Whether the gate refuses now: true exactly where the turn holds a
     /// `refused` line before its next call, which it then uses.
     fn refused(&mut self) -> bool;
@@ -58,6 +67,15 @@ pub trait Source {
     /// The bytes of the blob `hash`, which the answer to `call` names, from
     /// the recording's blob store; none for a miss, which the source lists.
     fn blob(&mut self, call: &Call, hash: Hash) -> Option<Arc<[u8]>>;
+}
+
+/// The sink of a registration whose recorded call has no answer.
+#[derive(Debug)]
+pub enum Unanswered {
+    /// A UI Automation handler's.
+    Uia(callback::ReplayedSink),
+    /// A hook's.
+    Hook(callback::WinEventSink),
 }
 
 /// A recording with no lines: every call a miss, the clock at 0, no write
@@ -89,6 +107,10 @@ impl Source for Unrecorded {
     fn hooked(&mut self, _: ObjectId, _: callback::WinEventSink) {}
 
     fn handled(&mut self, _: ObjectId, _: callback::ReplayedSink) {}
+
+    fn unanswered(&mut self, _: Unanswered) {}
+
+    fn handed(&self, _: &serde_json::Value) {}
 
     fn refused(&mut self) -> bool {
         false
@@ -201,13 +223,21 @@ impl<S: Source> ReplayedTurns<S> {
     pub const fn given<T>(&self, item: T) -> Stamped<T> {
         Stamped::new(Stamp::Off, item)
     }
+
+    /// `item`, handed on, and held against its recorded `send`.
+    fn hand<T: serde::Serialize>(&self, item: T) -> Stamped<T> {
+        // The live turn writes every item's line, so each one serializes.
+        let content = serde_json::to_value(&item).unwrap_or(serde_json::Value::Null);
+        self.0.handed(&content);
+        self.given(item)
+    }
 }
 
 /// What a replayed thread hands on before its first turn, as the live one
-/// does by its [`Start`](super::carrier::Start), and nothing written of it.
+/// does by its [`Start`](super::carrier::Start).
 impl<S: Source> Hands for ReplayedTurns<S> {
     fn send<T: serde::Serialize>(&self, item: T) -> Stamped<T> {
-        self.given(item)
+        self.hand(item)
     }
 }
 
@@ -252,10 +282,8 @@ impl<S: Source> Turns for ReplayedTurns<S> {
         self.0.now().ok_or(Missed(()))
     }
 
-    /// Nothing: what a replayed turn hands on is matched to its recorded
-    /// line by its content, where the replay delivers it.
     fn send<T: serde::Serialize>(&self, item: T, _: Only) -> Stamped<T> {
-        self.given(item)
+        self.hand(item)
     }
 
     fn pipe_send(&self, _: PipePlace, _: Only) {}
