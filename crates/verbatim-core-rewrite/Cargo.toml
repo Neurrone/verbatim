@@ -22,6 +22,7 @@ verbatim-text.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+verbatim-input = { workspace = true, features = ["fixtures"] }
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 # The doctests use the probe, which only the simulator's feature builds.
 verbatim-core-rewrite = { path = ".", features = ["sim"] }
