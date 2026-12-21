@@ -847,10 +847,12 @@ impl<S: Source> UiaEventApi for Replayed<S> {
                 request: *request,
                 route,
             }));
-        match &made {
-            Ok(Ok(added)) => self.source_mut().handled(*added, sink),
-            Ok(Err(_)) => {}
-            Err(_missed) => self.source_mut().unanswered(Unanswered::Uia(sink)),
+        let Ok(answered) = &made else {
+            self.source_mut().unanswered(Unanswered::Uia(sink));
+            return made;
+        };
+        if let Ok(added) = answered {
+            self.source_mut().handled(*added, sink);
         }
         made
     }
@@ -887,10 +889,12 @@ impl<S: Source> UiaEventApi for Replayed<S> {
             self.answer(&Call::Registration(Registration::UiaFocus {
                 request: *request,
             }));
-        match &made {
-            Ok(Ok(added)) => self.source_mut().handled(*added, sink),
-            Ok(Err(_)) => {}
-            Err(_missed) => self.source_mut().unanswered(Unanswered::Uia(sink)),
+        let Ok(answered) = &made else {
+            self.source_mut().unanswered(Unanswered::Uia(sink));
+            return made;
+        };
+        if let Ok(added) = answered {
+            self.source_mut().handled(*added, sink);
         }
         made
     }
@@ -915,10 +919,12 @@ impl<S: Source> WinEventApi for Replayed<S> {
     ) -> Result<Option<ObjectId>, Self::Miss> {
         let call = Call::Registration(Registration::WinEvent { event, process });
         let made: Result<Option<ObjectId>, Self::Miss> = self.answer(&call);
-        match &made {
-            Ok(Some(hook)) => self.source_mut().hooked(*hook, sink),
-            Ok(None) => {}
-            Err(_missed) => self.source_mut().unanswered(Unanswered::Hook(sink)),
+        let Ok(answered) = &made else {
+            self.source_mut().unanswered(Unanswered::Hook(sink));
+            return made;
+        };
+        if let Some(hook) = answered {
+            self.source_mut().hooked(*hook, sink);
         }
         made
     }
