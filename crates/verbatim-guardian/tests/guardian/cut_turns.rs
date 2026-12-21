@@ -77,7 +77,9 @@ impl Turn {
 
     /// Whether this turn, which took a child's exit, finished a step before
     /// `at`. A turn's first step has the time of its `take`, so in any other
-    /// turn what comes later than that follows a step. Core's shell reads an
+    /// turn these tests make, what comes later than that follows a step; a
+    /// menu opened or a fault injected by the control plane calls Windows
+    /// with no step, and no test here asks for either. Core's shell reads an
     /// exit's code, by three calls, before it steps the exit, so a cut there
     /// follows a step only where Core's timer was due as the turn began and
     /// its step came first: the exit's step, the turn's second, then reads
