@@ -36,8 +36,8 @@ use crate::ids::{LogId, ObjectId, PipePlace, RefId, ThreadNo};
 pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
-/// kind changes it; a recording of another version is not read.
-pub const VERSION: u32 = 11;
+/// kind, or to the sealed database's tables, changes it; a recording of another version is not read.
+pub const VERSION: u32 = 12;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

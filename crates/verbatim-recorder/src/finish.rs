@@ -1,16 +1,18 @@
 //! Finalizing a folder: each log's process parsed as ended, running or unknown; the
 //! running waited for until one deadline; each ended log finalized with its
-//! exit code; the folder sealed once every log is; and the account written
-//! into the token and renamed `recorder.jsonl`.
+//! exit code; the folder sealed once every log is and the video is joined,
+//! since the seal lists the video; and the account written into the token
+//! and renamed `recorder.jsonl`.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
-use verbatim_recording::account::{Account, By, LogOutcome, Logs, Outcome, Seal};
+use verbatim_recording::account::{Account, By, Join, LogOutcome, Logs, Outcome, Seal};
 use verbatim_recording::finalize::{exit_codes, finalize};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, Kind};
@@ -116,15 +118,22 @@ pub enum GuardianExit<'a> {
     NotHeld,
 }
 
+/// A folder's logs, each finalized or left, before the seal.
+pub struct Finalized {
+    /// Each log's outcome.
+    logs: Vec<LogOutcome>,
+    /// Whether every log was finalized.
+    all: bool,
+}
+
 /// Finalizes every log of `folder` whose process has ended, waiting for the
-/// running ones as `running` says, and seals the folder if every log is:
-/// the account, as JSON. Refusing, a running or unknown process refuses
-/// the whole folder, finalizing nothing.
+/// running ones as `running` says. Refusing, a running or unknown process
+/// refuses the whole folder, finalizing nothing.
 pub fn finalize_logs(
     folder: &Path,
     guardian: &GuardianExit<'_>,
     running: Running,
-) -> Result<Logs, String> {
+) -> Result<Finalized, String> {
     let read = read_logs(folder)?;
     let codes = exit_codes(read.iter().filter_map(|(_, read)| match read {
         Read::Loaded(log) => Some(&**log),
@@ -215,15 +224,52 @@ pub fn finalize_logs(
             outcome,
         });
     }
-    let seal = if all {
-        match seal_folder(folder) {
-            Ok(path) => Seal::Sealed(path.display().to_string()),
-            Err(error) => Seal::Failed(error.to_string()),
-        }
-    } else {
-        Seal::Failed("a log was left unfinalized".to_owned())
+    Ok(Finalized { logs, all })
+}
+
+/// Joins `folder`'s video with `join`, then seals the folder if every log is
+/// finalized, and writes the account of `by` into `token`, renamed
+/// `recorder.jsonl`: the one order that has the database list the video. A
+/// folder that is not sealed keeps every file, and the account and the log
+/// say why.
+pub fn finish(
+    folder: &Path,
+    token: Token,
+    by: By,
+    finalized: Result<Finalized, String>,
+    join: impl FnOnce(&Path) -> Join,
+) -> Result<(), String> {
+    let video = join(folder);
+    let logs = match finalized {
+        Err(why) => Logs::Failed(why),
+        Ok(Finalized { logs, all: false }) => Logs::Finished {
+            logs,
+            seal: Seal::Failed("a log was left unfinalized".to_owned()),
+        },
+        Ok(Finalized { logs, all: true }) => Logs::Finished {
+            logs,
+            seal: match seal_folder(folder) {
+                Ok(path) => Seal::Sealed(path.display().to_string()),
+                Err(error) => Seal::Failed(error.to_string()),
+            },
+        },
     };
-    Ok(Logs::Finished { logs, seal })
+    if let Logs::Failed(why)
+    | Logs::Finished {
+        seal: Seal::Failed(why),
+        ..
+    } = &logs
+    {
+        log::error!(
+            Category::Recording,
+            why, folder = %folder.display(), "the recording was not sealed; its folder keeps every file. Once the cause is gone, delete its recorder.jsonl and run verbatim-recorder --finalize on the folder"
+        );
+    }
+    write_account(
+        token,
+        &Account { by, logs, video },
+        &folder.join("recorder.jsonl"),
+    )
 }
 
 /// A log's exit code: the guardian's from its handle, any other's from the
@@ -250,7 +296,12 @@ fn exit_of(
 /// is done or still written, and finishes it without waiting.
 pub fn finalize_command(folder: &Path) -> Result<(), String> {
     let done = folder.join("recorder.jsonl");
-    let finished = || Err(format!("{} is finished already", folder.display()));
+    let finished = || {
+        Err(format!(
+            "{} is finished already; if its recorder.jsonl says it was not sealed, delete that file once the cause is gone and run this again",
+            folder.display()
+        ))
+    };
     // Checked before the token is made, so that a finished folder gains no
     // file, and again once it is held, against a recording process that
     // finished in between.
@@ -262,18 +313,18 @@ pub fn finalize_command(folder: &Path) -> Result<(), String> {
     if done.exists() {
         return finished();
     }
-    let logs = finalize_logs(folder, &GuardianExit::NotHeld, Running::Refuse)?;
-    let join = crate::join::join(folder);
-    let account = Account {
-        by: By::FinalizeCommand,
-        logs,
-        video: join,
-    };
-    write_account(token, &account, &done)
+    let finalized = finalize_logs(folder, &GuardianExit::NotHeld, Running::Refuse)?;
+    finish(
+        folder,
+        token,
+        By::FinalizeCommand,
+        Ok(finalized),
+        crate::join::join,
+    )
 }
 
 /// Writes `account` into the token and renames it `recorder.jsonl`.
-pub fn write_account(token: Token, account: &Account, done: &Path) -> Result<(), String> {
+fn write_account(token: Token, account: &Account, done: &Path) -> Result<(), String> {
     let mut text = serde_json::to_string(account)
         .map_err(|error| format!("the account could not be written as JSON: {error}"))?;
     text.push('\n');
@@ -379,6 +430,123 @@ mod tests {
         log_of_this_process(&folder, created().saturating_sub(1));
         assert_eq!(super::finalize_command(folder.path()), Ok(()));
         assert!(folder.path().join("recorder.jsonl").exists());
+    }
+
+    /// The names in `folder`, less the database and the account.
+    fn extra(folder: &TempFolder) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| !["recording.sqlite", "recorder.jsonl"].contains(&name.as_str()))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// The names the database of `folder` lists, none of them missing or
+    /// changed and none unlisted.
+    fn listed(folder: &TempFolder) -> Vec<String> {
+        let database = folder.path().join(verbatim_recording_db::DATABASE);
+        let files = verbatim_recording_db::files(&database).unwrap();
+        assert_eq!(files.wrong(), Vec::<String>::new());
+        files
+            .listed
+            .into_iter()
+            .map(|(file, _)| file.name)
+            .collect()
+    }
+
+    /// A folder whose recording process died before the seal, a crash's
+    /// dump and an unfinished one in it, is finished by `--finalize`, which
+    /// lists all it leaves beside the database: here the capture and the
+    /// join's own log too, which the failed join makes, so the seal came
+    /// after the join.
+    #[test]
+    fn a_folder_finished_later_lists_every_file_left_in_it() {
+        use verbatim_recording::video::{VideoLine, line_text};
+        let folder = TempFolder::new("finalize-extra");
+        log_of_this_process(&folder, created().saturating_sub(1));
+        let start = VideoLine::VideoStart {
+            at: 5,
+            rate: 15,
+            width: 8,
+            height: 6,
+        };
+        for (name, text) in [
+            ("recorder.jsonl.part", ""),
+            ("crash-core-7-1-crash.dmp", "a dump"),
+            ("crash-core-8-2-hang.dmp.part", ""),
+            ("video-capture.mp4", "no video"),
+            ("video.jsonl", line_text(&start).unwrap().as_str()),
+        ] {
+            std::fs::write(folder.path().join(name), text).unwrap();
+        }
+        assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        let left = [
+            "crash-core-7-1-crash.dmp",
+            "crash-core-8-2-hang.dmp.part",
+            "video-capture.mp4",
+            "video-join.log",
+        ];
+        assert_eq!(extra(&folder), left);
+        assert_eq!(listed(&folder), left);
+
+        // Its recording process died after the seal and before the account:
+        // finished again, it is as its database lists it.
+        std::fs::remove_file(folder.path().join("recorder.jsonl")).unwrap();
+        assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        assert_eq!(listed(&folder), left);
+        let account = std::fs::read_to_string(folder.path().join("recorder.jsonl")).unwrap();
+        assert!(
+            account.contains("sealed with its video unjoined"),
+            "{account}"
+        );
+    }
+
+    /// A folder that cannot be sealed once its video is joined keeps every
+    /// file, and its account says why; once the cause is gone and the
+    /// account deleted, `--finalize` seals it, with its video listed.
+    #[test]
+    fn a_seal_that_fails_after_the_join_loses_nothing() {
+        let folder = TempFolder::new("finalize-unsealed");
+        log_of_this_process(&folder, created().saturating_sub(1));
+        let finish = |unsealable: bool| {
+            let token = Token::take(&folder.path().join("recorder.jsonl.part"), false).unwrap();
+            let finalized = super::finalize_logs(
+                folder.path(),
+                &super::GuardianExit::NotHeld,
+                super::Running::Refuse,
+            );
+            super::finish(
+                folder.path(),
+                token,
+                super::By::FinalizeCommand,
+                finalized,
+                |folder| {
+                    std::fs::write(folder.join("video.mp4"), "joined").unwrap();
+                    if unsealable {
+                        std::fs::write(folder.join("markers.jsonl"), "").unwrap();
+                    }
+                    super::Join::Joined {
+                        joined: 1,
+                        skipped: Vec::new(),
+                    }
+                },
+            )
+        };
+        let before = extra(&folder);
+        assert_eq!(finish(true), Ok(()));
+        let account = std::fs::read_to_string(folder.path().join("recorder.jsonl")).unwrap();
+        assert!(account.contains("markers.jsonl has no table"), "{account}");
+        let kept = extra(&folder);
+        for name in before.iter().map(String::as_str).chain(["video.mp4"]) {
+            assert!(kept.iter().any(|left| left == name), "{name}: {kept:?}");
+        }
+
+        std::fs::remove_file(folder.path().join("markers.jsonl")).unwrap();
+        std::fs::remove_file(folder.path().join("recorder.jsonl")).unwrap();
+        assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        assert_eq!(listed(&folder), ["video.mp4"]);
     }
 
     /// A second finalizer of a folder, as a second recording process or the

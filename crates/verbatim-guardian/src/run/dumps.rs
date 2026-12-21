@@ -2,12 +2,17 @@
 //! are kept. At a Core's end that warrants one, the guardian writes its
 //! minidump, `core-<UTC time>-<pid>-<n>-<reason>.dmp`, and a dump of Core's
 //! trace's section beside it under the same name
-//! (`docs/design/trace.md`, "4. Dumps"), the minidump first.
+//! (`docs/design/trace.md`, "4. Dumps"), the minidump first. In a recorded
+//! run the minidump goes into the recording's folder instead, named by
+//! `CrashDump` and never counted or deleted, and there is no trace.
 
+use std::convert::Infallible;
 use std::io;
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Sender;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
 use verbatim_process::crash::{CrashRecord, Snapshot};
@@ -15,12 +20,19 @@ use verbatim_process::recording::dump::{self, DumpName, Kind, ToCopy, Writers};
 use verbatim_process::recording::trace::Traced;
 use verbatim_process::scheduling::ThreadPriority;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit};
+use verbatim_recording::extra::CrashDump;
+use verbatim_recording::ids::LogId;
 use verbatim_win32::threads::MayBlock;
 
 use super::Guardian;
 
 /// How many dumps of Core are kept.
 const DUMPS_KEPT: usize = verbatim_recording::dump::KEPT;
+
+/// How long the guardian's exit waits for the dumps still being written,
+/// each of which takes milliseconds
+/// (`docs/design/crash-dumps.md`, "Measurements").
+pub(super) const DUMPS_LIMIT: Duration = Duration::from_secs(30);
 
 /// A snapshot of Core, kept until its minidump is written. Its clone of
 /// Core's address space broke away from Core's job, so neither the
@@ -32,10 +44,24 @@ pub(super) struct Minidump {
     reason: &'static str,
 }
 
-/// What the guardian writes at a generation's end, under one name: Core's
-/// minidump, the section of its trace, or both.
+/// What the guardian writes at a generation's end.
 #[derive(Debug)]
-pub(super) struct Dump {
+pub(super) enum Dump {
+    /// Into the dumps folder, which keeps the newest.
+    Kept(KeptDump),
+    /// Core's minidump, into the folder of the run's recording, under the
+    /// name given there.
+    Recorded {
+        folder: PathBuf,
+        name: CrashDump,
+        minidump: Minidump,
+    },
+}
+
+/// A dump for the dumps folder, under one name: Core's minidump, the section
+/// of its trace, or both.
+#[derive(Debug)]
+pub(super) struct KeptDump {
     minidump: Option<Minidump>,
     trace: Option<Traced>,
     pid: u32,
@@ -44,21 +70,41 @@ pub(super) struct Dump {
 }
 
 impl Dump {
-    /// The dump of the Core `pid`, which `ended` says how it ended: none
-    /// when there is neither a minidump nor a trace to write.
+    /// The dump of the Core `pid` of `generation`, which `ended` says how it
+    /// ended, in a run recorded into `recording` if it is: none when there
+    /// is neither a minidump nor a trace to write.
     pub(super) fn of(
         (minidump, trace): (Option<Minidump>, Option<Traced>),
-        pid: u32,
+        (pid, generation): (u32, NonZeroU32),
         ended: &'static str,
+        recording: Option<&Path>,
     ) -> Option<Self> {
-        (minidump.is_some() || trace.is_some()).then_some(Self {
-            minidump,
-            trace,
-            pid,
-            ended,
-        })
+        let named = |minidump: &Minidump| {
+            let pid = NonZeroU32::new(pid)?;
+            CrashDump::new(LogId::Core { pid, generation }, minidump.reason)
+        };
+        match (recording, minidump) {
+            // A Core of a recorded run has no trace beside its log.
+            (Some(folder), Some(minidump)) if let Some(name) = named(&minidump) => {
+                Some(Self::Recorded {
+                    folder: folder.to_owned(),
+                    name,
+                    minidump,
+                })
+            }
+            (_, minidump) => {
+                (minidump.is_some() || trace.is_some()).then_some(Self::Kept(KeptDump {
+                    minidump,
+                    trace,
+                    pid,
+                    ended,
+                }))
+            }
+        }
     }
+}
 
+impl KeptDump {
     /// Its name's reason: its minidump's, or how Core ended for a trace
     /// alone.
     fn reason(&self) -> &'static str {
@@ -102,6 +148,8 @@ pub(super) enum DumpWorker {
     /// It runs, writing each dump sent to it.
     Running {
         sender: Sender<Dump>,
+        /// Closes as the thread ends.
+        ended: Receiver<Infallible>,
         thread: JoinHandle<()>,
     },
 }
@@ -114,9 +162,9 @@ impl DumpWorker {
         match self {
             Self::Running { sender, .. } => send_dump(sender, dump),
             Self::Unstarted => match spawn_dumps(folder) {
-                Ok((sender, thread)) => {
-                    send_dump(&sender, dump);
-                    *self = Self::Running { sender, thread };
+                Ok(running) => {
+                    *self = running;
+                    self.write(folder, dump);
                 }
                 Err(error) => {
                     log::defect!(
@@ -128,32 +176,62 @@ impl DumpWorker {
         }
     }
 
-    /// Waits for every dump sent to be written.
-    pub(super) fn finish(self) {
-        match self {
-            Self::Unstarted => {}
-            Self::Running { sender, thread } => {
-                drop(sender);
+    /// Waits for every dump sent to be written, at most `limit`: a write
+    /// that never returned would hold the guardian, and so the recording,
+    /// which is sealed once the guardian has ended. One still being written
+    /// is left to end with the process, its file cut short.
+    pub(super) fn finish(self, limit: Duration) {
+        let Self::Running {
+            sender,
+            ended,
+            thread,
+        } = self
+        else {
+            return;
+        };
+        drop(sender);
+        match ended.recv_timeout(limit) {
+            Err(RecvTimeoutError::Disconnected) => {
                 if thread.join().is_err() {
                     log::defect!(Category::Processes, "the dump thread panicked");
                 }
             }
+            Err(RecvTimeoutError::Timeout) => log::defect!(
+                Category::Processes,
+                ?limit,
+                "a dump was still being written at the limit; it is left unfinished"
+            ),
+            Ok(never) => match never {},
         }
     }
 }
 
-/// Starts the dump thread, on a low-priority thread, giving its sender.
-fn spawn_dumps(folder: &Path) -> io::Result<(Sender<Dump>, JoinHandle<()>)> {
+/// Starts the dump thread, on a low-priority thread, as its worker.
+fn spawn_dumps(folder: &Path) -> io::Result<DumpWorker> {
     let (sender, receiver) = std::sync::mpsc::channel::<Dump>();
+    let (ending, ended) = std::sync::mpsc::channel::<Infallible>();
     let folder = folder.to_owned();
     let thread = MayBlock::spawn("verbatim-guardian-dump", move |_| {
+        // Dropped as the thread ends, however it does.
+        let _ending = ending;
         verbatim_process::scheduling::prioritize_role("dump", ThreadPriority::BelowNormal);
         // The count of its dumps, which keeps their names apart.
         for (n, dump) in (0_u64..).zip(receiver) {
-            write_dump(&folder, n, dump);
+            match dump {
+                Dump::Kept(dump) => write_dump(&folder, n, dump),
+                Dump::Recorded {
+                    folder,
+                    name,
+                    minidump,
+                } => write_recorded(&folder, &name, minidump),
+            }
         }
     })?;
-    Ok((sender, thread))
+    Ok(DumpWorker::Running {
+        sender,
+        ended,
+        thread,
+    })
 }
 
 /// Sends `dump` to the dump thread, logging one that has ended.
@@ -164,8 +242,7 @@ fn send_dump(sender: &Sender<Dump>, dump: Dump) {
 }
 
 impl Guardian<'_> {
-    /// Sends a dump to the one low-priority dump thread, which writes it,
-    /// the newest kept, [`DUMPS_KEPT`].
+    /// Sends a dump to the one low-priority dump thread, which writes it.
     pub(super) fn write_dump(&mut self, dump: Dump) {
         self.dumps.write(&self.options.dumps, dump);
     }
@@ -195,9 +272,33 @@ pub(super) fn minidump(
     }
 }
 
+/// Writes `minidump` into the `folder` of the run's recording as `name`, as
+/// a part renamed once it is whole. A part that stays says that a dump was
+/// lost, and the seal lists it as unfinished.
+fn write_recorded(folder: &Path, name: &CrashDump, minidump: Minidump) {
+    let Minidump {
+        snapshot, record, ..
+    } = minidump;
+    let part = folder.join(name.unfinished().to_string());
+    let path = folder.join(name.to_string());
+    let written = snapshot
+        .write_dump(&part, record)
+        .and_then(|()| std::fs::rename(&part, &path));
+    match written {
+        Ok(()) => log::info!(
+            Category::Processes,
+            path = %path.display(), "Core's dump was written beside its recording"
+        ),
+        Err(error) => log::defect!(
+            Category::Processes,
+            %error, path = %path.display(), "Core's dump could not be written beside its recording"
+        ),
+    }
+}
+
 /// Writes the thread's `n`th dump into `folder`, keeping the newest: its
 /// minidump, then its trace's.
-fn write_dump(folder: &Path, n: u64, dump: Dump) {
+fn write_dump(folder: &Path, n: u64, dump: KeptDump) {
     if let Err(error) = std::fs::create_dir_all(folder) {
         log::error!(
             Category::Processes,
@@ -206,7 +307,7 @@ fn write_dump(folder: &Path, n: u64, dump: Dump) {
         return;
     }
     let name = DumpName::now(Kind::Core, dump.pid, n, dump.reason());
-    let Dump {
+    let KeptDump {
         minidump, trace, ..
     } = dump;
     if let Some(Minidump {
@@ -282,5 +383,46 @@ fn prune(folder: &Path) {
                 %error, path = %old.display(), "an old dump could not be deleted"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A worker whose thread runs `body`.
+    fn worker(body: impl FnOnce() + Send + 'static) -> DumpWorker {
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        let (ending, ended) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let _ending = ending;
+            body();
+        });
+        DumpWorker::Running {
+            sender,
+            ended,
+            thread,
+        }
+    }
+
+    /// The guardian's exit waits for a dump being written, and gives up one
+    /// whose write never returns at the limit.
+    #[test]
+    fn a_write_that_never_returns_holds_the_exit_until_the_limit_alone() {
+        let (written, was_written) = std::sync::mpsc::channel();
+        worker(move || written.send(()).expect("the test waits")).finish(DUMPS_LIMIT);
+        was_written.try_recv().expect("the write was waited for");
+
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let (left, has_left) = std::sync::mpsc::channel();
+        let limit = Duration::from_millis(10);
+        worker(move || {
+            let _ = held.recv();
+            left.send(()).expect("the test waits");
+        })
+        .finish(limit);
+        assert!(has_left.try_recv().is_err(), "the write returned");
+        drop(release);
+        has_left.recv().expect("the thread ends");
     }
 }

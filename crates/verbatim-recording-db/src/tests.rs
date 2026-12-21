@@ -19,7 +19,10 @@ use verbatim_test_temp::TempFolder;
 use verbatim_windows_calls::api::{FilesApi, Recorded};
 
 use crate::write::args_of;
-use crate::{DATABASE, DATABASE_PART, LoadDbError, SealFolderError, load, seal_folder, video_of};
+use crate::{
+    DATABASE, DATABASE_PART, LoadDbError, SealFolderError, files, load, print_files, seal_folder,
+    video_of,
+};
 
 fn core(pid: u32) -> LogId {
     LogId::Core {
@@ -393,4 +396,114 @@ fn a_refused_seal_says_why() {
             format!("{}: denied", path.display()),
         ]
     );
+}
+
+/// A folder's extra files stay beside the database, which lists each with
+/// what it is, whose, when it was made and its size, a dump's part as
+/// unfinished; the list says so once a file is gone, has changed, or lies
+/// there unlisted, and the recording loads without any of them.
+#[test]
+fn a_recordings_extra_files_are_listed_and_checked() {
+    let folder = TempFolder::new("recording-db-files-listed");
+    let id = recorded_folder(folder.path(), 9);
+    let made = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_765_300_012_345);
+    for (name, bytes) in [
+        ("crash-core-9-1-crash.dmp", 7),
+        ("crash-listener-4-1-1-crash.dmp.part", 0),
+        ("speech-core-9-1.wav", 5),
+        ("video.mp4", 11),
+    ] {
+        let path = folder.path().join(name);
+        std::fs::write(&path, vec![1; bytes]).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(made).unwrap();
+    }
+    let path = seal_folder(folder.path()).unwrap();
+    let db = Connection::open(&path).unwrap();
+    let start: i64 = db
+        .query_row("SELECT MIN(t) FROM line", [], |row| row.get(0))
+        .unwrap();
+    drop(db);
+    let after = (1_765_300_012_345_000_i64 - start) / 1_000;
+    std::fs::write(folder.path().join("recorder.jsonl"), b"{}").unwrap();
+    let printed = || {
+        let mut out = Vec::new();
+        print_files(&path, &mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    let whole = format!(
+        "This recording has 4 extra files, to share with it:\n\
+         crash-core-9-1-crash.dmp: crash dump of core-9-1, reason crash, 7 bytes, made {after} ms after the recording's start\n\
+         crash-listener-4-1-1-crash.dmp.part: unfinished crash dump of listener-4-1-1, reason crash, 0 bytes, made {after} ms after the recording's start\n\
+         speech-core-9-1.wav: sound of core-9-1, 5 bytes, made {after} ms after the recording's start\n\
+         video.mp4: video, 11 bytes, made {after} ms after the recording's start\n"
+    );
+    assert_eq!(printed(), whole);
+    assert_eq!(files(&path).unwrap().wrong(), Vec::<String>::new());
+
+    std::fs::remove_file(folder.path().join("video.mp4")).unwrap();
+    std::fs::write(folder.path().join("speech-core-9-1.wav"), b"x").unwrap();
+    std::fs::write(folder.path().join("crash-core-9-1-hang.dmp"), b"x").unwrap();
+    std::fs::write(folder.path().join("notes.txt"), b"x").unwrap();
+    let wrong = [
+        "speech-core-9-1.wav: CHANGED: it has 1 bytes now",
+        "video.mp4: MISSING: it is not beside the database",
+        "crash-core-9-1-hang.dmp: NOT LISTED: it lies beside the database, which does not list it",
+    ];
+    assert_eq!(files(&path).unwrap().wrong(), wrong);
+    let text = printed();
+    for line in [
+        "start; MISSING: it is not beside the database\n",
+        "\ncrash-core-9-1-hang.dmp: NOT LISTED: ",
+        "\nAlso beside the database, and no part of a recording: notes.txt\n",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+
+    // Shared alone, it loads, and says what is not with it.
+    let alone = TempFolder::new("recording-db-alone");
+    let copy = alone.path().join("shared.sqlite");
+    std::fs::copy(&path, &copy).unwrap();
+    assert_eq!(load(&copy).unwrap().logs[0].id, id);
+    assert_eq!(files(&copy).unwrap().wrong().len(), 4);
+}
+
+/// A folder holding a name no recording has, a malformed dump's among them,
+/// is not sealed.
+#[test]
+fn a_folder_with_an_unknown_file_is_not_sealed() {
+    let folder = TempFolder::new("recording-db-unknown");
+    recorded_folder(folder.path(), 10);
+    for name in ["notes.txt", "crash-nobody-crash.dmp"] {
+        let path = folder.path().join(name);
+        std::fs::write(&path, b"x").unwrap();
+        assert!(matches!(
+            seal_folder(folder.path()),
+            Err(SealFolderError::Load(LoadError::Stray(stray))) if stray == path
+        ));
+        std::fs::remove_file(&path).unwrap();
+    }
+    seal_folder(folder.path()).unwrap();
+}
+
+/// A row that says another kind or process than its file's name does fails
+/// the read, naming it.
+#[test]
+fn a_listed_file_that_is_not_what_its_name_says_fails_the_read() {
+    let folder = TempFolder::new("recording-db-misfiled");
+    recorded_folder(folder.path(), 11);
+    std::fs::write(folder.path().join("crash-core-11-1-crash.dmp"), b"x").unwrap();
+    let path = seal_folder(folder.path()).unwrap();
+    let pristine = std::fs::read(&path).unwrap();
+    for sql in [
+        "UPDATE file SET kind = 'video'",
+        "UPDATE file SET process = NULL",
+        "UPDATE file SET name = 'notes.txt'",
+    ] {
+        std::fs::write(&path, &pristine).unwrap();
+        Connection::open(&path).unwrap().execute(sql, []).unwrap();
+        let error = files(&path).unwrap_err().to_string();
+        assert!(error.starts_with("file, row "), "{error}");
+        load(&path).unwrap();
+    }
 }

@@ -230,7 +230,13 @@ impl Guardian<'_> {
                 CoreExit::Ended(CoreEnd::Stopped | CoreEnd::StartFailed)
             );
         let trace = traced.then(|| core_trace(ring, pid, generation)).flatten();
-        let dump = Dump::of((minidump, trace), pid, exit_reason(exit));
+        let recording = self.options.recording.folder();
+        let dump = Dump::of(
+            (minidump, trace),
+            (pid, generation),
+            exit_reason(exit),
+            recording,
+        );
         match GenerationWait::after_exit(
             &JobView(&job, self.options.recording.log()),
             now,
@@ -324,7 +330,8 @@ impl Guardian<'_> {
             End::Hung(reason) => reason,
             End::Replaced => "replaced",
         };
-        let dump = Dump::of((minidump, trace), pid, ended);
+        let recording = self.options.recording.folder();
+        let dump = Dump::of((minidump, trace), (pid, generation), ended, recording);
         if let Err(error) = process.terminate(ENDED_BY_GUARDIAN) {
             log::defect!(Category::Processes, %error, "Core could not be ended");
         }

@@ -1,5 +1,7 @@
-//! `cargo xtask recording print <path>`: writes a sealed recording's view
-//! `lines` as JSON Lines, for jq.
+//! `cargo xtask recording print <path>`: says in words which extra files a
+//! sealed recording has and whether each lies beside it, then writes its
+//! view `lines` as JSON Lines, for jq. The words go to the standard error,
+//! so that the standard output holds JSON alone.
 //! The path is the database, or the folder that holds it.
 
 use std::io::Write;
@@ -22,9 +24,10 @@ fn main() -> ExitCode {
     } else {
         path.to_path_buf()
     };
+    let listed = verbatim_recording_db::print_files(&database, &mut std::io::stderr().lock());
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
-    let printed = verbatim_recording_db::print_lines(&database, &mut out);
+    let printed = listed.and_then(|()| verbatim_recording_db::print_lines(&database, &mut out));
     match printed.and_then(|()| out.flush().map_err(verbatim_recording_db::LoadDbError::Out)) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

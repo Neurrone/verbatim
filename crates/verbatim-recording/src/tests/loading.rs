@@ -343,10 +343,12 @@ fn an_exit_line_loads_only_in_the_guardians_log() {
     assert!(reader.log().is_err());
 }
 
-/// A folder holds segments, Core's sound files and its named files; a
-/// reader's or the guardian's sound file, or any other name, is no entry.
+/// A folder holds segments, its extra files, Core's sound files among
+/// them, and its named files; a reader's or the guardian's sound file, or
+/// any other name, is no entry.
 #[test]
-fn a_folders_entries_are_segments_sounds_and_named_files() {
+fn a_folders_entries_are_segments_extra_and_named_files() {
+    use crate::extra::Extra;
     use crate::load::Entry;
     assert!(matches!(
         Entry::parse("core-7-2-3.jsonl"),
@@ -354,9 +356,13 @@ fn a_folders_entries_are_segments_sounds_and_named_files() {
     ));
     assert!(matches!(
         Entry::parse("speech-core-7-2.wav"),
-        Some(Entry::Sound(LogId::Core { .. }))
+        Some(Entry::Extra(Extra::Sound(LogId::Core { .. })))
     ));
-    assert_eq!(Entry::parse("video-join.log"), Some(Entry::Named));
+    assert_eq!(
+        Entry::parse("video-join.log"),
+        Some(Entry::Extra(Extra::JoinLog))
+    );
+    assert_eq!(Entry::parse("video.jsonl"), Some(Entry::Named));
     assert_eq!(Entry::parse("speech-guardian.wav"), None);
     assert_eq!(Entry::parse("notes.txt"), None);
 }

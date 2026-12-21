@@ -17,6 +17,7 @@ use verbatim_recording::load::{BLOBS, Folder, LoadError, load_folder, segment_fi
 use verbatim_recording::seal::{SealError, Sealed, seal};
 use verbatim_recording::video::{Video, VideoError, line_text, load_video};
 
+use crate::files::{self, ListedFile};
 use crate::schema::{INDEXES, SCHEMA, VIEW};
 use crate::{DATABASE, DATABASE_PART};
 
@@ -109,7 +110,7 @@ impl From<serde_json::Error> for SealFolderError {
 }
 
 /// `value` as SQLite's integer.
-fn int(value: u64, what: &'static str) -> Result<i64, SealFolderError> {
+pub(crate) fn int(value: u64, what: &'static str) -> Result<i64, SealFolderError> {
     i64::try_from(value).map_err(|_out_of_range| SealFolderError::Range { what })
 }
 
@@ -119,7 +120,8 @@ fn index(value: usize, what: &'static str) -> Result<i64, SealFolderError> {
 }
 
 /// Seals `folder`, whose logs are all finalized, into its
-/// `recording.sqlite`, written whole under `recording.sqlite.part` and
+/// `recording.sqlite`, which lists the extra files that stay beside it,
+/// written whole under `recording.sqlite.part` and
 /// renamed, then deletes every log's segments, `video.jsonl` and the
 /// `blobs` folder, which the database holds; the path of the database. A
 /// folder whose database was written before, by a run that ended before it
@@ -166,7 +168,8 @@ pub fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
         }
         // A write that fails leaves the part file, which the next seal
         // deletes, as it does a crashed seal's.
-        write(&part, &loaded, &sealed, video.as_ref())?;
+        let extra = files::found(folder)?;
+        write(&part, &loaded, &sealed, video.as_ref(), &extra)?;
         fs::rename(&part, &path).map_err(|error| io(&path, error))?;
     }
     let logs = segment_files(folder).map_err(SealFolderError::Load)?;
@@ -196,6 +199,7 @@ fn write(
     folder: &Folder,
     sealed: &Sealed,
     video: Option<&Video>,
+    extra: &[ListedFile],
 ) -> Result<(), SealFolderError> {
     let mut db = Connection::open(part)?;
     db.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;")?;
@@ -242,6 +246,7 @@ fn write(
             )?;
         }
     }
+    files::write(&tx, extra)?;
     tx.execute_batch(INDEXES)?;
     tx.execute_batch(VIEW)?;
     tx.commit()?;

@@ -3,8 +3,8 @@
 //! silent and with no keyboard hook, which a suspended or dumped Core would
 //! stall for every key on the desktop, and the screen reader flag left alone. Each waits only for the
 //! guardian's and Core's own log lines and process exits, up to a bound.
-//! Core's executable and its readers' must be built first:
-//! `cargo build -p verbatim-core-shell -p verbatim-reader-windows --bins`.
+//! Core's executable, its readers' and the recording process's must be built first:
+//! `cargo build -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder --bins`.
 
 // One test calls Windows directly to end Core's GUI loop from outside.
 // Test code may panic, index, cast and compute freely.
@@ -53,6 +53,10 @@ mod low;
 #[path = "guardian/readers.rs"]
 mod readers;
 
+/// A crash of Core's in a recorded run.
+#[path = "guardian/recorded.rs"]
+mod recorded;
+
 /// Whether Windows Error Reporting handles each process's crashes.
 #[path = "guardian/error_mode.rs"]
 mod error_mode;
@@ -85,7 +89,7 @@ fn core() -> PathBuf {
     let core = Path::new(GUARDIAN).with_file_name("verbatim-core-rewrite.exe");
     assert!(
         core.is_file(),
-        "no {}: run `cargo build -p verbatim-core-shell -p verbatim-reader-windows --bins` first",
+        "no {}: run `cargo build -p verbatim-core-shell -p verbatim-reader-windows -p verbatim-recorder --bins` first",
         core.display()
     );
     core

@@ -9,7 +9,7 @@ use std::process::Stdio;
 
 use verbatim_model::Tenths;
 use verbatim_recording::account::{Join, Skipped};
-use verbatim_recording::load::Entry;
+use verbatim_recording::extra::Extra;
 
 use crate::ffmpeg::Ffmpeg;
 
@@ -61,14 +61,15 @@ fn sound(path: &Path, bytes: &[u8]) -> Result<Sound, String> {
 }
 
 /// Joins the folder's video with its sound files, unless `video.mp4`
-/// exists: the outcome, as `recorder.jsonl` holds it.
+/// exists: the outcome, as `recorder.jsonl` holds it. A folder an earlier
+/// finisher sealed is left as its database lists it.
 pub fn join(folder: &Path) -> Join {
     let done = folder.join("video.mp4");
     if done.exists() {
         return Join::JoinedBefore;
     }
-    // The video's lines, from the database once the folder is sealed, or
-    // from `video.jsonl` when the seal failed.
+    // From `video.jsonl`, or from the database where an earlier finisher
+    // sealed the folder.
     let start = match verbatim_recording_db::video_of(folder) {
         Ok(Some(video)) => match video.start() {
             Some(at) => at,
@@ -84,6 +85,13 @@ pub fn join(folder: &Path) -> Join {
             };
         }
     };
+    // Its list names the capture and the sounds, which a join would delete.
+    if folder.join(verbatim_recording_db::DATABASE).exists() {
+        return Join::Failed {
+            why: "the folder was sealed with its video unjoined".to_owned(),
+            skipped: Vec::new(),
+        };
+    }
     let mut sounds = Vec::new();
     let mut skipped = Vec::new();
     let entries = match std::fs::read_dir(folder) {
@@ -109,10 +117,9 @@ pub fn join(folder: &Path) -> Join {
         let path = entry.path();
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        match Entry::parse(name) {
-            Some(Entry::Sound(_)) => {}
-            Some(Entry::Segment(_) | Entry::Named | Entry::Store) | None => continue,
-        }
+        let Some(Extra::Sound(_)) = Extra::parse(name) else {
+            continue;
+        };
         match std::fs::read(&path)
             .map_err(|error| error.to_string())
             .and_then(|bytes| sound(&path, &bytes))

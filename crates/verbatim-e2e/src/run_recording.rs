@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_recording::account::Account;
 use verbatim_recording::video::VideoEnd;
-use verbatim_recording_db::{DATABASE, load, video_of};
+use verbatim_recording_db::{DATABASE, files, load, video_of};
 
 use crate::agent_client::AgentClient;
 
@@ -228,6 +228,15 @@ impl RunFolder {
                 None
             }
         };
+        // A recording that did not load has said so.
+        if header.is_some() {
+            match files(&to.join(DATABASE)) {
+                Ok(files) => problems.extend(files.wrong()),
+                Err(error) => {
+                    problems.push(format!("{DATABASE}'s extra files cannot be read: {error}"));
+                }
+            }
+        }
         match self.level {
             Recorded::Video => {
                 if let Err(problem) = Self::check_video(to, header.as_ref(), body_end) {

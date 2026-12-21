@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 use verbatim_log::{self as log, Category};
 use verbatim_process::recording::args::Level;
 use verbatim_process::recording::link::RecorderStart;
-use verbatim_recording::account::{Account, By, Join, Logs};
+use verbatim_recording::account::{By, Join};
 use verbatim_win32::token::Token;
 
-use crate::finish::{GuardianExit, Running, finalize_logs, left, write_account};
+use crate::finish::{GuardianExit, Running, finalize_logs, finish, left};
 use crate::video::{self, Started};
 
 /// How long the video has to start before `ready` is set without it: with
@@ -103,25 +103,19 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
         "the guardian has ended; the recording is finished"
     );
     let video_end = capture.map(crate::video::Capture::stop);
-    let logs = finalize_logs(
+    let finalized = finalize_logs(
         &folder,
         &GuardianExit::Held(&guardian),
         Running::WaitUntil(left(ended, PROCESSES_LIMIT)),
-    )
-    .unwrap_or_else(Logs::Failed);
-    // Finishing has no bound: the video is stopped, the logs finalized and
-    // sealed and the video joined, however long each takes.
-    let join = match level {
-        Level::Video => crate::join::join(&folder),
+    );
+    let by = By::Recorder {
+        level: level.name().to_owned(),
+        capture: video_end.map(|end| format!("{end:?}")),
+    };
+    // Finishing has no bound: the video is stopped and joined and the logs
+    // finalized and sealed, however long each takes.
+    finish(&folder, token, by, finalized, |folder| match level {
+        Level::Video => crate::join::join(folder),
         Level::Detailed => Join::NotAtThisLevel,
-    };
-    let account = Account {
-        by: By::Recorder {
-            level: level.name().to_owned(),
-            capture: video_end.map(|end| format!("{end:?}")),
-        },
-        logs,
-        video: join,
-    };
-    write_account(token, &account, &folder.join("recorder.jsonl"))
+    })
 }

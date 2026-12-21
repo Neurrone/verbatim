@@ -11,6 +11,7 @@ When a process Core started crashes natively, Core saves a minidump of it beside
 - The readers' job allows breakaway, which a snapshot needs ("Security").
 - A hung reader Core ends leaves its call stacks too, not only a crashed one.
 - Crash dumps and requested dumps share one count, of 2. A dump is everything saved at one moment, Core's and all its readers' files together, so it counts once.
+- In a recorded run a crash's minidump, a child's or Core's own, lies beside the recording's database, which lists it with its other extra files, and does not count towards the 2.
 - This work lands before any recording is made.
 
 ## The model
@@ -38,13 +39,14 @@ Shared code moves from `verbatim_process::guardian` to `verbatim_process::crash`
 | Snapshot | `guardian/snapshot.rs` | `crash/snapshot.rs`, shared |
 | Answering: read the record, snapshot, set `taken` | the guardian's `snapshot_wanted` | `CrashLink::answer(process)`, shared; it returns what happened and each parent logs it: the guardian a defect, as now, Core `info` |
 | The dump thread | `DumpWorker` in the guardian; a new thread for each dump in Core's shell | `crash/writer.rs`: one `DumpWriter`, shared |
-| Writing one dump, its name and its count | `run/dumps.rs` for `.dmp`; `recording/dump.rs` for folders | `recording/dump.rs` alone writes both, shared |
+| Writing one dump into the dumps folder, its name and its count | `run/dumps.rs` for `.dmp`; `recording/dump.rs` for folders | `recording/dump.rs` alone writes both, shared |
+| A minidump's name in a recording's folder, and its parse | `CrashDump` (`crates/verbatim-recording/src/extra.rs`), used by the guardian | the same, used by Core too |
 
 | Difference | Guardian and Core | Core and its children | Reason |
 | --- | --- | --- | --- |
 | What waits on `asked` | the guardian's one loop | the thread pool | the guardian's loop has no other urgent work; Core's thread decides speech and must not stop for milliseconds |
 | Ending a child that asked and did not exit in `CRASH_EXIT_BOUND`, 2 seconds, now shared | the guardian's loop has the time | an ender | Core's thread learns nothing of a crash |
-| The writer's finish at the parent's exit | waits until written | waits until Core's exit deadline | the guardian has nothing left to hold up; one `finish(until)` serves both |
+| The writer's finish at the parent's exit | waits at most 30 seconds (`DUMPS_LIMIT`) | waits until Core's exit deadline | the guardian holds up only the recording's seal, which a write that never returned would hold for good; one `finish(until)` serves both |
 | When the dump is written | after the next Core has started | at the child's exit | the writer has its own thread, so the replacement does not wait for it |
 | Sections beside it | Core's | the child's, Core's and every live child's | as now (`docs/design/trace.md`, "4. Dumps") |
 
@@ -81,12 +83,14 @@ The reason travels in the exit code, so the table keeps no flag: `Unwanted` ends
 
 An exit is dumped when its end is a defect, or Core ended it and it was not unwanted, or `asked` is set. The name's reason is the end's, as now. Where the end is a clean one, which has none, it is `crashed-then-ended` if the page holds a record and `hung-then-ended` if not.
 
+The rule is the same in a recorded run, for the minidump alone: `dumps_at` admits a recording's folder as it does the dumps folder.
+
 ## 4. Sequences
 
 - **A crash:** filter, `asked`, snapshot, `taken`, the child ends with `0xC0000005`, its pipe ends, Core closes it, its exit is read as `Crashed`, the files are written, the replacement starts. **With Core's thread stuck,** the pool still answers and the child ends; if the guardian ends Core, the snapshot goes with it and the child's dump is lost; Core's own is kept.
 - **Core is dead:** its end begins every reader's teardown, where a native crash is likelier, so this is not rare. The filter's wait ends with Core's process and the child ends at once, so the next Core is not held up. The same code runs in Core, waiting on the guardian: it gains nothing there, since the guardian's end closes the job that kills Core, but it is one implementation.
 - **Core is quitting:** the pool answers until Core ends. The exit and the dump are waited for within `EXIT_LIMIT`, 2 seconds, as now.
-- **Two threads of one child crash:** the first claims, the second parks. One dump, naming the first. **Several children at once:** each has its own callback. Ten snapshots on ten threads finished in 6.8 ms, at most 10.9. The 2 newest dumps are kept.
+- **Two threads of one child crash:** the first claims, the second parks. One dump, naming the first. **Several children at once:** each has its own callback. Ten snapshots on ten threads finished in 6.8 ms, at most 10.9. The dumps folder keeps the 2 newest dumps; a recording keeps each.
 - **A crash before Core has taken the child in:** the launch's thread arms the watch right after `CreateProcess`, before it posts `Launched`. `asked` is manual-reset, so one set earlier fires as the wait is armed.
 - **A crash before the child has taken its link,** which it does straight after it parses its line: as today, with no minidump. **A malformed `--crash`, or a handle not open:** a reader warns and runs unlinked, as without one, since a lost dump is no reason to lose the reader. Core refuses to start, as now.
 - **A crash during its clean shutdown:** the watch is still armed, so it is dumped, also when the main thread ends the process first with a clean code.
@@ -103,16 +107,17 @@ A process with no link goes on as now, so `Policy::Ends` in a synthesizer host o
 
 ## 6. The dump and the trace as one
 
-Two files, one name, one count: `trace-<time>-<pid>-<n>-<reason>.dmp` beside the folder of that name. This is the guardian's layout, which its tests read; a minidump inside the folder would change them, and a recorded run has no trace folder.
+**In the dumps folder:** two files, one name, one count: `trace-<time>-<pid>-<n>-<reason>.dmp` beside the folder of that name. This is the guardian's layout, which its tests read; a minidump inside the folder would change them.
 
 - `dump::write` takes the minidump and the sections, prunes once, writes the minidump first, each as a part renamed whole.
 - `owner` (`crates/verbatim-recording/src/dump.rs`) counts a `.dmp` as part of its dump, as it does a panicking input. The guardian's own `prune` goes. So the 2 newest **names** are kept, and a name's files are deleted together. For Core this changes one case: a fast fail, which has no `.dmp`, now counts towards the 2.
-- In a recorded run Core writes the `.dmp` alone. `DumpsTo::Recorded` gains the `--dumps` folder, which Core is always given but does not keep there today, and `start` no longer returns early in a recorded run, or with no sections, when there is a minidump. `DumpRecorder` is still answered with the recording's folder.
 - **If the record's exception cannot be read,** `MiniDumpWriteDump` fails and leaves an empty file, but the same snapshot then writes well without it (both measured). So `write_dump` borrows the snapshot instead of consuming it, and the writer tries again with no exception and logs it. This also mends the guardian's dump of a Core that wrote a bad address.
+
+**In a recorded run** there is no trace, since the recording holds it, and the minidump alone goes into the recording's folder, as `crash-<log id>-<reason>.dmp` with the crashed process's own log id. A process ends once, so the name needs no time and no count, and it is never counted or deleted. It is written as `.dmp.part` and renamed whole; a part left there says that a dump was lost. How the recording lists it is in [the recording's design](../../books/dev/src/explanation/design/recording.md), "Extra files". The guardian does this for Core's today (`Dump::Recorded`, `crates/verbatim-guardian/src/run/dumps.rs`). With the one writer, the destination is one enum for both parents: the dumps folder, named, counted and pruned, or the recording's folder. The guardian picks it from `GuardianRecording`, Core from `GenerationRecording`, which `DumpsTo::Recorded` already keeps, so `start` no longer returns early in a recorded run, or with no sections, when there is a minidump. `DumpRecorder` is still answered with the recording's folder.
 
 ## 7. The recording and the replay
 
-- Nothing is recorded and the format does not change. No input, message or item is added. Core's reducer learns nothing of a crash; `EndChild` gains its reason and the longer bound.
+- The logs hold nothing new: no input, message or item is added. The sealed database lists the minidumps beside it, in a table no replay reads, so a recording shared without them still replays. Core's reducer learns nothing of a crash; `EndChild` gains its reason and the longer bound.
 - The snapshot, the watch and the writer are live only: one row in the table of `docs/design/replay-by-types.md`, "carries nothing to Core". A crash replays as it does now: the pipe's end, then the exit with its code. The replay already ignores `EndChild`.
 - When Core's items and effects get one body each, handing over the watch belongs to the live side of "an exit's code", and the ender to the live side of "end a child".
 - A snapshot is logged at `info`. The child's end already logs the defect, and a second would be a second logged error, whose `ErrorLogged` item reaches Core and plays its sound.
@@ -158,18 +163,20 @@ Each new one is shown failing once:
 - **Order:** a child crashes and exits while the test's Core thread is held on a channel; a child sets `asked` before its watch is armed, the launch held the same way.
 - **Hostile page:** bad words, and a valid record with an unreadable address; both leave a `.dmp`. Broken by: no second try.
 - **A host's limits:** a child in a job of one process, with child processes refused, is snapshotted and cannot start one. **Pruning:** a unit test of `stale`, that a name's `.dmp`, folder and inputs go together and count as one.
+- **A recorded run:** a listener's crash leaves its `.dmp` beside the database and none in the dumps folder, whose 2 older dumps are still there. Core's own has its test (`a_crash_in_a_recorded_run_lies_beside_its_recording_which_lists_it`).
 - **End to end:** the existing `fault crash-listener` and `fault crash-outposts` scenarios find the `.dmp`.
 
 ## 11. Steps
 
 1. **Why a child is ended,** for today's trace dumps, alone: `EndWhy`, the second code, the dump rule. Built.
 2. **The move.** The crash parts to `verbatim_process::crash`, `CrashLink` with `--crash` for Core, the wait on the parent. No other change in behaviour. Built.
-3. **One writer.** `DumpWriter` for both parents, one name and count, the second try, the recorded run's folder. About 280 lines change, and Core's per-dump threads go.
-4. **The children.** The link in the readers' lines and `launch_kept`, the watch, the ender, the bound, the job's flag, `unwaited`, the hook's call. About 400 lines and 450 of tests.
+3. **A recording's extra files.** Their names, the list in the database, the seal after the video's join, and Core's own minidump in the recording's folder. Built.
+4. **One writer.** `DumpWriter` for both parents, one name and count, the second try, one destination. About 280 lines change, and Core's per-dump threads go.
+5. **The children.** The link in the readers' lines and `launch_kept`, the watch, the ender, the bound, the job's flag, `unwaited`, the hook's call. About 400 lines and 450 of tests.
 
 The filter keeps Windows Error Reporting away as it is installed (`error_reporting::keep_away`), and each process follows the setting once its line or settings are read; the move keeps that order. The readers' lines share one `common`, which holds `--windows-crash-dumps` and is where `--crash` goes.
 
-Steps 1 and 4 touch `children.rs`, `launch.rs` and `launches.rs`, which the replay work's bodies step also rewrites, so they land before it starts or after it ends. ADR 0010, [the crash trace](trace.md)'s section 4 and [the security model](security-model.md) change with their steps.
+Why a child is ended and the children's step touch `children.rs`, `launch.rs` and `launches.rs`, which the replay work's bodies step also rewrites, so they land before it starts or after it ends. ADR 0010, [the crash trace](trace.md)'s section 4 and [the security model](security-model.md) change with their steps.
 
 ## Tables
 
@@ -214,7 +221,7 @@ Steps 1 and 4 touch `children.rs`, `launch.rs` and `launches.rs`, which the repl
 
 - A fast fail's stacks, and any end that runs no filter; the native stack of a caught panic; a crash before the child has taken its link, and a child's snapshot when Core dies or reaches its exit bound before it is written.
 - The minidump of a child whose snapshot takes over 500 ms. Later dumps, if one `.dmp` or trace write never returns: the one writer is stuck, and Core's exit still ends at its bound. The guardian has this limit today.
-- Older dumps: requested, crash and hang dumps share one count of 2.
+- Older dumps in the dumps folder: requested, crash and hang dumps share one count of 2. Nothing caps a recording's: each is about 90 KB, and Core's restarts are capped by the breaker and the readers' slowed by their backoff.
 
 ## Measurements
 

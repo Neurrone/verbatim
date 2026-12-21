@@ -14,6 +14,7 @@
 //! Tier: vocabulary, of original code, depending on `rusqlite` with SQLite compiled in. Only the recording process and the tools that read a sealed recording link it, so Core, the readers and the guardian carry no SQLite. Start reading at `seal_folder` and `load`.
 //!
 //! - `seal_folder` seals only a folder whose logs are all finalized, and refuses one holding `markers.jsonl`, for which the database has no table. It writes `recording.sqlite.part` in one transaction, closes the connection, renames it, and only then deletes the logs' segments, `video.jsonl` and the `blobs` folder; a seal that fails keeps every file but the part file.
+//! - The files that stay beside the database, crash dumps and the video's (`verbatim_recording::extra`), are listed in its table `file` with what each is, whose, when it was made and its size, as the folder held them at the seal; so whatever makes one ends before the seal. `print_files` says which are missing, changed or not listed. `load` never reads the table, so a database shared alone loads.
 //! - `load` rebuilds the same `verbatim_recording::load::Folder` the live loader gives, checking each log by the loader's own rules, so the replay replays alike from either.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -30,10 +31,12 @@
 )]
 #![forbid(unsafe_code)]
 
+mod files;
 mod read;
 mod schema;
 mod write;
 
+pub use files::{Beside, Files, ListedFile, files, print_files};
 pub use read::{LoadDbError, load, print_lines};
 pub use write::{SealFolderError, seal_folder};
 
@@ -43,6 +46,10 @@ use verbatim_recording::video::{Video, load_video};
 
 /// The sealed recording's name in its folder.
 pub const DATABASE: &str = "recording.sqlite";
+
+/// The recording process's account of the folder, which it writes last, once
+/// the database is sealed, so no database lists it.
+const ACCOUNT: &str = "recorder.jsonl";
 
 /// The name a database is written under until it is whole.
 pub const DATABASE_PART: &str = "recording.sqlite.part";

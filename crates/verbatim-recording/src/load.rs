@@ -51,6 +51,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::blob::Hash;
+use crate::extra::Extra;
 use crate::ids::LogId;
 use crate::line::{Exit, Header, HeaderLine, Line, VERSION};
 
@@ -198,32 +199,27 @@ impl SegmentName {
     }
 }
 
-/// The files of a recording's folder that are not segments, by name: the
-/// runner's markers, the recording process's record, the sealed recording
-/// and the file it is written under until it is whole, and the video
-/// level's files.
-const NAMED_ENTRIES: [&str; 11] = [
+/// The files of a recording's folder that sealing takes into the database
+/// or that sealing itself makes, by name: the runner's markers, the
+/// recording process's account, the sealed recording and the file it is
+/// written under until it is whole, and the video's lines.
+const NAMED_ENTRIES: [&str; 6] = [
     "markers.jsonl",
     "recorder.jsonl",
     "recorder.jsonl.part",
     "recording.sqlite",
     "recording.sqlite.part",
     "video.jsonl",
-    "video-capture.mp4",
-    "video.mp4",
-    "video.mp4.part",
-    "video-capture.log",
-    "video-join.log",
 ];
 
 /// What an entry of a recording's folder is: the one rule for what a
 /// folder may hold.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {
     /// A segment of a log.
     Segment(SegmentName),
-    /// A Core generation's sound file, `speech-core-<pid>-<generation>.wav`.
-    Sound(LogId),
+    /// A file that stays beside the database, which lists it.
+    Extra(Extra),
     /// The blob store, the folder [`BLOBS`].
     Store,
     /// One of the folder's named files.
@@ -241,16 +237,9 @@ impl Entry {
         if name == BLOBS {
             return Some(Self::Store);
         }
-        if let Some(log) = name
-            .strip_prefix("speech-")
-            .and_then(|rest| rest.strip_suffix(".wav"))
-        {
-            return match log.parse::<LogId>().ok()? {
-                core @ LogId::Core { .. } => Some(Self::Sound(core)),
-                LogId::Guardian | LogId::Reader { .. } => None,
-            };
-        }
-        SegmentName::parse(name).map(Self::Segment)
+        Extra::parse(name)
+            .map(Self::Extra)
+            .or_else(|| SegmentName::parse(name).map(Self::Segment))
     }
 }
 
@@ -539,7 +528,7 @@ pub fn segment_files(
             .ok_or_else(|| LoadError::Stray(path.clone()))?;
         let segment = match Entry::parse(name) {
             Some(Entry::Segment(segment)) => segment,
-            Some(Entry::Sound(_) | Entry::Named | Entry::Store) => continue,
+            Some(Entry::Extra(_) | Entry::Named | Entry::Store) => continue,
             None => return Err(LoadError::Stray(path)),
         };
         logs.entry(segment.log)

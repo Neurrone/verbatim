@@ -32,7 +32,14 @@ pub enum LoadDbError {
         /// Why.
         why: String,
     },
-    /// Writing the view out failed.
+    /// The database's folder could not be listed.
+    Folder {
+        /// The folder.
+        path: std::path::PathBuf,
+        /// Why.
+        error: std::io::Error,
+    },
+    /// Writing the lines or the list out failed.
     Out(std::io::Error),
 }
 
@@ -42,6 +49,7 @@ impl fmt::Display for LoadDbError {
             Self::Database(error) => write!(f, "the database: {error}"),
             Self::Load(error) => error.fmt(f),
             Self::Row { table, row, why } => write!(f, "{table}, row {row}: {why}"),
+            Self::Folder { path, error } => write!(f, "{}: {error}", path.display()),
             Self::Out(error) => write!(f, "writing the lines: {error}"),
         }
     }
@@ -56,7 +64,7 @@ impl From<rusqlite::Error> for LoadDbError {
 }
 
 /// A sealed database, opened to read.
-fn open(path: &Path) -> Result<Connection, LoadDbError> {
+pub(crate) fn open(path: &Path) -> Result<Connection, LoadDbError> {
     Ok(Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,

@@ -5,7 +5,9 @@
 //! an index. A `line` row's `thread` is null for a line the finalizing
 //! wrote, which no thread did; its `body` is null for a call, whose
 //! content is its `call` row's shape, and for an answer, which its call's
-//! row holds.
+//! row holds. A `file` row is a file that lies beside the database: its
+//! `process` names the log of the process it is of and is null for the
+//! video's files, and its `t` is on the lines' own scale.
 
 /// The schema, run once on a new database.
 pub(crate) const SCHEMA: &str = "
@@ -38,6 +40,13 @@ CREATE TABLE call (
 );
 CREATE TABLE video (place INTEGER PRIMARY KEY, json TEXT NOT NULL);
 CREATE TABLE video_cut (bytes INTEGER NOT NULL);
+CREATE TABLE file (
+    name TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    process TEXT,
+    t INTEGER NOT NULL,
+    bytes INTEGER NOT NULL
+);
 CREATE TABLE blob (hash TEXT NOT NULL, bytes BLOB NOT NULL);
 ";
 

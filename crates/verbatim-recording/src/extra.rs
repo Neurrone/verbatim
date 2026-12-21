@@ -1,0 +1,244 @@
+//! A recording's extra files: those that lie beside its database and are
+//! not sealed into it, a crash's minidump and the video's files. Each is
+//! named here, by one function, and its name parsed here, by one parser,
+//! for whoever writes one, seals the folder or reads the list back.
+
+use std::fmt;
+
+use crate::ids::LogId;
+
+/// One of a recording's extra files, as its name says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Extra {
+    /// The minidump of a process that crashed or was ended hung.
+    Dump(CrashDump),
+    /// The video with its sound, `video.mp4`.
+    Video,
+    /// The video a join that ended midway was writing, `video.mp4.part`.
+    UnfinishedVideo,
+    /// The screen's capture, `video-capture.mp4`, kept where no join
+    /// succeeded.
+    Capture,
+    /// A Core generation's sound file, `speech-core-<pid>-<generation>.wav`,
+    /// kept where no join took it.
+    Sound(LogId),
+    /// What ffmpeg wrote as it encoded the capture, `video-capture.log`.
+    CaptureLog,
+    /// What ffmpeg wrote as it joined the video, `video-join.log`.
+    JoinLog,
+}
+
+/// The files whose name is one word, each with it.
+const NAMED: [(&str, Extra); 5] = [
+    ("video.mp4", Extra::Video),
+    ("video.mp4.part", Extra::UnfinishedVideo),
+    ("video-capture.mp4", Extra::Capture),
+    ("video-capture.log", Extra::CaptureLog),
+    ("video-join.log", Extra::JoinLog),
+];
+
+impl Extra {
+    /// The extra file named `name`; none for any other name.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        if let Some((_, named)) = NAMED.iter().find(|(known, _)| *known == name) {
+            return Some(named.clone());
+        }
+        if let Some(log) = name
+            .strip_prefix("speech-")
+            .and_then(|rest| rest.strip_suffix(".wav"))
+        {
+            return match log.parse::<LogId>().ok()? {
+                core @ LogId::Core { .. } => Some(Self::Sound(core)),
+                LogId::Guardian | LogId::Reader { .. } => None,
+            };
+        }
+        CrashDump::parse(name).map(Self::Dump)
+    }
+
+    /// Its kind, as the database's `file` table names it.
+    #[must_use]
+    pub const fn kind(&self) -> &'static str {
+        match self {
+            Self::Dump(dump) => match dump.written {
+                Written::Whole => "crash dump",
+                Written::Unfinished => "unfinished crash dump",
+            },
+            Self::Video => "video",
+            Self::UnfinishedVideo => "unfinished video",
+            Self::Capture => "screen capture without sound",
+            Self::Sound(_) => "sound",
+            Self::CaptureLog => "ffmpeg's log of the capture",
+            Self::JoinLog => "ffmpeg's log of the video's join",
+        }
+    }
+
+    /// The dump it is; none for any other file.
+    #[must_use]
+    pub const fn dump(&self) -> Option<&CrashDump> {
+        match self {
+            Self::Dump(dump) => Some(dump),
+            Self::Video
+            | Self::UnfinishedVideo
+            | Self::Capture
+            | Self::Sound(_)
+            | Self::CaptureLog
+            | Self::JoinLog => None,
+        }
+    }
+
+    /// The process it is of; none for the video's files.
+    #[must_use]
+    pub const fn process(&self) -> Option<LogId> {
+        match self {
+            Self::Dump(dump) => Some(dump.log),
+            Self::Sound(log) => Some(*log),
+            Self::Video
+            | Self::UnfinishedVideo
+            | Self::Capture
+            | Self::CaptureLog
+            | Self::JoinLog => None,
+        }
+    }
+}
+
+/// Whether a dump's file was written to its end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Written {
+    /// It was, and then named.
+    Whole,
+    /// Its writer ended or failed midway: it keeps its part's name, and
+    /// says that a dump was lost.
+    Unfinished,
+}
+
+/// A process's minidump in a recording's folder,
+/// `crash-<log id>-<reason>.dmp`, with `.part` after it until it is whole.
+/// A process ends once, so its log id makes the name unique in the folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CrashDump {
+    /// The dumped process's log.
+    log: LogId,
+    /// Why it was dumped: lowercase words joined by hyphens.
+    reason: String,
+    /// Whether it is whole.
+    written: Written,
+}
+
+impl CrashDump {
+    /// The whole dump of the process `log`, made for `reason`; none for the
+    /// guardian, which nobody dumps, and for a reason that is not lowercase
+    /// words joined by hyphens.
+    #[must_use]
+    pub fn new(log: LogId, reason: &str) -> Option<Self> {
+        let words = reason
+            .split('-')
+            .all(|word| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_lowercase()));
+        match log {
+            LogId::Core { .. } | LogId::Reader { .. } if words => Some(Self {
+                log,
+                reason: reason.to_owned(),
+                written: Written::Whole,
+            }),
+            LogId::Guardian | LogId::Core { .. } | LogId::Reader { .. } => None,
+        }
+    }
+
+    /// The same dump while it is being written.
+    #[must_use]
+    pub fn unfinished(&self) -> Self {
+        Self {
+            written: Written::Unfinished,
+            ..self.clone()
+        }
+    }
+
+    /// Why the process was dumped.
+    #[must_use]
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    /// The dump whose file is named `name`; none for any other name.
+    fn parse(name: &str) -> Option<Self> {
+        let rest = name.strip_prefix("crash-")?;
+        let (stem, written) = match rest.strip_suffix(".dmp.part") {
+            Some(stem) => (stem, Written::Unfinished),
+            None => (rest.strip_suffix(".dmp")?, Written::Whole),
+        };
+        // Both a log id and a reason hold hyphens. A log id is of three
+        // parts for Core and of four for a reader, and none parses as both.
+        let hyphens: Vec<usize> = stem.match_indices('-').map(|(at, _)| at).collect();
+        [2, 3].into_iter().find_map(|last| {
+            let (log, reason) = stem.split_at_checked(*hyphens.get(last)?)?;
+            let dump = Self::new(log.parse().ok()?, reason.strip_prefix('-')?)?;
+            let dump = Self { written, ..dump };
+            // A number written otherwise, as with a leading zero, is no name
+            // of ours.
+            (dump.to_string() == name).then_some(dump)
+        })
+    }
+}
+
+impl fmt::Display for CrashDump {
+    /// The file's name.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let part = match self.written {
+            Written::Whole => "",
+            Written::Unfinished => ".part",
+        };
+        write!(f, "crash-{}-{}.dmp{part}", self.log, self.reason)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A dump's name reads back as the dump it was made from, Core's and a
+    /// reader's, whole and as a part, its reason of one word or several.
+    #[test]
+    fn a_crash_dumps_name_reads_back() {
+        for (log, reason, name) in [
+            ("core-7-2", "crash", "crash-core-7-2-crash.dmp"),
+            (
+                "listener-9-2-1",
+                "hung-then-ended",
+                "crash-listener-9-2-1-hung-then-ended.dmp",
+            ),
+        ] {
+            let log: LogId = log.parse().unwrap();
+            let dump = CrashDump::new(log, reason).unwrap();
+            assert_eq!(dump.to_string(), name);
+            let part = dump.unfinished();
+            assert_eq!(part.to_string(), format!("{name}.part"));
+            for (dump, name) in [(dump, name.to_owned()), (part, format!("{name}.part"))] {
+                let read = Extra::parse(&name).unwrap();
+                assert_eq!(read, Extra::Dump(dump.clone()));
+                assert_eq!(read.process(), Some(log));
+                assert_eq!(dump.reason(), reason);
+            }
+        }
+    }
+
+    /// A name that is no dump's is refused: the guardian's, one with no
+    /// reason, one whose log or reason is malformed, and one of the dumps
+    /// folder's.
+    #[test]
+    fn a_name_that_is_no_dumps_is_refused() {
+        for name in [
+            "crash-guardian-crash.dmp",
+            "crash-core-7-2.dmp",
+            "crash-core-7-2-.dmp",
+            "crash-core-7-0-crash.dmp",
+            "crash-core-07-2-crash.dmp",
+            "crash-listener-9-2-crash.dmp",
+            "crash-core-7-2-Crash.dmp",
+            "crash-core-7-2-crash.dmp.tmp",
+            "core-20261221T101010123-7-0-crash.dmp",
+        ] {
+            assert_eq!(Extra::parse(name), None, "{name}");
+        }
+        assert_eq!(CrashDump::new(LogId::Guardian, "crash"), None);
+    }
+}

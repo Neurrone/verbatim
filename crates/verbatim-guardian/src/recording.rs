@@ -197,6 +197,14 @@ impl GuardianRecording {
         }
     }
 
+    /// The run's recording's folder; none when it does not record.
+    pub fn folder(&self) -> Option<&Path> {
+        match self {
+            Self::On { folder, .. } => Some(folder),
+            Self::Off => None,
+        }
+    }
+
     /// Whether it waits for the recording process before Core's first
     /// generation, and how long.
     pub fn awaits(&self) -> Option<std::time::Duration> {

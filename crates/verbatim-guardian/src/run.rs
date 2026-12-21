@@ -28,7 +28,7 @@ use crate::logic::{
     Session, Then, Verdict,
 };
 
-use dumps::{DumpWorker, Minidump};
+use dumps::{DUMPS_LIMIT, DumpWorker, Minidump};
 pub use flag::{Flag, clear_flag, raise_flag};
 use generations::{CoreRun, DeadGeneration};
 
@@ -37,7 +37,7 @@ use generations::{CoreRun, DeadGeneration};
 pub struct Options {
     /// Core's executable.
     pub core: PathBuf,
-    /// The folder dumps of Core are written to.
+    /// The folder dumps of Core are written to in a run that does not record.
     pub dumps: PathBuf,
     /// The run's recording.
     pub recording: GuardianRecording,
@@ -208,7 +208,7 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
         };
         let ended = guardian.serve();
         guardian.options.recording.read_exit();
-        guardian.dumps.finish();
+        guardian.dumps.finish(DUMPS_LIMIT);
         ended
     })?;
     guardian
