@@ -110,7 +110,7 @@ A dump replays each process from a whole checkpoint in the window: each part is 
 | Process | Part | Owner, and when | Holds |
 | --- | --- | --- | --- |
 | Core | root | Core's thread, at a quiet turn | `Core` through `saved`; the shell's facts the replay's `Replaying` (`crates/verbatim-scenario-replay/src/core.rs`) rebuilds only from calls and items before the checkpoint, each by recording id (`crates/verbatim-core-shell-logic/src/checkpoint.rs`): each child the shell's table holds, by generation, with its log, its pipe's next place to write or broken, and whether Core closed its pipe; and the ignored processes (`Ignored`, held from Core's start); and the thread table: each numbered thread's `ThreadStart`, which `Log` keeps under its lock as each `thread` line is written |
-| reader | root | its main thread, at a quiet turn | the root's saved form with the outbox's data and no delivery, its shell's neutral half, the listener's probes of the last half second (plain data, `verbatim_model::objects::Probe`), the listener's desktop WinEvent hooks, and the thread table. Elements are their recording ids, since `Held<T>` serializes as its `ObjectRef`. |
+| reader | root | its main thread, at a quiet turn | the root's saved form with the outbox's data and no delivery, its shell's facts (`ShellFacts`: the places of the next message on its pipe from Core and of its own next message to Core), the listener's probes of the last half second (plain data, `verbatim_model::objects::Probe`), the listener's desktop WinEvent hooks, and the thread table. Elements are their recording ids, since `Held<T>` serializes as its `ObjectRef`. |
 | reader | worker | each worker at a post, at its `Checkpoint` item, between jobs | its arena, each slot's recording id. It empties its call caches as it writes (below). |
 | reader | registrations | the registration thread, at its `Checkpoint` item | each live registration of the `Registrar`: its kind, its route, its element's and handler's recording ids |
 
@@ -372,7 +372,7 @@ None. The ring and the checkpoints are the roadmap's items, and the lock-free re
 | A child's section | Core's shell's child record, the child's own handle and view, any dump thread | at the last of those |
 | A dump thread | Core's shell's `Dumping` | at its write's end, joined; at Core's exit waited for within `EXIT_LIMIT` before the control plane's last writes; or, still writing at that bound, with Core's process |
 | A checkpoint | its lines in the ring | when overwritten |
-| A reader's `Checkpoint` item | a worker's channel, or the registration thread's queue | taken between two jobs or items; dropped unwritten with a worker's channel at its end |
+| A reader's `Checkpoint` item | a worker's channel, or the registration thread's queue | taken between two jobs or items; taken and not written by a worker whose job panicked or a registrar that panicked; dropped unwritten with a worker's channel at its end |
 | A panic slot's input | the slot | at the ninth later panic of its process, or with the section |
 
 ### Failures
