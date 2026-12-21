@@ -3,18 +3,20 @@
 //! functions, [`MiniDumpWriteDump`](https://learn.microsoft.com/en-us/windows/win32/api/minidumpapiset/nf-minidumpapiset-minidumpwritedump)
 //! among them, as single-threaded. It starts at the first dump, at a priority
 //! below normal, and its owner ends it at the process's exit with
-//! [`DumpWriter::finish`]. A dump that fails is logged and not tried again.
+//! [`DumpWriter::finish`], which lends it the waiting thread's priority. A
+//! dump that fails is logged and not tried again.
 
 use std::convert::Infallible;
 use std::io;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, Sender, channel};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 use verbatim_log::{self as log, Category};
 use verbatim_win32::threads::MayBlock;
 
 use crate::recording::dump::{Dump, Written, write};
-use crate::scheduling::{ThreadPriority, prioritize_role};
+use crate::scheduling::{lend_priority, put_in_background};
 
 /// A process's dump thread, started at its first dump.
 #[derive(Debug, Default)]
@@ -32,8 +34,13 @@ enum State {
         /// Closes once the last dump sent is told, and so every one, since
         /// the thread tells them in the order they were sent.
         last: Receiver<Infallible>,
+        /// The thread, to lend it a priority.
+        thread: JoinHandle<()>,
     },
 }
+
+/// The thread's role, as a refused priority's line names it.
+const ROLE: &str = "dump";
 
 /// A dump sent to the thread, and who is told what became of it.
 struct Sent {
@@ -83,10 +90,10 @@ impl DumpWriter {
             told: Box::new(told),
             untold: Untold(untold),
         };
-        let sender = match std::mem::take(&mut self.0) {
-            State::Running { sender, .. } => sender,
+        let (sender, thread) = match std::mem::take(&mut self.0) {
+            State::Running { sender, thread, .. } => (sender, thread),
             State::Unstarted => match spawn() {
-                Ok(sender) => sender,
+                Ok(started) => started,
                 Err(error) => {
                     log::defect!(
                         Category::Processes,
@@ -99,13 +106,28 @@ impl DumpWriter {
         if let Err(SendError(_sent)) = sender.send(sent) {
             log::defect!(Category::Processes, "the dump thread has ended; no dump");
         }
-        self.0 = State::Running { sender, last };
+        self.0 = State::Running {
+            sender,
+            last,
+            thread,
+        };
+    }
+
+    /// Runs the thread at the caller's priority from here on, since the
+    /// process's exit has begun and waits for it: below normal, it waits for
+    /// seconds while every processor has other work, past Core's bound.
+    pub fn hurry(&self) {
+        if let State::Running { thread, .. } = &self.0 {
+            lend_priority(ROLE, thread);
+        }
     }
 
     /// Waits until `until` for every dump sent to be written and told. A
     /// bound already past asks only whether each has been. It is bounded
     /// because a write that never returned would hold the process's exit.
+    /// The thread is hurried first ([`Self::hurry`]).
     pub fn finish(self, until: Instant) -> WriterEnd {
+        self.hurry();
         let State::Running { last, .. } = &self.0 else {
             return WriterEnd::Done;
         };
@@ -118,11 +140,10 @@ impl DumpWriter {
 }
 
 /// Starts the dump thread, which ends once what is sent to it can no longer
-/// come, giving what sends to it.
-fn spawn() -> io::Result<Sender<Sent>> {
+/// come, giving what sends to it and the thread.
+fn spawn() -> io::Result<(Sender<Sent>, JoinHandle<()>)> {
     let (sender, receiver) = channel::<Sent>();
-    let _thread = MayBlock::spawn("verbatim-dump", move |_| {
-        prioritize_role("dump", ThreadPriority::BelowNormal);
+    let thread = MayBlock::spawn("verbatim-dump", move |_| {
         // The count of its dumps, which keeps their names apart.
         for (n, sent) in (0_u64..).zip(receiver) {
             let Sent { dump, told, untold } = sent;
@@ -132,7 +153,8 @@ fn spawn() -> io::Result<Sender<Sent>> {
             drop(untold);
         }
     })?;
-    Ok(sender)
+    put_in_background(ROLE, &thread);
+    Ok((sender, thread))
 }
 
 /// Logs what became of a dump.

@@ -56,7 +56,7 @@ Shared code moves from `verbatim_process::guardian` to `verbatim_process::crash`
 | --- | --- | --- |
 | Every snapshot | a pool callback in Core | nothing but the child |
 | Ending a hung child, or one that asked and stays | the ender, a short-lived `MayBlock` thread | that child's end: about 3 ms, at most 500 |
-| Writing dumps | one below-normal thread in Core, started at the first dump | later dumps |
+| Writing dumps | one thread in Core, started at the first dump, below normal priority until Core's exit begins, then at Core's thread's own (Claude, 2026-12-22) | later dumps |
 
 - **Not Core's thread:** a snapshot takes 2 to 10 ms, on the speech path. **Nor the dump thread:** it may be copying 64 MB for each process while a child waits. **Nor the I/O thread:** it would stop reading every reader's messages.
 - **One dump thread, not one for each dump** (`DumpWriter`, `crates/verbatim-process/src/crash/writer.rs`): Microsoft documents DbgHelp's functions as single-threaded, and two children can crash together, so dumps never overlap each other. They can still overlap the backtrace a panic hook captures on another thread. In Core and the guardian that process is then ending; it is accepted. `DumpRecorder`'s answer travels with its dump. A dump that fails is logged and not tried again.

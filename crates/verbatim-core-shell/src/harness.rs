@@ -169,6 +169,15 @@ pub enum Fault {
     /// exiting, with no crash handshake: `core:fast-fail-at-exit`, taken by
     /// [`Fault::at_exit`].
     FastFailAtExit,
+    /// Each dump asked for, once it is written, held back from its asker
+    /// until Core exits: `core:hold-dumps-to-exit`, taken by the shell's
+    /// dumps, so that a test puts Core's quit before a dump's answer
+    /// whatever the machine's speed.
+    HoldDumpsToExit,
+    /// Each dump asked for, once it is written, held back from its asker for
+    /// good, as a write that never returns: `core:hold-dumps`, taken by the
+    /// shell's dumps.
+    HoldDumps,
 }
 
 impl Fault {
@@ -189,6 +198,8 @@ impl Fault {
                 ("hang-start", Self::HangStart),
                 ("crash-at-exit", Self::CrashAtExit),
                 ("fast-fail-at-exit", Self::FastFailAtExit),
+                ("hold-dumps-to-exit", Self::HoldDumpsToExit),
+                ("hold-dumps", Self::HoldDumps),
             ],
         )?;
         Ok(parsed.unwrap_or(Self::None))
@@ -209,7 +220,7 @@ impl Fault {
         match self {
             Self::CrashAtExit => act(acts, TestFault::Crash),
             Self::FastFailAtExit => act(acts, TestFault::FastFail),
-            Self::None | Self::HangStart => {}
+            Self::None | Self::HangStart | Self::HoldDumpsToExit | Self::HoldDumps => {}
         }
     }
 }
@@ -232,6 +243,11 @@ mod tests {
         assert_eq!(parsed("core:hang-start"), Ok(Fault::HangStart));
         assert_eq!(parsed("core:crash-at-exit"), Ok(Fault::CrashAtExit));
         assert_eq!(parsed("core:fast-fail-at-exit"), Ok(Fault::FastFailAtExit));
+        assert_eq!(
+            parsed("core:hold-dumps-to-exit"),
+            Ok(Fault::HoldDumpsToExit)
+        );
+        assert_eq!(parsed("core:hold-dumps"), Ok(Fault::HoldDumps));
         assert_eq!(parsed("guardian:panic"), Ok(Fault::None));
         assert_eq!(Fault::parse(None), Ok(Fault::None));
         assert!(parsed("core:panic-core").is_err());

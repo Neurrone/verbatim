@@ -361,9 +361,14 @@ impl Guardian {
 
     /// Waits until the GUIs of the launch's first `cores` Cores are up.
     fn gui_up(&mut self, cores: usize) {
-        const UP: &str = "Verbatim's frame and menu are up";
-        while self.log.iter().filter(|line| line.contains(UP)).count() < cores {
-            self.expect(UP);
+        self.expect_count("Verbatim's frame and menu are up", cores);
+    }
+
+    /// Waits until `count` lines holding `needle` have been read, those read
+    /// before among them.
+    fn expect_count(&mut self, needle: &str, count: usize) {
+        while self.log.iter().filter(|line| line.contains(needle)).count() < count {
+            self.expect(needle);
         }
     }
 

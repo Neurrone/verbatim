@@ -133,6 +133,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             );
         }
         self.fault.at_exit(&mut self.acts);
+        self.dumps.exiting();
         #[expect(
             clippy::arithmetic_side_effects,
             clippy::disallowed_methods,

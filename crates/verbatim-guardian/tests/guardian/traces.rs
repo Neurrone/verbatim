@@ -389,22 +389,16 @@ fn two_dumps_asked_at_once_are_each_written_and_answered() {
     assert_eq!(guardian.exited(), 0);
 }
 
-/// `DumpRecorder` on one connection, then `Quit` on another, the dump's
-/// request read first since its bytes reached the plane first: Core's
-/// exit waits for its dump thread, so the dump is answered before the
-/// connection closes, its folder is whole, and no part is left. A
-/// connection's own requests are answered one at a time, so a `Quit` on
-/// the dump's connection would wait for its answer.
+/// `DumpRecorder` on one connection, its dump written and held back from its
+/// answer, then `Quit` on another, whose exit lets the dump go: the dump is
+/// answered before the connection closes, its folder is whole, and no part is
+/// left. A connection's own requests are answered one at a time, so a `Quit`
+/// on the dump's connection would wait for its answer.
 #[test]
-fn a_dump_asked_as_core_quits_is_written_and_answered() {
+fn a_dump_unanswered_as_core_quits_is_answered() {
     let names = Names::new("dump-quit");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    client
-        .send(Request::DumpRecorder)
-        .expect("the dump is asked");
+    let mut guardian = Guardian::start(&names, &[], Some("core:hold-dumps-to-exit"));
+    let mut client = a_dump_held(&names, &mut guardian);
     quit(&names);
     let path = loop {
         match client.next_frame() {
@@ -417,12 +411,54 @@ fn a_dump_asked_as_core_quits_is_written_and_answered() {
         }
     };
     assert_eq!(guardian.exited(), 0);
-    let record = record(&path);
-    assert_one_generation(&record);
-    let parts: Vec<String> = names
-        .dumps()
-        .into_iter()
-        .filter(|name| name.ends_with(PART))
-        .collect();
-    assert_eq!(parts, Vec::<String>::new());
+    assert_one_generation(&record(&path));
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert_eq!(names.dumps(), [name], "the whole dump, and no part");
+    let log = guardian.whole_log();
+    let held = |line: &String| line.contains("a dump held for a test is answered");
+    assert!(log.iter().any(held), "it was not held:\n{log:#?}");
+    let left = |line: &String| line.contains(LEFT_AT_THE_BOUND);
+    assert!(!log.iter().any(left), "{log:#?}");
+}
+
+/// A dump still held at Core's exit bound is given up: Core says so in its
+/// log and ends as at any quit, and the connection closes with no answer.
+#[test]
+fn a_dump_held_past_cores_exit_bound_is_given_up() {
+    let names = Names::new("dump-given-up");
+    let mut guardian = Guardian::start(&names, &[], Some("core:hold-dumps"));
+    let mut client = a_dump_held(&names, &mut guardian);
+    quit(&names);
+    while let Ok(frame) = client.next_frame() {
+        assert!(
+            !matches!(
+                frame,
+                Frame::Reply {
+                    payload: ReplyPayload::DumpRecorder { .. },
+                    ..
+                }
+            ),
+            "{frame:?}"
+        );
+    }
+    guardian.expect(LEFT_AT_THE_BOUND);
+    guardian.expect("Core has quit");
+    assert_eq!(guardian.exited(), 0);
+    assert_no_core_dump(&names);
+}
+
+/// Core's line of a dump it left unfinished at its exit bound.
+const LEFT_AT_THE_BOUND: &str = "a dump was still being written at Core's exit bound";
+
+/// Asks the Core of `guardian`, whose start fault holds dumps, for one, and
+/// waits until it is written: the connection it was asked on.
+fn a_dump_held(names: &Names, guardian: &mut Guardian) -> Client {
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    client
+        .send(Request::DumpRecorder)
+        .expect("the dump is asked");
+    guardian.expect("a dump was written");
+    client
 }

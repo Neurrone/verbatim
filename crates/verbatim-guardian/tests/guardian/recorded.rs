@@ -133,6 +133,9 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
             guardian.expect("decision=Ended(Listener");
             guardian.expect("Crashed(3221225477))");
         }
+        // Before the quit, whose bound on what is still being written is no
+        // part of this test.
+        guardian.expect_count("a minidump was written", 2);
     });
     let files = files(&folder.join(DATABASE)).expect("the recording lists its files");
     let dumps: Vec<&str> = files.listed.iter().map(|(file, _)| &*file.name).collect();

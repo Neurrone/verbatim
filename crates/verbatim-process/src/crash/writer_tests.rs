@@ -14,7 +14,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_test_temp::TempFolder;
 use verbatim_win32::section::Section;
 use windows::Win32::System::Threading::{
-    GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+    GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_HIGHEST,
 };
 
 use super::*;
@@ -22,6 +22,7 @@ use crate::crash::{CrashReason, CrashRecord, Minidump, Snapshot, Stacks};
 use crate::guardian::job::{Access, GenerationJob, ProcessHandle};
 use crate::recording::dump::{Destination, Kind, Named, ToCopy};
 use crate::recording::trace::Traced;
+use crate::scheduling::{ThreadPriority, prioritize_current_thread};
 
 /// How long a test waits for what must come.
 const BOUND: Duration = Duration::from_secs(10);
@@ -121,6 +122,14 @@ fn assert_minidump(path: &Path) {
     assert!(bytes.starts_with(b"MDMP"), "{} is none", path.display());
 }
 
+/// The calling thread's priority.
+fn own_priority() -> i32 {
+    // SAFETY: gives this thread's pseudo-handle; no precondition.
+    let thread = unsafe { GetCurrentThread() };
+    // SAFETY: the pseudo-handle of the calling thread.
+    unsafe { GetThreadPriority(thread) }
+}
+
 /// Two dumps sent at once are written one after the other, in their order,
 /// on one thread below normal priority, and each is told.
 #[test]
@@ -131,12 +140,8 @@ fn dumps_sent_at_once_are_written_in_turn_on_one_thread_and_each_told() {
     for _ in 0..2 {
         let tell = tell.clone();
         writer.write(kept(folder.path(), None), move |written| {
-            // SAFETY: gives this thread's pseudo-handle; no precondition.
-            let thread = unsafe { GetCurrentThread() };
-            // SAFETY: the pseudo-handle of the calling thread.
-            let priority = unsafe { GetThreadPriority(thread) };
             let from = std::thread::current().id();
-            tell.send((trace_name(&written), from, priority))
+            tell.send((trace_name(&written), from, own_priority()))
                 .expect("the test waits");
         });
     }
@@ -346,6 +351,27 @@ fn a_dump_not_told_is_still_being_written_at_a_bound_already_past() {
     reached.recv_timeout(BOUND).expect("the second is written");
     assert_eq!(writer.finish(Instant::now()), WriterEnd::StillWriting);
     drop(release);
+}
+
+/// A dump the exit waits for is written at the waiting thread's priority, so
+/// that other programs' work holds up neither. The exit's bound is already
+/// past, so that it has lent its priority and returned once the dump is let
+/// go.
+#[test]
+fn a_dump_the_exit_waits_for_runs_at_the_waiters_priority() {
+    let folder = TempFolder::new("writer-lent");
+    let mut writer = DumpWriter::default();
+    let (tell, told) = channel();
+    let (release, held) = channel::<()>();
+    writer.write(kept(folder.path(), None), move |_written| {
+        let _ = held.recv();
+        tell.send(own_priority()).expect("the test waits");
+    });
+    prioritize_current_thread(ThreadPriority::Highest).expect("prioritized");
+    assert_eq!(writer.finish(Instant::now()), WriterEnd::StillWriting);
+    drop(release);
+    let lent = told.recv_timeout(BOUND).expect("the dump is told");
+    assert_eq!(lent, THREAD_PRIORITY_HIGHEST.0);
 }
 
 /// A panic on the dump thread answers, by its drop, the dump it was at, the

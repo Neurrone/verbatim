@@ -14,7 +14,9 @@
 //! Core (`docs/design/containment.md`, "Decided"), and a `DumpRecorder`
 //! client sees its connection close.
 
+use std::convert::Infallible;
 use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, RecvError, Sender, channel};
 use std::time::Instant;
 
 use verbatim_control::plane::{Answer, Responder};
@@ -28,6 +30,8 @@ use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::{ChildEnd, FAST_FAIL, ReaderEnd, UNWANTED_BY_CORE};
 use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
+
+use crate::harness::Fault;
 
 /// Where Core's dumps go, as its line and its recording say.
 #[derive(Debug)]
@@ -108,11 +112,66 @@ impl Ended {
     }
 }
 
+/// Whether a test's start fault holds each dump asked for back from its
+/// asker, once it is written, on the dump thread.
+#[derive(Debug)]
+enum Hold {
+    /// None is held.
+    None,
+    /// Until Core exits, which drops what each one waits on
+    /// ([`Fault::HoldDumpsToExit`]).
+    ToExit(Vec<Sender<Infallible>>),
+    /// For good ([`Fault::HoldDumps`]).
+    ForGood,
+}
+
+/// One dump's hold, waited on by the dump thread.
+enum Held {
+    Not,
+    ToExit(Receiver<Infallible>),
+    ForGood,
+}
+
+impl Hold {
+    /// The hold of a dump asked for now.
+    fn one(&mut self) -> Held {
+        match self {
+            Self::None => Held::Not,
+            Self::ToExit(exits) => {
+                let (exit, exited) = channel();
+                exits.push(exit);
+                Held::ToExit(exited)
+            }
+            Self::ForGood => Held::ForGood,
+        }
+    }
+}
+
+impl Held {
+    /// Holds the calling thread as long as it says.
+    fn wait(self) {
+        match self {
+            Self::Not => {}
+            Self::ToExit(exited) => {
+                let Err(RecvError) = exited.recv();
+                log::info!(
+                    Category::Recording,
+                    "a dump held for a test is answered as Core exits"
+                );
+            }
+            Self::ForGood => loop {
+                std::thread::park();
+            },
+        }
+    }
+}
+
 /// The shell's dumps: where they go, and the thread that writes them.
 #[derive(Debug)]
 pub(super) struct Dumping {
     dumps: DumpsTo,
     writer: DumpWriter,
+    hold: Hold,
 }
 
 impl Dumping {
@@ -121,6 +180,28 @@ impl Dumping {
         Self {
             dumps: dumps.0,
             writer: DumpWriter::default(),
+            hold: Hold::None,
+        }
+    }
+
+    /// These dumps, each one asked for held as a test's start `fault` says.
+    pub(super) fn holding(mut self, fault: Fault) -> Self {
+        self.hold = match fault {
+            Fault::HoldDumpsToExit => Hold::ToExit(Vec::new()),
+            Fault::HoldDumps => Hold::ForGood,
+            Fault::None | Fault::HangStart | Fault::CrashAtExit | Fault::FastFailAtExit => {
+                Hold::None
+            }
+        };
+        self
+    }
+
+    /// Core's exit has begun, and its bound with it: the dumps are hurried
+    /// for all of it, and one a test held until now is let go.
+    pub(super) fn exiting(&mut self) {
+        self.writer.hurry();
+        if let Hold::ToExit(exits) = &mut self.hold {
+            exits.clear();
         }
     }
 
@@ -143,7 +224,9 @@ impl Dumping {
             return;
         };
         drain();
+        let held = self.hold.one();
         self.writer.write(dump, move |written| {
+            held.wait();
             reply.answer(match written.trace {
                 Some(Ok(path)) => Answer::Reply(ReplyPayload::DumpRecorder {
                     path: path.display().to_string(),
