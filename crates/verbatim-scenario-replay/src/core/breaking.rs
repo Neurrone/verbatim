@@ -40,6 +40,16 @@ impl Core {
         self.shell.breaking = at.map_or(Breaking::No, Breaking::At);
     }
 
+    /// Lists that Core was to be broken in a turn it never took, so that no
+    /// replay passes for one that was broken.
+    pub(crate) fn broken_nowhere(&self) {
+        if let Breaking::At(at) = self.shell.breaking {
+            self.shell.miss(format_args!(
+                "Core was not broken in its turn at line {at}, which it never took"
+            ));
+        }
+    }
+
     /// Makes the copy the turn under way is to drop, if it is the one Core
     /// is broken in.
     pub(super) fn break_at(&mut self) {

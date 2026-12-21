@@ -5,7 +5,7 @@
 //! launches. What does not read back is listed, and stops Core.
 
 use verbatim_core_shell_logic::child::{FromChild, kind_of, undecoded};
-use verbatim_core_shell_logic::inbox::{self, LaunchedChild, Parts, UnreadThread};
+use verbatim_core_shell_logic::inbox::{self, Control, LaunchedChild, Parts, UnreadThread};
 use verbatim_input::FromHook;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::LogId;
@@ -29,6 +29,14 @@ impl Parts for Line {
 
 /// An item of Core's inbox as its hand-off writes it.
 type Item = inbox::Item<Line>;
+
+/// Whether the hand-off holding `text` is an `AwaitIdle`.
+pub(crate) fn awaits_idle(text: &str) -> bool {
+    matches!(
+        serde_json::from_str(text),
+        Ok(Item::Control(Control::AwaitIdle { .. }))
+    )
+}
 
 /// What a `take` of Core's thread names, read back.
 pub(super) type Waking = inbox::Waking<Line>;

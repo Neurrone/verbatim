@@ -13,7 +13,7 @@
 //! its start point, with no miss and no departure, as does the dump of the
 //! reader whose ring holds its start; the checkpoint check and the
 //! start-at-each-checkpoint check run over the readers, the last shown
-//! failing with the one rule broken on purpose: a message of Core's a
+//! failing with the one rule broken on purpose: a request of Core's a
 //! reader read before its start point read again. The bytes and the time
 //! each reader's checkpoint took are printed: the measurement the trace's
 //! design asks of this build that a test can give.
@@ -23,10 +23,11 @@ use std::num::NonZeroU64;
 
 use verbatim_control::client::Client;
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::{Checkpoint, Kind, Part, PartName, Sent};
+use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
 use verbatim_recording::load::{Log, usable};
 use verbatim_scenario_replay::checks::{
-    Broken, from_each_checkpoint, items_read_back, reader_points, restored_at_quiet_turns,
+    Side, breaks, broken, from_each_checkpoint, items_read_back, reader_points,
+    restored_at_quiet_turns,
 };
 use verbatim_scenario_replay::parts;
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
@@ -130,18 +131,17 @@ fn is(id: LogId, role: ReaderRole) -> bool {
 /// What `loaded` lacks of what the test asserts over: for a reader of each
 /// role, a root part to start at after its base, any in a window that holds
 /// its start, a second in a wrapped one, one of them where the broken rule
-/// shows ([`shows_broken`]); and an item a thread handed its root.
+/// shows ([`breaks`]); and an item a thread handed its root.
 fn lacks(loaded: &Loaded) -> Option<String> {
     let points = reader_points(&loaded.part);
     for role in ROLES {
-        let mut of_role = points.iter().filter(|(id, _)| is(*id, role)).peekable();
         let name = role.name();
-        if of_role.peek().is_none() {
+        if !points.iter().any(|(id, _)| is(*id, role)) {
             return Some(format!("a root part of the {name}'s after its base"));
         }
-        if !of_role.any(|(id, point)| shows_broken(loaded, *id, *point)) {
+        if breaks(&loaded.part, loaded.core_from, Side::Readers(role)).is_empty() {
             return Some(format!(
-                "a root part of the {name}'s between a message it read and one it wrote that Core read"
+                "a root part of the {name}'s between two barriers it answered to Core"
             ));
         }
     }
@@ -150,30 +150,6 @@ fn lacks(loaded: &Loaded) -> Option<String> {
         Ok(_) => None,
         Err(why) => panic!("an item handed a root does not read back: {why}"),
     }
-}
-
-/// Whether the one rule broken at the root part `point` of the reader `id`
-/// shows: the reader read a request of Core's before it, which the check has
-/// it read and answer again, and wrote after it a message Core read, which
-/// the second answer then comes in place of.
-fn shows_broken(loaded: &Loaded, id: LogId, point: NonZeroU64) -> bool {
-    let mut logs = loaded.part.logs();
-    let Some(log) = logs.find(|log| log.id == id) else {
-        return false;
-    };
-    let asked = log.lines.iter().any(|line| {
-        line.n < point
-            && matches!(&line.line.kind, Kind::Receive(receive)
-                if receive.item.text().starts_with("{\"Ask\""))
-    });
-    let read = |at| {
-        let mut lines = loaded.core().lines.iter();
-        lines.any(|line| matches!(&line.line.kind, Kind::Receive(receive) if receive.at == at))
-    };
-    asked
-        && log.lines.iter().any(|line| {
-            line.n > point && matches!(&line.line.kind, Kind::Send(Sent::Pipe(at)) if read(*at))
-        })
 }
 
 /// Whether a reader of `loaded` replays from its start over a whole
@@ -297,23 +273,21 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
         restored.readers > 0,
         "the checkpoint check restored a reader"
     );
-    let started = from_each_checkpoint(&part, core_from, Broken::No)
-        .expect("the start-at-each-checkpoint check");
+    let started =
+        from_each_checkpoint(&part, core_from).expect("the start-at-each-checkpoint check");
     eprintln!(
         "replayed from the readers' root parts {:?}",
         started.readers
     );
     assert_eq!(started.readers, reader_points(&part));
     for role in ROLES {
-        let broken = from_each_checkpoint(&part, core_from, Broken::Readers(role));
-        let Err(seen) = broken else {
-            panic!(
-                "the broken rule went unseen at a reader of role {}",
-                role.name()
-            );
-        };
-        assert!(seen.contains(role.name()), "{seen}");
-        eprintln!("the broken rule at the {}: {seen}", role.name());
+        let breaks = breaks(&part, core_from, Side::Readers(role));
+        let seen = broken(&part, core_from, &breaks).expect("each broken rule is seen");
+        assert!(!seen.is_empty(), "no {}'s rule was broken", role.name());
+        for seen in seen {
+            assert!(seen.contains(role.name()), "{seen}");
+            eprintln!("the broken rule at the {}: {seen}", role.name());
+        }
     }
     an_unrun_reader_is_one_miss(&part, core_from);
 }

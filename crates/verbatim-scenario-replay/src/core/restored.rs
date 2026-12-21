@@ -105,7 +105,7 @@ impl Core {
     }
 
     /// Breaks the one rule on purpose
-    /// ([`crate::Options::deliver_before_start`]): the hand-off Core's
+    /// ([`crate::Options::deliver_again`]): the hand-off Core's
     /// `take` at `place`, before its start point, took is delivered again
     /// to the restored Core, from its recorded content.
     pub(crate) fn take_again(&mut self, place: usize) {

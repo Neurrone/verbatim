@@ -32,7 +32,7 @@ use crate::core::Spoken;
 use crate::parts::Part;
 use crate::reader::reads_back;
 use crate::recording::{Process, Unloaded, hand_of, reader_role};
-use crate::{Options, ReadersFrom, Replayed, replay_with};
+use crate::{Again, Options, ReadersFrom, Replayed, replay_with};
 
 /// How many times the checkpoint check restored Core and the readers'
 /// roots.
@@ -87,17 +87,23 @@ pub fn restored_at_quiet_turns(part: &Part, base: Option<NonZeroU64>) -> Result<
     })
 }
 
-/// Which side of the one rule the start-at-each-checkpoint check breaks
-/// on purpose ([`Options::deliver_before_start`]).
+/// Whose rule a [`Break`] breaks: what it is restored from, delivered to it
+/// again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Broken {
-    /// Neither.
-    No,
-    /// Core's: replayed from each of its root parts.
+pub enum Side {
+    /// Core's, replayed from its root parts.
     Core,
-    /// That of the readers of this role, each replayed from each of its
-    /// root parts; Core and the other readers as they should be.
+    /// That of the readers of this role, each replayed from its root parts;
+    /// Core and the other readers as they should be.
     Readers(ReaderRole),
+}
+
+/// The one rule broken on purpose at a root part ([`Options::deliver_again`]).
+/// [`breaks`] alone makes one, where the break shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Break {
+    point: NonZeroU64,
+    again: Again,
 }
 
 /// The root parts the start-at-each-checkpoint check started at.
@@ -111,72 +117,178 @@ pub struct Started {
 
 /// The start-at-each-checkpoint check over `part`, against Core
 /// replayed from its root part numbered `base`, or from its start, and each
-/// wrapped reader from its oldest root part a replay may start at; the one
-/// rule broken on purpose as `broken` says. Gives the root parts after the
-/// bases it started at.
+/// wrapped reader from its oldest root part a replay may start at. Gives the
+/// root parts after the bases it started at.
 ///
 /// # Errors
 ///
 /// What differs from the first root part it differs at, or why it did not
 /// replay.
-pub fn from_each_checkpoint(
+pub fn from_each_checkpoint(part: &Part, base: Option<NonZeroU64>) -> Result<Started, String> {
+    let whole = run(part, from(base))?;
+    let started = Started {
+        core: core_points(part, base),
+        readers: reader_points(part),
+    };
+    for point in &started.core {
+        from_core_point(part, &whole, *point, None)??;
+    }
+    for at in &started.readers {
+        from_reader_point(part, (base, &whole), *at, None)??;
+    }
+    Ok(started)
+}
+
+/// The one rule broken on `side` at each root part the check starts at after
+/// the base, those at which the break shows: none where `part` holds none.
+#[must_use]
+pub fn breaks(part: &Part, base: Option<NonZeroU64>, side: Side) -> Vec<Break> {
+    let core = Process::of(part.core().clone());
+    match side {
+        Side::Core => {
+            let readers = reader_starts(part);
+            core_points(part, base)
+                .into_iter()
+                .filter_map(|point| {
+                    let again = Again::of_core(&core, core.place(point.get())?, &readers)?;
+                    Some(Break { point, again })
+                })
+                .collect()
+        }
+        Side::Readers(role) => reader_points(part)
+            .into_iter()
+            .filter(|(id, _)| reader_role(*id) == Some(role))
+            .filter_map(|(id, point)| {
+                let reader = Process::of(part.logs().find(|log| log.id == id)?.clone());
+                let again = Again::of_reader(&reader, &core, reader.place(point.get())?)?;
+                Some(Break { point, again })
+            })
+            .collect(),
+    }
+}
+
+/// The start-at-each-checkpoint check of `part`, from `base`, at each of
+/// `breaks`, broken so: what it found at each.
+///
+/// # Errors
+///
+/// The first break it found nothing at, or why it did not replay.
+pub fn broken(
     part: &Part,
     base: Option<NonZeroU64>,
-    broken: Broken,
-) -> Result<Started, String> {
+    breaks: &[Break],
+) -> Result<Vec<String>, String> {
+    let whole = run(part, from(base))?;
+    let mut seen = Vec::new();
+    for each in breaks {
+        let Break { point, again } = *each;
+        let found = if again.log() == part.core().id {
+            from_core_point(part, &whole, point, Some(again))?
+        } else {
+            from_reader_point(part, (base, &whole), (again.log(), point), Some(again))?
+        };
+        match found {
+            Err(found) => seen.push(found),
+            Ok(()) => return Err(format!("the broken rule went unseen: {each:?}")),
+        }
+    }
+    Ok(seen)
+}
+
+/// Each reader the checks replay, with the place its replay starts at: its
+/// base, as [`reader_points`] has it. A wrapped one with no base is not run.
+fn reader_starts(part: &Part) -> Vec<(Process, usize)> {
+    let readers = part.logs().filter(|log| crate::is_reader(log.id));
+    readers
+        .filter_map(|log| {
+            let reader = Process::of(log.clone());
+            let start = match reader.window_start() {
+                None => 0,
+                Some(_) => reader.place(start_points(log).first()?.get())?,
+            };
+            Some((reader, start))
+        })
+        .collect()
+}
+
+/// Core's root parts a replay may start at after `base`.
+fn core_points(part: &Part, base: Option<NonZeroU64>) -> Vec<NonZeroU64> {
     let mut points = start_points(part.core());
     points.retain(|point| base.is_none_or(|base| *point > base));
-    let whole = run(part, from(base))?;
-    for point in &points {
-        let from = run(
-            part,
-            Options {
-                core_from: Some(*point),
-                readers_from: ReadersFrom::Oldest,
-                deliver_before_start: broken == Broken::Core,
-                ..Options::default()
-            },
-        )?;
-        let after: Vec<&Spoken> = whole
-            .spoken_at
-            .iter()
-            .zip(&whole.spoken)
-            .filter(|(at, _)| **at > point.get())
-            .map(|(_, spoken)| spoken)
-            .collect();
-        let said: Vec<&Spoken> = from.spoken.iter().collect();
-        let answered: Vec<&(u64, String)> = from.answered.iter().collect();
-        let answered_after: Vec<&(u64, String)> = whole
-            .answered
-            .iter()
-            .filter(|(at, _)| *at > point.get())
-            .collect();
-        let what = format!("Core's root part at line {point}");
-        alike(&what, (&said, &after), (&answered, &answered_after))?;
-        unlike_nowhere(&what, &from, &whole)?;
-    }
-    let readers = reader_points(part);
-    for (log, point) in &readers {
-        let from = run(
-            part,
-            Options {
-                readers_from: ReadersFrom::At(*log, *point),
-                deliver_before_start: reader_role(*log).map(Broken::Readers) == Some(broken),
-                ..from(base)
-            },
-        )?;
-        let what = format!("{log}'s root part at line {point}");
-        let said: Vec<&Spoken> = from.spoken.iter().collect();
-        let whole_said: Vec<&Spoken> = whole.spoken.iter().collect();
-        let answered: Vec<&(u64, String)> = from.answered.iter().collect();
-        let whole_answered: Vec<&(u64, String)> = whole.answered.iter().collect();
-        alike(&what, (&said, &whole_said), (&answered, &whole_answered))?;
-        unlike_nowhere(&what, &from, &whole)?;
-    }
-    Ok(Started {
-        core: points,
-        readers,
-    })
+    points
+}
+
+/// What a replay from a root part has that the base's has not, if anything.
+type Found = Result<(), String>;
+
+/// Core replayed from its root part `point`, given `again` once more, against
+/// `whole`, the base's replay.
+///
+/// # Errors
+///
+/// It did not replay.
+fn from_core_point(
+    part: &Part,
+    whole: &Replayed,
+    point: NonZeroU64,
+    again: Option<Again>,
+) -> Result<Found, String> {
+    let from = run(
+        part,
+        Options {
+            deliver_again: again,
+            ..from(Some(point))
+        },
+    )?;
+    let after: Vec<&Spoken> = whole
+        .spoken_at
+        .iter()
+        .zip(&whole.spoken)
+        .filter(|(at, _)| **at > point.get())
+        .map(|(_, spoken)| spoken)
+        .collect();
+    let said: Vec<&Spoken> = from.spoken.iter().collect();
+    let answered: Vec<&(u64, String)> = from.answered.iter().collect();
+    let answered_after: Vec<&(u64, String)> = whole
+        .answered
+        .iter()
+        .filter(|(at, _)| *at > point.get())
+        .collect();
+    let what = format!("Core's root part at line {point}");
+    Ok(alike(&what, (&said, &after), (&answered, &answered_after))
+        .and_then(|()| unlike_nowhere(&what, &from, whole)))
+}
+
+/// The reader of a log replayed from its root part, `at`, given `again` once
+/// more, against `whole`, the replay from `base`.
+///
+/// # Errors
+///
+/// It did not replay.
+fn from_reader_point(
+    part: &Part,
+    (base, whole): (Option<NonZeroU64>, &Replayed),
+    at: (LogId, NonZeroU64),
+    again: Option<Again>,
+) -> Result<Found, String> {
+    let (log, point) = at;
+    let from = run(
+        part,
+        Options {
+            readers_from: ReadersFrom::At(log, point),
+            deliver_again: again,
+            ..from(base)
+        },
+    )?;
+    let what = format!("{log}'s root part at line {point}");
+    let said: Vec<&Spoken> = from.spoken.iter().collect();
+    let whole_said: Vec<&Spoken> = whole.spoken.iter().collect();
+    let answered: Vec<&(u64, String)> = from.answered.iter().collect();
+    let whole_answered: Vec<&(u64, String)> = whole.answered.iter().collect();
+    Ok(
+        alike(&what, (&said, &whole_said), (&answered, &whole_answered))
+            .and_then(|()| unlike_nowhere(&what, &from, whole)),
+    )
 }
 
 /// Each reader's root parts a replay may start at after its base: its

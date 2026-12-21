@@ -7,7 +7,7 @@
 //! The loader starts Core, and each reader whose ring wrapped, at its
 //! newest usable root part; the replay from them, the checkpoint check and
 //! the start-at-each-checkpoint check run over the dump, the last shown
-//! failing with the one rule broken on purpose: a hand-off Core took
+//! failing with the one rule broken on purpose: a request Core took
 //! before its start point delivered again.
 
 use std::num::NonZeroU64;
@@ -17,7 +17,9 @@ use std::time::{Duration, Instant};
 use verbatim_control::client::Client;
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::load::start_points;
-use verbatim_scenario_replay::checks::{Broken, from_each_checkpoint, restored_at_quiet_turns};
+use verbatim_scenario_replay::checks::{
+    Side, breaks, broken, from_each_checkpoint, restored_at_quiet_turns,
+};
 use verbatim_scenario_replay::{Options, replay_with};
 
 use super::dumps::{Loaded, RING, ask, now, until_whole};
@@ -32,23 +34,36 @@ const ASKS: usize = 600;
 const MORE: usize = 100;
 
 /// What `loaded` lacks of what the test asserts over: Core's window wrapped,
-/// and two root parts in it that a replay may start at, since the last
-/// check replays from each after the oldest.
+/// two root parts in it that a replay may start at, since the last check
+/// replays from each after the oldest, and one of those with a request
+/// before it that shows when it is delivered again.
 fn lacks(loaded: &Loaded) -> Option<String> {
     if loaded.core_from.is_none() {
         return Some("a wrapped ring of Core's".to_owned());
     }
     let usable = start_points(loaded.core()).len();
-    (usable < 2)
-        .then(|| format!("a second root part of Core's a replay may start at, holding {usable}"))
+    if usable < 2 {
+        return Some(format!(
+            "a second root part of Core's a replay may start at, holding {usable}"
+        ));
+    }
+    breaks(&loaded.part, oldest(loaded), Side::Core)
+        .is_empty()
+        .then(|| "a root part of Core's after the oldest, between an idle it was asked and an ask of its a reader read".to_owned())
+}
+
+/// The oldest root part Core may be replayed from in `loaded`: the checks'
+/// base.
+fn oldest(loaded: &Loaded) -> Option<NonZeroU64> {
+    start_points(loaded.core()).first().copied()
 }
 
 /// Core, asked `ASKS` times whether it is idle on a small ring, then
 /// dumped, and asked again, until its window holds two root parts: the
 /// window starts at a root part, replays from it with no miss and no
 /// departure, holds through the checkpoint check, which restores Core,
-/// and replays alike from each later root part; delivering a hand-off
-/// taken before Core's start point again fails the last.
+/// and replays alike from each later root part; delivering a request Core
+/// took before its start point again fails the last.
 #[test]
 fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     let mut names = Names::new("checkpoints");
@@ -65,7 +80,7 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     assert_eq!(guardian.exited(), 0);
     let loaded = loaded.expect("a dump that holds what the checks need");
     let points = start_points(loaded.core());
-    let (start, base) = (loaded.core_from, points.first().copied());
+    let (start, base) = (loaded.core_from, oldest(&loaded));
     eprintln!(
         "Core's window: {} lines, usable root parts {points:?}, starting at {start:?}; {} logs",
         loaded.core().lines.len(),
@@ -99,13 +114,13 @@ fn core_replays_from_each_of_its_checkpoints_in_a_dump() {
     let restored = restored_at_quiet_turns(&part, base).expect("the checkpoint check");
     eprintln!("the checkpoint check restored {restored:?}");
     assert!(restored.core > 0, "the checkpoint check restored Core");
-    let points =
-        from_each_checkpoint(&part, base, Broken::No).expect("the start-at-each-checkpoint check");
+    let points = from_each_checkpoint(&part, base).expect("the start-at-each-checkpoint check");
     eprintln!("replayed from root parts {points:?} after {base:?}");
     assert!(!points.core.is_empty(), "a root part after the oldest");
-    let broken = from_each_checkpoint(&part, base, Broken::Core);
-    assert!(broken.is_err(), "the broken rule went unseen");
-    eprintln!("the broken rule: {}", broken.unwrap_err());
+    let breaks = breaks(&part, base, Side::Core);
+    let seen = broken(&part, base, &breaks).expect("each broken rule is seen");
+    assert!(!seen.is_empty(), "the rule was broken nowhere");
+    eprintln!("the broken rule: {seen:?}");
 }
 
 /// How many times Core is asked before each dump, one ask on another: well

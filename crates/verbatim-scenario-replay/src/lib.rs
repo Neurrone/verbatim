@@ -39,6 +39,7 @@
     )
 )]
 
+mod again;
 pub mod alone;
 mod caught;
 pub mod checks;
@@ -54,6 +55,7 @@ mod starts;
 pub mod whole;
 pub mod world;
 
+pub use again::Again;
 pub use starts::{ReadersFrom, ThreadStart};
 
 use std::cell::RefCell;
@@ -66,7 +68,7 @@ use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_recording::finalize::exit_codes;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Kind, Sent, StopWhy, Take};
+use verbatim_recording::line::{Kind, Sent, StopWhy};
 use verbatim_recording::load::start_points;
 
 use crate::core::{Core, Spoken};
@@ -141,18 +143,14 @@ pub struct Options {
     /// reader's root are restored from their own saved forms.
     pub restore_at_quiet: bool,
     /// Breaks the one rule on purpose, to show the start-at-each-checkpoint
-    /// check failing: with a reader started at [`ReadersFrom::At`], the
-    /// last message of Core's that the reader read before its start point
-    /// is delivered again to the restored reader; else the last hand-off of
-    /// Core's own process that Core took before its start point is
-    /// delivered again to the restored Core. Either is a take delivered
-    /// twice.
-    pub deliver_before_start: bool,
+    /// check failing: what Core or a reader took before the root part it
+    /// starts at is delivered again to it, restored: a take delivered twice.
+    pub deliver_again: Option<Again>,
     /// Breaks Core on purpose, to show a stray of a finished step listed: a
     /// copy of Core, saved and restored as its turn at the line of this
     /// number begins, is dropped with its children's open pipes in that
     /// turn's first step. A turn Core is not quiet before lists that it
-    /// could not be broken.
+    /// could not be broken, and one it never takes lists that too.
     pub drop_pipes_at: Option<NonZeroU64>,
 }
 
@@ -310,12 +308,12 @@ impl Replay {
         )
         .map_err(Unloaded::Gestures)?;
         core.break_in(options.drop_pipes_at);
-        let reader_broken = matches!(options.readers_from, ReadersFrom::At(..));
-        if let Some(place) = start
-            .filter(|_| options.deliver_before_start && !reader_broken)
-            .and_then(|start| taken_before(processes.get(at)?, thread, start))
-        {
-            core.take_again(place);
+        let (of_core, of_reader) = match options.deliver_again {
+            Some(again) if again.log() == log => (Some(again), None),
+            again => (None, again),
+        };
+        if let Some(again) = of_core {
+            core.take_again(again.place());
         }
         let mut replay = Self {
             processes,
@@ -333,10 +331,8 @@ impl Replay {
             answered: Vec::new(),
         };
         replay.restore_readers();
-        if options.deliver_before_start
-            && let ReadersFrom::At(log, _) = options.readers_from
-        {
-            replay.read_again(log);
+        if let Some(again) = of_reader {
+            replay.read_again(again);
         }
         Ok(replay)
     }
@@ -380,6 +376,7 @@ impl Replay {
                 each.at.place
             ));
         }
+        self.core.broken_nowhere();
         let recorded = recorded_speech(&self.processes);
         let words = words(&self.processes);
         let answered = std::mem::take(&mut self.answered);
@@ -647,25 +644,6 @@ impl Replay {
             .unwrap_or_else(|| self.core.world())
             .borrow()
     }
-}
-
-/// The place of the last `take` on Core's `thread` before its start
-/// point, at place `start`, of a hand-off of Core's own process, the one
-/// the broken rule delivers again ([`Options::deliver_before_start`]).
-fn taken_before(core: &Process, thread: ThreadNo, start: usize) -> Option<usize> {
-    let lines = &core.threads.get(&thread)?.lines;
-    lines
-        .iter()
-        .copied()
-        .filter(|place| *place < start)
-        .rfind(|place| {
-            let Some(Kind::Take(Take::Line(sent))) = core.lines.get(*place).map(|line| &line.kind)
-            else {
-                return false;
-            };
-            let sent = core.place(sent.get()).and_then(|sent| core.lines.get(sent));
-            sent.is_some_and(|sent| matches!(sent.kind, Kind::Send(Sent::Hand(_))))
-        })
 }
 
 /// Whether `id` is a reader's log.

@@ -60,7 +60,7 @@ fn check_part(part: &Part) -> Result<Vec<String>, String> {
     }
     twice(&first, &second)?;
     checks::restored_at_quiet_turns(part, None)?;
-    checks::from_each_checkpoint(part, None, checks::Broken::No)?;
+    checks::from_each_checkpoint(part, None)?;
     Ok(first.judge.departures)
 }
 

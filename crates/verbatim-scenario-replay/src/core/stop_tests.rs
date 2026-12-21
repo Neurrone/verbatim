@@ -239,3 +239,21 @@ impl verbatim_windows_calls::api::ShellApi for FaultActs {
         unreachable!("a fault alone is acted")
     }
 }
+
+/// A Core to be broken in a turn it never takes says so, and does not pass for
+/// one that was broken.
+#[test]
+fn a_core_broken_in_a_turn_it_never_takes_is_a_miss() {
+    let (mut core, judge) =
+        running(|recorder| taken(recorder, serde_json::json!({"Control": "DumpRecorder"})));
+    core.broken_nowhere();
+    assert_eq!(judge.borrow().misses, Vec::<String>::new());
+    core.break_in(NonZeroU64::new(1_000));
+    wake(&mut core);
+    core.broken_nowhere();
+    let misses = &judge.borrow().misses;
+    assert!(
+        matches!(misses.as_slice(), [miss] if miss.contains("which it never took")),
+        "{misses:?}"
+    );
+}

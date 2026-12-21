@@ -25,6 +25,7 @@ use crate::world::{Turns, World};
 use breaking::Breaking;
 use finished::Finished;
 use read_back::Waking;
+pub(crate) use read_back::awaits_idle;
 use replaying::Replaying;
 pub use started::{Started, core_start, started};
 
