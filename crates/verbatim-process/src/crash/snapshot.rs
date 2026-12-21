@@ -11,7 +11,7 @@ use windows::Win32::Foundation::{
     DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, HANDLE, S_FALSE, TRUE,
 };
 use windows::Win32::Storage::FileSystem::{
-    CREATE_NEW, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_NONE,
+    CREATE_ALWAYS, CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_NONE,
 };
 use windows::Win32::System::Diagnostics::Debug::{
     EXCEPTION_POINTERS, IsProcessSnapshotCallback, MINIDUMP_CALLBACK_INFORMATION,
@@ -33,10 +33,11 @@ use windows::Win32::System::Threading::{
 };
 use windows::core::{BOOL, HSTRING};
 
-use super::record::{CrashReason, CrashRecord};
+use super::record::{CrashRecord, ExceptionAt};
 use crate::guardian::job::ProcessHandle;
 use crate::overlapped::win32_error;
 use verbatim_log::{self as log, Category};
+use verbatim_recording::extra::CrashDump;
 
 /// What a snapshot captures: Microsoft's set for a minidump, the address
 /// space cloned, threads with their contexts, and handles. The clone
@@ -68,6 +69,21 @@ const CONTEXT_ALL: u32 = windows::Win32::System::Diagnostics::Debug::CONTEXT_ALL
 /// information, handle data and unloaded modules, as the end-to-end
 /// agent's dumps do.
 const DUMP_TYPE: MINIDUMP_TYPE = MINIDUMP_TYPE(0x1000 | 0x4 | 0x20);
+
+/// A process's minidump to be written: its snapshot, and the crash record
+/// where it crashed.
+#[derive(Debug)]
+pub struct Minidump {
+    /// The process and why it is dumped, which name the file in a
+    /// recording's folder. Both are known before a snapshot is.
+    pub name: CrashDump,
+    /// The snapshot, whose clone broke away from the process's job, so
+    /// neither the wait for that job nor its end touches it.
+    pub snapshot: Snapshot,
+    /// What the process wrote as it crashed; none where it did not crash,
+    /// or did not write it whole.
+    pub record: Option<CrashRecord>,
+}
 
 /// A snapshot of a process, freed at its drop. It is `Send`, so it moves
 /// to its dump thread.
@@ -144,14 +160,15 @@ impl Snapshot {
         Ok(information.VaCloneHandle)
     }
 
-    /// Writes a minidump of the snapshot to a new file at `path`, with
-    /// the crash record's exception and thread when it has one, consuming
-    /// the snapshot.
+    /// Writes a minidump of the snapshot to the file at `path`, made or
+    /// emptied first, with `exception` when there is one. It fails where
+    /// that exception's address cannot be read in the process; the same
+    /// snapshot can then be written without it.
     ///
     /// # Errors
     ///
     /// The file's creation's error or the dump's.
-    pub fn write_dump(self, path: &Path, crash: Option<CrashRecord>) -> io::Result<()> {
+    pub fn write_dump(&self, path: &Path, exception: Option<ExceptionAt>) -> io::Result<()> {
         // SAFETY: a NUL-terminated path; the handle is owned below.
         let file = unsafe {
             CreateFileW(
@@ -159,7 +176,7 @@ impl Snapshot {
                 FILE_GENERIC_WRITE.0,
                 FILE_SHARE_NONE,
                 None,
-                CREATE_NEW,
+                CREATE_ALWAYS,
                 FILE_ATTRIBUTE_NORMAL,
                 None,
             )
@@ -169,13 +186,7 @@ impl Snapshot {
         let file = unsafe {
             <OwnedHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(file.0)
         };
-        let exception = crash.and_then(|crash| match crash.reason {
-            CrashReason::Panicked | CrashReason::Exception { pointers: None } => None,
-            CrashReason::Exception {
-                pointers: Some(pointers),
-            } => Some((crash.thread, pointers)),
-        });
-        let exception = exception.map(|(thread, pointers)| {
+        let exception = exception.map(|ExceptionAt { thread, pointers }| {
             MINIDUMP_EXCEPTION_INFORMATION {
                 ThreadId: thread.get(),
                 // A 64-bit address, as the crash handler wrote it.

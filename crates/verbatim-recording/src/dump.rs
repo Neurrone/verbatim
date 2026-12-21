@@ -3,8 +3,10 @@
 //! entries of a dumps folder a writer prunes. The writing is
 //! `verbatim_process::recording::dump`'s.
 //!
-//! A dump is a folder, `<kind>-<UTC time>-<pid>-<n>-<reason>`, holding
-//! [`DUMP_FILE`] and one [`ring_file`] per section, each the section's
+//! A dump is what was saved at one moment under one name,
+//! `<kind>-<UTC time>-<pid>-<n>-<reason>`: a folder of that name, a
+//! minidump beside it ([`minidump_file`]), or both, which count as one
+//! ([`stale`]). The folder holds [`DUMP_FILE`] and one [`ring_file`] per section, each the section's
 //! image up to its ring's extent ([`crate::ring::Copied::used`]); each panicking input
 //! it holds is a file beside it, [`input_file`], named after it, since
 //! `load_folder` refuses an unknown name in a folder. A folder or a file
@@ -25,6 +27,9 @@ pub const PART: &str = ".part";
 /// What joins a dump's name and the rest of a panicking input's file name.
 pub const INPUT_INFIX: &str = "-panicking-input-";
 
+/// The ending of a minidump's name after its dump's.
+const MINIDUMP: &str = ".dmp";
+
 /// How many dumps of one kind each writer keeps.
 pub const KEPT: usize = 2;
 
@@ -32,6 +37,12 @@ pub const KEPT: usize = 2;
 #[must_use]
 pub fn ring_file(log: LogId) -> String {
     format!("{log}.ring")
+}
+
+/// The minidump of the dump `dump`, beside its folder.
+#[must_use]
+pub fn minidump_file(dump: &str) -> String {
+    format!("{dump}{MINIDUMP}")
 }
 
 /// The file beside the dump `dump` holding the input of `log`'s panic on
@@ -150,39 +161,27 @@ pub enum Unwritten {
 }
 
 /// The dump an entry of a dumps folder belongs to, by its name: a dump's
-/// folder, a panicking input beside it, or either while written; none
-/// for an entry not of `prefix`'s kind, or a minidump's `.dmp`, which the
-/// guardian prunes by its own filter.
+/// folder, its minidump or a panicking input beside it, or any of them while
+/// written; none for an entry not of `prefix`'s kind.
 #[must_use]
 pub fn owner<'a>(entry: &'a str, prefix: &str) -> Option<&'a str> {
-    let minidump = std::path::Path::new(entry)
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("dmp"));
-    if !entry.starts_with(prefix) || minidump {
+    if !entry.starts_with(prefix) {
         return None;
     }
     let whole = entry.strip_suffix(PART).unwrap_or(entry);
-    Some(
-        whole
-            .split_once(INPUT_INFIX)
-            .map_or(whole, |(dump, _)| dump),
-    )
-}
-
-/// The process id a dump's name holds, after its kind's `prefix` and its
-/// time.
-#[must_use]
-pub fn pid_of(dump: &str, prefix: &str) -> Option<u32> {
-    dump.strip_prefix(prefix)?.split('-').nth(1)?.parse().ok()
+    Some(match whole.split_once(INPUT_INFIX) {
+        Some((dump, _)) => dump,
+        None => whole.strip_suffix(MINIDUMP).unwrap_or(whole),
+    })
 }
 
 /// The entries of a dumps folder, by name, that a writer of `prefix`'s
 /// kind deletes before it writes one more: every entry of a written dump
 /// older than the newest [`KEPT`] less one, whose names sort by time, and
-/// every entry still being written ([`PART`]) but those of `busy`, the
-/// writer's own process id when its other threads may be writing.
+/// every part ([`PART`]), which a writer that ended midway left, since a
+/// kind's one writer writes one dump at a time.
 #[must_use]
-pub fn stale<'a>(entries: &[&'a str], prefix: &str, busy: Option<u32>) -> Vec<&'a str> {
+pub fn stale<'a>(entries: &[&'a str], prefix: &str) -> Vec<&'a str> {
     let mut dumps: Vec<&str> = entries
         .iter()
         .filter(|entry| !entry.ends_with(PART))
@@ -197,11 +196,7 @@ pub fn stale<'a>(entries: &[&'a str], prefix: &str, busy: Option<u32>) -> Vec<&'
         .iter()
         .copied()
         .filter(|entry| {
-            owner(entry, prefix).is_some_and(|dump| {
-                let written =
-                    entry.ends_with(PART) && (busy.is_none() || pid_of(dump, prefix) != busy);
-                written || old.contains(&dump)
-            })
+            owner(entry, prefix).is_some_and(|dump| entry.ends_with(PART) || old.contains(&dump))
         })
         .collect()
 }
@@ -231,38 +226,62 @@ mod tests {
         for entry in [
             dump.to_owned(),
             format!("{dump}.part"),
+            minidump_file(dump),
+            format!("{dump}.dmp.part"),
             input.clone(),
             format!("{input}.part"),
         ] {
             assert_eq!(owner(&entry, "trace-"), Some(dump), "{entry}");
         }
-        assert_eq!(owner("core-1-2-crash.dmp", "core-"), None);
         assert_eq!(owner(dump, "core-"), None);
-        assert_eq!(pid_of(dump, "trace-"), Some(40));
     }
 
-    /// As many dumps as are kept and one being written by another process: the oldest
-    /// dump goes, with its input, and the other's part; a part of the
-    /// writer's own process stays.
+    /// Each dump's minidump, folder and panicking input count as one dump
+    /// and go together: with as many dumps as are kept, each of all three,
+    /// the oldest's three go, and the newer's three and a dump of another
+    /// kind stay.
     #[test]
-    fn a_writer_keeps_its_newest_and_its_own_parts() {
-        let names: Vec<String> = (0..KEPT).map(name).collect();
-        let input = format!("{}{INPUT_INFIX}core-1-1-5.jsonl", names[0]);
-        let other = "trace-20261221T000100.000Z-41-0-asked.part".to_owned();
-        let own = "trace-20261221T000101.000Z-40-0-asked.part".to_owned();
-        let dmp = "core-20261221T000000.000Z-40-crash.dmp".to_owned();
+    fn a_dumps_entries_count_as_one_and_go_together() {
+        let entries_of = |n| {
+            let dump = name(n);
+            let input = format!("{dump}{INPUT_INFIX}core-1-1-5.jsonl");
+            [dump.clone(), minidump_file(&dump), input]
+        };
+        let names: Vec<String> = (0..KEPT).flat_map(entries_of).collect();
         let mut entries: Vec<&str> = names.iter().map(String::as_str).collect();
-        entries.extend([input.as_str(), other.as_str(), own.as_str(), dmp.as_str()]);
-        let mut stale = stale(&entries, "trace-", Some(40));
+        entries.push("core-20261220T000000.000Z-40-0-crash.dmp");
+        let mut stale = stale(&entries, "trace-");
         stale.sort_unstable();
-        assert_eq!(stale, [names[0].as_str(), input.as_str(), other.as_str()]);
+        let mut oldest = entries_of(0);
+        oldest.sort_unstable();
+        assert_eq!(stale, oldest);
     }
 
-    /// With no busy writer every part goes.
+    /// A dump of a minidump alone and one of a folder alone each count as
+    /// one.
     #[test]
-    fn a_lone_writer_deletes_every_part() {
-        let part = "core-20261221T000000.000Z-40-crash.part";
-        assert_eq!(stale(&[part], "core-", None), [part]);
+    fn a_dump_of_either_alone_counts_as_one() {
+        let minidump = minidump_file(&name(0));
+        let folder = name(1);
+        let kept = [minidump.as_str(), folder.as_str()];
+        assert_eq!(kept.len(), KEPT);
+        assert_eq!(stale(&kept, "trace-"), [minidump.as_str()]);
+    }
+
+    /// Every part of its kind goes, whichever process left it, and counts
+    /// towards no dump kept.
+    #[test]
+    fn a_writer_deletes_every_part_of_its_kind() {
+        let kept = name(9);
+        let parts = [
+            "trace-20261221T000100.000Z-41-0-asked.part",
+            "trace-20261221T000101.000Z-40-0-crashed.dmp.part",
+        ];
+        let other = "core-20261221T000000.000Z-40-0-crash.part";
+        assert_eq!(
+            stale(&[kept.as_str(), parts[0], parts[1], other], "trace-"),
+            parts
+        );
     }
 
     #[test]

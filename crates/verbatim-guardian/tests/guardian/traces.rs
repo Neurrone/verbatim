@@ -288,9 +288,48 @@ fn a_dump_asked_of_core_holds_its_section_and_its_readers() {
     assert_eq!(guardian.exited(), 0);
 }
 
+/// `DumpRecorder` asked on two connections before either is answered: Core's
+/// one dump thread writes both, one after the other, and each connection is
+/// answered with the folder of its own, whole.
+#[test]
+fn two_dumps_asked_at_once_are_each_written_and_answered() {
+    let names = Names::new("dump-two");
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    let mut clients =
+        [(); 2].map(|()| Client::connect_pipe_named(&names.control).expect("Core's control pipe"));
+    for client in &mut clients {
+        client
+            .send(Request::DumpRecorder)
+            .expect("the dump is asked");
+    }
+    let mut folders = clients.map(|mut client| {
+        let frame = client.next_frame().expect("the dump's answer");
+        let Frame::Reply {
+            payload: ReplyPayload::DumpRecorder { path },
+            ..
+        } = frame
+        else {
+            panic!("a dump's folder: {frame:?}");
+        };
+        PathBuf::from(path)
+    });
+    // Which connection's request reached Core first is not known.
+    folders.sort();
+    assert_eq!(folders.to_vec(), names.folders("trace-"));
+    for (folder, n) in folders.iter().zip(0..) {
+        let name = folder.file_name().unwrap().to_str().unwrap();
+        assert!(name.ends_with(&format!("-{n}-asked")), "{name}");
+        assert_one_generation(&record(folder));
+    }
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+}
+
 /// `DumpRecorder` on one connection, then `Quit` on another, the dump's
 /// request read first since its bytes reached the plane first: Core's
-/// exit waits for the dump's thread, so the dump is answered before the
+/// exit waits for its dump thread, so the dump is answered before the
 /// connection closes, its folder is whole, and no part is left. A
 /// connection's own requests are answered one at a time, so a `Quit` on
 /// the dump's connection would wait for its answer.

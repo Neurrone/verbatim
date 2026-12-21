@@ -1,14 +1,20 @@
-//! The one dump function (`docs/design/trace.md`, "4. Dumps"): a parent
-//! copies whole sections of processes it traced, its own or its
-//! children's, and writes one dump folder of their raw images and what it
-//! observed, and each panicking input its copies hold beside the folder,
-//! each written as a part and renamed whole after the folder.
-//! Its format, its names and its pruning are
-//! [`verbatim_recording::dump`]'s. The dying process writes nothing: its
-//! section outlives it and its parent copies it.
+//! The one dump function (`docs/design/trace.md`, "4. Dumps", and
+//! `docs/design/crash-dumps.md`, "6. The dump and the trace as one"). A
+//! dump is everything a parent saves at one moment: the minidump of a child
+//! that crashed or hung, and whole sections of processes it traced, its own
+//! or its children's, copied into one folder of their raw images and what it
+//! observed, with each panicking input its copies hold beside the folder.
 //!
-//! A dump is written on a thread allowed to block: Core's shell's
-//! short-lived dump threads and the guardian's dump thread.
+//! In the dumps folder all of it has one name, counts once and is deleted
+//! together; the format, the names' parse and the pruning are
+//! [`verbatim_recording::dump`]'s. In a recorded run the minidump alone goes
+//! into the recording's folder, never counted or deleted
+//! ([`verbatim_recording::extra`]). Everything is written as a part and
+//! renamed once it is whole. The dying process writes nothing: its section
+//! outlives it and its parent copies it.
+//!
+//! A dump is written on its process's one dump thread
+//! ([`crate::crash::DumpWriter`]).
 
 use std::fs::File;
 use std::io::{self, BufWriter, Write as _};
@@ -17,13 +23,14 @@ use std::path::{Path, PathBuf};
 use verbatim_log::{self as log, Category};
 use verbatim_recording::dump::{
     CopyRecord, DUMP_FILE, DumpRecord, PART, SectionRecord, SlotRecord, Unwritten, input_file,
-    ring_file, stale,
+    minidump_file, ring_file, stale,
 };
 use verbatim_recording::ids::LogId;
 use verbatim_recording::ring::{Copied, Input, Slot, copy, parse_slots};
 use verbatim_win32::segment::rename_new;
 
 use super::trace::Traced;
+use crate::crash::Minidump;
 
 /// The kind of a dump, by its writer, whose names start with its prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,33 +53,26 @@ impl Kind {
     }
 }
 
-/// A dump's name, `<kind>-<UTC time>-<pid>-<n>-<reason>`, which sorts by
-/// time. `pid` is the writer's process, or for the guardian the dead
-/// Core's, whose entries still being written its pruning keeps; `n` is
-/// the writer's own count of its dumps, which keeps apart by
-/// construction any two dumps it names, however close in time.
+/// Where a parent's dumps go.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DumpName {
-    kind: Kind,
-    name: String,
+pub enum Destination {
+    /// The dumps folder, which keeps the newest dumps of each kind.
+    Dumps(PathBuf),
+    /// The folder of the run's recording, which holds the trace already and
+    /// takes the minidump alone.
+    Recording(PathBuf),
 }
 
-impl DumpName {
-    /// The name of the writer's `n`th dump of `kind`, made now, for the
-    /// process `pid`, for `reason`.
-    #[must_use]
-    pub fn now(kind: Kind, pid: u32, n: u64, reason: &str) -> Self {
-        Self {
-            kind,
-            name: format!("{}{}-{pid}-{n}-{reason}", kind.prefix(), utc_now()),
-        }
-    }
-
-    /// The name.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.name
-    }
+/// What a dump's name in the dumps folder says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Named {
+    /// Its kind.
+    pub kind: Kind,
+    /// The writer's own process, or for the guardian the dead Core's.
+    pub pid: u32,
+    /// Why a dump with no minidump is made; a minidump's own reason names
+    /// any other.
+    pub reason: &'static str,
 }
 
 /// A section to copy, and whether its process had ended before the copy.
@@ -84,40 +84,178 @@ pub struct ToCopy {
     pub ended: bool,
 }
 
-/// Who writes into a dumps folder beside the writer, whose entries still
-/// being written its pruning keeps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Writers {
-    /// The writer alone: every part found is stale.
-    Alone,
-    /// Other threads of the process `pid`, whose name's dumps hold.
-    Process(u32),
+/// A dump to write, which holds something to write.
+#[derive(Debug)]
+pub struct Dump(Contents);
+
+/// A dump's contents, by where they go.
+#[derive(Debug)]
+enum Contents {
+    /// Into the dumps folder: a minidump, sections or both.
+    Kept {
+        folder: PathBuf,
+        named: Named,
+        minidump: Option<Minidump>,
+        sections: Vec<ToCopy>,
+    },
+    /// Into the recording's folder, under the minidump's own name.
+    Recorded { folder: PathBuf, minidump: Minidump },
 }
 
-/// Copies `sections` and writes them as the dump `name` in `folder`,
-/// after pruning the folder's dumps of `name`'s kind to make room for
-/// one: each panicking input beside the folder as a part, then the folder
-/// as a part, renamed whole, then each input's part renamed whole, so a
-/// dump that fails leaves only parts, which the next pruning deletes.
-/// Gives the folder's path.
+impl Dump {
+    /// The dump of `minidump` and `sections` for `to`, `named` where it goes
+    /// into the dumps folder: none when there is nothing to write there. A
+    /// recorded run's processes have no sections, since their logs are their
+    /// traces; one given is a defect, and is not dumped.
+    #[must_use]
+    pub fn of(
+        to: &Destination,
+        named: Named,
+        minidump: Option<Minidump>,
+        sections: Vec<ToCopy>,
+    ) -> Option<Self> {
+        match to {
+            Destination::Dumps(folder) => (minidump.is_some() || !sections.is_empty()).then(|| {
+                Self(Contents::Kept {
+                    folder: folder.clone(),
+                    named,
+                    minidump,
+                    sections,
+                })
+            }),
+            Destination::Recording(folder) => {
+                if !sections.is_empty() {
+                    log::defect!(
+                        Category::Recording,
+                        sections = sections.len(),
+                        reason = named.reason,
+                        "a recorded run has a trace beside its logs; the trace is not dumped"
+                    );
+                }
+                minidump.map(|minidump| {
+                    Self(Contents::Recorded {
+                        folder: folder.clone(),
+                        minidump,
+                    })
+                })
+            }
+        }
+    }
+}
+
+/// What became of each part a dump had.
+#[derive(Debug)]
+pub struct Written {
+    /// The minidump's file, or why it could not be written.
+    pub minidump: Option<io::Result<PathBuf>>,
+    /// The folder of the sections, or why it could not be written.
+    pub trace: Option<io::Result<PathBuf>>,
+}
+
+/// Writes `dump`, its writer's `n`th, whose count keeps the names of any
+/// two dumps of one writer apart, however close in time. Neither the
+/// minidump's failure nor the trace's stops the other.
+///
+/// In the dumps folder its name is `<kind>-<UTC time>-<pid>-<n>-<reason>`,
+/// which sorts by time, and the older dumps of its kind are pruned first,
+/// once, to make room for it. The minidump is written first, so that its
+/// snapshot is freed before the sections are copied.
+pub(crate) fn write(dump: Dump, n: u64) -> Written {
+    let (folder, named, minidump, sections) = match dump.0 {
+        Contents::Recorded { folder, minidump } => {
+            let path = folder.join(minidump.name.to_string());
+            return Written {
+                minidump: Some(write_minidump(&path, minidump)),
+                trace: None,
+            };
+        }
+        Contents::Kept {
+            folder,
+            named,
+            minidump,
+            sections,
+        } => (folder, named, minidump, sections),
+    };
+    if let Err(error) = std::fs::create_dir_all(&folder) {
+        let failed = || {
+            Err(io::Error::new(
+                error.kind(),
+                format!("the dumps folder could not be made: {error}"),
+            ))
+        };
+        return Written {
+            minidump: minidump.map(|_| failed()),
+            trace: (!sections.is_empty()).then(failed),
+        };
+    }
+    prune(&folder, named.kind);
+    let reason = minidump
+        .as_ref()
+        .map_or(named.reason, |minidump| minidump.name.reason().word());
+    let name = format!(
+        "{}{}-{}-{n}-{reason}",
+        named.kind.prefix(),
+        utc_now(),
+        named.pid
+    );
+    Written {
+        minidump: minidump
+            .map(|minidump| write_minidump(&folder.join(minidump_file(&name)), minidump)),
+        trace: (!sections.is_empty()).then(|| {
+            write_sections(&folder, &name, &sections)
+                .map_err(|error| failed_at(&folder.join(&name), &error))
+        }),
+    }
+}
+
+/// `error`, as the failure to write `path`.
+fn failed_at(path: &Path, error: &io::Error) -> io::Error {
+    io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+}
+
+/// Writes `minidump` to `path` as a part, renamed once it is whole, and
+/// frees its snapshot. The record's exception is at an address the crashed
+/// process wrote; where the dump fails with it, it is written again without,
+/// since the snapshot's stacks are whole. A part that stays says that a dump
+/// was lost.
+fn write_minidump(path: &Path, minidump: Minidump) -> io::Result<PathBuf> {
+    let Minidump {
+        snapshot, record, ..
+    } = minidump;
+    let part = part_of(path);
+    let exception = record.and_then(|record| record.exception());
+    let written = match snapshot.write_dump(&part, exception) {
+        Err(error) if exception.is_some() => {
+            log::warning!(
+                Category::Processes,
+                %error, ?exception,
+                "a minidump could not be written with its exception; it is written without"
+            );
+            snapshot.write_dump(&part, None)
+        }
+        written => written,
+    };
+    written
+        .and_then(|()| rename_new(&part, path))
+        .map_err(|error| failed_at(path, &error))?;
+    Ok(path.to_owned())
+}
+
+/// Copies `sections` and writes them as the dump `name` in `folder`: each
+/// panicking input beside the folder as a part, then the folder as a part,
+/// renamed whole, then each input's part renamed whole, so a dump that fails
+/// leaves only parts, which the next pruning deletes. Gives the folder's
+/// path.
 ///
 /// # Errors
 ///
-/// The folder, its part, a ring's file or the record could not be
-/// written, or the part could not be renamed. A section that cannot be
-/// mapped is noted in the record, and an input that cannot be written in
-/// its slot's note; neither fails the dump. An input's part that cannot
-/// be renamed once the folder is whole is logged, and left to the
-/// pruning.
-pub fn write(
-    folder: &Path,
-    name: &DumpName,
-    sections: &[ToCopy],
-    writers: Writers,
-) -> io::Result<PathBuf> {
-    std::fs::create_dir_all(folder)?;
-    prune(folder, name.kind, writers);
-    let part = folder.join(format!("{}{PART}", name.as_str()));
+/// The folder's part, a ring's file or the record could not be written, or
+/// the part could not be renamed. A section that cannot be mapped is noted
+/// in the record, and an input that cannot be written in its slot's note;
+/// neither fails the dump. An input's part that cannot be renamed once the
+/// folder is whole is logged, and left to the pruning.
+fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<PathBuf> {
+    let part = folder.join(format!("{name}{PART}"));
     std::fs::create_dir(&part)?;
     let mut record = DumpRecord {
         sections: Vec::with_capacity(sections.len()),
@@ -129,12 +267,7 @@ pub fn write(
                 clock_us,
                 written,
                 reserved,
-                slots: write_inputs(
-                    (folder, name.as_str()),
-                    section.traced.log(),
-                    &copied,
-                    &mut inputs,
-                ),
+                slots: write_inputs((folder, name), section.traced.log(), &copied, &mut inputs),
             },
             Err(why) => CopyRecord::Failed { why },
         };
@@ -146,7 +279,7 @@ pub fn write(
     }
     let text = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
     std::fs::write(part.join(DUMP_FILE), text)?;
-    let whole = folder.join(name.as_str());
+    let whole = folder.join(name);
     rename_new(&part, &whole)?;
     for input in inputs {
         if let Err(error) = rename_new(&part_of(&input), &input) {
@@ -260,8 +393,9 @@ fn part_of(path: &Path) -> PathBuf {
 }
 
 /// Deletes `folder`'s dumps of `kind` older than the newest kept less
-/// one, and its stale parts; a failure is logged.
-fn prune(folder: &Path, kind: Kind, writers: Writers) {
+/// one, and its parts, all stale, since the kind's one writer is writing
+/// nothing now; a failure is logged.
+fn prune(folder: &Path, kind: Kind) {
     let names: Vec<String> = match std::fs::read_dir(folder) {
         Ok(entries) => entries
             .filter_map(Result::ok)
@@ -276,11 +410,7 @@ fn prune(folder: &Path, kind: Kind, writers: Writers) {
         }
     };
     let entries: Vec<&str> = names.iter().map(String::as_str).collect();
-    let busy = match writers {
-        Writers::Alone => None,
-        Writers::Process(pid) => Some(pid),
-    };
-    for entry in stale(&entries, kind.prefix(), busy) {
+    for entry in stale(&entries, kind.prefix()) {
         let path = folder.join(entry);
         let removed = if path.is_dir() {
             std::fs::remove_dir_all(&path)
@@ -299,8 +429,7 @@ fn prune(folder: &Path, kind: Kind, writers: Writers) {
 /// The time now in UTC, as `YYYYMMDDTHHMMSS.mmmZ`, which sorts by time;
 /// a clock before 1970 is logged and reads as 1970, the dump still
 /// written, its pid keeping it apart.
-#[must_use]
-pub fn utc_now() -> String {
+fn utc_now() -> String {
     let (seconds, millis) = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
     {
         Ok(since) => (since.as_secs(), since.subsec_millis()),

@@ -19,7 +19,7 @@
 //! ([`crate::control`]); Core's thread answers through each request's
 //! token, which posts to the plane, and posts it the frames it broadcasts.
 //!
-//! Its dumps ([`dumping`]) are written on short-lived threads of their own;
+//! Its dumps ([`dumping`]) are written on one thread of their own;
 //! its checkpoints ([`checkpoint`]) on Core's thread, between two turns.
 
 mod checkpoint;
@@ -132,7 +132,7 @@ pub struct CoreShell<W, D> {
     acts: Acts,
     /// The process's recorder.
     recorder: &'static Recorder,
-    /// Its dumps, and the threads writing them.
+    /// Its dumps, and the thread writing them.
     dumps: dumping::Dumping,
 }
 

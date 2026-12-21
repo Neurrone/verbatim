@@ -1,4 +1,4 @@
-//! Core's shell's dumps, written by real dump threads into a folder of
+//! Core's shell's dumps, written by its real dump thread into a folder of
 //! each test's own, from a section with no ring, whose copy is noted as
 //! failed and the dump still written.
 
@@ -15,7 +15,7 @@ use verbatim_win32::section::Section;
 
 use super::{Dumping, Dumps};
 
-/// How long a test waits for its dump threads.
+/// How long a test waits for its dump thread.
 const BOUND: Duration = Duration::from_secs(10);
 
 /// A traced shell's dumps into `folder`, Core's own section one of 64 KiB.
@@ -45,8 +45,8 @@ pub(crate) fn entries(folder: &TempFolder) -> Vec<String> {
 }
 
 /// Two dumps started in one turn, as at two children's ends in one batch,
-/// are both written whole: their names differ by the shell's count, not
-/// by the time.
+/// are both written whole: their names differ by the dump thread's count,
+/// not by the time.
 #[test]
 fn two_dumps_started_in_one_turn_are_both_written() {
     let folder = TempFolder::new("core-shell-two-dumps");
@@ -86,7 +86,7 @@ fn a_dump_being_written_at_the_exit_is_waited_for() {
     assert!(folder.join(name).join(DUMP_FILE).is_file(), "{names:?}");
 }
 
-/// The hook's ring is drained for a dumped end, before its thread starts,
+/// The hook's ring is drained for a dumped end, before its dump is sent,
 /// and not for an end that is not dumped.
 #[test]
 fn a_dumped_end_drains_the_hooks_ring() {

@@ -519,7 +519,7 @@ fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
     (shell, pipe, noted)
 }
 
-/// `DumpRecorder` drains the keyboard hook's ring before its dump's thread
+/// `DumpRecorder` drains the keyboard hook's ring before its dump
 /// starts, so that Core's ring holds every key decided before the copy:
 /// the drain, which waits a second for the dump's answer, finds none, and
 /// the dump is answered after it.

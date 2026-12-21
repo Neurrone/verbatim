@@ -20,11 +20,12 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use verbatim_process::crash::{DumpWriter, WriterEnd};
 use verbatim_process::guardian::job::start_outside_jobs;
 use verbatim_process::recording::args::Recording;
-use verbatim_process::recording::dump::{DumpName, Kind as DumpKind, ToCopy, Writers, write};
+use verbatim_process::recording::dump::{Destination, Dump, Kind as DumpKind, Named, ToCopy};
 use verbatim_process::recording::start::{Build, Starting, start};
 use verbatim_process::recording::trace::{ReaderRing, SectionValue, Traced};
 use verbatim_recording::blob::Hash;
@@ -281,13 +282,26 @@ fn a_dump_holds_an_ended_child_s_ring_and_its_panicking_input_beside_it() {
     let section = Section::new(SECTION_BYTES).unwrap();
     run_child(&section, 400, folder.path(), &out);
     let dumps = folder.path().join("dumps");
-    let name = DumpName::now(DumpKind::Trace, 7, 0, "test");
-    let sections = [ToCopy {
+    let named = Named {
+        kind: DumpKind::Trace,
+        pid: 7,
+        reason: "test",
+    };
+    let sections = vec![ToCopy {
         traced: Traced::new(LOG, section),
         ended: true,
     }];
-    let path = write(&dumps, &name, &sections, Writers::Alone).unwrap();
-    assert_eq!(path, dumps.join(name.as_str()));
+    let dump = Dump::of(&Destination::Dumps(dumps.clone()), named, None, sections).unwrap();
+    let (tell, told) = std::sync::mpsc::channel();
+    let mut writer = DumpWriter::default();
+    writer.write(dump, move |written| tell.send(written).unwrap());
+    let path = told.recv().unwrap().trace.expect("a trace").unwrap();
+    assert_eq!(
+        writer.finish(Instant::now() + Duration::from_secs(120)),
+        WriterEnd::Ended
+    );
+    assert_eq!(path.parent(), Some(dumps.as_path()));
+    let name = path.file_name().unwrap().to_str().unwrap().to_owned();
     let record = DumpRecord::parse(&std::fs::read(path.join(DUMP_FILE)).unwrap()).unwrap();
     let [section] = record.sections.as_slice() else {
         panic!("one section: {record:?}");
@@ -336,11 +350,7 @@ fn a_dump_holds_an_ended_child_s_ring_and_its_panicking_input_beside_it() {
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     entries.sort();
-    assert_eq!(
-        entries,
-        [name.as_str().to_owned(), file.clone()],
-        "no part left"
-    );
+    assert_eq!(entries, [name, file.clone()], "no part left");
 }
 
 /// The child launched kept: starts its recorder over the section its line

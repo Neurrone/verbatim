@@ -179,7 +179,7 @@ It replaces `before_core_start`, `read_before_window`, `sent_before_core_start`,
 
 - A reader's bad ring no longer loses Core's log. Tests assert that no section is `Rejected` or `NotCopied`.
 - `NothingBeforeCut` includes a wrapped log cut back to its start lines, which `window_start` would take for whole.
-- Each kind of dump keeps its 2 newest, with no limit on their size (Dickson, 2026-12-21): `verbatim_recording::dump::KEPT`. A crash's dump of Core is counted apart from requested ones.
+- Each kind of dump keeps its 2 newest, with no limit on their size (Dickson, 2026-12-21): `verbatim_recording::dump::KEPT`. A dump's minidump counts with it ([crash dumps](crash-dumps.md), section 6); the guardian's dumps of Core and Core's own are two kinds, counted apart.
 - `ended` in `dump.json` only decides the bound. `unwaited` (`shell/children.rs:533`) passes `false`, since that child was never seen to exit.
 
 ## The steps

@@ -1,0 +1,327 @@
+//! The dump thread, writing real snapshots and sections into folders of each
+//! test's own. The sections hold no ring, so each one's copy is noted as
+//! failed and its dump still written.
+
+use std::num::{NonZeroU32, NonZeroU64};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
+use std::thread::ThreadId;
+use std::time::Duration;
+
+use verbatim_recording::dump::{KEPT, minidump_file};
+use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
+use verbatim_recording::ids::LogId;
+use verbatim_test_temp::TempFolder;
+use verbatim_win32::section::Section;
+use windows::Win32::System::Threading::{
+    GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+};
+
+use super::*;
+use crate::crash::{CrashReason, CrashRecord, Minidump, Snapshot};
+use crate::guardian::job::{Access, GenerationJob, ProcessHandle};
+use crate::recording::dump::{Destination, Kind, Named, ToCopy};
+use crate::recording::trace::Traced;
+
+/// How long a test waits for what must come.
+const BOUND: Duration = Duration::from_secs(60);
+
+/// The generation the tests' Core is of.
+const GENERATION: NonZeroU32 = NonZeroU32::MIN;
+
+/// A process standing for a Core, which runs until its job is dropped.
+struct Target {
+    _job: GenerationJob,
+    process: ProcessHandle,
+    pid: NonZeroU32,
+}
+
+impl Target {
+    fn start() -> Self {
+        let job = GenerationJob::create().expect("a job");
+        let system = std::env::var_os("SystemRoot").expect("SystemRoot");
+        let exe = Path::new(&system).join("System32").join("PING.EXE");
+        let (process, pid) = job
+            .start(&exe, "-n 120 127.0.0.1".as_ref(), &[])
+            .expect("started");
+        Self {
+            _job: job,
+            process,
+            pid: NonZeroU32::new(pid).expect("a process id"),
+        }
+    }
+
+    /// Its minidump, as of a crash that left `record`.
+    fn minidump(&self, record: Option<CrashRecord>) -> Minidump {
+        Minidump {
+            name: CrashDump::new(DumpedProcess::core(self.pid, GENERATION), DumpReason::Crash),
+            snapshot: Snapshot::capture(&self.process, self.pid.get()).expect("the snapshot"),
+            record,
+        }
+    }
+}
+
+/// One section with no ring.
+fn section() -> Vec<ToCopy> {
+    let log = LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: GENERATION,
+    };
+    vec![ToCopy {
+        traced: Traced::new(log, Section::new(64 * 1024).expect("a section")),
+        ended: true,
+    }]
+}
+
+/// A dump of `minidump` and a section into the dumps folder `folder`.
+fn kept(folder: &Path, minidump: Option<Minidump>) -> Dump {
+    let named = Named {
+        kind: Kind::Core,
+        pid: 7,
+        reason: "test",
+    };
+    let to = Destination::Dumps(folder.to_owned());
+    Dump::of(&to, named, minidump, section()).expect("something to write")
+}
+
+/// Sends `dump` to `writer`, giving what becomes of it.
+fn sent(writer: &mut DumpWriter, dump: Dump) -> Receiver<Written> {
+    let (tell, told) = channel();
+    writer.write(dump, move |written| {
+        tell.send(written).expect("the test waits");
+    });
+    told
+}
+
+/// Waits for `writer`'s thread, which has nothing to hold it.
+fn finished(writer: DumpWriter) {
+    assert_eq!(writer.finish(Instant::now() + BOUND), WriterEnd::Ended);
+}
+
+/// The entries of `folder`, in order.
+fn entries(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder)
+        .expect("the folder reads")
+        .map(|entry| entry.expect("an entry").file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+/// The name of the folder of `written`'s sections.
+fn trace_name(written: &Written) -> String {
+    let path = written.trace.as_ref().expect("a trace").as_ref().unwrap();
+    path.file_name().unwrap().to_str().unwrap().to_owned()
+}
+
+fn assert_minidump(path: &Path) {
+    let bytes = std::fs::read(path).expect("the minidump");
+    assert!(bytes.starts_with(b"MDMP"), "{} is none", path.display());
+}
+
+/// Two dumps sent at once are written one after the other, in their order,
+/// on one thread below normal priority, and each is told.
+#[test]
+fn dumps_sent_at_once_are_written_in_turn_on_one_thread_and_each_told() {
+    let folder = TempFolder::new("writer-two");
+    let mut writer = DumpWriter::default();
+    let (tell, told) = channel::<(String, ThreadId, i32)>();
+    for _ in 0..2 {
+        let tell = tell.clone();
+        writer.write(kept(folder.path(), None), move |written| {
+            // SAFETY: gives this thread's pseudo-handle; no precondition.
+            let thread = unsafe { GetCurrentThread() };
+            // SAFETY: the pseudo-handle of the calling thread.
+            let priority = unsafe { GetThreadPriority(thread) };
+            let from = std::thread::current().id();
+            tell.send((trace_name(&written), from, priority))
+                .expect("the test waits");
+        });
+    }
+    let [first, second] = [(); 2].map(|()| told.recv_timeout(BOUND).expect("each is told"));
+    assert!(first.0.ends_with("-7-0-test"), "{}", first.0);
+    assert!(second.0.ends_with("-7-1-test"), "{}", second.0);
+    assert_eq!(first.1, second.1, "one thread");
+    assert_eq!(first.2, THREAD_PRIORITY_BELOW_NORMAL.0);
+    finished(writer);
+    assert_eq!(entries(folder.path()), [first.0, second.0]);
+}
+
+/// A record whose exception is at an address the process does not have, as
+/// a crashing or hostile child can write, still leaves a whole minidump, in
+/// the dumps folder beside its trace and in a recording's folder alone.
+#[test]
+fn an_unreadable_exception_address_still_leaves_a_minidump() {
+    let record = CrashRecord {
+        thread: verbatim_model::ThreadId::new(7).unwrap(),
+        reason: CrashReason::Exception {
+            pointers: NonZeroU64::new(0x1000),
+        },
+    };
+    let target = Target::start();
+    let mut writer = DumpWriter::default();
+
+    let dumps = TempFolder::new("writer-bad-address");
+    let dump = kept(dumps.path(), Some(target.minidump(Some(record))));
+    let written = sent(&mut writer, dump).recv_timeout(BOUND).unwrap();
+    let minidump = written.minidump.as_ref().expect("a minidump").as_ref();
+    assert_minidump(minidump.unwrap());
+    let name = trace_name(&written);
+    assert!(name.ends_with("-7-0-crash"), "{name}");
+    assert_eq!(entries(dumps.path()), [name.clone(), minidump_file(&name)]);
+
+    let recording = TempFolder::new("writer-bad-address-recorded");
+    let named = Named {
+        kind: Kind::Core,
+        pid: 7,
+        reason: "test",
+    };
+    let dump = Dump::of(
+        &Destination::Recording(recording.to_path_buf()),
+        named,
+        Some(target.minidump(Some(record))),
+        Vec::new(),
+    );
+    let written = sent(&mut writer, dump.unwrap()).recv_timeout(BOUND);
+    assert_minidump(&written.unwrap().minidump.unwrap().unwrap());
+    let name = format!("crash-core-{}-{GENERATION}-crash.dmp", target.pid);
+    assert_eq!(entries(recording.path()), [name]);
+    finished(writer);
+}
+
+/// Has Windows refuse new files, and no folder, in `folder`, or takes that
+/// back.
+fn refuse_files(folder: &Path, rule: &[&str]) {
+    let done = std::process::Command::new("icacls")
+        .arg(folder)
+        .args(rule)
+        .output()
+        .expect("icacls runs");
+    assert!(done.status.success(), "{done:?}");
+}
+
+/// A minidump that cannot be written, its file refused, is told, and the
+/// trace of the same dump is still written.
+#[test]
+fn a_minidump_that_cannot_be_written_leaves_the_trace() {
+    let target = Target::start();
+    let folder = TempFolder::new("writer-no-minidump");
+    refuse_files(folder.path(), &["/deny", "*S-1-1-0:(WD)"]);
+    let mut writer = DumpWriter::default();
+    let dump = kept(folder.path(), Some(target.minidump(None)));
+    let written = sent(&mut writer, dump).recv_timeout(BOUND).unwrap();
+    refuse_files(folder.path(), &["/remove:d", "*S-1-1-0"]);
+    let why = written.minidump.as_ref().expect("a minidump").as_ref();
+    assert_eq!(why.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(entries(folder.path()), [trace_name(&written)]);
+    finished(writer);
+}
+
+/// Of one dump more than are kept, the oldest goes with both its files, and
+/// each of the newest keeps both.
+#[test]
+fn the_newest_dumps_keep_their_minidump_and_their_trace() {
+    let target = Target::start();
+    let folder = TempFolder::new("writer-newest");
+    let mut writer = DumpWriter::default();
+    let names: Vec<String> = (0..=KEPT)
+        .map(|_| {
+            let dump = kept(folder.path(), Some(target.minidump(None)));
+            trace_name(&sent(&mut writer, dump).recv_timeout(BOUND).unwrap())
+        })
+        .collect();
+    finished(writer);
+    let newest: Vec<String> = names[1..]
+        .iter()
+        .flat_map(|name| [name.clone(), minidump_file(name)])
+        .collect();
+    assert_eq!(entries(folder.path()), newest);
+}
+
+/// A dump that fails is told so once and is not tried again: with its
+/// folder writable afterwards, the next dump alone is written there.
+#[test]
+fn a_dump_that_fails_is_not_tried_again() {
+    let folder = TempFolder::new("writer-fails");
+    let dumps = folder.path().join("dumps");
+    std::fs::write(&dumps, "a file where the folder goes").unwrap();
+    let mut writer = DumpWriter::default();
+    let failed = sent(&mut writer, kept(&dumps, None));
+    let failed = failed.recv_timeout(BOUND).unwrap();
+    let why = failed.trace.expect("a trace").unwrap_err();
+    assert_eq!(why.kind(), io::ErrorKind::AlreadyExists, "{why}");
+    std::fs::remove_file(&dumps).unwrap();
+    let next = sent(&mut writer, kept(&dumps, None));
+    let next = trace_name(&next.recv_timeout(BOUND).unwrap());
+    finished(writer);
+    assert!(next.ends_with("-7-1-test"), "{next}");
+    assert_eq!(entries(&dumps), [next]);
+}
+
+/// With no dump sent there is no thread to wait for, and with one the exit
+/// waits until it is written and told.
+#[test]
+fn the_exit_waits_for_each_dump_sent() {
+    // A bound already past, so that anything waited for would show.
+    assert_eq!(
+        DumpWriter::default().finish(Instant::now()),
+        WriterEnd::Ended
+    );
+
+    let folder = TempFolder::new("writer-exit");
+    let mut writer = DumpWriter::default();
+    let told: Vec<Receiver<Written>> = (0..2)
+        .map(|_| sent(&mut writer, kept(folder.path(), None)))
+        .collect();
+    finished(writer);
+    let names: Vec<String> = told
+        .iter()
+        .map(|told| trace_name(&told.try_recv().expect("told before the exit")))
+        .collect();
+    assert_eq!(entries(folder.path()), names);
+}
+
+/// The variable that makes this test's process the writer's, naming its
+/// dumps folder.
+const OWNER: &str = "VERBATIM_DUMP_WRITER_OWNER";
+
+/// A write that never returns holds the exit until its bound alone, and
+/// its thread then ends with its process.
+#[test]
+fn a_write_that_never_returns_holds_the_exit_until_the_bound_alone() {
+    if let Some(folder) = std::env::var_os(OWNER) {
+        // The writer's process: its thread is held for good as it tells of
+        // its dump, and the process ends with it held.
+        let mut writer = DumpWriter::default();
+        let (telling, told) = channel();
+        writer.write(kept(&PathBuf::from(folder), None), move |_written| {
+            telling.send(()).expect("the main thread waits");
+            loop {
+                std::thread::park();
+            }
+        });
+        told.recv().expect("the dump is written");
+        let end = writer.finish(Instant::now() + Duration::from_millis(10));
+        std::process::exit(match end {
+            WriterEnd::StillWriting => 0,
+            WriterEnd::Ended => 1,
+        });
+    }
+    let folder = TempFolder::new("writer-held");
+    let mut owner = std::process::Command::new(std::env::current_exe().expect("this test"))
+        .args([
+            "--exact",
+            "crash::writer::tests::a_write_that_never_returns_holds_the_exit_until_the_bound_alone",
+        ])
+        .env(OWNER, folder.path())
+        .spawn()
+        .expect("the owner runs");
+    let process = ProcessHandle::open(owner.id(), Access::Watch).expect("the owner opens");
+    let ended = process.wait_exit(BOUND).expect("the wait");
+    if !ended {
+        owner.kill().expect("the owner is ended");
+    }
+    assert!(ended, "the held write held its process");
+    assert_eq!(owner.wait().expect("its exit").code(), Some(0));
+    assert_eq!(entries(folder.path()).len(), 1);
+}

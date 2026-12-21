@@ -70,7 +70,32 @@ pub struct UnwrittenRecord {
     pub pointers: u64,
 }
 
+/// Where a crashed process holds its exception, as a minidump names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExceptionAt {
+    /// The thread it was raised on.
+    pub thread: ThreadId,
+    /// The address of its `EXCEPTION_POINTERS` in the process, which the
+    /// process wrote and nothing has checked.
+    pub pointers: NonZeroU64,
+}
+
 impl CrashRecord {
+    /// The exception it names; none for a panic, or where the system passed
+    /// no pointers.
+    #[must_use]
+    pub const fn exception(&self) -> Option<ExceptionAt> {
+        match self.reason {
+            CrashReason::Exception {
+                pointers: Some(pointers),
+            } => Some(ExceptionAt {
+                thread: self.thread,
+                pointers,
+            }),
+            CrashReason::Panicked | CrashReason::Exception { pointers: None } => None,
+        }
+    }
+
     /// The record the page's three words hold.
     ///
     /// # Errors
@@ -151,6 +176,15 @@ mod tests {
                 reason: CrashReason::Exception { pointers }
             })
         );
+        let exception = |reason, pointers| {
+            CrashRecord::parse(7, reason, pointers).map(|record| record.exception())
+        };
+        assert_eq!(
+            exception(2, 0x1000),
+            Ok(pointers.map(|pointers| ExceptionAt { thread, pointers }))
+        );
+        assert_eq!(exception(2, 0), Ok(None));
+        assert_eq!(exception(1, 0), Ok(None));
         for (thread, reason, pointers) in [(0, 1, 0), (7, 0, 0), (7, 3, 0), (7, 1, 0x1000)] {
             assert_eq!(
                 CrashRecord::parse(thread, reason, pointers),

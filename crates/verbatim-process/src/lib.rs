@@ -34,13 +34,14 @@
 //! The [`panics`] module holds each process's one panic hook and its one
 //! catch, `catching`, which marks the thread while an edge's body runs.
 //! The [`crash`] module saves a crashed process's call stacks from its
-//! parent: the link between the two, the exception filter and the snapshot.
+//! parent: the link between the two, the exception filter, the snapshot and
+//! the one thread that writes a process's dumps.
 //! The [`error_reporting`] module sets whether Windows Error Reporting
 //! handles a process's crashes.
 //! The [`start_fault`] module reads a test's start fault, which each
 //! process takes only under its own prefix.
 //!
-//! Tier: Windows-specific. It starts no thread of its own but the keyboard hook's, which `panics::KeyHookThread::spawn` starts to mark it; each caller owns the thread that reads or writes an end. Start reading at `launch`, then `transport` and `overlapped`.
+//! Tier: Windows-specific. It starts two threads of its own: the keyboard hook's, which `panics::KeyHookThread::spawn` starts to mark it, and the dump thread of a process that dumps, `crash::DumpWriter`'s; each caller owns the thread that reads or writes an end. Start reading at `launch`, then `transport` and `overlapped`.
 //!
 //! - Pipes have no name: a named pipe would need a descriptor, a label, the first-instance flag and a rule for the moment before the child opens its end, in which another process of the same user could connect first.
 //! - Both ends are overlapped and none is wrapped in a `std::fs::File`, which aborts on an overlapped handle; a buffer is always asked for, since a zero buffer makes every write wait for its reader.

@@ -50,7 +50,7 @@ No system call, no wake-up, no allocation beyond the line's encoding, and the wr
 
 **What is never dropped silently.** An overwritten frame shows as a break in the ring's sequence below the window. The loader counts the line numbers it overwrote as `Overwritten`, lost as after a `gap`, and keeps every line frame in the window with its own number: a `gap` line would take a number, and each number below the window's first line belongs to an overwritten line (Claude, 2026-12-21). A line longer than the ring is `Appended::Lost`, a `gap` by the recorder's existing path; a blob longer than the ring fails its `Store::put`, which stops the process's recording with a `stopped` line, as any store's failure does (Claude, 2026-12-21). A panic while another thread holds the recorder's lock writes no `panic` line ([the recording](../../books/dev/src/explanation/design/recording.md), "Limits", item 10).
 
-**The hook's records stay as they are.** The hook thread pushes each key's record into its own in-memory ring (`rtrb`, `crates/verbatim-input-windows/src/records.rs`), which Core's shell drains as `key` lines each time it takes Core's hook ring, before that take's lines, and at Core's end, which also runs after a caught panic on Core's thread. In a traced run those `key` lines go into Core's ring. So every key Core took is in Core's log before the take. What a death loses is the hook's own records after Core's last take, on a native crash, a fast fail, a hang, or a panic on another of Core's threads (Limits). Core's shell also drains before it starts a dump thread, so an on-demand dump holds every key decided so far.
+**The hook's records stay as they are.** The hook thread pushes each key's record into its own in-memory ring (`rtrb`, `crates/verbatim-input-windows/src/records.rs`), which Core's shell drains as `key` lines each time it takes Core's hook ring, before that take's lines, and at Core's end, which also runs after a caught panic on Core's thread. In a traced run those `key` lines go into Core's ring. So every key Core took is in Core's log before the take. What a death loses is the hook's own records after Core's last take, on a native crash, a fast fail, a hang, or a panic on another of Core's threads (Limits). Core's shell also drains before it sends a dump to its thread, so an on-demand dump holds every key decided so far.
 
 **The one module of hand-written concurrency.** The ring's lock-free copy is a seqlock, and the panic slots are single-writer words: the one named exception to CLAUDE.md's "no hand-written concurrency" (Decisions). No crate fits: `rtrb` owns its buffer within one process, so it cannot lie in a section; shared-memory queues such as `ipmpsc` block a full writer; an ETW in-memory session needs trace-control rights, caps an event's size and is a second encoding. The exception is confined to one module of `verbatim-recording`, over a slice of `AtomicU64`. A torn read can only give an image that fails the strict parse, or a window that starts later; nothing live reads the copy. ARM64's weaker ordering is covered by the fences: the writer's release fence comes after its `reserved` store and before its data stores; the reader's acquire fence after its data loads and before it loads `reserved` again, so any data load that saw a newer frame's store also sees that frame's `reserved`, and those bytes are excluded. A `loom` model of `Words::frame` and `Words::slot` against `copy` checks these orderings; the command that runs it is in `ring/words.rs`'s docs.
 
@@ -201,19 +201,19 @@ A log that opens with the process's start region and then a checkpoint replays a
 
 ## 4. Dumps
 
-**Who writes each dump.** One function, in `verbatim-process`, copies whole sections and writes one dump.
+**Who writes each dump.** One function, in `verbatim-process`, copies whole sections and writes one dump, a minidump of the same moment beside it. In Core and in the guardian it runs on the process's one dump thread, `DumpWriter` ([crash dumps](crash-dumps.md), "2. Threads").
 
 | Path | Writer | Sections |
 | --- | --- | --- |
-| `DumpRecorder` from the control plane | a short-lived `MayBlock` thread that Core's shell starts | Core's and every live child's |
-| A child's end for which `ChildEnd::is_defect` holds, or that Core made of a hung child (a reader ended by liveness or at the shutdown limit, the main way a reader hangs), not of one it has no use for, whose exit code says so ([crash dumps](crash-dumps.md), "Why a child is ended") | the same kind of thread, started at the parsed exit ([containment](containment.md), "Decided") | the ended child's, Core's and every live child's |
+| `DumpRecorder` from the control plane | Core's dump thread | Core's and every live child's |
+| A child's end for which `ChildEnd::is_defect` holds, or that Core made of a hung child (a reader ended by liveness or at the shutdown limit, the main way a reader hangs), not of one it has no use for, whose exit code says so ([crash dumps](crash-dumps.md), "Why a child is ended") | the same thread, sent the dump at the parsed exit ([containment](containment.md), "Decided") | the ended child's, Core's and every live child's |
 | Core's end with a `.dmp` (a crash or any hang, `Hung("start" \| "hang" \| "exit" \| "crash")`), or an exit other than `Ended(Stopped)` or `Ended(StartFailed)`, whether asked or not, so a panic during a quit is kept; never at `End::Replaced` (`crates/verbatim-guardian/src/run/generations.rs`) (Claude, 2026-12-20) | the guardian's dump thread (`crates/verbatim-guardian/src/run/dumps.rs`), at `generation_gone`, after the `.dmp` if there is one; in a recorded run the `.dmp` alone, into the recording's folder ([crash dumps](crash-dumps.md), section 6) | Core's only |
 
 The dying process writes nothing: its section outlives it and its parent copies it. A worker's caught panic ends no process and writes no dump; its panicking input waits in a panic slot for the next dump (Claude, 2026-12-20; its reason under "Decisions").
 
-**Copying.** Core's shell drains the hook's ring before it starts the thread. The writer reads the clock, loads `written` (acquire), copies the whole section with relaxed word loads, then issues an acquire fence and loads `reserved`. It writes the raw image, up to the ring's extent while the ring has not wrapped (the header, the start region, the slots and the ring up to `max(written, reserved)`, which the loader reads as it reads a whole image) and whole once it has (Claude, 2026-12-21), and in `dump.json` what it observed for each section: the log id from its own records, the clock bound, `written`, `reserved`, and whether the process had ended before the copy. It then parses the copy's panic slots, typed and bounded by the copy's length, stopping at the first word it rejects.
+**Copying.** Core's shell drains the hook's ring before it sends the dump to its thread. The writer reads the clock, loads `written` (acquire), copies the whole section with relaxed word loads, then issues an acquire fence and loads `reserved`. It writes the raw image, up to the ring's extent while the ring has not wrapped (the header, the start region, the slots and the ring up to `max(written, reserved)`, which the loader reads as it reads a whole image) and whole once it has (Claude, 2026-12-21), and in `dump.json` what it observed for each section: the log id from its own records, the clock bound, `written`, `reserved`, and whether the process had ended before the copy. It then parses the copy's panic slots, typed and bounded by the copy's length, stopping at the first word it rejects.
 
-**`DumpRecorder`.** The control plane forwards it to Core's shell, not Core's reducer (`crates/verbatim-control/src/plane/serving.rs`, `crates/verbatim-core-shell/src/shell/dumping.rs`). Between steps, the shell clones an `Arc` of its own section and of each live child's, and starts the thread with the request's responder, which answers with the dump's folder or the error once the dump is written; its drop answers `ABANDONED`. In a recorded run the reply is the recording's folder and nothing is copied ([the control protocol](../../books/dev/src/reference/control-protocol.md)).
+**`DumpRecorder`.** The control plane forwards it to Core's shell, not Core's reducer (`crates/verbatim-control/src/plane/serving.rs`, `crates/verbatim-core-shell/src/shell/dumping.rs`). Between steps, the shell clones an `Arc` of its own section and of each live child's, and sends them to the dump thread with the request's responder, which answers with the dump's folder or the error once the dump is written; its drop answers `ABANDONED`. In a recorded run the reply is the recording's folder and nothing is copied ([the control protocol](../../books/dev/src/reference/control-protocol.md)).
 
 **Core's section at its end.** The guardian's `CoreLink` owns Core's section, and `drop(link)` runs at Core's exit and in `end_core` (`crates/verbatim-guardian/src/run/generations.rs`), before `generation_gone`. So the link gives up its section before each `drop(link)`, and the generation's end carries it, beside the `Dump` if any, to `generation_gone`, which hands it to the dump thread. A reader's message to Core is in Core's log as its `receive` line, so Core's replay needs no reader's ring.
 
@@ -228,9 +228,9 @@ The dying process writes nothing: its section outlives it and its parent copies 
 
 **Files.** The guardian derives the one dumps folder (`options.dumps`, or `VERBATIM_GUARDIAN_TEST_DUMPS` in a debug build, `crates/verbatim-guardian/src/main.rs`) and passes it to Core on its command line.
 
-- Core's shell writes `trace-<UTC time>-<pid>-<n>-<reason>\`; the guardian writes `core-<UTC time>-<pid>-<n>-<reason>\` beside its `.dmp`. `n` is the writer's own count of its dumps, so two of one writer never share a name, however close in time (two of Core's shell's in one millisecond collided; Claude, 2026-12-21). The guardian's reason is its minidump's, or with none how Core exited, `fast-fail` among them. Each holds `dump.json` and one `<log id>.ring` per section.
+- Core's shell writes `trace-<UTC time>-<pid>-<n>-<reason>\`; the guardian writes `core-<UTC time>-<pid>-<n>-<reason>\` beside its `.dmp`. `n` is the dump thread's count of its dumps, so two of one writer never share a name, however close in time (two of Core's shell's in one millisecond collided; Claude, 2026-12-21). The guardian's reason is its minidump's, or with none how Core exited, `fast-fail` among them. Each holds `dump.json` and one `<log id>.ring` per section.
 - Each folder is written as `.part` and renamed whole with `segment::rename_new` (`crates/verbatim-win32/src/segment.rs`).
-- Each writer keeps its own 2 newest, with no limit on their size (Dickson, 2026-12-21), one filter per kind: the guardian its `core-*.dmp` files and `core-*` folders, Core's shell its `trace-*` folders. A dump's panicking-input files share its folder's name as a prefix and are pruned with it. Each writer deletes its stale `.part` entries.
+- Each writer keeps its own 2 newest dumps, with no limit on their size (Dickson, 2026-12-21): the guardian's names begin `core-`, Core's shell's `trace-`. A dump's minidump, folder and panicking-input files share its name, count as one and are deleted together. Each writer deletes the `.part` entries of its kind.
 
 **The panicking input.** Saved beside the dump, written at dump time (Decisions). This is containment's last open item.
 
@@ -309,8 +309,8 @@ Measured with the build, every ring on: the append's time per line at p50, p99 a
 | What a key gave Core, its `HookedKey` | the hook's post; written once, in Core's `take` of it | the replay after any checkpoint; the stand-in's comparison from the start one |
 | A thread's last input line and frame offset | the recorder's thread entry | the `panic` line, the panic slot |
 | A panicking input after its frame is overwritten | the panic slot, the one copy that outlives a lap | the dump writer |
-| A child's section | Core's shell's child record, an `Arc` | dump threads, each through its own `Arc` |
-| Core's section | the guardian's `CoreLink`, then the generation's end | Core's recorder, Core's dump threads, the guardian's dump |
+| A child's section | Core's shell's child record, an `Arc` | the dump thread, through each dump's own `Arc` |
+| Core's section | the guardian's `CoreLink`, then the generation's end | Core's recorder, Core's dump thread, the guardian's dump |
 | The dumps folder | the guardian's `options.dumps`, passed to Core | Core's shell, the guardian |
 | `dumps\trace-*`, `dumps\core-*`, their panicking-input files | Core's shell and the guardian, each pruning its own | the harness, the user |
 
@@ -359,7 +359,7 @@ None. The ring and the checkpoints are the roadmap's items, and the lock-free re
 | A root part only with no job under way | `Core::save` takes a `Quiet` token, the only way to save |
 | A non-root part after every earlier item of its thread | its queue, first in, first out |
 | A `send` line before its pipe write; a `receive` after its read | the `Stamped` constructor and receiver |
-| The hook's ring drained before a dump thread starts | Core's shell's one function that starts dump threads |
+| The hook's ring drained before a dump is sent to its thread | `Dumping`'s two functions that send one, which take the drain |
 | Core's section out of `CoreLink` before `drop(link)` | the `CoreRun` destructuring at both sites, which moves it |
 | A dump visible only whole | `.part`, then `rename_new` |
 
@@ -369,7 +369,7 @@ None. The ring and the checkpoints are the roadmap's items, and the lock-free re
 | --- | --- | --- | --- |
 | A ring's view, writing | any recording thread, under the recorder's and the ring's locks | the ring's lock, held for one copy | with the process |
 | A section's view, reading | a dump thread | nothing | that thread |
-| A child's section `Arc` | Core's shell's thread, dump threads | nothing | the last holder; Core's shell's `Dumping` joins each dump thread at the next dump's start or at Core's exit |
+| A child's section `Arc` | Core's shell's thread, the dump thread | nothing | the last holder; Core's shell's `Dumping` joins the dump thread at Core's exit |
 | Core's section in the guardian | the guardian's loop, then its dump thread | nothing | the dump thread |
 | The `saved` restore context | the thread restoring a root | nothing | at the restore's end |
 
@@ -378,8 +378,8 @@ None. The ring and the checkpoints are the roadmap's items, and the lock-free re
 | Resource | Owner | Ends |
 | --- | --- | --- |
 | Core's section | the guardian's `CoreLink`, then the generation's end, then the dump thread | after the guardian's dump, or at the generation's end with none |
-| A child's section | Core's shell's child record, the child's own handle and view, any dump thread | at the last of those |
-| A dump thread | Core's shell's `Dumping` | at its write's end, joined; at Core's exit waited for within `EXIT_LIMIT` before the control plane's last writes; or, still writing at that bound, with Core's process |
+| A child's section | Core's shell's child record, the child's own handle and view, any dump not yet written | at the last of those |
+| The dump thread | Core's shell's `Dumping` | at Core's exit, waited for within `EXIT_LIMIT` before the control plane's last writes, and joined; or, still writing at that bound, with Core's process |
 | A checkpoint | its lines in the ring | when overwritten |
 | A reader's `Checkpoint` item | a worker's channel, or the registration thread's queue | taken between two jobs or items; taken and not written by a registrar that panicked, and a defect at a worker whose job panicked, which holds no post; dropped unwritten with a worker's channel at its end |
 | A panic slot's input | the slot | at the ninth later panic of its process, or with the section |
@@ -400,7 +400,7 @@ None. The ring and the checkpoints are the roadmap's items, and the lock-free re
 Section 3 gives the hand-offs around start points. These are the dumps':
 
 - **A reader dies mid-write.** It stored `reserved` as 9,000 and had copied half a frame from 8,800; `written` is 8,800. The loader walks back from 8,800, so the torn frame is never read; if the ring had wrapped, bytes up to 9,000 less the capacity are excluded too.
-- **Core dies while a dump thread copies an ended child.** The thread dies with Core and leaves a `.part`, which the next prune deletes. The guardian's dump holds Core's section; the readers' windows are lost (Limits).
+- **Core dies while its dump thread copies an ended child.** The thread dies with Core and leaves a `.part`, which the next prune deletes. The guardian's dump holds Core's section; the readers' windows are lost (Limits).
 - **A dump request during a terminal flood.** The thread copies without a lock, so no reducer waits. If a writer laps the copy, it moves `reserved`, and the loader excludes the overwritten bytes.
 - **A ring that wraps past its only checkpoint.** The listener checkpoints at 0 and is due at 32 MiB, but a flood gives no quiet turn until 70 MiB. A dump at 66 MiB holds no whole checkpoint for the listener; the loader says so, and Core replays with the listener's messages from their recorded content.
 - **A message crosses the copies.** Core's bound is 20.0 s; at 20.1 s Core pings an outpost, which reads the ping before its own section is copied. The outpost's log is cut at 20.0 s with Core's, so neither holds the ping.
@@ -457,7 +457,7 @@ Dickson's rulings:
 - Core and the guardian may read a ring's frames where that simplifies the design, parsed strictly and typed at that boundary (2026-12-20).
 - The panicking input is saved beside the dump, though it may hold user text (2026-12-15), and written at dump time (2026-12-20).
 - The ring's lock-free reads (a seqlock) and the panic slots are the one named exception to CLAUDE.md's "no hand-written concurrency" (2026-12-20).
-- `DumpRecorder`'s dumps are written on short-lived `MayBlock` threads in Core's process, as an ended child's are (2026-12-20).
+- `DumpRecorder`'s dumps are written on the one dump thread in Core's process, as an ended child's are (2026-12-21).
 - `DumpRecorder`'s reply names the dump's folder, or the recording's folder in a recorded run; the reply's shape is unchanged (control protocol, 2026-12-20).
 - Recording from a running Verbatim is built later in the skeleton's "Recording and replay", on these checkpoints (2026-12-20).
 

@@ -14,7 +14,7 @@
 //! - its guardian's page: Core only writes to it, the busy stamp each turn
 //!   and the exiting signal once, and reads nothing back, so the page holds
 //!   no input the replay reads;
-//! - its dumps: a dump thread copies sections and writes files, and
+//! - its dumps: the dump thread copies sections and writes files, and
 //!   answers the control plane with the dump's folder; Core's thread
 //!   decides nothing on them, so they hold no input the replay reads;
 //! - its log, its clock's hand-on and its threads' priorities: outputs and
@@ -49,12 +49,12 @@ pub mod launch {
     pub use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
 }
 
-/// Core's shell's dumps (`docs/design/trace.md`, "4. Dumps"): the one dump
-/// function, the sections it copies and the threads that run it.
+/// Core's shell's dumps (`docs/design/trace.md`, "4. Dumps"): what a dump
+/// holds, where it goes and the one thread that writes each.
 pub mod dump {
-    pub use verbatim_process::recording::dump::{DumpName, Kind, ToCopy, Writers, write};
+    pub use verbatim_process::crash::{DumpWriter, WriterEnd};
+    pub use verbatim_process::recording::dump::{Destination, Dump, Kind, Named, ToCopy};
     pub use verbatim_process::recording::trace::Traced;
-    pub use verbatim_win32::threads::MayBlock;
 }
 
 /// A process's end and the waits on it, Core's own integrity level,

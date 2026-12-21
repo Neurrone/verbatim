@@ -12,6 +12,7 @@ use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, Pro
 use verbatim_process::guardian::page::CoreLink;
 use verbatim_process::log::ProcessName;
 use verbatim_process::recording::args::{CoreRecording, GenerationRecording};
+use verbatim_process::recording::dump::Dump;
 use verbatim_process::recording::trace::{self, Traced};
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
 use verbatim_recording::extra::DumpReason;
@@ -20,7 +21,7 @@ use verbatim_recording::line::GenerationLine;
 use verbatim_recording::recorder::{Observed, Recorder};
 use verbatim_win32::section::Section;
 
-use super::dumps::{Dump, exit_reason, minidump};
+use super::dumps::{exit_reason, minidump};
 use super::{Crash, End, Guardian, Instance, Next, Phase, Process};
 use crate::logic::{
     After, Asked, CRASH_EXIT_BOUND, Extensions, Generation, GenerationEvent, GenerationGone,
@@ -233,13 +234,7 @@ impl Guardian<'_> {
                 CoreExit::Ended(CoreEnd::Stopped | CoreEnd::StartFailed)
             );
         let trace = traced.then(|| core_trace(ring, pid, generation)).flatten();
-        let recording = self.options.recording.folder();
-        let dump = Dump::of(
-            (minidump, trace),
-            (pid, generation),
-            exit_reason(exit),
-            recording,
-        );
+        let dump = self.dump_of((minidump, trace), pid, exit_reason(exit));
         match GenerationWait::after_exit(
             &JobView(&job, self.options.recording.log()),
             now,
@@ -287,7 +282,8 @@ impl Guardian<'_> {
         );
         // A record Core did not write whole is logged above; the dump is
         // written without its exception.
-        let dump = minidump(snapshot, record.ok(), DumpReason::Crash);
+        let of = (core.pid, core.generation);
+        let dump = minidump(snapshot, record.ok(), of, DumpReason::Crash);
         told?;
         core.crash = Crash::Snapshotted {
             dump,
@@ -318,7 +314,8 @@ impl Guardian<'_> {
         let minidump = match (crash, why) {
             (Crash::Snapshotted { dump, .. }, End::Hung(_) | End::Replaced) => dump,
             (Crash::Clear, End::Hung(reason)) => {
-                minidump(Snapshot::capture(&process, pid.get()), None, reason)
+                let snapshot = Snapshot::capture(&process, pid.get());
+                minidump(snapshot, None, (pid, generation), reason)
             }
             (Crash::Clear, End::Replaced) => None,
         };
@@ -333,8 +330,7 @@ impl Guardian<'_> {
             End::Hung(reason) => reason.word(),
             End::Replaced => "replaced",
         };
-        let recording = self.options.recording.folder();
-        let dump = Dump::of((minidump, trace), (pid, generation), ended, recording);
+        let dump = self.dump_of((minidump, trace), pid, ended);
         if let Err(error) = process.terminate(ENDED_BY_GUARDIAN) {
             log::defect!(Category::Processes, %error, "Core could not be ended");
         }
@@ -410,8 +406,7 @@ impl Guardian<'_> {
     }
 
     /// The one rule at a generation's end, then the dump written, after
-    /// the next Core's start so that its writing does not delay the start:
-    /// its minidump, then its trace's section.
+    /// the next Core's start so that its writing does not delay the start.
     fn generation_gone(
         &mut self,
         gone: GenerationGone,

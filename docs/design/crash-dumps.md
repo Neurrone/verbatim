@@ -59,7 +59,7 @@ Shared code moves from `verbatim_process::guardian` to `verbatim_process::crash`
 | Writing dumps | one below-normal thread in Core, started at the first dump | later dumps |
 
 - **Not Core's thread:** a snapshot takes 2 to 10 ms, on the speech path. **Nor the dump thread:** it may be copying 64 MB for each process while a child waits. **Nor the I/O thread:** it would stop reading every reader's messages.
-- **One dump thread in place of one for each dump:** Microsoft documents DbgHelp's functions as single-threaded, and two children can crash together, so dumps never overlap each other. They can still overlap the backtrace a panic hook captures on another thread. In Core and the guardian that process is then ending; it is accepted. `DumpRecorder`'s answer travels with its dump.
+- **One dump thread, not one for each dump** (`DumpWriter`, `crates/verbatim-process/src/crash/writer.rs`): Microsoft documents DbgHelp's functions as single-threaded, and two children can crash together, so dumps never overlap each other. They can still overlap the backtrace a panic hook captures on another thread. In Core and the guardian that process is then ending; it is accepted. `DumpRecorder`'s answer travels with its dump. A dump that fails is logged and not tried again.
 - `Told`'s docs, "posts to its owner's inbox and does nothing else", change to: posts, or does bounded work that needs none of its owner's records.
 
 ## 3. Who owns what, and the order of the ends
@@ -109,11 +109,12 @@ A process with no link goes on as now, so `Policy::Ends` in a synthesizer host o
 
 **In the dumps folder:** two files, one name, one count: `trace-<time>-<pid>-<n>-<reason>.dmp` beside the folder of that name. This is the guardian's layout, which its tests read; a minidump inside the folder would change them.
 
-- `dump::write` takes the minidump and the sections, prunes once, writes the minidump first, each as a part renamed whole.
-- `owner` (`crates/verbatim-recording/src/dump.rs`) counts a `.dmp` as part of its dump, as it does a panicking input. The guardian's own `prune` goes. So the 2 newest **names** are kept, and a name's files are deleted together. For Core this changes one case: a fast fail, which has no `.dmp`, now counts towards the 2.
-- **If the record's exception cannot be read,** `MiniDumpWriteDump` fails and leaves an empty file, but the same snapshot then writes well without it (both measured). So `write_dump` borrows the snapshot instead of consuming it, and the writer tries again with no exception and logs it. This also mends the guardian's dump of a Core that wrote a bad address.
+- `write` (`crates/verbatim-process/src/recording/dump.rs`) takes the minidump and the sections as one `Dump`, prunes once, then writes the minidump first, each as a part renamed whole. If one of the two cannot be written, the other still is.
+- `owner` (`crates/verbatim-recording/src/dump.rs`) counts a `.dmp` as part of its dump, as it does a panicking input. So each writer keeps its 2 newest **names**, and a name's files are deleted together. A fast fail of Core's, which has no `.dmp`, counts towards the 2.
+- Every part of a writer's kind is stale when it prunes, since its one thread is writing nothing then.
+- **If the record's exception cannot be read,** `MiniDumpWriteDump` fails and leaves an empty file, but the same snapshot then writes well without it (both measured). So `write_dump` borrows the snapshot, and the writer tries again with no exception and logs a warning (`write_minidump`).
 
-**In a recorded run** there is no trace, since the recording holds it, and the minidump alone goes into the recording's folder, as `crash-<log id>-<reason>.dmp` with the crashed process's own log id. A process ends once, so the name needs no time and no count, and it is never counted or deleted. It is written as `.dmp.part` and renamed whole; a part left there says that a dump was lost. How the recording lists it is in [the recording's design](../../books/dev/src/explanation/design/recording.md), "Extra files". The guardian does this for Core's today (`Dump::Recorded`, `crates/verbatim-guardian/src/run/dumps.rs`). With the one writer, the destination is one enum for both parents: the dumps folder, named, counted and pruned, or the recording's folder. The guardian picks it from `GuardianRecording`, Core from `GenerationRecording`, which `DumpsTo::Recorded` already keeps, so `start` no longer returns early in a recorded run, or with no sections, when there is a minidump. `DumpRecorder` is still answered with the recording's folder.
+**In a recorded run** there is no trace, since the recording holds it, and the minidump alone goes into the recording's folder, as `crash-<log id>-<reason>.dmp` with the crashed process's own log id. A process ends once, so the name needs no time and no count, and it is never counted or deleted. It is written as `.dmp.part` and renamed whole; a part left there says that a dump was lost. How the recording lists it is in [the recording's design](../../books/dev/src/explanation/design/recording.md), "Extra files". Where a dump goes is one enum for both parents, `Destination`: the dumps folder, named, counted and pruned, or the recording's folder. The guardian picks it from `GuardianRecording`, Core from `GenerationRecording`. The guardian writes Core's minidump there today; Core has none to write until its children's step. `DumpRecorder` is answered with the recording's folder.
 
 ## 7. The recording and the replay
 
@@ -171,7 +172,7 @@ Each new one is shown failing once:
 1. **Why a child is ended,** for today's trace dumps, alone: `EndWhy`, the second code, the dump rule. Built.
 2. **The move.** The crash parts to `verbatim_process::crash`, `CrashLink` with `--crash` for Core, the wait on the parent. No other change in behaviour. Built.
 3. **A recording's extra files.** Their names, the list in the database, the seal after the video's join, and Core's own minidump in the recording's folder. Built.
-4. **One writer.** `DumpWriter` for both parents, one name and count, the second try, one destination. About 280 lines change, and Core's per-dump threads go.
+4. **One writer.** `DumpWriter` for both parents, one name and count, the second try, one destination. A dump's `Minidump` holds its name, known at the exit, apart from its snapshot, so that the children's step can have the thread take the snapshot from the watch's channel. Built.
 5. **The children.** The link in the readers' lines and `launch_kept`, the watch, the ender, the bound, the job's flag, `unwaited`, the hook's call. About 400 lines and 450 of tests.
 
 The filter keeps Windows Error Reporting away as it is installed (`error_reporting::keep_away`), and each process follows the setting once its line or settings are read; the move keeps that order. The readers' lines share one `common`, which holds `--windows-crash-dumps` and is where `--crash` goes.

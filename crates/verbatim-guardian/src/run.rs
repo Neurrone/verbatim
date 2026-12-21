@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
 use verbatim_process::child::end_without_detach;
+use verbatim_process::crash::{DumpWriter, Minidump};
 use verbatim_process::guardian::job::ProcessHandle;
 use verbatim_process::guardian::pipe::{InstancePipe, Pending};
 use verbatim_process::guardian::window::{
@@ -29,7 +30,6 @@ use crate::logic::{
     Session, Then, Verdict,
 };
 
-use dumps::{DUMPS_LIMIT, DumpWorker, Minidump};
 pub use flag::{Flag, clear_flag, raise_flag};
 use generations::{CoreRun, DeadGeneration};
 
@@ -179,7 +179,7 @@ struct Guardian<'a> {
     options: Options,
     session: Session,
     breaker: Breaker,
-    dumps: DumpWorker,
+    dumps: DumpWriter,
     /// The Core generations started, the last one's number.
     generations: u32,
 }
@@ -204,12 +204,12 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
             options,
             session: Session::Going,
             breaker: Breaker::default(),
-            dumps: DumpWorker::Unstarted,
+            dumps: DumpWriter::default(),
             generations: 0,
         };
         let ended = guardian.serve();
         guardian.options.recording.read_exit();
-        guardian.dumps.finish(DUMPS_LIMIT);
+        guardian.finish_dumps();
         ended
     })?;
     guardian
