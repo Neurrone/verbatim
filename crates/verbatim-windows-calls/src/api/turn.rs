@@ -104,9 +104,45 @@ impl<T> Stamped<T> {
     }
 }
 
+/// What seals [`Turns`]: private to this crate's `api`.
+pub(super) mod sealed {
+    /// Implemented by this module's and the replay's turns alone.
+    pub trait Sealed {}
+}
+use sealed::Sealed;
+
 /// A thread's inputs, opened one at a time: live, each written as it is
-/// opened; replayed, each the recording's.
-pub trait Turns {
+/// opened; replayed, each the recording's. Sealed, so that no other crate
+/// steps a root at times of its own:
+///
+/// ```compile_fail,E0277
+/// use std::{convert::Infallible, io, num::NonZeroU32};
+/// use verbatim_windows_calls::api::{Only, Stamped, Turns};
+/// struct Mine;
+/// impl Turns for Mine {
+///     type Miss = Infallible;
+///     fn take<T: serde::Serialize>(
+///         &mut self,
+///         _: Stamped<T>,
+///         _: Only,
+///     ) -> Result<(T, u64), Infallible> {
+///         loop {}
+///     }
+///     fn timer(&mut self, _: u64, _: Only) -> Result<Option<u64>, Infallible> {
+///         Ok(None)
+///     }
+///     fn frame(&mut self, _: NonZeroU32, _: &[u8], _: Only) -> Result<u64, Infallible> {
+///         Ok(0)
+///     }
+///     fn failed(&mut self, _: &io::Error, _: Only) -> Result<(), Infallible> {
+///         Ok(())
+///     }
+///     fn clock(&mut self, _: Only) -> Result<u64, Infallible> {
+///         Ok(0)
+///     }
+/// }
+/// ```
+pub trait Turns: Sealed {
     /// What a read the recording does not answer gives.
     type Miss: Into<Missed> + Debug;
 
@@ -381,6 +417,9 @@ impl At {
 }
 
 #[cfg(feature = "test-support")]
+impl Sealed for At {}
+
+#[cfg(feature = "test-support")]
 impl Turns for At {
     type Miss = std::convert::Infallible;
 
@@ -446,6 +485,8 @@ impl<A> Drop for LiveTurns<A> {
         OPENED.set(false);
     }
 }
+
+impl<A: ClockApi> Sealed for LiveTurns<A> {}
 
 impl<A: ClockApi> Turns for LiveTurns<A> {
     type Miss = A::Unread;

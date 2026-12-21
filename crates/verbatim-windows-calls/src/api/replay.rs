@@ -193,6 +193,8 @@ impl From<std::convert::Infallible> for Missed {
 #[derive(Clone, Debug)]
 pub struct ReplayedTurns<S>(pub S);
 
+impl<S: Source> super::turn::sealed::Sealed for ReplayedTurns<S> {}
+
 impl<S: Source> Turns for ReplayedTurns<S> {
     type Miss = Missed;
 
