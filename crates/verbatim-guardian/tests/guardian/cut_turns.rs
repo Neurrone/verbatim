@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::Request;
+use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Take};
-use verbatim_scenario_replay::recording::{Process, Role, hand_of};
+use verbatim_scenario_replay::recording::{Process, Role, hand_of, reader_role};
 use verbatim_scenario_replay::{Options, Replayed, replay_with};
 use verbatim_windows_calls::api::{Call, ProcessCall};
 
@@ -99,12 +100,56 @@ impl Turn {
     }
 }
 
+/// Each log of the dump `whole`, indexed.
+fn processes(whole: &Loaded) -> Vec<Process> {
+    let logs = whole.folder.logs.iter().cloned();
+    logs.map(Process::of).collect()
+}
+
+/// `cuts` without each that falls inside a registration call, of any of the
+/// readers' among `processes`, that had a callback delivered in it: later
+/// than the first callback's line and no later than the call's answer, so
+/// that the cut log holds a callback inside a call that never returned. The
+/// replay delivers such a callback only as its call returns, so it misses
+/// it. The step "How each last turn ended" of the design's covers such a
+/// dump, and removes this rule.
+fn outside_deliveries(mut cuts: Vec<Cut>, processes: &[Process]) -> Vec<Cut> {
+    let mut inside = Vec::new();
+    let readers = processes.iter().filter(|log| reader_role(log.id).is_some());
+    for reader in readers {
+        for (place, line) in reader.lines.iter().enumerate() {
+            let registers = matches!(&line.kind, Kind::Typed(typed)
+                if matches!(typed.0, Call::Registration(_)));
+            let delivered = reader.delivered_inside(place).first();
+            if let (true, Some(first)) = (registers, delivered) {
+                let answer = reader.answer_of(place);
+                let answer = answer.expect("the answer callbacks came before");
+                inside.push((reader.lines[*first].t, reader.lines[answer].t));
+            }
+        }
+    }
+    let made = cuts.len();
+    cuts.retain(|cut| {
+        let mut inside = inside.iter();
+        !inside.any(|(first, answer)| *first < cut.at && cut.at <= *answer)
+    });
+    eprintln!(
+        "{} of {made} cuts left out, inside a registration call with a callback delivered in it",
+        made - cuts.len()
+    );
+    cuts
+}
+
 /// Each cut of a turn of Core's ([`Turn::cut`]) that began with a child
 /// launched whose exit Core had not taken, so that Core holds an open pipe
 /// to drop. No line says that Core closed a pipe, only that its child exited.
-/// The last turn, which the dump itself may have cut, is left out.
+/// The last turn, which the dump itself may have cut, is left out, and so is
+/// each cut [`outside_deliveries`] leaves out of the dump's `processes`.
 /// `answered` are the numbers of the lines of the turns Core answered in.
-fn cuts(core: &Process, answered: &[u64]) -> Vec<Cut> {
+fn cuts(processes: &[Process], answered: &[u64]) -> Vec<Cut> {
+    let mut logs = processes.iter();
+    let core = logs.find(|log| matches!(log.id, LogId::Core { .. }));
+    let core = core.expect("Core's log");
     let mut found = Vec::new();
     let threads = core.threads.values();
     let mut threads = threads.filter(|thread| thread.role == Role::Core);
@@ -151,7 +196,7 @@ fn cuts(core: &Process, answered: &[u64]) -> Vec<Cut> {
             _ => {}
         }
     }
-    found
+    outside_deliveries(found, processes)
 }
 
 /// Replays `loaded` as `options` say, from where the loader starts Core.
@@ -164,9 +209,24 @@ fn replayed(loaded: Loaded, options: Options) -> Replayed {
     replay_with(loaded.folder, options).expect("the dump replays")
 }
 
+/// What `loaded` misses with Core broken on purpose in its turn at the line
+/// numbered `turn`: a child's open pipe dropped in the turn's first step.
+/// None where the turn began with work of Core's under way, which leaves no
+/// copy to drop.
+fn broken_in(loaded: Loaded, turn: NonZeroU64) -> Option<Vec<String>> {
+    let options = Options {
+        drop_pipes_at: Some(turn),
+        ..Options::default()
+    };
+    let misses = replayed(loaded, options).judge.misses;
+    let refused = |miss: &String| miss.contains("could not be broken");
+    (!misses.iter().any(refused)).then_some(misses)
+}
+
 /// A dump of Core as it owes an answer to an `AwaitIdle` for a harness's key
-/// that never comes, its folder's cuts among them one with that answer owed,
-/// with what the whole dump replays to.
+/// that never comes, with what the whole dump replays to and its cuts: among
+/// them one with that answer owed, and one after a step of a turn that can
+/// be broken ([`broken_in`]).
 struct Dumped {
     folder: PathBuf,
     whole: Replayed,
@@ -190,8 +250,10 @@ fn earliest(names: &Names) -> Client {
 }
 
 /// Takes dumps of a Core asked, on another client, to answer once a key
-/// never sent was handled, until one holds a cut with that answer owed: asked
-/// as Core starts, it is owed over the turns that read the first focus.
+/// never sent was handled, until one holds the cuts [`Dumped`] names, or the
+/// bound passes: asked as Core starts, the answer is owed over the turns that
+/// read the first focus. Whether a turn can be broken depends only on what
+/// came before it, so the whole dump says it of each cut.
 fn dumped(guardian: &mut Guardian, names: &Names) -> Dumped {
     let mut owed = earliest(names);
     let until = Instant::now() + DUMPS_FOR;
@@ -209,11 +271,13 @@ fn dumped(guardian: &mut Guardian, names: &Names) -> Dumped {
             ask(&mut client, ASKS, until);
             let folder = dump(&mut client);
             let whole = load(&folder);
-            let core = Process::of(whole.core().clone());
+            let processes = processes(&whole);
             let whole = replayed(whole, Options::default());
             let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
-            let cuts = cuts(&core, &answered);
-            if cuts.iter().any(|cut| cut.owing) || Instant::now() >= until {
+            let cuts = cuts(&processes, &answered);
+            let breaks = |cut: &Cut| cut.stepped && broken_in(load(&folder), cut.turn).is_some();
+            let enough = cuts.iter().any(|cut| cut.owing) && cuts.iter().any(breaks);
+            if enough || Instant::now() >= until {
                 break Dumped {
                     folder,
                     whole,
@@ -259,18 +323,12 @@ fn replay_cut(folder: &Path, whole: &Replayed, cuts: Vec<Cut>) -> Broken {
             found.push((each, cut.judge, cut.answered.last().cloned()));
             continue;
         }
-        let options = Options {
-            drop_pipes_at: Some(each.turn),
-            ..Options::default()
-        };
-        let misses = replayed(to_break, options).judge.misses;
-        let lists = |what: &str| misses.iter().any(|miss| miss.contains(what));
-        // A turn with work under way as it began has no copy to drop.
-        if lists("could not be broken") {
+        let Some(misses) = broken_in(to_break, each.turn) else {
             continue;
-        }
+        };
         if each.stepped {
-            assert!(lists("open pipe undischarged"), "{each:?}: {misses:?}");
+            let dropped = |miss: &String| miss.contains("open pipe undischarged");
+            assert!(misses.iter().any(dropped), "{each:?}: {misses:?}");
             broken.stepped += 1;
         } else {
             assert_eq!(misses, Vec::<String>::new(), "{each:?}");
@@ -305,7 +363,7 @@ fn a_dump_cut_in_a_turn_of_cores_replays() {
     let broken = replay_cut(&folder, &whole, cuts);
     assert!(
         broken.stepped > 0,
-        "each cut turn began with work of Core's under way, so none could be broken"
+        "in {DUMPS_FOR:?} of dumps, each turn cut after a step began with work of Core's under way, so none could be broken"
     );
 }
 
@@ -332,11 +390,11 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     let whole = load(&folder);
-    let core = Process::of(whole.core().clone());
+    let processes = processes(&whole);
     let whole = replayed(whole, Options::default());
     assert_eq!(whole.judge.misses, Vec::<String>::new());
     let answered: Vec<u64> = whole.answered.iter().map(|(at, _)| *at).collect();
-    let cuts = cuts(&core, &answered);
+    let cuts = cuts(&processes, &answered);
     let exits = cuts.iter().filter(|cut| cut.exit).count();
     assert!(exits > 0, "no cut in the turn that took the exit");
     replay_cut(&folder, &whole, cuts);
@@ -344,20 +402,8 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
 
 /// The main thread's wakes for an item of its own threads' in `reader`'s
 /// log, which may hold elements, each cut at its clock read, before it
-/// stepped the root. Not one inside a call that had callbacks delivered in
-/// it, as a registration's is: what a dump cut there replays to is the
-/// step "How each last turn ended" of the design's.
+/// stepped the root.
 fn item_cuts(reader: &Process) -> Vec<Cut> {
-    let time = |place: usize| reader.lines[place].t;
-    let calls = (0..reader.lines.len()).filter(|call| !reader.delivered_inside(*call).is_empty());
-    let delivering: Vec<(u64, Option<u64>)> = calls
-        .map(|call| (time(call), reader.answer_of(call).map(time)))
-        .collect();
-    let inside = |at: u64| {
-        delivering
-            .iter()
-            .any(|(call, answer)| *call < at && answer.is_none_or(|answer| at <= answer))
-    };
     let mut found = Vec::new();
     let threads = reader.threads.values();
     for thread in threads.filter(|thread| thread.role == Role::Root) {
@@ -377,7 +423,7 @@ fn item_cuts(reader: &Process) -> Vec<Cut> {
                 }
                 (Kind::Clock(_), Some((number, began))) => {
                     woke = None;
-                    if line.t > began && !inside(line.t) {
+                    if line.t > began {
                         found.push(Cut {
                             turn: NonZeroU64::new(number).expect("a line's number"),
                             at: line.t,
@@ -410,8 +456,9 @@ fn a_dump_cut_as_a_reader_takes_an_item_replays() {
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     let whole = load(&folder);
-    let logs = whole.folder.logs.iter().cloned();
-    let cuts: Vec<Cut> = logs.flat_map(|log| item_cuts(&Process::of(log))).collect();
+    let processes = processes(&whole);
+    let cuts = processes.iter().flat_map(item_cuts).collect();
+    let cuts = outside_deliveries(cuts, &processes);
     eprintln!("{} cuts", cuts.len());
     assert!(
         !cuts.is_empty(),
