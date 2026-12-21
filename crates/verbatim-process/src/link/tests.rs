@@ -154,6 +154,57 @@ fn a_write_that_fails_in_flight_is_the_end() {
     assert!(matches!(writer.send(framed(b"later")), Err(Unsent::Ended)));
 }
 
+/// `file` again, by a handle that may not write to it, so that a write by
+/// it fails whatever the pipe's other end does.
+fn unwritable(file: &OwnedHandle) -> OwnedHandle {
+    use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _};
+    use windows::Win32::Foundation::{DUPLICATE_HANDLE_OPTIONS, DuplicateHandle, HANDLE};
+    use windows::Win32::Storage::FileSystem::{FILE_READ_ATTRIBUTES, SYNCHRONIZE};
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let mut limited = HANDLE::default();
+    // SAFETY: the calling process's pseudo-handle, which needs no closing.
+    let this_process = unsafe { GetCurrentProcess() };
+    // SAFETY: the source is open while `file` lives, and the handle written
+    // is owned below.
+    unsafe {
+        DuplicateHandle(
+            this_process,
+            HANDLE(file.as_raw_handle()),
+            this_process,
+            &raw mut limited,
+            (FILE_READ_ATTRIBUTES | SYNCHRONIZE).0,
+            false,
+            DUPLICATE_HANDLE_OPTIONS(0),
+        )
+    }
+    .expect("a second handle");
+    // SAFETY: just made, and owned by nothing else.
+    unsafe { OwnedHandle::from_raw_handle(limited.0) }
+}
+
+/// A write that fails while the pipe's reader lives closes the pipe, though
+/// the failed writer is kept: the reader reads its end, on which a reader
+/// process of Core's ends itself.
+#[test]
+fn a_failed_write_ends_the_pipe_for_a_reader_still_reading() {
+    let mut port = RootPort::<()>::new().expect("a port");
+    let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+    let limited = unwritable(&ours);
+    // The one handle left to Core's end is the writer's.
+    drop(ours);
+    let mut writer = PipeWriter::new(port.associate(limited).expect("associated"));
+    let (read, ended) = mpsc::channel();
+    let reading = read_all(theirs);
+    thread::spawn(move || read.send(reading.join().expect("the reader ends")));
+    assert!(matches!(
+        writer.send(framed(b"one")),
+        Err(Unsent::Failed(error)) if error.kind() == io::ErrorKind::PermissionDenied
+    ));
+    let bodies = ended.recv_timeout(BOUND).expect("the pipe's end is read");
+    assert_eq!(bodies.expect("read"), Vec::<Vec<u8>>::new());
+    assert_eq!(writer.state(), WriterState::Failed);
+}
+
 #[test]
 fn an_idle_writer_closes_at_once_and_its_reader_sees_the_end() {
     let mut port = RootPort::<()>::new().expect("a port");

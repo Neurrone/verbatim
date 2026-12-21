@@ -93,7 +93,7 @@ impl<T: Serialize> Untaken<T> {
 
 **What the types do and do not give.** Code outside the two loop functions cannot name the loop's `Turns`, so it can neither open an input through it nor read the loop's clock. Until the recorder's raw writes are private ("The readers' roots on the turn"), it can still take an item beside the loop, by `Recorder::take`, `Stamped::taken` or `Stamped::refused`, and make a `Stamped` with any stamp. A `Turns` of its own, or the reducer's own `step`, lets it step at a time it chose: `Turns` is not sealed against another crate's implementation, though both of its own are in `verbatim-windows-calls`. Inside them, a wrong order still compiles, so each has one unit test of its order. Two takes collected before either is stepped also compile there, because the borrow alone does not stop it.
 
-**Core's failed writes.** Core's shell writes the `send` line of every message it means to send, whether or not the child's pipe is broken, and drops the frame when it is. Live and replay then do the same and neither needs to know: no reducer reads whether a write failed, and Core learns of a reader's end only from its pipe's end. So a failed write has no line, no saved fact and no part in the replay, and a `send` its reader never read is excused by that reader's end.
+**Core's failed writes.** Core's shell writes the `send` line of every message it means to send, whether or not the child's pipe is broken, and drops the frame when it is. Live and replay then do the same and neither needs to know: no reducer reads whether a write failed. The failed writer drops its handle, which closes the pipe (`a_failed_write_ends_the_pipe_for_a_reader_still_reading`), and a reader still running reads its pipe's end and ends cleanly (`a_ping_is_answered_and_the_pipes_end_ends_the_listener`), so the shell does nothing more to end it. Core learns of a reader's end only from its pipe's end. So a failed write has no line, no saved fact and no part in the replay, and a `send` its reader never read is excused by that reader's end.
 
 **The raw clock.** The shell's door stops exporting `now_us` (`verbatim-live`, `core_shell/door.rs:90`). It exports instead the time left until a due, as a `Duration`, and a stamp for the control plane and the audio recorder, a type no reducer takes. In `verbatim-core-shell` and `verbatim-live`, a `clippy.toml` bans `Instant::now` and `SystemTime::now`, with an `#[expect]` and its reason at each allowed site.
 
@@ -204,7 +204,6 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
   - `timer` with a clock that has not reached the due writes no line. This is scripted and replaces the 59 real waits.
   - A message to a child whose pipe is broken has its `send` line, at the next place.
   - `drop_items` keeps an exit that was held before the quit.
-- **Not here:** a reader that stays alive and keeps sending after Core's write to it failed is never pinged, so it is never replaced. It is an item of its own.
 - **`compile_fail`:** opening an `Untaken` outside the loop; making a `Turns`; stepping with a `Time`.
 
 ### The readers' roots on the turn
@@ -356,7 +355,7 @@ None is left unfixed.
 
 | Failure | Becomes |
 | --- | --- |
-| A write to a child fails | a dropped frame, its `send` line written; the child's end comes by its pipe |
+| A write to a child fails | a dropped frame, its `send` line written; the failed writer drops its handle, which closes the pipe and starts the reader's clean end; the child's end comes by its pipe |
 | A replayed read has no line | a miss, or excused past an `Open` end; the thread stops |
 | A dump's section does not load | that section's outcome |
 | Recording is off, or the log stopped | a turn whose time is a clock read; nothing is written |
