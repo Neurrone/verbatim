@@ -1,7 +1,6 @@
 //! Sealing: a folder's
 //! finalized logs, its video's lines and its blobs written into one
-//! database, `recording.sqlite`, after which the files it holds are
-//! deleted.
+//! database, `recording.sqlite`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -13,13 +12,14 @@ use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Origin, Pass, VideoStart, header_text};
-use verbatim_recording::load::{BLOBS, Folder, LoadError, load_folder, segment_files};
+use verbatim_recording::load::{Folder, LoadError, load_folder};
 use verbatim_recording::seal::{SealError, Sealed, seal};
-use verbatim_recording::video::{Video, VideoError, line_text, load_video};
+use verbatim_recording::video::{Video, line_text};
 
 use crate::files::{self, ListedFile};
 use crate::schema::{INDEXES, SCHEMA, VIEW};
-use crate::{DATABASE, DATABASE_PART};
+use crate::state::{SealedFolder, Unsealed};
+use crate::{DATABASE, DATABASE_PART, VideoReadError};
 
 /// Why a folder was not sealed; its logs are kept as they were.
 #[derive(Debug)]
@@ -31,7 +31,7 @@ pub enum SealFolderError {
     /// The logs could not be merged into one order.
     Seal(SealError),
     /// The folder's `video.jsonl` could not be read.
-    Video(VideoError),
+    Video(VideoReadError),
     /// The folder holds the runner's `markers.jsonl`, which no runner
     /// writes yet, so sealing has no table to keep it in, and keeps the
     /// folder as it is rather than lose it.
@@ -119,38 +119,29 @@ fn index(value: usize, what: &'static str) -> Result<i64, SealFolderError> {
     i64::try_from(value).map_err(|_out_of_range| SealFolderError::Range { what })
 }
 
-/// Seals `folder`, whose logs are all finalized, into its
-/// `recording.sqlite`, which lists the extra files that stay beside it,
-/// written whole under `recording.sqlite.part` and
-/// renamed, then deletes every log's segments, `video.jsonl` and the
-/// `blobs` folder, which the database holds; the path of the database. A
-/// folder whose database was written before, by a run that ended before it
-/// deleted every file, has those files deleted, since the database holds
-/// them.
-///
-/// # Errors
-///
-/// The folder cannot be loaded, a log is not finalized, the logs cannot be
-/// merged, the database cannot be written, or a file cannot be renamed or
-/// deleted. Until the rename, every file is kept as it was.
-pub fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
-    let io = |path: &Path, error| SealFolderError::Io {
-        path: path.to_owned(),
-        error,
-    };
-    let path = folder.join(DATABASE);
-    let sealed_before = fs::exists(&path).map_err(|error| io(&path, error))?;
-    let video_path = folder.join("video.jsonl");
-    if !sealed_before {
+impl Unsealed {
+    /// Seals the folder, whose logs are all finalized, into its
+    /// `recording.sqlite`, which lists the extra files that stay beside it,
+    /// written whole under `recording.sqlite.part` and renamed. The files
+    /// the database holds are then deleted by
+    /// [`SealedFolder::delete_sealed`].
+    ///
+    /// # Errors
+    ///
+    /// The folder cannot be loaded, a log is not finalized, the logs cannot
+    /// be merged, or the database cannot be written or renamed. Every file
+    /// is then kept as it was.
+    pub fn seal(self) -> Result<SealedFolder, SealFolderError> {
+        let folder = self.path();
+        let io = |path: &Path, error| SealFolderError::Io {
+            path: path.to_owned(),
+            error,
+        };
         if fs::exists(folder.join("markers.jsonl")).map_err(|error| io(folder, error))? {
             return Err(SealFolderError::Markers);
         }
         let loaded = load_folder(folder).map_err(SealFolderError::Load)?;
-        let video = match fs::read(&video_path) {
-            Ok(bytes) => Some(load_video(&bytes).map_err(SealFolderError::Video)?),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-            Err(error) => return Err(io(&video_path, error)),
-        };
+        let video = self.video().map_err(SealFolderError::Video)?;
         let start = match video.as_ref().and_then(Video::start) {
             Some(at) => VideoStart::At(at),
             None => VideoStart::None,
@@ -170,26 +161,10 @@ pub fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
         // deletes, as it does a crashed seal's.
         let extra = files::found(folder)?;
         write(&part, &loaded, &sealed, video.as_ref(), &extra)?;
+        let path = folder.join(DATABASE);
         fs::rename(&part, &path).map_err(|error| io(&path, error))?;
+        Ok(SealedFolder::new(folder.to_owned()))
     }
-    let logs = segment_files(folder).map_err(SealFolderError::Load)?;
-    for segments in logs.into_values() {
-        for (_, segment) in segments {
-            fs::remove_file(&segment).map_err(|error| io(&segment, error))?;
-        }
-    }
-    match fs::remove_file(&video_path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(io(&video_path, error)),
-    }
-    let blobs = folder.join(BLOBS);
-    match fs::remove_dir_all(&blobs) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(io(&blobs, error)),
-    }
-    Ok(path)
 }
 
 /// Writes the database at `part` in one transaction, with no journal, and

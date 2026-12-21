@@ -12,7 +12,7 @@ use verbatim_process::recording::link::RecorderStart;
 use verbatim_recording::account::{By, Join};
 use verbatim_win32::token::Token;
 
-use crate::finish::{GuardianExit, Running, finalize_logs, finish, left};
+use crate::finish::{GuardianExit, Running, finalize_folder, finish, left};
 use crate::video::{self, Started};
 
 /// How long the video has to start before `ready` is set without it: with
@@ -103,18 +103,18 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
         "the guardian has ended; the recording is finished"
     );
     let video_end = capture.map(crate::video::Capture::stop);
-    let finalized = finalize_logs(
+    let finalized = finalize_folder(
         &folder,
         &GuardianExit::Held(&guardian),
         Running::WaitUntil(left(ended, PROCESSES_LIMIT)),
-    );
+    )?;
     let by = By::Recorder {
         level: level.name().to_owned(),
         capture: video_end.map(|end| format!("{end:?}")),
     };
     // Finishing has no bound: the video is stopped and joined and the logs
     // finalized and sealed, however long each takes.
-    finish(&folder, token, by, finalized, |folder| match level {
+    finish(finalized, token, by, |folder| match level {
         Level::Video => crate::join::join(folder),
         Level::Detailed => Join::NotAtThisLevel,
     })

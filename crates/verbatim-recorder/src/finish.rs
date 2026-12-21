@@ -1,8 +1,10 @@
-//! Finalizing a folder: each log's process parsed as ended, running or unknown; the
-//! running waited for until one deadline; each ended log finalized with its
-//! exit code; the folder sealed once every log is and the video is joined,
-//! since the seal lists the video; and the account written into the token
-//! and renamed `recorder.jsonl`.
+//! Finishing a folder. One sealed already has the files its database holds
+//! deleted, and no log of it is read. In any other, each log's process is
+//! parsed as ended, running or unknown; the running waited for until one
+//! deadline; each ended log finalized with its exit code; and the folder
+//! sealed once every log is and the video is joined, since the seal lists
+//! the video. The account is written into the token and renamed
+//! `recorder.jsonl`.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
@@ -12,12 +14,15 @@ use std::time::{Duration, Instant};
 use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
-use verbatim_recording::account::{Account, By, Join, LogOutcome, Logs, Outcome, Seal};
+use verbatim_recording::account::{
+    Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed,
+};
+use verbatim_recording::extra::Extra;
 use verbatim_recording::finalize::{exit_codes, finalize};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, Kind};
 use verbatim_recording::load::{BLOBS, Log, holds_nothing, load_files, segment_files};
-use verbatim_recording_db::seal_folder;
+use verbatim_recording_db::{FolderState, SealedFolder, Unsealed};
 use verbatim_win32::token::Token;
 
 /// `ERROR_INVALID_PARAMETER`, which `OpenProcess` gives for an id no
@@ -126,14 +131,47 @@ pub struct Finalized {
     all: bool,
 }
 
-/// Finalizes every log of `folder` whose process has ended, waiting for the
-/// running ones as `running` says. Refusing, a running or unknown process
-/// refuses the whole folder, finalizing nothing.
-pub fn finalize_logs(
+/// A folder ready to be finished ([`finish`]).
+pub enum Ready {
+    /// An earlier finisher sealed it: none of its logs is read.
+    Sealed(SealedFolder),
+    /// It is not sealed: its logs finalized, or why they were not.
+    Unsealed(Unsealed, Result<Finalized, String>),
+}
+
+/// Reads whether `folder` is sealed, and finalizes the logs of one that is
+/// not ([`finalize_logs`]).
+///
+/// # Errors
+///
+/// Whether it is sealed cannot be read.
+pub fn finalize_folder(
     folder: &Path,
     guardian: &GuardianExit<'_>,
     running: Running,
+) -> Result<Ready, String> {
+    match FolderState::of(folder) {
+        Ok(FolderState::Sealed(sealed)) => Ok(Ready::Sealed(sealed)),
+        Ok(FolderState::Unsealed(unsealed)) => {
+            let finalized = finalize_logs(&unsealed, guardian, running);
+            Ok(Ready::Unsealed(unsealed, finalized))
+        }
+        Err(error) => Err(format!(
+            "whether {} is sealed could not be read: {error}. It keeps every file. Once it can be read, run verbatim-recorder --finalize on it",
+            folder.display()
+        )),
+    }
+}
+
+/// Finalizes every log of `folder` whose process has ended, waiting for the
+/// running ones as `running` says. Refusing, a running or unknown process
+/// refuses the whole folder, finalizing nothing.
+fn finalize_logs(
+    folder: &Unsealed,
+    guardian: &GuardianExit<'_>,
+    running: Running,
 ) -> Result<Finalized, String> {
+    let folder = folder.path();
     let read = read_logs(folder)?;
     let codes = exit_codes(read.iter().filter_map(|(_, read)| match read {
         Read::Loaded(log) => Some(&**log),
@@ -227,49 +265,131 @@ pub fn finalize_logs(
     Ok(Finalized { logs, all })
 }
 
-/// Joins `folder`'s video with `join`, then seals the folder if every log is
-/// finalized, and writes the account of `by` into `token`, renamed
-/// `recorder.jsonl`: the one order that has the database list the video. A
-/// folder that is not sealed keeps every file, and the account and the log
-/// say why.
+/// Finishes `folder`: joins the video of one not sealed with `join`, then
+/// seals it if every log is finalized, the one order that has the database
+/// list the video; deletes the files the database holds; and writes the
+/// account of `by` into `token`, renamed `recorder.jsonl`. A folder that is
+/// not sealed keeps every file, and the account and the error say why.
+///
+/// # Errors
+///
+/// The folder was not sealed, which the account says, or the account could
+/// not be written.
 pub fn finish(
-    folder: &Path,
+    folder: Ready,
     token: Token,
     by: By,
-    finalized: Result<Finalized, String>,
-    join: impl FnOnce(&Path) -> Join,
+    join: impl FnOnce(&Unsealed) -> Join,
 ) -> Result<(), String> {
-    let video = join(folder);
-    let logs = match finalized {
-        Err(why) => Logs::Failed(why),
-        Ok(Finalized { logs, all: false }) => Logs::Finished {
-            logs,
-            seal: Seal::Failed("a log was left unfinalized".to_owned()),
-        },
-        Ok(Finalized { logs, all: true }) => Logs::Finished {
-            logs,
-            seal: match seal_folder(folder) {
-                Ok(path) => Seal::Sealed(path.display().to_string()),
-                Err(error) => Seal::Failed(error.to_string()),
-            },
-        },
+    let (path, video, logs) = match folder {
+        Ready::Sealed(sealed) => {
+            let path = sealed.path().to_owned();
+            let video = crate::join::joined_before(&sealed);
+            report_unjoined(&path, &video);
+            (path, video, Logs::SealedBefore(delete_sealed(&sealed)))
+        }
+        Ready::Unsealed(unsealed, finalized) => {
+            let path = unsealed.path().to_owned();
+            let video = join(&unsealed);
+            report_unjoined(&path, &video);
+            let logs = match finalized {
+                Err(why) => Logs::Failed(why),
+                Ok(Finalized { logs, all: false }) => Logs::Finished {
+                    logs,
+                    seal: Seal::Failed("a log was left unfinalized".to_owned()),
+                },
+                Ok(Finalized { logs, all: true }) => Logs::Finished {
+                    logs,
+                    seal: match unsealed.seal() {
+                        Ok(sealed) => Seal::Sealed(delete_sealed(&sealed)),
+                        Err(error) => Seal::Failed(error.to_string()),
+                    },
+                },
+            };
+            (path, video, logs)
+        }
     };
-    if let Logs::Failed(why)
-    | Logs::Finished {
-        seal: Seal::Failed(why),
-        ..
-    } = &logs
-    {
-        log::error!(
-            Category::Recording,
-            why, folder = %folder.display(), "the recording was not sealed; its folder keeps every file. Once the cause is gone, delete its recorder.jsonl and run verbatim-recorder --finalize on the folder"
-        );
-    }
-    write_account(
+    let sealed = match &logs {
+        Logs::Failed(why)
+        | Logs::Finished {
+            seal: Seal::Failed(why),
+            ..
+        } => Err(format!(
+            "the recording was not sealed: {why}. {} keeps every file. Once the cause is gone, delete its recorder.jsonl and run verbatim-recorder --finalize on the folder",
+            path.display()
+        )),
+        Logs::SealedBefore(_)
+        | Logs::Finished {
+            seal: Seal::Sealed(_),
+            ..
+        } => Ok(()),
+    };
+    let written = write_account(
         token,
         &Account { by, logs, video },
-        &folder.join("recorder.jsonl"),
-    )
+        &path.join("recorder.jsonl"),
+    );
+    match (sealed, written) {
+        (Err(unsealed), Err(unwritten)) => Err(format!("{unsealed}. {unwritten}")),
+        (sealed, written) => sealed.and(written),
+    }
+}
+
+/// Deletes the files the database of `folder` holds, logging those that
+/// could not be.
+fn delete_sealed(folder: &SealedFolder) -> Sealed {
+    let database = folder.database().display().to_string();
+    let files: Vec<LeftOver> = folder
+        .delete_sealed()
+        .into_iter()
+        .map(|(path, error)| LeftOver {
+            file: path.display().to_string(),
+            why: error.to_string(),
+        })
+        .collect();
+    if files.is_empty() {
+        return Sealed::Clean(database);
+    }
+    log::warning!(
+        Category::Recording,
+        ?files,
+        database,
+        "the recording was sealed, with files left over that could not be deleted; the database holds what is in them, so they can be deleted"
+    );
+    Sealed::FilesLeftOver { database, files }
+}
+
+/// Logs a join of the video in `folder` that failed, naming the video's
+/// files, which are kept.
+fn report_unjoined(folder: &Path, video: &Join) {
+    match video {
+        Join::Failed { why, .. } => {
+            let kept = match video_files(folder) {
+                Ok(kept) => kept.join(", "),
+                Err(error) => format!("the folder could not be read: {error}"),
+            };
+            log::error!(
+                Category::Recording,
+                why, kept, folder = %folder.display(), "the recording's video was not joined with its sound; its files are kept as they are"
+            );
+        }
+        Join::Joined { .. } | Join::NoVideo(_) | Join::JoinedBefore | Join::NotAtThisLevel => {}
+    }
+}
+
+/// The names of the video's files in `folder`: every extra file that is no
+/// crash's dump.
+fn video_files(folder: &Path) -> std::io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(folder)? {
+        let name = entry?.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if Extra::parse(name).is_some_and(|extra| extra.dump().is_none()) {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    Ok(names)
 }
 
 /// A log's exit code: the guardian's from its handle, any other's from the
@@ -293,12 +413,14 @@ fn exit_of(
 }
 
 /// `--finalize <folder>`: takes the folder's token, refuses a folder that
-/// is done or still written, and finishes it without waiting.
+/// is done or still written, and finishes it without waiting. A folder that
+/// could not be sealed is an error; one sealed with files left over is not,
+/// since its recording is whole.
 pub fn finalize_command(folder: &Path) -> Result<(), String> {
     let done = folder.join("recorder.jsonl");
     let finished = || {
         Err(format!(
-            "{} is finished already; if its recorder.jsonl says it was not sealed, delete that file once the cause is gone and run this again",
+            "{} is finished already; if its recorder.jsonl says it was not sealed or names files left over, delete that file once the cause is gone and run this again",
             folder.display()
         ))
     };
@@ -313,14 +435,13 @@ pub fn finalize_command(folder: &Path) -> Result<(), String> {
     if done.exists() {
         return finished();
     }
-    let finalized = finalize_logs(folder, &GuardianExit::NotHeld, Running::Refuse)?;
-    finish(
-        folder,
-        token,
-        By::FinalizeCommand,
-        Ok(finalized),
-        crate::join::join,
-    )
+    match finalize_folder(folder, &GuardianExit::NotHeld, Running::Refuse)? {
+        // Nothing was finalized, so there is nothing to account for.
+        Ready::Unsealed(_, Err(why)) => Err(why),
+        ready @ (Ready::Sealed(_) | Ready::Unsealed(_, Ok(_))) => {
+            finish(ready, token, By::FinalizeCommand, crate::join::join)
+        }
+    }
 }
 
 /// Writes `account` into the token and renames it `recorder.jsonl`.
@@ -340,8 +461,12 @@ pub fn left(from: Instant, bound: Duration) -> Instant {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read as _;
     use std::num::{NonZeroU32, NonZeroU64};
+    use std::os::windows::fs::OpenOptionsExt as _;
+    use std::path::{Path, PathBuf};
 
+    use verbatim_log::LineKind;
     use verbatim_process::guardian::job::{Access, ProcessHandle};
     use verbatim_process::recording::segments::{SegmentNames, Segments};
     use verbatim_recording::ids::LogId;
@@ -351,12 +476,19 @@ mod tests {
     };
     use verbatim_recording::recorder::Recorder;
     use verbatim_recording::utf16::Utf16;
+    use verbatim_test_log::logged;
     use verbatim_test_temp::TempFolder;
+    use verbatim_win32::segment::SEGMENT_BYTES;
     use verbatim_win32::token::Token;
 
     /// A Core log in `folder` whose `process` line names this test's own
     /// process, with `created` as its creation time, written and left.
     fn log_of_this_process(folder: &TempFolder, created: u64) {
+        drop(recorder_of_this_process(folder, created));
+    }
+
+    /// The recorder of such a log, still writing.
+    fn recorder_of_this_process(folder: &TempFolder, created: u64) -> Recorder {
         let pid = NonZeroU32::new(std::process::id()).unwrap();
         let names = SegmentNames {
             folder: folder.path().to_owned(),
@@ -381,7 +513,7 @@ mod tests {
             offset: 0,
             video: VideoStart::None,
         };
-        let recorder = Recorder::start(
+        Recorder::start(
             Box::new(sink),
             Box::new(verbatim_recording::memory::MemoryStore::default()),
             names.id,
@@ -399,8 +531,36 @@ mod tests {
             },
             Box::new(|| 1),
         )
-        .unwrap();
-        drop(recorder);
+        .unwrap()
+    }
+
+    /// A log as [`log_of_this_process`] leaves, of a process that has
+    /// ended, grown past its first segment: the paths of its two.
+    fn grown_log(folder: &TempFolder) -> [PathBuf; 2] {
+        let recorder = recorder_of_this_process(folder, created().saturating_sub(1));
+        let paths = [1, 2].map(|segment| {
+            let pid = std::process::id();
+            folder.path().join(format!("core-{pid}-1-{segment}.jsonl"))
+        });
+        // Past the half at which the next segment is asked for.
+        let _ = recorder.send("x".repeat(SEGMENT_BYTES * 15 / 16));
+        // A line that does not fit the first is lost until the second is
+        // ready.
+        let line = "y".repeat(SEGMENT_BYTES / 8);
+        let begun = |path: &Path| {
+            let mut byte = [0];
+            std::fs::File::open(path)
+                .and_then(|mut file| file.read_exact(&mut byte))
+                .is_ok_and(|()| byte != [0])
+        };
+        for _ in 0..1000 {
+            let _ = recorder.send(&line);
+            if begun(&paths[1]) {
+                drop(recorder);
+                return paths;
+            }
+        }
+        panic!("the log never grew");
     }
 
     /// This process's creation time.
@@ -481,7 +641,16 @@ mod tests {
         ] {
             std::fs::write(folder.path().join(name), text).unwrap();
         }
-        assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        let (finished, lines) = logged(|| super::finalize_command(folder.path()));
+        assert_eq!(finished, Ok(()));
+        let unjoined = lines
+            .iter()
+            .find(|line| line.message.contains("video was not joined"))
+            .expect("the failed join is logged");
+        assert_eq!(unjoined.kind, LineKind::Error);
+        let kept = unjoined.fields.iter().find(|(name, _)| *name == "kept");
+        let kept = &kept.expect("the files kept").1;
+        assert!(kept.contains("video-capture.mp4, video-join.log"), "{kept}");
         let left = [
             "crash-core-7-1-crash.dmp",
             "crash-core-8-2-hang.dmp.part",
@@ -504,7 +673,7 @@ mod tests {
     }
 
     /// A folder that cannot be sealed once its video is joined keeps every
-    /// file, and its account says why; once the cause is gone and the
+    /// file, is an error, and its account says why; once the cause is gone and the
     /// account deleted, `--finalize` seals it, with its video listed.
     #[test]
     fn a_seal_that_fails_after_the_join_loses_nothing() {
@@ -512,17 +681,17 @@ mod tests {
         log_of_this_process(&folder, created().saturating_sub(1));
         let finish = |unsealable: bool| {
             let token = Token::take(&folder.path().join("recorder.jsonl.part"), false).unwrap();
-            let finalized = super::finalize_logs(
+            let ready = super::finalize_folder(
                 folder.path(),
                 &super::GuardianExit::NotHeld,
                 super::Running::Refuse,
             );
             super::finish(
-                folder.path(),
+                ready.unwrap(),
                 token,
                 super::By::FinalizeCommand,
-                finalized,
                 |folder| {
+                    let folder = folder.path();
                     std::fs::write(folder.join("video.mp4"), "joined").unwrap();
                     if unsealable {
                         std::fs::write(folder.join("markers.jsonl"), "").unwrap();
@@ -535,7 +704,13 @@ mod tests {
             )
         };
         let before = extra(&folder);
-        assert_eq!(finish(true), Ok(()));
+        let failed = finish(true);
+        assert!(
+            failed
+                .as_ref()
+                .is_err_and(|why| why.contains("markers.jsonl has no table")),
+            "{failed:?}"
+        );
         let account = std::fs::read_to_string(folder.path().join("recorder.jsonl")).unwrap();
         assert!(account.contains("markers.jsonl has no table"), "{account}");
         let kept = extra(&folder);
@@ -547,6 +722,67 @@ mod tests {
         std::fs::remove_file(folder.path().join("recorder.jsonl")).unwrap();
         assert_eq!(super::finalize_command(folder.path()), Ok(()));
         assert_eq!(listed(&folder), ["video.mp4"]);
+    }
+
+    /// The account of `folder`, as text.
+    fn account(folder: &TempFolder) -> String {
+        std::fs::read_to_string(folder.path().join("recorder.jsonl")).unwrap()
+    }
+
+    /// `path` held open by another program that lets nobody delete it.
+    fn held(path: &Path) -> std::fs::File {
+        const SHARE_READ_WRITE: u32 = 3;
+        std::fs::File::options()
+            .read(true)
+            .share_mode(SHARE_READ_WRITE)
+            .open(path)
+            .unwrap()
+    }
+
+    /// A recording process that is gone after it sealed the folder and
+    /// deleted the first segment of a log leaves a sealed recording:
+    /// `--finalize` deletes the rest and says that it is sealed.
+    #[test]
+    fn a_folder_sealed_by_a_process_gone_as_it_deleted_is_finished() {
+        let folder = TempFolder::new("finalize-gone-deleting");
+        let [first, second] = grown_log(&folder);
+        // Kept from its deletion, so that only the first is deleted.
+        let kept = held(&second);
+        assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        drop(kept);
+        let done = folder.path().join("recorder.jsonl");
+        std::fs::rename(&done, folder.path().join("recorder.jsonl.part")).unwrap();
+        assert!(!first.exists() && second.exists());
+
+        assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        let account = account(&folder);
+        assert!(!account.contains("failed"), "{account}");
+        assert_eq!(extra(&folder), Vec::<String>::new());
+        assert_eq!(listed(&folder), Vec::<String>::new());
+    }
+
+    /// A segment another program holds as the folder is sealed stays, named
+    /// as left over and not as unlisted, and the folder is sealed; so it is
+    /// however often `--finalize` runs, until the segment can be deleted.
+    #[test]
+    fn a_segment_held_open_is_left_over_in_a_sealed_folder() {
+        let folder = TempFolder::new("finalize-held");
+        let [_, second] = grown_log(&folder);
+        let name = second.file_name().unwrap().to_str().unwrap().to_owned();
+        let kept = held(&second);
+        for _ in 0..2 {
+            assert_eq!(super::finalize_command(folder.path()), Ok(()));
+            let account = account(&folder);
+            assert!(!account.contains("failed"), "{account}");
+            assert!(account.contains(&name), "{account}");
+            assert_eq!(extra(&folder), [name.as_str()]);
+            assert_eq!(listed(&folder), Vec::<String>::new());
+            std::fs::remove_file(folder.path().join("recorder.jsonl")).unwrap();
+        }
+        drop(kept);
+        assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        assert!(!account(&folder).contains(&name));
+        assert_eq!(extra(&folder), Vec::<String>::new());
     }
 
     /// A second finalizer of a folder, as a second recording process or the

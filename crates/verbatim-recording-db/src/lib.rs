@@ -8,13 +8,14 @@
 //! uses one names it. The view `lines` joins them back, a line whole in
 //! each row, in the merged order of section 3.12.
 //!
-//! Only [`seal_folder`] writes a database, in the recording process's
+//! Only [`Unsealed::seal`] writes a database, in the recording process's
 //! finish or the finalize command; nothing writes one while Verbatim runs.
 //!
-//! Tier: vocabulary, of original code, depending on `rusqlite` with SQLite compiled in. Only the recording process and the tools that read a sealed recording link it, so Core, the readers and the guardian carry no SQLite. Start reading at `seal_folder` and `load`.
+//! Tier: vocabulary, of original code, depending on `rusqlite` with SQLite compiled in. Only the recording process and the tools that read a sealed recording link it, so Core, the readers and the guardian carry no SQLite. Start reading at `FolderState`, `Unsealed::seal` and `load`.
 //!
-//! - `seal_folder` seals only a folder whose logs are all finalized, and refuses one holding `markers.jsonl`, for which the database has no table. It writes `recording.sqlite.part` in one transaction, closes the connection, renames it, and only then deletes the logs' segments, `video.jsonl` and the `blobs` folder; a seal that fails keeps every file but the part file.
-//! - The files that stay beside the database, crash dumps and the video's (`verbatim_recording::extra`), are listed in its table `file` with what each is, whose, when it was made and its size, as the folder held them at the seal; so whatever makes one ends before the seal. `print_files` says which are missing, changed or not listed. `load` never reads the table, so a database shared alone loads.
+//! - Whether a folder is sealed is one value, `FolderState`, read from whether it holds `recording.sqlite`: only its `Unsealed` is finalized, joined and sealed, and only its `SealedFolder` has the files its database holds deleted, so a folder whose deletion ended midway is never read as logs with a hole.
+//! - `Unsealed::seal` seals only a folder whose logs are all finalized, and refuses one holding `markers.jsonl`, for which the database has no table. It writes `recording.sqlite.part` in one transaction, closes the connection and renames it; a seal that fails keeps every file. `SealedFolder::delete_sealed` then deletes the logs' segments, `video.jsonl` and the `blobs` folder, and answers what it could not.
+//! - The files that stay beside the database, crash dumps and the video's (`verbatim_recording::extra`), are listed in its table `file` with what each is, whose, when it was made and its size, as the folder held them at the seal; so whatever makes one ends before the seal. `print_files` says which are missing, changed or not listed, and which files the database holds are left over. `load` never reads the table, so a database shared alone loads.
 //! - `load` rebuilds the same `verbatim_recording::load::Folder` the live loader gives, checking each log by the loader's own rules, so the replay replays alike from either.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -34,22 +35,20 @@
 mod files;
 mod read;
 mod schema;
+mod state;
 mod write;
 
 pub use files::{Beside, Files, ListedFile, files, print_files};
 pub use read::{LoadDbError, load, print_lines};
-pub use write::{SealFolderError, seal_folder};
+pub use state::{FolderState, SealedFolder, Unsealed};
+pub use write::SealFolderError;
 
 use std::path::Path;
 
-use verbatim_recording::video::{Video, load_video};
+use verbatim_recording::video::Video;
 
 /// The sealed recording's name in its folder.
 pub const DATABASE: &str = "recording.sqlite";
-
-/// The recording process's account of the folder, which it writes last, once
-/// the database is sealed, so no database lists it.
-const ACCOUNT: &str = "recorder.jsonl";
 
 /// The name a database is written under until it is whole.
 pub const DATABASE_PART: &str = "recording.sqlite.part";
@@ -57,6 +56,8 @@ pub const DATABASE_PART: &str = "recording.sqlite.part";
 /// Why a folder's video could not be read.
 #[derive(Debug)]
 pub enum VideoReadError {
+    /// Whether the folder is sealed could not be read.
+    Folder(std::io::Error),
     /// The sealed database could not be read.
     Database(LoadDbError),
     /// `video.jsonl` could not be read.
@@ -68,6 +69,7 @@ pub enum VideoReadError {
 impl std::fmt::Display for VideoReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Folder(error) => write!(f, "whether the folder is sealed: {error}"),
             Self::Database(error) => error.fmt(f),
             Self::File(error) => write!(f, "video.jsonl: {error}"),
             Self::Line(error) => write!(f, "video.jsonl: {} at line {}", error.why, error.place),
@@ -77,24 +79,17 @@ impl std::fmt::Display for VideoReadError {
 
 impl std::error::Error for VideoReadError {}
 
-/// A folder's video lines, wherever they are: the database's `video`
-/// table once the folder is sealed, `video.jsonl` while it is not, since a
-/// failed seal keeps every file; none when the folder holds neither, a
-/// recording with no video.
+/// The video lines of `folder`, in whichever state it is
+/// ([`FolderState::video`]).
 ///
 /// # Errors
 ///
-/// The database or the file holds the lines and cannot be read.
+/// Whether the folder is sealed cannot be read, or the database or the file
+/// holds the lines and cannot be read.
 pub fn video_of(folder: &Path) -> Result<Option<Video>, VideoReadError> {
-    let database = folder.join(DATABASE);
-    if database.exists() {
-        return read::video(&database).map_err(VideoReadError::Database);
-    }
-    match std::fs::read(folder.join("video.jsonl")) {
-        Ok(bytes) => load_video(&bytes).map(Some).map_err(VideoReadError::Line),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(VideoReadError::File(error)),
-    }
+    FolderState::of(folder)
+        .map_err(VideoReadError::Folder)?
+        .video()
 }
 
 #[cfg(test)]

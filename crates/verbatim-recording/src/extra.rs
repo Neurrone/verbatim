@@ -4,6 +4,7 @@
 //! for whoever writes one, seals the folder or reads the list back.
 
 use std::fmt;
+use std::num::NonZeroU32;
 
 use crate::ids::LogId;
 
@@ -91,13 +92,63 @@ impl Extra {
     #[must_use]
     pub const fn process(&self) -> Option<LogId> {
         match self {
-            Self::Dump(dump) => Some(dump.log),
+            Self::Dump(dump) => Some(dump.process.0),
             Self::Sound(log) => Some(*log),
             Self::Video
             | Self::UnfinishedVideo
             | Self::Capture
             | Self::CaptureLog
             | Self::JoinLog => None,
+        }
+    }
+}
+
+/// Why a process was dumped: each reason a dump's name gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DumpReason {
+    /// It crashed.
+    Crash,
+    /// It had not started in time, and was ended.
+    Start,
+    /// It had not exited in time, and was ended.
+    Exit,
+    /// It was judged hung as it ran, and was ended.
+    Hang,
+}
+
+impl DumpReason {
+    /// Every reason.
+    const ALL: [Self; 4] = [Self::Crash, Self::Start, Self::Exit, Self::Hang];
+
+    /// Its word in a dump's name.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Crash => "crash",
+            Self::Start => "start",
+            Self::Exit => "exit",
+            Self::Hang => "hang",
+        }
+    }
+}
+
+/// A process that may be dumped: any that records but the guardian, which
+/// nobody dumps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DumpedProcess(LogId);
+
+impl DumpedProcess {
+    /// The Core `pid` of `generation`.
+    #[must_use]
+    pub const fn core(pid: NonZeroU32, generation: NonZeroU32) -> Self {
+        Self(LogId::Core { pid, generation })
+    }
+
+    /// The process whose log is `log`; none for the guardian.
+    const fn of(log: LogId) -> Option<Self> {
+        match log {
+            LogId::Core { .. } | LogId::Reader { .. } => Some(Self(log)),
+            LogId::Guardian => None,
         }
     }
 }
@@ -115,32 +166,24 @@ pub enum Written {
 /// A process's minidump in a recording's folder,
 /// `crash-<log id>-<reason>.dmp`, with `.part` after it until it is whole.
 /// A process ends once, so its log id makes the name unique in the folder.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CrashDump {
-    /// The dumped process's log.
-    log: LogId,
-    /// Why it was dumped: lowercase words joined by hyphens.
-    reason: String,
+    /// The dumped process.
+    process: DumpedProcess,
+    /// Why it was dumped.
+    reason: DumpReason,
     /// Whether it is whole.
     written: Written,
 }
 
 impl CrashDump {
-    /// The whole dump of the process `log`, made for `reason`; none for the
-    /// guardian, which nobody dumps, and for a reason that is not lowercase
-    /// words joined by hyphens.
+    /// The whole dump of `process`, made for `reason`.
     #[must_use]
-    pub fn new(log: LogId, reason: &str) -> Option<Self> {
-        let words = reason
-            .split('-')
-            .all(|word| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_lowercase()));
-        match log {
-            LogId::Core { .. } | LogId::Reader { .. } if words => Some(Self {
-                log,
-                reason: reason.to_owned(),
-                written: Written::Whole,
-            }),
-            LogId::Guardian | LogId::Core { .. } | LogId::Reader { .. } => None,
+    pub const fn new(process: DumpedProcess, reason: DumpReason) -> Self {
+        Self {
+            process,
+            reason,
+            written: Written::Whole,
         }
     }
 
@@ -149,14 +192,14 @@ impl CrashDump {
     pub fn unfinished(&self) -> Self {
         Self {
             written: Written::Unfinished,
-            ..self.clone()
+            ..*self
         }
     }
 
     /// Why the process was dumped.
     #[must_use]
-    pub fn reason(&self) -> &str {
-        &self.reason
+    pub const fn reason(&self) -> DumpReason {
+        self.reason
     }
 
     /// The dump whose file is named `name`; none for any other name.
@@ -166,13 +209,19 @@ impl CrashDump {
             Some(stem) => (stem, Written::Unfinished),
             None => (rest.strip_suffix(".dmp")?, Written::Whole),
         };
-        // Both a log id and a reason hold hyphens. A log id is of three
-        // parts for Core and of four for a reader, and none parses as both.
+        // A log id is of three parts for Core and of four for a reader, and
+        // none parses as both.
         let hyphens: Vec<usize> = stem.match_indices('-').map(|(at, _)| at).collect();
         [2, 3].into_iter().find_map(|last| {
-            let (log, reason) = stem.split_at_checked(*hyphens.get(last)?)?;
-            let dump = Self::new(log.parse().ok()?, reason.strip_prefix('-')?)?;
-            let dump = Self { written, ..dump };
+            let (log, word) = stem.split_at_checked(*hyphens.get(last)?)?;
+            let word = word.strip_prefix('-')?;
+            let reason = DumpReason::ALL
+                .into_iter()
+                .find(|reason| reason.word() == word)?;
+            let dump = Self {
+                written,
+                ..Self::new(DumpedProcess::of(log.parse().ok()?)?, reason)
+            };
             // A number written otherwise, as with a leading zero, is no name
             // of ours.
             (dump.to_string() == name).then_some(dump)
@@ -187,7 +236,12 @@ impl fmt::Display for CrashDump {
             Written::Whole => "",
             Written::Unfinished => ".part",
         };
-        write!(f, "crash-{}-{}.dmp{part}", self.log, self.reason)
+        write!(
+            f,
+            "crash-{}-{}.dmp{part}",
+            self.process.0,
+            self.reason.word()
+        )
     }
 }
 
@@ -196,25 +250,27 @@ mod tests {
     use super::*;
 
     /// A dump's name reads back as the dump it was made from, Core's and a
-    /// reader's, whole and as a part, its reason of one word or several.
+    /// reader's, whole and as a part, for each reason.
     #[test]
     fn a_crash_dumps_name_reads_back() {
         for (log, reason, name) in [
-            ("core-7-2", "crash", "crash-core-7-2-crash.dmp"),
+            ("core-7-2", DumpReason::Crash, "crash-core-7-2-crash.dmp"),
+            ("core-7-2", DumpReason::Start, "crash-core-7-2-start.dmp"),
+            ("core-7-2", DumpReason::Exit, "crash-core-7-2-exit.dmp"),
             (
                 "listener-9-2-1",
-                "hung-then-ended",
-                "crash-listener-9-2-1-hung-then-ended.dmp",
+                DumpReason::Hang,
+                "crash-listener-9-2-1-hang.dmp",
             ),
         ] {
             let log: LogId = log.parse().unwrap();
-            let dump = CrashDump::new(log, reason).unwrap();
+            let dump = CrashDump::new(DumpedProcess::of(log).unwrap(), reason);
             assert_eq!(dump.to_string(), name);
             let part = dump.unfinished();
             assert_eq!(part.to_string(), format!("{name}.part"));
             for (dump, name) in [(dump, name.to_owned()), (part, format!("{name}.part"))] {
                 let read = Extra::parse(&name).unwrap();
-                assert_eq!(read, Extra::Dump(dump.clone()));
+                assert_eq!(read, Extra::Dump(dump));
                 assert_eq!(read.process(), Some(log));
                 assert_eq!(dump.reason(), reason);
             }
@@ -234,11 +290,11 @@ mod tests {
             "crash-core-07-2-crash.dmp",
             "crash-listener-9-2-crash.dmp",
             "crash-core-7-2-Crash.dmp",
+            "crash-core-7-2-other.dmp",
             "crash-core-7-2-crash.dmp.tmp",
             "core-20261221T101010123-7-0-crash.dmp",
         ] {
             assert_eq!(Extra::parse(name), None, "{name}");
         }
-        assert_eq!(CrashDump::new(LogId::Guardian, "crash"), None);
     }
 }

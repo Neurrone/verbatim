@@ -64,6 +64,10 @@ fn main() -> ExitCode {
             }
             let mut passed = true;
             for (name, path) in chosen.replay {
+                // A recording opened by its path, not a scenario's own.
+                if Path::new(&name) == path {
+                    print_files(&path);
+                }
                 let ran = replay_twice(&path).and_then(|departures| {
                     if exact && !departures.is_empty() {
                         return Err(departures.join("\n"));
@@ -100,17 +104,35 @@ fn main() -> ExitCode {
     }
 }
 
+/// The sealed database of the recording at `path`, the database's own or
+/// its folder's.
+fn database_of(path: &Path) -> PathBuf {
+    if path.is_dir() {
+        path.join(verbatim_recording_db::DATABASE)
+    } else {
+        path.to_path_buf()
+    }
+}
+
+/// Says which extra files the recording at `path` has, as `recording print`
+/// does. The replay needs none of them, so a list that cannot be read is
+/// said and stops nothing.
+fn print_files(path: &Path) {
+    let database = database_of(path);
+    if let Err(error) = verbatim_recording_db::print_files(&database, &mut std::io::stdout()) {
+        println!(
+            "The extra files of {} cannot be listed: {error}",
+            database.display()
+        );
+    }
+}
+
 /// Replays the recording at `path` twice: each must say what the recording
 /// said with no miss, and the two must do the same (the run-twice check);
 /// then the checkpoint check and the start-at-each-checkpoint check
 /// (`checks`).
 fn replay_twice(path: &Path) -> Result<Vec<String>, String> {
-    // A folder is replayed by its sealed database.
-    let database = if path.is_dir() {
-        path.join(verbatim_recording_db::DATABASE)
-    } else {
-        path.to_path_buf()
-    };
+    let database = database_of(path);
     let load = || {
         verbatim_recording_db::load(&database)
             .map_err(|error| format!("{}: {error}", database.display()))

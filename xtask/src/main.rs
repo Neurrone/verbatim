@@ -330,7 +330,7 @@ fn usage() {
         "  recording print  say which extra files a sealed recording has and whether each lies beside it, on the standard error, then write its lines as JSON Lines, for jq (cargo xtask recording print <recording.sqlite or its folder>)"
     );
     eprintln!(
-        "  recording open  replay a sealed recording with the scenario replay's checks (cargo xtask recording open <recording.sqlite or its folder>)"
+        "  recording open  say which extra files a sealed recording has, as recording print does, then replay it with the scenario replay's checks (cargo xtask recording open <recording.sqlite or its folder>)"
     );
     eprintln!(
         "  scenario replay  replay scenarios' recordings of Verbatim's own runs, twice each, and fail on a miss or where the two replays differ (cargo xtask scenario replay [<name>...] [--exact])"

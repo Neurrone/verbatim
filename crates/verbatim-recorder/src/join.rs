@@ -10,6 +10,8 @@ use std::process::Stdio;
 use verbatim_model::Tenths;
 use verbatim_recording::account::{Join, Skipped};
 use verbatim_recording::extra::Extra;
+use verbatim_recording::video::Video;
+use verbatim_recording_db::{SealedFolder, Unsealed, VideoReadError};
 
 use crate::ffmpeg::Ffmpeg;
 
@@ -60,38 +62,54 @@ fn sound(path: &Path, bytes: &[u8]) -> Result<Sound, String> {
     })
 }
 
+/// The joined video's name in its folder.
+const JOINED: &str = "video.mp4";
+
+/// When a folder's video, whose lines are `video`, started; or, with none
+/// to join, the outcome.
+fn start_of(video: Result<Option<Video>, VideoReadError>) -> Result<u64, Join> {
+    match video {
+        Ok(Some(video)) => video
+            .start()
+            .ok_or_else(|| Join::NoVideo(format!("the video never started: {:?}", video.end()))),
+        Ok(None) => Err(Join::NoVideo(
+            "the folder holds no video's lines".to_owned(),
+        )),
+        Err(error) => Err(Join::Failed {
+            why: error.to_string(),
+            skipped: Vec::new(),
+        }),
+    }
+}
+
+/// What became of the video of a folder an earlier finisher sealed. It is
+/// not joined now: the database lists the capture and the sounds, which a
+/// join would delete.
+pub fn joined_before(folder: &SealedFolder) -> Join {
+    if folder.path().join(JOINED).exists() {
+        return Join::JoinedBefore;
+    }
+    match start_of(folder.video()) {
+        Ok(_) => Join::Failed {
+            why: "the folder was sealed with its video unjoined".to_owned(),
+            skipped: Vec::new(),
+        },
+        Err(outcome) => outcome,
+    }
+}
+
 /// Joins the folder's video with its sound files, unless `video.mp4`
-/// exists: the outcome, as `recorder.jsonl` holds it. A folder an earlier
-/// finisher sealed is left as its database lists it.
-pub fn join(folder: &Path) -> Join {
-    let done = folder.join("video.mp4");
+/// exists: the outcome, as `recorder.jsonl` holds it.
+pub fn join(folder: &Unsealed) -> Join {
+    let done = folder.path().join(JOINED);
     if done.exists() {
         return Join::JoinedBefore;
     }
-    // From `video.jsonl`, or from the database where an earlier finisher
-    // sealed the folder.
-    let start = match verbatim_recording_db::video_of(folder) {
-        Ok(Some(video)) => match video.start() {
-            Some(at) => at,
-            None => {
-                return Join::NoVideo(format!("the video never started: {:?}", video.end()));
-            }
-        },
-        Ok(None) => return Join::NoVideo("the folder holds no video's lines".to_owned()),
-        Err(error) => {
-            return Join::Failed {
-                why: error.to_string(),
-                skipped: Vec::new(),
-            };
-        }
+    let start = match start_of(folder.video()) {
+        Ok(start) => start,
+        Err(outcome) => return outcome,
     };
-    // Its list names the capture and the sounds, which a join would delete.
-    if folder.join(verbatim_recording_db::DATABASE).exists() {
-        return Join::Failed {
-            why: "the folder was sealed with its video unjoined".to_owned(),
-            skipped: Vec::new(),
-        };
-    }
+    let folder = folder.path();
     let mut sounds = Vec::new();
     let mut skipped = Vec::new();
     let entries = match std::fs::read_dir(folder) {

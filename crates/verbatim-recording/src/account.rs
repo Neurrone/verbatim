@@ -43,6 +43,9 @@ pub enum Logs {
         /// The seal's.
         seal: Seal,
     },
+    /// An earlier finisher sealed the folder, so no log was read, and what
+    /// it had left of the files the database holds was deleted.
+    SealedBefore(Sealed),
     /// The folder's logs could not be read or were refused, with why.
     Failed(String),
 }
@@ -77,10 +80,50 @@ pub enum Outcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Seal {
-    /// Sealed, at this path.
-    Sealed(String),
+    /// Sealed.
+    Sealed(Sealed),
     /// Not sealed, with why.
     Failed(String),
+}
+
+/// A sealed folder, whose database is the whole recording.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Sealed {
+    /// Every file the database at this path holds was deleted.
+    Clean(String),
+    /// Some of those files could not be deleted.
+    FilesLeftOver {
+        /// The database's path.
+        database: String,
+        /// The files.
+        files: Vec<LeftOver>,
+    },
+}
+
+/// A file that a sealed folder's database holds and that could not be
+/// deleted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftOver {
+    /// Its path.
+    pub file: String,
+    /// Why.
+    pub why: String,
+}
+
+impl Sealed {
+    /// The files left over, a problem for each.
+    fn problems(&self) -> Vec<String> {
+        match self {
+            Self::Clean(_) => Vec::new(),
+            Self::FilesLeftOver { files, .. } => files
+                .iter()
+                .map(|LeftOver { file, why }| {
+                    format!("the recording was sealed and left over {file}: {why}")
+                })
+                .collect(),
+        }
+    }
 }
 
 /// What became of the video's join.
@@ -120,7 +163,7 @@ pub struct Skipped {
 
 impl Account {
     /// What went wrong, for a checker: each log left or refused, a seal
-    /// that failed and, at `video`, a join that failed or joined no sound.
+    /// that failed, a file left over and, at `video`, a join that failed or joined no sound.
     #[must_use]
     pub fn problems(&self, video: bool) -> Vec<String> {
         let mut problems = Vec::new();
@@ -128,6 +171,7 @@ impl Account {
             Logs::Failed(why) => {
                 problems.push(format!("the recording's logs were not finalized: {why}"));
             }
+            Logs::SealedBefore(sealed) => problems.extend(sealed.problems()),
             Logs::Finished { logs, seal } => {
                 for log in logs {
                     match &log.outcome {
@@ -142,7 +186,7 @@ impl Account {
                     }
                 }
                 match seal {
-                    Seal::Sealed(_) => {}
+                    Seal::Sealed(sealed) => problems.extend(sealed.problems()),
                     Seal::Failed(why) => {
                         problems.push(format!("the recording was not sealed: {why}"));
                     }
@@ -169,7 +213,7 @@ impl Account {
 
 #[cfg(test)]
 mod tests {
-    use super::{Account, By, Join, LogOutcome, Logs, Outcome, Seal};
+    use super::{Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed};
 
     fn account(outcome: Outcome, seal: Seal, video: Join) -> Account {
         Account {
@@ -185,8 +229,8 @@ mod tests {
         }
     }
 
-    /// A clean account has no problem; a log left, a failed seal, a failed
-    /// join and a join of no speech each are one; and the account reads
+    /// A clean account has no problem; a log left, a failed seal, a file
+    /// left over, a failed join and a join of no speech each are one; and the account reads
     /// back as it was written.
     #[test]
     fn the_account_names_what_went_wrong() {
@@ -195,7 +239,7 @@ mod tests {
                 how: "Finalized".to_owned(),
                 exit: "Code(0)".to_owned(),
             },
-            Seal::Sealed("x".to_owned()),
+            Seal::Sealed(Sealed::Clean("x".to_owned())),
             Join::Joined {
                 joined: 1,
                 skipped: Vec::new(),
@@ -216,12 +260,24 @@ mod tests {
         assert_eq!(broken.problems(false).len(), 2);
         let unjoined = account(
             Outcome::Refused("unread".to_owned()),
-            Seal::Sealed("x".to_owned()),
+            Seal::Sealed(Sealed::Clean("x".to_owned())),
             Join::Failed {
                 why: "ffmpeg".to_owned(),
                 skipped: Vec::new(),
             },
         );
         assert_eq!(unjoined.problems(true).len(), 2);
+        let mut left_over = clean;
+        left_over.logs = Logs::SealedBefore(Sealed::FilesLeftOver {
+            database: "x".to_owned(),
+            files: vec![LeftOver {
+                file: "core-1-1-2.jsonl".to_owned(),
+                why: "held".to_owned(),
+            }],
+        });
+        assert_eq!(
+            left_over.problems(true),
+            ["the recording was sealed and left over core-1-1-2.jsonl: held"]
+        );
     }
 }

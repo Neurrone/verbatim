@@ -20,8 +20,7 @@ use verbatim_process::recording::dump::{self, DumpName, Kind, ToCopy, Writers};
 use verbatim_process::recording::trace::Traced;
 use verbatim_process::scheduling::ThreadPriority;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit};
-use verbatim_recording::extra::CrashDump;
-use verbatim_recording::ids::LogId;
+use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
 use verbatim_win32::threads::MayBlock;
 
 use super::Guardian;
@@ -41,7 +40,7 @@ pub(super) const DUMPS_LIMIT: Duration = Duration::from_secs(30);
 pub(super) struct Minidump {
     snapshot: Snapshot,
     record: Option<CrashRecord>,
-    reason: &'static str,
+    reason: DumpReason,
 }
 
 /// What the guardian writes at a generation's end.
@@ -64,7 +63,7 @@ pub(super) enum Dump {
 pub(super) struct KeptDump {
     minidump: Option<Minidump>,
     trace: Option<Traced>,
-    pid: u32,
+    pid: NonZeroU32,
     /// The reason its name gives with no minidump: how Core ended.
     ended: &'static str,
 }
@@ -75,31 +74,35 @@ impl Dump {
     /// is neither a minidump nor a trace to write.
     pub(super) fn of(
         (minidump, trace): (Option<Minidump>, Option<Traced>),
-        (pid, generation): (u32, NonZeroU32),
+        (pid, generation): (NonZeroU32, NonZeroU32),
         ended: &'static str,
         recording: Option<&Path>,
     ) -> Option<Self> {
-        let named = |minidump: &Minidump| {
-            let pid = NonZeroU32::new(pid)?;
-            CrashDump::new(LogId::Core { pid, generation }, minidump.reason)
-        };
-        match (recording, minidump) {
-            // A Core of a recorded run has no trace beside its log.
-            (Some(folder), Some(minidump)) if let Some(name) = named(&minidump) => {
-                Some(Self::Recorded {
-                    folder: folder.to_owned(),
-                    name,
-                    minidump,
-                })
-            }
-            (_, minidump) => {
-                (minidump.is_some() || trace.is_some()).then_some(Self::Kept(KeptDump {
-                    minidump,
-                    trace,
+        match (recording, minidump, trace) {
+            (Some(folder), Some(minidump), None) => Some(Self::Recorded {
+                folder: folder.to_owned(),
+                name: CrashDump::new(DumpedProcess::core(pid, generation), minidump.reason),
+                minidump,
+            }),
+            (Some(_) | None, None, None) => None,
+            // Its start gives a Core of a recorded run no section, since
+            // its log is its trace.
+            (Some(_), minidump, Some(trace)) => {
+                log::defect!(
+                    Category::Processes,
                     pid,
-                    ended,
-                }))
+                    generation,
+                    "a Core of a recorded run has a trace beside its log; the trace is not dumped"
+                );
+                drop(trace);
+                Self::of((minidump, None), (pid, generation), ended, recording)
             }
+            (None, minidump, trace) => Some(Self::Kept(KeptDump {
+                minidump,
+                trace,
+                pid,
+                ended,
+            })),
         }
     }
 }
@@ -110,7 +113,7 @@ impl KeptDump {
     fn reason(&self) -> &'static str {
         self.minidump
             .as_ref()
-            .map_or(self.ended, |minidump| minidump.reason)
+            .map_or(self.ended, |minidump| minidump.reason.word())
     }
 }
 
@@ -253,7 +256,7 @@ impl Guardian<'_> {
 pub(super) fn minidump(
     snapshot: Result<Snapshot, u32>,
     record: Option<CrashRecord>,
-    reason: &'static str,
+    reason: DumpReason,
 ) -> Option<Minidump> {
     match snapshot {
         Ok(snapshot) => Some(Minidump {
@@ -306,7 +309,7 @@ fn write_dump(folder: &Path, n: u64, dump: KeptDump) {
         );
         return;
     }
-    let name = DumpName::now(Kind::Core, dump.pid, n, dump.reason());
+    let name = DumpName::now(Kind::Core, dump.pid.get(), n, dump.reason());
     let KeptDump {
         minidump, trace, ..
     } = dump;

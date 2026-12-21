@@ -2,7 +2,7 @@
 //! database, and reading it back into the logs it was sealed from.
 
 use std::num::{NonZeroU32, NonZeroU64};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use verbatim_recording::files::Disk;
@@ -20,9 +20,24 @@ use verbatim_windows_calls::api::{FilesApi, Recorded};
 
 use crate::write::args_of;
 use crate::{
-    DATABASE, DATABASE_PART, LoadDbError, SealFolderError, files, load, print_files, seal_folder,
+    DATABASE, DATABASE_PART, FolderState, LoadDbError, SealFolderError, files, load, print_files,
     video_of,
 };
+
+/// Seals `folder` unless it is, and deletes what its database holds: the
+/// database's path.
+fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
+    let io = |(path, error)| SealFolderError::Io { path, error };
+    let state = FolderState::of(folder).map_err(|error| io((folder.to_owned(), error)))?;
+    let sealed = match state {
+        FolderState::Unsealed(folder) => folder.seal()?,
+        FolderState::Sealed(folder) => folder,
+    };
+    match sealed.delete_sealed().into_iter().next() {
+        None => Ok(sealed.database()),
+        Some(left) => Err(io(left)),
+    }
+}
 
 fn core(pid: u32) -> LogId {
     LogId::Core {
@@ -445,16 +460,23 @@ fn a_recordings_extra_files_are_listed_and_checked() {
     std::fs::write(folder.path().join("speech-core-9-1.wav"), b"x").unwrap();
     std::fs::write(folder.path().join("crash-core-9-1-hang.dmp"), b"x").unwrap();
     std::fs::write(folder.path().join("notes.txt"), b"x").unwrap();
+    // As whoever sealed it leaves it, ending as it deletes.
+    std::fs::write(folder.path().join("core-9-1-2.jsonl"), b"x").unwrap();
+    std::fs::remove_file(folder.path().join("recorder.jsonl")).unwrap();
+    std::fs::write(folder.path().join("recorder.jsonl.part"), b"").unwrap();
     let wrong = [
         "speech-core-9-1.wav: CHANGED: it has 1 bytes now",
         "video.mp4: MISSING: it is not beside the database",
         "crash-core-9-1-hang.dmp: NOT LISTED: it lies beside the database, which does not list it",
+        "recorder.jsonl.part: NOT FINISHED: whoever sealed the folder still runs, or ended before it wrote its account",
     ];
     assert_eq!(files(&path).unwrap().wrong(), wrong);
     let text = printed();
     for line in [
         "start; MISSING: it is not beside the database\n",
         "\ncrash-core-9-1-hang.dmp: NOT LISTED: ",
+        "\ncore-9-1-2.jsonl: LEFT OVER: the database holds what is in it, and it can be deleted\n",
+        "\nrecorder.jsonl.part: NOT FINISHED: ",
         "\nAlso beside the database, and no part of a recording: notes.txt\n",
     ] {
         assert!(text.contains(line), "{line}: {text}");

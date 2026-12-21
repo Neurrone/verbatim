@@ -2531,6 +2531,7 @@ dependencies = [
  "verbatim-process",
  "verbatim-recording",
  "verbatim-recording-db",
+ "verbatim-test-log",
  "verbatim-test-temp",
  "verbatim-win32",
  "workspace-hack",

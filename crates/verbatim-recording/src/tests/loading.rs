@@ -349,7 +349,7 @@ fn an_exit_line_loads_only_in_the_guardians_log() {
 #[test]
 fn a_folders_entries_are_segments_extra_and_named_files() {
     use crate::extra::Extra;
-    use crate::load::Entry;
+    use crate::load::{Entry, Named};
     assert!(matches!(
         Entry::parse("core-7-2-3.jsonl"),
         Some(Entry::Segment(_))
@@ -362,7 +362,10 @@ fn a_folders_entries_are_segments_extra_and_named_files() {
         Entry::parse("video-join.log"),
         Some(Entry::Extra(Extra::JoinLog))
     );
-    assert_eq!(Entry::parse("video.jsonl"), Some(Entry::Named));
+    assert_eq!(
+        Entry::parse("video.jsonl"),
+        Some(Entry::Named(Named::Video))
+    );
     assert_eq!(Entry::parse("speech-guardian.wav"), None);
     assert_eq!(Entry::parse("notes.txt"), None);
 }

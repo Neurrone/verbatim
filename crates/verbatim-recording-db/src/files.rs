@@ -10,11 +10,10 @@ use std::time::UNIX_EPOCH;
 
 use rusqlite::{Transaction, params};
 use verbatim_recording::extra::{CrashDump, Extra};
-use verbatim_recording::load::{Entry, LoadError};
+use verbatim_recording::load::{Entry, LoadError, Named};
 
 use crate::read::{LoadDbError, open};
 use crate::write::{SealFolderError, int};
-use crate::{ACCOUNT, DATABASE};
 
 /// One extra file, as the folder held it at the seal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,7 +50,7 @@ pub(crate) fn found(folder: &Path) -> Result<Vec<ListedFile>, SealFolderError> {
             .ok_or_else(stray)?;
         let extra = match Entry::parse(name).ok_or_else(stray)? {
             Entry::Extra(extra) => extra,
-            Entry::Segment(_) | Entry::Store | Entry::Named => continue,
+            Entry::Segment(_) | Entry::Store | Entry::Named(_) => continue,
         };
         let metadata = fs::metadata(&path).map_err(|error| failed(&path, error))?;
         let made = metadata.modified().map_err(|error| failed(&path, error))?;
@@ -113,6 +112,13 @@ impl Beside {
     }
 }
 
+/// What a file the database holds is, where it still lies beside it.
+const LEFT_OVER: &str = "LEFT OVER: the database holds what is in it, and it can be deleted";
+
+/// What the token of a sealed folder with no account says.
+const UNFINISHED: &str =
+    "NOT FINISHED: whoever sealed the folder still runs, or ended before it wrote its account";
+
 /// What is wrong with a recording's file that its database does not list.
 const NOT_LISTED: &str = "NOT LISTED: it lies beside the database, which does not list it";
 
@@ -123,8 +129,15 @@ pub struct Files {
     /// Each listed file, by name, and whether it is there.
     pub listed: Vec<(ListedFile, Beside)>,
     /// The names of the files beside it that a recording's folder may hold
-    /// and that the database does not list, but for the account.
+    /// and that the database neither lists nor holds, but for the account.
     pub unlisted: Vec<String>,
+    /// The names of the files the database holds that still lie beside it,
+    /// since whoever sealed the folder could not delete them, or ended
+    /// first.
+    pub left_over: Vec<String>,
+    /// The name of the token of whoever finishes the folder, where its
+    /// account is not written.
+    pub unfinished: Option<String>,
     /// The names of what else lies there, which is no part of a recording.
     pub others: Vec<String>,
     /// The time of the recording's first line.
@@ -133,7 +146,8 @@ pub struct Files {
 
 impl Files {
     /// Where the folder is not as the database lists it, a line for each
-    /// file.
+    /// file. The files left over are not among them: the account names
+    /// them, with why.
     #[must_use]
     pub fn wrong(&self) -> Vec<String> {
         let listed = self.listed.iter().filter_map(|(file, beside)| {
@@ -141,8 +155,10 @@ impl Files {
             Some(format!("{}: {wrong}", file.name))
         });
         let unlisted = self.unlisted.iter();
+        let unfinished = self.unfinished.iter();
         listed
             .chain(unlisted.map(|name| format!("{name}: {NOT_LISTED}")))
+            .chain(unfinished.map(|name| format!("{name}: {UNFINISHED}")))
             .collect()
     }
 }
@@ -199,46 +215,52 @@ pub fn files(path: &Path) -> Result<Files, LoadDbError> {
         };
         listed.push((file, beside));
     }
-    let (unlisted, others) =
-        beside(folder, path, &listed).map_err(|error| LoadDbError::Folder {
+    let mut files = Files {
+        listed,
+        unlisted: Vec::new(),
+        left_over: Vec::new(),
+        unfinished: None,
+        others: Vec::new(),
+        start: start.and_then(|t| u64::try_from(t).ok()),
+    };
+    files
+        .look_beside(folder, path)
+        .map_err(|error| LoadDbError::Folder {
             path: folder.to_owned(),
             error,
         })?;
-    Ok(Files {
-        listed,
-        unlisted,
-        others,
-        start: start.and_then(|t| u64::try_from(t).ok()),
-    })
+    Ok(files)
 }
 
-/// What lies in `folder` beside the database at `path` that is not
-/// `listed`: a recording's files, then what is no recording's.
-fn beside(
-    folder: &Path,
-    path: &Path,
-    listed: &[(ListedFile, Beside)],
-) -> io::Result<(Vec<String>, Vec<String>)> {
-    let (mut unlisted, mut others) = (Vec::new(), Vec::new());
-    for entry in fs::read_dir(folder)? {
-        let name = PathBuf::from(entry?.file_name());
-        let itself = Some(name.as_os_str()) == path.file_name();
-        let name = name.display().to_string();
-        if itself || [DATABASE, ACCOUNT].contains(&name.as_str()) {
-            continue;
+impl Files {
+    /// Adds what lies in `folder` beside the database at `path` and is not
+    /// listed, each as what it is.
+    fn look_beside(&mut self, folder: &Path, path: &Path) -> io::Result<()> {
+        for entry in fs::read_dir(folder)? {
+            let name = PathBuf::from(entry?.file_name());
+            let itself = Some(name.as_os_str()) == path.file_name();
+            let name = name.display().to_string();
+            if itself || self.listed.iter().any(|(file, _)| file.name == name) {
+                continue;
+            }
+            match Entry::parse(&name) {
+                None => self.others.push(name),
+                Some(entry) if entry.is_sealed() => self.left_over.push(name),
+                Some(Entry::Named(Named::Account | Named::Database)) => {}
+                Some(Entry::Named(Named::Token)) => self.unfinished = Some(name),
+                Some(
+                    Entry::Extra(_)
+                    | Entry::Segment(_)
+                    | Entry::Store
+                    | Entry::Named(Named::Markers | Named::DatabasePart | Named::Video),
+                ) => self.unlisted.push(name),
+            }
         }
-        if listed.iter().any(|(file, _)| file.name == name) {
-            continue;
-        }
-        if Entry::parse(&name).is_some() {
-            unlisted.push(name);
-        } else {
-            others.push(name);
-        }
+        self.unlisted.sort();
+        self.left_over.sort();
+        self.others.sort();
+        Ok(())
     }
-    unlisted.sort();
-    others.sort();
-    Ok((unlisted, others))
 }
 
 /// Writes the extra files of the sealed recording at `path` into `out` in
@@ -269,7 +291,7 @@ impl std::fmt::Display for Files {
                 write!(f, " of {process}")?;
             }
             if let Some(reason) = file.extra.dump().map(CrashDump::reason) {
-                write!(f, ", reason {reason}")?;
+                write!(f, ", reason {}", reason.word())?;
             }
             write!(f, ", {} bytes, ", file.bytes)?;
             match self.start.and_then(|start| file.t.checked_sub(start)) {
@@ -283,6 +305,12 @@ impl std::fmt::Display for Files {
         }
         for name in &self.unlisted {
             writeln!(f, "{name}: {NOT_LISTED}")?;
+        }
+        for name in &self.left_over {
+            writeln!(f, "{name}: {LEFT_OVER}")?;
+        }
+        if let Some(name) = &self.unfinished {
+            writeln!(f, "{name}: {UNFINISHED}")?;
         }
         if !self.others.is_empty() {
             writeln!(

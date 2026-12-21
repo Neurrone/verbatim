@@ -200,16 +200,32 @@ impl SegmentName {
 }
 
 /// The files of a recording's folder that sealing takes into the database
-/// or that sealing itself makes, by name: the runner's markers, the
-/// recording process's account, the sealed recording and the file it is
-/// written under until it is whole, and the video's lines.
-const NAMED_ENTRIES: [&str; 6] = [
-    "markers.jsonl",
-    "recorder.jsonl",
-    "recorder.jsonl.part",
-    "recording.sqlite",
-    "recording.sqlite.part",
-    "video.jsonl",
+/// or that finishing the folder itself makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Named {
+    /// The runner's markers.
+    Markers,
+    /// The recording process's account.
+    Account,
+    /// The token of whoever finishes the folder, which its account is
+    /// written into.
+    Token,
+    /// The sealed recording.
+    Database,
+    /// The file the sealed recording is written under until it is whole.
+    DatabasePart,
+    /// The video's lines.
+    Video,
+}
+
+/// Each named file, with its name.
+const NAMED_ENTRIES: [(&str, Named); 6] = [
+    ("markers.jsonl", Named::Markers),
+    ("recorder.jsonl", Named::Account),
+    ("recorder.jsonl.part", Named::Token),
+    ("recording.sqlite", Named::Database),
+    ("recording.sqlite.part", Named::DatabasePart),
+    ("video.jsonl", Named::Video),
 ];
 
 /// What an entry of a recording's folder is: the one rule for what a
@@ -223,7 +239,7 @@ pub enum Entry {
     /// The blob store, the folder [`BLOBS`].
     Store,
     /// One of the folder's named files.
-    Named,
+    Named(Named),
 }
 
 impl Entry {
@@ -231,8 +247,8 @@ impl Entry {
     /// folder holds.
     #[must_use]
     pub fn parse(name: &str) -> Option<Self> {
-        if NAMED_ENTRIES.contains(&name) {
-            return Some(Self::Named);
+        if let Some((_, named)) = NAMED_ENTRIES.iter().find(|(known, _)| *known == name) {
+            return Some(Self::Named(*named));
         }
         if name == BLOBS {
             return Some(Self::Store);
@@ -240,6 +256,23 @@ impl Entry {
         Extra::parse(name)
             .map(Self::Extra)
             .or_else(|| SegmentName::parse(name).map(Self::Segment))
+    }
+
+    /// Whether a sealed recording's database holds what is in it, so that
+    /// it is deleted once the folder is sealed.
+    #[must_use]
+    pub const fn is_sealed(&self) -> bool {
+        match self {
+            Self::Segment(_) | Self::Store | Self::Named(Named::Video) => true,
+            Self::Extra(_)
+            | Self::Named(
+                Named::Markers
+                | Named::Account
+                | Named::Token
+                | Named::Database
+                | Named::DatabasePart,
+            ) => false,
+        }
     }
 }
 
@@ -528,7 +561,7 @@ pub fn segment_files(
             .ok_or_else(|| LoadError::Stray(path.clone()))?;
         let segment = match Entry::parse(name) {
             Some(Entry::Segment(segment)) => segment,
-            Some(Entry::Extra(_) | Entry::Named | Entry::Store) => continue,
+            Some(Entry::Extra(_) | Entry::Named(_) | Entry::Store) => continue,
             None => return Err(LoadError::Stray(path)),
         };
         logs.entry(segment.log)

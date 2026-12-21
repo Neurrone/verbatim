@@ -18,6 +18,7 @@ use verbatim_process::guardian::pipe::{InstancePipe, Pending};
 use verbatim_process::guardian::window::{
     GuardianWindow, SessionMessage, Waitable, Woken, unbiased_now,
 };
+use verbatim_recording::extra::DumpReason;
 use verbatim_recording::line::Apartment;
 use verbatim_win32::threads::MayBlock;
 
@@ -61,7 +62,7 @@ fn session_ended() -> ! {
 enum End {
     /// It is judged hung, for this reason: it is snapshotted unless it
     /// was, and its end logged as a defect.
-    Hung(&'static str),
+    Hung(DumpReason),
     /// It had not started when a launch replaced it: no dump, no defect.
     Replaced,
 }
@@ -377,7 +378,7 @@ impl Guardian<'_> {
                         Category::Processes,
                         "Core did not start within its limit; it is ended"
                     );
-                    Next::Go(self.end_core(core, Asked::Unasked, End::Hung("start"), now))
+                    Next::Go(self.end_core(core, Asked::Unasked, End::Hung(DumpReason::Start), now))
                 }
             }
             Phase::Stopping {
@@ -396,7 +397,12 @@ impl Guardian<'_> {
                         Category::Processes,
                         "Core did not stop within its limit; it is ended"
                     );
-                    Next::Go(self.end_core(core, Asked::Stop(then), End::Hung("exit"), now))
+                    Next::Go(self.end_core(
+                        core,
+                        Asked::Stop(then),
+                        End::Hung(DumpReason::Exit),
+                        now,
+                    ))
                 }
             }
             Phase::Running { mut core } => {
@@ -408,7 +414,12 @@ impl Guardian<'_> {
                             pid = core.pid,
                             "Core's thread is stuck in a turn; it is ended"
                         );
-                        Next::Go(self.end_core(core, Asked::Unasked, End::Hung("hang"), now))
+                        Next::Go(self.end_core(
+                            core,
+                            Asked::Unasked,
+                            End::Hung(DumpReason::Hang),
+                            now,
+                        ))
                     }
                     Verdict::Stuck | Verdict::Fine => Next::Go(Phase::Running { core }),
                 }
@@ -463,10 +474,10 @@ impl Guardian<'_> {
         );
         match phase {
             Phase::Stopping { core, then, .. } => {
-                Next::Go(self.end_core(core, Asked::Stop(then), End::Hung("crash"), now))
+                Next::Go(self.end_core(core, Asked::Stop(then), End::Hung(DumpReason::Crash), now))
             }
             Phase::Starting { core, .. } | Phase::Running { core } => {
-                Next::Go(self.end_core(core, Asked::Unasked, End::Hung("crash"), now))
+                Next::Go(self.end_core(core, Asked::Unasked, End::Hung(DumpReason::Crash), now))
             }
             phase @ (Phase::Ending { .. }
             | Phase::AwaitingSession { .. }

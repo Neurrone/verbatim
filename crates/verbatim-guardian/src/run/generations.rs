@@ -14,6 +14,7 @@ use verbatim_process::log::ProcessName;
 use verbatim_process::recording::args::{CoreRecording, GenerationRecording};
 use verbatim_process::recording::trace::{self, Traced};
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
+use verbatim_recording::extra::DumpReason;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::GenerationLine;
 use verbatim_recording::recorder::{Observed, Recorder};
@@ -32,7 +33,7 @@ use crate::recording::write_exit;
 #[derive(Debug)]
 pub(super) struct CoreRun {
     pub(super) process: ProcessHandle,
-    pub(super) pid: u32,
+    pub(super) pid: NonZeroU32,
     /// Its generation, the guardian's count of the Cores it started.
     generation: NonZeroU32,
     pub(super) link: CoreLink,
@@ -135,8 +136,7 @@ impl Generation for JobView<'_> {
 
 /// The section of Core `pid`'s trace, given up by its link, as its dump
 /// copies it; none when Core was not traced.
-fn core_trace(ring: Option<Section>, pid: u32, generation: NonZeroU32) -> Option<Traced> {
-    let pid = NonZeroU32::new(pid)?;
+fn core_trace(ring: Option<Section>, pid: NonZeroU32, generation: NonZeroU32) -> Option<Traced> {
     ring.map(|section| Traced::new(LogId::Core { pid, generation }, section))
 }
 
@@ -167,9 +167,12 @@ impl Guardian<'_> {
         };
         let exit = match core.process.exit() {
             ExitRead::Exited(exit_code) => {
-                if let Some(pid) = NonZeroU32::new(core.pid) {
-                    write_exit(self.options.recording.log(), pid, &core.process, exit_code);
-                }
+                write_exit(
+                    self.options.recording.log(),
+                    core.pid,
+                    &core.process,
+                    exit_code,
+                );
                 CoreExit::parse(exit_code)
             }
             ExitRead::Unread(error) => {
@@ -275,7 +278,7 @@ impl Guardian<'_> {
             record,
             snapshot,
             told,
-        } = core.link.crash.answer(&core.process, core.pid);
+        } = core.link.crash.answer(&core.process, core.pid.get());
         log::defect!(
             Category::Processes,
             pid = core.pid,
@@ -284,7 +287,7 @@ impl Guardian<'_> {
         );
         // A record Core did not write whole is logged above; the dump is
         // written without its exception.
-        let dump = minidump(snapshot, record.ok(), "crash");
+        let dump = minidump(snapshot, record.ok(), DumpReason::Crash);
         told?;
         core.crash = Crash::Snapshotted {
             dump,
@@ -315,7 +318,7 @@ impl Guardian<'_> {
         let minidump = match (crash, why) {
             (Crash::Snapshotted { dump, .. }, End::Hung(_) | End::Replaced) => dump,
             (Crash::Clear, End::Hung(reason)) => {
-                minidump(Snapshot::capture(&process, pid), None, reason)
+                minidump(Snapshot::capture(&process, pid.get()), None, reason)
             }
             (Crash::Clear, End::Replaced) => None,
         };
@@ -327,7 +330,7 @@ impl Guardian<'_> {
             End::Replaced => None,
         };
         let ended = match why {
-            End::Hung(reason) => reason,
+            End::Hung(reason) => reason.word(),
             End::Replaced => "replaced",
         };
         let recording = self.options.recording.folder();
@@ -345,6 +348,7 @@ impl Guardian<'_> {
         );
         match why {
             End::Hung(reason) => {
+                let reason = reason.word();
                 log::defect!(
                     Category::Processes,
                     pid, reason, exit = ?CoreExit::EndedByGuardian, ?then,
@@ -362,7 +366,7 @@ impl Guardian<'_> {
         }
         self.tripped(counted, then);
         let ended = match why {
-            End::Hung(reason) => format!("hung at {reason}, then {then:?}"),
+            End::Hung(reason) => format!("hung at {}, then {then:?}", reason.word()),
             End::Replaced => format!("replaced as it started, then {then:?}"),
         };
         self.options.recording.log().observe(|| {
@@ -371,7 +375,7 @@ impl Guardian<'_> {
                 why: ended,
             })
         });
-        let wait = GenerationWait::after_ending(Process { handle: process }, pid, now);
+        let wait = GenerationWait::after_ending(Process { handle: process }, pid.get(), now);
         Phase::Ending {
             generation: DeadGeneration { job, wait, dump },
             then,
@@ -488,6 +492,8 @@ impl Guardian<'_> {
             arguments.push(recording.arguments());
             arguments.push(trace::dumps_argument(&self.options.dumps));
             let (process, pid) = job.start(&self.options.core, &arguments, &link.inherited())?;
+            let pid = NonZeroU32::new(pid)
+                .ok_or_else(|| io::Error::other("Core's process id reads as 0"))?;
             Ok::<_, io::Error>(CoreRun {
                 process,
                 pid,
@@ -508,19 +514,16 @@ impl Guardian<'_> {
                     ?recording,
                     "Core is starting"
                 );
-                match (NonZeroU32::new(core.pid), core.process.created()) {
-                    (Some(pid), Ok(created)) => self.options.recording.log().observe(|| {
+                let pid = core.pid;
+                match core.process.created() {
+                    Ok(created) => self.options.recording.log().observe(|| {
                         Observed::Generation(GenerationLine::Start {
                             n: generation,
                             pid,
                             created,
                         })
                     }),
-                    (None, _) => log::warning!(
-                        Category::Processes,
-                        "Core's process id reads as 0; its generation's start is not recorded"
-                    ),
-                    (Some(_), Err(error)) => log::warning!(
+                    Err(error) => log::warning!(
                         Category::Processes,
                         %error,
                         "Core's creation time is unread; its generation's start is not recorded"
