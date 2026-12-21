@@ -15,7 +15,7 @@ use windows::Win32::System::Threading::{
 use windows::core::HSTRING;
 
 use super::launching::launch;
-use crate::protocol::EventOutcome;
+use crate::protocol::{EventOutcome, IGNORE_PIDS_ENV};
 
 /// Names the child's [`Role`]; unset in the test run.
 const ROLE: &str = "VERBATIM_AGENT_TEST_CHILD";
@@ -35,6 +35,9 @@ pub(crate) enum Role {
     StartsPing,
     /// Starts another child, which waits, and waits itself.
     StartsAnother,
+    /// Writes the pids it is told to ignore to its standard error, as
+    /// [`pids_written`] gives them, and exits.
+    WritesIgnoredPids,
 }
 
 /// This test binary.
@@ -59,6 +62,23 @@ pub(crate) fn arguments() -> Vec<String> {
 /// The variable that gives a child `role`.
 pub(crate) fn environment(role: Role) -> Vec<(String, String)> {
     vec![(ROLE.to_owned(), format!("{role:?}"))]
+}
+
+/// Begins the line [`Role::WritesIgnoredPids`] writes.
+const IGNORES: &str = "ignores ";
+
+/// The line [`Role::WritesIgnoredPids`] writes where [`IGNORE_PIDS_ENV`] is
+/// `value`: a variable not set, one set to nothing and one naming pids each
+/// read differently, where cmd's `echo` takes the first two for the same.
+pub(crate) fn pids_written(value: Option<&str>) -> String {
+    format!("{IGNORES}{value:?}")
+}
+
+/// Each such line of `output`, a child's, whose test harness writes lines of
+/// its own there.
+pub(crate) fn pids_lines(output: &str) -> Vec<&str> {
+    let lines = output.lines();
+    lines.filter(|line| line.starts_with(IGNORES)).collect()
 }
 
 /// Launches a child in `role`, which sets the event `ready` names once it
@@ -134,6 +154,7 @@ fn child() {
         Role::ReadsLine,
         Role::StartsPing,
         Role::StartsAnother,
+        Role::WritesIgnoredPids,
     ]
     .into_iter()
     .find(|role| named == format!("{role:?}").as_str())
@@ -165,6 +186,12 @@ fn child() {
                 .spawn()
                 .expect("another child starts");
             outlive(another)
+        }
+        Role::WritesIgnoredPids => {
+            let value = std::env::var_os(IGNORE_PIDS_ENV);
+            let value = value.map(|value| value.into_string().expect("pids are ASCII"));
+            // The harness may have begun a line and not ended it.
+            eprintln!("\n{}", pids_written(value.as_deref()));
         }
     }
 }

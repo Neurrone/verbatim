@@ -14,6 +14,7 @@ use verbatim_control::protocol::{
 use verbatim_model::Pid;
 
 use super::*;
+use crate::process::test_child::{self, Role};
 use crate::protocol::{KillOutcome, KillReach, ProcessState, RequestEnvelope};
 
 /// Starts an agent listening on an ephemeral loopback port, pointed at
@@ -227,6 +228,64 @@ fn launch_kill_wait_lifecycle_over_the_wire() {
     );
 }
 
+/// A launch, as Verbatim's, of a child that writes the pids it is told to
+/// ignore to `stderr` and exits.
+fn launch_writing_pids(stderr: &std::path::Path) -> Request {
+    let exe = test_child::exe();
+    Request::LaunchVerbatim {
+        command: exe.to_str().expect("a UTF-8 path").to_owned(),
+        args: test_child::arguments(),
+        working_dir: None,
+        env: test_child::environment(Role::WritesIgnoredPids),
+        stderr_to: Some(stderr.to_string_lossy().into_owned()),
+    }
+}
+
+/// What the child of [`launch_writing_pids`] writes when told of `ignored`.
+fn written_for(ignored: &[u32]) -> String {
+    let pids: Vec<String> = ignored.iter().map(u32::to_string).collect();
+    test_child::pids_written(Some(&pids.join(",")))
+}
+
+/// Verbatim is told of each process it is to ignore, and of none by a
+/// variable that is set and empty, whatever terminals this machine has open.
+#[test]
+fn a_launch_names_the_processes_to_ignore_or_none() {
+    let _launching = crate::process::LAUNCHING
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let folder = verbatim_test_temp::TempFolder::new("agent-launch-ignoring");
+    for (name, pids) in [
+        ("none", &[][..]),
+        ("one", &[4_000][..]),
+        ("two", &[4_000, 5_000][..]),
+    ] {
+        let stderr = folder.path().join(name);
+        // The launch only keeps the handles, so any will do.
+        let handle = || std::fs::File::open("NUL").expect("NUL opens").into();
+        let held = pids.iter().map(|pid| (*pid, handle())).collect();
+        let launched = launch_ignoring(1, launch_writing_pids(&stderr), held);
+        let Frame::Reply {
+            payload: ReplyPayload::Launched { pid, ignored, .. },
+            ..
+        } = launched
+        else {
+            panic!("expected a Launched reply, got {launched:?}");
+        };
+        assert_eq!(ignored, pids);
+        assert_eq!(
+            process::wait_for_exit(pid, Duration::from_secs(10)).expect("waits"),
+            ProcessState::Exited { exit_code: Some(0) }
+        );
+        let named = std::fs::read_to_string(&stderr).expect("the child's standard error");
+        assert_eq!(
+            test_child::pids_lines(&named),
+            [written_for(pids)],
+            "{name}"
+        );
+    }
+}
+
 /// A Verbatim launch is refused on a connection that recorded no windows,
 /// and once it has, launches the program, telling it the pids it answers
 /// as ignored.
@@ -240,14 +299,7 @@ fn launch_verbatim_over_the_wire() {
     let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-v");
     let mut client = TestClient::connect(addr);
     client.hello();
-    // The child writes the pids it was told to ignore and exits.
-    let launch = || Request::LaunchVerbatim {
-        command: "cmd".to_owned(),
-        args: vec!["/c".to_owned(), format!("echo %{IGNORE_PIDS_ENV}% 1>&2")],
-        working_dir: None,
-        env: vec![],
-        stderr_to: Some(stderr.to_string_lossy().into_owned()),
-    };
+    let launch = || launch_writing_pids(&stderr);
 
     let refused = client.request(launch());
     let Frame::Error { to: 2, message } = &refused else {
@@ -289,10 +341,7 @@ fn launch_verbatim_over_the_wire() {
         }
     );
     let named = std::fs::read_to_string(&stderr).expect("the child wrote its ignored pids");
-    let ignored: Vec<String> = ignored.iter().map(u32::to_string).collect();
-    // As cmd's echo writes it: with the space before the redirection and a
-    // line break.
-    assert_eq!(named, format!("{} \r\n", ignored.join(",")));
+    assert_eq!(test_child::pids_lines(&named), [written_for(&ignored)]);
 }
 
 #[test]

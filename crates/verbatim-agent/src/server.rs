@@ -242,19 +242,9 @@ fn launch(id: u64, request: Request) -> Frame {
 
 /// Answers [`Request::LaunchVerbatim`]: holds the scenario's windows on
 /// the connection's first Verbatim launch ([`holds`]), then launches
-/// Verbatim naming the processes it is to ignore, held open with the
-/// launch.
+/// Verbatim, to ignore the terminals the agent did not launch
+/// ([`launch_ignoring`]).
 fn launch_verbatim(connection: &mut Connection, id: u64, request: Request) -> Frame {
-    let Request::LaunchVerbatim {
-        command,
-        args,
-        working_dir,
-        mut env,
-        stderr_to,
-    } = request
-    else {
-        return error_frame(id, &io::Error::other("not a Verbatim launch request"));
-    };
     if connection.holds.is_none() {
         match holds::Holds::take(connection.id) {
             Ok(holds) => connection.holds = Some(holds),
@@ -266,11 +256,31 @@ fn launch_verbatim(connection: &mut Connection, id: u64, request: Request) -> Fr
             }
         }
     }
-    let terminals = match process::foreign_terminal_processes() {
-        Ok(terminals) => terminals,
-        Err(error) => return error_frame(id, &error),
+    match process::foreign_terminal_processes() {
+        Ok(terminals) => launch_ignoring(id, request, terminals),
+        Err(error) => error_frame(id, &error),
+    }
+}
+
+/// Launches the Verbatim `request` names, telling it to ignore the
+/// processes `held`, which are held open with the launch: an empty list
+/// when there are none.
+fn launch_ignoring(
+    id: u64,
+    request: Request,
+    held: Vec<(u32, std::os::windows::io::OwnedHandle)>,
+) -> Frame {
+    let Request::LaunchVerbatim {
+        command,
+        args,
+        working_dir,
+        mut env,
+        stderr_to,
+    } = request
+    else {
+        return error_frame(id, &io::Error::other("not a Verbatim launch request"));
     };
-    let pids: Vec<String> = terminals.iter().map(|(pid, _)| pid.to_string()).collect();
+    let pids: Vec<String> = held.iter().map(|(pid, _)| pid.to_string()).collect();
     env.push((IGNORE_PIDS_ENV.to_owned(), pids.join(",")));
     let launched = process::launch(
         &command,
@@ -281,7 +291,7 @@ fn launch_verbatim(connection: &mut Connection, id: u64, request: Request) -> Fr
         None,
         (false, false, false),
     );
-    launched_reply(id, launched, terminals)
+    launched_reply(id, launched, held)
 }
 
 /// Answers a launch with the process and the pids it was told to ignore,
