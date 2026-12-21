@@ -25,7 +25,7 @@ fn kept_away_after_a_launch() -> bool {
     // SAFETY: no arguments; reads this process's error mode.
     let mode = unsafe { GetErrorMode() };
     assert!(
-        child.wait_exit(Duration::from_secs(60)).expect("the wait"),
+        child.wait_exit(Duration::from_secs(10)).expect("the wait"),
         "the child ends"
     );
     mode & SEM_NOGPFAULTERRORBOX.0 != 0

@@ -59,7 +59,7 @@ pub fn init_com() {
 /// Generous per-wait ceiling so CI runners under load do not flake, while
 /// still failing fast (rather than hanging) when something is genuinely
 /// broken.
-pub const WAIT_TIMEOUT: Duration = Duration::from_secs(15);
+pub const WAIT_TIMEOUT: Duration = Duration::from_secs(10);
 
 static TITLE_COUNTER: AtomicU64 = AtomicU64::new(1);
 

@@ -85,7 +85,7 @@ const FORMAT: PcmFormat = PcmFormat::mono(std::num::NonZeroU32::new(22_050).unwr
 
 /// The longest the test waits for the scripted driver to begin waiting;
 /// it only bounds a hang.
-const WAIT_LIMIT_MS: u32 = 20_000;
+const WAIT_LIMIT_MS: u32 = 10_000;
 
 /// The gate's name for the script named `script`.
 fn gate_name(script: &str) -> HSTRING {
@@ -581,7 +581,7 @@ fn a_setting_after_a_cancel_is_answered_past_the_cancelled_frames() {
 
 /// How long the test waits for a request to a frozen host to end; it only
 /// bounds a hang, and is well past the hang limit the request ends at.
-const FROZEN_LIMIT: Duration = Duration::from_secs(40);
+const FROZEN_LIMIT: Duration = Duration::from_secs(15);
 
 /// A host frozen in its driver, its utterance cancelled, is judged hung and
 /// ended once it has owed that utterance's end for the hang limit, rather

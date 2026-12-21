@@ -52,7 +52,7 @@ use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::api::{LiveTurns, Opened, Turn, Turns};
 
 /// How long a test waits for what it is owed before it fails.
-const BOUND_US: u64 = 20_000_000;
+const BOUND_US: u64 = 10_000_000;
 
 /// The windows the test's shell reads: every window hung, or none.
 struct Hung(bool);

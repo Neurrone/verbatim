@@ -317,7 +317,7 @@ mod tests {
             handles: &[HANDLE(set.as_raw_handle())],
         };
         let started = Instant::now();
-        let found = until_read(&events, || Ok(None::<()>), Duration::from_secs(30));
+        let found = until_read(&events, || Ok(None::<()>), Duration::from_secs(10));
         assert!(found.is_err(), "{found:?}");
         assert!(started.elapsed() < Duration::from_secs(5));
     }

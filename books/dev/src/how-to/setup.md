@@ -206,7 +206,8 @@ GitHub's `ci-linux` run is their check.
 
 On Windows the unit tests run under cargo-nextest, which runs every test
 as a process of its own, as many at once as the machine has processors,
-and reports a failed test once, with no retry (`.config/nextest.toml`).
+and reports a failed test once, with no retry, and ends one that hangs
+(`.config/nextest.toml`).
 One set is left out of that run and run after it, one at a time
 (`.config/nextest.toml` names each test and why): the synthesizer host's
 `hosting` and `protocol`, which use the real Windows speech platform,

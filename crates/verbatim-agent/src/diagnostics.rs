@@ -296,7 +296,7 @@ mod tests {
             (false, false, false),
         )
         .expect("spawns PowerShell");
-        let began = crate::events::wait(&ready, pid, Duration::from_secs(30)).expect("waits");
+        let began = crate::events::wait(&ready, pid, Duration::from_secs(10)).expect("waits");
         let dir = TempFolder::new("agent-dump");
         let path = dir.join("running.dmp");
         let read = diagnostics(pid, path.to_str().expect("a UTF-8 temporary path"));
@@ -367,7 +367,7 @@ mod tests {
             (false, false, true),
         )
         .expect("spawns PowerShell");
-        let began = crate::events::wait(&ready, pid, Duration::from_secs(30)).expect("waits");
+        let began = crate::events::wait(&ready, pid, Duration::from_secs(10)).expect("waits");
         let dir = TempFolder::new("agent-blocked-dump");
         let path = dir.join("blocked.dmp");
         let written = write_dump(pid, path.to_str().expect("a UTF-8 temporary path"));

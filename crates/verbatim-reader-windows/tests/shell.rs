@@ -49,7 +49,7 @@ use verbatim_recording::load::load_folder;
 use verbatim_test_temp::TempFolder;
 
 /// How long the test waits for what it is owed before it fails.
-const BOUND: Duration = Duration::from_secs(20);
+const BOUND: Duration = Duration::from_secs(10);
 
 /// A reader, started over pipes whose other ends the test holds.
 struct Started {

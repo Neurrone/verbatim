@@ -444,7 +444,7 @@ mod tests {
         let mut input = parent.stdin.take().expect("its input");
         writeln!(input, "held").expect("the parent is told");
         parent.wait().expect("the parent ends");
-        let bound = Duration::from_secs(30);
+        let bound = Duration::from_secs(10);
         assert!(child.wait_exit(bound).expect("the wait"), "the child ends");
         let exit = child.exit();
         assert!(matches!(exit, ExitRead::Exited(BY_PARENTS_END)), "{exit:?}");

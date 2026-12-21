@@ -23,7 +23,7 @@ use super::tests::{NoWindows, detached, launcher, pinging, readers, until};
 use super::{CoreShell, Detached, Writer, WritingEnd};
 
 /// How long a test waits for what must come.
-const BOUND: Duration = Duration::from_secs(20);
+const BOUND: Duration = Duration::from_secs(10);
 
 type TestShell = CoreShell<NoWindows, Detached>;
 

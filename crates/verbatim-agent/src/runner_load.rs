@@ -547,7 +547,7 @@ mod tests {
                 (stop, spinner)
             })
             .unzip();
-        let load = runner_load(Duration::from_secs(1), Duration::from_secs(20));
+        let load = runner_load(Duration::from_secs(1), Duration::from_secs(10));
         drop(stops);
         for spinner in spinners {
             spinner.join().expect("the spinner ends");

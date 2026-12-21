@@ -417,7 +417,7 @@ mod tests {
     use crate::protocol::{KillOutcome, KillReach};
 
     /// The longest a test waits for a child to start or exit.
-    pub(super) const WAIT: Duration = Duration::from_secs(30);
+    pub(super) const WAIT: Duration = Duration::from_secs(10);
 
     /// A child that runs until it is ended: PowerShell waiting for an event
     /// that never comes.

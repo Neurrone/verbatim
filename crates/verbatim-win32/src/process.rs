@@ -468,10 +468,10 @@ mod tests {
         let wait =
             ExitWait::start(process.into(), move || told.send(()).expect("sent")).expect("a wait");
         drop(child.stdin.take());
-        assert_eq!(exits.recv_timeout(Duration::from_secs(30)), Ok(()));
+        assert_eq!(exits.recv_timeout(Duration::from_secs(10)), Ok(()));
         assert_eq!(wait.end(), Met::Yes);
         assert_eq!(
-            exits.recv_timeout(Duration::from_secs(30)),
+            exits.recv_timeout(Duration::from_secs(10)),
             Err(RecvTimeoutError::Disconnected)
         );
         child.wait().expect("the child ends");
@@ -513,7 +513,7 @@ mod tests {
         use windows::Win32::System::Threading::{ResetEvent, SetEvent};
 
         const WAITS: usize = 200;
-        let bound = Duration::from_secs(30);
+        let bound = Duration::from_secs(10);
         let (told, came) = mpsc::channel();
         let (go, gone) = mpsc::channel::<()>();
         let mut gone = Some(gone);

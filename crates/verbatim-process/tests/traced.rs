@@ -120,7 +120,7 @@ fn run_child(section: &Section, steps: u64, folder: &Path, out: &Path) {
     let (child, _) =
         start_outside_jobs(&exe, &line, &[section.handle()]).expect("the child starts");
     assert!(
-        child.wait_exit(Duration::from_secs(120)).expect("a wait"),
+        child.wait_exit(Duration::from_secs(10)).expect("a wait"),
         "the child ended"
     );
     assert!(
@@ -299,7 +299,7 @@ fn a_dump_holds_an_ended_child_s_ring_and_its_panicking_input_beside_it() {
     writer.write(dump, move |written| tell.send(written).unwrap());
     let path = told.recv().unwrap().trace.expect("a trace").unwrap();
     assert_eq!(
-        writer.finish(Instant::now() + Duration::from_secs(120)),
+        writer.finish(Instant::now() + Duration::from_secs(10)),
         WriterEnd::Done
     );
     assert_eq!(path.parent(), Some(dumps.as_path()));

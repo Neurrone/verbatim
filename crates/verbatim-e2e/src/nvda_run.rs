@@ -410,7 +410,7 @@ mod tests {
             answering.0.shutdown(Shutdown::Both).expect("ends");
         });
         plugin.send(r#"[1,"ready","2026.1"]"#);
-        let nvda = Nvda::connected(stream, Duration::from_secs(20), Timeline::new());
+        let nvda = Nvda::connected(stream, Duration::from_secs(10), Timeline::new());
         let run = Run {
             nvda: nvda.expect("it is ready"),
             quiet: Duration::ZERO,

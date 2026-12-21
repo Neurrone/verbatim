@@ -30,7 +30,7 @@ const CHILD: &str = "VERBATIM_GUI_TERMINATE_TEST_CHILD";
 const RELEASED: u32 = 0x5245;
 
 /// How long a child may take before it is taken as hung.
-const HUNG_MS: u32 = 60_000;
+const HUNG_MS: u32 = 10_000;
 
 /// The test's stand-in for Core's release, which the hook calls after the
 /// crash handshake: told on standard error, then the process ends.

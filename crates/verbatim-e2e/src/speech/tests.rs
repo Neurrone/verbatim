@@ -87,7 +87,7 @@ const SHORT: Duration = Duration::from_millis(50);
 /// The collector's bound on each wait in a test whose waits are met by
 /// frames fed: a bound on a hang, never reached. A test whose wait is
 /// to run out uses [`SHORT`].
-const HANG: Duration = Duration::from_secs(60);
+const HANG: Duration = Duration::from_secs(10);
 
 /// A collector on `timeline` with nothing fed yet, which waits up to
 /// `end` for the connection's end, and what feeds it.

@@ -119,7 +119,7 @@ mod tests {
         let watch = ProcessWatch::new(child.id(), sender).expect("watches");
         child.wait().expect("ends");
         wakes
-            .recv_timeout(Duration::from_secs(30))
+            .recv_timeout(Duration::from_secs(10))
             .expect("the end wakes the wait");
         let error = watch.require_running("the text").expect_err("ended");
         assert_eq!(

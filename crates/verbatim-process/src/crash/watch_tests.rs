@@ -13,7 +13,7 @@ use crate::crash::CrashReason;
 use crate::launch::{JobEnd, create_job, spawn_listed};
 
 /// How long a test waits for what must come.
-const BOUND: Duration = Duration::from_secs(30);
+const BOUND: Duration = Duration::from_secs(10);
 
 /// A process in a job as a reader's is, with two more handles of it.
 fn target() -> ((ProcessHandle, OwnedHandle, Pid), ProcessHandle) {

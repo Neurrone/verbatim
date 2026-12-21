@@ -24,7 +24,7 @@ use crate::recording::dump::{Destination, Kind, Named, ToCopy};
 use crate::recording::trace::Traced;
 
 /// How long a test waits for what must come.
-const BOUND: Duration = Duration::from_secs(60);
+const BOUND: Duration = Duration::from_secs(10);
 
 /// The generation the tests' Core is of.
 const GENERATION: NonZeroU32 = NonZeroU32::MIN;

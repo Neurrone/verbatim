@@ -56,7 +56,7 @@ fn a_sleep_after_an_abandoned_one_ends_at_its_time() {
         matches!(brought.as_slice(), [Brought::Item(_)]),
         "the item ends the first sleep's wait: {brought:?}"
     );
-    let bound = crate::tests::instant() + Duration::from_secs(20);
+    let bound = crate::tests::instant() + Duration::from_secs(10);
     while shell.port.sleep.went_off() == 0 {
         assert!(
             crate::tests::instant() < bound,

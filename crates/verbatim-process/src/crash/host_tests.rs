@@ -29,7 +29,7 @@ use crate::guardian::job::ProcessHandle;
 use crate::{ExitRead, raw, usize_from};
 
 /// How long the test waits for what must come.
-const BOUND: Duration = Duration::from_secs(60);
+const BOUND: Duration = Duration::from_secs(10);
 
 /// This test, run again as the host.
 const THIS: &str =

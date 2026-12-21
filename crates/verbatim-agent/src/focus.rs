@@ -619,7 +619,7 @@ mod tests {
                 Ok((reads == 3).then_some("the list"))
             },
             &wakes,
-            Duration::from_secs(30),
+            Duration::from_secs(10),
         )
         .expect("the wait");
         assert_eq!((found, reads), (Some("the list"), 3));
@@ -658,7 +658,7 @@ mod tests {
                 }
             },
             &wakes,
-            Duration::from_secs(30),
+            Duration::from_secs(10),
         )
         .expect_err("the read's error");
         assert_eq!(

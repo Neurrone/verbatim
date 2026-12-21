@@ -134,7 +134,7 @@ fn the_runner_s_load_is_read_over_the_wire() {
     client.hello();
     let frame = client.request(Request::RunnerLoad {
         interval_us: 200_000,
-        timeout_us: 20_000_000,
+        timeout_us: 10_000_000,
     });
     let Frame::Reply {
         to: 2,
@@ -216,7 +216,7 @@ fn launch_kill_wait_lifecycle_over_the_wire() {
 
     let wait_reply = client.request(Request::WaitForExit {
         pid,
-        timeout_us: 30_000_000,
+        timeout_us: 10_000_000,
     });
     assert_eq!(
         wait_reply,
@@ -283,7 +283,7 @@ fn launch_verbatim_over_the_wire() {
     };
     let exited = client.request(Request::WaitForExit {
         pid,
-        timeout_us: 30_000_000,
+        timeout_us: 10_000_000,
     });
     assert_eq!(
         exited,

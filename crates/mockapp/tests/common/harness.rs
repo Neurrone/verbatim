@@ -307,7 +307,7 @@ mod isolated {
     /// How long a test's processes may go on running after it has ended
     /// before the run fails: far longer than any of them takes to end
     /// once the test's process has ended the job they are in.
-    const EMPTY_WITHIN: Duration = Duration::from_secs(60);
+    const EMPTY_WITHIN: Duration = Duration::from_secs(10);
 
     /// Numbers this process's desktops, so each is new.
     static DESKTOPS: AtomicUsize = AtomicUsize::new(0);

@@ -64,7 +64,7 @@ fn is_child() -> bool {
 
 /// How long a child may take before it is taken as hung: a hook that
 /// waited for the recorder's lock its own thread holds would never end.
-const HUNG_MS: u32 = 60_000;
+const HUNG_MS: u32 = 10_000;
 
 /// Runs the test `name` of this executable again as a child, ending it as
 /// hung, and failing, when it has not ended within [`HUNG_MS`].

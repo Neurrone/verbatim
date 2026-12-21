@@ -141,7 +141,7 @@ fn waiting() -> (Writer, Writes, Sender<()>) {
     let writer = Writer::new(name(), 2, sink);
     writer.line("begun\n");
     first
-        .recv_timeout(Duration::from_secs(30))
+        .recv_timeout(Duration::from_secs(10))
         .expect("the write begins");
     (writer, did, release)
 }
@@ -158,7 +158,7 @@ fn a_line_that_finds_the_queue_full_is_dropped_and_counted() {
     assert_eq!(writer.dropped(), 2);
     drop(release);
     // The end queues its line only once there is room.
-    let until = Instant::now() + Duration::from_secs(30);
+    let until = Instant::now() + Duration::from_secs(10);
     while did.lock().unwrap().len() < 3 {
         assert!(Instant::now() < until, "the queued lines are written");
         std::thread::yield_now();
@@ -179,7 +179,7 @@ fn the_end_does_not_wait_for_a_write_that_blocks() {
         writer.finish();
         ended.send(())
     });
-    assert_eq!(end.recv_timeout(Duration::from_secs(30)), Ok(()));
+    assert_eq!(end.recv_timeout(Duration::from_secs(10)), Ok(()));
     assert_eq!(texts(&did), Vec::<String>::new());
     drop(release);
 }
@@ -207,7 +207,7 @@ fn an_end_after_the_writer_panicked_does_not_wait() {
         writer.finish();
         ended.send(())
     });
-    assert_eq!(end.recv_timeout(Duration::from_secs(30)), Ok(()));
+    assert_eq!(end.recv_timeout(Duration::from_secs(10)), Ok(()));
 }
 
 /// A sink whose first two writes fail, as a full disk's do until there is
@@ -246,7 +246,7 @@ fn a_line_whose_write_fails_is_counted() {
     for text in ["one\n", "two\n", "three\n"] {
         writer.line(text);
     }
-    let until = Instant::now() + Duration::from_secs(30);
+    let until = Instant::now() + Duration::from_secs(10);
     while did.lock().unwrap().is_empty() {
         assert!(Instant::now() < until, "the third line is written");
         std::thread::yield_now();
@@ -701,7 +701,7 @@ fn an_end_with_a_stalled_log_and_a_full_queue_does_not_wait() {
     let waiting = std::thread::spawn(move || {
         let _ = ended.send(child.wait());
     });
-    let end = end.recv_timeout(Duration::from_secs(20));
+    let end = end.recv_timeout(Duration::from_secs(10));
     // Closing the pipe frees a child that still waits on it.
     drop(unread);
     waiting.join().unwrap();
@@ -735,7 +735,7 @@ fn an_error_runs_the_hook_unless_the_log_is_off() {
 }
 
 /// Runs this test binary again as a child running `case`, and gives what
-/// it wrote and how it ended, failing if it runs 60 seconds.
+/// it wrote and how it ended, failing if it runs 10 seconds.
 fn child(case: &str) -> Output {
     output(child_command(case).stderr(Stdio::piped()).spawn().unwrap())
 }
@@ -756,11 +756,11 @@ fn child_command(case: &str) -> Command {
     command
 }
 
-/// What `child` wrote and how it ended, failing if it runs 60 seconds.
+/// What `child` wrote and how it ended, failing if it runs 10 seconds.
 fn output(child: std::process::Child) -> Output {
     let (ended, end) = channel();
     std::thread::spawn(move || ended.send(child.wait_with_output()));
-    end.recv_timeout(Duration::from_secs(60))
+    end.recv_timeout(Duration::from_secs(10))
         .expect("the child ends")
         .unwrap()
 }
