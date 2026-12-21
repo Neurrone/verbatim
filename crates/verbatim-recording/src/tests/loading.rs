@@ -282,10 +282,16 @@ fn a_torn_last_line_is_the_cut_and_a_torn_line_elsewhere_is_refused() {
         "core-16-1's segment 2 holds nothing, before a segment that holds lines"
     );
 
-    let mut stray = whole.into_bytes();
-    stray.extend_from_slice(&[0, 0, b'x']);
-    let error = load_log(core, &[(NonZeroU32::MIN, &stray)], &empty()).unwrap_err();
-    assert!(matches!(error, LoadError::Torn { .. }), "{error}");
+    // A byte after the zeros is found however far on it is: in the first
+    // block compared, at a block's end, and in a last block cut short.
+    for zeros in [2, 4095, 10_000] {
+        let mut stray = whole.clone().into_bytes();
+        stray.resize(stray.len() + zeros, 0);
+        load_log(core, &[(NonZeroU32::MIN, &stray)], &empty()).expect("zeros alone");
+        stray.push(b'x');
+        let error = load_log(core, &[(NonZeroU32::MIN, &stray)], &empty()).unwrap_err();
+        assert!(matches!(error, LoadError::Torn { .. }), "{zeros}: {error}");
+    }
 }
 
 #[test]

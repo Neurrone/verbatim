@@ -461,7 +461,6 @@ pub fn left(from: Instant, bound: Duration) -> Instant {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read as _;
     use std::num::{NonZeroU32, NonZeroU64};
     use std::os::windows::fs::OpenOptionsExt as _;
     use std::path::{Path, PathBuf};
@@ -475,21 +474,14 @@ mod tests {
         Windows,
     };
     use verbatim_recording::recorder::Recorder;
-    use verbatim_recording::recorder::testing::TestLines as _;
     use verbatim_recording::utf16::Utf16;
     use verbatim_test_log::logged;
     use verbatim_test_temp::TempFolder;
-    use verbatim_win32::segment::SEGMENT_BYTES;
     use verbatim_win32::token::Token;
 
     /// A Core log in `folder` whose `process` line names this test's own
     /// process, with `created` as its creation time, written and left.
     fn log_of_this_process(folder: &TempFolder, created: u64) {
-        drop(recorder_of_this_process(folder, created));
-    }
-
-    /// The recorder of such a log, still writing.
-    fn recorder_of_this_process(folder: &TempFolder, created: u64) -> Recorder {
         let pid = NonZeroU32::new(std::process::id()).unwrap();
         let names = SegmentNames {
             folder: folder.path().to_owned(),
@@ -514,7 +506,7 @@ mod tests {
             offset: 0,
             video: VideoStart::None,
         };
-        Recorder::start(
+        let recorder = Recorder::start(
             Box::new(sink),
             Box::new(verbatim_recording::memory::MemoryStore::default()),
             names.id,
@@ -532,36 +524,33 @@ mod tests {
             },
             Box::new(|| 1),
         )
-        .unwrap()
+        .unwrap();
+        drop(recorder);
     }
 
     /// A log as [`log_of_this_process`] leaves, of a process that has
-    /// ended, grown past its first segment: the paths of its two.
+    /// ended, in two segments, cut between two of its lines as a full
+    /// segment's end cuts it: the paths of its two. How a log grows past a
+    /// segment is `verbatim-process`'s to test, over whole segments.
     fn grown_log(folder: &TempFolder) -> [PathBuf; 2] {
-        let recorder = recorder_of_this_process(folder, created().saturating_sub(1));
+        let whole = TempFolder::new("finalize-whole-log");
+        log_of_this_process(&whole, created().saturating_sub(1));
         let paths = [1, 2].map(|segment| {
             let pid = std::process::id();
-            folder.path().join(format!("core-{pid}-1-{segment}.jsonl"))
+            PathBuf::from(format!("core-{pid}-1-{segment}.jsonl"))
         });
-        // Past the half at which the next segment is asked for.
-        let _ = recorder.send("x".repeat(SEGMENT_BYTES * 15 / 16));
-        // A line that does not fit the first is lost until the second is
-        // ready.
-        let line = "y".repeat(SEGMENT_BYTES / 8);
-        let begun = |path: &Path| {
-            let mut byte = [0];
-            std::fs::File::open(path)
-                .and_then(|mut file| file.read_exact(&mut byte))
-                .is_ok_and(|()| byte != [0])
-        };
-        for _ in 0..1000 {
-            let _ = recorder.send(&line);
-            if begun(&paths[1]) {
-                drop(recorder);
-                return paths;
-            }
+        let bytes = std::fs::read(whole.path().join(&paths[0])).unwrap();
+        let written = bytes.iter().position(|byte| *byte == 0);
+        let lines: Vec<&[u8]> = bytes[..written.unwrap_or(bytes.len())]
+            .split_inclusive(|byte| *byte == b'\n')
+            .collect();
+        let (last, first) = lines.split_last().expect("its lines");
+        assert!(!first.is_empty(), "a line for each segment");
+        let paths = paths.map(|path| folder.path().join(path));
+        for (path, lines) in paths.iter().zip([first.concat(), last.to_vec()]) {
+            std::fs::write(path, lines).unwrap();
         }
-        panic!("the log never grew");
+        paths
     }
 
     /// This process's creation time.

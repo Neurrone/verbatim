@@ -376,7 +376,18 @@ pub(crate) fn content(bytes: &[u8]) -> Option<&[u8]> {
         .position(|&byte| byte == 0)
         .unwrap_or(bytes.len());
     let (content, rest) = bytes.split_at_checked(end)?;
-    rest.iter().all(|&byte| byte == 0).then_some(content)
+    all_zero(rest).then_some(content)
+}
+
+/// Whether every byte of `bytes` is zero, compared a block at a time: a
+/// segment is 64 MiB however little it holds, and in a debug build a look
+/// at each byte took most of a recording's finish, nine seconds of a short
+/// run's.
+fn all_zero(bytes: &[u8]) -> bool {
+    const ZEROS: [u8; 4096] = [0; 4096];
+    bytes
+        .chunks(ZEROS.len())
+        .all(|block| ZEROS.starts_with(block))
 }
 
 /// Splits a log's `segments`, in order, by the loader's rule, into its
@@ -634,7 +645,7 @@ pub fn holds_nothing(files: &[(NonZeroU32, PathBuf)]) -> Result<bool, LoadError>
             path: path.clone(),
             error,
         })?;
-        if bytes.iter().any(|&byte| byte != 0) {
+        if !all_zero(&bytes) {
             return Ok(false);
         }
     }
