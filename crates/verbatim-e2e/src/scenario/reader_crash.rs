@@ -7,7 +7,8 @@
 //! the kind that are none of them waited for in Verbatim's job, the
 //! replacements Core starts (`docs/design/containment.md`, section 1.6).
 //! Core's line of each crashed reader's end, bound to its pid, is required
-//! in the log.
+//! in the log, and so is its line of a minidump for each, whose file is there
+//! unless newer dumps have pruned it (`docs/design/crash-dumps.md`).
 //!
 //! Every wait ends on evidence within a bound: each crashed reader's exit
 //! within [`CRASH_EXIT_BOUND`], and the replacements' joining Verbatim's
@@ -18,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_agent::protocol::{KillOutcome, ProcessState};
 use verbatim_log::Line;
+use verbatim_recording::dump::KEPT;
 use verbatim_scenario::scenario::ReaderCrash;
 
 use super::ScenarioRun;
@@ -133,6 +135,117 @@ impl ScenarioRun {
             .flat_map(|crash| crash.missing_lines(log))
             .collect()
     }
+
+    /// A problem for each Core that wrote fewer crashed readers' minidumps
+    /// in `log`, the text of Verbatim's log, than readers of its crashed, and
+    /// for each minidump among the newest dumps, which are kept, whose file
+    /// is not there.
+    pub(super) fn missing_minidumps(&mut self, log: &str) -> Vec<String> {
+        if self.reader_crashes.is_empty() {
+            return Vec::new();
+        }
+        let dumps = Dumped::of_log(log);
+        let mut problems = too_few_minidumps(&self.reader_crashes, &dumps);
+        for path in kept_minidumps(&dumps) {
+            let Some((folder, name)) = path.rsplit_once('\\') else {
+                problems.push(format!("the minidump's path {path} has no folder"));
+                continue;
+            };
+            match self.agent.list_files(folder) {
+                Ok(names) if names.iter().any(|found| found == name) => {}
+                Ok(names) => problems.push(format!(
+                    "Core wrote the minidump {path}, which is not there; {folder} holds {names:?}"
+                )),
+                Err(error) => problems.push(format!("could not list {folder}: {error}")),
+            }
+        }
+        problems
+    }
+}
+
+/// A file of a dump Core said it wrote.
+#[derive(Debug, PartialEq, Eq)]
+struct Dumped<'a> {
+    /// The Core, in the logs, such as `core-1`.
+    core: &'a str,
+    /// When, on the run's clock, in microseconds.
+    at_us: u64,
+    /// The minidump, or the trace's folder.
+    path: &'a str,
+}
+
+impl<'a> Dumped<'a> {
+    /// Each in `log`, in order.
+    fn of_log(log: &'a str) -> Vec<Self> {
+        log.lines()
+            .filter_map(|line| {
+                let read = Line::parse(line)?;
+                let path = ["a minidump was written path=", "a dump was written path="]
+                    .into_iter()
+                    .find_map(|said| read.said.strip_prefix(said))?;
+                read.head.process.starts_with("core-").then_some(())?;
+                Some(Self {
+                    core: read.head.process,
+                    at_us: crate::artifacts::parse_utc_us(read.head.time)?,
+                    path,
+                })
+            })
+            .collect()
+    }
+
+    /// The name of its dump, one for a minidump and its trace.
+    fn name(&self) -> &'a str {
+        self.path.strip_suffix(MINIDUMP).unwrap_or(self.path)
+    }
+}
+
+/// The ending of a minidump's name.
+const MINIDUMP: &str = ".dmp";
+
+/// The ending of a crashed reader's.
+const CRASHED: &str = "-crashed.dmp";
+
+/// A problem for each Core of `crashes` with fewer minidumps of crashed
+/// readers in `dumps`, written since its first crash, than readers crashed.
+fn too_few_minidumps(crashes: &[ReaderCrashed], dumps: &[Dumped<'_>]) -> Vec<String> {
+    let cores: std::collections::BTreeSet<&str> =
+        crashes.iter().map(|crash| crash.core.as_str()).collect();
+    cores
+        .into_iter()
+        .filter_map(|core| {
+            let of_core = || crashes.iter().filter(|crash| crash.core == core);
+            let crashed: usize = of_core().map(|crash| crash.pids.len()).sum();
+            let since = of_core().map(|crash| crash.requested_us).min()?;
+            let written = dumps
+                .iter()
+                .filter(|dump| {
+                    dump.core == core && dump.at_us >= since && dump.path.ends_with(CRASHED)
+                })
+                .count();
+            (written < crashed).then(|| {
+                format!(
+                    "{core} wrote {written} minidumps of the {crashed} readers of its that crashed"
+                )
+            })
+        })
+        .collect()
+}
+
+/// The minidumps among the newest [`KEPT`] of `dumps`, which no later one
+/// pruned.
+fn kept_minidumps<'a>(dumps: &[Dumped<'a>]) -> Vec<&'a str> {
+    let mut names: Vec<&str> = Vec::new();
+    for dump in dumps {
+        if !names.contains(&dump.name()) {
+            names.push(dump.name());
+        }
+    }
+    let newest: Vec<&str> = names.into_iter().rev().take(KEPT).collect();
+    dumps
+        .iter()
+        .filter(|dump| dump.path.ends_with(MINIDUMP) && newest.contains(&dump.name()))
+        .map(|dump| dump.path)
+        .collect()
 }
 
 impl ReaderCrashed {
@@ -176,7 +289,7 @@ impl ReaderCrashed {
 
 #[cfg(test)]
 mod tests {
-    use super::ReaderCrashed;
+    use super::{Dumped, ReaderCrashed, kept_minidumps, too_few_minidumps};
 
     /// Readers 7 and 8 of `core-1` crashed at 10:00.
     fn crash() -> ReaderCrashed {
@@ -219,6 +332,61 @@ mod tests {
             crash.missing_lines(&log.join("\n")),
             [
                 "core-1 wrote no \"a child ended at a defect\" with end=Crashed(3221225477) for the crashed reader pid 8: the crash took another path"
+            ]
+        );
+    }
+
+    /// Fewer minidumps of crashed readers than readers crashed, those of
+    /// another reason, another Core or an earlier time not counted, is a
+    /// problem; and the minidumps of the newest dumps alone are looked for.
+    #[test]
+    fn each_crashed_reader_needs_a_minidump_and_the_newest_are_kept() {
+        let line = |time: &str, core: &str, said: &str| {
+            format!("2026-12-20T{time}Z {core} info processes [-] {said}")
+        };
+        let minidump = |time: &str, core: &str, name: &str| {
+            let said = format!("a minidump was written path=C:\\my dumps\\{name}.dmp");
+            line(time, core, &said)
+        };
+        let mut log = vec![
+            minidump("09:59:59.999999", "core-1", "trace-0-crashed"),
+            minidump("10:00:01.000000", "core-1", "trace-1-crashed"),
+            line(
+                "10:00:01.000001",
+                "core-1",
+                "a dump was written path=C:\\my dumps\\trace-1-crashed",
+            ),
+            minidump("10:00:02.000000", "core-2", "trace-2-crashed"),
+            minidump("10:00:03.000000", "core-1", "trace-3-ended-by-core"),
+        ];
+        let text = log.join("\n");
+        let dumps = Dumped::of_log(&text);
+        assert_eq!(dumps.len(), 5);
+        assert_eq!(
+            too_few_minidumps(&[crash()], &dumps),
+            ["core-1 wrote 1 minidumps of the 2 readers of its that crashed"]
+        );
+        assert_eq!(
+            kept_minidumps(&dumps),
+            [
+                "C:\\my dumps\\trace-2-crashed.dmp",
+                "C:\\my dumps\\trace-3-ended-by-core.dmp"
+            ]
+        );
+        log.push(minidump("10:00:04.000000", "core-1", "trace-4-crashed"));
+        log.push(line(
+            "10:00:04.000001",
+            "core-1",
+            "a dump was written path=C:\\my dumps\\trace-4-crashed",
+        ));
+        let text = log.join("\n");
+        let dumps = Dumped::of_log(&text);
+        assert_eq!(too_few_minidumps(&[crash()], &dumps), Vec::<String>::new());
+        assert_eq!(
+            kept_minidumps(&dumps),
+            [
+                "C:\\my dumps\\trace-3-ended-by-core.dmp",
+                "C:\\my dumps\\trace-4-crashed.dmp"
             ]
         );
     }

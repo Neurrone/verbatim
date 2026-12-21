@@ -198,6 +198,7 @@ impl ScenarioRun {
         if let Some((_, log)) = log.filter(|_| self.verbatim_pid() == Some(pid)) {
             problems.extend(self.report_restarts(dir, log));
             problems.extend(self.missing_crash_lines(log));
+            problems.extend(self.missing_minidumps(log));
         }
         let known = crate::artifacts::known_ends(guardian, self.run_folder(pid).is_some());
         problems.extend(crate::artifacts::end_problems(&logs, known));
