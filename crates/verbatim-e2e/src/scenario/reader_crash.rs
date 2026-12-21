@@ -262,7 +262,7 @@ fn too_few_minidumps(crashes: &[ReaderCrashed], dumps: &[Dumped<'_>]) -> Vec<Str
         .into_iter()
         .filter_map(|core| {
             let of_core = || crashes.iter().filter(|crash| crash.core == core);
-            let crashed: usize = of_core().map(|crash| crash.pids.len()).sum();
+            let expected: usize = of_core().map(|crash| crash.pids.len()).sum();
             let since = of_core().map(|crash| crash.requested_us).min()?;
             let written = dumps
                 .iter()
@@ -270,9 +270,9 @@ fn too_few_minidumps(crashes: &[ReaderCrashed], dumps: &[Dumped<'_>]) -> Vec<Str
                     dump.core == core && dump.at_us >= since && dump.path.ends_with(CRASHED)
                 })
                 .count();
-            (written < crashed).then(|| {
+            (written < expected).then(|| {
                 format!(
-                    "{core} wrote {written} minidumps of the {crashed} readers of its that crashed"
+                    "{core} wrote {written} minidumps of the {expected} readers of its that crashed"
                 )
             })
         })
