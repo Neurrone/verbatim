@@ -541,7 +541,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 self.launcher.launch(ticket, kind, self.inbox.clone());
             }
             Effect::Open(generation, run) => inline.push(self.open(generation, run)),
-            Effect::EndChild(generation) => self.end_child(generation),
+            Effect::EndChild(generation, why) => self.end_child(generation, why),
             Effect::Check(windows) => {
                 inline.push(live(verbatim_core_shell_logic::check(
                     &mut self.windows,
@@ -690,7 +690,7 @@ const fn trace_of(effect: &Effect) -> Option<TraceId> {
         | Effect::ClosePipe(_)
         | Effect::Launch(..)
         | Effect::Open(..)
-        | Effect::EndChild(_)
+        | Effect::EndChild(..)
         | Effect::Check(_)
         | Effect::Ready
         | Effect::OutpostEnded(..)

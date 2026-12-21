@@ -43,7 +43,7 @@ impl ReaderEnd {
     /// The exit code a reader ends with. None is 1, which any process may
     /// exit with by accident, as a failed `TerminateProcess` of its own or a
     /// task manager's end gives it, nor in [`ChildEnd::Crashed`]'s range, nor
-    /// [`ENDED_BY_CORE`].
+    /// an [`EndWhy`]'s.
     #[must_use]
     pub const fn code(self) -> u32 {
         match self {
@@ -74,15 +74,41 @@ impl ReaderEnd {
 }
 
 /// The exit code Core's shell gives `TerminateJobObject` when it ends a
-/// child that did not end itself in time.
+/// child that did not end itself in time, or whose exit it cannot wait for.
 pub const ENDED_BY_CORE: u32 = 0x5642_0000;
+
+/// The exit code Core's shell gives a child it has no use for, which is
+/// healthy, so its end leaves no dump.
+pub const UNWANTED_BY_CORE: u32 = 0x5642_0001;
+
+/// Why Core ends a child. The child's exit code carries it to whoever reads
+/// its end, so nothing beside the code keeps it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndWhy {
+    /// It did not exit within its shutdown limit.
+    Hung,
+    /// Core no longer holds it, as one whose program exited during its
+    /// launch.
+    Unwanted,
+}
+
+impl EndWhy {
+    /// The exit code a child ended for this reason is given.
+    #[must_use]
+    pub const fn code(self) -> u32 {
+        match self {
+            Self::Hung => ENDED_BY_CORE,
+            Self::Unwanted => UNWANTED_BY_CORE,
+        }
+    }
+}
 
 /// Why a child ended, as Core parses its exit code once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChildEnd {
     /// It ended itself, for this reason.
     Deliberate(ReaderEnd),
-    /// Core's shell ended it, with [`ENDED_BY_CORE`].
+    /// Core's shell ended it, with an [`EndWhy`]'s code.
     EndedByCore,
     /// An exception ended it: an `NTSTATUS` of warning or error severity,
     /// such as an access violation's `0xC0000005` or a fast fail's
@@ -134,7 +160,7 @@ impl ChildEnd {
     /// The end an exit code says.
     #[must_use]
     pub const fn parse(code: u32) -> Self {
-        if code == ENDED_BY_CORE {
+        if matches!(code, ENDED_BY_CORE | UNWANTED_BY_CORE) {
             return Self::EndedByCore;
         }
         // An `NTSTATUS`'s top bit is set for the warning and error severities.
@@ -256,7 +282,7 @@ impl CoreExit {
 
 #[cfg(test)]
 mod tests {
-    use super::{ChildEnd, ENDED_BY_CORE, ReaderEnd};
+    use super::{ChildEnd, ENDED_BY_CORE, EndWhy, ReaderEnd};
     use super::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN};
 
     /// Every end of Core's parses back to itself, and no other small code
@@ -299,7 +325,10 @@ mod tests {
     /// reader's own ends.
     #[test]
     fn other_codes_are_core_s_a_crash_or_unknown() {
-        assert_eq!(ChildEnd::parse(ENDED_BY_CORE), ChildEnd::EndedByCore);
+        for why in [EndWhy::Hung, EndWhy::Unwanted] {
+            assert_eq!(ChildEnd::parse(why.code()), ChildEnd::EndedByCore);
+        }
+        assert_ne!(EndWhy::Hung.code(), EndWhy::Unwanted.code());
         assert_eq!(ChildEnd::parse(0xC000_0005), ChildEnd::Crashed(0xC000_0005));
         assert_eq!(ChildEnd::parse(0x8000_0003), ChildEnd::Crashed(0x8000_0003));
         assert_eq!(ChildEnd::parse(1), ChildEnd::Unknown(1));

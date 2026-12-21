@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::{HANDLING_DEADLINE, Pid};
-use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd, SHUTDOWN_LIMIT, TERMINATED_BOUND};
+use verbatim_protocol::peer::end::{ChildEnd, EndWhy, ReaderEnd, SHUTDOWN_LIMIT, TERMINATED_BOUND};
 use verbatim_protocol::peer::{
     CancelReason, Counted, Handled, HeldObjects, Outcome, PeerGeneration, ProcessRun,
     RequestNumber, Spent, Time, Unanswered,
@@ -258,7 +258,8 @@ impl Shared {
                     self.core.links.start(peer, child);
                 }
                 self.effects.push(Effect::ClosePipe(open));
-                self.effects.push(Effect::EndChild(generation));
+                self.effects
+                    .push(Effect::EndChild(generation, EndWhy::Unwanted));
                 return;
             }
         };
@@ -456,7 +457,8 @@ impl Shared {
             *bound = Bound::Terminated {
                 _until: self.core.timers.at(at, Timed::Ending(generation)),
             };
-            self.effects.push(Effect::EndChild(generation));
+            self.effects
+                .push(Effect::EndChild(generation, EndWhy::Hung));
             return;
         }
         self.log_own(Decision::Defect(Defect::NeverExited(generation)));

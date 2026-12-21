@@ -203,7 +203,7 @@ mod sim {
             | Effect::ClosePipe(_)
             | Effect::Launch(..)
             | Effect::Open(..)
-            | Effect::EndChild(_)
+            | Effect::EndChild(..)
             | Effect::Say(..)
             | Effect::Profiles(_)
             | Effect::StopAllSpeech

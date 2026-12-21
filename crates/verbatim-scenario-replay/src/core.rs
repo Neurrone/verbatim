@@ -856,7 +856,7 @@ impl Shell for Replaying {
             | Effect::Gesture(..)
             | Effect::Started(_)
             | Effect::Watch(_)
-            | Effect::EndChild(_)
+            | Effect::EndChild(..)
             | Effect::Profiles(_)
             | Effect::AbandonWork(_)
             | Effect::OutpostEnded(..) => {}

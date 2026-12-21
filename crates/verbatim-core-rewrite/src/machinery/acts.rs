@@ -26,7 +26,7 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         | Effect::ClosePipe(_)
         | Effect::Launch(..)
         | Effect::Open(..)
-        | Effect::EndChild(_)
+        | Effect::EndChild(..)
         | Effect::Say(..)
         | Effect::Profiles(_)
         | Effect::StopAllSpeech

@@ -39,7 +39,7 @@ use verbatim_core_shell::{Shell, Taken, Waits};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::run::{ProcessRead, read_process};
-use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::end::{ChildEnd, EndWhy, ReaderEnd};
 use verbatim_protocol::peer::message::{
     Ask, FromListener, FromOutpost, Handled, HeldView, ListenerAsk, ListenerResult, OutpostResult,
     ToListener, ToUnassignedOutpost,
@@ -458,7 +458,7 @@ fn an_ended_child_exits_as_ended_by_core() {
     let mut shell = shell(launcher(&readers()), IgnoredProcesses::none(), false);
     let child = generation(1);
     let (open, _) = launch(&mut shell, child, ChildKind::Listener);
-    assert!(apply(&mut shell, Effect::EndChild(child)).is_empty());
+    assert!(apply(&mut shell, Effect::EndChild(child, EndWhy::Hung)).is_empty());
     assert!(apply(&mut shell, Effect::ClosePipe(open)).is_empty());
     assert_eq!(exited(&mut shell, child), ChildEnd::EndedByCore);
     assert!(!shell.holds(child));

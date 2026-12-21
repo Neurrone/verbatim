@@ -1,6 +1,6 @@
 //! Core's shell's dumps (`docs/design/trace.md`, "4. Dumps"): at
 //! `DumpRecorder`, and at a child's end that shows a defect or that Core
-//! made, the shell drains the keyboard hook's ring, so that Core's ring
+//! made of one it wanted, the shell drains the keyboard hook's ring, so that Core's ring
 //! holds every key decided so far, takes a shared handle on each section
 //! it holds, and starts a short-lived `MayBlock` thread that copies them
 //! and writes the dump. Each dump is named with the shell's own count of
@@ -22,11 +22,12 @@ use std::time::Instant;
 
 use verbatim_control::plane::{Answer, Responder};
 use verbatim_control::protocol::ReplyPayload;
+use verbatim_core_shell_logic::ExitRead;
 use verbatim_live::core_shell::door::dump::{
     DumpName, Kind, MayBlock, ToCopy, Traced, Writers, write,
 };
 use verbatim_log::{self as log, Category};
-use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
+use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd, UNWANTED_BY_CORE};
 
 /// Where Core's dumps go, as its line and its recording say.
 #[derive(Debug)]
@@ -131,22 +132,23 @@ impl Dumping {
         self.start("asked", sections, (Answering::Control(reply), drain));
     }
 
-    /// Whether a child's `end` is dumped: one that shows a defect or that
-    /// Core made, in a traced run.
-    pub(super) fn dumps_at(&self, end: ChildEnd) -> bool {
-        matches!(self.dumps, DumpsTo::Traced { .. }) && reason(end).is_some()
+    /// Whether a child's exit, its code read as `read`, is dumped: one that
+    /// shows a defect or that Core made of a child it wanted, in a traced
+    /// run.
+    pub(super) fn dumps_at(&self, read: ExitRead) -> bool {
+        matches!(self.dumps, DumpsTo::Traced { .. }) && reason(read).is_some()
     }
 
-    /// Dumps at a child's `end`, when [`Self::dumps_at`] says so:
+    /// Dumps at a child's exit, its code read as `read`, when [`Self::dumps_at`] says so:
     /// `ended`, the ended child's section, Core's and `live`, every live
     /// child's, the hook's ring drained by `drain` first.
     pub(super) fn child_ended(
         &mut self,
-        end: ChildEnd,
+        read: ExitRead,
         (ended, live): (Option<Traced>, Vec<Traced>),
         drain: impl FnOnce(),
     ) {
-        let Some(reason) = reason(end) else {
+        let Some(reason) = reason(read) else {
             return;
         };
         let ended = ended.into_iter().map(|traced| ToCopy {
@@ -291,9 +293,14 @@ fn join(thread: JoinHandle<()>) {
 /// What `DumpRecorder` is answered when no section is traced.
 pub const NOTHING_TRACED: &str = "no process is traced, so there is nothing to dump";
 
-/// The reason a dump at a child's `end` names, when the end is dumped:
-/// one that shows a defect or that Core made.
-fn reason(end: ChildEnd) -> Option<&'static str> {
+/// The reason a dump at a child's exit names, its code read as `read`, when
+/// the exit is dumped: its end shows a defect, or Core made it and wanted the
+/// child.
+fn reason(read: ExitRead) -> Option<&'static str> {
+    if read == ExitRead::Code(UNWANTED_BY_CORE) {
+        return None;
+    }
+    let end = read.end();
     (end.is_defect() || end == ChildEnd::EndedByCore).then_some(match end {
         ChildEnd::EndedByCore => "ended-by-core",
         ChildEnd::Crashed(_) => "crashed",
@@ -306,4 +313,4 @@ fn reason(end: ChildEnd) -> Option<&'static str> {
 
 #[cfg(test)]
 #[path = "dumping_tests.rs"]
-mod tests;
+pub(super) mod tests;

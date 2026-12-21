@@ -49,7 +49,7 @@ fn a_child_that_never_exits_is_ended_then_dropped_and_its_late_exit_changes_noth
     rig.lingering.insert(outpost);
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
     rig.pass(just_under(SHUTDOWN_LIMIT)).nothing();
-    assert_eq!(rig.pass(Duration::from_micros(1)), ["end gone"]);
+    assert_eq!(rig.pass(Duration::from_micros(1)), ["end gone Hung"]);
     rig.pass(just_under(TERMINATED_BOUND)).nothing();
     rig.defects.push(Defect::NeverExited(outpost));
     let again = ["open 40", "launch Outpost"];
@@ -94,7 +94,7 @@ fn a_late_launch_is_ended() {
     let given_up = ["launch Listener", "open 40", "launch Outpost"];
     assert_eq!(rig.pass(HANDLING_DEADLINE), given_up);
     let launched = rig.launched(late);
-    assert_eq!(rig.step(launched), ["close gone", "end gone"]);
+    assert_eq!(rig.step(launched), ["close gone", "end gone Unwanted"]);
     assert_eq!(
         rig.decided(),
         [
@@ -102,6 +102,24 @@ fn a_late_launch_is_ended() {
             "ended 40 4",
             "exited 4 Deliberate(PipeClosed)"
         ]
+    );
+}
+
+/// A program that exits while its outpost's launch is pending leaves a
+/// healthy outpost no one wants: it is ended as its launch answers, for that
+/// reason, and never run again.
+#[test]
+fn an_outpost_whose_program_exits_during_its_launch_is_ended() {
+    let mut rig = Rig::new();
+    assert_eq!(rig.serve(APP), ["open 40", "launch Outpost"]);
+    let outpost = rig.generation(APP);
+    rig.step(Input::ProgramExited(crate::tests::rig::run(40)))
+        .nothing();
+    let launched = rig.launched(outpost);
+    assert_eq!(rig.step(launched), ["close gone", "end gone Unwanted"]);
+    assert_eq!(
+        rig.decided(),
+        ["ended 40 4", "exited 4 Deliberate(PipeClosed)"]
     );
 }
 

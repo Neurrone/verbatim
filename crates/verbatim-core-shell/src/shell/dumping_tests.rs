@@ -5,8 +5,9 @@
 use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
+use verbatim_core_shell_logic::ExitRead;
 use verbatim_live::core_shell::door::dump::Traced;
-use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::end::{EndWhy, ReaderEnd};
 use verbatim_recording::dump::{DUMP_FILE, PART};
 use verbatim_recording::ids::LogId;
 use verbatim_test_temp::TempFolder;
@@ -18,7 +19,7 @@ use super::{Dumping, Dumps};
 const BOUND: Duration = Duration::from_secs(10);
 
 /// A traced shell's dumps into `folder`, Core's own section one of 64 KiB.
-fn dumping(folder: &TempFolder) -> Dumping {
+pub(crate) fn dumping(folder: &TempFolder) -> Dumping {
     let log = LogId::Core {
         pid: NonZeroU32::new(std::process::id()).expect("a process id"),
         generation: NonZeroU32::MIN,
@@ -28,7 +29,7 @@ fn dumping(folder: &TempFolder) -> Dumping {
 }
 
 /// The entries of `folder`, by name.
-fn entries(folder: &TempFolder) -> Vec<String> {
+pub(crate) fn entries(folder: &TempFolder) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(folder.path())
         .expect("the folder reads")
         .map(|entry| {
@@ -51,7 +52,11 @@ fn two_dumps_started_in_one_turn_are_both_written() {
     let folder = TempFolder::new("core-shell-two-dumps");
     let mut dumps = dumping(&folder);
     for _ in 0..2 {
-        dumps.child_ended(ChildEnd::EndedByCore, (None, Vec::new()), || {});
+        dumps.child_ended(
+            ExitRead::Code(EndWhy::Hung.code()),
+            (None, Vec::new()),
+            || {},
+        );
     }
     dumps.finish(Instant::now() + BOUND);
     let names = entries(&folder);
@@ -68,7 +73,11 @@ fn two_dumps_started_in_one_turn_are_both_written() {
 fn a_dump_being_written_at_the_exit_is_waited_for() {
     let folder = TempFolder::new("core-shell-exit-dump");
     let mut dumps = dumping(&folder);
-    dumps.child_ended(ChildEnd::EndedByCore, (None, Vec::new()), || {});
+    dumps.child_ended(
+        ExitRead::Code(EndWhy::Hung.code()),
+        (None, Vec::new()),
+        || {},
+    );
     dumps.finish(Instant::now() + BOUND);
     let names = entries(&folder);
     let [name] = names.as_slice() else {
@@ -85,14 +94,18 @@ fn a_dumped_end_drains_the_hooks_ring() {
     let mut dumps = dumping(&folder);
     let mut drained = 0;
     dumps.child_ended(
-        ChildEnd::Deliberate(verbatim_protocol::peer::end::ReaderEnd::PipeClosed),
+        ExitRead::Code(ReaderEnd::PipeClosed.code()),
         (None, Vec::new()),
         || drained += 1,
     );
     assert_eq!(drained, 0, "a clean end is not dumped");
-    dumps.child_ended(ChildEnd::EndedByCore, (None, Vec::new()), || {
-        drained += 1;
-    });
+    dumps.child_ended(
+        ExitRead::Code(EndWhy::Hung.code()),
+        (None, Vec::new()),
+        || {
+            drained += 1;
+        },
+    );
     assert_eq!(drained, 1);
     dumps.finish(Instant::now() + BOUND);
 }
@@ -101,9 +114,13 @@ fn a_dumped_end_drains_the_hooks_ring() {
 #[test]
 fn an_untraced_shell_writes_no_dump() {
     let mut dumps = Dumping::new(Dumps::untraced());
-    assert!(!dumps.dumps_at(ChildEnd::EndedByCore));
-    dumps.child_ended(ChildEnd::EndedByCore, (None, Vec::new()), || {
-        panic!("nothing is drained");
-    });
+    assert!(!dumps.dumps_at(ExitRead::Code(EndWhy::Hung.code())));
+    dumps.child_ended(
+        ExitRead::Code(EndWhy::Hung.code()),
+        (None, Vec::new()),
+        || {
+            panic!("nothing is drained");
+        },
+    );
     dumps.finish(Instant::now() + BOUND);
 }

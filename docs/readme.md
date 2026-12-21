@@ -152,6 +152,9 @@ captures and troubleshooting.
     each process's ring in a section its parent creates, the dumps written
     after a death or on request, Core's state as one saved root, and the
     checkpoints a dump replays from.
+  - [crash-dumps.md](design/crash-dumps.md) — the skeleton phase: a crashed
+    or hung reader's call stacks saved by Core, by the code the guardian
+    saves Core's with.
   - [replay-by-types.md](design/replay-by-types.md) — the skeleton phase: one
     route for every input, live and replayed, and the steps that build it.
   - [objects.md](design/objects.md) — Core's objects and navigator:

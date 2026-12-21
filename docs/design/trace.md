@@ -206,7 +206,7 @@ A log that opens with the process's start region and then a checkpoint replays a
 | Path | Writer | Sections |
 | --- | --- | --- |
 | `DumpRecorder` from the control plane | a short-lived `MayBlock` thread that Core's shell starts | Core's and every live child's |
-| A child's end for which `ChildEnd::is_defect` holds, or `EndedByCore` (a reader ended by liveness or at the shutdown limit, the main way a reader hangs) | the same kind of thread, started at the parsed exit ([containment](containment.md), "Decided") | the ended child's, Core's and every live child's |
+| A child's end for which `ChildEnd::is_defect` holds, or that Core made of a hung child (a reader ended by liveness or at the shutdown limit, the main way a reader hangs), not of one it has no use for, whose exit code says so ([crash dumps](crash-dumps.md), "Why a child is ended") | the same kind of thread, started at the parsed exit ([containment](containment.md), "Decided") | the ended child's, Core's and every live child's |
 | Core's end with a `.dmp` (a crash or any hang, `Hung("start" \| "hang" \| "exit" \| "crash")`), or an exit other than `Ended(Stopped)` or `Ended(StartFailed)`, whether asked or not, so a panic during a quit is kept; never at `End::Replaced` (`crates/verbatim-guardian/src/run/generations.rs`) (Claude, 2026-12-20) | the guardian's dump thread (`crates/verbatim-guardian/src/run/dumps.rs`), at `generation_gone`, after the `.dmp` if there is one | Core's only |
 
 The dying process writes nothing: its section outlives it and its parent copies it. A worker's caught panic ends no process and writes no dump; its panicking input waits in a panic slot for the next dump (Claude, 2026-12-20; its reason under "Decisions").
@@ -465,7 +465,7 @@ Claude's (2026-12-20), recorded in their homes when built:
 
 - a worker's caught panic writes no dump: its input waits in a panic slot for the next dump, since a dump per worker panic would copy every process's 64 MiB ring for each of an unlimited number of panics;
 - one ring per process, and none for the guardian;
-- a dump at every defect end and at `EndedByCore`; the guardian's at every Core end with a `.dmp` or with an exit other than `Ended(Stopped)` or `Ended(StartFailed)`, asked or not, and never at a replacement;
+- a dump at every defect end and at the end of a hung child Core made; the guardian's at every Core end with a `.dmp` or with an exit other than `Ended(Stopped)` or `Ended(StartFailed)`, asked or not, and never at a replacement;
 - the parent, not the dying process, copies after a death;
 - 8 panic slots of 64 KiB each;
 - checkpoints written in recorded runs too, decided by the live shell;

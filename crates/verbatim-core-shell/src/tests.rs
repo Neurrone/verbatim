@@ -306,7 +306,7 @@ impl crate::Shell for Commits {
             // Nothing else reaches a child or Windows.
             Effect::Watch(_)
             | Effect::ClosePipe(_)
-            | Effect::EndChild(_)
+            | Effect::EndChild(..)
             | Effect::Say(..)
             | Effect::Profiles(_)
             | Effect::StopAllSpeech

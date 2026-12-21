@@ -113,18 +113,23 @@ fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached>
     detached_into(ready, verbatim_recording::recorder::unrecorded())
 }
 
+/// A launcher of the readers' executables in `folder`.
+fn launcher(folder: &std::path::Path) -> Launcher {
+    Launcher::beside(
+        folder,
+        (OutpostOptions::default(), false),
+        Vec::new(),
+        std::num::NonZeroU32::MIN,
+        verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,
+    )
+}
+
 /// A detached shell whose lines are written through `recorder`.
 pub(super) fn detached_into(
     ready: crate::harness::ReadyEvent,
     recorder: &'static verbatim_recording::recorder::Recorder,
 ) -> CoreShell<NoWindows, Detached> {
-    let launcher = Launcher::beside(
-        &std::env::temp_dir(),
-        (OutpostOptions::default(), false),
-        Vec::new(),
-        std::num::NonZeroU32::MIN,
-        verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,
-    );
+    let launcher = launcher(&std::env::temp_dir());
     let pipe = super::test_pipe();
     CoreShell::start(
         launcher,
@@ -258,7 +263,10 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
     let mut inline = Vec::new();
     let Ok(()) = crate::Shell::apply(
         &mut shell,
-        verbatim_core_rewrite::Effect::EndChild(GENERATION),
+        verbatim_core_rewrite::Effect::EndChild(
+            GENERATION,
+            verbatim_protocol::peer::end::EndWhy::Hung,
+        ),
         crate::tests::now(),
         &mut inline,
     );
@@ -344,13 +352,7 @@ const GENERATION: PeerGeneration = PeerGeneration(RequestNumber(std::num::NonZer
 /// What the shell's `Open` of this test's own process steps, with it
 /// ignored or not.
 fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
-    let launcher = Launcher::beside(
-        &std::env::temp_dir(),
-        (OutpostOptions::default(), false),
-        Vec::new(),
-        std::num::NonZeroU32::MIN,
-        verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,
-    );
+    let launcher = launcher(&std::env::temp_dir());
     let pipe = super::test_pipe();
     let control = (
         pipe.as_str(),
@@ -594,4 +596,76 @@ fn an_exit_held_before_the_quit_is_kept() {
         .iter()
         .filter(|line| matches!(line.line.kind, Kind::Take(Take::Line(_))));
     assert_eq!(takes.count(), 3, "every item is taken");
+}
+
+/// The folder above this test that holds the readers' executables, built
+/// first with `cargo build -p verbatim-reader-windows --bins`.
+fn readers() -> std::path::PathBuf {
+    let test = std::env::current_exe().expect("the test's own path");
+    let folder = test
+        .ancestors()
+        .find(|folder| folder.join("verbatim-outpost-rewrite.exe").is_file())
+        .expect("the readers are built: `cargo build -p verbatim-reader-windows --bins`");
+    folder.to_path_buf()
+}
+
+/// The inputs the shell gives until one is wanted, which `wanted` takes.
+fn until<T>(
+    shell: &mut CoreShell<NoWindows, Detached>,
+    mut wanted: impl FnMut(Input) -> Option<T>,
+) -> T {
+    let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
+    loop {
+        let woken = crate::Waits::wait(shell, Some(verbatim_core_rewrite::Wake::Timer(bound)))
+            .expect("Core's wait");
+        let recorder = verbatim_recording::recorder::unrecorded();
+        if let Some(found) = inputs_of(shell, recorder, woken)
+            .into_iter()
+            .find_map(&mut wanted)
+        {
+            return found;
+        }
+    }
+}
+
+/// A real outpost Core has no more use for as its launch answers, because
+/// its program exited meanwhile, is ended and leaves no dump, since nothing
+/// is wrong with it.
+#[test]
+fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
+    use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
+    use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
+    let folder = verbatim_test_temp::TempFolder::new("core-shell-unwanted");
+    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    shell.launcher = launcher(&readers());
+    shell.dumps = super::dumping::tests::dumping(&folder);
+    let apply = |shell: &mut CoreShell<NoWindows, Detached>, effect| {
+        let mut inline = Vec::new();
+        let Ok(()) = crate::Shell::apply(shell, effect, crate::tests::now(), &mut inline);
+        assert!(inline.is_empty(), "{inline:?}");
+    };
+    let ticket = LaunchTicket::fixture(GENERATION);
+    apply(&mut shell, Effect::Launch(ticket, ChildKind::Outpost));
+    let open = until(&mut shell, |input| {
+        if let Input::Launched(open, _) = input {
+            Some(open)
+        } else {
+            None
+        }
+    });
+    apply(&mut shell, Effect::ClosePipe(open));
+    apply(&mut shell, Effect::EndChild(GENERATION, EndWhy::Unwanted));
+    let end = until(&mut shell, |input| {
+        if let Input::Exited(GENERATION, end) = input {
+            Some(end)
+        } else {
+            None
+        }
+    });
+    assert_eq!(end, ChildEnd::EndedByCore);
+    shell
+        .dumps
+        .finish(std::time::Instant::now() + std::time::Duration::from_secs(10));
+    let dumps = super::dumping::tests::entries(&folder);
+    assert!(dumps.is_empty(), "{dumps:?}");
 }

@@ -465,7 +465,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::ClosePipe(_)
         | Effect::Launch(..)
         | Effect::Open(..)
-        | Effect::EndChild(_)
+        | Effect::EndChild(..)
         | Effect::Say(..)
         | Effect::Profiles(_)
         | Effect::StopAllSpeech

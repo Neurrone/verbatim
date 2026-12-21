@@ -102,6 +102,11 @@ Next action (Claude, 2026-12-21): "The readers' roots on the turn", then the res
 - [x] NVDA's tooling reshaped: NVDA runs twice alone for `nvda.txt`. Built on the replay branch (Claude, 2026-12-11).
 - [x] The replay runner's tests, each check shown failing on a broken recording (`crates/verbatim-scenario-replay/tests/broken.rs`).
 - [ ] The replay over Verbatim's recordings. `ReplayPlatform` over the raw traits is built (eab3bc553), but no scenario replays yet and replay is not in CI: all 12 scenarios are in `crates/verbatim-scenario-replay/awaiting-recording.txt`, 4 recorded in the old format and 8 never.
+ - [ ] A crashed child's call stacks saved by Core, by the code the guardian saves Core's with ([its design](../design/crash-dumps.md); 2026-12-21), before any recording is made, its steps in this order:
+  - [x] Why a child is ended: one Core has no use for leaves no dump.
+  - [ ] The crash record, link, filter and snapshot moved to `verbatim_process::crash`, for the guardian and Core alike.
+  - [ ] One dump writer, one name and one count of 2 for every dump.
+  - [ ] The readers' crash link, and Core's snapshot of a crashed or hung one.
  - [ ] The skeleton's six scenarios recorded in the current format, and scenario replay run by `cargo xtask ci`: `dialog_in_notepad`, `explorer_focus`, `switching_windows`, `notepad_caret`, `verbatim_menu_exit` and `quit_with_the_verbatim_menu_open`. The other six are recorded with the features they use: the review and say-all scenarios and `fast_keys_in_notepad` in [review](review.md), the terminal ones in [terminals](terminals.md).
  - [ ] One scenario recorded at the `video` level once recordings work, checked to hold audible speech and a working video, and committed in a `demo` folder under the videos folder for Dickson to watch and hear (2026-12-21). The video goes through Git LFS, as `.gitattributes` has it for `videos/**/*.mp4`.
  - [ ] Held keys, cut speech and caret waits replayed. Cut speech is replayed from the recording's own speech progress, with no model of the speech pipeline, since [the speech reducer](speech-reducer.md) replaces that pipeline and then runs in the replay itself.
@@ -121,7 +126,7 @@ Next action (Claude, 2026-12-21): "The readers' roots on the turn", then the res
 - [ ] The crash trace ([its design](../design/trace.md)), its steps in this order:
  - [x] The ring: each process's trace ring, its panic slots and the dump loader over an unwrapped window ([the design](../design/trace.md), "1. Rings"). Built: a4ccde677 through f0bed969b.
  - [x] Every process traced: a section per Core and per reader, created by its parent ([the design](../design/trace.md), "1. Rings"). Built: 2b7b274b7 through 18c180406.
- - [x] Dumps: on `DumpRecorder`, at a reader's defect end or `EndedByCore`, and beside the guardian's dump of Core ([the design](../design/trace.md), "4. Dumps"). Built: d9cd89867 through da8174cb7.
+ - [x] Dumps: on `DumpRecorder`, at a reader's defect end or a hung one's, and beside the guardian's dump of Core ([the design](../design/trace.md), "4. Dumps"). Built: d9cd89867 through da8174cb7.
  - [x] A crashed reader's trace window, written by a short-lived thread of Core's shell at its exit parsed `ChildEnd::Crashed` ([containment](../design/containment.md), section 1.2); the native crash with no Windows Error Reporting entry is built, under "Containment, the guardian, lints and unsafe". Built: d9cd89867 through da8174cb7.
  - [x] The panicking input written beside the dump ([the design](../design/trace.md), "4. Dumps"). Built: d9cd89867 through da8174cb7.
  - [x] Core's state refactor: one root, ready to be saved ([the design](../design/trace.md), "2. Core's state: one root"). Built: 503b498b2 through 2f59a08c1.

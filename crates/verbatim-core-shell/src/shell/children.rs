@@ -16,7 +16,7 @@ use verbatim_live::core_shell::door::process::{
 use verbatim_live::core_shell::door::run::{counter, frequency};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{CoreThread, Pid, TraceId};
-use verbatim_protocol::peer::end::{ChildEnd, CoreEnd, ENDED_BY_CORE};
+use verbatim_protocol::peer::end::{ChildEnd, CoreEnd, ENDED_BY_CORE, EndWhy};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::MenuEnded;
 
@@ -314,12 +314,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         }
     }
 
-    /// Ends a child's process with Core's code.
-    pub(super) fn end_child(&self, generation: PeerGeneration) {
+    /// Ends a child's process with the code of `why`.
+    pub(super) fn end_child(&self, generation: PeerGeneration, why: EndWhy) {
         let ended = self
             .table
             .child(generation)
-            .map(|child| child.terminate(ENDED_BY_CORE));
+            .map(|child| child.terminate(why.code()));
         match ended {
             Some(Ok(())) => {}
             Some(Err(error)) => {
@@ -337,12 +337,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     }
 
     /// Ends a child whose open pipe Core dropped undischarged, as Core ends
-    /// one: its pipe closed, its exit awaited, and its process ended. Core,
+    /// one it does not want: its pipe closed, its exit awaited, and its process ended. Core,
     /// which holds the child no more, takes its exit as one of a
     /// generation it does not hold.
     pub(super) fn strayed(&mut self, generation: PeerGeneration) -> Vec<Input> {
         self.close_pipe(generation);
-        self.end_child(generation);
+        self.end_child(generation, EndWhy::Unwanted);
         Vec::new()
     }
 
@@ -514,9 +514,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         self.take_exit(generation)
     }
 
-    /// The input of the exit of `generation`'s child, logged; and, at an
-    /// end that shows a defect or that Core made, a dump of its section,
-    /// Core's and every live child's, the hook's ring drained first.
+    /// The input of the exit of `generation`'s child, logged; and, when the
+    /// exit is dumped ([`Dumping::dumps_at`](super::dumping::Dumping::dumps_at)),
+    /// a dump of its section, Core's and every live child's, the hook's ring
+    /// drained first.
     fn take_exit(&mut self, generation: PeerGeneration) -> Vec<Input> {
         let read = self.table.exited(generation, |child| {
             let read = live(self.windows.exit_code(child.pid));
@@ -525,30 +526,30 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         });
         let (read, ring) = read.map(|(pid, read, ring)| ((pid, read), ring)).unzip();
         let inputs = exit_input(generation, read);
-        if let [Input::Exited(_, end)] = inputs.as_slice() {
-            self.dump_at(generation, *end, ring.flatten());
+        if let Some((_, read)) = read {
+            self.dump_at(generation, read, ring.flatten());
         }
         inputs
     }
 
     /// The input of the exit of `generation`'s child, whose exit could not
-    /// be awaited and which Core ended; and its dump, as at any end Core
-    /// made.
+    /// be awaited and which Core ended; and its dump, as at a hung child's
+    /// end.
     pub(super) fn unwaited(&mut self, generation: PeerGeneration) -> Vec<Input> {
-        let end = ChildEnd::EndedByCore;
+        let read = ExitRead::Code(ENDED_BY_CORE);
         let ring = self
             .table
             .child(generation)
             .and_then(|child: &Kept| child.ring.clone());
-        self.dump_at(generation, end, ring);
-        vec![Input::Exited(generation, end)]
+        self.dump_at(generation, read, ring);
+        vec![Input::Exited(generation, read.end())]
     }
 
-    /// At `end`, the end of `generation`'s child, whose section is `ring`:
-    /// when it is dumped, a dump of its section, Core's and every live
-    /// child's, the hook's ring drained first.
-    fn dump_at(&mut self, generation: PeerGeneration, end: ChildEnd, ring: Option<Traced>) {
-        if !self.dumps.dumps_at(end) {
+    /// At the exit of `generation`'s child, whose code was read as `read` and
+    /// whose section is `ring`: when it is dumped, a dump of its section,
+    /// Core's and every live child's, the hook's ring drained first.
+    fn dump_at(&mut self, generation: PeerGeneration, read: ExitRead, ring: Option<Traced>) {
+        if !self.dumps.dumps_at(read) {
             return;
         }
         let live = self
@@ -556,7 +557,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             .each(Some(generation), |child: &Kept| child.ring.clone());
         let devices = &mut self.devices;
         self.dumps
-            .child_ended(end, (ring, live), || devices.drain_keys());
+            .child_ended(read, (ring, live), || devices.drain_keys());
     }
 }
 

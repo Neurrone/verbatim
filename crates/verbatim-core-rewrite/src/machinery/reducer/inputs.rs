@@ -5,7 +5,7 @@ use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, Pid, SpeechMark, TraceId, UtteranceId, WindowHandle,
 };
-use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{
     FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time,
 };
@@ -160,8 +160,8 @@ pub enum Effect {
     Launch(LaunchTicket, ChildKind),
     /// Open a program for its outpost, as the next input says.
     Open(PeerGeneration, ProcessRun),
-    /// End a child that did not exit in time.
-    EndChild(PeerGeneration),
+    /// End a child, for this reason.
+    EndChild(PeerGeneration, EndWhy),
     /// Speak, with what the saying job hands speech: its cause, times and
     /// figures, which Core's shell completes as it applies this
     /// (ADR 0011, "Logging and latency").

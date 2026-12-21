@@ -38,7 +38,7 @@ impl Rig {
             effect @ (Effect::ClosePipe(_)
             | Effect::Launch(..)
             | Effect::Open(..)
-            | Effect::EndChild(_)) => self.child(effect),
+            | Effect::EndChild(..)) => self.child(effect),
             Effect::Watch(runs) => format!("watch {}", watched(&runs)),
             Effect::StopAllSpeech => "stop all speech".to_owned(),
             Effect::Ready => "ready".to_owned(),
@@ -346,7 +346,7 @@ impl Rig {
                 self.shell.push_back(opened);
                 format!("open {}", run.pid.get())
             }
-            Effect::EndChild(peer) => format!("end {}", self.name(peer)),
+            Effect::EndChild(peer, why) => format!("end {} {why:?}", self.name(peer)),
             effect @ (Effect::Send(..)
             | Effect::Watch(_)
             | Effect::Say(..)
