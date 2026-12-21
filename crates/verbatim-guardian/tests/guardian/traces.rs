@@ -288,9 +288,10 @@ fn a_dump_asked_of_core_holds_its_section_and_its_readers() {
     assert_eq!(guardian.exited(), 0);
 }
 
-/// `DumpRecorder` asked on two connections before either is answered: Core's
-/// one dump thread writes both, one after the other, and each connection is
-/// answered with the folder of its own, whole.
+/// `DumpRecorder` asked on two connections before either's answer is read:
+/// each connection is answered with the folder of a dump of its own, whole.
+/// That one thread writes both in turn is the dump writer's own test
+/// (`verbatim-process`, `crash::writer`).
 #[test]
 fn two_dumps_asked_at_once_are_each_written_and_answered() {
     let names = Names::new("dump-two");
