@@ -77,7 +77,7 @@ pub(super) fn running_to(
         ready: None,
         frequency: NonZeroU64::MIN,
     };
-    let from = (From::Start, false, BTreeMap::new());
+    let from = (From::Start, false);
     let mut core = Core::new((CORE, thread), world, started, from).unwrap();
     core.shell.launched(GENERATION, CHILD);
     core.state = State::Running(Box::new(Reducer::new(

@@ -13,6 +13,7 @@ use verbatim_recording::line::{Json, Kind, Sent, Typed, Unwritten};
 use verbatim_windows_calls::api::{Call, ReplayedSink, WinEventSink};
 use verbatim_windows_calls::object::ObjectId;
 
+use crate::delivery::table::Deliveries;
 use crate::judge::{As, Judge, Lack, must_use};
 use crate::proof::Proof;
 use crate::recording::{Process, Role, Thread, TurnEnd};
@@ -76,6 +77,9 @@ pub struct World {
     /// process's start point: its root's, its workers' and its registration
     /// thread's.
     starts: BTreeMap<ThreadNo, ThreadStart>,
+    /// What becomes of every recorded hand-off of the part
+    /// ([`Deliveries`]), set once it is made.
+    deliveries: Rc<Deliveries>,
 }
 
 impl World {
@@ -96,6 +100,7 @@ impl World {
             wrote: Vec::new(),
             start: 0,
             starts: BTreeMap::new(),
+            deliveries: Rc::default(),
         }
     }
 
@@ -538,12 +543,13 @@ impl World {
         }
     }
 
-    /// Matches the hand-off `content`, made now, to the first of the turn's
-    /// recorded `send` lines with the same content not yet matched; failing
-    /// that, to its first not yet matched, listed as a departure. One the turn
-    /// holds none for is lacking. Says the line's place.
+    /// Matches the hand-off `content`, made now, to the turn's first
+    /// recorded `send` not yet matched, a callback's delivered inside its
+    /// calls aside: a thread hands on in its own order, so a hand-off is
+    /// matched by its place, and content that differs is a departure of that
+    /// hand-off. One the turn holds none for is lacking. Says the line's place.
     pub fn match_send(&mut self, content: &serde_json::Value) -> Option<usize> {
-        let matched = self.matched(content);
+        let matched = self.matched(content, None);
         if matched.is_none() {
             self.lacks(Lack::HandOff(content.clone()));
         }
@@ -560,11 +566,11 @@ impl World {
         number: NonZeroU64,
         content: &serde_json::Value,
     ) -> Option<usize> {
-        let matched = self.matched(content);
+        let kind = |place: usize| self.process.lines.get(place).map(|line| &line.kind);
+        let is = |place: &usize| matches!(kind(*place), Some(Kind::Delivered(line)) if line.trace == number);
+        let callback = self.ran.iter().copied().find(is);
+        let matched = self.matched(content, callback);
         if matched.is_none() {
-            let kind = |place: usize| self.process.lines.get(place).map(|line| &line.kind);
-            let is = |place: &usize| matches!(kind(*place), Some(Kind::Delivered(line)) if line.trace == number);
-            let callback = self.ran.iter().copied().find(is);
             let past = callback.and_then(|delivered| self.callback_ended(delivered));
             let past = past.or_else(|| self.went_on());
             self.judge_lack(past.as_deref(), Lack::HandOff(content.clone()));
@@ -588,12 +594,12 @@ impl World {
         ended.map(|place| self.named(place))
     }
 
-    /// [`World::match_send`]'s matching: none where the turn holds no hand-off
-    /// not yet matched.
-    fn matched(&mut self, content: &serde_json::Value) -> Option<usize> {
-        let sends = self.hand_offs();
-        let equal = sends.iter().find(|(_, sent)| sent == content);
-        let (place, recorded) = equal.or_else(|| sends.first())?;
+    /// [`World::match_send`]'s matching, among the lines of the callback
+    /// delivered inside a call at `inside`, where it names one: none where
+    /// they hold no hand-off not yet matched.
+    fn matched(&mut self, content: &serde_json::Value, inside: Option<usize>) -> Option<usize> {
+        let sends = self.hand_offs(inside);
+        let (place, recorded) = sends.first()?;
         self.used.insert(*place);
         if recorded != content {
             self.differs(format_args!(
@@ -607,22 +613,43 @@ impl World {
     /// content `is` says, and says whether it holds one: for what the
     /// replay's Core hands on in a form the replay does not write whole.
     pub fn claim_send(&mut self, is: impl Fn(&serde_json::Value) -> bool) -> bool {
-        let sends = self.hand_offs();
+        let sends = self.hand_offs(None);
         let found = sends.into_iter().find(|(_, sent)| is(sent));
         found.is_some_and(|(place, _)| self.used.insert(place))
     }
 
     /// The hand-offs of the current turn not yet matched, each with the
-    /// place of its `send`.
-    fn hand_offs(&self) -> Vec<(usize, serde_json::Value)> {
+    /// place of its `send`, in order: the turn's own, or those of the callback
+    /// delivered inside one of its calls at `inside`.
+    fn hand_offs(&self, inside: Option<usize>) -> Vec<(usize, serde_json::Value)> {
         let Some(turn) = self.turn else {
             return Vec::new();
         };
-        let thread = self.process.threads.get(&turn.thread);
-        let lines = thread.and_then(|thread| thread.lines.get(turn.from..turn.limit));
-        lines
-            .unwrap_or_default()
-            .iter()
+        let Some(lines) = self
+            .process
+            .threads
+            .get(&turn.thread)
+            .map(|thread| &thread.lines)
+        else {
+            return Vec::new();
+        };
+        let end = lines.get(turn.limit).copied().unwrap_or(usize::MAX);
+        let callback =
+            inside.and_then(|delivered| Some((delivered, self.process.callback_end(delivered)?)));
+        let own: Vec<usize> = if let Some((delivered, end)) = callback {
+            let at = lines
+                .iter()
+                .position(|place| *place == delivered)
+                .unwrap_or(lines.len());
+            self.process.own_lines(lines, at, |place| place >= end)
+        } else {
+            let first = lines.get(turn.from).copied();
+            let own = self
+                .process
+                .own_lines(lines, turn.from, |place| place >= end);
+            first.into_iter().chain(own).collect()
+        };
+        own.iter()
             .filter(|place| !self.used.contains(place))
             .filter_map(|place| Some((*place, self.sent(*place)?)))
             .collect()
@@ -936,5 +963,6 @@ impl World {
 mod turns;
 pub use turns::Turns;
 
+mod delivered;
 #[cfg(test)]
 pub(crate) mod tests;

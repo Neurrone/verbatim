@@ -14,6 +14,8 @@ use verbatim_recording::line::{Kind, Receive, Sent, Take};
 
 use super::number;
 use super::replaying::Replaying;
+use crate::delivery::Delivery;
+use crate::delivery::table::At;
 
 /// What a line holds of an inbox item's live parts: the form Core's shell
 /// writes them in ([`inbox::Item`]).
@@ -30,6 +32,16 @@ impl Parts for Line {
 
 /// An item of Core's inbox as its hand-off writes it.
 type Item = inbox::Item<Line>;
+
+/// The peer generation of the child whose pipe Core had closed, where the
+/// hand-off holding `text` is that child's exit, or Core's word that it could
+/// not wait for it.
+pub(crate) fn closes(text: &str) -> Option<u64> {
+    match serde_json::from_str(text) {
+        Ok(Item::Exited(generation) | Item::Unwaited(generation)) => Some(generation.0.0.get()),
+        _ => None,
+    }
+}
 
 /// Whether the hand-off holding `text` is an `AwaitIdle`.
 pub(crate) fn awaits_idle(text: &str) -> bool {
@@ -192,13 +204,13 @@ impl Replaying {
     /// A reader's frame: the failure to decode it that Core read, else
     /// `replayed`, what its replayed reader wrote, else the recorded message,
     /// read back. One no replayed reader wrote is listed only where its
-    /// reader's turn that sent it is replayed, which should have written it;
-    /// one sent before the reader's root part, or by a reader the replay does
-    /// not run, is delivered from its recorded content.
+    /// delivery is from what the replayed sender makes again; one sent before
+    /// the reader's root part, or by a reader the replay does not run, is
+    /// delivered from its recorded content.
     fn received(&self, receive: &Receive, replayed: Option<FromChild>) -> Option<Waking> {
         let child = receive.at.pipe.child;
-        let sender = self.senders.get(&child);
-        if replayed.is_none() && sender.is_some_and(|first| receive.at.place >= *first) {
+        let delivery = self.world.borrow().delivery(At::Pipe(receive.at));
+        if replayed.is_none() && delivery == Some(Delivery::Remade) {
             self.differs(format_args!(
                 "Core took {:?}, which no replayed reader wrote",
                 receive.at

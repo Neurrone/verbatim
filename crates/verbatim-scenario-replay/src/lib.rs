@@ -73,10 +73,12 @@ use verbatim_core_rewrite::ToChild;
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Kind, Sent, StopWhy};
+use verbatim_recording::line::{Kind, StopWhy};
 use verbatim_recording::load::start_points;
 
 use crate::core::{Core, Spoken};
+use crate::delivery::Delivery;
+use crate::delivery::table::{At, Deliveries};
 use crate::judge::Judge;
 use crate::parts::Part;
 use crate::reader::{Reader, Written};
@@ -184,12 +186,9 @@ struct Replay {
     to_children: BTreeMap<PipePlace, ToChild>,
     /// The readers' messages to Core, by the place of Core's `receive` of
     /// each, until taken.
-    to_core: BTreeMap<usize, FromChild>,
-    /// The readers' messages Core never read, judged at the replay's end.
-    unread: Vec<Unread>,
-    /// Core's process, and its start point's place: its root part's, or
-    /// none from its start.
-    core_at: (usize, Option<usize>),
+    to_core: BTreeMap<usize, (PipePlace, FromChild)>,
+    /// What becomes of every recorded hand-off.
+    deliveries: Rc<Deliveries>,
     /// Each reader that does not start at its start, by its process.
     readers_at: BTreeMap<usize, ReaderFrom>,
     /// Whether the checkpoint check runs.
@@ -197,27 +196,6 @@ struct Replay {
     /// The answers Core gave the control plane so far, each with the
     /// number of the line of the turn it gave it in.
     answered: Vec<(u64, String)>,
-}
-
-/// A reader's message to Core that Core never read: its reader's process
-/// and its place on the reader's pipe to Core.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Unread {
-    process: usize,
-    at: PipePlace,
-}
-
-/// Whether Core's log `core` holds a `receive` of a message after the one at
-/// `at` on the same pipe, which Core reads in order, so that it read past
-/// that one. A message the live reader wrote that Core read none after was in
-/// flight as either ended, or dropped as Core closed the pipe, so nothing of
-/// the replay's differs in it; one the live reader never wrote is lacking
-/// where the replay made it (`World::unwritten`).
-fn read_past(core: &Process, at: PipePlace) -> bool {
-    core.lines.iter().any(|line| {
-        matches!(&line.kind, Kind::Receive(receive)
-            if receive.at.pipe == at.pipe && receive.at.place > at.place)
-    })
 }
 
 impl Replay {
@@ -273,24 +251,11 @@ impl Replay {
                 Some((at, reader_from(process, points, options.readers_from)?))
             })
             .collect();
-        // Each reader the replay runs, with the place of its first message
-        // to Core it writes again: those before were written before its
-        // root part.
-        let senders = processes
-            .iter()
-            .enumerate()
-            .filter(|(_, process)| matches!(process.id, LogId::Reader { .. }))
-            .filter_map(|(at, process)| match readers_at.get(&at) {
-                None => Some((process.id, NonZeroU32::MIN)),
-                Some(ReaderFrom::Checkpoint(start)) => Some((process.id, start.shell.sent)),
-                Some(ReaderFrom::Unrun(_)) => None,
-            })
-            .collect();
         let mut core = Core::new(
             (log, thread),
             world,
             started,
-            (from, options.restore_at_quiet, senders),
+            (from, options.restore_at_quiet),
         )
         .map_err(Unloaded::Gestures)?;
         core.break_in(options.drop_pipes_at);
@@ -309,13 +274,13 @@ impl Replay {
             readers: BTreeMap::new(),
             to_children: BTreeMap::new(),
             to_core: BTreeMap::new(),
-            unread: Vec::new(),
-            core_at: (at, start),
+            deliveries: Rc::default(),
             readers_at,
             restores: options.restore_at_quiet,
             answered: Vec::new(),
         };
         replay.restore_readers();
+        replay.deliveries();
         if let Some(again) = of_reader {
             replay.read_again(again);
         }
@@ -324,7 +289,7 @@ impl Replay {
 
     fn run(mut self) -> Replayed {
         for turn in turns(&self.processes) {
-            if self.before_core_start(turn) || self.before_reader_start(turn) {
+            if !self.runs(turn.process, turn.place) {
                 continue;
             }
             self.turn(turn);
@@ -353,18 +318,7 @@ impl Replay {
             }
             world.borrow().every_line_used();
         }
-        let mut unread = std::mem::take(&mut self.unread);
-        let core = self.processes.get(self.core_at.0).map(Rc::clone);
-        unread.retain(|each| {
-            !self.read_before_window(*each)
-                && core.as_ref().is_some_and(|core| read_past(core, each.at))
-        });
-        for each in unread {
-            self.world(each.process).differs(format_args!(
-                "a message at place {} that Core never read",
-                each.at.place
-            ));
-        }
+        self.still_held();
         self.core.broken_nowhere();
         let recorded = recorded_speech(&self.processes);
         let words = words(&self.processes);
@@ -384,61 +338,72 @@ impl Replay {
         }
     }
 
-    /// Whether `turn` is one of Core's thread's that begins before its
-    /// start point, which the replay does not run: its hand-offs are in the
-    /// restored Core's state. Core's other threads have no turns the
-    /// replay runs.
-    fn before_core_start(&self, turn: Turn) -> bool {
-        let (core, start) = self.core_at;
-        turn.process == core && start.is_some_and(|start| turn.place < start)
+    /// Whether the replay runs the turn of the process at `process` that its
+    /// line at `place` begins, by the one start-point rule: not in a reader
+    /// it does not run, and not before its thread's start point, Core's
+    /// root part's or a reader's part's ([`World::turn_before_start`]).
+    fn runs(&self, process: usize, place: usize) -> bool {
+        !self.unrun(process) && !self.world(process).turn_before_start(place)
     }
 
-    /// Whether the reader's message `each`, which Core's log holds no
-    /// `receive` of, was sent before the first line of Core's dump window
-    /// ([`Process::window_start`]): only then can the ring have overwritten
-    /// Core's `receive` of it, so whether Core read it is not known, and it
-    /// is not listed.
-    fn read_before_window(&self, each: Unread) -> bool {
-        let Some(core) = self.processes.get(self.core_at.0) else {
-            return false;
+    /// Makes the table of what becomes of every recorded hand-off, once
+    /// every start point is known, gives it to each process's world, and
+    /// lists each that no sound recording holds.
+    fn deliveries(&mut self) {
+        let runs = |process: usize, place: usize| {
+            !self.unrun(process)
+                && self
+                    .worlds
+                    .get(process)
+                    .is_some_and(|world| world.borrow().runs_line(place))
         };
-        let Some(first) = core.window_start().and_then(|place| core.lines.get(place)) else {
-            return false;
-        };
-        let Some(reader) = self.processes.get(each.process) else {
-            return false;
-        };
-        reader.lines.iter().any(|line| {
-            line.t < first.t
-                && matches!(&line.kind, Kind::Send(Sent::Pipe(place)) if *place == each.at)
-        })
+        let deliveries = Rc::new(Deliveries::of_part(&self.processes, runs));
+        for world in &self.worlds {
+            world.borrow_mut().deliver(Rc::clone(&deliveries));
+        }
+        for (at, delivery) in deliveries.each() {
+            let Delivery::Broken(why) = delivery else {
+                continue;
+            };
+            let log = match at {
+                At::Pipe(place) => match place.pipe.dir {
+                    Dir::ToChild => place.pipe.child,
+                    Dir::ToCore => self.core.log(),
+                },
+                At::Line(log, _) => log,
+            };
+            self.judge.borrow_mut().wrong(
+                &log,
+                format_args!("the hand-off at {at:?} is broken: {why:?}"),
+            );
+        }
+        self.deliveries = deliveries;
     }
 
-    /// Whether Core's message at `at` was written before Core's start
-    /// point, so that the replayed Core never writes it: its `send` line
-    /// comes before its root part, or a dump's window lost it.
-    ///
-    /// # Errors
-    ///
-    /// Core starts at a root part and its whole log holds no `send` of it.
-    fn sent_before_core_start(&self, at: PipePlace) -> Result<bool, String> {
-        let (core, Some(start)) = self.core_at else {
-            return Ok(false);
-        };
-        let Some(process) = self.processes.get(core) else {
-            return Ok(false);
-        };
-        let sent = process
-            .lines
-            .iter()
-            .position(|line| matches!(&line.kind, Kind::Send(Sent::Pipe(place)) if *place == at));
-        match sent {
-            Some(sent) => Ok(sent < start),
-            None if process.window_start().is_some() => Ok(true),
-            None => Err(format!(
-                "a message at place {} that Core's whole log holds no send of",
-                at.place
-            )),
+    /// Judges every message the replay made that is still held, each way, at
+    /// its end, by its delivery: one its receiver took live and the replay
+    /// never delivered is listed; one in flight, never taken, or whose taking
+    /// a log lost, is not; a broken one was listed as the recording loaded.
+    fn still_held(&mut self) {
+        let to_core = std::mem::take(&mut self.to_core)
+            .into_values()
+            .map(|(at, _)| at);
+        let held: Vec<PipePlace> = std::mem::take(&mut self.to_children)
+            .into_keys()
+            .chain(to_core)
+            .collect();
+        for at in held {
+            let delivery = self.deliveries.of(At::Pipe(at));
+            if let Some(delivery @ (Delivery::Remade | Delivery::Recorded | Delivery::Held)) =
+                delivery
+            {
+                self.judge.borrow_mut().wrong(
+                    &at.pipe.child,
+                    format_args!(
+                        "a message at {at:?}, {delivery:?}, that the replay never delivered"
+                    ),
+                );
+            }
         }
     }
 
@@ -479,16 +444,12 @@ impl Replay {
     /// at the recorded place.
     fn receive(&mut self, turn: Turn, receive: &verbatim_recording::line::Receive) {
         let at = receive.at;
-        let before = if self.to_children.contains_key(&at) {
-            Ok(false)
-        } else {
-            self.sent_before_core_start(at)
-        };
-        match before {
-            Ok(false) => {}
+        match self.deliveries.of(At::Pipe(at)) {
+            Some(Delivery::Remade) => {}
             // Delivered from its recorded content: the replayed Core,
-            // restored after it wrote it, does not write it again.
-            Ok(true) => {
+            // restored after it wrote it, or a dump's copy of whose log lost
+            // its `send`, does not write it again.
+            Some(Delivery::Recorded) => {
                 let Some(reader) = self.readers.get_mut(&turn.process) else {
                     self.world(turn.process)
                         .wrong("a message to a reader the replay never started");
@@ -499,8 +460,13 @@ impl Replay {
                 self.written(turn.process, written);
                 return;
             }
-            Err(miss) => {
-                self.world(turn.process).wrong(miss);
+            // Listed as the recording loaded.
+            Some(Delivery::Broken(_)) => return,
+            other => {
+                self.world(turn.process).wrong(format_args!(
+                    "a message at place {} that a replayed turn took, delivered as {other:?}",
+                    at.place
+                ));
                 return;
             }
         }
@@ -562,8 +528,8 @@ impl Replay {
     }
 
     /// Holds what a reader wrote to Core against Core's recorded
-    /// `receive` of it, for Core's `take`; what Core never read waits for
-    /// the replay's end, by when Core may have closed its pipe.
+    /// `receive` of it, for Core's `take`; one Core never read is left as
+    /// its delivery says ([`Deliveries`]).
     fn written(&mut self, process: usize, written: Written) {
         let Some(child) = self.processes.get(process).map(|process| process.id) else {
             return;
@@ -580,7 +546,6 @@ impl Replay {
                 place,
             };
             let Some((line, recorded)) = receive_of(&self.processes, at) else {
-                self.unread.push(Unread { process, at });
                 continue;
             };
             if Some(&replayed) != recorded.as_ref() {
@@ -588,7 +553,7 @@ impl Replay {
                     "a message to Core at place {place} differs: replayed {replayed}"
                 ));
             }
-            self.to_core.insert(line, message);
+            self.to_core.insert(line, (at, message));
         }
     }
 

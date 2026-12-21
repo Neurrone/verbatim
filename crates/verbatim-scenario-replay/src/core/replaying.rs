@@ -52,10 +52,6 @@ pub(super) struct Replaying {
     pub(super) tickets: BTreeMap<PeerGeneration, LaunchTicket>,
     pub(super) children: Children,
     pub(super) hook: Hook,
-    /// The readers' logs the replay runs, each with the place of its first
-    /// message to Core the replayed reader writes again: those after its
-    /// root part, or all from its start.
-    pub(super) senders: BTreeMap<LogId, NonZeroU32>,
     /// The number of the line the turn under way began at.
     pub(super) at: u64,
     /// The processes Core ignores, which it never opens, held from the

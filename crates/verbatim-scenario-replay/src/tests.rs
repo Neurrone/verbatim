@@ -5,11 +5,11 @@ use std::rc::Rc;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 
-use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
+use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Gap, Kind, Line};
 use verbatim_recording::memory::Memory;
 
-use super::{lost, read_past};
+use super::lost;
 use crate::judge::Judge;
 use crate::recording::Process;
 
@@ -48,47 +48,6 @@ fn a_gap_is_a_miss() {
         "{:?}",
         judge.misses
     );
-}
-
-/// The place `place` on the pipe to Core of the reader of process id `pid`.
-fn at(pid: u32, place: u32) -> PipePlace {
-    PipePlace {
-        pipe: PipeId {
-            child: LogId::Reader {
-                role: ReaderRole::Listener,
-                pid: NonZeroU32::new(pid).unwrap(),
-                generation: NonZeroU32::MIN,
-                peer: NonZeroU64::MIN,
-            },
-            dir: Dir::ToCore,
-        },
-        place: NonZeroU32::new(place).unwrap(),
-    }
-}
-
-/// Core's log `core` with a `receive` of the message at `at`.
-fn received(mut core: Process, at: PipePlace) -> Process {
-    use verbatim_recording::line::{Json, Receive};
-    let last = core.lines.last().unwrap().clone();
-    core.lines.push(Line {
-        kind: Kind::Receive(Receive {
-            at,
-            item: Json::of(&serde_json::json!({})).unwrap(),
-        }),
-        ..last
-    });
-    core
-}
-
-/// Core read past a message where its log holds a later one of the same
-/// pipe's, which it reads in order; one it read none after was in flight as
-/// either process ended, or dropped with its pipe.
-#[test]
-fn core_read_past_a_message_only_where_it_read_a_later_one_of_its_pipes() {
-    let core = received(received(written(), at(7, 1)), at(8, 3));
-    assert!(!read_past(&core, at(7, 2)), "in flight");
-    let past = received(written(), at(7, 3));
-    assert!(read_past(&past, at(7, 2)), "read past");
 }
 
 /// A thread whose `thread` line a dump's window lost is named by the root

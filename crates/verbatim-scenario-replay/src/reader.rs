@@ -67,6 +67,8 @@ use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Untaken};
 
 use crate::caught::{Caught, catching, judged};
+use crate::delivery::Delivery;
+use crate::delivery::table::At;
 use crate::recording::{ReaderThread, TurnEnd};
 use crate::world::{Turns, World};
 
@@ -628,37 +630,69 @@ where
         }
     }
 
-    /// What its root takes at the `take` at `place`: what a replayed
-    /// thread handed it, or, where the turn that handed it began before its
-    /// thread's start point, which the replay does not run, the recorded
-    /// `send`'s content, read back, as is the word of a worker that could not
-    /// start. Anything else no replayed thread made is a departure.
+    /// What its root takes at the `take` at `place`, as the hand-off's
+    /// delivery says ([`crate::delivery::table::Deliveries`]): what a
+    /// replayed thread handed it, where the replay makes it again, or the
+    /// recorded `send`'s content, read back, where its sending turn is not
+    /// run, as a turn before its thread's start point or the word of a worker
+    /// that could not start is not. One the replay should have made and did
+    /// not is a departure; a broken one was listed as the recording loaded.
     fn given_at(&mut self, place: usize) -> Option<Item<Element, R::Sent>> {
         let sent = self.sent_by(place);
-        if let Some(item) = sent.and_then(|sent| self.given.remove(&sent)) {
-            return Some(item);
+        let delivery = {
+            let world = self.world.borrow();
+            let process = world.process();
+            let number = match process.lines.get(place).map(|line| &line.kind) {
+                Some(Kind::Take(Take::Line(number))) => Some(number.get()),
+                _ => None,
+            };
+            number.and_then(|number| world.delivery(At::Line(process.id, number)))
+        };
+        match delivery {
+            Some(Delivery::Remade) => {
+                let given = sent.and_then(|sent| self.given.remove(&sent));
+                if given.is_none() {
+                    self.world.borrow().differs(format_args!(
+                        "{} took line {sent:?}, which no replayed thread made",
+                        R::Sent::NAME
+                    ));
+                }
+                given
+            }
+            Some(Delivery::Recorded) => self.recorded_at(place, sent),
+            Some(Delivery::Broken(_)) => None,
+            other => {
+                self.world.borrow().wrong(format_args!(
+                    "{}'s take at place {place} is delivered as {other:?}",
+                    R::Sent::NAME
+                ));
+                None
+            }
         }
+    }
+
+    /// The content of the `send` at `sent` that the `take` at `place`
+    /// names, read back, for a hand-off delivered from its recorded content.
+    fn recorded_at(&mut self, place: usize, sent: Option<usize>) -> Option<Item<Element, R::Sent>> {
         let read = self
             .recorded_send(place)
             .ok_or_else(|| "it names no hand-off".to_owned())
             .and_then(|content| restored::item(&content));
-        // Windows' own failure, which a worker the reader started tells
-        // outside any turn, its end perhaps sent by then but never taken: the
-        // recording's, as a contained panic is.
-        let unstarted = matches!(&read, Ok(Item::Unstarted(worker, _))
-            if self.bench.runs_worker(*worker));
-        let before = sent.is_some_and(|sent| self.world.borrow().turn_before_start(sent));
-        if !unstarted && !before {
-            // Forgotten, so that no element of it strays.
+        // Windows' own failure, which a worker tells outside any turn: the
+        // replayed root must have started that worker.
+        if let Ok(Item::Unstarted(worker, _)) = &read
+            && !self.bench.runs_worker(*worker)
+        {
             std::mem::forget(read);
             self.world.borrow().differs(format_args!(
-                "{} took line {sent:?}, which no replayed thread made",
+                "{} took line {sent:?}, the word of a worker the replayed root never started",
                 R::Sent::NAME
             ));
             return None;
         }
         match read {
             Ok(item) => {
+                let before = sent.is_some_and(|sent| self.world.borrow().turn_before_start(sent));
                 if before {
                     self.recorded = self.recorded.saturating_add(1);
                 } else if let Some(sent) = sent {

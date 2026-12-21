@@ -152,6 +152,7 @@ impl ReaderStart {
     }
 
     /// The start point of `thread`: its own, or the process's.
+    #[cfg(test)]
     pub(crate) fn of_thread(&self, thread: ThreadNo) -> ThreadStart {
         let own = self.threads.get(&thread).copied();
         own.unwrap_or(ThreadStart::At(self.process))

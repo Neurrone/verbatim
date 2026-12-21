@@ -24,6 +24,8 @@ use verbatim_recording::threads;
 
 use super::read_back::Waking;
 use super::{Core, Started, State, Stopped};
+use crate::delivery::Delivery;
+use crate::delivery::table::At;
 use crate::judge::Judge;
 use crate::recording::Process;
 use crate::world::World;
@@ -76,7 +78,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
     };
-    let from = (super::From::Start, false, std::collections::BTreeMap::new());
+    let from = (super::From::Start, false);
     let mut core = Core::new((log, thread), world, started, from).unwrap();
     assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
     let misses = judge.borrow().misses.clone();
@@ -141,7 +143,7 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
         ready: None,
         frequency: std::num::NonZeroU64::MIN,
     };
-    let from = (super::From::Start, false, std::collections::BTreeMap::new());
+    let from = (super::From::Start, false);
     world.borrow_mut().from_start(thread);
     let mut core = Core::new((id, thread), world, started, from).unwrap();
     let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
@@ -217,6 +219,7 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         unreachable!("a take");
     };
     let thread = *process.threads.keys().next().unwrap();
+    let received_at = receive.at;
     let process = Rc::new(process);
     // The reader's turn is replayed, and wrote nothing or its message, or is
     // not replayed.
@@ -239,8 +242,14 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
             ready: None,
             frequency: std::num::NonZeroU64::MIN,
         };
-        let senders = replayed.then_some((child, one)).into_iter().collect();
-        let from = (super::From::Start, false, senders);
+        let delivery = if replayed {
+            Delivery::Remade
+        } else {
+            Delivery::Recorded
+        };
+        let deliveries = [(At::Pipe(received_at), delivery)].into_iter().collect();
+        world.borrow_mut().deliver(Rc::new(deliveries));
+        let from = (super::From::Start, false);
         let mut core = Core::new((id, thread), world, started, from).unwrap();
         let taken = core.shell.read_back(&take, written);
         assert!(
@@ -309,7 +318,7 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
         ready: None,
         frequency: std::num::NonZeroU64::MIN,
     };
-    let from = (super::From::Start, false, std::collections::BTreeMap::new());
+    let from = (super::From::Start, false);
     let mut core = Core::new((id, thread), world, started, from).unwrap();
     let (stepped, unfinished) = (listener_pipe(&core), listener_pipe(&core));
 

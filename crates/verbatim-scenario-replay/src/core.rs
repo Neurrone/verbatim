@@ -5,7 +5,6 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{Reducer, ToChild};
@@ -29,7 +28,7 @@ use breaking::Breaking;
 use finished::Finished;
 use read_back::Waking;
 pub(crate) use read_back::{
-    awaits_idle, ends_unwaited, launched, may_drain_keys, posted_from_outside,
+    awaits_idle, closes, ends_unwaited, launched, may_drain_keys, posted_from_outside,
 };
 use replaying::Replaying;
 pub use started::{Started, core_start, started};
@@ -132,9 +131,7 @@ pub struct Core {
 
 impl Core {
     /// Core of log `log`, whose thread is `thread`, over `world`, from
-    /// `from`, with the checkpoint check when `restores`, and with the
-    /// readers' logs the replay runs, `senders`, each with the place of its
-    /// first message to Core the replayed reader writes again.
+    /// `from`, with the checkpoint check when `restores`.
     ///
     /// # Errors
     ///
@@ -143,7 +140,7 @@ impl Core {
         (log, thread): (LogId, ThreadNo),
         world: Rc<RefCell<World>>,
         started: Started,
-        (from, restores, senders): (From, bool, BTreeMap<LogId, NonZeroU32>),
+        (from, restores): (From, bool),
     ) -> Result<Self, verbatim_model::GestureParseError> {
         // A Core whose ignored processes the recording does not hold never
         // starts: its replay listed the miss, which fails it. From a root
@@ -173,7 +170,6 @@ impl Core {
                 tickets: BTreeMap::new(),
                 children: replaying::Children::default(),
                 hook,
-                senders,
                 at: 0,
                 ignored,
                 outbox: Vec::new(),
@@ -238,7 +234,7 @@ impl Core {
     /// Runs the turn Core's thread's line at `place` begins: a key the hook
     /// decided, or a `take`, given what the replayed readers wrote to Core's
     /// pipes, by the place of each message's `receive`.
-    pub fn woken(&mut self, place: usize, received: &mut BTreeMap<usize, FromChild>) {
+    pub fn woken(&mut self, place: usize, received: &mut BTreeMap<usize, (PipePlace, FromChild)>) {
         self.shell.begin(self.thread, place);
         match self.shell.line(place) {
             // From a later root part, the hook is not run again.
@@ -269,7 +265,8 @@ impl Core {
                         .borrow()
                         .process()
                         .place(number.get())
-                        .and_then(|sent| received.remove(&sent)),
+                        .and_then(|sent| received.remove(&sent))
+                        .map(|(_, message)| message),
                     Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer => None,
                 };
                 self.take(&take, message);

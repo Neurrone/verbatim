@@ -311,6 +311,7 @@ fn replayed(log: Log) -> Replay {
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::clone(&process), Rc::clone(&judge));
     world.start_threads(start.process, start.threads());
+    world.deliver_own();
     let world = Rc::new(RefCell::new(world));
     let started = Start::Listener {
         ignored: Vec::new(),

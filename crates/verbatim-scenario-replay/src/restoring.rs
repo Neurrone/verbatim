@@ -10,21 +10,9 @@ use verbatim_recording::line::Kind;
 
 use crate::reader::Reader;
 use crate::starts::ReaderFrom;
-use crate::{Again, Replay, Turn, origin_of};
+use crate::{Again, Replay, origin_of};
 
 impl Replay {
-    /// Whether `turn` is a reader's that begins before its thread's start
-    /// point, which the replay does not run: what it made is in the
-    /// restored reader's state, or delivered from its recorded content. A
-    /// reader the replay does not run has none it runs.
-    pub(crate) fn before_reader_start(&self, turn: Turn) -> bool {
-        match self.readers_at.get(&turn.process) {
-            None => false,
-            Some(ReaderFrom::Unrun(_)) => true,
-            Some(ReaderFrom::Checkpoint(start)) => !start.of_thread(turn.thread).runs(turn.place),
-        }
-    }
-
     /// Whether the replay does not run the reader `process` at all, so that
     /// nothing its log holds is held against the replay but the reason, which
     /// is listed.
