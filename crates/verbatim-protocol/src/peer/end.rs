@@ -186,6 +186,20 @@ pub const SHUTDOWN_LIMIT: Duration = Duration::from_secs(21);
 /// (ADR 0010, "The guardian").
 pub const TERMINATED_BOUND: Duration = Duration::from_secs(2);
 
+/// How long the end of a hung child waits for the child's snapshot, and a dump
+/// for a snapshot still being taken (`docs/design/crash-dumps.md`, "3. Who
+/// owns what, and the order of the ends"). A snapshot takes about 3
+/// milliseconds.
+pub const SNAPSHOT_LIMIT: Duration = Duration::from_millis(500);
+
+/// How long a child that asked its parent for a snapshot has to end itself
+/// once it is answered, before its parent ends it.
+pub const CRASH_EXIT_BOUND: Duration = Duration::from_secs(2);
+
+/// The exit code of a fast fail, `STATUS_STACK_BUFFER_OVERRUN`, which
+/// `__fastfail` ends a process with and which runs no exception filter.
+pub const FAST_FAIL: u32 = 0xC000_0409;
+
 /// Every deliberate end of Core's process, each with its fixed exit code,
 /// the codes Core's shell has always ended with
 /// (ADR 0010, "The guardian").

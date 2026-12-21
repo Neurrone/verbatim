@@ -269,11 +269,11 @@ impl Guardian<'_> {
                 return Ok(phase);
             }
         };
-        let Answered {
-            record,
-            snapshot,
-            told,
-        } = core.link.crash.answer(&core.process, core.pid.get());
+        let (process, pid) = (&core.process, core.pid.get());
+        let (Answered { record, snapshot }, told) = core
+            .link
+            .crash
+            .answer(|| Snapshot::capture(process, pid), |answered| answered);
         log::defect!(
             Category::Processes,
             pid = core.pid,

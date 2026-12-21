@@ -13,7 +13,9 @@ use std::path::PathBuf;
 
 use verbatim_core_rewrite::{ChildKind, LaunchTicket};
 use verbatim_live::core_shell::door::launch::EVENT_PIPE_BUFFER;
-use verbatim_live::core_shell::door::launch::{ChildEnds, ChildSpec, Kept, launch_kept};
+use verbatim_live::core_shell::door::launch::{
+    ChildEnds, ChildSpec, CrashLink, Kept, ReaderGiven, launch_kept,
+};
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
 use verbatim_live::core_shell::door::launch::{
     GenerationRecording, Recording, SectionValue, trace,
@@ -35,8 +37,9 @@ pub struct Resources {
     commands: OwnedHandle,
     /// Core's end of the pipe the child writes messages to.
     messages: OwnedHandle,
-    /// The child, its job and its process.
-    child: Kept,
+    /// The child, its job and its process, boxed so that the item that
+    /// carries it stays small.
+    child: Box<Kept>,
     /// Which pair its messages are of.
     kind: ChildKind,
 }
@@ -57,7 +60,7 @@ impl Resources {
     /// A launched child's resources, from its parts, for a test that
     /// launches its own child.
     #[cfg(test)]
-    pub(crate) const fn of_parts(
+    pub(crate) fn of_parts(
         commands: OwnedHandle,
         messages: OwnedHandle,
         child: Kept,
@@ -66,7 +69,7 @@ impl Resources {
         Self {
             commands,
             messages,
-            child,
+            child: Box::new(child),
             kind,
         }
     }
@@ -75,7 +78,7 @@ impl Resources {
     /// end, the child and its kind.
     #[must_use]
     pub fn into_parts(self) -> (OwnedHandle, OwnedHandle, Kept, ChildKind) {
-        (self.commands, self.messages, self.child, self.kind)
+        (self.commands, self.messages, *self.child, self.kind)
     }
 }
 
@@ -148,9 +151,9 @@ impl Launcher {
     /// How a reader is handed its recording: traced in a run that does
     /// not record, whether or not Core's own section was made, since the
     /// reader's parent, Core's shell, makes the reader's.
-    fn handed(&self, role: ReaderRole, generation: ReaderGeneration) -> Handed {
+    fn handed(&self) -> Handed {
         match &self.recording {
-            GenerationRecording::DoesNotRecord => Handed::Traced { role, generation },
+            GenerationRecording::DoesNotRecord => Handed::Traced,
             GenerationRecording::Records { folder, .. } => Handed::Recorded(folder.clone()),
         }
     }
@@ -170,7 +173,7 @@ impl Launcher {
             ChildKind::Listener => ReaderRole::Listener,
             ChildKind::Outpost => ReaderRole::Outpost,
         };
-        let handed = self.handed(role, readers);
+        let handed = self.handed();
         let (exe, line, log_name) = match kind {
             ChildKind::Listener => {
                 let line = ListenerLine {
@@ -179,8 +182,9 @@ impl Launcher {
                     ignored: self.ignored.clone(),
                 };
                 let log_name = line.log_name();
-                let line: Box<Line> =
-                    Box::new(move |pipes, recording| line.command_line(pipes, recording));
+                let line: Box<Line> = Box::new(move |pipes, crash, recording| {
+                    line.command_line(pipes, crash, recording)
+                });
                 (self.listener.clone(), line, log_name)
             }
             ChildKind::Outpost => {
@@ -190,18 +194,22 @@ impl Launcher {
                     options: self.options,
                 };
                 let log_name = line.log_name();
-                let line: Box<Line> =
-                    Box::new(move |pipes, recording| line.command_line(pipes, recording));
+                let line: Box<Line> = Box::new(move |pipes, crash, recording| {
+                    line.command_line(pipes, crash, recording)
+                });
                 (self.outpost.clone(), line, log_name)
             }
         };
         let spawned = std::thread::Builder::new()
             .name(format!("verbatim-launch-{}", generation.0.0))
-            .spawn(move || match start(&exe, (&*line, handed), &log_name, kind) {
+            .spawn(move || {
+                let reader = (kind, role, readers);
+                match start(&exe, (&*line, handed), &log_name, reader) {
                 Ok(resources) => reply.launched(resources),
                 Err(error) => {
                     log::warning!(Category::Processes, ?generation, exe = %exe.display(), %error,
                         "a child could not be launched");
+                }
                 }
             });
         if let Err(error) = spawned {
@@ -215,47 +223,48 @@ impl Launcher {
     }
 }
 
-/// A reader's command line, given its pipes and its recording.
-type Line = dyn Fn(Pipes, &Recording<SectionValue>) -> OsString + Send;
+/// A reader's command line, given its pipes, its crash link's argument and its
+/// recording.
+type Line = dyn Fn(Pipes, Option<&str>, &Recording<SectionValue>) -> OsString + Send;
 
 /// How a reader is handed its recording.
 enum Handed {
     /// Recorded, into the recording's folder.
     Recorded(PathBuf),
-    /// Traced, into a section its launch makes, holding the log of the
-    /// reader of `role` and `generation`.
-    Traced {
-        role: ReaderRole,
-        generation: ReaderGeneration,
-    },
+    /// Traced, into a section its launch makes.
+    Traced,
 }
 
-/// Makes the child's pipes and, when it is traced, its section, and starts
-/// it in a job of its own. A section that cannot be made leaves the child
-/// untraced, with a warning (`docs/design/trace.md`, "Failures").
+/// Makes the child's pipes, its crash link and, when it is traced, its
+/// section, and starts it in a job of its own. A section that cannot be made
+/// leaves the child untraced (`docs/design/trace.md`, "Failures"), and a link
+/// that cannot be made leaves it unlinked, each with a warning.
 fn start(
     exe: &std::path::Path,
     (line, handed): (&Line, Handed),
     log_name: &ProcessName,
-    kind: ChildKind,
+    (kind, role, generation): (ChildKind, ReaderRole, ReaderGeneration),
 ) -> std::io::Result<Resources> {
     let (commands, theirs_in) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
-    let (recording, ring) = match handed {
+    let (recording, section) = match handed {
         Handed::Recorded(folder) => (Recording::Recorded { folder }, None),
-        Handed::Traced { role, generation } => {
-            trace::section().map_or((Recording::Off, None), |section| {
-                let value = SectionValue::of(&section);
-                let ring = trace::ReaderRing {
-                    section,
-                    role,
-                    generation,
-                };
-                (Recording::Traced { section: value }, Some(ring))
-            })
-        }
+        Handed::Traced => trace::section().map_or((Recording::Off, None), |section| {
+            let value = SectionValue::of(&section);
+            (Recording::Traced { section: value }, Some(section))
+        }),
     };
-    let arguments = |pipe_in, pipe_out| line(Pipes { pipe_in, pipe_out }, &recording);
+    let crash = CrashLink::new()
+        .map_err(|error| {
+            log::warning!(
+                Category::Processes,
+                %error, "a child's crash link could not be made; a crash leaves no call stacks"
+            );
+        })
+        .ok();
+    let linked = crash.as_ref().map(CrashLink::argument);
+    let arguments =
+        |pipe_in, pipe_out| line(Pipes { pipe_in, pipe_out }, linked.as_deref(), &recording);
     let spec = ChildSpec {
         exe,
         arguments: &arguments,
@@ -265,7 +274,13 @@ fn start(
         commands: theirs_in,
         messages: theirs_out,
     };
-    let child = launch_kept(&spec, ends, ring)?;
+    let given = ReaderGiven {
+        role,
+        generation,
+        section,
+        crash,
+    };
+    let child = launch_kept(&spec, ends, given)?;
     log::info!(
         Category::Processes,
         pid = child.pid.get(), exe = %exe.display(), "a child was launched"
@@ -273,7 +288,7 @@ fn start(
     Ok(Resources {
         commands,
         messages,
-        child,
+        child: Box::new(child),
         kind,
     })
 }

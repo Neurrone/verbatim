@@ -218,12 +218,60 @@ pub(super) fn assert_the_panicking_request(names: &Names, folders: &[PathBuf]) {
     }
 }
 
+/// The `at`th little-endian 32-bit word from byte `from` of a minidump.
+fn word(bytes: &[u8], from: usize, at: usize) -> u32 {
+    let at = from + 4 * at;
+    u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"))
+}
+
+/// Where the stream of `kind` begins in a minidump, by its directory
+/// (`MINIDUMP_HEADER`, `MINIDUMP_DIRECTORY`).
+fn stream(bytes: &[u8], kind: u32) -> Option<usize> {
+    assert!(bytes.starts_with(b"MDMP"), "it is no minidump");
+    let directory = usize::try_from(word(bytes, 0, 3)).expect("an offset");
+    (0..usize::try_from(word(bytes, 0, 2)).expect("a count"))
+        .map(|entry| directory + 12 * entry)
+        .find(|&entry| word(bytes, entry, 0) == kind)
+        .map(|entry| usize::try_from(word(bytes, entry, 2)).expect("an offset"))
+}
+
+/// The thread and the code of a minidump's `ExceptionStream`.
+fn exception_in(bytes: &[u8]) -> Option<(u32, u32)> {
+    stream(bytes, 6).map(|at| (word(bytes, at, 0), word(bytes, at, 2)))
+}
+
+/// The ids of a minidump's `ThreadListStream`, 48 bytes each.
+fn threads_in(bytes: &[u8]) -> Vec<u32> {
+    let at = stream(bytes, 3).expect("a thread list");
+    (0..usize::try_from(word(bytes, at, 0)).expect("a count"))
+        .map(|thread| word(bytes, at + 4 + 48 * thread, 0))
+        .collect()
+}
+
 /// A reader of `role` crashed: Core's shell dumped its section, ended,
-/// with Core's, live, each ring holding its own process's start lines.
-pub(super) fn assert_a_reader_s_dump(guardian: &mut Guardian, names: &Names, role: &str) {
+/// with Core's, live, each ring holding its own process's start lines, and,
+/// where it ran its exception filter, its minidump of the dump's name, whose
+/// exception is `exception` on one of its threads.
+pub(super) fn assert_a_reader_s_dump(
+    guardian: &mut Guardian,
+    names: &Names,
+    role: &str,
+    exception: Option<u32>,
+) {
     guardian.expect("a dump was written");
     let folders = names.folders("trace-");
     let folder = folders.first().expect("a dump of the trace");
+    let minidump = PathBuf::from(format!("{}.dmp", folder.display()));
+    let found = minidump.exists().then(|| {
+        let bytes = std::fs::read(&minidump).expect("the minidump");
+        let (thread, code) = exception_in(&bytes).expect("an exception stream");
+        assert!(
+            threads_in(&bytes).contains(&thread),
+            "{thread} is no thread of it"
+        );
+        code
+    });
+    assert_eq!(found, exception, "{}", minidump.display());
     let record = record(folder);
     let core = record
         .sections

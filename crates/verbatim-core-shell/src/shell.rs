@@ -417,7 +417,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Shell for CoreShell<W, D>
             Waking::Item(Item::LaunchFailed(ticket)) => vec![Input::LaunchFailed(ticket)],
             Waking::Item(Item::Exited(exit)) => self.exited(&exit),
             Waking::Item(Item::ProgramExited(run)) => self.program_exited(run),
-            Waking::Item(Item::Unwaited(generation)) => self.unwaited(generation),
+            Waking::Item(Item::Unwaited(generation)) => Self::unwaited(generation),
             Waking::Item(Item::Ended(generation) | Item::Unjoined(generation)) => {
                 vec![Input::PipeEnded(generation)]
             }
@@ -757,5 +757,7 @@ fn start_io(core: CoreInbox) -> std::io::Result<Inbox<ReadControl<FromChild>>> {
 #[path = "control_tests.rs"]
 mod control_tests;
 
+#[cfg(test)]
+mod crash_tests;
 #[cfg(test)]
 mod tests;

@@ -27,7 +27,7 @@ use verbatim_process::guardian::job::start_outside_jobs;
 use verbatim_process::recording::args::Recording;
 use verbatim_process::recording::dump::{Destination, Dump, Kind as DumpKind, Named, ToCopy};
 use verbatim_process::recording::start::{Build, Starting, start};
-use verbatim_process::recording::trace::{ReaderRing, SectionValue, Traced};
+use verbatim_process::recording::trace::{SectionValue, Traced};
 use verbatim_recording::blob::Hash;
 use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, SlotRecord, ring_file};
 use verbatim_recording::files::Disk;
@@ -385,7 +385,7 @@ fn child_starts_traced() {
 fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
     use std::os::windows::io::{AsRawHandle as _, OwnedHandle};
     use verbatim_process::overlapped::{End, Flow, pipe};
-    use verbatim_process::{ChildEnds, ChildSpec, launch_kept};
+    use verbatim_process::{ChildEnds, ChildSpec, ReaderGiven, launch_kept};
     use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::WaitForSingleObject;
 
@@ -407,12 +407,13 @@ fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
         core: NonZeroU32::MIN,
         peer: NonZeroU64::MIN,
     };
-    let ring = ReaderRing {
-        section,
+    let given = ReaderGiven {
         role: ReaderRole::Outpost,
         generation,
+        section: Some(section),
+        crash: None,
     };
-    let kept = launch_kept(&spec, ends, Some(ring)).expect("the child starts");
+    let kept = launch_kept(&spec, ends, given).expect("the child starts");
     let process = OwnedHandle::from(kept.process);
     #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
     // SAFETY: the child's process handle, open while `process` lives.

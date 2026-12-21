@@ -109,12 +109,12 @@ impl Windows for NoWindows {
 
 /// A detached shell on a pipe of the test's own, which sets `ready` at
 /// readiness.
-fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached> {
+pub(super) fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached> {
     detached_into(ready, verbatim_recording::recorder::unrecorded())
 }
 
 /// A launcher of the readers' executables in `folder`.
-fn launcher(folder: &std::path::Path) -> Launcher {
+pub(super) fn launcher(folder: &std::path::Path) -> Launcher {
     Launcher::beside(
         folder,
         (OutpostOptions::default(), false),
@@ -195,13 +195,13 @@ fn readiness_sets_the_named_event() {
 /// A child pinging for a second, launched in a job of its own as a
 /// reader is, over pipes whose ends Core keeps: its commands' end, its
 /// messages' end and the child.
-fn pinging() -> (
+pub(super) fn pinging() -> (
     std::os::windows::io::OwnedHandle,
     std::os::windows::io::OwnedHandle,
     verbatim_live::core_shell::door::launch::Kept,
 ) {
     use verbatim_live::core_shell::door::launch::{
-        ChildEnds, ChildSpec, EVENT_PIPE_BUFFER, End, Flow, launch_kept, pipe,
+        ChildEnds, ChildSpec, EVENT_PIPE_BUFFER, End, Flow, ReaderGiven, launch_kept, pipe,
     };
     let (commands, theirs_in) =
         pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped).expect("a pipe");
@@ -217,7 +217,16 @@ fn pinging() -> (
         commands: theirs_in,
         messages: theirs_out,
     };
-    let child = launch_kept(&spec, ends, None).expect("ping starts");
+    let given = ReaderGiven {
+        role: verbatim_recording::ids::ReaderRole::Outpost,
+        generation: verbatim_model::ReaderGeneration {
+            core: std::num::NonZeroU32::MIN,
+            peer: std::num::NonZeroU64::MIN,
+        },
+        section: None,
+        crash: None,
+    };
+    let child = launch_kept(&spec, ends, given).expect("ping starts");
     (commands, messages, child)
 }
 
@@ -600,7 +609,7 @@ fn an_exit_held_before_the_quit_is_kept() {
 
 /// The folder above this test that holds the readers' executables, built
 /// first with `cargo build -p verbatim-reader-windows --bins`.
-fn readers() -> std::path::PathBuf {
+pub(super) fn readers() -> std::path::PathBuf {
     let test = std::env::current_exe().expect("the test's own path");
     let folder = test
         .ancestors()
@@ -610,7 +619,7 @@ fn readers() -> std::path::PathBuf {
 }
 
 /// The inputs the shell gives until one is wanted, which `wanted` takes.
-fn until<T>(
+pub(super) fn until<T>(
     shell: &mut CoreShell<NoWindows, Detached>,
     mut wanted: impl FnMut(Input) -> Option<T>,
 ) -> T {

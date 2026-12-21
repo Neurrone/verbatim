@@ -39,6 +39,7 @@ pub mod link {
 pub mod launch {
     pub use verbatim_process::arguments::rewrite::{ListenerLine, OutpostLine};
     pub use verbatim_process::arguments::{GENERATION, OutpostOptions, Pipes};
+    pub use verbatim_process::crash::CrashLink;
     pub use verbatim_process::overlapped::{End, Flow, pipe};
     pub use verbatim_process::recording::args::{
         CoreRecording, GenerationRecording, Recorded, Recording, Refused, set_once,
@@ -46,13 +47,13 @@ pub mod launch {
     pub use verbatim_process::recording::start::{Build, Starting};
     pub use verbatim_process::recording::trace::{self, DUMPS, InheritedSection, SectionValue};
     pub use verbatim_process::transport::EVENT_PIPE_BUFFER;
-    pub use verbatim_process::{ChildEnds, ChildSpec, Kept, launch_kept};
+    pub use verbatim_process::{ChildEnds, ChildSpec, Kept, ReaderGiven, launch_kept};
 }
 
 /// Core's shell's dumps (`docs/design/trace.md`, "4. Dumps"): what a dump
 /// holds, where it goes and the one thread that writes each.
 pub mod dump {
-    pub use verbatim_process::crash::{DumpWriter, WriterEnd};
+    pub use verbatim_process::crash::{Asked, CrashWatch, DumpWriter, Minidump, Stacks, WriterEnd};
     pub use verbatim_process::recording::dump::{Destination, Dump, Kind, Named, ToCopy};
     pub use verbatim_process::recording::trace::Traced;
 }

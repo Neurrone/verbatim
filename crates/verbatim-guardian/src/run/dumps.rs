@@ -9,10 +9,10 @@ use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
 use verbatim_log::{self as log, Category};
-use verbatim_process::crash::{CrashRecord, Minidump, Snapshot, WriterEnd};
+use verbatim_process::crash::{CrashRecord, Minidump, Snapshot, Stacks, WriterEnd};
 use verbatim_process::recording::dump::{Destination, Dump, Kind, Named, ToCopy};
 use verbatim_process::recording::trace::Traced;
-use verbatim_protocol::peer::end::{CoreEnd, CoreExit};
+use verbatim_protocol::peer::end::{CoreEnd, CoreExit, FAST_FAIL};
 use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
 
 use super::Guardian;
@@ -42,10 +42,6 @@ pub(super) const fn exit_reason(exit: CoreExit) -> &'static str {
         CoreExit::Unread => "unread",
     }
 }
-
-/// The exit code of a fast fail, `STATUS_STACK_BUFFER_OVERRUN`, which
-/// `__fastfail` ends a process with.
-const FAST_FAIL: u32 = 0xC000_0409;
 
 impl Guardian<'_> {
     /// The dump of the Core `pid`, which ended for `ended`, of its minidump
@@ -111,8 +107,7 @@ pub(super) fn minidump(
     match snapshot {
         Ok(snapshot) => Some(Minidump {
             name: CrashDump::new(DumpedProcess::core(pid, generation), reason),
-            snapshot,
-            record,
+            stacks: Stacks::Taken { snapshot, record },
         }),
         Err(code) => {
             log::defect!(

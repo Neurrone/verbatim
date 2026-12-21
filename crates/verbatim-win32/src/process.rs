@@ -261,8 +261,9 @@ impl From<QueryHandle> for Exiting {
     }
 }
 
-/// What an [`ExitWait`] calls at its process's exit, on a thread of
-/// Windows' pool: it posts to its owner's inbox and does nothing else.
+/// What an [`ExitWait`] calls at its process's exit, or its event's set, on a
+/// thread of Windows' pool: it posts to its owner's inbox, or does bounded
+/// work that needs none of its owner's records, such as a child's snapshot.
 type Told = Box<dyn Fn() + Send + Sync>;
 
 /// A wait for a process's exit on Windows' thread pool, armed once: at the
@@ -278,6 +279,11 @@ pub struct ExitWait {
     /// The process, whose handle the pool waits on while the wait lives.
     _process: Exiting,
 }
+
+// SAFETY: the pool's wait is the process's, not a thread's, and may be
+// disarmed and closed on any thread; the box behind `told` is `Send` and
+// `Sync`, and the value that owns it frees it once.
+unsafe impl Send for ExitWait {}
 
 impl std::fmt::Debug for ExitWait {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

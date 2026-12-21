@@ -1,6 +1,6 @@
 # A crashed child's call stacks
 
-When a process Core started crashes natively, Core saves a minidump of it beside its trace, as the guardian does for Core. The child is a reader today and an extension host later; nothing here assumes which. It is reviewed, and built in the order of "Steps", which says what is built. Code is named as it was at 43a379dda, before the steps. "Measured" means the program in "Measurements".
+When a process Core started crashes natively, Core saves a minidump of it beside its trace, as the guardian does for Core. The child is a reader today and an extension host later; nothing here assumes which. "Steps" says what is built and what of the last step remains. "Measured" means the program in "Measurements".
 
 **Speech:** no words change in any sequence. After a crash the replacement starts later by the snapshot, about 3 ms. No NVDA behaviour is ported.
 
@@ -20,11 +20,11 @@ When a process Core started crashes natively, Core saves a minidump of it beside
 2. The child's exception filter, as now in Core, claims the record, writes it and sets `asked`. It then waits for `taken`, its parent's end or 2 seconds, whichever is first, and ends itself with the exception's code.
 3. Core holds a **crash watch** for each child: one armed wait on `asked` on Windows' thread pool, the mechanism that already waits for the readers' exits (`ExitWait`, `Exiting::event`, `crates/verbatim-win32/src/process.rs`). **Its callback is the only place a snapshot is taken.** It sends the snapshot, or that there is none, to the watch's channel, then sets `taken`.
 4. The child exits. Its exit reaches Core exactly as today, and Core's shell moves the watch to the dump thread with the trace's sections. That thread writes the `.dmp` and the trace under one name.
-5. **To end a hung child,** Core's shell starts a short-lived thread, the **ender**: it sets `asked` itself, waits for `taken` for at most `SNAPSHOT_LIMIT`, 500 ms, then ends the child's job whatever came. The callback starts the same ender after a crash's snapshot, waiting up to 2 seconds for the child's exit instead.
+5. **To end a hung child,** Core's shell starts a short-lived thread, the **ender**: `asked` is set on Core's thread just before it starts, so that the child's exit always finds it set (Claude, 2026-12-21); the ender waits for `taken` for at most `SNAPSHOT_LIMIT`, 500 ms, then ends the child's job whatever came. The callback starts the same ender after a crash's snapshot, waiting up to 2 seconds for the child's exit instead.
 
 The I/O thread waits only on the pipes, and the exits are already waited for on the pool (`close_pipe`, `shell/children.rs`), so the pool is "the same means".
 
-**A blocker found by measurement:** `PssCaptureSnapshot` with `PSS_CREATE_BREAKAWAY`, which `snapshot.rs` uses, fails with access denied where the process's job does not allow breakaway. The readers' job (`JobEnd::Kept`, `launch.rs:258`) does not, so it gains `JOB_OBJECT_LIMIT_BREAKAWAY_OK` ("Security").
+`PssCaptureSnapshot` with `PSS_CREATE_BREAKAWAY`, which `snapshot.rs` uses, fails with access denied where the process's job does not allow breakaway, so the readers' job (`JobEnd::Kept`, `launch.rs`) allows it ("Security").
 
 ## 1. Shared and different
 
@@ -60,7 +60,8 @@ Shared code moves from `verbatim_process::guardian` to `verbatim_process::crash`
 
 - **Not Core's thread:** a snapshot takes 2 to 10 ms, on the speech path. **Nor the dump thread:** it may be copying 64 MB for each process while a child waits. **Nor the I/O thread:** it would stop reading every reader's messages.
 - **One dump thread, not one for each dump** (`DumpWriter`, `crates/verbatim-process/src/crash/writer.rs`): Microsoft documents DbgHelp's functions as single-threaded, and two children can crash together, so dumps never overlap each other. They can still overlap the backtrace a panic hook captures on another thread. In Core and the guardian that process is then ending; it is accepted. `DumpRecorder`'s answer travels with its dump. A dump that fails is logged and not tried again.
-- `Told`'s docs, "posts to its owner's inbox and does nothing else", change to: posts, or does bounded work that needs none of its owner's records.
+- A pool wait's call (`Told`, `crates/verbatim-win32/src/process.rs`) posts, or does bounded work that needs none of its owner's records.
+- **A dump that cannot be sent,** as when its thread cannot start, leaves the watch as it is until Core ends (`CrashWatch::abandon`): Core's thread may neither wait for a callback nor free a snapshot.
 
 ## 3. Who owns what, and the order of the ends
 
@@ -83,7 +84,7 @@ The reason travels in the exit code, so the table keeps no flag: `Unwanted` ends
 
 An exit is dumped when its end is a defect, or Core ended it and it was not unwanted, or `asked` is set. The name's reason is the end's, as now. Where the end is a clean one, which has none, it is `crashed-then-ended` if the page holds a record and `hung-then-ended` if not.
 
-The rule is the same in a recorded run, for the minidump alone: `dumps_at` admits a recording's folder as it does the dumps folder.
+A fast fail's name says `fast-fail`. The rule is the same in a recorded run, for the minidump alone (`Dumping::child_ended`).
 
 ## 4. Sequences
 
@@ -114,7 +115,7 @@ A process with no link goes on as now, so `Policy::Ends` in a synthesizer host o
 - Every part of a writer's kind is stale when it prunes, since its one thread is writing nothing then, and a new Core or guardian starts once the one before it has ended or been terminated. The exception is one copy of Verbatim run in two Windows sessions, which share its dumps folder: one's pruning can delete what the other is writing.
 - **If the record's exception cannot be read,** `MiniDumpWriteDump` fails and leaves an empty file, but the same snapshot then writes well without it (both measured). So `write_dump` borrows the snapshot, and the writer tries again with no exception and logs a warning (`write_minidump`).
 
-**In a recorded run** there is no trace, since the recording holds it, and the minidump alone goes into the recording's folder, as `crash-<log id>-<reason>.dmp` with the crashed process's own log id. A process ends once, so the name needs no time and no count, and it is never counted or deleted. It is written as `.dmp.part` and renamed whole; a part left there says that a dump was lost. How the recording lists it is in [the recording's design](../../books/dev/src/explanation/design/recording.md), "Extra files". Where a dump goes is one enum for both parents, `Destination`: the dumps folder, named, counted and pruned, or the recording's folder. The guardian picks it from `GuardianRecording`, Core from `GenerationRecording`. The guardian writes Core's minidump there today; Core has none to write until its children's step. `DumpRecorder` is answered with the recording's folder.
+**In a recorded run** there is no trace, since the recording holds it, and the minidump alone goes into the recording's folder, as `crash-<log id>-<reason>.dmp` with the crashed process's own log id. A process ends once, so the name needs no time and no count, and it is never counted or deleted. It is written as `.dmp.part` and renamed whole; a part left there says that a dump was lost. How the recording lists it is in [the recording's design](../../books/dev/src/explanation/design/recording.md), "Extra files". Where a dump goes is one enum for both parents, `Destination`: the dumps folder, named, counted and pruned, or the recording's folder. The guardian picks it from `GuardianRecording`, Core from `GenerationRecording`. The guardian writes Core's minidump there, and Core its children's. `DumpRecorder` is answered with the recording's folder.
 
 ## 7. The recording and the replay
 
@@ -145,7 +146,7 @@ A hostile child holds its own 4 KB section, two unnamed events and a handle to C
 
 | | One child | Ten outposts and the listener |
 | --- | --- | --- |
-| Handles in Core: section, two events, the wait's own, process, job | 6 | 66 |
+| Handles in Core: section, two events, its own process for the child, the wait's own, process, job | 7 | 77 |
 | Handles in the child, its section closed once mapped | 3 | 33 across them |
 | Memory: one page, mapped in both | 4 KB | 44 KB |
 | Start | 6 microseconds, at most 19, for the section, view and events | on each launch's own thread |
@@ -173,7 +174,7 @@ Each new one is shown failing once:
 2. **The move.** The crash parts to `verbatim_process::crash`, `CrashLink` with `--crash` for Core, the wait on the parent. No other change in behaviour. Built.
 3. **A recording's extra files.** Their names, the list in the database, the seal after the video's join, and Core's own minidump in the recording's folder. Built.
 4. **One writer.** `DumpWriter` for both parents, one name and count, the second try, one destination. A dump's `Minidump` holds its name, known at the exit, apart from its snapshot, so that the children's step can have the thread take the snapshot from the watch's channel. Built.
-5. **The children.** The link in the readers' lines and `launch_kept`, the watch, the ender, the bound, the job's flag, `unwaited`, the hook's call. About 400 lines and 450 of tests.
+5. **The children.** The link in the readers' lines and `launch_kept`, the watch (`crates/verbatim-process/src/crash/watch.rs`), the ender, the bound, the job's flag, `unwaited`, the hook's call. Built, but for two tests of section 10: a host's limits, and the end-to-end scenarios' `.dmp`.
 
 The filter keeps Windows Error Reporting away as it is installed (`error_reporting::keep_away`), and each process follows the setting once its line or settings are read; the move keeps that order. The readers' lines share one `common`, which holds `--windows-crash-dumps` and is where `--crash` goes.
 
@@ -183,14 +184,14 @@ Why a child is ended and the children's step touch `children.rs`, `launch.rs` an
 
 | Fact | Owner and writer | Readers |
 | --- | --- | --- |
-| Why and where a child crashed | the claiming thread, once, in the page | `CrashLink::answer`, once |
+| Why and where a child crashed | the claiming thread, once, in the page | `CrashLink::answer`, once; the dump rule at a clean exit, for the dump's reason |
 | That it asked | the `asked` event | the pool's wait; the dump rule at its exit |
 | Its snapshot | the callback, sent once | the dump thread |
 | How it ended, and whether it was unwanted | its exit code | Core's shell, once; the reducer, as `ChildEnd` |
 
 | Decision outside Core's job | Decider | Facts | Seen in order |
 | --- | --- | --- | --- |
-| Take a snapshot | the pool callback | `asked`, set by the child or the ender | yes: its wait is armed once |
+| Take a snapshot | the pool callback | `asked`, set by the child or Core, for a hung one | yes: its wait is armed once |
 | End a hung child | Core's reducer; the ender only times it | the shutdown limit | yes |
 | End a child that asked and stays | the ender | its exit, 2 seconds | yes: it waits on the process |
 | Keep a dump | Core's shell, at the exit | the exit code, `asked` | yes: the process has ended |

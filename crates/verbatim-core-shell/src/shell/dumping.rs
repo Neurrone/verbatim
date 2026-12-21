@@ -21,10 +21,13 @@ use verbatim_control::plane::{Answer, Responder};
 use verbatim_control::protocol::ReplyPayload;
 use verbatim_core_shell_logic::ExitRead;
 use verbatim_live::core_shell::door::dump::{
-    Destination, Dump, DumpWriter, Kind, Named, ToCopy, Traced, WriterEnd,
+    Asked, CrashWatch, Destination, Dump, DumpWriter, Kind, Minidump, Named, Stacks, ToCopy,
+    Traced, WriterEnd,
 };
+use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_log::{self as log, Category};
-use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd, UNWANTED_BY_CORE};
+use verbatim_protocol::peer::end::{ChildEnd, FAST_FAIL, ReaderEnd, UNWANTED_BY_CORE};
+use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
 
 /// Where Core's dumps go, as its line and its recording say.
 #[derive(Debug)]
@@ -72,6 +75,28 @@ impl Dumps {
     }
 }
 
+/// What a child leaves at its exit for its dump, taken from its entry.
+#[derive(Debug)]
+pub(super) struct Ended {
+    /// The process, as its dump names it.
+    pub(super) process: DumpedProcess,
+    /// Its trace's section.
+    pub(super) ring: Option<Traced>,
+    /// Its crash watch, none for an unlinked child.
+    pub(super) watch: Option<CrashWatch>,
+}
+
+impl Ended {
+    /// What `child` leaves, its watch taken out of it.
+    pub(super) fn of(child: &mut Kept) -> Self {
+        Self {
+            process: child.dumped,
+            ring: child.ring.clone(),
+            watch: child.watch.take(),
+        }
+    }
+}
+
 /// The shell's dumps: where they go, and the thread that writes them.
 #[derive(Debug)]
 pub(super) struct Dumping {
@@ -102,7 +127,7 @@ impl Dumping {
             }));
             return;
         }
-        let Some(dump) = self.dump("asked", copies(live, false)) else {
+        let Some(dump) = self.dump("asked", None, copies(live, false)) else {
             reply.answer(Answer::Error(NOTHING_TRACED.to_owned()));
             return;
         };
@@ -120,45 +145,63 @@ impl Dumping {
         });
     }
 
-    /// Whether a child's exit, its code read as `read`, is dumped: one that
-    /// shows a defect or that Core made of a child it wanted, in a traced
-    /// run.
-    pub(super) fn dumps_at(&self, read: ExitRead) -> bool {
-        let traced = matches!(
-            self.dumps,
-            DumpsTo::To {
-                destination: Destination::Dumps(_),
-                ..
-            }
-        );
-        traced && reason(read).is_some()
-    }
-
-    /// Dumps at a child's exit, its code read as `read`, when [`Self::dumps_at`] says so:
-    /// `ended`, the ended child's section, Core's and `live`, every live
-    /// child's, the hook's ring drained by `drain` first.
+    /// Dumps what a child left at its exit, its code read as `read`, when the
+    /// exit is dumped ([`reason`]): its minidump, where its snapshot was asked
+    /// for, and in a traced run its section, Core's and `live`, every live
+    /// child's, the hook's ring drained by `drain` first. A recorded run's
+    /// logs are its trace, so its dump is the minidump alone.
     pub(super) fn child_ended(
         &mut self,
         read: ExitRead,
-        (ended, live): (Option<Traced>, Vec<Traced>),
+        ended: Ended,
+        live: impl FnOnce() -> Vec<Traced>,
         drain: impl FnOnce(),
     ) {
-        let Some(reason) = reason(read) else {
+        let Ended {
+            process,
+            ring,
+            watch,
+        } = ended;
+        let asked = watch.as_ref().map_or(Asked::No, CrashWatch::asked);
+        let Some(reason) = reason(read, asked) else {
+            // Not asked for, so the watch holds no snapshot as it drops here.
             return;
         };
-        let sections = copies(ended, true).chain(copies(live, false));
-        let Some(dump) = self.dump(reason, sections) else {
+        let watch = watch.filter(|_| asked != Asked::No);
+        let traced = match &self.dumps {
+            DumpsTo::To { destination, .. } => matches!(destination, Destination::Dumps(_)),
+            DumpsTo::Untraced => {
+                if let Some(watch) = watch {
+                    watch.abandon();
+                }
+                return;
+            }
+        };
+        let minidump = watch.map(|watch| Minidump {
+            name: CrashDump::new(process, reason),
+            stacks: Stacks::Coming(watch),
+        });
+        let live = if traced { live() } else { Vec::new() };
+        let sections = copies(ring, true).chain(copies(live, false));
+        let Some(dump) = self.dump(reason.word(), minidump, sections) else {
             return;
         };
-        drain();
+        if traced {
+            drain();
+        }
         // The writer's log line is all there is to tell.
         self.writer.write(dump, |_written| {});
     }
 
-    /// The dump of Core's section and `sections`, for `reason`: none when
-    /// nothing is traced. The hook's ring is drained before it is sent, so
+    /// The dump of `minidump`, Core's section and `sections`, for `reason`:
+    /// none when there is nothing to write. The hook's ring is drained before it is sent, so
     /// that Core's ring holds every key decided so far.
-    fn dump(&self, reason: &'static str, sections: impl Iterator<Item = ToCopy>) -> Option<Dump> {
+    fn dump(
+        &self,
+        reason: &'static str,
+        minidump: Option<Minidump>,
+        sections: impl Iterator<Item = ToCopy>,
+    ) -> Option<Dump> {
         let DumpsTo::To { destination, own } = &self.dumps else {
             return None;
         };
@@ -168,7 +211,7 @@ impl Dumping {
             reason,
         };
         let sections = copies(own.clone(), false).chain(sections).collect();
-        let dump = Dump::of(destination, named, None, sections);
+        let dump = Dump::of(destination, named, minidump, sections);
         if dump.is_none() {
             // A section that could not be made was warned of at its making.
             log::debug!(Category::Recording, reason, "no section is traced; no dump");
@@ -210,20 +253,33 @@ fn copies(sections: impl IntoIterator<Item = Traced>, ended: bool) -> impl Itera
 pub const NOTHING_TRACED: &str = "no process is traced, so there is nothing to dump";
 
 /// The reason a dump at a child's exit names, its code read as `read`, when
-/// the exit is dumped: its end shows a defect, or Core made it and wanted the
-/// child.
-fn reason(read: ExitRead) -> Option<&'static str> {
-    if read == ExitRead::Code(UNWANTED_BY_CORE) {
+/// the exit is dumped (`docs/design/crash-dumps.md`, "Which exits are
+/// dumped"): its end shows a defect, or Core made it and wanted the child, or
+/// its snapshot was asked for.
+fn reason(read: ExitRead, asked: Asked) -> Option<DumpReason> {
+    let end = read.end();
+    let wanted = read != ExitRead::Code(UNWANTED_BY_CORE);
+    let of_end = end.is_defect() || (end == ChildEnd::EndedByCore && wanted);
+    if !of_end && asked == Asked::No {
         return None;
     }
-    let end = read.end();
-    (end.is_defect() || end == ChildEnd::EndedByCore).then_some(match end {
-        ChildEnd::EndedByCore => "ended-by-core",
-        ChildEnd::Crashed(_) => "crashed",
-        ChildEnd::Unknown(_) => "unknown-end",
-        ChildEnd::Unread => "unread",
-        ChildEnd::Deliberate(ReaderEnd::Panicked) => "panicked",
-        ChildEnd::Deliberate(_) => "deliberate",
+    Some(match end {
+        ChildEnd::EndedByCore => DumpReason::EndedByCore,
+        ChildEnd::Crashed(FAST_FAIL) => DumpReason::FastFail,
+        ChildEnd::Crashed(_) => DumpReason::Crashed,
+        ChildEnd::Unknown(_) => DumpReason::UnknownEnd,
+        ChildEnd::Unread => DumpReason::Unread,
+        ChildEnd::Deliberate(ReaderEnd::Panicked) => DumpReason::Panicked,
+        ChildEnd::Deliberate(ReaderEnd::Defect | ReaderEnd::Malformed) => DumpReason::Deliberate,
+        ChildEnd::Deliberate(
+            ReaderEnd::PipeClosed
+            | ReaderEnd::PipeBroke
+            | ReaderEnd::StartFailed
+            | ReaderEnd::ProgramGone,
+        ) => match asked {
+            Asked::Crashed => DumpReason::CrashedThenEnded,
+            Asked::No | Asked::Unrecorded => DumpReason::HungThenEnded,
+        },
     })
 }
 

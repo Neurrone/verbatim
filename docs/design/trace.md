@@ -228,7 +228,7 @@ The dying process writes nothing: its section outlives it and its parent copies 
 
 **Files.** The guardian derives the one dumps folder (`options.dumps`, or `VERBATIM_GUARDIAN_TEST_DUMPS` in a debug build, `crates/verbatim-guardian/src/main.rs`) and passes it to Core on its command line.
 
-- Core's shell writes `trace-<UTC time>-<pid>-<n>-<reason>\`; the guardian writes `core-<UTC time>-<pid>-<n>-<reason>\` beside its `.dmp`. `n` is the dump thread's count of its dumps, so two of one writer never share a name, however close in time (two of Core's shell's in one millisecond collided; Claude, 2026-12-21). The guardian's reason is its minidump's, or with none how Core exited, `fast-fail` among them. Each holds `dump.json` and one `<log id>.ring` per section.
+- Core's shell writes `trace-<UTC time>-<pid>-<n>-<reason>\`, beside the `.dmp` of a child that crashed or that Core ended hung; the guardian writes `core-<UTC time>-<pid>-<n>-<reason>\` beside its `.dmp`. `n` is the dump thread's count of its dumps, so two of one writer never share a name, however close in time (two of Core's shell's in one millisecond collided; Claude, 2026-12-21). The guardian's reason is its minidump's, or with none how Core exited, `fast-fail` among them. Each holds `dump.json` and one `<log id>.ring` per section.
 - Each folder is written as `.part` and renamed whole with `segment::rename_new` (`crates/verbatim-win32/src/segment.rs`).
 - Each writer keeps its own 2 newest dumps, with no limit on their size (Dickson, 2026-12-21): the guardian's names begin `core-`, Core's shell's `trace-`. A dump's minidump, folder and panicking-input files share its name, count as one and are deleted together. Each writer deletes the `.part` entries of its kind.
 

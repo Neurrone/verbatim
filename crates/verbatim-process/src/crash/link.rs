@@ -10,7 +10,7 @@ use verbatim_win32::section::{Section, Typed};
 
 use super::record::{CrashPage, CrashRecord, UnwrittenRecord};
 use super::snapshot::Snapshot;
-use crate::guardian::job::{ProcessHandle, own_to_wait_on};
+use crate::guardian::job::own_to_wait_on;
 use crate::inherited::listed;
 use crate::signal::Signal;
 
@@ -41,8 +41,6 @@ pub struct Answered {
     pub record: Result<CrashRecord, UnwrittenRecord>,
     /// The snapshot, or its capture's error code.
     pub snapshot: Result<Snapshot, u32>,
-    /// Whether the child was told: a failed set leaves it to its own bound.
-    pub told: io::Result<()>,
 }
 
 impl CrashLink {
@@ -70,17 +68,29 @@ impl CrashLink {
         &self.asked
     }
 
-    /// Answers the child, `process`, whose id is `pid`, once it has asked:
-    /// reads its record, snapshots it, and only then tells it to end.
-    pub fn answer(&self, process: &ProcessHandle, pid: u32) -> Answered {
+    /// Answers the child once it has asked: reads its record, snapshots it by
+    /// `capture`, gives both to `hand_on`, and only then tells it to end.
+    /// Gives what `hand_on` gave, and whether the child was told: a failed
+    /// set leaves it to its own bound.
+    pub fn answer<T>(
+        &self,
+        capture: impl FnOnce() -> Result<Snapshot, u32>,
+        hand_on: impl FnOnce(Answered) -> T,
+    ) -> (T, io::Result<()>) {
         let record = self.page.read();
-        let snapshot = Snapshot::capture(process, pid);
-        let told = self.taken.set();
-        Answered {
-            record,
-            snapshot,
-            told,
-        }
+        let snapshot = capture();
+        let handed = hand_on(Answered { record, snapshot });
+        (handed, self.taken.set())
+    }
+
+    /// The page, which the child writes.
+    pub(super) fn page(&self) -> &CrashPage {
+        &self.page
+    }
+
+    /// Set once the child is answered.
+    pub(super) const fn taken(&self) -> &Signal {
+        &self.taken
     }
 
     /// The handles the child inherits, in the order [`Self::argument`] names

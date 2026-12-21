@@ -26,7 +26,7 @@ fn a_reader_s_crash(taker: &str, role: &str, image: &str) {
     let generation = generation.strip_suffix(')').expect("the decision's end");
     let exited = format!("decision=Exited({generation}, Crashed(3221225477))");
     guardian.expect(&exited);
-    super::traces::assert_a_reader_s_dump(&mut guardian, &names, taker);
+    super::traces::assert_a_reader_s_dump(&mut guardian, &names, taker, Some(0xC000_0005));
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     let entries = error_reports_since(began, image);
@@ -76,7 +76,7 @@ fn a_reader_s_fast_fail(taker: &str, image: &str) {
     let reader = error_mode::next_reader(&mut guardian, image);
     error_mode::assert_ended_unreported(&reader);
     guardian.expect("Crashed(3221226505))");
-    super::traces::assert_a_reader_s_dump(&mut guardian, &names, taker);
+    super::traces::assert_a_reader_s_dump(&mut guardian, &names, taker, None);
     quit(&names);
     assert_eq!(guardian.exited(), 0);
 }

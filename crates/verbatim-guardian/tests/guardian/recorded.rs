@@ -206,6 +206,13 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
 #[test]
 fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
     let names = Names::new("recorded-reader-crash");
+    let older = [
+        "trace-20200101T000000.000Z-1-0-crashed",
+        "trace-20200102T000000.000Z-1-0-crashed",
+    ];
+    for older in older {
+        std::fs::create_dir_all(names.dumps.join(older)).expect("an older dump");
+    }
     let folder = recorded(&names, Some("listener:crash"), |guardian| {
         guardian.core_started();
         for _ in 0..2 {
@@ -213,5 +220,20 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
             guardian.expect("Crashed(3221225477))");
         }
     });
+    let files = files(&folder.join(DATABASE)).expect("the recording lists its files");
+    let dumps: Vec<&str> = files.listed.iter().map(|(file, _)| &*file.name).collect();
+    assert!(dumps.len() >= 2, "{dumps:?}");
+    for dump in dumps {
+        assert!(
+            dump.starts_with("crash-listener-") && dump.ends_with("-crashed.dmp"),
+            "{dump}"
+        );
+        let bytes = std::fs::read(folder.join(dump)).expect("the dump");
+        assert!(bytes.starts_with(b"MDMP"), "{dump} is no minidump");
+    }
+    assert_eq!(files.wrong(), Vec::<String>::new());
+    let mut kept = names.dumps();
+    kept.sort();
+    assert_eq!(kept, older);
     replays(&names, loaded(&folder), &[1]);
 }

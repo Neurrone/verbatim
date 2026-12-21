@@ -83,6 +83,12 @@ impl Access {
 #[derive(Debug)]
 pub struct ProcessHandle(QueryHandle);
 
+impl From<QueryHandle> for ProcessHandle {
+    fn from(process: QueryHandle) -> Self {
+        Self(process)
+    }
+}
+
 impl ProcessHandle {
     /// This process, opened to be watched by a process it starts, which
     /// inherits the handle.

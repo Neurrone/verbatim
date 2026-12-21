@@ -7,10 +7,16 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::Path;
 
-use crate::recording::trace::{ReaderRing, Traced};
-use verbatim_model::Pid;
+use crate::crash::{CrashLink, CrashWatch, Snapshot};
+use crate::recording::trace::Traced;
+use verbatim_log::{self as log, Category};
+use verbatim_model::{Pid, ReaderGeneration};
+use verbatim_protocol::peer::end::EndWhy;
+use verbatim_recording::extra::DumpedProcess;
+use verbatim_recording::ids::ReaderRole;
 use verbatim_win32::integrity::ProcessLabel;
 use verbatim_win32::process::QueryHandle;
+use verbatim_win32::section::Section;
 use windows::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE};
 use windows::Win32::System::JobObjects::{
     CreateJobObjectW, JOB_OBJECT_LIMIT, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
@@ -52,7 +58,7 @@ pub struct ChildEnds {
 /// Returns the error of whichever step failed: creating the job or
 /// spawning the process.
 pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Contained> {
-    let (job, process, pid) = launch_in_job(spec, ends, None, JobEnd::KillOnClose)?;
+    let (job, process, pid) = launch_in_job(spec, ends, &[], JobEnd::KillOnClose)?;
     Ok(Contained {
         job,
         process,
@@ -64,7 +70,7 @@ pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Con
 
 /// A child launched by [`launch_kept`]: its job, which does not kill on
 /// close, its process, and the section of its trace. Dropping it lets the
-/// child run; its owner ends it with [`Kept::terminate`].
+/// child run; its owner ends it with [`Kept::end`].
 #[derive(Debug)]
 pub struct Kept {
     /// The child's job, by which it is ended.
@@ -78,9 +84,48 @@ pub struct Kept {
     /// The section its trace is in, which it inherited, shared with any
     /// dump thread that copies it; none when it is not traced.
     pub ring: Option<Traced>,
+    /// The process as a dump names it.
+    pub dumped: DumpedProcess,
+    /// The watch that answers its ask; none where it runs unlinked.
+    pub watch: Option<CrashWatch>,
+}
+
+/// What a reader is launched with beside its pipes, which its line names and
+/// it inherits.
+#[derive(Debug)]
+pub struct ReaderGiven {
+    /// What reader it is.
+    pub role: ReaderRole,
+    /// Its generation, which its line holds.
+    pub generation: ReaderGeneration,
+    /// The section of its trace, when it is traced.
+    pub section: Option<Section>,
+    /// Its crash link; none where one could not be made.
+    pub crash: Option<CrashLink>,
 }
 
 impl Kept {
+    /// Ends the child for `why`: an unwanted one at once; a hung one once it
+    /// is snapshotted, on a thread of its own, or at once where it has no
+    /// watch or that thread cannot start.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the job cannot be terminated.
+    pub fn end(&self, why: EndWhy) -> io::Result<()> {
+        match (why, &self.watch) {
+            (EndWhy::Hung, Some(watch)) => watch.end_hung().or_else(|error| {
+                log::warning!(
+                    Category::Processes,
+                    pid = self.pid.get(), %error,
+                    "a hung child cannot be snapshotted; it is ended at once"
+                );
+                self.terminate(why.code())
+            }),
+            (EndWhy::Hung, None) | (EndWhy::Unwanted, _) => self.terminate(why.code()),
+        }
+    }
+
     /// Ends every process in the child's job with `code`, without waiting
     /// for them to end.
     ///
@@ -88,40 +133,71 @@ impl Kept {
     ///
     /// Returns the error if the job cannot be terminated.
     pub fn terminate(&self, code: u32) -> io::Result<()> {
-        // SAFETY: the job handle this value owns, open for its life.
-        unsafe { TerminateJobObject(HANDLE(self.job.as_raw_handle()), code) }
-            .map_err(io::Error::other)
+        end_job(&self.job, code)
     }
+}
+
+/// Ends every process in `job` with `code`, without waiting for them to end.
+pub(crate) fn end_job(job: &OwnedHandle, code: u32) -> io::Result<()> {
+    // SAFETY: the job's handle, borrowed and so open for the call.
+    unsafe { TerminateJobObject(HANDLE(job.as_raw_handle()), code) }.map_err(io::Error::other)
 }
 
 /// Launches a child as [`launch_with_ends`] does, but in a job that does
 /// not kill on close, so that the child outlives the handles its launcher
 /// holds: Core's shell ends a child by closing its pipe, or by
-/// [`Kept::terminate`]. The child inherits `ring`, its trace's section,
-/// too, which [`Kept`] keeps, named by the child's process id.
+/// [`Kept::end`]. The child inherits what `given` holds too: its trace's
+/// section, which [`Kept`] keeps, named by the child's process id, and its
+/// crash link, whose watch is armed as soon as the child runs, so that a
+/// crash before its launcher has taken it in is answered. A watch that cannot
+/// be made is logged, and the child's ask then runs into its own bound.
 ///
 /// # Errors
 ///
 /// Returns the error of whichever step failed: creating the job or
 /// spawning the process; or says that Windows gave the process no id.
-pub fn launch_kept(
-    spec: &ChildSpec<'_>,
-    ends: ChildEnds,
-    ring: Option<ReaderRing>,
-) -> io::Result<Kept> {
-    let inherited = ring
-        .as_ref()
-        .map(|ring| HANDLE(ring.section.handle().as_raw_handle()));
-    let (job, process, pid) = launch_in_job(spec, ends, inherited, JobEnd::Kept)?;
+pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds, given: ReaderGiven) -> io::Result<Kept> {
+    let ReaderGiven {
+        role,
+        generation,
+        section,
+        crash,
+    } = given;
+    let inherited: Vec<HANDLE> = section
+        .iter()
+        .map(Section::handle)
+        .chain(crash.iter().flat_map(CrashLink::inherited))
+        .map(|handle| HANDLE(handle.as_raw_handle()))
+        .collect();
+    let (job, process, pid) = launch_in_job(spec, ends, &inherited, JobEnd::Kept)?;
     let pid = Pid::known(pid)
         .ok_or_else(|| io::Error::other("Windows gave the launched process no id"))?;
-    let ring = ring.map(|ring| ring.traced(std::num::NonZeroU32::from(pid)));
+    let watch = crash.and_then(|link| {
+        process
+            .try_clone()
+            .and_then(|process| {
+                let child = (process.into(), job.try_clone()?, pid);
+                CrashWatch::start(link, child, Snapshot::capture)
+            })
+            .map_err(|error| {
+                log::warning!(
+                    Category::Processes,
+                    pid = pid.get(), %error, "a child's crash cannot be watched for"
+                );
+            })
+            .ok()
+    });
+    let number = std::num::NonZeroU32::from(pid);
+    let log = arguments::rewrite::reader_log(role, generation, number);
+    let ring = section.map(|section| Traced::new(log, section));
     Ok(Kept {
         job,
         process,
         pid,
         log_name: spec.log_name.clone(),
         ring,
+        dumped: DumpedProcess::reader(role, number, (generation.core, generation.peer)),
+        watch,
     })
 }
 
@@ -130,7 +206,9 @@ pub fn launch_kept(
 pub(super) enum JobEnd {
     /// Kills the child.
     KillOnClose,
-    /// Leaves it running.
+    /// Leaves it running, and lets a process break away as `Generation`
+    /// does, for the snapshot of a reader, whose own job this is
+    /// (`docs/design/security-model.md`, "Outposts and the listener").
     Kept,
     /// Kills every process of a generation, and lets a process break away
     /// only when it asks to: the guardian's snapshot of Core asks, so that
@@ -145,7 +223,7 @@ pub(super) enum JobEnd {
 fn launch_in_job(
     spec: &ChildSpec<'_>,
     ends: ChildEnds,
-    also: Option<HANDLE>,
+    also: &[HANDLE],
     end: JobEnd,
 ) -> io::Result<(OwnedHandle, QueryHandle, u32)> {
     let child_in = HANDLE(ends.commands.into_raw_handle());
@@ -168,7 +246,7 @@ fn spawn_contained(
     spec: &ChildSpec<'_>,
     job: OwnedHandle,
     pipe_ends: [HANDLE; 2],
-    also: Option<HANDLE>,
+    also: &[HANDLE],
 ) -> io::Result<(OwnedHandle, OwnedHandle, u32)> {
     let [child_in, child_out] = pipe_ends;
     let arguments = (spec.arguments)(
@@ -255,7 +333,7 @@ pub(super) fn create_job(end: JobEnd) -> io::Result<OwnedHandle> {
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     };
     limits.BasicLimitInformation.LimitFlags = match end {
-        JobEnd::Kept => JOB_OBJECT_LIMIT(0),
+        JobEnd::Kept => JOB_OBJECT_LIMIT_BREAKAWAY_OK,
         JobEnd::KillOnClose => kill,
         JobEnd::Generation => kill | JOB_OBJECT_LIMIT_BREAKAWAY_OK,
     };
@@ -292,7 +370,7 @@ pub(super) struct Spawned {
 
 /// Creates the child inside `job`. The child inherits only the handles
 /// named in a `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`:
-/// its two pipe ends, `pipe_ends`, `also` when given, and,
+/// its two pipe ends, `pipe_ends`, `also`, and,
 /// when `log` is `Some`, the log file its standard output and error are
 /// redirected to (its standard input too, harmlessly — a child reads its
 /// command pipe, never stdin).
@@ -300,11 +378,11 @@ fn spawn_in_job(
     command_line: &OsStr,
     job: &OwnedHandle,
     pipe_ends: [HANDLE; 2],
-    also: Option<HANDLE>,
+    also: &[HANDLE],
     log: Option<HANDLE>,
 ) -> io::Result<Spawned> {
     let mut inherited = pipe_ends.to_vec();
-    inherited.extend(also);
+    inherited.extend_from_slice(also);
     inherited.extend(log);
     spawn_listed(
         command_line,

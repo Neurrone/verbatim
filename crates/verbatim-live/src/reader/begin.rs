@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 use std::os::windows::io::OwnedHandle;
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::{Origin, Pid};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
@@ -59,7 +60,8 @@ impl Started {
 
 /// A fault a debug build's reader takes at its first turn, armed at its
 /// start under its own prefix of `VERBATIM_TEST_FAULT`
-/// ([`verbatim_process::start_fault`]): `crash` or `fast-fail`.
+/// ([`verbatim_process::start_fault`]): `crash`, `fast-fail`, `panic` or
+/// `caught-panic-crash`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StartFault {
     /// None.
@@ -69,6 +71,10 @@ pub(crate) enum StartFault {
     /// A fast fail on the main thread at its first turn, which runs no
     /// handler.
     FastFail,
+    /// A panic outside a catch, on a thread of its own.
+    Panic,
+    /// A caught panic on the main thread, then its access violation.
+    CaughtPanicThenCrash,
 }
 
 impl StartFault {
@@ -78,8 +84,22 @@ impl StartFault {
             Self::None => {}
             Self::Crash => verbatim_process::crash::raise_access_violation(),
             Self::FastFail => std::process::abort(),
+            Self::Panic => {
+                // Its end ends the process.
+                let _ended = std::thread::spawn(panic_on_purpose).join();
+            }
+            Self::CaughtPanicThenCrash => {
+                let _caught = verbatim_process::panics::catching("start fault", panic_on_purpose);
+                verbatim_process::crash::raise_access_violation()
+            }
         }
     }
+}
+
+/// The panic of a start fault.
+#[expect(clippy::panic, reason = "a test's fault is a panic")]
+fn panic_on_purpose() {
+    panic!("a start fault's panic")
 }
 
 /// Starts an outpost built from `commit`, answering how its workers read,
@@ -198,8 +218,7 @@ where
     // The process's unhandled-exception filter: a native crash on any
     // thread ends the reader with the exception's code, which Core parses
     // as `ChildEnd::Crashed`, before Windows Error Reporting would report
-    // it. A reader has no crash link yet, so the filter ends
-    // the process at once.
+    // it, once Core has snapshotted it through its crash link.
     verbatim_process::crash::install_exception_filter();
     let line = match Live::arguments::<L>() {
         Ok(line) => line,
@@ -208,12 +227,29 @@ where
             start_failed();
         }
     };
-    let (Inherited { pipes, recording }, line) = line.split();
+    let (
+        Inherited {
+            pipes,
+            crash,
+            recording,
+        },
+        line,
+    ) = line.split();
+    // Straight after the parse, so that a crash from here on is saved.
+    let linked = crash.map_or(Ok(()), verbatim_process::crash::take_inherited);
     verbatim_process::error_reporting::follow(line.windows_crash_dumps());
     start_log(&line.log_name());
+    if let Err(miss) = linked {
+        log::warning!(
+            Category::Processes,
+            %miss, "the crash link cannot be taken; a crash leaves no call stacks"
+        );
+    }
     let faults = [
         ("crash", StartFault::Crash),
         ("fast-fail", StartFault::FastFail),
+        ("panic", StartFault::Panic),
+        ("caught-panic-crash", StartFault::CaughtPanicThenCrash),
     ];
     let fault = match start_fault::read(taker, &faults) {
         Ok(fault) => fault.unwrap_or(StartFault::None),

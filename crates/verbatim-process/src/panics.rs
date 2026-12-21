@@ -143,8 +143,10 @@ pub enum Policy {
         /// thread that panicked.
         release: fn() -> !,
     },
-    /// A reader's or a host's: a panic outside a catch ends the process at
-    /// once with `ReaderEnd::Panicked`'s code.
+    /// A reader's or a host's: a panic outside a catch runs the crash
+    /// handshake, which a process with no link passes over, then ends the
+    /// process with `ReaderEnd::Panicked`'s code. A caught one runs none: a
+    /// process claims its crash record once, and a later crash needs it.
     Ends,
 }
 
@@ -203,7 +205,10 @@ fn on_panic(policy: Policy, info: &PanicHookInfo<'_>) {
                 handshake(CrashReason::Panicked);
             }
         }
-        (Catching::Outside, Policy::Ends) => end_without_detach(ReaderEnd::Panicked.code()),
+        (Catching::Outside, Policy::Ends) => {
+            handshake(CrashReason::Panicked);
+            end_without_detach(ReaderEnd::Panicked.code());
+        }
         (Catching::Outside, Policy::Core { release }) => {
             if key_hook {
                 end_without_detach(CoreEnd::Panicked.code());

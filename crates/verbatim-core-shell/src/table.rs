@@ -105,12 +105,12 @@ impl<W: Settles, C, X> Table<W, C, X> {
     pub fn close(
         &mut self,
         generation: PeerGeneration,
-        wait: impl FnOnce(&C) -> Option<X>,
+        wait: impl FnOnce(&mut C) -> Option<X>,
     ) -> Closed {
         let Some(entry) = self.entries.remove(&generation) else {
             return Closed::NotOpen;
         };
-        let (mut writer, child) = match entry {
+        let (mut writer, mut child) = match entry {
             Entry::Launched { writer, child } => (writer, child),
             closing @ Entry::Closing { .. } => {
                 self.entries.insert(generation, closing);
@@ -118,7 +118,7 @@ impl<W: Settles, C, X> Table<W, C, X> {
             }
         };
         writer.close();
-        let (ending, closed) = match wait(&child) {
+        let (ending, closed) = match wait(&mut child) {
             Some(wait) => (Ending::Waiting(wait), Closed::Waiting),
             None => (Ending::Exited, Closed::Ended),
         };
@@ -140,7 +140,7 @@ impl<W: Settles, C, X> Table<W, C, X> {
     pub fn exited<R>(
         &mut self,
         generation: PeerGeneration,
-        read: impl FnOnce(&C) -> R,
+        read: impl FnOnce(&mut C) -> R,
     ) -> Option<R> {
         let Some(Entry::Closing { child, ending, .. }) = self.entries.get_mut(&generation) else {
             return None;

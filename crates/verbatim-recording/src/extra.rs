@@ -4,9 +4,9 @@
 //! for whoever writes one, seals the folder or reads the list back.
 
 use std::fmt;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 
-use crate::ids::LogId;
+use crate::ids::{LogId, ReaderRole};
 
 /// One of a recording's extra files, as its name says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,11 +114,44 @@ pub enum DumpReason {
     Exit,
     /// It was judged hung as it ran, and was ended.
     Hang,
+    /// A child whose exit code is an exception's.
+    Crashed,
+    /// A child that failed fast.
+    FastFail,
+    /// A child that panicked.
+    Panicked,
+    /// A child that ended itself on a defect.
+    Deliberate,
+    /// A child whose exit code no end of Verbatim's has.
+    UnknownEnd,
+    /// A child whose exit code could not be read.
+    Unread,
+    /// A child Core ended: hung, or staying once it was snapshotted.
+    EndedByCore,
+    /// A child that crashed and then ended with a clean code.
+    CrashedThenEnded,
+    /// A child snapshotted with no crash of its own, as Core ended it hung,
+    /// that then ended with a clean code.
+    HungThenEnded,
 }
 
 impl DumpReason {
     /// Every reason.
-    const ALL: [Self; 4] = [Self::Crash, Self::Start, Self::Exit, Self::Hang];
+    const ALL: [Self; 13] = [
+        Self::Crash,
+        Self::Start,
+        Self::Exit,
+        Self::Hang,
+        Self::Crashed,
+        Self::FastFail,
+        Self::Panicked,
+        Self::Deliberate,
+        Self::UnknownEnd,
+        Self::Unread,
+        Self::EndedByCore,
+        Self::CrashedThenEnded,
+        Self::HungThenEnded,
+    ];
 
     /// Its word in a dump's name.
     #[must_use]
@@ -128,6 +161,15 @@ impl DumpReason {
             Self::Start => "start",
             Self::Exit => "exit",
             Self::Hang => "hang",
+            Self::Crashed => "crashed",
+            Self::FastFail => "fast-fail",
+            Self::Panicked => "panicked",
+            Self::Deliberate => "deliberate",
+            Self::UnknownEnd => "unknown-end",
+            Self::Unread => "unread",
+            Self::EndedByCore => "ended-by-core",
+            Self::CrashedThenEnded => "crashed-then-ended",
+            Self::HungThenEnded => "hung-then-ended",
         }
     }
 }
@@ -142,6 +184,22 @@ impl DumpedProcess {
     #[must_use]
     pub const fn core(pid: NonZeroU32, generation: NonZeroU32) -> Self {
         Self(LogId::Core { pid, generation })
+    }
+
+    /// The reader `pid` of `role`, the launch `peer` of the Core of
+    /// `generation`.
+    #[must_use]
+    pub const fn reader(
+        role: ReaderRole,
+        pid: NonZeroU32,
+        (generation, peer): (NonZeroU32, NonZeroU64),
+    ) -> Self {
+        Self(LogId::Reader {
+            role,
+            pid,
+            generation,
+            peer,
+        })
     }
 
     /// The process whose log is `log`; none for the guardian.
@@ -261,6 +319,16 @@ mod tests {
                 "listener-9-2-1",
                 DumpReason::Hang,
                 "crash-listener-9-2-1-hang.dmp",
+            ),
+            (
+                "outpost-9-2-1",
+                DumpReason::HungThenEnded,
+                "crash-outpost-9-2-1-hung-then-ended.dmp",
+            ),
+            (
+                "core-7-2",
+                DumpReason::FastFail,
+                "crash-core-7-2-fast-fail.dmp",
             ),
         ] {
             let log: LogId = log.parse().unwrap();

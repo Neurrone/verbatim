@@ -269,10 +269,11 @@ pub mod rewrite {
     use std::ffi::{OsStr, OsString};
 
     use super::{GENERATION, IGNORE_PIDS_ARG, OutpostOptions, Pipes};
-    use crate::InheritedPipes;
+    use crate::crash::CRASH;
     use crate::log::ProcessName;
     use crate::recording::args::Recording;
     use crate::recording::trace::{InheritedSection, SectionValue};
+    use crate::{InheritedLink, InheritedPipes};
     use verbatim_model::{Origin, Pid, ReaderGeneration};
     use verbatim_recording::ids::{LogId, ReaderRole};
 
@@ -285,6 +286,7 @@ pub mod rewrite {
 
     /// The focus listener's line: `--pipe-in <handle> --pipe-out <handle>
     /// --generation <core>.<reader>`, then `--windows-crash-dumps` when the setting is on, then
+    /// `--crash` with its crash link, then
     /// `--ignore-pids <pids>` when any process is ignored, then its
     /// recording's arguments, which [`Inherited`] holds.
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -301,6 +303,7 @@ pub mod rewrite {
 
     /// An outpost's line: `--pipe-in <handle> --pipe-out <handle>
     /// --generation <core>.<reader>`, then `--windows-crash-dumps` when the setting is on, then
+    /// `--crash` with its crash link, then
     /// `--classic-uia` when remote operations are off, then its
     /// recording's arguments, which [`Inherited`] holds.
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -315,12 +318,14 @@ pub mod rewrite {
     }
 
     /// What the parse of a reader's line hands it to take, each once: the
-    /// pipes it inherited, and where its lines go, with the section it
+    /// pipes it inherited, its crash link, and where its lines go, with the section it
     /// inherited when it is traced.
     #[derive(Debug, PartialEq, Eq)]
     pub struct Inherited {
         /// Its pipes.
         pub pipes: InheritedPipes,
+        /// Its crash link; none where its line names none.
+        pub crash: Option<InheritedLink>,
         /// Where its lines go.
         pub recording: Recording<InheritedSection>,
     }
@@ -369,11 +374,17 @@ pub mod rewrite {
             reader_log(ReaderRole::Listener, self.generation, pid)
         }
 
-        /// The command line, given the child's pipe ends and its
+        /// The command line, given the child's pipe ends, its crash
+        /// link's argument ([`crate::crash::CrashLink::argument`]) and its
         /// recording.
         #[must_use]
-        pub fn command_line(&self, pipes: Pipes, recording: &Recording<SectionValue>) -> OsString {
-            let mut line = common(pipes, self.generation, self.windows_crash_dumps);
+        pub fn command_line(
+            &self,
+            pipes: Pipes,
+            crash: Option<&str>,
+            recording: &Recording<SectionValue>,
+        ) -> OsString {
+            let mut line = common(pipes, self.generation, self.windows_crash_dumps, crash);
             if !self.ignored.is_empty() {
                 let pids: Vec<String> = self
                     .ignored
@@ -397,7 +408,7 @@ pub mod rewrite {
             let (recording, args) =
                 Recording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
             let mut ignored = Vec::new();
-            let (pipes, generation, windows_crash_dumps) =
+            let (pipes, crash, generation, windows_crash_dumps) =
                 parse(&args, |argument, value| match argument {
                     IGNORE_PIDS_ARG => {
                         ignored = super::ignored(value?)?;
@@ -413,6 +424,7 @@ pub mod rewrite {
             };
             let inherited = Inherited {
                 pipes: InheritedPipes::named(pipes),
+                crash,
                 recording,
             };
             Ok((inherited, line))
@@ -438,11 +450,17 @@ pub mod rewrite {
             reader_log(ReaderRole::Outpost, self.generation, pid)
         }
 
-        /// The command line, given the child's pipe ends and its
+        /// The command line, given the child's pipe ends, its crash
+        /// link's argument ([`crate::crash::CrashLink::argument`]) and its
         /// recording.
         #[must_use]
-        pub fn command_line(&self, pipes: Pipes, recording: &Recording<SectionValue>) -> OsString {
-            let mut line = common(pipes, self.generation, self.windows_crash_dumps);
+        pub fn command_line(
+            &self,
+            pipes: Pipes,
+            crash: Option<&str>,
+            recording: &Recording<SectionValue>,
+        ) -> OsString {
+            let mut line = common(pipes, self.generation, self.windows_crash_dumps, crash);
             if !self.options.remote_operations {
                 line.push(format!(" {CLASSIC_UIA_ARG}"));
             }
@@ -461,7 +479,7 @@ pub mod rewrite {
             let (recording, args) =
                 Recording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
             let mut options = OutpostOptions::default();
-            let (pipes, generation, windows_crash_dumps) =
+            let (pipes, crash, generation, windows_crash_dumps) =
                 parse(&args, |argument, _| match argument {
                     CLASSIC_UIA_ARG => {
                         options.remote_operations = false;
@@ -477,6 +495,7 @@ pub mod rewrite {
             };
             let inherited = Inherited {
                 pipes: InheritedPipes::named(pipes),
+                crash,
                 recording,
             };
             Ok((inherited, line))
@@ -484,7 +503,12 @@ pub mod rewrite {
     }
 
     /// What both readers' lines begin with, which [`parse`] reads.
-    fn common(pipes: Pipes, generation: ReaderGeneration, windows_crash_dumps: bool) -> OsString {
+    fn common(
+        pipes: Pipes,
+        generation: ReaderGeneration,
+        windows_crash_dumps: bool,
+        crash: Option<&str>,
+    ) -> OsString {
         let Pipes { pipe_in, pipe_out } = pipes;
         let mut line = OsString::from(format!(
             "--pipe-in {pipe_in} --pipe-out {pipe_out} {GENERATION} {generation}"
@@ -492,10 +516,13 @@ pub mod rewrite {
         if windows_crash_dumps {
             line.push(format!(" {WINDOWS_CRASH_DUMPS_ARG}"));
         }
+        if let Some(crash) = crash {
+            line.push(format!(" {crash}"));
+        }
         line
     }
 
-    /// The pipes, the generation and whether Windows Error Reporting is left
+    /// The pipes, the crash link, the generation and whether Windows Error Reporting is left
     /// on in `args`, each other argument given to `other` with the
     /// one after it: `other` answers whether it took that value, or `None`
     /// for an argument the line does not have, which refuses the line. An
@@ -503,11 +530,12 @@ pub mod rewrite {
     fn parse(
         args: &[OsString],
         mut other: impl FnMut(&str, Option<&str>) -> Option<bool>,
-    ) -> Option<(Pipes, ReaderGeneration, bool)> {
+    ) -> Option<(Pipes, Option<InheritedLink>, ReaderGeneration, bool)> {
         let mut pipe_in = None;
         let mut pipe_out = None;
         let mut generation = None;
         let mut windows_crash_dumps = false;
+        let mut crash = None;
         let mut index = 0;
         while let Some(argument) = args.get(index) {
             let value = args
@@ -527,6 +555,13 @@ pub mod rewrite {
                     generation = Some(value?.parse().ok()?);
                     true
                 }
+                CRASH => {
+                    // A malformed link does not refuse the line: its take
+                    // says so, and the reader runs unlinked.
+                    let value = value.unwrap_or_default().to_owned();
+                    crash = Some(InheritedLink::named(value));
+                    true
+                }
                 WINDOWS_CRASH_DUMPS_ARG => {
                     windows_crash_dumps = true;
                     false
@@ -539,7 +574,7 @@ pub mod rewrite {
             pipe_in: pipe_in?,
             pipe_out: pipe_out?,
         };
-        Some((pipes, generation?, windows_crash_dumps))
+        Some((pipes, crash, generation?, windows_crash_dumps))
     }
 }
 
@@ -677,6 +712,7 @@ mod tests {
         };
         let inherited = |recording| super::rewrite::Inherited {
             pipes: crate::InheritedPipes::named(PIPES),
+            crash: None,
             recording,
         };
         for (line, (written, parsed), text) in [
@@ -702,7 +738,7 @@ mod tests {
                     .to_owned(),
             ),
         ] {
-            assert_eq!(line.command_line(PIPES, &written), OsString::from(&text));
+            assert_eq!(line.command_line(PIPES, None, &written), OsString::from(&text));
             assert_eq!(
                 ListenerLine::parse(os_split(&text)),
                 Ok((inherited(parsed), line))
@@ -731,7 +767,7 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                line.command_line(PIPES, &Recording::Off),
+                line.command_line(PIPES, None, &Recording::Off),
                 OsString::from(text)
             );
             assert_eq!(

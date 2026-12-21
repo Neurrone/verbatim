@@ -33,6 +33,7 @@ use windows::Win32::System::Threading::{
 use windows::core::{BOOL, HSTRING};
 
 use super::record::{CrashRecord, ExceptionAt};
+use super::watch::CrashWatch;
 use crate::guardian::job::ProcessHandle;
 use crate::overlapped::win32_error;
 use verbatim_log::{self as log, Category};
@@ -69,19 +70,45 @@ const CONTEXT_ALL: u32 = windows::Win32::System::Diagnostics::Debug::CONTEXT_ALL
 /// agent's dumps do.
 const DUMP_TYPE: MINIDUMP_TYPE = MINIDUMP_TYPE(0x1000 | 0x4 | 0x20);
 
-/// A process's minidump to be written: its snapshot, and the crash record
-/// where it crashed.
+/// A process's minidump to be written.
 #[derive(Debug)]
 pub struct Minidump {
     /// The process and why it is dumped, which name the file in a
     /// recording's folder. Both are known before a snapshot is.
     pub name: CrashDump,
-    /// The snapshot, whose clone broke away from the process's job, so
-    /// neither the wait for that job nor its end touches it.
-    pub snapshot: Snapshot,
-    /// What the process wrote as it crashed; none where it did not crash,
-    /// or did not write it whole.
-    pub record: Option<CrashRecord>,
+    /// What it is written from.
+    pub stacks: Stacks,
+}
+
+/// What a minidump is written from.
+#[derive(Debug)]
+pub enum Stacks {
+    /// Taken already.
+    Taken {
+        /// The snapshot, whose clone broke away from the process's job, so
+        /// neither the wait for that job nor its end touches it.
+        snapshot: Snapshot,
+        /// What the process wrote as it crashed; none where it did not
+        /// crash, or did not write it whole.
+        record: Option<CrashRecord>,
+    },
+    /// Coming from the watch of a child that asked.
+    Coming(CrashWatch),
+}
+
+impl Stacks {
+    /// The snapshot and the record, waited for where they are coming, at
+    /// most [`SNAPSHOT_LIMIT`](verbatim_protocol::peer::end::SNAPSHOT_LIMIT).
+    ///
+    /// # Errors
+    ///
+    /// The snapshot failed or did not come in time.
+    pub(crate) fn resolve(self) -> io::Result<(Snapshot, Option<CrashRecord>)> {
+        match self {
+            Self::Taken { snapshot, record } => Ok((snapshot, record)),
+            Self::Coming(watch) => watch.resolve(),
+        }
+    }
 }
 
 /// Why a snapshot's minidump could not be written.

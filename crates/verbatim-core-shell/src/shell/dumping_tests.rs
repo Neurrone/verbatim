@@ -13,7 +13,8 @@ use verbatim_recording::ids::LogId;
 use verbatim_test_temp::TempFolder;
 use verbatim_win32::section::Section;
 
-use super::{Dumping, Dumps};
+use super::{Asked, DumpReason, DumpedProcess, Dumping, Dumps, Ended, reason};
+use verbatim_protocol::peer::end::{FAST_FAIL, UNWANTED_BY_CORE};
 
 /// How long a test waits for its dump thread.
 const BOUND: Duration = Duration::from_secs(10);
@@ -26,6 +27,48 @@ pub(crate) fn dumping(folder: &TempFolder) -> Dumping {
     };
     let own = Traced::new(log, Section::new(64 * 1024).expect("a section"));
     Dumping::new(Dumps::traced(folder.to_path_buf(), Some(own)))
+}
+
+/// What an unlinked, untraced child leaves.
+fn nothing_left() -> Ended {
+    Ended {
+        process: DumpedProcess::core(NonZeroU32::MIN, NonZeroU32::MIN),
+        ring: None,
+        watch: None,
+    }
+}
+
+/// Which exits are dumped, and each dump's reason: a defect's or Core's own
+/// end of a wanted child whether or not its snapshot was asked for, any other
+/// only where it was, a clean one named by whether the child crashed.
+#[test]
+fn an_exit_is_dumped_for_its_end_or_its_snapshot() {
+    let clean = ReaderEnd::PipeClosed.code();
+    for (code, asked, expected) in [
+        (0xC000_0005, Asked::Crashed, Some(DumpReason::Crashed)),
+        (0xC000_0005, Asked::No, Some(DumpReason::Crashed)),
+        (FAST_FAIL, Asked::No, Some(DumpReason::FastFail)),
+        (
+            EndWhy::Hung.code(),
+            Asked::Unrecorded,
+            Some(DumpReason::EndedByCore),
+        ),
+        (UNWANTED_BY_CORE, Asked::No, None),
+        (
+            UNWANTED_BY_CORE,
+            Asked::Crashed,
+            Some(DumpReason::EndedByCore),
+        ),
+        (clean, Asked::No, None),
+        (clean, Asked::Crashed, Some(DumpReason::CrashedThenEnded)),
+        (clean, Asked::Unrecorded, Some(DumpReason::HungThenEnded)),
+    ] {
+        assert_eq!(
+            reason(ExitRead::Code(code), asked),
+            expected,
+            "{code:#x} {asked:?}"
+        );
+    }
 }
 
 /// The entries of `folder`, by name.
@@ -54,7 +97,8 @@ fn two_dumps_started_in_one_turn_are_both_written() {
     for _ in 0..2 {
         dumps.child_ended(
             ExitRead::Code(EndWhy::Hung.code()),
-            (None, Vec::new()),
+            nothing_left(),
+            Vec::new,
             || {},
         );
     }
@@ -75,7 +119,8 @@ fn a_dump_being_written_at_the_exit_is_waited_for() {
     let mut dumps = dumping(&folder);
     dumps.child_ended(
         ExitRead::Code(EndWhy::Hung.code()),
-        (None, Vec::new()),
+        nothing_left(),
+        Vec::new,
         || {},
     );
     let _ = dumps.finish(Instant::now() + BOUND);
@@ -95,13 +140,15 @@ fn a_dumped_end_drains_the_hooks_ring() {
     let mut drained = 0;
     dumps.child_ended(
         ExitRead::Code(ReaderEnd::PipeClosed.code()),
-        (None, Vec::new()),
+        nothing_left(),
+        Vec::new,
         || drained += 1,
     );
     assert_eq!(drained, 0, "a clean end is not dumped");
     dumps.child_ended(
         ExitRead::Code(EndWhy::Hung.code()),
-        (None, Vec::new()),
+        nothing_left(),
+        Vec::new,
         || {
             drained += 1;
         },
@@ -114,10 +161,10 @@ fn a_dumped_end_drains_the_hooks_ring() {
 #[test]
 fn an_untraced_shell_writes_no_dump() {
     let mut dumps = Dumping::new(Dumps::untraced());
-    assert!(!dumps.dumps_at(ExitRead::Code(EndWhy::Hung.code())));
     dumps.child_ended(
         ExitRead::Code(EndWhy::Hung.code()),
-        (None, Vec::new()),
+        nothing_left(),
+        Vec::new,
         || {
             panic!("nothing is drained");
         },

@@ -30,7 +30,7 @@ use verbatim_recording::ring::{Copied, Input, Slot, copy, parse_slots};
 use verbatim_win32::segment::rename_new;
 
 use super::trace::Traced;
-use crate::crash::{Minidump, MinidumpError};
+use crate::crash::{Minidump, MinidumpError, Stacks};
 
 /// The kind of a dump, by its writer, whose names start with its prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +103,22 @@ enum Contents {
 }
 
 impl Dump {
+    /// Lets go of a dump that cannot be written, on a thread that may not
+    /// block ([`CrashWatch::abandon`](crate::crash::CrashWatch::abandon)).
+    pub(crate) fn abandon(self) {
+        let minidump = match self.0 {
+            Contents::Kept { minidump, .. } => minidump,
+            Contents::Recorded { minidump, .. } => Some(minidump),
+        };
+        if let Some(Minidump {
+            stacks: Stacks::Coming(watch),
+            ..
+        }) = minidump
+        {
+            watch.abandon();
+        }
+    }
+
     /// The dump of `minidump` and `sections` for `to`, `named` where it goes
     /// into the dumps folder: none when there is nothing to write there. A
     /// recorded run's processes have no sections, since their logs are their
@@ -184,7 +200,11 @@ pub(crate) fn write(dump: Dump, n: u64) -> Written {
             ))
         };
         return Written {
-            minidump: minidump.map(|_| failed()),
+            minidump: minidump.map(|minidump| {
+                // Its snapshot is waited for within its bound, not by a drop.
+                drop(minidump.stacks.resolve());
+                failed()
+            }),
             trace: (!sections.is_empty()).then(failed),
         };
     }
@@ -213,15 +233,17 @@ fn failed_at(path: &Path, error: &io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("{}: {error}", path.display()))
 }
 
-/// Writes `minidump` to `path` as a part, renamed once it is whole, and
+/// Takes `minidump`'s snapshot, waiting for one still coming, writes it to
+/// `path` as a part, renamed once it is whole, and
 /// frees its snapshot. The record's exception is at an address the crashed
 /// process wrote; where the dump fails with it, it is written again without,
 /// since the snapshot's stacks are whole, unless its clone has ended. A part that stays says that a dump
 /// was lost.
 fn write_minidump(path: &Path, minidump: Minidump) -> io::Result<PathBuf> {
-    let Minidump {
-        snapshot, record, ..
-    } = minidump;
+    let (snapshot, record) = minidump
+        .stacks
+        .resolve()
+        .map_err(|error| failed_at(path, &error))?;
     let part = part_of(path);
     let exception = record.and_then(|record| record.exception());
     let written = match snapshot.write_dump(&part, exception) {

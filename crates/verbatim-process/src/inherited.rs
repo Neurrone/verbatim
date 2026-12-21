@@ -44,6 +44,28 @@ impl InheritedPipes {
     }
 }
 
+/// The value of the crash link a reader inherited, as the parse of its launch
+/// line names it, unchecked, since a reader whose link is malformed runs
+/// without it: as [`InheritedPipes`], made by that parse alone and taken once
+/// ([`crate::crash::take_inherited`]).
+#[derive(Debug, PartialEq, Eq)]
+pub struct InheritedLink {
+    /// The value, as the line gave it.
+    named: String,
+}
+
+impl InheritedLink {
+    /// The link the parse of a reader's line found.
+    pub(crate) const fn named(named: String) -> Self {
+        Self { named }
+    }
+
+    /// The value, taken.
+    pub(crate) fn into_value(self) -> String {
+        self.named
+    }
+}
+
 /// Takes the two pipe ends a reader inherited, as [`inherited_pipe_handles`]
 /// checks and wraps them: the values must differ, and each must name an open
 /// handle of a pipe, so a malformed line is an error rather than a handle

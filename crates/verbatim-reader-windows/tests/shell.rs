@@ -91,13 +91,13 @@ fn start_recording(reader: Reader, recording: Recording<SectionValue>) -> Starte
                 windows_crash_dumps: false,
                 ignored: Vec::new(),
             }
-            .command_line(pipes, &recording),
+            .command_line(pipes, None, &recording),
             Reader::Outpost => OutpostLine {
                 generation: GENERATION,
                 windows_crash_dumps: false,
                 options: OutpostOptions::default(),
             }
-            .command_line(pipes, &recording),
+            .command_line(pipes, None, &recording),
         }
     };
     let exe = match reader {

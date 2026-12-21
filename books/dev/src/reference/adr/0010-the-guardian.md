@@ -45,3 +45,4 @@ Core decides everything that is spoken. If it panics, crashes or hangs, the user
 - A launch that dies after the old guardian has exited leaves no Verbatim running.
 - The guardian will need UIAccess when Core does (the installation phase).
 - Accepted risks (Dickson): the guardian's dumps of Core contain user text, as trace dumps do; the Core page and Core's crash link are shared, unnamed, between Core and its guardian only.
+- Core saves its own children's call stacks by the guardian's code (Dickson, 2026-12-21): a crashed or hung reader is snapshotted on Windows' thread pool, since Core's thread decides speech and must not stop for it; a hung one is ended by a short-lived thread within 500 ms whether or not its snapshot came; and the readers' job allows breakaway, without which Windows refuses the snapshot.

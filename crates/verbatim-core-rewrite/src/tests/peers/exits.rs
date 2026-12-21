@@ -12,6 +12,7 @@ use crate::tests::effects::just_under;
 use crate::tests::inputs::{activated, ask};
 use crate::tests::rig::Rig;
 use crate::{Decision, Defect, Input};
+use verbatim_protocol::peer::end::SNAPSHOT_LIMIT;
 
 /// A peer's end has two halves: its pipe's end answers its requests at
 /// once, and its run again waits for its child's exit, so the address is
@@ -41,7 +42,7 @@ fn a_peers_run_again_waits_for_its_childs_exit() {
 }
 
 /// An ending child that does not exit is ended at the shutdown limit, and
-/// dropped at the bound after it; its late exit changes nothing.
+/// dropped at the bound after it, which leaves its snapshot its whole time; its late exit changes nothing.
 #[test]
 fn a_child_that_never_exits_is_ended_then_dropped_and_its_late_exit_changes_nothing() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -50,7 +51,8 @@ fn a_child_that_never_exits_is_ended_then_dropped_and_its_late_exit_changes_noth
     assert_eq!(rig.step(Input::PipeEnded(outpost)), ["close gone"]);
     rig.pass(just_under(SHUTDOWN_LIMIT)).nothing();
     assert_eq!(rig.pass(Duration::from_micros(1)), ["end gone Hung"]);
-    rig.pass(just_under(TERMINATED_BOUND)).nothing();
+    rig.pass(just_under(SNAPSHOT_LIMIT + TERMINATED_BOUND))
+        .nothing();
     rig.defects.push(Defect::NeverExited(outpost));
     let again = ["open 40", "launch Outpost"];
     assert_eq!(rig.pass(Duration::from_micros(1)), again);

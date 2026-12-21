@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::{HANDLING_DEADLINE, Pid};
-use verbatim_protocol::peer::end::{ChildEnd, EndWhy, ReaderEnd, SHUTDOWN_LIMIT, TERMINATED_BOUND};
+use verbatim_protocol::peer::end::{
+    ChildEnd, EndWhy, ReaderEnd, SHUTDOWN_LIMIT, SNAPSHOT_LIMIT, TERMINATED_BOUND,
+};
 use verbatim_protocol::peer::{
     CancelReason, Counted, Handled, HeldObjects, Outcome, PeerGeneration, ProcessRun,
     RequestNumber, Spent, Time, Unanswered,
@@ -444,9 +446,14 @@ impl Shared {
     }
 
     /// An ending child's time is up: it is ended, and then dropped as if it
-    /// had exited, since no thread of it runs.
+    /// had exited, since no thread of it runs. Its end waits for its
+    /// snapshot, at most [`SNAPSHOT_LIMIT`], so the bound on its exit starts
+    /// after that.
     pub(super) fn ending_due(&mut self, generation: PeerGeneration) {
-        let at = after(self.core.now, TERMINATED_BOUND);
+        let at = after(
+            self.core.now,
+            SNAPSHOT_LIMIT.saturating_add(TERMINATED_BOUND),
+        );
         let Some((_, child)) = self.core.links.child(generation) else {
             return;
         };

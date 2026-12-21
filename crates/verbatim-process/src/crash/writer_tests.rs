@@ -18,7 +18,7 @@ use windows::Win32::System::Threading::{
 };
 
 use super::*;
-use crate::crash::{CrashReason, CrashRecord, Minidump, Snapshot};
+use crate::crash::{CrashReason, CrashRecord, Minidump, Snapshot, Stacks};
 use crate::guardian::job::{Access, GenerationJob, ProcessHandle};
 use crate::recording::dump::{Destination, Kind, Named, ToCopy};
 use crate::recording::trace::Traced;
@@ -55,8 +55,10 @@ impl Target {
     fn minidump(&self, record: Option<CrashRecord>) -> Minidump {
         Minidump {
             name: CrashDump::new(DumpedProcess::core(self.pid, GENERATION), DumpReason::Crash),
-            snapshot: Snapshot::capture(&self.process, self.pid.get()).expect("the snapshot"),
-            record,
+            stacks: Stacks::Taken {
+                snapshot: Snapshot::capture(&self.process, self.pid.get()).expect("the snapshot"),
+                record,
+            },
         }
     }
 }
@@ -225,7 +227,10 @@ fn a_minidump_of_a_clone_ended_from_outside_fails_and_leaves_the_trace() {
     let target = Target::start();
     let folder = TempFolder::new("writer-ended-clone");
     let minidump = target.minidump(None);
-    let clone = minidump.snapshot.clone_pid().expect("the clone's pid");
+    let Stacks::Taken { snapshot, .. } = &minidump.stacks else {
+        panic!("a snapshot taken");
+    };
+    let clone = snapshot.clone_pid().expect("the clone's pid");
     let clone = ProcessHandle::open(clone, Access::WatchAndEnd).expect("the clone opens");
     clone.terminate(1).expect("the clone is ended");
     assert!(clone.wait_exit(BOUND).expect("the wait"));
@@ -341,6 +346,37 @@ fn a_dump_not_told_is_still_being_written_at_a_bound_already_past() {
     reached.recv_timeout(BOUND).expect("the second is written");
     assert_eq!(writer.finish(Instant::now()), WriterEnd::StillWriting);
     drop(release);
+}
+
+/// A panic on the dump thread answers, by its drop, the dump it was at, the
+/// one queued behind it and one sent after it, whose watch is left alone on
+/// the sender's thread though its snapshot never comes; the exit then waits
+/// for nothing.
+#[test]
+fn a_panic_on_the_dump_thread_answers_every_dump_by_its_drop() {
+    let folder = TempFolder::new("writer-panics");
+    let mut writer = DumpWriter::default();
+    let (release, held) = channel::<()>();
+    writer.write(kept(folder.path(), None), move |_written| {
+        // Until the second is queued.
+        let _ = held.recv();
+        panic!("on purpose");
+    });
+    let queued = sent(&mut writer, kept(folder.path(), None));
+    drop(release);
+    let answered = Err(RecvTimeoutError::Disconnected);
+    assert_eq!(queued.recv_timeout(BOUND).map(drop), answered);
+    let (stuck, _never) = crate::crash::watch::tests::stuck();
+    let minidump = Minidump {
+        name: CrashDump::new(
+            DumpedProcess::core(NonZeroU32::MIN, GENERATION),
+            DumpReason::Crash,
+        ),
+        stacks: Stacks::Coming(stuck),
+    };
+    let after = sent(&mut writer, kept(folder.path(), Some(minidump)));
+    assert_eq!(after.recv_timeout(BOUND).map(drop), answered);
+    assert_eq!(writer.finish(Instant::now()), WriterEnd::Done);
 }
 
 /// The variable that makes this test's process the writer's, naming its

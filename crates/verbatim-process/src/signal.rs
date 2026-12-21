@@ -3,8 +3,9 @@
 
 use std::io;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::time::Duration;
 
-use windows::Win32::Foundation::WAIT_OBJECT_0;
+use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{CreateEventW, ResetEvent, SetEvent, WaitForSingleObject};
 
 use crate::overlapped::win32_error;
@@ -76,6 +77,21 @@ impl Signal {
     pub fn is_set(&self) -> bool {
         // SAFETY: the event this value owns; a zero wait only reads it.
         unsafe { WaitForSingleObject(raw(&self.0), 0) == WAIT_OBJECT_0 }
+    }
+
+    /// Waits up to `within` for it to be set, and says whether it is.
+    ///
+    /// # Errors
+    ///
+    /// The wait's error.
+    pub fn wait(&self, within: Duration) -> io::Result<bool> {
+        let limit = u32::try_from(within.as_millis()).unwrap_or(u32::MAX - 1);
+        // SAFETY: the event this value owns.
+        match unsafe { WaitForSingleObject(raw(&self.0), limit) } {
+            WAIT_OBJECT_0 => Ok(true),
+            WAIT_TIMEOUT => Ok(false),
+            _ => Err(io::Error::last_os_error()),
+        }
     }
 
     /// Its handle, for a wait.

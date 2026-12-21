@@ -10,6 +10,7 @@ use std::num::NonZeroU64;
 use std::time::Duration;
 
 use verbatim_model::{CORE_ACTIVITY_LIMIT, CoreThread};
+pub use verbatim_protocol::peer::end::CRASH_EXIT_BOUND;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, TERMINATED_BOUND};
 
 /// How long the breaker remembers an abnormal exit: NVDA's window.
@@ -22,10 +23,6 @@ pub const STARTUP_LIMIT: Duration = Duration::from_secs(14);
 /// Core not exited within this of `exiting`, or of a stop the guardian
 /// set, is hung.
 pub const EXITING_LIMIT: Duration = Duration::from_secs(15);
-
-/// How long a Core that asked for a crash snapshot has to exit once it is
-/// taken, before the guardian ends it.
-pub const CRASH_EXIT_BOUND: Duration = Duration::from_secs(2);
 
 /// A launch's request: from its connection to its close.
 pub const CONNECTION_DEADLINE: Duration = Duration::from_secs(1);

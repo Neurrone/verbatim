@@ -7,7 +7,7 @@
 
 use std::convert::Infallible;
 use std::io;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, Sender, channel};
 use std::time::Instant;
 
 use verbatim_log::{self as log, Category};
@@ -74,7 +74,9 @@ impl DumpWriter {
     /// Sends `dump` to the thread, starting it at the first, and has the
     /// thread give `told` what became of it. Where the dump cannot be sent,
     /// which is logged, or the process ends first, `told` is dropped, so a
-    /// token it holds is answered by its drop.
+    /// token it holds is answered by its drop, and a watch in the dump is
+    /// left as it is, since the caller, who may be Core's thread, may neither
+    /// wait for its snapshot nor free it.
     pub fn write(&mut self, dump: Dump, told: impl FnOnce(Written) + Send + 'static) {
         let (untold, last) = channel();
         let sent = Sent {
@@ -91,12 +93,14 @@ impl DumpWriter {
                         Category::Processes,
                         %error, "the dump thread could not start; no dump"
                     );
+                    sent.dump.abandon();
                     return;
                 }
             },
         };
-        if sender.send(sent).is_err() {
+        if let Err(SendError(sent)) = sender.send(sent) {
             log::defect!(Category::Processes, "the dump thread has ended; no dump");
+            sent.dump.abandon();
         }
         self.0 = State::Running { sender, last };
     }

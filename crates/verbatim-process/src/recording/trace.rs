@@ -10,13 +10,11 @@
 
 use std::ffi::OsString;
 use std::io;
-use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::ReaderGeneration;
-use verbatim_recording::ids::{LogId, ReaderRole};
+use verbatim_recording::ids::LogId;
 use verbatim_win32::section::Section;
 
 use crate::arguments::quote;
@@ -180,29 +178,5 @@ impl Traced {
     #[must_use]
     pub fn section(&self) -> &Section {
         &self.0.1
-    }
-}
-
-/// A reader's section made before its launch: its log is named once the
-/// launch gives the reader's process id ([`Self::traced`]).
-#[derive(Debug)]
-pub struct ReaderRing {
-    /// The section.
-    pub section: Section,
-    /// What reader it is.
-    pub role: ReaderRole,
-    /// Its generation, which its line holds.
-    pub generation: ReaderGeneration,
-}
-
-impl ReaderRing {
-    /// The section, holding the log of the reader whose process id is
-    /// `pid`, as the reader's own line names it.
-    #[must_use]
-    pub fn traced(self, pid: NonZeroU32) -> Traced {
-        Traced::new(
-            crate::arguments::rewrite::reader_log(self.role, self.generation, pid),
-            self.section,
-        )
     }
 }
