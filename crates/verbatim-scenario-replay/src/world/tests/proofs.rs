@@ -124,7 +124,8 @@ fn key() -> Kind {
 /// Core's thread writes the hook's records as its wait returns, so a `key` line
 /// proves that its last turn ended, but where that turn may have written
 /// them itself: a child's exit, which may be dumped, a dump asked for, each
-/// quit, and a child ended whose exit could not be waited for.
+/// quit, one whose item a dump's window lost, and a child ended whose exit
+/// could not be waited for.
 #[test]
 fn a_key_proves_that_cores_last_turn_ended_unless_the_turn_drained_it() {
     let control = |control: Control<()>| {
@@ -150,10 +151,20 @@ fn a_key_proves_that_cores_last_turn_ended_unless_the_turn_drained_it() {
         assert_eq!(lacking_an_open(log, is_take), found, "{item}");
     }
 
+    let mut log = took(
+        CORE,
+        threads::CORE,
+        &serde_json::json!("Hooked"),
+        vec![key()],
+    );
+    log.lines
+        .retain(|line| !matches!(line.line.kind, Kind::Send(_)));
+    assert_eq!(lacking_an_open(log, is_take), (0, 0, 1), "a lost item");
+
     let mut log = log_of(CORE, threads::CORE, |recorder| {
         taken(recorder);
-        recorder.clock(1);
         let _ = recorder.send(serde_json::json!({ "Unwaited": 1 }));
+        recorder.clock(1);
     });
     in_place_of_clocks(&mut log, [key()]);
     let (turns, judge) = over_log(log);

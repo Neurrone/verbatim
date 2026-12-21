@@ -38,8 +38,9 @@ impl Process {
             // the replay, so an unused one may as well have been posted before
             // what the replay does now as after it.
             Kind::Send(_) if hand_of(kind).is_some_and(posted_from_outside) => Proof::None,
-            // A reader's main thread runs every turn under a catch, so a panic
-            // outside one is its clean end's.
+            // A reader's main thread runs its start's effects and every turn
+            // under a catch, so a panic outside one is its clean end's, or came
+            // before its root's start.
             Kind::Panic(panic)
                 if role == Role::Reader(ReaderThread::Root)
                     && panic.catch == PanicCatch::Uncaught =>
@@ -95,16 +96,19 @@ impl Process {
 
     /// Whether the turn of Core's thread whose lines are `turn` may have
     /// written the hook's key records itself: by what it took
-    /// ([`may_drain_keys`]), or as it dumped a child whose exit it could not
-    /// wait for, which it then posts itself.
+    /// ([`may_drain_keys`]), which may be anything where a dump's window lost
+    /// its `send`, or as it dumped a child whose exit it could not wait for,
+    /// which it posts itself first.
     fn may_drain_keys(&self, turn: &[usize]) -> bool {
         let kind = |place: usize| self.lines.get(place).map(|line| &line.kind);
         let took = turn.first().is_some_and(|place| {
             let Some(Kind::Take(Take::Line(sent))) = kind(*place) else {
+                return true;
+            };
+            let Some(sent) = self.place(sent.get()) else {
                 return false;
             };
-            let sent = self.place(sent.get()).and_then(kind).and_then(hand_of);
-            sent.is_some_and(may_drain_keys)
+            kind(sent).and_then(hand_of).is_some_and(may_drain_keys)
         });
         let mut sent = turn
             .iter()

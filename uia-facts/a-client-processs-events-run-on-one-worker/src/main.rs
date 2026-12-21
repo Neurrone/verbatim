@@ -239,7 +239,7 @@ fn main() {
             drops,
         ),
     ];
-    // The default run checks what Verbatim relies on, the shared worker
+    // The default run checks what Verbatim relies on, the shared worker,
     // what a slow handler or query holds, and what a removal waits for;
     // `threads` and `drops` run only when named.
     let default = ["shared", "slow-handler", "slow-query", "removal"];

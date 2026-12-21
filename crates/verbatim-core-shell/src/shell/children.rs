@@ -307,16 +307,18 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 }
             }
         });
-        // Dumped here, since its entry may have left the table.
-        if let Some(ended) = unwaited {
-            self.dump_at(generation, ExitRead::Code(ENDED_BY_CORE), ended);
-        }
         match closed {
             Closed::Waiting => {}
             // Refused only as the process ends.
             Closed::Ended => drop(self.inbox.send(Item::Unwaited(generation), by)),
             // Its `Open` was made as its entry was, and is taken here.
             Closed::NotOpen => return Err(NotOpen),
+        }
+        // Dumped here, since its entry may have left the table, and after its
+        // end is posted: the dump drains the hook's ring, and the post before
+        // the ring's `key` lines tells the replay that this turn wrote them.
+        if let Some(ended) = unwaited {
+            self.dump_at(generation, ExitRead::Code(ENDED_BY_CORE), ended);
         }
         if self.io.send(ReadControl::Close(generation)).is_err() {
             log::defect!(Category::Processes, ?generation, "the I/O thread has gone");

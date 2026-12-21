@@ -156,6 +156,7 @@ impl World {
     /// its last call returned ([`Process::registrations_ended`]).
     pub fn enter_end(&mut self) -> bool {
         self.ran.clear();
+        self.calling = None;
         let process = Rc::clone(&self.process);
         let Some((thread, of)) = process
             .named(verbatim_recording::threads::REGISTRATIONS)
