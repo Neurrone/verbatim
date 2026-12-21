@@ -53,6 +53,10 @@ mod low;
 #[path = "guardian/readers.rs"]
 mod readers;
 
+/// Whether Windows Error Reporting handles each process's crashes.
+#[path = "guardian/error_mode.rs"]
+mod error_mode;
+
 /// Dumps of the trace.
 #[path = "guardian/traces.rs"]
 mod traces;
@@ -340,6 +344,14 @@ impl Guardian {
     fn core_started(&mut self) -> u32 {
         let line = self.expect("Core started");
         pid_of(&line)
+    }
+
+    /// Waits until the GUIs of the launch's first `cores` Cores are up.
+    fn gui_up(&mut self, cores: usize) {
+        const UP: &str = "Verbatim's frame and menu are up";
+        while self.log.iter().filter(|line| line.contains(UP)).count() < cores {
+            self.expect(UP);
+        }
     }
 
     /// Waits for the guardian's exit, giving its code.
@@ -642,25 +654,28 @@ fn inject(names: &Names, fault: InjectedFault) {
         .expect("the fault is sent");
 }
 
-/// Raises `fault` in every Core, once each has started: each of the three
-/// is counted, the last starts without extensions, and the breaker's third
-/// ends the guardian.
+/// Raises `fault` in every Core, once each has started and its GUI, whose
+/// start replaces the process's error mode, is up: each of the three ends
+/// unseen by Windows Error Reporting and is counted, the last starts without
+/// extensions, and the breaker's third ends the guardian.
 fn breaker_trips(test: &str, fault: InjectedFault, exit: &str) -> Names {
     let names = Names::new(test);
     let mut guardian = Guardian::start(&names, &[], None);
-    for _ in 0..2 {
-        guardian.core_started();
+    for cores in 1..=2 {
+        let core = error_mode::unreported_core(&mut guardian, cores);
         inject(&names, fault);
         let line = guardian.expect("Core exited abnormally");
+        error_mode::assert_ended_unreported(&core);
         assert!(line.contains(exit), "{line}");
         assert!(line.contains("then=Restart"), "{line}");
     }
     guardian.expect("extensions=Off");
     // Core logs it before it sets `started`.
     guardian.expect("started without extensions");
-    guardian.core_started();
+    let core = error_mode::unreported_core(&mut guardian, 3);
     inject(&names, fault);
     let line = guardian.expect("Core exited abnormally");
+    error_mode::assert_ended_unreported(&core);
     assert!(line.contains(exit), "{line}");
     assert!(line.contains("then=Exit"), "{line}");
     guardian.expect("Verbatim stops");
@@ -777,14 +792,16 @@ fn a_crash_as_core_exits_stops_verbatim() {
 /// A Core that fails fast after it told its guardian it is exiting ended
 /// as asked, whichever of its exit and `exiting` woke the guardian first:
 /// Verbatim stops rather than restarting, and a fast fail leaves no
-/// minidump, its trace alone dumped.
+/// minidump, its trace alone dumped, and nothing of Windows Error
+/// Reporting's.
 #[test]
 fn a_fast_fail_as_core_exits_stops_verbatim() {
     let names = Names::new("fast-fail-at-exit");
     let mut guardian = Guardian::start(&names, &[], Some("core:fast-fail-at-exit"));
-    guardian.core_started();
+    let core = error_mode::unreported_core(&mut guardian, 1);
     quit(&names);
     let line = guardian.expect("Core exited abnormally");
+    error_mode::assert_ended_unreported(&core);
     assert!(line.contains("Crashed(3221226505)"), "{line}");
     assert!(line.contains("then=Exit"), "{line}");
     assert_eq!(guardian.exited(), 0);

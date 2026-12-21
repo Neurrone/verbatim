@@ -279,25 +279,37 @@ pub mod rewrite {
     /// The flag of an outpost whose workers read by plain calls.
     const CLASSIC_UIA_ARG: &str = "--classic-uia";
 
+    /// The flag of a reader whose crashes are left to Windows Error
+    /// Reporting, on either reader's line.
+    const WINDOWS_CRASH_DUMPS_ARG: &str = "--windows-crash-dumps";
+
     /// The focus listener's line: `--pipe-in <handle> --pipe-out <handle>
-    /// --generation <core>.<reader>`, then `--ignore-pids <pids>` when any process is ignored, then its
+    /// --generation <core>.<reader>`, then `--windows-crash-dumps` when the setting is on, then
+    /// `--ignore-pids <pids>` when any process is ignored, then its
     /// recording's arguments, which [`Inherited`] holds.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct ListenerLine {
         /// Its generation.
         pub generation: ReaderGeneration,
+        /// Whether its crashes are left to Windows Error Reporting
+        /// (`windows_crash_dumps` in `settings.toml`, off by default).
+        pub windows_crash_dumps: bool,
         /// The processes Verbatim ignores entirely, whose facts the
         /// listener drops.
         pub ignored: Vec<Pid>,
     }
 
     /// An outpost's line: `--pipe-in <handle> --pipe-out <handle>
-    /// --generation <core>.<reader>`, then `--classic-uia` when remote operations are off, then its
+    /// --generation <core>.<reader>`, then `--windows-crash-dumps` when the setting is on, then
+    /// `--classic-uia` when remote operations are off, then its
     /// recording's arguments, which [`Inherited`] holds.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct OutpostLine {
         /// Its generation.
         pub generation: ReaderGeneration,
+        /// Whether its crashes are left to Windows Error Reporting
+        /// (`windows_crash_dumps` in `settings.toml`, off by default).
+        pub windows_crash_dumps: bool,
         /// How it reads its application.
         pub options: OutpostOptions,
     }
@@ -361,11 +373,7 @@ pub mod rewrite {
         /// recording.
         #[must_use]
         pub fn command_line(&self, pipes: Pipes, recording: &Recording<SectionValue>) -> OsString {
-            let Pipes { pipe_in, pipe_out } = pipes;
-            let generation = self.generation;
-            let mut line = OsString::from(format!(
-                "--pipe-in {pipe_in} --pipe-out {pipe_out} {GENERATION} {generation}"
-            ));
+            let mut line = common(pipes, self.generation, self.windows_crash_dumps);
             if !self.ignored.is_empty() {
                 let pids: Vec<String> = self
                     .ignored
@@ -389,16 +397,18 @@ pub mod rewrite {
             let (recording, args) =
                 Recording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
             let mut ignored = Vec::new();
-            let (pipes, generation) = parse(&args, |argument, value| match argument {
-                IGNORE_PIDS_ARG => {
-                    ignored = super::ignored(value?)?;
-                    Some(true)
-                }
-                _ => None,
-            })
-            .ok_or_else(|| LineRefused("not a listener's command line".to_owned()))?;
+            let (pipes, generation, windows_crash_dumps) =
+                parse(&args, |argument, value| match argument {
+                    IGNORE_PIDS_ARG => {
+                        ignored = super::ignored(value?)?;
+                        Some(true)
+                    }
+                    _ => None,
+                })
+                .ok_or_else(|| LineRefused("not a listener's command line".to_owned()))?;
             let line = Self {
                 generation,
+                windows_crash_dumps,
                 ignored,
             };
             let inherited = Inherited {
@@ -432,11 +442,7 @@ pub mod rewrite {
         /// recording.
         #[must_use]
         pub fn command_line(&self, pipes: Pipes, recording: &Recording<SectionValue>) -> OsString {
-            let Pipes { pipe_in, pipe_out } = pipes;
-            let generation = self.generation;
-            let mut line = OsString::from(format!(
-                "--pipe-in {pipe_in} --pipe-out {pipe_out} {GENERATION} {generation}"
-            ));
+            let mut line = common(pipes, self.generation, self.windows_crash_dumps);
             if !self.options.remote_operations {
                 line.push(format!(" {CLASSIC_UIA_ARG}"));
             }
@@ -455,16 +461,18 @@ pub mod rewrite {
             let (recording, args) =
                 Recording::take(args).map_err(|malformed| LineRefused(malformed.0))?;
             let mut options = OutpostOptions::default();
-            let (pipes, generation) = parse(&args, |argument, _| match argument {
-                CLASSIC_UIA_ARG => {
-                    options.remote_operations = false;
-                    Some(false)
-                }
-                _ => None,
-            })
-            .ok_or_else(|| LineRefused("not an outpost's command line".to_owned()))?;
+            let (pipes, generation, windows_crash_dumps) =
+                parse(&args, |argument, _| match argument {
+                    CLASSIC_UIA_ARG => {
+                        options.remote_operations = false;
+                        Some(false)
+                    }
+                    _ => None,
+                })
+                .ok_or_else(|| LineRefused("not an outpost's command line".to_owned()))?;
             let line = Self {
                 generation,
+                windows_crash_dumps,
                 options,
             };
             let inherited = Inherited {
@@ -475,17 +483,31 @@ pub mod rewrite {
         }
     }
 
-    /// The pipes and the generation in `args`, each other argument given to `other` with the
+    /// What both readers' lines begin with, which [`parse`] reads.
+    fn common(pipes: Pipes, generation: ReaderGeneration, windows_crash_dumps: bool) -> OsString {
+        let Pipes { pipe_in, pipe_out } = pipes;
+        let mut line = OsString::from(format!(
+            "--pipe-in {pipe_in} --pipe-out {pipe_out} {GENERATION} {generation}"
+        ));
+        if windows_crash_dumps {
+            line.push(format!(" {WINDOWS_CRASH_DUMPS_ARG}"));
+        }
+        line
+    }
+
+    /// The pipes, the generation and whether Windows Error Reporting is left
+    /// on in `args`, each other argument given to `other` with the
     /// one after it: `other` answers whether it took that value, or `None`
     /// for an argument the line does not have, which refuses the line. An
     /// argument that is not valid Unicode is none of a line's.
     fn parse(
         args: &[OsString],
         mut other: impl FnMut(&str, Option<&str>) -> Option<bool>,
-    ) -> Option<(Pipes, ReaderGeneration)> {
+    ) -> Option<(Pipes, ReaderGeneration, bool)> {
         let mut pipe_in = None;
         let mut pipe_out = None;
         let mut generation = None;
+        let mut windows_crash_dumps = false;
         let mut index = 0;
         while let Some(argument) = args.get(index) {
             let value = args
@@ -505,6 +527,10 @@ pub mod rewrite {
                     generation = Some(value?.parse().ok()?);
                     true
                 }
+                WINDOWS_CRASH_DUMPS_ARG => {
+                    windows_crash_dumps = true;
+                    false
+                }
                 argument => other(argument, value)?,
             };
             index = index.saturating_add(if took { 2 } else { 1 });
@@ -513,7 +539,7 @@ pub mod rewrite {
             pipe_in: pipe_in?,
             pipe_out: pipe_out?,
         };
-        Some((pipes, generation?))
+        Some((pipes, generation?, windows_crash_dumps))
     }
 }
 
@@ -639,12 +665,14 @@ mod tests {
                 folder: PathBuf::from(folder),
             }
         }
-        let listener = |ignored| ListenerLine {
+        let listener = |ignored, windows_crash_dumps| ListenerLine {
             generation: GENERATION_7,
+            windows_crash_dumps,
             ignored,
         };
-        let outpost = |remote_operations| OutpostLine {
+        let outpost = |remote_operations, windows_crash_dumps| OutpostLine {
             generation: GENERATION_7,
+            windows_crash_dumps,
             options: OutpostOptions { remote_operations },
         };
         let inherited = |recording| super::rewrite::Inherited {
@@ -653,17 +681,22 @@ mod tests {
         };
         for (line, (written, parsed), text) in [
             (
-                listener(Vec::new()),
+                listener(Vec::new(), false),
                 (Recording::Off, Recording::Off),
                 "--pipe-in 412 --pipe-out 416 --generation 2.7".to_owned(),
             ),
             (
-                listener(vec![Pid::of::<30>(), Pid::of::<31>()]),
+                listener(vec![Pid::of::<30>(), Pid::of::<31>()], false),
                 (Recording::Off, Recording::Off),
                 "--pipe-in 412 --pipe-out 416 --generation 2.7 --ignore-pids 30,31".to_owned(),
             ),
             (
-                listener(Vec::new()),
+                listener(vec![Pid::of::<30>()], true),
+                (Recording::Off, Recording::Off),
+                "--pipe-in 412 --pipe-out 416 --generation 2.7 --windows-crash-dumps --ignore-pids 30".to_owned(),
+            ),
+            (
+                listener(Vec::new(), false),
                 (recorded(r"C:\rec"), recorded(r"C:\rec")),
                 r"--pipe-in 412 --pipe-out 416 --generation 2.7 --recording-folder C:\rec"
                     .to_owned(),
@@ -677,7 +710,7 @@ mod tests {
         }
         let logged = |line: &OutpostLine| (line.log_name(), line.origin().to_string());
         assert_eq!(
-            logged(&outpost(true)),
+            logged(&outpost(true, false)),
             (
                 crate::log::ProcessName::outpost(GENERATION_7.peer),
                 "outpost-2.7".to_owned()
@@ -685,11 +718,15 @@ mod tests {
         );
         for (line, text) in [
             (
-                outpost(true),
+                outpost(true, false),
                 "--pipe-in 412 --pipe-out 416 --generation 2.7",
             ),
             (
-                outpost(false),
+                outpost(false, true),
+                "--pipe-in 412 --pipe-out 416 --generation 2.7 --windows-crash-dumps --classic-uia",
+            ),
+            (
+                outpost(false, false),
                 "--pipe-in 412 --pipe-out 416 --generation 2.7 --classic-uia",
             ),
         ] {

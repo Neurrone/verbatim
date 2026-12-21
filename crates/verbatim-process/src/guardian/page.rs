@@ -551,9 +551,12 @@ pub mod crash {
     /// Installs the process's unhandled-exception filter: a native
     /// exception runs the handshake, then ends the process with the
     /// exception's code, so the guardian reads it as a crash; a second
-    /// crashing thread parks (ADR 0010, "The guardian").
+    /// crashing thread parks (ADR 0010, "The guardian"). An end that runs
+    /// no filter, a fast fail, is kept from Windows Error Reporting by the
+    /// process's error mode, set here too ([`crate::error_reporting`]).
     pub fn install_exception_filter() {
         use windows::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter;
+        crate::error_reporting::keep_away();
         // SAFETY: a filter of the right signature that lives for the
         // process; the previous filter is not chained, since this one ends
         // the process.

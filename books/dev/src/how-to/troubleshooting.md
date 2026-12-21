@@ -161,24 +161,31 @@ id and start time, when such a run fails.
 
 **Crash dumps.** Any of Verbatim's own processes that exits unexpectedly
 during a scenario fails it, read from the exits the agent records for
-Verbatim's job. To keep a dump too, run
-`vm\scripts\Enable-VerbatimCrashDumps.ps1` once from an elevated
-PowerShell (Dickson runs it himself; the harness never does): it sets
-Windows Error Reporting's LocalDumps keys for `verbatim.exe`,
-`verbatim-outpost.exe`, `verbatim-listener.exe`, and
-`verbatim-synth-host.exe`, writing dumps into
-`C:\ProgramData\Verbatim\CrashDumps`, and the suite copies every dump
-written during a scenario into its artifacts. Verbatim and the
-synthesizer host get minidumps; an outpost and the listener get a
-full-memory dump with
-handle data and thread information (DumpType 0, CustomDumpFlags 0x1826),
-100 to 300 megabytes each, at most 10 kept, so the heap behind a crash
-inside UI Automation's own code can be read in cdb. The dumps come from
-Windows Error Reporting rather than the outpost, because a fail-fast ends
-a process without running any handler of its own. Windows holds the
-crashed process until its dump is written, so the dump is complete when
-the suite sees the exit. A machine set up before outpost dumps became
-full ones needs the script run again.
+Verbatim's job. Verbatim dumps its own native crashes and hangs. A fast
+fail runs no code of Verbatim's, so its native call stack is only in
+Windows' own dump, which takes two steps, both needed:
+
+- Run `vm\scripts\Enable-VerbatimCrashDumps.ps1` once from an elevated
+  PowerShell (Dickson runs it himself; the harness never does). It sets
+  Windows Error Reporting's LocalDumps keys for `verbatim-core-rewrite.exe`,
+  `verbatim-outpost-rewrite.exe`, `verbatim-listener-rewrite.exe` and
+  `verbatim-synth-host.exe`, writing dumps into
+  `C:\ProgramData\Verbatim\CrashDumps`.
+- Set `windows_crash_dumps = true` in `settings.toml` and start Verbatim
+  again ([the settings file](../reference/settings-format.md)). Without it
+  Verbatim's processes keep Windows Error Reporting away, and Windows
+  writes nothing. The synthesizer host has the mode Core has. The guardian
+  is never dumped.
+
+The suite leaves the setting off (`Settings::for_e2e`), so a scenario wanted
+with Windows' dumps turns it on in its own settings. The suite copies every
+dump written during a scenario into its artifacts.
+Core and the synthesizer host get minidumps; an outpost and the listener
+get a full-memory dump with handle data and thread information (DumpType 0,
+CustomDumpFlags 0x1826), 100 to 300 megabytes each, at most 10 kept, so the
+heap behind a crash inside UI Automation's own code can be read in cdb.
+Windows holds the crashed process until its dump is written, seconds
+without speech, so the dump is complete when the suite sees the exit.
 
 **Stacks of a hung process.** Write a dump and read the stacks from it:
 `cdb -pv -p <pid> -c ".dump /ma <file>; qd"`, then `cdb -z <file>` with

@@ -9,7 +9,7 @@
 //! - [`pipe`]: the instance pipe, the guardian's server end and a launch's
 //!   client end.
 //! - [`window`]: the guardian's hidden window and its one wait, the screen
-//!   reader flag, the error mode and the clock the guardian judges by.
+//!   reader flag and the clock the guardian judges by.
 //! - [`snapshot`]: a snapshot of Core's process and the minidump written
 //!   from it.
 

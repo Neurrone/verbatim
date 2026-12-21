@@ -122,6 +122,9 @@ impl Settings {
     /// fixed values, never whatever a previous run or a developer's own
     /// `settings.toml` happened to leave behind, so no run loads an existing
     /// file and changes it: each builds this and writes it fresh.
+    /// `windows_crash_dumps` keeps its default, off, so that a fast fail in a
+    /// run ends as a user's does; a scenario may turn it on (Claude,
+    /// 2026-12-21).
     #[must_use]
     pub fn for_e2e(synth_id: &str) -> Self {
         let mut settings = Self::default();
@@ -192,6 +195,12 @@ pub struct Settings {
     pub locale: Option<String>,
     /// How much is logged, a [`Level`](verbatim_log::Level)'s name.
     pub log_level: LevelSetting,
+    /// Whether Windows keeps its own crash dumps of Core and its readers
+    /// (`LocalDumps`, where the machine is set to keep any), off by default:
+    /// with it, Windows Error Reporting holds each that fails fast for
+    /// seconds before Verbatim can replace it. Read by Core alone, as
+    /// Verbatim starts, and handed to each reader on its command line.
+    pub windows_crash_dumps: bool,
     /// The Verbatim modifier keys.
     pub verbatim_keys: VerbatimKeys,
     /// The active keyboard layout.
@@ -443,6 +452,7 @@ mod tests {
         let mut store = ConfigStore::load(&root).expect("loads");
         let settings = store.settings_mut();
         settings.locale = Some("de".into());
+        settings.windows_crash_dumps = true;
         settings.verbatim_keys.numpad_insert = false;
         settings.keyboard.layout = KeyboardLayout::Laptop;
         settings.keyboard.speech_interrupt_for_enter = false;
@@ -554,6 +564,16 @@ mod tests {
         let settings: Settings =
             toml::from_str("[uia]\nremote_operations = false\n").expect("parses");
         assert!(!settings.uia.remote_operations);
+    }
+
+    /// Off unless a file turns it on, and a value that is neither is an
+    /// error, not the default.
+    #[test]
+    fn windows_crash_dumps_are_off_until_a_file_turns_them_on() {
+        assert!(!Settings::default().windows_crash_dumps);
+        let settings: Settings = toml::from_str("windows_crash_dumps = true\n").expect("parses");
+        assert!(settings.windows_crash_dumps);
+        assert!(toml::from_str::<Settings>("windows_crash_dumps = \"on\"\n").is_err());
     }
 
     #[test]

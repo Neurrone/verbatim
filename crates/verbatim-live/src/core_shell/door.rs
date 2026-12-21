@@ -69,8 +69,10 @@ pub mod process {
     pub use verbatim_win32::process::{ExitWait, Exiting};
 }
 
-/// Core's side of its guardian's page, and its crash handshake.
+/// Core's side of its guardian's page, its crash handshake, and whether
+/// Windows Error Reporting handles its crashes.
 pub mod guardian {
+    pub use verbatim_process::error_reporting;
     pub use verbatim_process::guardian::page::crash::{
         handshake, install_exception_filter, park_forever,
     };

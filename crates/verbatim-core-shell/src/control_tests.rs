@@ -106,7 +106,7 @@ fn start_with<D: Devices>(
 ) -> Result<CoreShell<NoWindows, D>, Unstarted> {
     let launcher = Launcher::beside(
         &std::env::temp_dir(),
-        OutpostOptions::default(),
+        (OutpostOptions::default(), false),
         Vec::new(),
         std::num::NonZeroU32::MIN,
         verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,

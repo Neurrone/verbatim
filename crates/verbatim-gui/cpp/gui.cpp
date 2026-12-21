@@ -1606,7 +1606,14 @@ std::int32_t run_event_loop(const GuiCore& core, const ShellText& text) {
     char name[] = "verbatim";
     char* argv[] = {name, nullptr};
     int argc = 1;
-    if (!wxEntryStart(argc, argv)) {
+    // wxEntryStart replaces the process's whole error mode
+    // (wxAppConsoleBase::Initialize), and every process Core starts later
+    // inherits it. Without the bit the process came with, Windows Error
+    // Reporting would hold a Core that fails fast for seconds.
+    const UINT before = ::GetErrorMode();
+    const bool started = wxEntryStart(argc, argv);
+    ::SetErrorMode(before | ::GetErrorMode());
+    if (!started) {
         g_shell = nullptr;
         return -1;
     }

@@ -88,11 +88,13 @@ fn start_recording(reader: Reader, recording: Recording<SectionValue>) -> Starte
         match reader {
             Reader::Listener => ListenerLine {
                 generation: GENERATION,
+                windows_crash_dumps: false,
                 ignored: Vec::new(),
             }
             .command_line(pipes, &recording),
             Reader::Outpost => OutpostLine {
                 generation: GENERATION,
+                windows_crash_dumps: false,
                 options: OutpostOptions::default(),
             }
             .command_line(pipes, &recording),

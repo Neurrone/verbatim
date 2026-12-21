@@ -1,6 +1,6 @@
 //! The guardian's hidden top-level window and its one wait
 //! (ADR 0010, "The guardian"), and the system calls
-//! the guardian makes once: the screen reader flag, the error mode, the
+//! the guardian makes once: the screen reader flag, the
 //! console's control handler, the clock it judges hangs by and NVDA's
 //! message box.
 //!
@@ -24,9 +24,6 @@ use windows::Win32::Foundation::{
     HANDLE, HWND, LPARAM, LRESULT, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
 };
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
-use windows::Win32::System::Diagnostics::Debug::{
-    GetErrorMode, SEM_NOGPFAULTERRORBOX, SetErrorMode,
-};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::WindowsProgramming::QueryUnbiasedInterruptTime;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -283,22 +280,6 @@ pub fn set_screen_reader_flag(on: bool) -> io::Result<()> {
         )
     }
     .map_err(win32_error)
-}
-
-/// Keeps Windows Error Reporting's dialog from this process and every
-/// process it starts: `SEM_NOGPFAULTERRORBOX` is inherited
-/// (`SetErrorMode`). Its report and Application Error entry are kept away
-/// only by each process's own filter ([`super::page::crash::install_exception_filter`]).
-pub fn keep_error_reporting_away() {
-    // SAFETY: reads, then sets, this process's error mode.
-    let mode = unsafe { GetErrorMode() };
-    // SAFETY: as above.
-    unsafe {
-        SetErrorMode(
-            windows::Win32::System::Diagnostics::Debug::THREAD_ERROR_MODE(mode)
-                | SEM_NOGPFAULTERRORBOX,
-        )
-    };
 }
 
 /// The interrupt time, which leaves out sleep and hibernation, as the

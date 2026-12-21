@@ -4,13 +4,23 @@
 
 ## Sections
 
-- `Settings` — the `settings.toml` schema: `locale`, `log_level`,
+- `Settings` — the `settings.toml` schema: `locale`, `log_level`, `windows_crash_dumps`,
   `verbatim_keys`, `keyboard`, `uia`, `speech`, `reader`,
   and `theme` (see "Themes" below).
 - `Level`, `LevelSetting` — re-exported from
   `verbatim-log`: `log_level` is `"disabled"`, `"info"`, the
   default, `"debug_warning"`, `"input_output"` or `"debug"`. Any other text is
   kept as it was written, and Core warns of it and logs at `info`.
+- `windows_crash_dumps`: `true` lets Windows Error Reporting handle a Core
+  or a reader that fails fast, an end no code of Verbatim's can see, so
+  that Windows keeps its own crash dump of it where the machine is set to
+  keep any ("Crash dumps" in [troubleshooting](../how-to/troubleshooting.md)).
+  `false`, the default, ends the process at once. Windows holds a process it
+  reports for seconds, with no speech meanwhile, and the guardian can end a
+  Core held so and log it as a hang, not a crash. Core reads it as Verbatim
+  starts and hands it to each reader, so a change takes effect at Verbatim's
+  next start. A fast fail before Core has read the file, and the guardian's
+  own, are never left to Windows.
 - `ReaderSettings`, `TypingEcho`, `SayAllUnit` — re-exported from
   `verbatim-model`, which the reducer reads them from; the `[reader]`
   section, every key with NVDA's default:

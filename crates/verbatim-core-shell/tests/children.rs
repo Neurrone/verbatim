@@ -175,7 +175,7 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
 fn launcher(folder: &Path) -> Launcher {
     Launcher::beside(
         folder,
-        OutpostOptions::default(),
+        (OutpostOptions::default(), false),
         Vec::new(),
         std::num::NonZeroU32::MIN,
         verbatim_process::recording::args::GenerationRecording::DoesNotRecord,

@@ -80,7 +80,7 @@ Next action (Claude, 2026-12-21): "The readers' roots on the turn", then the res
 - [x] The old app's thread priorities matched, through `prioritize_role`. Built: 1066abc81, 6b53961bf, b37d6c7ae and e60ae4659.
 - [x] The tray icon and Verbatim's menu with Exit, opened by Verbatim+V, with the control plane's `OpenMenu`. Built with the shell.
 - [ ] The guardian's binary renamed `verbatim.exe`, now that no old app builds that name.
-- [ ] The VM's crash-dump script (`vm/scripts/Enable-VerbatimCrashDumps.ps1`) naming the rewrite's processes, rerun as administrator on the VM.
+- [ ] The VM's crash-dump script (`vm/scripts/Enable-VerbatimCrashDumps.ps1`) rerun as administrator on the VM, now that it names the rewrite's processes.
 - [ ] Prose that still names mockapp or the deleted crates outside backticks rewritten, `verbatim-model`'s guide among it, which still describes batches.
 - [ ] Decide whether the ownership check gets a pure-owner rule over the rewrite's reducers; the determinism rule covers them today.
 

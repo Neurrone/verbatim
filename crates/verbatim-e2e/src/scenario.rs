@@ -179,7 +179,8 @@ const JOB_EMPTY_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// The folder Windows Error Reporting writes crash dumps of Verbatim's
 /// processes into, once `vm\scripts\Enable-VerbatimCrashDumps.ps1` has
-/// configured it (an elevated, one-time change). Without it there are no
+/// configured it (an elevated, one-time change) and the settings turn
+/// `windows_crash_dumps` on. Without both there are no
 /// dumps to collect, and a crash still fails the scenario.
 pub const CRASH_DUMP_FOLDER: &str = r"C:\ProgramData\Verbatim\CrashDumps";
 

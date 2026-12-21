@@ -1,13 +1,13 @@
-//! A native crash in each reader (`docs/design/containment.md`, section
-//! 1.2): the reader's own unhandled-exception filter ends it with the
-//! exception's code, which Core parses as `ChildEnd::Crashed`, Core's
-//! shell dumps its trace, and Windows Error Reporting writes no
-//! Application Error entry for it.
+//! A native crash and a fast fail in each reader
+//! (`docs/design/containment.md`, section 1.2): the reader's own
+//! unhandled-exception filter ends a crash with the exception's code, and a
+//! fast fail runs no filter; Core parses each as `ChildEnd::Crashed`, Core's
+//! shell dumps its trace, and Windows Error Reporting has no part in it.
 
 use std::process::Command;
 use std::time::Instant;
 
-use super::{Guardian, Names, quit};
+use super::{Guardian, Names, error_mode, quit};
 
 /// The run's every reader of `taker` given `taker:crash` crashes at its
 /// first turn: Core reads the first one's end, its pipe's end decided as
@@ -62,6 +62,35 @@ fn error_reports_since(began: Instant, image: &str) -> Vec<String> {
         .filter(|entry| entry.to_ascii_lowercase().contains(image))
         .map(str::to_owned)
         .collect()
+}
+
+/// The run's every reader of `taker` given `taker:fast-fail` fails fast at
+/// its first turn: Core reads its end as `Crashed(0xC0000409)`, its trace is
+/// dumped, and one launched once Core's GUI, whose start replaces Core's
+/// error mode, is up ends unseen by Windows Error Reporting, as Core does.
+fn a_reader_s_fast_fail(taker: &str, image: &str) {
+    let names = Names::new(&format!("{taker}-fast-fail"));
+    let mut guardian = Guardian::start(&names, &[], Some(&format!("{taker}:fast-fail")));
+    guardian.core_started();
+    guardian.gui_up(1);
+    let reader = error_mode::next_reader(&mut guardian, image);
+    error_mode::assert_ended_unreported(&reader);
+    guardian.expect("Crashed(3221226505))");
+    super::traces::assert_a_reader_s_dump(&mut guardian, &names, taker);
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+}
+
+/// A fast fail of the listener at its first turn.
+#[test]
+fn a_listener_s_fast_fail_is_read_as_a_crash_and_reported_to_no_one() {
+    a_reader_s_fast_fail("listener", "verbatim-listener-rewrite.exe");
+}
+
+/// A fast fail of an outpost at its first turn.
+#[test]
+fn an_outpost_s_fast_fail_is_read_as_a_crash_and_reported_to_no_one() {
+    a_reader_s_fast_fail("outpost", "verbatim-outpost-rewrite.exe");
 }
 
 /// A crash of the listener at its first turn.

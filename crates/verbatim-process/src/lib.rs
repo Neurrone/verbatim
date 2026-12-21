@@ -33,6 +33,8 @@
 //!
 //! The [`panics`] module holds each process's one panic hook and its one
 //! catch, `catching`, which marks the thread while an edge's body runs.
+//! The [`error_reporting`] module sets whether Windows Error Reporting
+//! handles a process's crashes.
 //! The [`start_fault`] module reads a test's start fault, which each
 //! process takes only under its own prefix.
 //!
@@ -70,6 +72,7 @@ pub mod alarm;
 pub mod arguments;
 pub mod child;
 pub mod clock;
+pub mod error_reporting;
 pub mod event;
 pub mod guardian;
 pub mod held;

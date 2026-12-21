@@ -28,7 +28,7 @@ use std::process::ExitCode;
 
 use verbatim_log::Category;
 use verbatim_process::guardian::pipe::instance_name;
-use verbatim_process::guardian::window::{keep_error_reporting_away, on_console_close};
+use verbatim_process::guardian::window::on_console_close;
 use verbatim_process::log::{self, LogFolder};
 use verbatim_process::recording::args::{Record, check_folder};
 use verbatim_process::report_error;
@@ -167,7 +167,7 @@ fn main() -> ExitCode {
     );
     assert!(fault.is_none(), "the guardian's fault: a panic on purpose");
     let recording = recording::start(record, &folder);
-    keep_error_reporting_away();
+    verbatim_process::error_reporting::keep_away();
     let flag = if std::env::var_os(LEAVE_FLAG).is_some() {
         Flag::Leave
     } else {

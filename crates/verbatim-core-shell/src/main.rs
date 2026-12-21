@@ -50,8 +50,8 @@ use verbatim_core_shell::{Lost, core_exit};
 use verbatim_gui::LoopEnd;
 use verbatim_live::Live;
 use verbatim_live::core_shell::door::dump::Traced;
-use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
+use verbatim_live::core_shell::door::guardian::{GuardianLink, error_reporting};
 use verbatim_live::core_shell::door::launch::{CoreRecording, GenerationRecording, Refused};
 use verbatim_live::core_shell::door::launch::{DUMPS, GENERATION, OutpostOptions};
 use verbatim_live::core_shell::door::launch::{InheritedSection, Recording, set_once};
@@ -121,6 +121,7 @@ fn main() -> ExitCode {
     // writer: what its log's `process` line holds.
     let read = first::read_start(&arguments.line, &folder);
     let (settings, unread) = first::settings(&read, &folder);
+    error_reporting::follow(settings.windows_crash_dumps);
     let chosen = log::Chosen::from_settings(&settings.log_level);
     #[expect(
         unsafe_code,
@@ -180,7 +181,7 @@ fn main() -> ExitCode {
     };
     let launcher = Launcher::beside(
         &folder,
-        options,
+        (options, settings.windows_crash_dumps),
         ignored.pids(),
         arguments.generation,
         arguments.recording.clone(),

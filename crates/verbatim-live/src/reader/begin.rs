@@ -59,13 +59,27 @@ impl Started {
 
 /// A fault a debug build's reader takes at its first turn, armed at its
 /// start under its own prefix of `VERBATIM_TEST_FAULT`
-/// ([`verbatim_process::start_fault`]): `listener:crash` or `outpost:crash`.
+/// ([`verbatim_process::start_fault`]): `crash` or `fast-fail`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StartFault {
     /// None.
     None,
     /// An access violation on the main thread at its first turn.
     Crash,
+    /// A fast fail on the main thread at its first turn, which runs no
+    /// handler.
+    FastFail,
+}
+
+impl StartFault {
+    /// Raises it; [`Self::None`] raises nothing.
+    pub(crate) fn raise(self) {
+        match self {
+            Self::None => {}
+            Self::Crash => verbatim_process::guardian::page::crash::raise_access_violation(),
+            Self::FastFail => std::process::abort(),
+        }
+    }
 }
 
 /// Starts an outpost built from `commit`, answering how its workers read,
@@ -128,6 +142,9 @@ trait Named {
 
     /// What its traces begin with.
     fn origin(&self) -> Origin;
+
+    /// Whether its crashes are left to Windows Error Reporting.
+    fn windows_crash_dumps(&self) -> bool;
 }
 
 impl Named for OutpostLine {
@@ -138,6 +155,10 @@ impl Named for OutpostLine {
     fn origin(&self) -> Origin {
         self.origin()
     }
+
+    fn windows_crash_dumps(&self) -> bool {
+        self.windows_crash_dumps
+    }
 }
 
 impl Named for ListenerLine {
@@ -147,6 +168,10 @@ impl Named for ListenerLine {
 
     fn origin(&self) -> Origin {
         self.origin()
+    }
+
+    fn windows_crash_dumps(&self) -> bool {
+        self.windows_crash_dumps
     }
 }
 
@@ -184,8 +209,13 @@ where
         }
     };
     let (Inherited { pipes, recording }, line) = line.split();
+    verbatim_process::error_reporting::follow(line.windows_crash_dumps());
     start_log(&line.log_name());
-    let fault = match start_fault::read(taker, &[("crash", StartFault::Crash)]) {
+    let faults = [
+        ("crash", StartFault::Crash),
+        ("fast-fail", StartFault::FastFail),
+    ];
+    let fault = match start_fault::read(taker, &faults) {
         Ok(fault) => fault.unwrap_or(StartFault::None),
         Err(refused) => {
             report_error!("the reader cannot start: {refused}");

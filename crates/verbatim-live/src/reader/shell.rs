@@ -364,11 +364,9 @@ impl<S: Served> Shell<S> {
 
     /// Serves until the clean end.
     fn serve<R: Root<Element, Sent = S> + Saves>(mut self, mut root: R, hooks: Option<Hooks>) -> ! {
-        // A debug build's `listener:crash` or `outpost:crash`, raised at
-        // the first turn, once the reader serves its pipes.
-        if self.fault == StartFault::Crash {
-            verbatim_process::guardian::page::crash::raise_access_violation();
-        }
+        // A debug build's start fault, raised at the first turn, once the
+        // reader serves its pipes.
+        self.fault.raise();
         let mut left = neutral::Left::default();
         let served = catching("a reader's main thread", || {
             neutral::serve(&mut root, &mut self, &mut left)

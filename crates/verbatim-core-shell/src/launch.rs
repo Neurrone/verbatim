@@ -89,6 +89,9 @@ pub struct Launcher {
     outpost: PathBuf,
     /// How every outpost reads, from `uia.remote_operations`.
     options: OutpostOptions,
+    /// Whether every reader's crashes are left to Windows Error Reporting,
+    /// from `windows_crash_dumps`.
+    windows_crash_dumps: bool,
     /// The processes Verbatim ignores, given to every listener.
     ignored: Vec<Pid>,
     /// This Core's generation, which each reader's line holds.
@@ -103,7 +106,7 @@ impl Launcher {
     #[must_use]
     pub fn beside(
         folder: &std::path::Path,
-        options: OutpostOptions,
+        (options, windows_crash_dumps): (OutpostOptions, bool),
         ignored: Vec<Pid>,
         generation: NonZeroU32,
         recording: GenerationRecording,
@@ -112,6 +115,7 @@ impl Launcher {
             listener: folder.join("verbatim-listener-rewrite.exe"),
             outpost: folder.join("verbatim-outpost-rewrite.exe"),
             options,
+            windows_crash_dumps,
             ignored,
             generation,
             recording,
@@ -171,6 +175,7 @@ impl Launcher {
             ChildKind::Listener => {
                 let line = ListenerLine {
                     generation: readers,
+                    windows_crash_dumps: self.windows_crash_dumps,
                     ignored: self.ignored.clone(),
                 };
                 let log_name = line.log_name();
@@ -181,6 +186,7 @@ impl Launcher {
             ChildKind::Outpost => {
                 let line = OutpostLine {
                     generation: readers,
+                    windows_crash_dumps: self.windows_crash_dumps,
                     options: self.options,
                 };
                 let log_name = line.log_name();

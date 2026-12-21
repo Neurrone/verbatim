@@ -120,7 +120,7 @@ pub(super) fn detached_into(
 ) -> CoreShell<NoWindows, Detached> {
     let launcher = Launcher::beside(
         &std::env::temp_dir(),
-        OutpostOptions::default(),
+        (OutpostOptions::default(), false),
         Vec::new(),
         std::num::NonZeroU32::MIN,
         verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,
@@ -346,7 +346,7 @@ const GENERATION: PeerGeneration = PeerGeneration(RequestNumber(std::num::NonZer
 fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
     let launcher = Launcher::beside(
         &std::env::temp_dir(),
-        OutpostOptions::default(),
+        (OutpostOptions::default(), false),
         Vec::new(),
         std::num::NonZeroU32::MIN,
         verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,
