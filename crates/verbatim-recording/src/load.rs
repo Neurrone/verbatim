@@ -19,7 +19,8 @@
 //! numbered out of order or twice; an `answer` to no call of its thread, or
 //! a second answer to one; a `take` of a stamp no `send` or `receive` line
 //! holds; a reference to an object no answer or callback gave; a `copy`
-//! numbered as another reference; a `release` of a reference no line gave;
+//! numbered as another reference; an object given under a clone's number;
+//! a `release` of a reference no line gave;
 //! any line
 //! after the `stopped` line but finalizing's; and any line after
 //! finalizing's `end`. Every line, written or lost, took a number, so after

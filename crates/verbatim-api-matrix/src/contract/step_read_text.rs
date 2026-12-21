@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use verbatim_recording::ids::{LogId, ObjectId, ReaderRole};
+use verbatim_recording::ids::{LogId, ObjectId, ReaderRole, RefId};
 use verbatim_recording::line::{Kind, Returned, Typed};
 use verbatim_recording::memory::Memory;
 use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure};
@@ -43,9 +43,10 @@ fn read(
 /// read before it in the same program found; two words as one span; and
 /// characters after a movement from the end of the first read's line. Its
 /// run is recorded as one typed call of its steps' shapes: its answer holds
-/// each register read, each range named once and released after, and every
+/// each register read, each range named once and released after, and each
 /// object the call names, the element it imports among them, is given by
-/// an answer before it, and a reference to it is released after it.
+/// an answer before it, and its first reference released after it. Every
+/// clone of either is released too.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn contract() {
@@ -128,10 +129,21 @@ fn recorded_program(memory: &Memory) {
             })
         })
     };
+    let released = |reference: RefId, object: ObjectId, after: usize| {
+        lines[after..].iter().any(|line| {
+            matches!(&line.line.kind, Kind::Release(release)
+                if release.reference == reference && release.object == object)
+        })
+    };
+    // Its first reference after `after`, and each clone after its `copy`.
     let released_after = |object: ObjectId, after: usize| {
-        lines[after..].iter().any(
-            |line| matches!(&line.line.kind, Kind::Release(release) if release.object == object),
-        )
+        released(RefId::first(object), object, after)
+            && lines.iter().enumerate().all(|(place, line)| {
+                let Kind::Copy(copied) = &line.line.kind else {
+                    return true;
+                };
+                copied.object != object || released(copied.reference, object, place)
+            })
     };
     let mut programs = 0;
     for (place, numbered) in lines.iter().enumerate() {

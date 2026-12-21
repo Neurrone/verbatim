@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use crate::blob::Hash;
 use crate::ids::LogId;
 use crate::ids::ObjectId;
-use crate::line::{Cut, End, Exit, ExitLine, Got, Kind, Line, Origin, Release, Returned, Typed};
+use crate::line::{Cut, End, Exit, ExitLine, Got, Kind, Line, Origin, Returned, Typed};
 use crate::load::{
     BLOBS, Ending, LoadError, Log, content, line_start, load_log, segment_files, split,
 };
@@ -213,9 +213,6 @@ fn core_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
                     | ProcessCall::Integrity { .. } => {}
                 }
             }
-            Kind::Release(Release { object, .. }) => {
-                opened.remove(object);
-            }
             Kind::Typed(_)
             | Kind::Process(_)
             | Kind::Thread(_)
@@ -239,6 +236,7 @@ fn core_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
             | Kind::Generation(_)
             | Kind::Exit(_)
             | Kind::Copy(_)
+            | Kind::Release(_)
             | Kind::Delivered(_)
             | Kind::Refused(_)
             | Kind::Unwritten(_)

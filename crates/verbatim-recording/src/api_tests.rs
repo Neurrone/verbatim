@@ -190,6 +190,46 @@ fn the_loader_holds_each_reference_to_its_object() {
     }
 }
 
+/// The loader refuses an answer giving an object under a number a clone of
+/// another object already took.
+#[test]
+fn the_loader_refuses_an_object_given_under_a_clones_number() {
+    let memory = memory();
+    let mut api = Recorded::new(Fake, memory.recorder);
+    let process = api.open(&Pid::of::<1>()).unwrap().unwrap();
+    let clone = process.clone();
+    let other = api.open(&Pid::of::<1>()).unwrap().unwrap();
+    drop((process, clone, other));
+    let good = String::from_utf8(memory.bytes()).unwrap();
+    memory.load_text(&good).unwrap();
+    let given = r#"{"Ok":"o1.3"}"#;
+    assert_eq!(good.matches(given).count(), 1, "{good}");
+    let taken = good.replace(given, r#"{"Ok":"o1.2"}"#);
+    let error = format!("{:?}", memory.load_text(&taken).unwrap_err());
+    assert!(
+        error.contains("o1.2 is given under the number r1.2, a clone's of o1.1"),
+        "{error}"
+    );
+}
+
+/// An exit code read after one of the process's references is released is
+/// found: another still holds it.
+#[test]
+fn an_exit_code_read_after_a_clones_release_is_found() {
+    let memory = memory();
+    let mut api = Recorded::new(Fake, memory.recorder);
+    let process = api.open(&Pid::of::<1>()).unwrap().unwrap();
+    api.created(&process).unwrap().unwrap();
+    drop(process.clone());
+    api.exit_code(&process).unwrap().unwrap();
+    drop(process);
+    let log = memory.log().unwrap();
+    assert_eq!(
+        crate::finalize::exit_codes(std::iter::once(&log)),
+        std::collections::BTreeMap::from([((NonZeroU32::MIN, 7), 259)])
+    );
+}
+
 /// A recorded answer its call's type does not read is refused by the
 /// loader, and a call on an object no line gave.
 #[test]

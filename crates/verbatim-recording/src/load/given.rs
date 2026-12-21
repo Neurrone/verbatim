@@ -15,9 +15,24 @@ pub(super) struct Given(BTreeMap<RefId, ObjectId>);
 
 impl Given {
     /// Adds the `objects` an answer or a callback gave.
-    pub(super) fn receive(&mut self, objects: impl IntoIterator<Item = ObjectId>) {
-        let first = |object| (RefId::first(object), object);
-        self.0.extend(objects.into_iter().map(first));
+    ///
+    /// # Errors
+    ///
+    /// Why one is refused: its number is a clone's of another object.
+    pub(super) fn receive(
+        &mut self,
+        objects: impl IntoIterator<Item = ObjectId>,
+    ) -> Result<(), String> {
+        for object in objects {
+            let first = RefId::first(object);
+            let held = *self.0.entry(first).or_insert(object);
+            if held != object {
+                return Err(format!(
+                    "{object} is given under the number {first}, a clone's of {held}"
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Adds the clone a `copy` line gives; false, with nothing added, when

@@ -229,7 +229,7 @@ pub(super) fn check(
                         answer.call
                     )));
                 }
-                given.receive(objects_in(&answer.result));
+                given.receive(objects_in(&answer.result)).map_err(rule)?;
             }
             Kind::Typed(Typed(call)) => {
                 refuse_unknown_ids(&call.objects(), &given, gapped).map_err(rule)?;
@@ -239,7 +239,7 @@ pub(super) fn check(
             Kind::Returned(returned) => {
                 let open = &mut threads.writer(thread, gapped).map_err(rule)?.open;
                 let answered = typed_answer(returned, &mut typed, open, lost_there(returned.call));
-                given.receive(answered.map_err(rule)?);
+                given.receive(answered.map_err(rule)?).map_err(rule)?;
             }
             Kind::Copy(_) | Kind::Delivered(_) | Kind::Release(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
@@ -441,8 +441,7 @@ fn object_line(
         if !gapped && !given.holds(delivered.to) {
             early.entry(delivered.to).or_insert(n);
         }
-        given.receive(delivered.callback.objects());
-        Ok(())
+        given.receive(delivered.callback.objects())
     } else if let Kind::Release(release) = kind {
         if gapped || given.gave(*release) {
             Ok(())
