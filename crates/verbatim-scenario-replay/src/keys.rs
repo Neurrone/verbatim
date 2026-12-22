@@ -196,7 +196,7 @@ fn same<T: PartialEq + std::fmt::Debug>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use verbatim_input::FromHook;
     use verbatim_recording::line::Json;
 
@@ -206,7 +206,7 @@ mod tests {
 
     /// Caps Lock's press, numbered `seq`, as the hook recorded it: its
     /// decision `decided`, and what it read of Core's thread, `core`.
-    fn caps(seq: u64, core: CoreReading, decided: &serde_json::Value) -> KeyRecord {
+    pub(crate) fn caps(seq: u64, core: CoreReading, decided: &serde_json::Value) -> KeyRecord {
         KeyRecord {
             seq: Some(seq),
             arrived: 1,

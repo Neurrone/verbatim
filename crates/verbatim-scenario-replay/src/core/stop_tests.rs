@@ -435,3 +435,77 @@ fn a_core_broken_in_a_turn_it_never_takes_is_a_miss() {
         "{misses:?}"
     );
 }
+
+/// A key that reached Core otherwise than its `take` recorded is listed once,
+/// and Core goes on from the recorded one: the next key's `take`, and the read
+/// of a child's exit that the one after it brings, replay with nothing more
+/// listed and no line left unused.
+#[test]
+fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
+    use verbatim_core_shell_logic::{Composing, Windows as _};
+    use verbatim_input::{FromHook, HookedKey};
+    use verbatim_model::CoreReading;
+    use verbatim_recording::recorder::{Carrier, KeyLines as _, Stamp, Stamped, carrier};
+    use verbatim_windows_calls::api::Recorded;
+    let frequency = NonZeroU64::MIN;
+    let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
+    let records = [1, 2].map(|seq| crate::keys::tests::caps(seq, CoreReading::Waiting, &swallowed));
+    let mut keys = crate::keys::Keys::new(&Settings::default(), frequency).unwrap();
+    let decided = [&records[0], &records[1]].map(|record| {
+        keys.decide(record).unwrap();
+        keys.take().unwrap()
+    });
+    let mut told = serde_json::to_value(&decided[0]).unwrap();
+    told["at_us"] = serde_json::json!(2);
+    let otherwise: HookedKey = serde_json::from_value(told).unwrap();
+    for (first, listed) in [(decided[0].clone(), 0), (otherwise, 1)] {
+        let takes = [first.clone(), decided[1].clone()];
+        let (mut core, judge) = running_to(false, |recorder| {
+            let windows = Recorded::new(crate::world::tests::Fake::default(), recorder);
+            let mut windows = Composing::new(windows);
+            for record in &records {
+                Carrier::<carrier::Keys>::of(recorder).key(|| Ok(record.clone()));
+            }
+            for (seq, key) in (1..).zip(takes) {
+                recorder.take(Stamped::made(
+                    Stamp::Key { seq, place: 1 },
+                    FromHook::Key(key),
+                ));
+                if seq == 1 {
+                    // What the reducer's first step has the shell read.
+                    let own = ProcessRun {
+                        pid: Pid::of::<7>(),
+                        created: 1,
+                    };
+                    windows.open_run(own).unwrap();
+                    recorder.clock(5);
+                }
+            }
+            // Handed on by another thread, as the one that waits for it is.
+            let exited = || recorder.send(Route::CoreInbox, serde_json::json!({ "Exited": 1 }));
+            let exited = std::thread::spawn(exited).join().unwrap();
+            recorder.take(exited);
+            windows.exit_code(Pid::of::<1>()).unwrap();
+        });
+        core.shell.close(GENERATION, &by()).unwrap();
+        let turns: Vec<usize> = {
+            let world = core.world().borrow();
+            let lines = world.process().lines.iter().enumerate();
+            let turns = lines.filter(|(_, line)| matches!(line.kind, Kind::Key(_) | Kind::Take(_)));
+            turns.map(|(place, _)| place).collect()
+        };
+        for place in turns {
+            core.woken(place, &mut BTreeMap::new());
+        }
+        core.world().borrow().every_line_used();
+        assert!(core.reducer().is_some(), "{:?}", core.state);
+        let judge = judge.borrow();
+        assert!(
+            judge.departures.is_empty() && judge.notes.is_empty(),
+            "{judge:?}"
+        );
+        assert_eq!(judge.misses.len(), listed, "{judge:?}");
+        let key = |miss: &String| miss.contains("key 1 reached Core otherwise");
+        assert!(judge.misses.iter().all(key), "{judge:?}");
+    }
+}
