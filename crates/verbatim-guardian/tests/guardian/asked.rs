@@ -123,6 +123,21 @@ fn of<'a>(folder: &'a Folder, log: &str) -> &'a Log {
     found.unwrap_or_else(|| panic!("no log of {log}"))
 }
 
+/// Waits until `holds`.
+fn waits(what: &str, holds: impl Fn() -> bool) {
+    let until = Instant::now() + bound();
+    while !holds() {
+        assert!(Instant::now() < until, "{what} is not there");
+        std::thread::yield_now();
+    }
+}
+
+/// Waits until the copier of `log`'s process has begun its file in `folder`.
+fn copied(folder: &Path, log: &str) {
+    let file = folder.join(LOGS).join(format!("{log}.frames"));
+    waits(log, || file.metadata().is_ok_and(|file| file.len() > 0));
+}
+
 /// Ends process `pid` at once, as from Task Manager.
 fn kill(pid: u32) {
     let process = ProcessHandle::open(pid, Access::WatchAndEnd).expect("it opens");
@@ -247,6 +262,8 @@ fn a_stop_says_what_is_not_whole() {
     let listener = launched_after(&mut guardian, LISTENER, 0);
 
     // One reader ends before it reads that there is a recording.
+    // Once it serves: one that starts may be about to have a thread not held.
+    asker.works(5);
     let held = Held::hold(listener);
     let second = asker.starts("second");
     kill(listener);
@@ -294,7 +311,8 @@ fn a_crash_leaves_a_recording_running_and_a_stop_begun_ends_it() {
     let (mut asker, first) = Asker::of(&mut guardian, &names, 1);
     let folder = asker.starts("recording");
     let sealing = recorder(&mut guardian);
-    asker.works(1);
+    // One killed before its copier wrote its file's start is not recorded.
+    copied(&folder, &format!("core-{first}-1"));
     kill(first);
     let started = guardian.expect("Core is starting");
     assert!(started.contains("generation: Records"), "{started}");
@@ -306,11 +324,7 @@ fn a_crash_leaves_a_recording_running_and_a_stop_begun_ends_it() {
     let stop = asker.client.send(Request::StopRecording);
     stop.expect("the stop is sent");
     let rest = folder.join(LOGS).join(format!("core-{second}-2.stop"));
-    let until = Instant::now() + bound();
-    while !rest.exists() {
-        assert!(Instant::now() < until, "Core's rest is not saved");
-        std::thread::yield_now();
-    }
+    waits("Core's rest", || rest.exists());
     kill(second);
     drop(held);
     let started = guardian.expect("Core is starting");
