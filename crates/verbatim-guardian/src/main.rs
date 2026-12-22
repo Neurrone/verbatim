@@ -75,6 +75,7 @@ fn main() -> ExitCode {
     // (Claude, 2026-12-20).
     let labelled = verbatim_win32::integrity::ProcessLabel::own()
         .and_then(|label| label.set_on_this_process());
+    let loaded = since_created();
     log::write_panics();
     #[expect(
         unsafe_code,
@@ -164,6 +165,8 @@ fn main() -> ExitCode {
     verbatim_log::info!(
         Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
+        ?loaded,
+        logging = ?since_created(),
         "Verbatim's guardian starting"
     );
     assert!(fault.is_none(), "the guardian's fault: a panic on purpose");
@@ -200,6 +203,17 @@ fn main() -> ExitCode {
     };
     log::finish(recorder::quit());
     code
+}
+
+/// How long ago Windows created this process; `None` where it does not say.
+/// The guardian's first line gives it twice: as `main` begins, which is what
+/// Windows and a virus scanner took to load it, and once its log has started,
+/// so that a start held for seconds says which held it.
+fn since_created() -> Option<std::time::Duration> {
+    use verbatim_process::guardian::job::{ProcessHandle, system_time};
+    let created = ProcessHandle::own().and_then(|own| own.created()).ok()?;
+    let ago = system_time().checked_sub(created)?;
+    Some(std::time::Duration::from_nanos(ago.saturating_mul(100)))
 }
 
 /// Starts the guardian's log, in the launch's folder beside the executables

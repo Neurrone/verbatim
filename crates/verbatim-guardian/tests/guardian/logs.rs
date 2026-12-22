@@ -28,6 +28,11 @@ fn a_launch_s_folder_holds_every_log() {
     let names = Names::new("logs");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
+    // A start held for seconds says whether Windows held it, loading the
+    // guardian, or the launch did.
+    let starting = guardian.expect_once("Verbatim's guardian starting");
+    let took = [" loaded=Some(", " logging=Some("].map(|field| starting.find(field));
+    assert!(took[0].is_some() && took[0] < took[1], "{starting}");
     // Its listener is launched, so Core's quit waits for the listener's exit.
     guardian.expect_once("Core is ready");
     let log = guardian.logs.join(VERBATIM_LOG);
