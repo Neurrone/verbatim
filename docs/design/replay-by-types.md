@@ -444,7 +444,7 @@ None is left unfixed.
 | --- | --- |
 | A write to a child fails | a dropped frame, its `send` line written; the failed writer drops its handle, which closes the pipe and starts the reader's clean end; the child's end comes by its pipe |
 | A replayed read has no line | a miss, or excused past an `Open` end; the thread stops |
-| A dump's section does not load | that section's outcome |
+| A dump's section does not load | that section's outcome: a reader's leaves that reader not run, Core's refuses the dump |
 | Recording is off, or the log stopped | a turn whose time is a clock read; nothing is written |
 
 ### Test tools

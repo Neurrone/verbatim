@@ -277,7 +277,11 @@ fn dump_replayed(name: &str, folder: &Path, exact: bool) -> bool {
                 ..
             } = &dump.checked;
             println!("Core {generation}, with {readers} readers, from {from}:");
-            printed(name, dump.checked.outcome, exact)
+            let passed = printed(name, dump.checked.outcome, exact);
+            for reader in &dump.not_run {
+                println!("FAILED {name}: {reader}");
+            }
+            passed && dump.not_run.is_empty()
         }
         Err(error) => {
             println!("FAILED {name}: the dump does not load: {error}");

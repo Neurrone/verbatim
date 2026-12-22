@@ -2,15 +2,19 @@
 //! "5. Load and replay"): each section's log cut at the dump's common window
 //! (`load_dump_folder`), Core's started at its newest root part a replay may
 //! start at where its ring wrapped, and each wrapped reader likewise. A
-//! wrapped reader whose window holds no whole checkpoint has no start point,
-//! so it is left out and named in [`Dump::not_run`], a miss; Core then takes
-//! its messages from their recorded content.
+//! reader whose section gives no log to start (it was not copied, its ring
+//! does not load, or its wrapped window holds no whole checkpoint) is left
+//! out and named with its reason in [`Dump::not_run`], a miss; Core then
+//! takes its messages from Core's own `receive` lines. Only Core's section
+//! refuses the dump, since a crash dump must replay whatever became of an
+//! unrelated outpost's.
 //!
 //! The one loader of a dump for the replay, which `whole::check_dump`
 //! (run by `cargo xtask scenario replay <dump folder>` and the end-to-end
 //! suite's `check dump`) and the guardian's checkpoint tests load dumps
 //! through.
 
+use std::fmt;
 use std::num::NonZeroU64;
 use std::path::Path;
 
@@ -31,9 +35,43 @@ pub struct Dump {
     /// Each reader's root part the loader starts it at, where its ring
     /// wrapped.
     pub wrapped: Vec<(LogId, NonZeroU64)>,
-    /// Each reader whose ring wrapped with no whole checkpoint in its
-    /// window, which the replay does not run.
-    pub not_run: Vec<LogId>,
+    /// Each reader the replay does not run, though the dump lists its
+    /// section.
+    pub not_run: Vec<NotRun>,
+}
+
+/// A reader of a dump the replay does not run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotRun {
+    /// Its log.
+    pub reader: LogId,
+    /// Why.
+    pub why: WhyNotRun,
+}
+
+/// Why the replay does not run a reader of a dump.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WhyNotRun {
+    /// Its ring wrapped with no whole checkpoint in its window.
+    NoWholeCheckpoint,
+    /// Its section was not copied, for the reason the dump's writer gave.
+    NotCopied(String),
+    /// Its ring's file does not read or its image does not load, as the
+    /// loader said.
+    Rejected(String),
+}
+
+impl fmt::Display for NotRun {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} was not run: ", self.reader)?;
+        match &self.why {
+            WhyNotRun::NoWholeCheckpoint => {
+                f.write_str("its ring wrapped with no whole checkpoint in its window")
+            }
+            WhyNotRun::NotCopied(why) => write!(f, "its section was not copied: {why}"),
+            WhyNotRun::Rejected(why) => write!(f, "its ring does not load: {why}"),
+        }
+    }
 }
 
 impl Dump {
@@ -57,21 +95,32 @@ impl Dump {
 ///
 /// # Errors
 ///
-/// Its record does not read; a section was not copied or its ring does not
-/// load; Core's ring wrapped with no root part a replay may start at; or its
+/// Its record does not read; Core's section was not copied, its ring does
+/// not load, or it wrapped with no root part a replay may start at; or its
 /// logs are not one Core's with its readers'.
 pub fn load(folder: &Path) -> Result<Dump, String> {
     let sections = load_dump_folder(folder).map_err(|error| error.to_string())?;
     let (mut core_from, mut wrapped, mut not_run, mut logs) =
         (None, Vec::new(), Vec::new(), Vec::new());
+    let mut left_out = |reader, why| not_run.push(NotRun { reader, why });
     for (id, section) in sections {
+        let core = matches!(id, LogId::Core { .. });
         let dumped = match section {
             Section::Loaded(dumped) => *dumped,
             Section::NotBegun | Section::NothingBeforeCut => continue,
-            Section::Rejected(error) => return Err(format!("{id}'s ring: {error}")),
-            Section::NotCopied(why) => return Err(format!("{id}'s section was not copied: {why}")),
+            Section::Rejected(error) if core => return Err(format!("{id}'s ring: {error}")),
+            Section::NotCopied(why) if core => {
+                return Err(format!("{id}'s section was not copied: {why}"));
+            }
+            Section::Rejected(error) => {
+                left_out(id, WhyNotRun::Rejected(error.to_string()));
+                continue;
+            }
+            Section::NotCopied(why) => {
+                left_out(id, WhyNotRun::NotCopied(why));
+                continue;
+            }
         };
-        let core = matches!(id, LogId::Core { .. });
         match dumped {
             Dumped::FromStart(log) => logs.push(log),
             Dumped::FromCheckpoint { log, start, .. } => {
@@ -87,7 +136,7 @@ pub fn load(folder: &Path) -> Result<Dump, String> {
                     "Core's ring wrapped with no root part a replay may start at".to_owned(),
                 );
             }
-            Dumped::NoWholeCheckpoint { .. } => not_run.push(id),
+            Dumped::NoWholeCheckpoint { .. } => left_out(id, WhyNotRun::NoWholeCheckpoint),
         }
     }
     logs.sort_by_key(|log| log.id);
@@ -106,3 +155,6 @@ pub fn load(folder: &Path) -> Result<Dump, String> {
         not_run,
     })
 }
+
+#[cfg(test)]
+mod tests;

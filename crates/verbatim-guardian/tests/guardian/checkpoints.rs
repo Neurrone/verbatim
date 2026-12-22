@@ -20,9 +20,10 @@ use verbatim_recording::ids::{Dir, LogId, PipePlace};
 use verbatim_recording::line::{Kind, Sent, Take};
 use verbatim_recording::load::start_points;
 use verbatim_scenario_replay::checks::{Base, Side, breaks};
-use verbatim_scenario_replay::{Options, replay_with};
+use verbatim_scenario_replay::whole::check_dump;
+use verbatim_scenario_replay::{Options, dump as replay_dump, replay_with};
 
-use super::dumps::{Loaded, RING, ask, dump, load, mixed, until_whole};
+use super::dumps::{Loaded, RING, ask, dump, load, mixed, spoil, until_whole};
 use super::{Guardian, Names, bound};
 
 /// How many times Core is asked whether it is idle before the first dump,
@@ -240,4 +241,79 @@ fn a_dump_with_messages_across_its_cut_replays() {
                 .collect::<Vec<_>>()
         );
     }
+}
+
+/// The readers of `loaded` that Core's thread took a message of.
+fn taken_from(loaded: &Loaded) -> BTreeSet<LogId> {
+    let lines = &loaded.core().lines;
+    let taken: BTreeSet<NonZeroU64> = lines
+        .iter()
+        .filter_map(|line| {
+            if let Kind::Take(Take::Line(number)) = &line.line.kind {
+                Some(*number)
+            } else {
+                None
+            }
+        })
+        .collect();
+    lines
+        .iter()
+        .filter(|line| taken.contains(&line.n))
+        .filter_map(|line| {
+            if let Kind::Receive(receive) = &line.line.kind {
+                Some(receive.at.pipe.child)
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+/// A dump in which one reader's ring is damaged and another's was not copied
+/// replays with both named as not run: Core takes their messages from its
+/// own log, so it does and answers what it did with every reader run, with
+/// no miss and no departure.
+#[test]
+fn a_dump_with_two_readers_sections_unusable_replays_the_rest() {
+    on_own_desktop!();
+    let names = Names::new("unusable-readers");
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    // Until Core has taken a message of two readers; the next dump's ring,
+    // which has not wrapped, holds all that one's did.
+    let found = until_whole(&mut client, (1, 1), |loaded| {
+        let took = taken_from(loaded).len();
+        (took < 2).then(|| format!("messages Core took of two readers, holding {took}'s"))
+    });
+    let folder = found.map(|_| dump(&mut client));
+    guardian.end(&names);
+    let folder = folder.expect("a dump that holds what the test needs");
+    let whole = load(&folder);
+    assert_eq!(whole.core_from, None, "the ring holds Core's start");
+    let mut readers = taken_from(&whole).into_iter();
+    let spoiled = [readers.next(), readers.next()].map(|reader| reader.expect("a reader"));
+    let whole = replay_with(whole.part, Options::default()).expect("the dump replays");
+    assert_eq!(whole.judge.misses, Vec::<String>::new());
+    assert!(!whole.answered.is_empty(), "Core answered the client");
+
+    let [damaged, uncopied] = spoiled;
+    spoil(&folder, damaged, true);
+    spoil(&folder, uncopied, false);
+    let checked = check_dump(&folder).expect("Core's section alone refuses a dump");
+    let not_run: BTreeSet<LogId> = checked.not_run.iter().map(|each| each.reader).collect();
+    assert_eq!(not_run, BTreeSet::from(spoiled));
+    let listed = checked.checked.outcome.expect("the rest replays");
+    assert_eq!(listed.departures, Vec::<String>::new());
+    let rest = replay_dump::load(&folder).expect("the rest loads");
+    let rest = replay_with(rest.part, Options::default()).expect("the rest replays");
+    // Without the uncopied section's bound, the cut may come later.
+    assert!(
+        rest.answered.starts_with(&whole.answered),
+        "with every reader: {:?}\nwithout two: {:?}",
+        whole.answered,
+        rest.answered
+    );
+    assert!(rest.spoken.starts_with(&whole.spoken), "{:?}", rest.spoken);
 }

@@ -10,7 +10,7 @@ use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::LogId;
-use verbatim_scenario_replay::dump::{self, Dump};
+use verbatim_scenario_replay::dump::{self, Dump, WhyNotRun};
 
 /// The section's size, 512 KiB of it the panic slots', which leaves a ring
 /// of 256 KiB. A checkpoint falls due each half of the ring, so the smaller
@@ -67,8 +67,7 @@ pub fn until_whole(
     let mut rounds = 0;
     loop {
         rounds += 1;
-        let whole =
-            dump::load(&dump(client)).and_then(|loaded| lacks(&loaded).map_or(Ok(loaded), Err));
+        let whole = read(&dump(client)).and_then(|loaded| lacks(&loaded).map_or(Ok(loaded), Err));
         let lacking = match whole {
             Ok(loaded) => {
                 eprintln!("the dump of round {rounds}, {:?} in", started.elapsed());
@@ -101,7 +100,22 @@ pub fn dump(client: &mut Client) -> PathBuf {
 
 /// The dump in `folder`, loaded, whose logs replay.
 pub fn load(folder: &Path) -> Loaded {
-    dump::load(folder).expect("a dump that replays")
+    read(folder).expect("a dump that replays")
+}
+
+/// The dump in `folder`, loaded, or why not: a section not copied or that
+/// does not load is a fault of the run these tests make, which the loader
+/// lists and goes on past.
+fn read(folder: &Path) -> Result<Loaded, String> {
+    let loaded = dump::load(folder)?;
+    let faulty = loaded
+        .not_run
+        .iter()
+        .find(|reader| reader.why != WhyNotRun::NoWholeCheckpoint);
+    match faulty {
+        Some(reader) => Err(reader.to_string()),
+        None => Ok(loaded),
+    }
 }
 
 /// Cuts the dump in `folder` at `at`, on the run's clock, a time before the
@@ -142,4 +156,27 @@ pub fn mixed(first: &Path, second: &Path, name: &str, of_first: impl Fn(LogId) -
     let text = serde_json::to_vec(&record).expect("a dump's record");
     std::fs::write(folder.join(DUMP_FILE), text).expect("the dump's record");
     folder
+}
+
+/// Makes `reader`'s section of the dump in `folder` one that was not copied,
+/// or, when `damaged`, one whose ring's file lost its last bytes.
+pub fn spoil(folder: &Path, reader: LogId, damaged: bool) {
+    let ring = folder.join(ring_file(reader));
+    if damaged {
+        let mut image = std::fs::read(&ring).expect("the reader's ring");
+        image.truncate(image.len() - 3);
+        std::fs::write(&ring, image).expect("the reader's ring");
+        return;
+    }
+    std::fs::remove_file(&ring).expect("the reader's ring");
+    let path = folder.join(DUMP_FILE);
+    let text = std::fs::read(&path).expect("the dump's record");
+    let mut record = DumpRecord::parse(&text).expect("a dump's record");
+    let mut sections = record.sections.iter_mut();
+    let section = sections.find(|section| section.log == reader);
+    section.expect("the reader's section").copy = CopyRecord::Failed {
+        why: "spoiled by the test".to_owned(),
+    };
+    let text = serde_json::to_vec(&record).expect("a dump's record");
+    std::fs::write(&path, text).expect("the dump's record");
 }

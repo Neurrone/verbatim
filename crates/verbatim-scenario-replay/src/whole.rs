@@ -12,6 +12,7 @@ use verbatim_recording::load::Folder;
 
 use crate::checks::{Base, Restores, from};
 use crate::core::Spoken;
+use crate::dump::NotRun;
 use crate::judge::{Excuse, Judge};
 use crate::parts::{Part, Unsplit, split};
 use crate::report::{Verdict, verdict};
@@ -48,9 +49,11 @@ pub struct Listed {
 /// A dump, checked.
 #[derive(Debug, PartialEq)]
 pub struct DumpChecked {
-    /// Its one generation, checked; a reader the replay does not run, its
-    /// ring wrapped with no whole checkpoint, fails it as a miss.
+    /// Its one generation, checked over the readers the replay runs.
     pub checked: Checked,
+    /// Each reader the replay does not run: a miss each, which whoever
+    /// reads this must fail on beside `checked`'s outcome.
+    pub not_run: Vec<NotRun>,
     /// The root part of Core's the checks started at, where its ring
     /// wrapped; none for Core's start.
     pub base: Option<NonZeroU64>,
@@ -82,7 +85,8 @@ pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
 /// Checks the dump in `folder` ([`crate::dump::load`]) as [`check`] checks
 /// a recording's part, from Core's oldest root part a replay may start at
 /// where its ring wrapped ([`crate::dump::Dump::base`]), each wrapped reader
-/// from its oldest too.
+/// from its oldest too. A reader the replay does not run leaves the rest
+/// checked, and is listed.
 ///
 /// # Errors
 ///
@@ -91,20 +95,13 @@ pub fn check_dump(folder: &Path) -> Result<DumpChecked, String> {
     let dump = crate::dump::load(folder)?;
     let base = dump.base();
     let part = &dump.part;
-    let outcome = if dump.not_run.is_empty() {
-        check_part(part, base)
-    } else {
-        Err(format!(
-            "not run, each ring wrapped with no whole checkpoint in its window: {:?}",
-            dump.not_run
-        ))
-    };
     Ok(DumpChecked {
         checked: Checked {
             generation: part.generation(),
             readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
-            outcome,
+            outcome: check_part(part, base),
         },
+        not_run: dump.not_run,
         base,
     })
 }

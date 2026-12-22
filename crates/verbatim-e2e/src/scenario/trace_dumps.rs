@@ -284,6 +284,7 @@ impl ScenarioRun {
                         outcome: Ok(listed),
                         ..
                     },
+                not_run: _,
             }) = &checked
             {
                 let from = base.map_or_else(
@@ -308,21 +309,28 @@ impl ScenarioRun {
 /// The failures of the replay of the dump `name`, `checked`: it did not
 /// load or did not pass the replay's checks; or it passed from Core's start,
 /// so no checkpoint of Core's was a start point; or the checkpoint check
-/// restored Core nowhere; or it held no speech to the run's.
+/// restored Core nowhere; or it held no speech to the run's. Each reader the
+/// replay did not run is one too, whatever the rest did: a `check dump`
+/// scenario needs every reader its dump holds.
 fn replay_problems(name: &str, checked: Result<DumpChecked, String>) -> Vec<String> {
     let checked = match checked {
         Ok(checked) => checked,
         Err(error) => return vec![format!("the dump {name} does not load: {error}")],
     };
+    let mut problems: Vec<String> = checked
+        .not_run
+        .iter()
+        .map(|reader| format!("the dump {name} is replayed in part: {reader}"))
+        .collect();
     let listed: Listed = match checked.checked.outcome {
         Ok(listed) => listed,
         Err(text) => {
-            return vec![format!(
+            problems.push(format!(
                 "the dump {name} does not replay as the run went:\n{text}"
-            )];
+            ));
+            return problems;
         }
     };
-    let mut problems = Vec::new();
     if checked.base.is_none() {
         problems.push(format!(
             "Core's ring did not wrap in the dump {name}, so its replay started at Core's start, at none of its checkpoints"
@@ -345,7 +353,9 @@ fn replay_problems(name: &str, checked: Result<DumpChecked, String>) -> Vec<Stri
 mod tests {
     use std::num::{NonZeroU32, NonZeroU64};
 
+    use verbatim_recording::ids::{LogId, ReaderRole};
     use verbatim_scenario_replay::checks::Restores;
+    use verbatim_scenario_replay::dump::{NotRun, WhyNotRun};
     use verbatim_scenario_replay::whole::Checked;
 
     use super::*;
@@ -437,7 +447,42 @@ mod tests {
                 }),
             },
             base: base.and_then(NonZeroU64::new),
+            not_run: Vec::new(),
         }
+    }
+
+    /// A reader the replay did not run fails the dump by name with its
+    /// reason, beside what the rest did, passed or not.
+    #[test]
+    fn a_reader_not_run_fails_a_dump_the_rest_of_which_passes() {
+        let reader = LogId::Reader {
+            role: ReaderRole::Outpost,
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+            peer: NonZeroU64::MIN,
+        };
+        let mut part = passed(Some(90), 3, 4);
+        part.not_run = vec![NotRun {
+            reader,
+            why: WhyNotRun::NotCopied("access denied".to_owned()),
+        }];
+        let not_run = format!(
+            "the dump d is replayed in part: {reader} was not run: its section was not copied: access denied"
+        );
+        assert_eq!(replay_problems("d", Ok(part)), [not_run.as_str()]);
+        let mut differs = passed(Some(90), 3, 4);
+        differs.not_run = vec![NotRun {
+            reader,
+            why: WhyNotRun::NotCopied("access denied".to_owned()),
+        }];
+        differs.checked.outcome = Err("utterance 1".to_owned());
+        assert_eq!(
+            replay_problems("d", Ok(differs)),
+            [
+                not_run.as_str(),
+                "the dump d does not replay as the run went:\nutterance 1"
+            ]
+        );
     }
 
     /// A dump the replay passes from a root part of Core's, restoring Core

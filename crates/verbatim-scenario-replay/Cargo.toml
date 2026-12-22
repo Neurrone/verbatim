@@ -30,6 +30,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 # `sim` feature makes.
 verbatim-core-rewrite = { workspace = true, features = ["sim"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
+verbatim-test-temp.workspace = true
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }
 
 [lints]
