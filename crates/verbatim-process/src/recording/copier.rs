@@ -1,6 +1,6 @@
 //! The copier: the thread that copies this process's ring to its file while
-//! it records (`docs/design/recording-by-copying-the-ring.md`, "When the
-//! copier looks").
+//! it records (`books/dev/src/explanation/design/copying-the-ring.md`,
+//! "The copier").
 //!
 //! It wakes by itself every [`EVERY`], and once more for a reader that has
 //! written its last line and waits for it ([`Copier::finish`]). No writer wakes

@@ -188,19 +188,17 @@ impl MixerBuilder {
 
     /// Makes the tap that records what is played to a file while what this gives
     /// turns it on, its times placed on the run's clock with `clock`, in
-    /// microseconds, with the thread that writes the file.
+    /// microseconds, with the thread that writes the file; without that thread the
+    /// mixer plays all the same, and each stop of a file says that none was written.
     ///
     /// # Errors
     ///
-    /// [`AudioError::Device`] when its event cannot be made or its thread cannot
-    /// start.
+    /// Its event cannot be made; the mixer needs one of its own.
     pub fn record_sound(&mut self, clock: fn(Instant) -> u64) -> Result<SoundRecorder, AudioError> {
         let shared = Arc::clone(&self.shared);
         let format = Box::new(move || shared.format());
-        let (tap, recorder) =
-            wav::sound(self.events.signal()?, format, clock).map_err(|error| {
-                AudioError::Device(format!("start the sound file's thread: {error}"))
-            })?;
+        let wake = self.events.signal()?;
+        let (tap, recorder) = wav::sound(wake, format, clock, std::thread::Builder::new());
         self.tap(Box::new(tap));
         Ok(recorder)
     }

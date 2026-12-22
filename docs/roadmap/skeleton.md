@@ -93,7 +93,7 @@ The next action is under "Recording and replay". The replay's two items that blo
 
 ### Recording and replay
 
-Next action: the remaining steps of [recording by copying the ring](../design/recording-by-copying-the-ring.md), in the order of the items below. Then what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
+Next action: what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.
@@ -110,9 +110,9 @@ Next action: the remaining steps of [recording by copying the ring](../design/re
  - [x] The format, all its changes together (badfd7e9e, 90b38d0b6).
  - [x] The cursor, the only way from the replay's answers to a line.
  - [x] The removal test, which takes each line out of a real run.
-- [x] Recording by copying the ring ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps"): lines are written only to the ring, and a background thread copies it to files (Dickson, 2026-12-22). In this order:
+- [x] Recording by copying the ring ([how it works](../../books/dev/src/explanation/design/copying-the-ring.md)): lines are written only to the ring, and a background thread copies it to files (Dickson, 2026-12-22). In this order:
  - [x] The copier, its file, the rest a parent saves, and the loader for both. Built: dc81beb85.
- - [x] The measurements of what the copier leaves uncopied, with that step's copier in a release build ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps").
+ - [x] The measurements of what the copier leaves uncopied, with that step's copier in a release build ([the figures](../../books/dev/src/explanation/design/copying-the-ring.md), "The copier").
  - [x] Every `--record` run uses it. Built: a8f6fb53e through 112527ce2.
  - [x] A recording that begins mid-run, on the spans of complete recordings: what a process copies, its loading and its replay. The request comes with Core's states.
  - [x] A recording that ends while its processes run on: how each log says that it ended there, the recording process's event for it, and its sealing.
@@ -140,7 +140,7 @@ Next action: the remaining steps of [recording by copying the ring](../design/re
  - [ ] The tests deleted with NVDA's recordings returned: the element-valued property check and the speech length test from a real recording.
  - [x] A callback delivered inside the call that registers its handler is replayed inside that call. Built (Claude, 2026-12-20). UI Automation calls the listener's focus handler while `AddFocusChangedEventHandler` is still running on the registering thread (recording: the call's `typed` line, then the callback's `delivered` and its send, then the call's `returned`); the replay starts a turn at every `delivered` line (`begins_turn`, `crates/verbatim-scenario-replay/src/recording.rs`), cutting the registration's turn, so later registrations answer `Missed` and their handlers' callbacks never run. Seen in `text_box_caret`'s replay (2026-12-19), with every hand-off's trace id off by the skipped callbacks; it likely breaks every listener replay.
  - [x] A callback's trace number is written in its `delivered` line. Built (Claude, 2026-12-20): the live sink takes the number from its reader's one count as the platform enters it, before the line is written, and the replay gives each callback its line's number, so two callbacks entering together on two threads no longer replay with each other's numbers.
-- [ ] A recording never has a gap: no recording may have hidden gaps (Dickson, 2026-12-19). No writer waits for room: a ring full of lines not yet copied ends its process's log, which says why ([the design](../design/recording-by-copying-the-ring.md), "When the ring would overrun the copier"; Dickson, 2026-12-22). Large text answers and Core's start-up stores are copied with the ring by the one background thread. Still to go is the SHA-256 taken of each on the thread that stores it (Dickson, 2026-12-19), which that design does not cover.
+- [ ] A recording never has a gap: no recording may have hidden gaps (Dickson, 2026-12-19). No writer waits for room: a ring full of lines not yet copied ends its process's log, which says why ([copying the ring to files](../../books/dev/src/explanation/design/copying-the-ring.md), "The copier"; Dickson, 2026-12-22). Large text answers and Core's start-up stores are copied with the ring by the one background thread. Still to go is the SHA-256 taken of each on the thread that stores it (Dickson, 2026-12-19), which that design does not cover.
  - [x] No loss is hidden: a record the keyboard hook's or the audio thread's ring drops, and any other loss, ends a recording's log at the `gap` that counts it, which is `cut` there, and the hook wakes Core when its records' ring is half full. Built (Claude, 2026-12-22).
 - [ ] The cost of recording per event at the worst case, a terminal flood or a busy page, measured when a scenario makes one.
 - [ ] The crash trace ([its design](../design/trace.md)), its steps in this order:

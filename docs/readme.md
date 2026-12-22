@@ -155,10 +155,6 @@ captures and troubleshooting.
   - [complete-recordings.md](design/complete-recordings.md) — the skeleton
     phase: every fact the replay needs read from one named line, the spans
     of a thread's log, and the one cursor that reads them.
-  - [recording-by-copying-the-ring.md](design/recording-by-copying-the-ring.md)
-    — the skeleton phase: every recording made by a background thread that
-    copies its process's ring to a file, started and stopped while Verbatim
-    runs, with the control protocol's two requests.
   - [crash-dumps.md](design/crash-dumps.md) — the skeleton phase: a crashed
     or hung reader's call stacks saved by Core, by the code the guardian
     saves Core's with.

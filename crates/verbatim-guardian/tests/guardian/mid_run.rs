@@ -1,5 +1,5 @@
-//! Recordings that begin in mid-run (`docs/design/recording-by-copying-the-ring.md`,
-//! "5. The start"), made from one real run recorded from its start: each of its
+//! Recordings that begin in mid-run (`books/dev/src/explanation/design/copying-the-ring.md`,
+//! "Starting"), made from one real run recorded from its start: each of its
 //! logs is written again, line by line, to a ring of its own, whose copying
 //! begins at a line in the middle, as a start there leaves its file. One start
 //! falls inside each kind of a reader's open spans, and none is made twice.

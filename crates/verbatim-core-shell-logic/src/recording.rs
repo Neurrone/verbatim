@@ -1,6 +1,6 @@
 //! Whether this Core records, in one value ([`Recording`]), and what each
 //! request and answer about it comes to, live and replayed
-//! (`docs/design/recording-by-copying-the-ring.md`, sections 5, 6 and 8).
+//! (`books/dev/src/explanation/design/copying-the-ring.md`).
 //! Nothing here is stepped.
 //!
 //! A start asks the guardian first, which makes the folder. Core then begins

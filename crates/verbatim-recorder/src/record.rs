@@ -103,8 +103,8 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
     };
     // Finishing has no bound: the video is stopped and joined and the logs
     // finalized and sealed, however long each takes.
-    finish(finalized, token, by, |folder| match level {
-        RecordingLevel::Video => crate::join::join(folder),
+    finish(finalized, token, by, |folder, cores| match level {
+        RecordingLevel::Video => crate::join::join(folder, cores),
         RecordingLevel::Detailed => Join::NotAtThisLevel,
     })
 }

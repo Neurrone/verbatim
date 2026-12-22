@@ -123,16 +123,32 @@ struct Writer {
 }
 
 /// The tap, for the mixer, and what turns it on and off. `wake` is an event of the
-/// device's kind.
-///
-/// # Errors
-///
-/// The writer's thread cannot start.
+/// device's kind, and `thread` what makes the writer's thread. Where that cannot
+/// start, which is logged, no sound is recorded and every stop of a file says so
+/// ([`SoundRecorder::stop`]): what plays does not depend on it.
 pub(crate) fn sound(
     wake: Arc<dyn Signal>,
     format: Box<dyn Fn() -> Published + Send + Sync>,
     clock: fn(Instant) -> u64,
-) -> io::Result<(SoundTap, SoundRecorder)> {
+    thread: thread::Builder,
+) -> (SoundTap, SoundRecorder) {
+    let (tap, recorder, asked, played) = parts(Arc::clone(&wake), format, clock);
+    // Its requests and blocks go with it where it does not start.
+    let started = thread
+        .name("verbatim-sound-file".to_owned())
+        .spawn(move || write_sound(&asked, played, wake.as_ref()));
+    if let Err(error) = started {
+        log::warning!(Category::Audio, %error, "the sound file's thread cannot start; no sound is recorded");
+    }
+    (tap, recorder)
+}
+
+/// What [`sound`] gives, and what its thread is given.
+fn parts(
+    wake: Arc<dyn Signal>,
+    format: Box<dyn Fn() -> Published + Send + Sync>,
+    clock: fn(Instant) -> u64,
+) -> (SoundTap, SoundRecorder, Receiver<Request>, Played) {
     let (sample_tap, samples) = RingBuffer::new(SAMPLES);
     let (block_tap, blocks) = RingBuffer::new(BLOCKS);
     let (requests, asked) = mpsc::channel();
@@ -143,10 +159,6 @@ pub(crate) fn sound(
         blocks,
         lost: Arc::clone(&lost),
     };
-    let woken = Arc::clone(&wake);
-    thread::Builder::new()
-        .name("verbatim-sound-file".to_owned())
-        .spawn(move || write_sound(&asked, played, woken.as_ref()))?;
     let tap = SoundTap {
         on: Arc::clone(&on),
         samples: sample_tap,
@@ -161,7 +173,7 @@ pub(crate) fn sound(
         format,
         clock,
     };
-    Ok((tap, recorder))
+    (tap, recorder, asked, played)
 }
 
 impl SoundRecorder {
@@ -180,10 +192,13 @@ impl SoundRecorder {
         self.wake.set();
     }
 
-    /// Ends the file that is written, if one is: `closed` is told once it is
-    /// closed, on the writer's thread, or dropped where the writer has ended.
+    /// Ends the file that is written: `closed` is told once it is closed, on the
+    /// writer's thread, or dropped where there is no writer. With none started
+    /// since the last stop, it is told at once, here.
     pub fn stop(&self, closed: SoundClosed) {
-        self.on.store(false, Ordering::Release);
+        if !self.on.swap(false, Ordering::AcqRel) {
+            return closed(Ok(()));
+        }
         let _ = self.requests.send(Request::Stop {
             at: Instant::now(),
             closed,
@@ -201,7 +216,7 @@ fn write_sound(requests: &Receiver<Request>, mut played: Played, wake: &dyn Sign
         let over = played.blocks.is_abandoned();
         // Counted before the requests are read: a file's first block follows its
         // request.
-        let ready = played.blocks.slots();
+        let mut ready = played.blocks.slots();
         while let Ok(request) = requests.try_recv() {
             match request {
                 Request::Start { path, at, format } => {
@@ -215,7 +230,10 @@ fn write_sound(requests: &Receiver<Request>, mut played: Played, wake: &dyn Sign
                     }));
                 }
                 Request::Stop { at, closed } => {
-                    while played.write_next(&mut sound) {}
+                    // A later block may be the next file's.
+                    while played.next_by(at) && played.write_next(&mut sound) {
+                        ready = ready.saturating_sub(1);
+                    }
                     closed(match sound.take() {
                         None => Ok(()),
                         Some(written) => written.and_then(|writer| {
@@ -239,6 +257,11 @@ fn write_sound(requests: &Receiver<Request>, mut played: Played, wake: &dyn Sign
 }
 
 impl Played {
+    /// Whether there is a next block, which had played by `at`.
+    fn next_by(&self, at: Instant) -> bool {
+        self.blocks.peek().is_ok_and(|block| block.played_at <= at)
+    }
+
     /// Takes the next block, if there is one, and writes it to `sound`: whether
     /// there was. One that ended before the file's start is no part of it.
     fn write_next(&mut self, sound: &mut Option<Result<Writer, String>>) -> bool {
@@ -448,8 +471,8 @@ mod tests {
             Arc::new(CondvarSignal::default()),
             Box::new(|| OPEN),
             |_| AT,
+            thread::Builder::new(),
         )
-        .unwrap()
     }
 
     /// Stops the file, answered once it is closed.
@@ -603,10 +626,61 @@ mod tests {
         assert_eq!(stopped(&recorder), Ok(()));
 
         let closed = Box::new(|| Published::Closed);
-        let (_tap, recorder) = sound(Arc::new(CondvarSignal::default()), closed, |_| AT).unwrap();
+        let wake = Arc::new(CondvarSignal::default());
+        let (_tap, recorder) = sound(wake, closed, |_| AT, thread::Builder::new());
         recorder.start(dir.join("no-device.wav"));
         let why = stopped(&recorder).unwrap_err();
         assert!(why.contains("no audio device"), "{why}");
+    }
+
+    /// A file stopped and the next started before the writer looks at either: each
+    /// holds its own blocks, though all wait in the ring by then.
+    #[test]
+    fn a_start_just_after_a_stop_keeps_its_own_sound() {
+        let dir = verbatim_test_temp::TempFolder::new("audio-wav-quick-start");
+        let wake: Arc<dyn Signal> = Arc::new(CondvarSignal::default());
+        let (mut tap, recorder, asked, played) =
+            parts(Arc::clone(&wake), Box::new(|| OPEN), |_| AT);
+        let (closed, told) = mpsc::channel();
+        for (name, value) in [("first.wav", 0.5), ("second.wav", 0.25)] {
+            recorder.start(dir.join(name));
+            for _ in 0..3 {
+                tap.played(&[value; 5], FORMAT);
+            }
+            let closed = closed.clone();
+            recorder.stop(Box::new(move |why| closed.send(why).unwrap()));
+            let stopped = Instant::now();
+            while Instant::now() == stopped {}
+        }
+        drop(tap);
+        write_sound(&asked, played, wake.as_ref());
+        assert_eq!(told.try_iter().collect::<Vec<_>>(), [Ok(()), Ok(())]);
+        for (name, level) in [("first.wav", HALF), ("second.wav", 8_191)] {
+            let mut held = samples(&dir.join(name));
+            held.retain(|sample| *sample != 0);
+            assert_eq!(held, [level; 15], "{name}");
+        }
+    }
+
+    /// Without its thread, the tap is there and what plays is not kept back: a
+    /// start fails nothing, its stop's answer is dropped, which its asker sees, and
+    /// a stop with nothing started is answered, since it lacks no sound.
+    #[test]
+    fn a_writer_that_cannot_start_leaves_the_rest() {
+        let dir = verbatim_test_temp::TempFolder::new("audio-wav-no-thread");
+        // More than any process's address space.
+        let thread = thread::Builder::new().stack_size(1 << 60);
+        let wake = Arc::new(CondvarSignal::default());
+        let (mut tap, recorder) = sound(wake, Box::new(|| OPEN), |_| AT, thread);
+        assert_eq!(stopped(&recorder), Ok(()));
+        recorder.start(dir.join("speech.wav"));
+        for _ in 0..=BLOCKS {
+            tap.played(&[0.5; 5], FORMAT);
+        }
+        let (closed, told) = mpsc::channel();
+        recorder.stop(Box::new(move |why| closed.send(why).unwrap()));
+        assert_eq!(told.recv(), Err(mpsc::RecvError));
+        assert_eq!(stopped(&recorder), Ok(()));
     }
 
     /// Once the tap has gone with its mixer, the writer ends, what the tap gave

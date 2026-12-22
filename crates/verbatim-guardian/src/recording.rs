@@ -1,7 +1,7 @@
 //! The guardian's part of a recording, from a launch's `--record` or a request
 //! of Core's: its one state, the folder's take, the copying of the guardian's own
 //! log, the recording process, and what it reads of that process as a Core
-//! starts (`docs/design/recording-by-copying-the-ring.md`, "12. The guardian's
+//! starts (`books/dev/src/explanation/design/copying-the-ring.md`, "The
 //! states").
 
 use std::io;

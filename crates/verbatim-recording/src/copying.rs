@@ -1,5 +1,5 @@
 //! A process's ring copied to a file while the process runs
-//! (`docs/design/recording-by-copying-the-ring.md`): what its copier thread
+//! (`books/dev/src/explanation/design/copying-the-ring.md`): what its copier thread
 //! runs ([`copy`]), what the process holds of it ([`Copying`]), and the rest
 //! of the ring that its parent saves ([`save_rest`]). The loader of both files
 //! is [`crate::load::load_frames`].

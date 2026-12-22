@@ -1,5 +1,5 @@
 //! Recordings that start and stop while Verbatim runs, by requests on Core's
-//! control pipe (`docs/design/recording-by-copying-the-ring.md`).
+//! control pipe (`books/dev/src/explanation/design/copying-the-ring.md`).
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};

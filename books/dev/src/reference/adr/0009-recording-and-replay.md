@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. The decisions on starting and stopping a recording while Verbatim runs are not built yet: [their design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording-by-copying-the-ring.md) has the build steps. This record holds the decisions behind Verbatim's recording of its own runs and the replay over it, which [ADR 0008](0008-verification-without-recordings-of-nvda.md) chose as the fast check.
+Accepted. This record holds the decisions behind Verbatim's recording of its own runs and the replay over it, which [ADR 0008](0008-verification-without-recordings-of-nvda.md) chose as the fast check.
 
 ## The problem
 
@@ -22,7 +22,7 @@ A bug found in a live run, by a scenario or by a user, should reproduce without 
 
 ## Decisions
 
-How each works is [Recording and replay](../../explanation/design/recording.md).
+How each works is [Recording and replay](../../explanation/design/recording.md), and for the copying, starts and stops [Copying the ring to files](../../explanation/design/copying-the-ring.md).
 
 - **What is recorded**: every value that reaches Verbatim from outside, raw, below the parse; every hand-off between Verbatim's threads and processes, by its content once; every reducer's inputs in take order. The synthesizer's audio is not recorded. (2026-12-09)
 - **One typed raw trait per boundary**, recorded by a decorator and replayed by one implementation; only `Recorded<A>` can write an input line. (Claude, 2026-12-11)
@@ -43,6 +43,10 @@ How each works is [Recording and replay](../../explanation/design/recording.md).
 - **No thread on the event or speech path ever waits for the copier or a disk.** A ring full of lines not yet copied ends the recording in that process, visibly, so a recording still never hides a gap. (2026-12-22)
 - **The copier wakes itself ten times a second** while its process records, an exception to the rule on timed wakes: a wake by a writer took up to 12.4 ms on the writer's thread. (2026-12-22)
 - **A reader that ends while it records waits up to 1 second for its copier's last look**, once its work is over, since nobody is left to save the ring of a crashed Core's reader. (2026-12-22)
+- **A recording asked for while Verbatim runs begins at the request**, not at an older checkpoint, so the messages that start it are not in it. (2026-12-22)
+- **Core asks the guardian on a private pipe of its own**, two requests with one answer each, and the thread that waits for one stop's seal may wait from the stop to its answer. (2026-12-22)
+- **A stop always ends the recording**, and its answer names each log that is short, not recorded or cannot be replayed, with why (2026-12-22), then what the video lacks, in the same form (Claude, 2026-12-23). A Core that crashes during a stop ends the recording, and the next one does not record. (2026-12-22)
+- **A Core that outlives its end by 2 seconds has its job ended at once**, and the delay of speech that is left where a crash and a stuck disk meet during a recording is accepted. (2026-12-22)
 - **`DumpRecorder` always makes an ordinary dump**, recording or not, since every process always has its ring. (2026-12-22)
 - **No zip**: a recording is a folder until the user-facing design. (Claude, 2026-12-09)
 - **Extension hosts** record into their own subfolder, with each module's bytes. (2026-12-09)
@@ -51,4 +55,4 @@ How each works is [Recording and replay](../../explanation/design/recording.md).
 
 ## Limits
 
-The limits are listed with what a recording still shows in [Recording and replay](../../explanation/design/recording.md#limits). The main ones: a user's recording replays exactly only with the build that made it, and a fix that reads something new needs a scenario; Windows-only code, COM and the applications are seen from their recorded calls, not re-run; today a recording begins only at a start; and a machine crash loses about the last second.
+The limits are listed with what a recording still shows in [Recording and replay](../../explanation/design/recording.md#limits). The main ones: a user's recording replays exactly only with the build that made it, and a fix that reads something new needs a scenario; Windows-only code, COM and the applications are seen from their recorded calls, not re-run; and a machine crash loses about the last second.

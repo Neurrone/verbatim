@@ -74,7 +74,7 @@ for any other version.
   its file cannot be made; the answer to the stop then names Core's log as not
   recorded. A recording that ends early by itself stops with no request: its
   client is told nothing, and a later stop is refused.
-  [Recording by copying the ring](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording-by-copying-the-ring.md)
+  [Copying the ring to files](../explanation/design/copying-the-ring.md)
   has the rest.
 - **`AwaitIdle`.** Idle is the reducer's
   (the `verbatim-core-rewrite` crate's harness). The

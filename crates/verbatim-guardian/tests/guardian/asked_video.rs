@@ -3,7 +3,9 @@
 //! other; a video needs ffmpeg on the `PATH` too, which GitHub's ARM64 runner
 //! lacks.
 
+use std::collections::HashSet;
 use std::process::Command;
+use std::time::Duration;
 
 use verbatim_recording::extra::sound_file;
 use verbatim_recording::ids::LogId;
@@ -17,9 +19,14 @@ use super::*;
 /// What Core says as a recording with a video starts.
 const WITH_VIDEO: &str = "Recording with screen and audio capture enabled";
 
-/// How far behind the log an utterance's sound may begin, in microseconds: a
-/// synthesizer begins with some silence.
-const STEP: u64 = 300_000;
+/// How far the sound may be from the log's times, in microseconds. The log has a
+/// moment by the audio thread's pass that found it played, as the sound file has
+/// each block, so they differ by a device period, the file's slack and what the
+/// codec smears, about 20 ms each.
+const STEP: u64 = 100_000;
+
+/// The silence that [`says`] waits for.
+const QUIET: Duration = Duration::from_millis(400);
 
 /// The least level of a sample that is no silence.
 const LOUD: u16 = 200;
@@ -97,52 +104,35 @@ impl Seen {
         self.starts + u64::try_from(at).unwrap() * 1_000_000 / u64::from(RATE)
     }
 
-    /// When it is first loud from `from` on, and before `to`.
-    fn loud(&self, from: u64, to: u64) -> Option<u64> {
+    /// When it is first and last loud from `from` on, and before `to`.
+    fn loud(&self, from: u64, to: u64) -> Option<(u64, u64)> {
         let samples = self.sound.iter().enumerate();
-        let mut loud = samples.filter(|(_, sample)| sample.unsigned_abs() > LOUD);
-        loud.find_map(|(at, _)| Some(self.time(at)).filter(|at| (from..to).contains(at)))
+        let loud = samples.filter(|(_, sample)| sample.unsigned_abs() > LOUD);
+        let mut loud = loud
+            .map(|(at, _)| self.time(at))
+            .filter(|at| (from..to).contains(at));
+        let first = loud.next()?;
+        Some((first, loud.next_back().unwrap_or(first)))
     }
+}
 
-    /// Holds that the sound is loud where the log of `core` says that Core spoke,
-    /// within [`STEP`], and silent between: how many utterances that was. Core's
-    /// log goes on after the stop that ends the sound, so what it speaks from
-    /// [`STEP`] before the sound's end is not looked for.
-    fn is_in_step(&self, core: &Log) -> usize {
-        let mut starts = 0;
-        let ends = self.time(self.sound.len());
-        // When the last utterance ended; none while one plays, as one may have
-        // before the log's first.
-        let mut quiet = None;
-        for line in &core.lines {
-            let Kind::Speech(speech) = &line.line.kind else {
-                continue;
-            };
-            let at = || {
-                let item: serde_json::Value = serde_json::from_str(speech.item.text()).unwrap();
-                item["at"].as_u64().expect("when it was")
-            };
-            match speech.what.as_ref() {
-                "start" => {
-                    let at = at();
-                    if at + STEP > ends {
-                        break;
-                    }
-                    starts += 1;
-                    let loud = self.loud(at - STEP / 10, at + STEP);
-                    assert!(loud.is_some(), "it is silent as Core speaks at {at}");
-                    if let Some(quiet) = quiet {
-                        let early = self.loud(quiet + STEP / 10, at - STEP / 10);
-                        assert_eq!(early, None, "it is loud before Core speaks at {at}");
-                    }
-                    quiet = None;
-                }
-                "end" => quiet = Some(at()),
-                _ => {}
-            }
-        }
-        starts
-    }
+/// When each thing that `core` says of its speech and sounds as `what` was, on the
+/// run's clock.
+fn heard_at(core: &Log, what: &str) -> Vec<u64> {
+    let at = |line: &verbatim_recording::load::Numbered| {
+        let Kind::Speech(speech) = &line.line.kind else {
+            return None;
+        };
+        let item: serde_json::Value = serde_json::from_str(speech.item.text()).unwrap();
+        (speech.what == what).then(|| item["at"].as_u64().expect("when it was"))
+    };
+    core.lines.iter().filter_map(at).collect()
+}
+
+/// When the last utterance of `core` ended.
+fn quiet_from(core: &Log) -> u64 {
+    let ends = ["end", "cut"].map(|what| heard_at(core, what).pop());
+    ends.into_iter().flatten().max().expect("one ended")
 }
 
 /// The names of the logs and files `short` names.
@@ -157,21 +147,30 @@ fn of_video(short: &[ShortLog]) -> Vec<&str> {
     named
 }
 
-/// Waits until Core has said `text`, to its end.
+/// Waits until Core has said `text`, and then nothing for [`QUIET`], so that sound
+/// that came late would be heard in it.
 fn says(frames: &Receiver<String>, text: &str) {
-    let mut utterance = None;
+    let mut said = false;
+    let mut playing = HashSet::new();
     let until = Instant::now() + bound();
     loop {
+        let quiet = said && playing.is_empty();
         let left = until.saturating_duration_since(Instant::now());
-        let line = frames.recv_timeout(left).expect("it is said to its end");
-        if line.starts_with("SpeechQueued") && line.contains(text) {
+        let line = match frames.recv_timeout(if quiet { left.min(QUIET) } else { left }) {
+            Ok(line) => line,
+            Err(_) if quiet => return,
+            Err(error) => panic!("{text} is not said to its end: {error}"),
+        };
+        let utterance = || {
             let from = line.find("UtteranceId(").expect("its utterance");
             let to = line[from..].find(')').expect("its number");
-            utterance = Some(line[from..=from + to].to_owned());
-        }
-        let ended = |utterance: &String| line.contains(utterance.as_str());
-        if line.starts_with("SpeechEnded") && utterance.as_ref().is_some_and(ended) {
-            return;
+            line[from..=from + to].to_owned()
+        };
+        if line.starts_with("SpeechQueued") {
+            said |= line.contains(text);
+            playing.insert(utterance());
+        } else if line.starts_with("SpeechEnded") {
+            playing.remove(&utterance());
         }
     }
 }
@@ -185,7 +184,8 @@ fn when(core: &Log, text: &str) -> u64 {
 }
 
 /// Asked for with a video, a recording holds the screen and Verbatim's sound,
-/// which is in step with Core's log and runs to the stop, beside logs that replay.
+/// which is in step with Core's log, falling silent as it says its last utterance
+/// ended, and runs to the stop, beside logs that replay.
 /// Another of the same Core's, whose sound file cannot be made since its name is
 /// taken, goes on and has its video, and its stop names that file alone.
 #[test]
@@ -212,14 +212,16 @@ fn a_video_has_the_sound_of_its_recording() {
     let whole = loaded(&first);
     let seen = Seen::of(&first);
     let log = of(&whole, &core);
-    assert!(seen.is_in_step(log) >= 1);
+    let (_, last) = seen.loud(0, u64::MAX).expect("it is heard");
+    let ended = quiet_from(log);
+    assert!(last.abs_diff(ended) < STEP, "{last} {ended}");
     let stopped = when(log, "StopRecording");
     let sound_ends = seen.time(seen.sound.len());
     assert!(
-        sound_ends.abs_diff(stopped) < 100_000,
+        sound_ends.abs_diff(stopped) < STEP,
         "{sound_ends} {stopped}"
     );
-    assert!(seen.ends + 100_000 > stopped, "{} {stopped}", seen.ends);
+    assert!(seen.ends + STEP > stopped, "{} {stopped}", seen.ends);
     passes(&"the first", whole);
 
     let (second, video) = asker.starts_video(&mut guardian, "second", |folder| {
@@ -242,7 +244,7 @@ fn a_video_has_the_sound_of_its_recording() {
 
 /// A Core that crashes during a recording with a video leaves its sound to where
 /// it crashed, and the next Core's is recorded from its start: the one video has
-/// both, each in step with its own Core's log.
+/// both, silent from the crash to the start sound of the next Core's log.
 #[test]
 #[cfg_attr(
     target_arch = "aarch64",
@@ -259,14 +261,23 @@ fn a_crash_leaves_its_sound_and_the_next_cores_in_one_video() {
     says(&said, WITH_VIDEO);
     kill(first);
     let (mut asker, second) = Asker::of(&mut guardian, &names, 2);
-    says(&frames(&names), WITH_VIDEO);
+    // Its start sound is before any speech of its own.
+    let said = frames(&names);
+    let speaks = |line: String| line.starts_with("SpeechStarted");
+    while !speaks(said.recv_timeout(bound()).expect("the next Core speaks")) {}
     let short = asker.stops();
     assert_eq!(of_video(&short), Vec::<&str>::new(), "{short:?}");
     let whole = loaded(&folder);
     let seen = Seen::of(&folder);
-    for core in [format!("core-{first}-1"), format!("core-{second}-2")] {
-        assert!(seen.is_in_step(of(&whole, &core)) >= 1, "{core}");
-    }
+    let crashed = quiet_from(of(&whole, &format!("core-{first}-1")));
+    let started = heard_at(of(&whole, &format!("core-{second}-2")), "sound")[0];
+    assert!(seen.loud(0, crashed).is_some(), "the first is not heard");
+    let between = seen.loud(crashed + STEP, started - STEP);
+    assert_eq!(between, None, "{crashed} {started}");
+    let (next, _) = seen
+        .loud(started - STEP, u64::MAX)
+        .expect("the second is heard");
+    assert!(next.abs_diff(started) < STEP, "{next} {started}");
     guardian.end(&names);
 }
 

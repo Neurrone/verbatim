@@ -2,6 +2,7 @@
 //! start against the video start, mixed without scaling, and muxed with
 //! the capture, the video copied, into `video.mp4`.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,8 @@ use std::process::Stdio;
 
 use verbatim_model::Tenths;
 use verbatim_recording::account::{Join, Skipped};
-use verbatim_recording::extra::Extra;
+use verbatim_recording::extra::{Extra, sound_file};
+use verbatim_recording::ids::LogId;
 use verbatim_recording::video::{Video, VideoEnd};
 use verbatim_recording_db::{SealedFolder, Unsealed, VideoReadError};
 
@@ -102,8 +104,10 @@ pub fn joined_before(folder: &SealedFolder) -> Join {
 }
 
 /// Joins the folder's video with its sound files, unless `video.mp4`
-/// exists: the outcome, as `recorder.jsonl` holds it.
-pub fn join(folder: &Unsealed) -> Join {
+/// exists: the outcome, as `recorder.jsonl` holds it. A Core among `cores`, those
+/// the recording names, that has no sound file is named with those skipped, since
+/// one that crashed cannot say that it could make none.
+pub fn join(folder: &Unsealed, cores: BTreeSet<LogId>) -> Join {
     let done = folder.path().join(JOINED);
     if done.exists() {
         return Join::JoinedBefore;
@@ -115,6 +119,7 @@ pub fn join(folder: &Unsealed) -> Join {
     let folder = folder.path();
     let mut sounds = Vec::new();
     let mut skipped = Vec::new();
+    let mut silent = cores;
     let entries = match std::fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(error) => {
@@ -138,9 +143,10 @@ pub fn join(folder: &Unsealed) -> Join {
         let path = entry.path();
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        let Some(Extra::Sound(_)) = Extra::parse(name) else {
+        let Some(Extra::Sound(core)) = Extra::parse(name) else {
             continue;
         };
+        silent.remove(&core);
         match std::fs::read(&path)
             .map_err(|error| error.to_string())
             .and_then(|bytes| sound(&path, &bytes))
@@ -158,6 +164,10 @@ pub fn join(folder: &Unsealed) -> Join {
             }),
         }
     }
+    skipped.extend(silent.into_iter().map(|core| Skipped {
+        entry: sound_file(core),
+        why: "its Core made no sound file, for which that Core's log file has the reason unless it ended first".to_owned(),
+    }));
     sounds.sort_by_key(|sound| sound.start);
     let part = folder.join("video.mp4.part");
     let outcome = run_join(folder, start, &sounds, &part);

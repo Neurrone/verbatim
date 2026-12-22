@@ -1,7 +1,7 @@
 //! The messages about a recording started and stopped while Verbatim runs:
 //! Core's two requests of its guardian, on their private pipe, the guardian's
 //! one answer to each, and what Core tells each reader
-//! (`docs/design/recording-by-copying-the-ring.md`, "8. The messages").
+//! (`books/dev/src/explanation/design/copying-the-ring.md`, "The messages").
 
 use std::ffi::OsStr;
 

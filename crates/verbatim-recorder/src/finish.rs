@@ -253,7 +253,8 @@ fn finalize_logs(
     })
 }
 
-/// Finishes `folder`: joins the video of one not sealed with `join`, then
+/// Finishes `folder`: joins the video of one not sealed with `join`, given the
+/// Cores whose logs are its, then
 /// seals it if every log is finalized, the one order that has the database
 /// list the video; deletes the files the database holds; and writes the
 /// account of `by` into `token`, renamed `recorder.jsonl`. A folder that is
@@ -267,7 +268,7 @@ pub fn finish(
     folder: Ready,
     token: Token,
     by: By,
-    join: impl FnOnce(&Unsealed) -> Join,
+    join: impl FnOnce(&Unsealed, BTreeSet<LogId>) -> Join,
 ) -> Result<(), String> {
     let (path, video, logs) = match folder {
         Ready::Sealed(sealed) => {
@@ -278,7 +279,12 @@ pub fn finish(
         }
         Ready::Unsealed(unsealed, finalized) => {
             let path = unsealed.path().to_owned();
-            let video = join(&unsealed);
+            let logs = finalized.iter().flat_map(|finalized| &finalized.logs);
+            let cores = logs.filter_map(|log| match log.log.parse().ok()? {
+                core @ LogId::Core { .. } => Some(core),
+                LogId::Guardian | LogId::Reader { .. } => None,
+            });
+            let video = join(&unsealed, cores.collect());
             report_unjoined(&path, &video);
             let logs = match finalized {
                 Err(why) => Logs::Failed(why),
@@ -635,7 +641,7 @@ mod tests {
     /// dump and an unfinished one in it, is finished by `--finalize`, which
     /// lists all it leaves beside the database: here the capture and the
     /// join's own log too, which the failed join makes, so the seal came
-    /// after the join.
+    /// after the join. Its account names the sound file its Core never made.
     #[test]
     fn a_folder_finished_later_lists_every_file_left_in_it() {
         use verbatim_recording::video::{VideoLine, line_text};
@@ -674,6 +680,9 @@ mod tests {
         ];
         assert_eq!(extra(&folder), left);
         assert_eq!(listed(&folder), left);
+        let silent = format!(r#""entry":"speech-{}.wav""#, core(1));
+        let sounds = account(&folder);
+        assert_eq!(sounds.matches(&silent).count(), 1, "{sounds}");
 
         // Its recording process died after the seal and before the account:
         // finished again, it is as its database lists it.
@@ -705,7 +714,7 @@ mod tests {
                 ready.unwrap(),
                 token,
                 super::By::FinalizeCommand,
-                |folder| {
+                |folder, _| {
                     let folder = folder.path();
                     std::fs::write(folder.join("video.mp4"), "joined").unwrap();
                     if unsealable {

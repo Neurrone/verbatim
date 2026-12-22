@@ -205,14 +205,16 @@ struct Saving {
     inbox: OutsideInbox,
     /// Core's sound file, whether or not one is written.
     file: PathBuf,
-    /// What its close told; none where its writer ended without closing it.
+    /// What its close told; none where there is no writer, or it ended without
+    /// closing it.
     sound: OnceLock<Result<(), String>>,
 }
 
 impl Drop for Saving {
     fn drop(&mut self) {
         let told = self.sound.take();
-        let told = told.unwrap_or_else(|| Err("what writes it had ended".to_owned()));
+        let told = told
+            .unwrap_or_else(|| Err("the thread that writes it did not start, or ended".to_owned()));
         let name = self.file.file_name().unwrap_or_default();
         let log = name.to_string_lossy().into_owned();
         let lacks = told.err().map(|why| ShortLog { log, why });

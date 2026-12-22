@@ -18,7 +18,7 @@ Terms used here:
 
 ## The model
 
-The trace is the recording written into a ring. Core and the readers write their lines through `Recorder` into their rings, recorded run or not; in a recorded run a background thread of each process copies its ring to a file ([recording by copying the ring](recording-by-copying-the-ring.md)), and no writer does anything for it. The replays read a dump's logs as they read a recording's ([the recording](../../books/dev/src/explanation/design/recording.md)).
+The trace is the recording written into a ring. Core and the readers write their lines through `Recorder` into their rings, recorded run or not; in a recorded run a background thread of each process copies its ring to a file ([copying the ring to files](../../books/dev/src/explanation/design/copying-the-ring.md)), and no writer does anything for it. The replays read a dump's logs as they read a recording's ([the recording](../../books/dev/src/explanation/design/recording.md)).
 
 - `Recorder` writes lines through `Sink` and blobs through `Store` (`crates/verbatim-recording/src/recorder.rs`). The ring implements both, and so does the tests' `Memory` (`crates/verbatim-recording/src/memory.rs`).
 - One ring per process, not per reducer: a process's lines are in one order, its recorder's lock order, which the replay needs.
@@ -195,7 +195,7 @@ In a recorded run a lost line ends the log at its `gap` ([the recording](../../b
 
 ### Recording from a running Verbatim
 
-A log that opens with the process's start region and then a checkpoint replays as a dump does. [Recording by copying the ring](recording-by-copying-the-ring.md) builds on that: a background thread in each process copies its ring to a file.
+A log that opens with the process's start region and then a checkpoint replays as a dump does. A recording that begins in mid-run is such a log ([copying the ring to files](../../books/dev/src/explanation/design/copying-the-ring.md)).
 
 ## 4. Dumps
 
