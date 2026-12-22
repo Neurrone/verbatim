@@ -11,12 +11,11 @@
 )]
 
 use std::collections::BTreeSet;
-use std::convert::Infallible;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
+use std::sync::Arc;
 
 use serde::Serialize;
 
-use verbatim_model::Pid;
 use verbatim_outpost_logic_rewrite::Stage;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::batch::Vitals;
@@ -30,8 +29,14 @@ use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::rig::Element;
 use verbatim_reader_rules_rewrite::saved::{NotQuiet, Quiets, Saves};
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, Unstepped};
-use verbatim_windows_calls::api::At;
-use verbatim_windows_calls::api::{Objects, ProcessApi};
+use verbatim_windows_calls::api::others::ProcessCall;
+use verbatim_windows_calls::api::route::Route;
+use verbatim_windows_calls::api::{
+    At, Call, Replayed, ReplayedSink, Source, Unanswered, WinEventSink,
+};
+use verbatim_windows_calls::blob::Hash;
+use verbatim_windows_calls::json::Json;
+use verbatim_windows_calls::object::{ObjectId, ThreadNo};
 use verbatim_windows_calls::utf16::Utf16;
 
 /// `E_ACCESSDENIED`.
@@ -55,49 +60,83 @@ const RUNNING: Program = Program {
     image: Ok(r"C:\Windows\notepad.exe"),
 };
 
-impl Objects for Program {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Pid;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
-    type Miss = Infallible;
+/// The process the program's opening gives.
+const OPENED: ObjectId = ObjectId {
+    thread: ThreadNo(NonZeroU32::MIN),
+    n: NonZeroU32::MIN,
+};
+
+/// It answers the process calls an outpost makes to hold its program's run.
+impl Source for Program {
+    fn answer(&mut self, call: &Call) -> Option<Json> {
+        let Call::Process(call) = call else {
+            panic!("an outpost's root asks of processes alone, not {call:?}")
+        };
+        let answer = match call {
+            ProcessCall::Open { pid } => {
+                assert_eq!(*pid, RUN.pid, "the outpost opens its program's process");
+                Json::of(&self.opened.map(|()| OPENED))
+            }
+            ProcessCall::Created { .. } => Json::of(&Ok::<_, i32>(self.created)),
+            ProcessCall::Image { .. } => Json::of(&self.image.map(Utf16::from)),
+            ProcessCall::HasExited { .. } => Json::of(&Ok::<_, i32>(self.exited)),
+            ProcessCall::ExitCode { .. } => panic!("an outpost reads no exit code"),
+            ProcessCall::Integrity { .. } => panic!("an outpost reads no integrity level"),
+        };
+        Some(answer.unwrap())
+    }
+
+    fn unparsed(&mut self, call: &Call, error: &serde_json::Error) {
+        panic!("{call:?}: {error}")
+    }
+
+    fn now(&mut self) -> Option<u64> {
+        panic!("the turn gives the time")
+    }
+
+    fn began(&mut self) -> Option<u64> {
+        panic!("the turn gives the time")
+    }
+
+    fn undue(&mut self, due: u64) {
+        panic!("no timer, due at {due}")
+    }
+
+    fn hooked(&mut self, _: ObjectId, _: WinEventSink) {
+        panic!("no hook")
+    }
+
+    fn handled(&mut self, _: ObjectId, _: ReplayedSink) {
+        panic!("no handler")
+    }
+
+    fn unanswered(&mut self, _: Unanswered) {
+        panic!("no registration")
+    }
+
+    fn handed(&self, route: Route, _: &serde_json::Value) {
+        panic!("the turn hands on, not this on {route:?}")
+    }
+
+    fn refused(&mut self) -> bool {
+        panic!("no gate")
+    }
+
+    fn unwritten(&mut self, _: NonZeroU32) -> Option<std::io::Error> {
+        panic!("no write to Core")
+    }
+
+    fn blob(&mut self, call: &Call, _: Hash) -> Option<Arc<[u8]>> {
+        panic!("{call:?}: no blob")
+    }
 }
 
-impl ProcessApi for Program {
-    fn open(&mut self, pid: &Pid) -> Result<Result<Pid, i32>, Infallible> {
-        assert_eq!(*pid, RUN.pid, "the outpost opens its program's process");
-        Ok(self.opened.map(|()| *pid))
-    }
+type Outpost = OutpostRoot<Element, Replayed<Program>>;
 
-    fn exit_code(&mut self, _: &Pid) -> Result<Result<u32, i32>, Infallible> {
-        panic!("an outpost reads no exit code")
-    }
-
-    fn created(&mut self, _: &Pid) -> Result<Result<u64, i32>, Infallible> {
-        Ok(Ok(self.created))
-    }
-
-    fn image(&mut self, _: &Pid) -> Result<Result<Utf16, i32>, Infallible> {
-        Ok(self.image.map(Utf16::from))
-    }
-
-    fn has_exited(&mut self, _: &Pid) -> Result<Result<bool, i32>, Infallible> {
-        Ok(Ok(self.exited))
-    }
-
-    fn integrity(&mut self, _: &Pid) -> Result<Option<u32>, Infallible> {
-        panic!("an outpost reads no integrity level")
-    }
+/// An outpost whose program answers as `program`.
+fn outpost(program: Program) -> Outpost {
+    Outpost::new(Replayed::new(program))
 }
-
-type Outpost = OutpostRoot<Element, Program>;
 
 /// A frame's body: the message as JSON, as Core writes it.
 fn frame<M: Serialize>(message: &M) -> Vec<u8> {
@@ -147,7 +186,7 @@ const NOW: Time = Time(1_000);
 /// what an assigned one takes.
 #[test]
 fn each_frame_is_decoded_by_the_outposts_stage() {
-    let mut outpost = Outpost::new(RUNNING);
+    let mut outpost = outpost(RUNNING);
     assert_eq!(text(&outpost.start()), "[Start(WorkerId(0))]");
     assert_eq!(outpost.next_due(), None);
     let early = outpost.message(&asked(1), &mut At(NOW.0).turn());
@@ -174,7 +213,7 @@ fn each_frame_is_decoded_by_the_outposts_stage() {
 #[test]
 fn an_assignment_whose_run_cannot_be_held_ends_the_outpost() {
     let end = |program: Program| {
-        let mut outpost = Outpost::new(program);
+        let mut outpost = outpost(program);
         outpost.start();
         match outpost.message(&assign(), &mut At(NOW.0).turn()) {
             Err(Stop::Ends(end)) => end,
@@ -202,7 +241,7 @@ fn an_assignment_whose_run_cannot_be_held_ends_the_outpost() {
 /// name is the log's alone.
 #[test]
 fn a_program_whose_image_is_not_read_is_held() {
-    let mut outpost = Outpost::new(Program {
+    let mut outpost = outpost(Program {
         image: Err(ACCESS_DENIED),
         ..RUNNING
     });
@@ -218,7 +257,7 @@ fn a_program_whose_image_is_not_read_is_held() {
 /// defect.
 #[test]
 fn a_due_is_the_shells_defect() {
-    let mut outpost = Outpost::new(RUNNING);
+    let mut outpost = outpost(RUNNING);
     outpost.start();
     let due = outpost.step(ShellInput::Due, &mut At(NOW.0).turn());
     assert!(
@@ -233,8 +272,8 @@ fn a_due_is_the_shells_defect() {
 /// the answers before them lets the rest go.
 #[test]
 fn a_quiet_outposts_part_restores_and_goes_on_alike() {
-    type Saving = OutpostRoot<String, Program>;
-    let mut outpost = Saving::new(RUNNING);
+    type Saving = OutpostRoot<String, Replayed<Program>>;
+    let mut outpost = Saving::new(Replayed::new(RUNNING));
     // Its worker's start waits to be taken.
     assert_eq!(outpost.quiet().err(), Some(NotQuiet::Effects));
     outpost.start();
@@ -245,7 +284,7 @@ fn a_quiet_outposts_part_restores_and_goes_on_alike() {
             .unwrap();
     }
     let saved = outpost.saved().unwrap().unwrap();
-    let mut restored = Saving::restore(&saved, RUNNING, |_| {}).unwrap();
+    let mut restored = Saving::restore(&saved, Replayed::new(RUNNING), |_| {}).unwrap();
     assert_eq!(restored.saved().unwrap().unwrap(), saved);
     assert_eq!(text(restored.outpost()), text(outpost.outpost()));
     let handled = frame(&ToAssignedOutpost::HeldView(HeldView {

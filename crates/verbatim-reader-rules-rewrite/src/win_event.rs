@@ -13,6 +13,7 @@ use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::{EventKind, EventThread, Time, WinEvent as Told, WinEventTell};
 use verbatim_windows_calls::api::{
     ClockApi, Held, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
+    Witnessed,
 };
 
 use verbatim_windows_calls::object::ObjectId;
@@ -715,7 +716,7 @@ impl HookId for ObjectId {
 /// # Errors
 ///
 /// [`HooksFailed`].
-pub fn set_hooks<A: WinEventApi<Hook: HookId>>(
+pub fn set_hooks<A: WinEventApi<Hook: HookId> + Witnessed>(
     api: &mut A,
     sink: impl Fn() -> WinEventSink,
 ) -> Result<(Vec<A::Hook>, Vec<DesktopHook>), HooksFailed> {

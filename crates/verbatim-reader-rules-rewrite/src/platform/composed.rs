@@ -28,7 +28,7 @@ use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{
     ClockApi, Count, Counted, Gated, Held, Ia2Api, LinkApi, Missed, MsaaApi, Objects, ProcessApi,
-    Recorded, Replayed, Source, UiaApi, UiaCacheApi, Unmade, WindowsApi,
+    Recorded, Replayed, Source, UiaApi, UiaCacheApi, Unmade, WindowsApi, Witnessed,
 };
 use verbatim_windows_calls::object::ObjectId;
 
@@ -289,8 +289,19 @@ fn unmade_error<M: Into<Missed>>(unmade: Unmade<M>) -> CallError {
     reason = "every call fails alike, as `CallError` says"
 )]
 impl<A: Apis> Platform<A> {
-    /// A platform over `api` that runs its steps as `runs` says.
-    pub const fn new(api: A, runs: Runs) -> Self {
+    /// A platform over `api` that runs its steps as `runs` says. An API
+    /// whose calls no line of a recording holds does not compile here:
+    ///
+    /// ```compile_fail,E0277
+    /// use verbatim_reader_rules_rewrite::platform::{Apis, Platform, Runs};
+    /// fn over<A: Apis>(raw: A) -> Platform<A> {
+    ///     Platform::new(raw, Runs::Listener)
+    /// }
+    /// ```
+    pub const fn new(api: A, runs: Runs) -> Self
+    where
+        A: Witnessed,
+    {
         Self {
             api: Gated::new(
                 api,
@@ -307,7 +318,10 @@ impl<A: Apis> Platform<A> {
     }
 
     /// A platform over `api` with the caches a worker's part held.
-    pub(crate) fn restored(api: A, runs: Runs, caches: Caches<A::Request, A::Walker>) -> Self {
+    pub(crate) fn restored(api: A, runs: Runs, caches: Caches<A::Request, A::Walker>) -> Self
+    where
+        A: Witnessed,
+    {
         Self {
             caches,
             ..Self::new(api, runs)

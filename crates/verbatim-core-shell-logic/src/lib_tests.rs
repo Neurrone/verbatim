@@ -14,8 +14,9 @@ use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun};
+use verbatim_recording::recorder::unrecorded;
 use verbatim_windows_calls::api::{
-    Ancestor, GuiThreadOf, Objects, ProcessApi, ThreadWindows, WindowOwner, WindowsApi,
+    Ancestor, GuiThreadOf, Objects, ProcessApi, Recorded, ThreadWindows, WindowOwner, WindowsApi,
 };
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -281,6 +282,11 @@ const GHOST: WindowHandle = WindowHandle::of::<0x300>();
 const EDIT: WindowHandle = WindowHandle::of::<0x400>();
 const GONE: WindowHandle = WindowHandle::of::<0x999>();
 
+/// The reads composed over `desk`, whose calls are recorded nowhere.
+fn composing(desk: Desk) -> Composing<Recorded<Desk>> {
+    Composing::new(Recorded::new(desk, unrecorded()))
+}
+
 /// An editor of thread 5 of process 7 in front, with a dialog it owns, of
 /// the same thread, holding the keyboard focus.
 fn editor_with_dialog() -> Desk {
@@ -305,7 +311,7 @@ fn a_ghost_is_judged_hung_as_the_window_it_stands_for() {
         .with(GHOST, top("Ghost", 2, 1, GHOST))
         .ghosted(GHOST, EDITOR)
         .with(DIALOG, top("#32770", 6, 8, DIALOG));
-    let mut windows = Composing::new(desk);
+    let mut windows = composing(desk);
     assert_eq!(
         [EDITOR, GHOST, DIALOG, GONE].map(|window| live(windows.hung(window))),
         [true, true, false, false]
@@ -322,7 +328,7 @@ fn in_use_is_the_front_windows_root_owner_and_the_focus_thread() {
         .with(EDIT, top("Edit", 9, 7, EDIT))
         .focused(thread(5), EDIT);
     assert_eq!(
-        live(Composing::new(desk).in_use()),
+        live(composing(desk).in_use()),
         Some(InUse::new(EDITOR, thread(9)))
     );
 }
@@ -334,12 +340,12 @@ fn in_use_with_no_focus_window_is_the_front_windows_thread() {
     let mut desk = editor_with_dialog();
     desk.focus.clear();
     assert_eq!(
-        live(Composing::new(desk).in_use()),
+        live(composing(desk).in_use()),
         Some(InUse::new(EDITOR, thread(5)))
     );
     let mut desk = editor_with_dialog();
     desk.foreground = None;
-    assert_eq!(live(Composing::new(desk).in_use()), None);
+    assert_eq!(live(composing(desk).in_use()), None);
 }
 
 /// A ghost in front is in use as the hung window it stands for.
@@ -351,7 +357,7 @@ fn a_ghost_in_front_is_in_use_as_its_hung_window() {
         .ghosted(GHOST, EDITOR)
         .in_front(GHOST);
     assert_eq!(
-        live(Composing::new(desk).in_use()),
+        live(composing(desk).in_use()),
         Some(InUse::new(EDITOR, thread(5)))
     );
 }
@@ -373,7 +379,7 @@ fn a_check_names_the_requests_whose_windows_are_hung() {
         (request(3), GONE),
         (request(4), DIALOG),
     ];
-    let checked = live(check(&mut Composing::new(desk), asked));
+    let checked = live(check(&mut composing(desk), asked));
     assert_eq!(
         format!("{checked:?}"),
         format!(
@@ -403,7 +409,7 @@ fn an_opening_tells_each_way_a_run_stands() {
         if let Some(process) = process {
             desk = desk.running(Pid::of::<7>(), process);
         }
-        live(Composing::new(desk).open_run(run(created)))
+        live(composing(desk).open_run(run(created)))
     };
     assert_eq!(open(Some(runs(70)), 70), RunOpened::Running(Some(0x2000)));
     let unreadable = Process {
@@ -468,7 +474,7 @@ fn a_childs_exit_code_is_read_or_its_failure_told() {
         if let Some(process) = process {
             desk = desk.running(Pid::of::<7>(), process);
         }
-        live(Composing::new(desk).exit_code(Pid::of::<7>()))
+        live(composing(desk).exit_code(Pid::of::<7>()))
     };
     let exited = Process {
         exited: true,
@@ -502,7 +508,7 @@ fn an_exit_read_is_the_childs_end() {
 /// thread's focus, read with its facts and the program serving it.
 #[test]
 fn the_focus_window_is_the_front_threads_focus_with_its_program() {
-    let read = live(Composing::new(editor_with_dialog()).focus_window(StartWindow::Focus));
+    let read = live(composing(editor_with_dialog()).focus_window(StartWindow::Focus));
     let FocusWindowRead::Program { facts, program } = read else {
         panic!("{read:?}");
     };
@@ -529,7 +535,7 @@ fn the_foreground_start_is_the_front_window() {
     let desk = editor_with_dialog()
         .in_front(EDITOR)
         .focused(thread(5), DIALOG);
-    let read = live(Composing::new(desk).focus_window(StartWindow::Foreground));
+    let read = live(composing(desk).focus_window(StartWindow::Foreground));
     let FocusWindowRead::Program { facts, .. } = read else {
         panic!("{read:?}");
     };
@@ -540,7 +546,7 @@ fn the_foreground_start_is_the_front_window() {
 /// hung window, each told without its facts.
 #[test]
 fn the_focus_window_tells_the_desktop_a_ghost_and_a_hung_window() {
-    let read = |desk: Desk| live(Composing::new(desk).focus_window(StartWindow::Focus));
+    let read = |desk: Desk| live(composing(desk).focus_window(StartWindow::Focus));
     let desktop = read(Desk::new());
     assert!(
         matches!(desktop, FocusWindowRead::Desktop(DESKTOP)),
@@ -572,7 +578,7 @@ fn the_focus_window_tells_the_desktop_a_ghost_and_a_hung_window() {
 /// host cannot be read is told so.
 #[test]
 fn the_focus_window_of_an_ended_program_or_unread_console_host() {
-    let read = |desk: Desk| live(Composing::new(desk).focus_window(StartWindow::Focus));
+    let read = |desk: Desk| live(composing(desk).focus_window(StartWindow::Focus));
     let mut ended = editor_with_dialog();
     ended.processes.clear();
     let gone = read(ended);
@@ -592,7 +598,7 @@ fn the_focus_window_of_an_ended_program_or_unread_console_host() {
 /// or is ignored.
 #[test]
 fn an_event_window_reads_its_facts_and_program_or_its_end() {
-    let mut windows = Composing::new(editor_with_dialog());
+    let mut windows = composing(editor_with_dialog());
     let none = |_| false;
     let found = live(windows.event_window(DIALOG, &none));
     let WindowRead::Found { facts, program } = found else {
@@ -618,7 +624,7 @@ fn an_event_window_hung_or_of_no_program_is_told_so() {
     let none = |_| false;
     let mut hung = editor_with_dialog();
     hung.windows.get_mut(&DIALOG).unwrap().hung = true;
-    let read = live(Composing::new(hung).event_window(DIALOG, &none));
+    let read = live(composing(hung).event_window(DIALOG, &none));
     let WindowRead::Hung { facts, program } = read else {
         panic!("{read:?}");
     };
@@ -626,12 +632,12 @@ fn an_event_window_hung_or_of_no_program_is_told_so() {
     assert!(matches!(program, ProcessKey::Run(_)), "{program:?}");
     let mut ended = editor_with_dialog();
     ended.processes.clear();
-    let unserved = live(Composing::new(ended).event_window(DIALOG, &none));
+    let unserved = live(composing(ended).event_window(DIALOG, &none));
     assert!(matches!(unserved, WindowRead::Unserved), "{unserved:?}");
     let console = Desk::new()
         .with(EDITOR, top("ConsoleWindowClass", 5, 7, EDITOR))
         .running(Pid::of::<7>(), runs(70));
-    let unread = live(Composing::new(console).event_window(EDITOR, &none));
+    let unread = live(composing(console).event_window(EDITOR, &none));
     assert!(matches!(unread, WindowRead::Unserved), "{unread:?}");
 }
 
@@ -641,7 +647,7 @@ fn an_event_window_hung_or_of_no_program_is_told_so() {
 #[test]
 fn the_ignored_processes_held_are_those_that_run() {
     use crate::start::Ignored;
-    let mut desk = Desk::new()
+    let desk = Desk::new()
         .running(Pid::of::<7>(), runs(70))
         .running(
             Pid::of::<8>(),
@@ -658,6 +664,7 @@ fn the_ignored_processes_held_are_those_that_run() {
             },
         )
         .running(Pid::of::<10>(), runs(100));
+    let mut desk = Recorded::new(desk, unrecorded());
     let Ok(ignored) = Ignored::hold(
         &mut desk,
         &[

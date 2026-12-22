@@ -15,7 +15,7 @@ use verbatim_input::{DecisionConfig, Tables};
 use verbatim_model::pids::{BadPids, IGNORE_PIDS_ENV, parse_pids};
 use verbatim_model::{GestureId, GestureParseError, Message, Pid, ReaderSettings};
 use verbatim_protocol::peer::{ProcessRun, Time};
-use verbatim_windows_calls::api::{ProcessApi, Turn, Turns};
+use verbatim_windows_calls::api::{ProcessApi, Turn, Turns, Witnessed};
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::{RunOpened, Windows};
@@ -181,7 +181,10 @@ impl<P> Ignored<P> {
     /// # Errors
     ///
     /// The miss of a call the replay's recording does not answer.
-    pub fn hold<A: ProcessApi<Process = P>>(api: &mut A, pids: &[Pid]) -> Result<Self, A::Miss> {
+    pub fn hold<A: ProcessApi<Process = P> + Witnessed>(
+        api: &mut A,
+        pids: &[Pid],
+    ) -> Result<Self, A::Miss> {
         let mut held: Vec<(Pid, P)> = Vec::new();
         for pid in pids {
             if held.iter().any(|(known, _)| known == pid) {

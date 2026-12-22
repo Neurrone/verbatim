@@ -15,7 +15,7 @@ use std::fmt::Debug;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::{EventKind, FromListener, FromOutpost, RequestNumber};
-use verbatim_windows_calls::api::UiaEventApi;
+use verbatim_windows_calls::api::{UiaEventApi, Witnessed};
 
 use super::{Desktop, Follow, Following, Of, Registrar};
 use crate::job::Catch;
@@ -185,7 +185,10 @@ impl<A: Apis + UiaEventApi> Serving<A> {
     /// `registrar`'s registrations, made through `api`: a new one's, before
     /// anything is asked, or a restored one's.
     #[must_use]
-    pub const fn new(registrar: Registrar<A>, api: A) -> Self {
+    pub const fn new(registrar: Registrar<A>, api: A) -> Self
+    where
+        A: Witnessed,
+    {
         Self {
             registrar,
             api,

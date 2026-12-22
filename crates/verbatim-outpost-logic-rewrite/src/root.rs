@@ -19,7 +19,7 @@ use verbatim_reader_rules_rewrite::saved::{
 use verbatim_reader_rules_rewrite::shell::{
     Root, ShellInput, Stepped, Stop, Undecoded, decode, message_time, timed,
 };
-use verbatim_windows_calls::api::{ProcessApi, Turn, Turns};
+use verbatim_windows_calls::api::{ProcessApi, Turn, Turns, Witnessed};
 
 use crate::{Input, Outpost, Refused, Stage, Untaken};
 
@@ -46,7 +46,10 @@ pub struct OutpostRoot<E: Debug, A: ProcessApi> {
 impl<E: Clone + Debug, A: ProcessApi> OutpostRoot<E, A> {
     /// The outpost, before its assignment, holding its run through `api`.
     #[must_use]
-    pub fn new(api: A) -> Self {
+    pub fn new(api: A) -> Self
+    where
+        A: Witnessed,
+    {
         Self {
             outpost: Outpost::default(),
             api,
@@ -68,6 +71,7 @@ impl<E: Clone + Debug, A: ProcessApi> OutpostRoot<E, A> {
     pub fn restore(saved: &Saved, api: A, stray: fn(E)) -> Result<Self, Unrestorable>
     where
         E: Element,
+        A: Witnessed,
         A::Process: serde::de::DeserializeOwned,
     {
         let outpost = saved::restore(saved, stray, |deserializer| {

@@ -60,7 +60,7 @@ use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_reader_rules_rewrite::answers::windows::{self as compose, Readability, RunState};
 use verbatim_reader_rules_rewrite::platform::{Ancestor, PlainRead, ThreadWindows, WindowFacts};
-use verbatim_windows_calls::api::{Missed, ProcessApi, WindowsApi};
+use verbatim_windows_calls::api::{Missed, ProcessApi, WindowsApi, Witnessed};
 
 /// The reads, each failing only with its miss ([`Self::Miss`]).
 pub trait Windows {
@@ -138,11 +138,20 @@ pub trait Windows {
 }
 
 /// The reads composed over Windows' raw answers, each made by `A`:
-/// Windows' own, recorded, live, and a recording's in the replay.
+/// Windows' own, recorded, live, and a recording's in the replay. An API whose
+/// calls no line holds does not compile here:
+///
+/// ```compile_fail,E0277
+/// use verbatim_core_shell_logic::Composing;
+/// use verbatim_windows_calls::api::WindowsApi;
+/// fn composed<A: WindowsApi>(raw: A) -> Composing<A> {
+///     Composing::new(raw)
+/// }
+/// ```
 #[derive(Debug)]
 pub struct Composing<A>(A);
 
-impl<A> Composing<A> {
+impl<A: Witnessed> Composing<A> {
     /// The reads composed over `api`.
     #[must_use]
     pub const fn new(api: A) -> Self {

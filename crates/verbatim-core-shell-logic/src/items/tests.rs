@@ -15,8 +15,9 @@ use verbatim_model::{
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::testing::by;
+use verbatim_recording::recorder::unrecorded;
 use verbatim_windows_calls::api::{
-    Hands, Injected, MenuAt, MenuPosted, Objects, Sends, ShellApi, Signalled, TestFault,
+    Hands, Injected, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi, Signalled, TestFault,
 };
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -50,7 +51,7 @@ pub(crate) struct Noting {
     ignored: Ignored<()>,
     seen: Seen,
     windows: Codes,
-    acts: Acts,
+    acts: Recorded<Acts>,
 }
 
 /// What an outside was asked, in order.
@@ -119,9 +120,12 @@ impl Noting {
                 hung: false,
                 seen: Seen::clone(&seen),
             },
-            acts: Acts {
-                seen: Seen::clone(&seen),
-            },
+            acts: Recorded::new(
+                Acts {
+                    seen: Seen::clone(&seen),
+                },
+                unrecorded(),
+            ),
             seen,
         }
     }
@@ -205,7 +209,7 @@ impl Outside for Noting {
     type Miss = Infallible;
     type Windows = Codes;
     type Process = ();
-    type Acts = Acts;
+    type Acts = Recorded<Acts>;
     type Exited = Infallible;
 
     fn publish(&mut self, _: Option<HookForeground>) {
@@ -221,7 +225,7 @@ impl Outside for Noting {
         apply(self)
     }
 
-    fn acts(&mut self) -> &mut Acts {
+    fn acts(&mut self) -> &mut Recorded<Acts> {
         &mut self.acts
     }
 

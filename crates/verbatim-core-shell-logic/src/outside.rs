@@ -15,7 +15,7 @@ use verbatim_model::{
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::{
-    Hands, Injected, MenuAt, MenuPosted, Sends, ShellApi, Signalled, TestFault,
+    Hands, Injected, MenuAt, MenuPosted, Sends, ShellApi, Signalled, TestFault, Witnessed,
 };
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -43,7 +43,7 @@ pub trait Outside {
     type Process;
 
     /// Its acts on its process, on the keyboard and on its harness.
-    type Acts: ShellApi<Miss = Self::Miss>;
+    type Acts: ShellApi<Miss = Self::Miss> + Witnessed;
 
     /// How Core's loop ends here ([`crate::serve::Shell::Exited`]). A miss
     /// is one such end, so no body goes on past one.

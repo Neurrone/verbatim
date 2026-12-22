@@ -210,7 +210,10 @@ impl<P: crate::saved::RestoresObjects> Worker<P> {
         runs: Runs,
         may_block: P::MayBlock,
         part: &Saved,
-    ) -> Result<Self, Unrestorable> {
+    ) -> Result<Self, Unrestorable>
+    where
+        P: verbatim_windows_calls::api::Witnessed,
+    {
         crate::saved::restore_part(part, |deserializer| {
             let PartRead { arena, caches } =
                 <PartRead<P> as serde::Deserialize>::deserialize(deserializer)?;

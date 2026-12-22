@@ -34,6 +34,7 @@ mod replay;
 pub mod route;
 mod shape;
 mod turn;
+mod witnessed;
 
 use std::fmt::{self, Debug};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -72,6 +73,7 @@ pub use turn::At;
 pub use turn::{
     FailedWrite, Frames, LiveTurns, Message, Opened, Stamp, Stamped, Turn, Turns, Untaken,
 };
+pub use witnessed::Witnessed;
 
 /// What writes a recorded API's input lines: the recording crate's
 /// recorder, or nothing for a process that does not record.

@@ -421,6 +421,7 @@ The mixed dump folders give only orders that a slow dump thread gives. Logs ende
 
 ## What stays unprotected
 
+- A shared body given a `Recorded` over a recorder that writes nothing: `Witnessed` says that a call has a line, not that the line is kept.
 - A wrong order written inside one of the two loop functions.
 - A field skipped with a default. A check that every hand-off reads back waits until recordings exist.
 - A carrier of a listed kind made by code that is given the recorder: the types say what a carrier may write, not who holds it.
