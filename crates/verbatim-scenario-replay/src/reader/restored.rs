@@ -18,7 +18,7 @@ use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Origin;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
-use verbatim_reader_rules_rewrite::bench::Element;
+use verbatim_reader_rules_rewrite::bench::{Element, Handed};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::EventTraces;
 use verbatim_reader_rules_rewrite::platform::{CallbackApis, ReadsBy, Runs};
@@ -149,7 +149,7 @@ where
             R::restore(&start.saved, world).map_err(|error| format!("its root part: {error}"))?;
         let sent = SentPlaces::from_next(start.shell.sent);
         let abandoned = root.abandoned();
-        let mut reading = Self::new(root, traces, (world, sent), how);
+        let mut reading = Self::new(root, (traces, Handed::default()), (world, sent), how);
         for worker in abandoned {
             reading.bench.restore_abandoned(worker);
         }
@@ -234,18 +234,20 @@ impl Reader {
 /// Gives each of the listener's desktop hooks, as its restored root holds
 /// them, its sink, as the live event thread set them at its start.
 fn seed_hooks(reading: &Reading<ListenerRoot<Element>>, traces: &Rc<EventTraces>) -> Hooks {
-    let heard = Rc::new(RefCell::new(Vec::new()));
     let mut source = Turns(Rc::clone(&reading.world));
     for hook in reading.root.hooks() {
         match hook.hook {
-            Some(id) => source.hooked(id, hook_sink(&reading.world, traces, &heard)),
+            Some(id) => source.hooked(
+                id,
+                hook_sink(&reading.world, traces, reading.bench.handed()),
+            ),
             None => reading.world.borrow().wrong(format_args!(
                 "the desktop hook for event {:#x} has no recorded id",
                 hook.event
             )),
         }
     }
-    Hooks::Set { heard }
+    Hooks::Set
 }
 
 /// Checks the root part's place of Core's next message against the log:

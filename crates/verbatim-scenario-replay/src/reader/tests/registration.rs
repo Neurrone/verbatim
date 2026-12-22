@@ -3,14 +3,20 @@
 //! refused.
 
 use super::*;
+use std::convert::Infallible;
 use verbatim_windows_calls::api::route::Route;
 
+use verbatim_reader_rules_rewrite::bench::Handed;
+use verbatim_reader_rules_rewrite::callbacks::{self, Callbacks, HookCallbacks};
+use verbatim_reader_rules_rewrite::event::Listened;
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::threads;
 use verbatim_windows_calls::api::{
-    Call, Callback, EventNumbers, Handled, HookScope, Replayed, ReplayedSink, Route as For,
-    UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
+    Call, Callback, ClockApi, EventNumbers, Handled, HookScope, MsaaCallback, Replayed,
+    ReplayedSink, Route as For, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
 
+use crate::reader::hooks::hook_sink;
 use crate::world::tests::Fake;
 
 /// The listener started over a log its main thread wrote by `record`, what
@@ -95,12 +101,14 @@ fn a_registration_threads_panic_ends_the_reader_unlisted() {
         lines.iter().rposition(|line| is(&line.kind)).unwrap()
     };
     let take = place(|kind| matches!(kind, Kind::Take(_)));
-    let sent = place(|kind| matches!(kind, Kind::Send(_)));
     let Reader::Listener(reading, _) = &mut reader else {
         unreachable!("a listener");
     };
-    reading.given.insert(sent, told());
     *logged.judge.borrow_mut() = Judge::default();
+    // The turn that told the root it.
+    let input = place(|kind| matches!(kind, Kind::Take(Take::Pass { .. })));
+    world.borrow_mut().enter(logged.thread, input);
+    reading.hand(told());
     let kind = world.borrow().process().lines[take].kind.clone();
     let written = reader.main((logged.thread, take), &kind);
     assert!(written.is_empty() && reader.ended(), "{written:?}");
@@ -313,4 +321,86 @@ fn a_callback_on_another_thread_reaches_the_handler_of_an_open_registration() {
         };
         assert_eq!(*heard.borrow(), expected);
     }
+}
+
+/// A live hook's callbacks, over the recording's API.
+struct Hearing {
+    traces: EventTraces,
+    recorder: &'static Recorder,
+}
+
+impl Callbacks<Listened<Element>> for Hearing {
+    type Api = Recorded<Fake>;
+
+    fn traces(&self) -> &EventTraces {
+        &self.traces
+    }
+
+    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Option<T> {
+        Some(read(&mut Recorded::new(Fake::default(), self.recorder)))
+    }
+
+    fn hand(&self, heard: Listened<Element>) {
+        let heard: Item<Element, FromListener> = Item::Delivered(heard);
+        let _ = self.recorder.send(Route::CallbackToRoot, heard);
+    }
+}
+
+impl ClockApi for Fake {
+    type Unread = Infallible;
+
+    fn now(&mut self) -> Result<u64, Infallible> {
+        Ok(5)
+    }
+}
+
+impl HookCallbacks<Listened<Element>> for Hearing {
+    fn received(&self, _: MsaaCallback) -> impl FnOnce(bool) {
+        |_| {}
+    }
+}
+
+/// What a hook hears inside a call is its root's as that call returns, by the
+/// recorded `send` the live callback wrote inside it, with nothing more run.
+#[test]
+fn what_a_hook_hears_inside_a_call_is_its_roots_as_the_call_returns() {
+    let memory = Memory::start(LISTENER).unwrap();
+    let recorder = memory.recorder;
+    let live = std::thread::Builder::new().name(threads::EVENTS.to_owned());
+    let live = live.spawn(move || {
+        let traces = EventTraces::new(TRACE.origin());
+        let numbers = traces.numbers();
+        let hearing = Hearing { traces, recorder };
+        let sink = WinEventSink::new(numbers, move |callback, number| {
+            callbacks::win_event(&hearing, callback, number);
+        });
+        super::starts::CALLS_BACK.set(true);
+        let mut api = Recorded::new(Fake::default(), recorder);
+        std::mem::forget(api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink));
+    });
+    live.unwrap().join().unwrap();
+    let process = Process::of(memory.log().unwrap());
+    let events = process.named(threads::EVENTS).unwrap();
+    let sent = process.lines.iter().zip(&process.numbers);
+    let mut sent = sent.filter(|(line, _)| matches!(line.kind, Kind::Send(_)));
+    let sent = NonZeroU64::new(*sent.next().expect("the callback handed it on").1).unwrap();
+
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let world = Rc::new(RefCell::new(World::new(
+        Rc::new(process),
+        Rc::clone(&judge),
+    )));
+    world.borrow_mut().from_start(events);
+    let traces = Rc::new(EventTraces::new(TRACE.origin()));
+    let handed = Handed::default();
+    let sink = hook_sink(&world, &traces, &handed);
+    let mut api = Replayed::new(Turns(Rc::clone(&world)));
+    let hook = api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
+    assert!(hook.unwrap().is_some());
+    let given = handed.take(sent).expect("the root's, by its line");
+    assert!(matches!(
+        given.item(),
+        Item::Delivered(Listened::WinEvent(_))
+    ));
+    assert_eq!(*judge.borrow(), Judge::default());
 }

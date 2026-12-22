@@ -40,31 +40,30 @@
 //! any catch.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_core_rewrite::ToChild;
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
-use verbatim_model::{Origin, TraceId};
+use verbatim_model::Origin;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
-use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Pair, Uncaught};
+use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Handed, Pair, Uncaught};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
-use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
+use verbatim_reader_rules_rewrite::event::EventTraces;
 use verbatim_reader_rules_rewrite::job::{Catch, Taken, ToWorkerKind, Unread, Unwound};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
-use verbatim_reader_rules_rewrite::registration::FollowHeard;
 use verbatim_reader_rules_rewrite::rig::{Steps, stepping};
-use verbatim_reader_rules_rewrite::role::{Hears, Role};
+use verbatim_reader_rules_rewrite::role::Role;
 use verbatim_reader_rules_rewrite::shell::{
     self, Ending, Item, Left, Reading as PipeReading, Root, SentPlaces, Stopped, Woke,
 };
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::{Delivered, Kind, Take, Unwritten};
 use verbatim_recording::start::Start;
-use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Untaken};
+use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Stamped, Untaken};
 
 use crate::caught::{Caught, catching, judged};
 use crate::recording::ReaderThread;
@@ -91,9 +90,6 @@ pub trait ToCore: Pair + serde::Serialize + Into<FromChild> {
     /// The body of Core's message to this reader, as its pipe carries it;
     /// none for a message to another kind of reader.
     fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>>;
-
-    /// The trace of the event `heard` tells.
-    fn began(heard: &<Self as Hears<Element>>::Delivered) -> TraceId;
 }
 
 impl ToCore for FromListener {
@@ -103,13 +99,6 @@ impl ToCore for FromListener {
         match message {
             ToChild::Listener(_) => Some(serde_json::to_vec(&Carried(message))),
             ToChild::Unassigned(_) | ToChild::Assigned(_) => None,
-        }
-    }
-
-    fn began(heard: &Listened<Element>) -> TraceId {
-        match heard {
-            Listened::Uia(heard) => heard.about.trace,
-            Listened::WinEvent(heard) => heard.trace,
         }
     }
 }
@@ -124,10 +113,6 @@ impl ToCore for FromOutpost {
             }
             ToChild::Listener(_) => None,
         }
-    }
-
-    fn began(followed: &FollowHeard<Element>) -> TraceId {
-        followed.heard.about.trace
     }
 }
 
@@ -168,9 +153,6 @@ pub struct Reading<R: Root<Element, Sent: Pair>> {
     world: Rc<RefCell<World>>,
     /// Its workers and registration thread, and its main thread's link.
     bench: Bench<R::Sent, Turns>,
-    /// What its threads handed its root, by the place of the recorded
-    /// `send` it was matched to, until the root takes it.
-    given: BTreeMap<usize, Item<Element, R::Sent>>,
     /// Whether it ended.
     ended: bool,
     /// How many times the checkpoint check restored its root from its own
@@ -188,23 +170,22 @@ where
     Item<Element, R::Sent>: serde::Serialize + serde::de::DeserializeOwned,
     R: Restores,
 {
-    /// The reader whose root is `root`, over `world`, its
-    /// events' traces `traces`, its next message to Core at the place `sent`
-    /// says,
-    /// restored at each quiet turn when `restores`.
+    /// The reader whose root is `root`, over `world`, its events' traces
+    /// `traces` and what its hooks hand it in `handed`, its next message to
+    /// Core at the place `sent` says, restored at each quiet turn when
+    /// `restores`.
     fn new(
         root: R,
-        traces: Rc<EventTraces>,
+        (traces, handed): (Rc<EventTraces>, Handed<R::Sent>),
         (world, sent): (&Rc<RefCell<World>>, SentPlaces),
         (runs, restores): (Runs, bool),
     ) -> Self {
-        let mut bench = Bench::over(Turns(Rc::clone(world)), runs, traces);
+        let mut bench = Bench::over(Turns(Rc::clone(world)), runs, traces).handing(handed);
         bench.sent_from(sent);
         Self {
             root,
             world: Rc::clone(world),
             bench,
-            given: BTreeMap::new(),
             ended: false,
             restores: restores.then_some(0),
             recorded: 0,
@@ -212,14 +193,15 @@ where
     }
 
     /// The reader whose root is `root`, over `world`,
-    /// started: its start's effects made. Its events' traces are `traces`.
+    /// started: its start's effects made. `hears` is its events' traces and
+    /// what its hooks hand it in.
     fn start(
         root: R,
-        traces: Rc<EventTraces>,
+        hears: (Rc<EventTraces>, Handed<R::Sent>),
         world: &Rc<RefCell<World>>,
         how: (Runs, bool),
     ) -> (Self, Written) {
-        let mut reading = Self::new(root, traces, (world, SentPlaces::FIRST), how);
+        let mut reading = Self::new(root, hears, (world, SentPlaces::FIRST), how);
         let written = reading.stepped(|root, bench, left| {
             let by = bench.before();
             shell::begin(root, bench, &by, left)
@@ -382,8 +364,8 @@ where
 
     /// Its root takes `item`, by the shell's neutral half, as its main
     /// thread's wake at the line the world entered brought it.
-    fn take(&mut self, item: Item<Element, R::Sent>) -> Written {
-        let items = Untaken::items([self.bench.before().given(item)]);
+    fn take(&mut self, item: Stamped<Item<Element, R::Sent>>) -> Written {
+        let items = Untaken::items([item]);
         self.woken(Woke::Own(items))
     }
 
@@ -430,7 +412,6 @@ where
             &Item::RegistrationPanicked,
             |bench, catch| bench.register(catch),
         );
-        self.hand_heard();
         if let Some(told) = told {
             self.hand(told);
         }
@@ -473,8 +454,8 @@ where
 
     /// A handler's invocation, its thread's line `delivered` at `place`,
     /// delivered into the sink the registration thread added it with,
-    /// whose platform answers from the line's turn; what it heard is handed
-    /// to the root, each matched to the thread's recorded `send`.
+    /// whose platform answers from the line's turn, and which hands the root
+    /// what it heard.
     fn handled(&mut self, (thread, place): (ThreadNo, usize), delivered: &Delivered) {
         let Callback::Uia(callback) = delivered.callback.clone() else {
             self.world
@@ -495,17 +476,6 @@ where
             return;
         };
         sink.deliver(callback, number);
-        self.hand_heard();
-    }
-
-    /// Hands the root what the handlers' sinks heard in the current turn, each
-    /// matched to its recorded `send`: a callback's, or those of
-    /// the callbacks delivered inside the calls of the thread's turn.
-    fn hand_heard(&mut self) {
-        for heard in self.bench.heard() {
-            let event = R::Sent::began(&heard).number();
-            self.handed(Item::Delivered(heard), Some(event));
-        }
     }
 
     /// Has a worker take, by the body its live thread runs, what it took at its
@@ -555,7 +525,6 @@ where
         let took = self.caught((thread, place), &Item::Panicked(id), |bench, catch| {
             bench.serve(id, catch)
         });
-        self.hand_heard();
         match took {
             Some(Ok(Taken::Told(item))) => self.hand(item),
             // The live shell logs it as a defect.
@@ -589,54 +558,38 @@ where
         self.world.borrow().sent(sent)
     }
 
-    /// The place of the `send` the take at `place` names.
-    fn sent_by(&self, place: usize) -> Option<usize> {
+    /// The number of the line the take at `place` names.
+    fn names(&self, place: usize) -> Option<NonZeroU64> {
         let world = self.world.borrow();
-        let process = world.process();
-        let Some(Kind::Take(Take::Line(number))) = process.lines.get(place).map(|line| &line.kind)
-        else {
-            return None;
-        };
-        process.place(number.get())
-    }
-
-    /// Hands what the thread of the current turn made to the root, matched to
-    /// its recorded `send` of the same content.
-    fn hand(&mut self, item: Item<Element, R::Sent>) {
-        self.handed(item, None);
-    }
-
-    /// [`Self::hand`], for what the callback of the event `heard` handed on,
-    /// where one did.
-    fn handed(&mut self, item: Item<Element, R::Sent>, heard: Option<NonZeroU64>) {
-        let content = match serde_json::to_value(&item) {
-            Ok(content) => content,
-            Err(error) => {
-                self.world
-                    .borrow()
-                    .wrong(format_args!("an item that does not write: {error}"));
-                return;
-            }
-        };
-        let route = verbatim_windows_calls::api::HandOff::route(&item);
-        let mut world = self.world.borrow_mut();
-        let matched = match heard {
-            Some(event) => world.match_heard(event, route, &content),
-            None => world.match_send(route, &content),
-        };
-        drop(world);
-        if let Some(place) = matched {
-            self.given.insert(place, item);
+        match world.process().lines.get(place).map(|line| &line.kind) {
+            Some(Kind::Take(Take::Line(number))) => Some(*number),
+            _ => None,
         }
     }
 
+    /// The place of the `send` the take at `place` names.
+    fn sent_by(&self, place: usize) -> Option<usize> {
+        let number = self.names(place)?;
+        self.world.borrow().process().place(number.get())
+    }
+
+    /// Hands what the thread of the current turn made to the root, by that
+    /// turn.
+    fn hand(&self, item: Item<Element, R::Sent>) {
+        self.bench.handed().hand(item, &self.bench.before());
+    }
+
     /// What its root takes at the `take` at `place`: what a replayed thread
-    /// handed it, where one did, else the recorded `send`'s content, read
-    /// back.
-    fn given_at(&mut self, place: usize) -> Option<Item<Element, R::Sent>> {
-        let sent = self.sent_by(place);
-        let given = sent.and_then(|sent| self.given.remove(&sent));
-        given.or_else(|| self.recorded_at(place, sent))
+    /// or callback handed it, where one did, else the recorded `send`'s
+    /// content, read back.
+    fn given_at(&mut self, place: usize) -> Option<Stamped<Item<Element, R::Sent>>> {
+        let given = self
+            .names(place)
+            .and_then(|sent| self.bench.handed().take(sent));
+        given.or_else(|| {
+            let item = self.recorded_at(place, self.sent_by(place))?;
+            Some(self.bench.before().given(item))
+        })
     }
 
     /// The content of the `send` at `sent` that the `take` at `place`
@@ -698,23 +651,24 @@ impl Reader {
         (thread, place): (ThreadNo, usize),
     ) -> Option<(Self, Written)> {
         let traces = Rc::new(EventTraces::new(origin));
-        let given = Rc::clone(&traces);
         match start {
             Start::Listener { ignored } => {
                 // The event thread sets the desktop's hooks before the root
                 // is made, which holds them (`Hooks::start`).
-                let (hooks, set) = set_listener_hooks(world, &traces);
+                let handed = Handed::default();
+                let (hooks, set) = set_listener_hooks(world, &traces, &handed);
                 world.borrow_mut().enter(thread, place);
                 let ignored = ignored.iter().copied().collect();
                 let root = stepping(|| ListenerRoot::new(ignored, set));
                 let how = (Runs::Listener, restores);
+                let hears = (traces, handed);
                 let (reading, written) = if matches!(hooks, Hooks::Unset) {
                     // The live reader ended there, before its root's start.
-                    let mut reading = Reading::new(root, given, (world, SentPlaces::FIRST), how);
+                    let mut reading = Reading::new(root, hears, (world, SentPlaces::FIRST), how);
                     reading.ended = true;
                     (reading, Vec::new())
                 } else {
-                    Reading::start(root, given, world, how)
+                    Reading::start(root, hears, world, how)
                 };
                 Some((Self::Listener(Box::new(reading), hooks), written))
             }
@@ -724,7 +678,8 @@ impl Reader {
                 let api = Replayed::new(Turns(Rc::clone(world)));
                 let root = OutpostRoot::new(api);
                 let how = (runs, restores);
-                let (reading, written) = Reading::start(root, given, world, how);
+                let (reading, written) =
+                    Reading::start(root, (traces, Handed::default()), world, how);
                 Some((Self::Outpost(Box::new(reading)), written))
             }
             Start::Core(_) | Start::Unreplayed => None,
@@ -902,7 +857,7 @@ impl Reader {
         };
         match (self, &delivered.callback) {
             (Self::Listener(reading, hooks), Callback::Msaa(_)) => {
-                delivered_to_hooks(reading, hooks, (thread, place), &delivered);
+                delivered_to_hooks(reading, *hooks, (thread, place), &delivered);
             }
             (Self::Outpost(_), Callback::Msaa(_)) => {
                 world

@@ -68,6 +68,16 @@ const FOCUSED: MsaaCallback = MsaaCallback::WinEvent {
     time: 99,
 };
 
+/// A focus event in [`Fake`]'s window in front, which a hook's callback keeps.
+const FRONT_FOCUSED: MsaaCallback = MsaaCallback::WinEvent {
+    event: 0x8005,
+    window: 10,
+    object: 0,
+    child: 0,
+    thread: 3,
+    time: 99,
+};
+
 /// What a thread of [`Threads`] runs.
 type Run = Box<dyn FnOnce() + Send>;
 
@@ -174,6 +184,8 @@ thread_local! {
     static SINK: RefCell<Option<WinEventSink>> = const { RefCell::new(None) };
     /// Whether Windows refuses this thread's hooks.
     pub(super) static REFUSES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether Windows runs this thread's hooks inside their registration.
+    pub(super) static CALLS_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// A hook whose sink its thread keeps, for a test to call back.
@@ -188,6 +200,9 @@ impl WinEventApi for Fake {
     ) -> Result<Option<u32>, Infallible> {
         if REFUSES.get() {
             return Ok(None);
+        }
+        if CALLS_BACK.get() {
+            sink.deliver(FRONT_FOCUSED);
         }
         SINK.with(|kept| kept.replace(Some(sink)));
         Ok(Some(event))
@@ -607,7 +622,7 @@ fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
     let process = Process::of(memory.log().unwrap());
     let start = start_of(&process);
     let events = process.named(EVENTS).unwrap();
-    let last = *process.threads[&events].lines.last().unwrap();
+    let last = process.numbers[*process.threads[&events].lines.last().unwrap()];
     let mut lines = process.threads[&events].lines.iter().rev();
     let last_turn = *lines.find(|at| process.begins_turn_at(**at)).unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
@@ -617,7 +632,7 @@ fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
     world.enter(events, last_turn);
     assert_eq!(
         world.match_send(Route::CallbackToRoot, &differing),
-        Some(last)
+        NonZeroU64::new(last)
     );
     assert_eq!(judge.borrow().departures.len(), 1);
     // The one sent before the start point is matched to none.

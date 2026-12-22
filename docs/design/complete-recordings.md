@@ -1,6 +1,6 @@
 # Complete recordings: the replay guesses nothing
 
-Status: settled (Claude, 2026-12-22), to be built in the four steps at the end. Dickson asked for it (2026-12-22): where the replay would need a guess, the recording is made complete instead. [One route for every input](replay-by-types.md) holds the rest of the replay's design.
+Status: settled (Claude, 2026-12-22), built in the four steps at the end, the first of them built. Dickson asked for it (2026-12-22): where the replay would need a guess, the recording is made complete instead. [One route for every input](replay-by-types.md) holds the rest of the replay's design.
 
 ## The rule
 
@@ -23,7 +23,7 @@ A thread's log is a sequence of spans. A span is its opener, its steps in order,
 - **`ended` closes a callback on a thread that Windows owns,** which has no loop and no next opener to rely on.
 - **A callback inside a call** is a span inside that call's. Its `delivered` line names the input line it runs inside, so nesting is read. The next callback of the same input, or the call's answer, closes it. The sink puts the thread's current input back as the callback returns.
 - **A panic** closes its span by the `panic` line, which names its catch. Where the panic was inside the recorder's lock, no `panic` line can be written, and the line the catch writes is the close. What follows either is the catch's span.
-- **A span that began before the log** is a kind of its own. It is allowed only at a thread's first held line, or after lost lines: a wrapped ring, a recording started in mid-run, a `gap`. It is never replayed.
+- **A span that began before the log** is a kind of its own. It is allowed only at a thread's first held line, or after lost lines: a wrapped ring, a recording started in mid-run, a `gap`. From there it holds everything on the thread up to its last unmatched close, an answer whose call is not held or an `ended` whose `delivered` is not, brackets that match inside it among them. It then goes on to the thread's next opener that runs inside nothing, since a turn has no close of its own. No replay starts inside it, and a dump keeps the same rule.
 - **A span with no close** is where the recording ends.
 
 ## Every inference, and the line that replaces it
@@ -131,9 +131,8 @@ Start points, abandoned workers, a line after a part, a callback that panicked i
 
 Each lands alone, with main green and no interim code. Sizes are estimates without tests.
 
-1. **Core's exit and the callbacks' hand-offs.** No format change.
-   - Core's exit leaves the loop as a value, live as in the replay, and `leave` takes the `Turns`. A replayed callback matches its `send` inside the callback, so `match_heard` and the replay's lists of what was heard go.
-   - Files: `turn.rs`, `carrier.rs` and `replay.rs` in `verbatim-windows-calls`; `verbatim-core-shell-logic`; `verbatim-core-shell`; `bench.rs`; `verbatim-scenario-replay`. About 150 added, 150 removed.
+1. **Core's exit and the callbacks' hand-offs.** Built. No format change.
+   - Core's exit leaves the loop as a value, live as in the replay, and `leave` takes the `Turns`. A replayed callback matches its `send` inside the callback, and its root takes the item by that line's number.
    - Tests: Core's lines at its quit, in a recorded run; a panic as Core leaves; a callback's hand-off judged before the call it ran inside goes on.
 2. **The format, all its changes together.** The lines above, the loader's check of the spans, and the lines' places in the database. The replay reads the facts it needs in place of inferences 12, 14, 22 and 23.
    - Files: `verbatim-recording-line`; `turn.rs`, `callback.rs`, `carrier.rs` and `route.rs`; `verbatim-recording`; `verbatim-recording-db`; the shells; `verbatim-uia`. About 400 added, 100 removed.

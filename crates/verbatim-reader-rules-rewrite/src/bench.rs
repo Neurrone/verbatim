@@ -38,7 +38,9 @@ use crate::registration::{Asked, Handler, Of, Registers, Registrar, Serving};
 use crate::rig::Shown;
 use crate::saved::Saved;
 use verbatim_protocol::peer::EventKind;
-use verbatim_windows_calls::api::{Missed, Replayed, ReplayedSink, ReplayedTurns, Sends, Source};
+use verbatim_windows_calls::api::{
+    Hands, Missed, Replayed, ReplayedSink, ReplayedTurns, Sends, Source, Stamp, Stamped,
+};
 use verbatim_windows_calls::object::ObjectId;
 
 /// An element as the replay holds it: its recording id.
@@ -54,7 +56,12 @@ use crate::worker::{Outcome, Worker};
 /// and reads its answers, with what its process does for its role alone.
 pub trait Pair:
     Shown<Element, Job: serde::Serialize, Done: serde::Serialize>
-    + Registers<Element, Delivered: 'static, Registration: serde::Serialize>
+    + Registers<
+        Element,
+        Delivered: serde::Serialize,
+        Answer: serde::Serialize,
+        Registration: serde::Serialize,
+    > + 'static
 {
     /// What Core writes the reader.
     type To: std::fmt::Debug;
@@ -181,15 +188,59 @@ impl Pair for FromListener {
     }
 }
 
-/// The replay's side of a UI Automation handler's callbacks: over the
-/// recording's answers, what is heard kept for the root.
-struct Heard<S, D> {
-    answers: S,
-    traces: Rc<EventTraces>,
-    into: Rc<RefCell<Vec<D>>>,
+/// What a reader's threads and callbacks handed its root, each item by the
+/// number of the recorded `send` it was matched to, until the root takes it.
+/// Every sink and thread of the reader's shares it, so an item is handed on
+/// where the live one sends it, a callback's inside the callback.
+#[derive(Debug)]
+pub struct Handed<M: Pair>(Rc<RefCell<HandedItems<M>>>);
+
+/// The items of a [`Handed`].
+type HandedItems<M> = BTreeMap<NonZeroU64, Stamped<Item<Element, M>>>;
+
+impl<M: Pair> Default for Handed<M> {
+    fn default() -> Self {
+        Self(Rc::default())
+    }
 }
 
-impl<S: Source + Clone, D> Callbacks<D> for Heard<S, D> {
+impl<M: Pair> Clone for Handed<M> {
+    fn clone(&self) -> Self {
+        Self(Rc::clone(&self.0))
+    }
+}
+
+impl<M: Pair> Handed<M> {
+    /// Hands `item` to the root by `by`. One the recording holds no `send` of
+    /// was listed as it was handed on, and is no root's to take: its elements
+    /// are let go here with no word, since dropping them is not the reader's
+    /// act.
+    pub fn hand(&self, item: Item<Element, M>, by: &impl Hands) {
+        let handed = by.send(item);
+        if let Stamp::Line(sent) = handed.stamp() {
+            self.0.borrow_mut().insert(sent, handed);
+        } else {
+            std::mem::forget(handed);
+        }
+    }
+
+    /// Takes the item matched to the `send` whose line is numbered `sent`;
+    /// none where no replayed thread or callback made it.
+    #[must_use]
+    pub fn take(&self, sent: NonZeroU64) -> Option<Stamped<Item<Element, M>>> {
+        self.0.borrow_mut().remove(&sent)
+    }
+}
+
+/// The replay's side of a UI Automation handler's callbacks: over the
+/// recording's answers, what is heard handed to the root.
+struct Heard<S, M: Pair> {
+    answers: S,
+    traces: Rc<EventTraces>,
+    root: Handed<M>,
+}
+
+impl<S: Source + Clone, M: Pair> Callbacks<M::Delivered> for Heard<S, M> {
     type Api = Replayed<S>;
 
     fn traces(&self) -> &EventTraces {
@@ -200,14 +251,15 @@ impl<S: Source + Clone, D> Callbacks<D> for Heard<S, D> {
         Some(read(&mut Replayed::new(self.answers.clone())))
     }
 
-    fn hand(&self, heard: D) {
-        self.into.borrow_mut().push(heard);
+    fn hand(&self, heard: M::Delivered) {
+        let by = ReplayedTurns(self.answers.clone());
+        self.root.hand(Item::Delivered(heard), &by);
     }
 }
 
-impl<S: Source + Clone + 'static, D: 'static> Heard<S, D> {
+impl<S: Source + Clone + 'static, M: Pair> Heard<S, M> {
     /// The sink of a handler of `of`'s that hears events of `kind`.
-    fn sink<O: Of<Delivered<Element> = D> + 'static>(
+    fn sink<O: Of<Delivered<Element> = M::Delivered> + 'static>(
         &self,
         of: O,
         kind: EventKind,
@@ -215,7 +267,7 @@ impl<S: Source + Clone + 'static, D: 'static> Heard<S, D> {
         let callbacks = Self {
             answers: self.answers.clone(),
             traces: Rc::clone(&self.traces),
-            into: Rc::clone(&self.into),
+            root: self.root.clone(),
         };
         ReplayedSink::new(move |callback, number| {
             callbacks::uia(&callbacks, (of, kind), callback, number);
@@ -235,8 +287,8 @@ pub struct Bench<M: Pair, S: Source + Clone> {
     registration: Serving<Replayed<S>>,
     /// The traces its events begin.
     traces: Rc<EventTraces>,
-    /// What its handlers heard, until the root is handed it.
-    heard: Rc<RefCell<Vec<M::Delivered>>>,
+    /// What its threads and callbacks handed its root.
+    handed: Handed<M>,
     /// What the next message says Core holds.
     pub held: HeldView,
     /// Its workers as its root's main thread reaches them.
@@ -317,7 +369,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             registration: Serving::new(Registrar::default(), Replayed::new(answers.clone())),
             answers,
             traces,
-            heard: Rc::new(RefCell::new(Vec::new())),
+            handed: Handed::default(),
             held: HeldView {
                 handled: Handled::NoneYet,
                 ids: BTreeSet::new(),
@@ -522,11 +574,11 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     }
 
     /// The callbacks of the handlers its registration thread adds.
-    fn handlers(&self) -> Heard<S, M::Delivered> {
+    fn handlers(&self) -> Heard<S, M> {
         Heard {
             answers: self.answers.clone(),
             traces: Rc::clone(&self.traces),
-            into: Rc::clone(&self.heard),
+            root: self.handed.clone(),
         }
     }
 
@@ -566,11 +618,20 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
         std::mem::forget(std::mem::replace(&mut self.registration, none).end());
     }
 
-    /// What its handlers heard since this was last asked, in order.
+    /// What its threads and callbacks handed its root, which every sink of its
+    /// reader's shares.
     #[must_use]
-    pub fn heard(&self) -> Vec<M::Delivered> {
-        self.heard.borrow_mut().drain(..).collect()
+    pub const fn handed(&self) -> &Handed<M> {
+        &self.handed
     }
+
+    /// Hands its root to what `handed` holds, which sinks made before the
+    /// bench share.
+    #[must_use]
+    pub fn handing(self, handed: Handed<M>) -> Self {
+        Self { handed, ..self }
+    }
+
     /// How many objects a worker keeps.
     #[must_use]
     pub fn kept(&self, worker: u64) -> usize {

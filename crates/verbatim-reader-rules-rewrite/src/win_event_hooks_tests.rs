@@ -68,7 +68,13 @@ impl Source for Script {
         })
     }
 
-    fn handed(&self, _: verbatim_windows_calls::api::route::Route, _: &serde_json::Value) {}
+    fn handed(
+        &self,
+        _: verbatim_windows_calls::api::route::Route,
+        _: &serde_json::Value,
+    ) -> Option<std::num::NonZeroU64> {
+        None
+    }
 
     fn refused(&mut self) -> bool {
         panic!("a hook's filter makes no counted call; the gate is never asked");

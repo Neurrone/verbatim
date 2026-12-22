@@ -112,7 +112,7 @@ impl Source for Program {
         panic!("no registration is asked for: {asked:?}");
     }
 
-    fn handed(&self, route: Route, _: &serde_json::Value) {
+    fn handed(&self, route: Route, _: &serde_json::Value) -> Option<std::num::NonZeroU64> {
         panic!("the turn hands on, not this on {route:?}")
     }
 

@@ -6,7 +6,8 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
-use verbatim_reader_rules_rewrite::bench::Element;
+use verbatim_protocol::peer::FromListener;
+use verbatim_reader_rules_rewrite::bench::{Element, Handed};
 use verbatim_reader_rules_rewrite::callbacks::{self, Callbacks, HookCallbacks};
 use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::shell::Item;
@@ -14,20 +15,17 @@ use verbatim_reader_rules_rewrite::win_event::{DesktopHook, HooksFailed, set_hoo
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::Delivered;
 use verbatim_recording::threads;
-use verbatim_windows_calls::api::{Callback, MsaaCallback, Replayed, WinEventSink};
+use verbatim_windows_calls::api::{Callback, MsaaCallback, Replayed, ReplayedTurns, WinEventSink};
 
 use super::Reading;
 use crate::world::{Turns, World};
 
 /// The listener's hooks in the replay.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub enum Hooks {
-    /// Set, their sinks kept by the world under each hook's id, each
-    /// putting what it heard in `heard` for the root.
-    Set {
-        /// What the hooks heard, until it is handed to the root.
-        heard: Rc<RefCell<Vec<Listened<Element>>>>,
-    },
+    /// Set, their sinks kept by the world under each hook's id, each handing
+    /// the root what it heard.
+    Set,
     /// Not all of them: Windows refused one, as the recording holds, or the
     /// recording lacks one, which was judged. The reader ended before its
     /// root's start.
@@ -35,18 +33,17 @@ pub enum Hooks {
 }
 
 /// Delivers the recorded callback `delivered`, the hook thread's line at
-/// `place`, into the sink of the hook it names, and hands the root what the
-/// sink heard.
+/// `place`, into the sink of the hook it names, which hands the root what it
+/// heard.
 pub(super) fn delivered_to_hooks(
     reading: &mut Reading<ListenerRoot<Element>>,
-    hooks: &Hooks,
+    hooks: Hooks,
     (thread, place): (ThreadNo, usize),
     delivered: &Delivered,
 ) {
-    let Hooks::Set { heard } = hooks else {
+    if matches!(hooks, Hooks::Unset) {
         return;
-    };
-    let heard = Rc::clone(heard);
+    }
     reading.world.borrow_mut().enter(thread, place);
     let sink = reading.world.borrow().hook_sink(delivered.to);
     let Some(sink) = sink else {
@@ -63,19 +60,14 @@ pub(super) fn delivered_to_hooks(
         return;
     };
     sink.numbered(callback, number);
-    let made: Vec<_> = heard.borrow_mut().drain(..).collect();
-    for heard in made {
-        reading.hand(Item::Delivered(heard));
-    }
-    reading.hand_heard();
 }
 
 /// The callbacks of the listener's hooks: over the recording's answers,
-/// what is heard kept in `heard` for the root.
+/// what is heard handed to the root.
 struct HookHearing {
     world: Weak<RefCell<World>>,
     traces: Rc<EventTraces>,
-    heard: Rc<RefCell<Vec<Listened<Element>>>>,
+    root: Handed<FromListener>,
 }
 
 impl Callbacks<Listened<Element>> for HookHearing {
@@ -91,7 +83,11 @@ impl Callbacks<Listened<Element>> for HookHearing {
     }
 
     fn hand(&self, heard: Listened<Element>) {
-        self.heard.borrow_mut().push(heard);
+        // The world keeps the sink that holds this, so it is there.
+        if let Some(world) = self.world.upgrade() {
+            let by = ReplayedTurns(Turns(world));
+            self.root.hand(Item::Delivered(heard), &by);
+        }
     }
 }
 
@@ -102,17 +98,17 @@ impl HookCallbacks<Listened<Element>> for HookHearing {
     }
 }
 
-/// The sink of one of the listener's hooks: what it keeps of each callback
-/// goes to `heard`, for the root.
+/// The sink of one of the listener's hooks, which hands the root by `handed`
+/// what it keeps of each callback.
 pub(super) fn hook_sink(
     world: &Rc<RefCell<World>>,
     traces: &Rc<EventTraces>,
-    heard: &Rc<RefCell<Vec<Listened<Element>>>>,
+    handed: &Handed<FromListener>,
 ) -> WinEventSink {
     let hearing = HookHearing {
         world: Rc::downgrade(world),
         traces: Rc::clone(traces),
-        heard: Rc::clone(heard),
+        root: handed.clone(),
     };
     // The replay delivers each callback with its line's number
     // (`WinEventSink::numbered`), never drawing one from the count.
@@ -129,15 +125,15 @@ pub(super) fn hook_sink(
 pub(super) fn set_listener_hooks(
     world: &Rc<RefCell<World>>,
     traces: &Rc<EventTraces>,
+    handed: &Handed<FromListener>,
 ) -> (Hooks, Vec<DesktopHook>) {
-    let heard = Rc::new(RefCell::new(Vec::new()));
     let Some(thread) = world.borrow().process().named(threads::EVENTS) else {
-        return (Hooks::Set { heard }, Vec::new());
+        return (Hooks::Set, Vec::new());
     };
     world.borrow_mut().from_start(thread);
     let mut api = Replayed::new(Turns(Rc::clone(world)));
-    match set_hooks(&mut api, || hook_sink(world, traces, &heard)) {
-        Ok((_, desktop)) => (Hooks::Set { heard }, desktop),
+    match set_hooks(&mut api, || hook_sink(world, traces, handed)) {
+        Ok((_, desktop)) => (Hooks::Set, desktop),
         Err(HooksFailed::Refused { .. } | HooksFailed::Missed(_)) => (Hooks::Unset, Vec::new()),
     }
 }

@@ -7,7 +7,8 @@ use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::Waits;
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
-    Asked, Callback, HookScope, MsaaCallback, Registration, UiaCall, WinEventApi, WinEventSink,
+    Asked, Callback, HandOff, Hands as _, HookScope, MsaaCallback, Registration, ReplayedTurns,
+    Source as _, Stamp, UiaCall, WinEventApi, WinEventSink,
 };
 
 use super::*;
@@ -377,32 +378,47 @@ fn a_callback_inside_an_open_registration_goes_to_its_own_sink() {
     }
 }
 
-/// What a callback heard is matched to its `send` only after the call it ran
-/// inside: one the recording lacks is listed where any line past the
-/// callback's shows that the live one ended without it, though the replay used
-/// that line by then, and a note only where none does.
-#[test]
-fn what_a_callback_heard_is_judged_by_what_followed_the_callback() {
-    for (inside, returned, found) in [
-        (vec![1], false, (0, 0, 1)),
-        (vec![1], true, (0, 1, 0)),
-        (vec![1, 1], false, (0, 1, 0)),
-    ] {
-        let (turns, judge) = over_log(registering(1, &inside, returned));
-        let mut world = turns.0.borrow_mut();
-        let _ = world.typed(&registers(1));
-        judge.borrow_mut().notes.clear();
-        // Each ran, as the call's return delivers them.
-        for delivered in std::mem::take(&mut world.inside) {
-            let _ = world.number_of(delivered);
-            world.ran.push(delivered);
+/// A hand-off of a test's callback, on the route it holds.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+struct Told(&'static str, #[serde(skip)] Route);
+
+impl HandOff for Told {
+    fn route(&self) -> Route {
+        self.1
+    }
+}
+
+/// Has [`hook`] 1's sink hand on an event on `route` at the callback of event 1,
+/// and gives the numbers of the lines the hand-offs were matched to.
+fn hands_on(turns: &Turns, route: Route) -> (WinEventSink, Rc<RefCell<Vec<Stamp>>>) {
+    let matched = Rc::new(RefCell::new(Vec::new()));
+    let (into, by) = (Rc::clone(&matched), ReplayedTurns(turns.clone()));
+    let sink = WinEventSink::new(std::sync::Arc::default(), move |_, number: NonZeroU64| {
+        if number == NonZeroU64::MIN {
+            into.borrow_mut()
+                .push(by.send(Told("an event", route)).stamp());
         }
-        let heard = serde_json::json!("an event");
-        assert!(
-            world
-                .match_heard(NonZeroU64::MIN, Route::CallbackToRoot, &heard)
-                .is_none()
-        );
+    });
+    (sink, matched)
+}
+
+/// What a callback hands on is matched as it runs, before the call it runs
+/// inside returns: one the recording lacks is listed where any line past the
+/// callback's shows that the live one ended without it, and a note only where
+/// none does. Each call that never returned adds a note of its own.
+#[test]
+fn what_a_callback_hands_on_is_judged_by_what_followed_the_callback() {
+    for (inside, returned, found) in [
+        (vec![1], false, (0, 0, 2)),
+        (vec![1], true, (0, 1, 0)),
+        (vec![1, 1], false, (0, 1, 1)),
+    ] {
+        let (mut turns, judge) = over_log(registering(1, &inside, returned));
+        let (sink, matched) = hands_on(&turns, Route::CallbackToRoot);
+        turns.hooked(hook(1), sink);
+        let _ = turns.answer(&registers(1));
+        assert_eq!(*matched.borrow(), [Stamp::Off]);
         assert_eq!(
             counts(&judge),
             found,
@@ -484,12 +500,12 @@ fn the_registrations_end_is_held_against_the_recorded_one() {
     }
 }
 
-/// What a callback handed on, matched only after the call it ran inside, was
-/// written inside that call, so while it waits to be matched it is no proof
-/// that the live thread went on past the call; a hand-off after the call is.
+/// What a callback hands on is matched among its own lines, inside the call it
+/// runs in, and is then no proof that the live thread went on past the call; a
+/// hand-off after the call is, and is no callback's.
 #[test]
-fn what_a_callback_handed_on_is_no_proof_past_its_call() {
-    for (inside_the_call, found) in [(true, (0, 0, 1)), (false, (1, 0, 0))] {
+fn what_a_callback_hands_on_is_matched_inside_its_call() {
+    for (inside_the_call, found) in [(true, (0, 0, 1)), (false, (1, 1, 0))] {
         let mut log = registering(1, &[1], true);
         let hand_off = log_of(CORE, threads::CORE, |recorder| {
             let _ = recorder.send(Route::CoreInbox, "an event");
@@ -511,15 +527,17 @@ fn what_a_callback_handed_on_is_no_proof_past_its_call() {
             std::mem::swap(&mut answer.line, &mut line.line);
         }
         log.lines.push(line);
-        let (turns, judge) = over_log(log);
-        let mut world = turns.0.borrow_mut();
-        let _ = world.typed(&registers(1));
-        for delivered in std::mem::take(&mut world.inside) {
-            let _ = world.number_of(delivered);
-            world.ran.push(delivered);
-        }
-        assert_eq!(counts(&judge), (0, 0, 0), "{:?}", judge.borrow());
-        world.lacks(Lack::Clock);
+        let (mut turns, judge) = over_log(log);
+        let (sink, matched) = hands_on(&turns, Route::CoreInbox);
+        turns.hooked(hook(1), sink);
+        let _ = turns.answer(&registers(1));
+        let by = matched.borrow();
+        assert_eq!(
+            matches!(by.as_slice(), [Stamp::Line(_)]),
+            inside_the_call,
+            "{by:?}"
+        );
+        turns.0.borrow().lacks(Lack::Clock);
         assert_eq!(counts(&judge), found, "{:?}", judge.borrow());
     }
 }

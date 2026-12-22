@@ -59,10 +59,6 @@ pub struct World {
     /// The `delivered` lines of the callbacks delivered inside the call
     /// answered last, until they are delivered at its return.
     inside: Vec<usize>,
-    /// The `delivered` lines of the callbacks delivered inside the current
-    /// turn's calls that ran: what each heard is matched to its `send` only
-    /// after the call it ran inside ([`World::match_heard`]).
-    ran: Vec<usize>,
     /// The place of the `delivered` line of the callback running now inside
     /// the call answered last.
     calling: Option<usize>,
@@ -95,7 +91,6 @@ impl World {
             handlers: BTreeMap::new(),
             judge,
             inside: Vec::new(),
-            ran: Vec::new(),
             calling: None,
             unreturned: None,
             numbered: BTreeSet::new(),
@@ -136,7 +131,6 @@ impl World {
     /// Begins the turn of `thread` that the line at index `at` of its lines
     /// begins.
     fn begin(&mut self, thread: ThreadNo, at: usize) {
-        self.ran.clear();
         self.calling = None;
         self.unreturned = None;
         let Some(of) = self.process.threads.get(&thread) else {
@@ -162,7 +156,6 @@ impl World {
     /// after its last turn, at its first call there the replay has yet to use,
     /// and says whether it made any.
     pub fn enter_end(&mut self) -> bool {
-        self.ran.clear();
         self.calling = None;
         let process = Rc::clone(&self.process);
         let Some((thread, of)) = process
@@ -264,9 +257,7 @@ impl World {
     /// - A turn that panicked stopped there, whatever followed it.
     /// - Any other goes on while it holds a line that the replay must use and
     ///   has yet to. On the near side of the turn's panic, only a line before
-    ///   it counts, and past it only one after it. No line of a callback that
-    ///   ran already does: the replay is past them, though it matches what
-    ///   that callback heard only at the turn's end.
+    ///   it counts, and past it only one after it.
     fn position(&self, callback: Option<usize>) -> Position {
         let Some(turn) = self.turn else {
             return Position::WentOn;
@@ -279,15 +270,9 @@ impl World {
         if !turn.last && !working || callback.is_some_and(over) {
             return Position::WentOn;
         }
-        let ran = |place: usize| {
-            self.ran.iter().any(|delivered| {
-                let end = self.process.callback_end(*delivered);
-                (*delivered..end.unwrap_or(usize::MAX)).contains(&place)
-            })
-        };
         let this_side = |place: usize| turn.panicked.is_none_or(|at| (place > at) == turn.unwound);
         let ahead = self.unused_now();
-        let ahead = ahead.into_iter().find(|at| this_side(*at) && !ran(*at));
+        let ahead = ahead.into_iter().find(|at| this_side(*at));
         match ahead {
             Some(place) => Position::Before(self.named(place)),
             None if turn.panicked.is_some() => Position::Past(Past::Panic),
@@ -530,52 +515,27 @@ impl World {
         }
     }
 
-    /// Matches the hand-off `content` on `route`, made now, to the turn's
-    /// first recorded `send` not yet matched, a callback's delivered inside
-    /// its calls aside: a thread hands on in its own order, so a hand-off is
+    /// Matches the hand-off `content` on `route`, made now, to the first
+    /// recorded `send` not yet matched of what makes it: the callback running
+    /// inside a call, by its own lines, or the turn, its calls' callbacks'
+    /// aside. A thread hands on in its own order, so a hand-off is
     /// matched by its place, and a route or content that differs is a
     /// departure of that hand-off. On Core's thread it is the first on its
     /// route, since what Core hands speech, and what is posted there from
     /// outside its turns, are matched otherwise or by nothing. One the turn
     /// holds none for is lacking.
-    /// Says the line's place.
-    pub fn match_send(&mut self, route: Route, content: &serde_json::Value) -> Option<usize> {
-        let matched = self.matched(route, content, None);
+    /// Says the line's number.
+    pub fn match_send(&mut self, route: Route, content: &serde_json::Value) -> Option<NonZeroU64> {
+        let matched = self.matched(route, content);
         if matched.is_none() {
             self.lacks(Lack::HandOff(content.clone()));
         }
         matched
     }
 
-    /// Matches `content`, what the callback of event `number` heard, as
-    /// [`World::match_send`] does. It is matched after the call the callback
-    /// ran inside, though the live callback handed it on before that call
-    /// returned, so it is judged by that callback's place in the log.
-    pub fn match_heard(
-        &mut self,
-        number: NonZeroU64,
-        route: Route,
-        content: &serde_json::Value,
-    ) -> Option<usize> {
-        let kind = |place: usize| self.process.lines.get(place).map(|line| &line.kind);
-        let is = |place: &usize| matches!(kind(*place), Some(Kind::Delivered(line)) if line.trace == number);
-        let callback = self.ran.iter().copied().find(is);
-        let matched = self.matched(route, content, callback);
-        if matched.is_none() {
-            self.judge_lack(self.position(callback), Lack::HandOff(content.clone()));
-        }
-        matched
-    }
-
-    /// [`World::match_send`]'s matching, among the lines of the callback
-    /// delivered inside a call at `inside`, where it names one: none where
-    /// they hold no hand-off not yet matched.
-    fn matched(
-        &mut self,
-        route: Route,
-        content: &serde_json::Value,
-        inside: Option<usize>,
-    ) -> Option<usize> {
+    /// [`World::match_send`]'s matching: none where the lines hold no hand-off
+    /// not yet matched.
+    fn matched(&mut self, route: Route, content: &serde_json::Value) -> Option<NonZeroU64> {
         let on = |place: usize| match self.process.lines.get(place).map(|line| &line.kind) {
             Some(Kind::Send(Sent::Hand { route, .. })) => Some(*route),
             _ => None,
@@ -584,7 +544,7 @@ impl World {
             .turn
             .and_then(|turn| self.process.threads.get(&turn.thread));
         let core = thread.is_some_and(|thread| thread.role == Role::Core);
-        let sends = self.hand_offs(inside);
+        let sends = self.hand_offs(self.calling);
         let mut sends = sends.iter();
         let (place, recorded) = sends.find(|(place, _)| !core || on(*place) == Some(route))?;
         let on = on(*place);
@@ -595,7 +555,7 @@ impl World {
                  recorded {recorded} on {on:?}"
             ));
         }
-        Some(*place)
+        NonZeroU64::new(*self.process.numbers.get(*place)?)
     }
 
     /// Uses the turn's first `send` of a hand-off not yet matched whose

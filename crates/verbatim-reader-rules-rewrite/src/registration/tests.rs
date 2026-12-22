@@ -161,7 +161,13 @@ impl Source for Plan {
         Some(self.minted())
     }
 
-    fn handed(&self, _: verbatim_windows_calls::api::route::Route, _: &serde_json::Value) {}
+    fn handed(
+        &self,
+        _: verbatim_windows_calls::api::route::Route,
+        _: &serde_json::Value,
+    ) -> Option<std::num::NonZeroU64> {
+        None
+    }
 
     fn refused(&mut self) -> bool {
         panic!("a registration is no counted call; the gate is never asked");

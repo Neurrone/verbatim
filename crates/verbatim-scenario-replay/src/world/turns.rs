@@ -29,8 +29,8 @@ impl Turns {
     /// ran, past its lines, so that the call's thread goes on at the call's
     /// answer, each with the event number its line holds. A callback
     /// whose lines hold a `panic` line is dropped undelivered, as the live
-    /// one was. What each heard waits in its sink's builder for its
-    /// thread's turn to hand it over.
+    /// one was. Each hands on what it heard as it runs, matched among its own
+    /// lines ([`World::match_send`]).
     ///
     /// Each delivery runs under the replay's catch: a panic in it, whose
     /// lines hold none, is listed as a miss before it unwinds on, so that
@@ -57,6 +57,8 @@ impl Turns {
                 self.0.borrow().wrong(format_args!(
                     "a callback inside a call, at place {delivered}, panicked where the recording holds none: {caught:?}"
                 ));
+                // What catches it hands on by its own lines, no callback's.
+                self.0.borrow_mut().calling = outer;
                 caught.resume();
             }
             self.0.borrow_mut().left_callback(delivered, outer);
@@ -173,7 +175,6 @@ impl World {
         let Some(end) = self.process.callback_end(delivered) else {
             return;
         };
-        self.ran.push(delivered);
         let last = self
             .turn
             .and_then(|turn| self.process.threads.get(&turn.thread))
@@ -226,8 +227,8 @@ impl Source for Turns {
         self.0.borrow_mut().registering(asked)
     }
 
-    fn handed(&self, route: Route, content: &serde_json::Value) {
-        let _ = self.0.borrow_mut().match_send(route, content);
+    fn handed(&self, route: Route, content: &serde_json::Value) -> Option<NonZeroU64> {
+        self.0.borrow_mut().match_send(route, content)
     }
 
     fn refused(&mut self) -> bool {
