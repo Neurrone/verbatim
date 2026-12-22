@@ -297,6 +297,11 @@ pub const REDUCERS: &[&str] = &[
     "verbatim-input",
 ];
 
+/// The crates the determinism rule covers without what they reach: Core's
+/// shell's neutral half, which the live shell and the replay both run, but
+/// which reaches `verbatim-config`, whose store reads and writes files.
+const COVERED_ALONE: &[&str] = &["verbatim-core-shell-logic"];
+
 /// The third-party crates a crate on a reducer's path may depend on
 /// directly, by a normal, build or development edge.
 ///
@@ -557,9 +562,9 @@ pub fn offences(graph: &Graph, tiers: &[(Tier, &[&str])], roles: &[&[&str]]) -> 
 /// workspace crate they reach by normal and build edges, and every
 /// workspace crate that is a development dependency of a covered crate,
 /// with what it reaches, until none is added; never [`WORKSPACE_HACK`],
-/// which holds no code.
+/// which holds no code. And those of `alone`, without what they reach.
 #[must_use]
-pub fn covered(graph: &Graph, reducers: &[&str]) -> BTreeSet<String> {
+pub fn covered(graph: &Graph, reducers: &[&str], alone: &[&str]) -> BTreeSet<String> {
     let mut queue: VecDeque<String> = graph
         .packages
         .iter()
@@ -580,7 +585,9 @@ pub fn covered(graph: &Graph, reducers: &[&str]) -> BTreeSet<String> {
         }
         covered.insert(id);
     }
-    covered.iter().map(|id| graph.name(id).to_owned()).collect()
+    let reached = covered.iter().map(|id| graph.name(id));
+    let alone = alone.iter().copied();
+    reached.chain(alone).map(str::to_owned).collect()
 }
 
 /// Every direct third-party dependency of a `covered` crate, by a normal,
@@ -654,7 +661,7 @@ pub fn metadata(root: &Path) -> Result<Value, String> {
 /// When the metadata is not `cargo metadata`'s.
 pub fn check(metadata: &Value) -> Result<(BTreeSet<String>, Vec<String>), String> {
     let graph = Graph::from_metadata(metadata)?;
-    let covered = covered(&graph, REDUCERS);
+    let covered = covered(&graph, REDUCERS, COVERED_ALONE);
     let mut offences = offences(&graph, TIERS, ROLES);
     offences.extend(door_offences(&graph, TIERS, DOORS, LIVE_TESTED_BY));
     offences.extend(third_party_offences(
@@ -926,7 +933,8 @@ mod tests {
     /// The covered crates are the reducers, what they reach, and the
     /// workspace crates their development dependencies name, with what
     /// those reach; nothing a covered crate is only reached by, and not
-    /// the workspace-hack crate.
+    /// the workspace-hack crate. One covered alone brings nothing it
+    /// reaches.
     #[test]
     fn the_covered_crates_are_derived_from_the_reducers_and_their_development_edges() {
         let mut graph = graph(
@@ -935,6 +943,7 @@ mod tests {
                 "model",
                 "oracle",
                 "oracle-data",
+                "shell",
                 "speech",
                 WORKSPACE_HACK,
             ],
@@ -944,14 +953,16 @@ mod tests {
                 ("core", WORKSPACE_HACK),
                 ("model", "serde"),
                 ("speech", "core"),
+                ("shell", "core"),
+                ("shell", "speech"),
                 ("oracle", "oracle-data"),
             ],
         );
         graph
             .dev_edges
             .insert("core".to_owned(), vec!["oracle".to_owned()]);
-        let covered: Vec<String> = covered(&graph, &["core"]).into_iter().collect();
-        assert_eq!(covered, ["core", "model", "oracle", "oracle-data"]);
+        let covered: Vec<String> = covered(&graph, &["core"], &["shell"]).into_iter().collect();
+        assert_eq!(covered, ["core", "model", "oracle", "oracle-data", "shell"]);
     }
 
     /// A covered crate's direct third-party dependency off the allow-list
@@ -971,7 +982,7 @@ mod tests {
         graph
             .dev_edges
             .insert("core".to_owned(), vec!["rand".to_owned()]);
-        let covered = covered(&graph, &["core"]);
+        let covered = covered(&graph, &["core"], &[]);
         assert_eq!(
             third_party_offences(&graph, &covered, &["serde"]),
             [

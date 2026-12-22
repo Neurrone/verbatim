@@ -563,12 +563,9 @@ fn cores_exit_stops_the_loop() {
 #[test]
 fn a_thread_is_shown_by_its_name() {
     let named = ThreadName::Named("speech".to_owned());
-    let unnamed = ThreadName::Unnamed(std::thread::current().id());
+    let unnamed = ThreadName::Unnamed("ThreadId(7)".to_owned());
     assert_eq!(serde_json::to_string(&named).unwrap(), "\"speech\"");
-    assert_eq!(
-        unnamed.to_string(),
-        format!("an unnamed thread, {:?}", std::thread::current().id())
-    );
+    assert_eq!(unnamed.to_string(), "an unnamed thread, ThreadId(7)");
 }
 
 /// A shell whose waits bring `wakes`, the first first, and that panics as

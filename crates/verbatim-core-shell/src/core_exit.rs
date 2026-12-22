@@ -55,7 +55,7 @@ pub fn release_panicked() -> ! {
     let current = std::thread::current();
     let thread = match current.name() {
         Some(name) => ThreadName::Named(name.to_owned()),
-        None => ThreadName::Unnamed(current.id()),
+        None => ThreadName::Unnamed(format!("{:?}", current.id())),
     };
     release(Lost::Panicked { thread })
 }

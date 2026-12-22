@@ -269,7 +269,8 @@ thread of its own:
   - The audio rule: the audio thread's pass
     (`crates/verbatim-audio/src/mixer/run.rs`) may name nothing that takes
     a lock, waits, allocates, formats or logs.
-  - The determinism rule: every crate on a reducer's path keeps a
+  - The determinism rule: every crate on a reducer's path, and Core's
+    shell's neutral half (`verbatim-core-shell-logic`), keeps a
     `clippy.toml` identical to `verbatim-core-rewrite`'s, so Clippy
     rejects hash collections, clocks, files, processes, the network,
     threads, the environment and the platform's floating-point

@@ -264,8 +264,9 @@ pub enum Taken {
 pub enum ThreadName {
     /// A thread given this name.
     Named(String),
-    /// A thread given no name, such as one a dependency started.
-    Unnamed(std::thread::ThreadId),
+    /// A thread given no name, such as one a dependency started, by its id
+    /// as Rust shows it.
+    Unnamed(String),
 }
 
 /// A thread in a hand-off's line, as its name is shown.
@@ -286,7 +287,7 @@ impl std::fmt::Display for ThreadName {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Named(name) => f.write_str(name),
-            Self::Unnamed(id) => write!(f, "an unnamed thread, {id:?}"),
+            Self::Unnamed(id) => write!(f, "an unnamed thread, {id}"),
         }
     }
 }
