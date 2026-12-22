@@ -195,7 +195,9 @@ fn quit_of(core: &Log) -> Vec<String> {
 /// Core's quit is recorded in the order it is made: speech cut, the GUI asked
 /// to end, the exit sound, the GUI's end, then the takes of what its inbox
 /// still brings, each reader's exit with its code among them, and at last why
-/// its log stopped.
+/// its log stopped. The order is judged from the cut on: a timer of Core's
+/// already due as the quit is taken is stepped first, its lines between the
+/// take and the cut.
 #[test]
 fn core_leaves_in_order_and_records_each_readers_exit() {
     on_own_desktop!();
@@ -208,18 +210,16 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
     let logs = |is: fn(&LogId) -> bool| whole.logs.iter().filter(move |log| is(&log.id));
     let readers = logs(|id| matches!(id, LogId::Reader { .. })).count();
     let core = logs(|id| matches!(id, LogId::Core { .. })).next();
-    let quit = quit_of(core.expect("Core's log"));
+    let mut quit = quit_of(core.expect("Core's log"));
+    let cut = quit
+        .iter()
+        .position(|line| line == "send {\"Cancel\":null}");
+    quit.drain(..cut.unwrap_or_else(|| panic!("speech is not cut: {quit:?}")));
     let [begins @ .., stopped, ended] = quit.as_slice() else {
         panic!("too few lines: {quit:?}");
     };
-    let (leaves, exits) = begins.split_at(begins.len().min(5));
-    let asked = [
-        "take",
-        "send {\"Cancel\":null}",
-        "end menu",
-        "sound",
-        "menu ended",
-    ];
+    let (leaves, exits) = begins.split_at(begins.len().min(4));
+    let asked = ["send {\"Cancel\":null}", "end menu", "sound", "menu ended"];
     assert_eq!(leaves, asked, "{quit:?}");
     assert!(
         exits
