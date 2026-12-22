@@ -93,7 +93,7 @@ The next action is under "Recording and replay". The replay's two items that blo
 
 ### Recording and replay
 
-Next action: the replay simplified, then the inputs of the shared bodies, then the measurements and the six build steps of [recording by copying the ring](../design/recording-by-copying-the-ring.md), in the order of the items below. Then what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
+Next action: the inputs of the shared bodies, then the measurements and the six build steps of [recording by copying the ring](../design/recording-by-copying-the-ring.md), in the order of the items below. Then what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.
@@ -101,12 +101,9 @@ Next action: the replay simplified, then the inputs of the shared bodies, then t
 - [x] Raw calls recorded and replayed through the API traits; the capture and world server deleted. Built: f7fdb70ab, eab3bc553 and 1fadc01fb.
 - [x] NVDA's tooling reshaped: NVDA runs twice alone for `nvda.txt`. Built on the replay branch (Claude, 2026-12-11).
 - [x] The replay runner's tests, each check shown failing on a broken recording (`crates/verbatim-scenario-replay/tests/broken.rs`).
-- [ ] The replay simplified (Dickson, 2026-12-22). Nothing the recording holds is worked out by the replay:
- - [x] What was received: the receiver's log decides it, and the receiver is given the replayed sender's version if there is one, and the recorded one if not. The delivery table and a dump's common window are gone, so each log replays to its own end. Built (Claude, 2026-12-22).
- - Each process is judged by its own log.
- - A thread's replay stops at its last recorded line, with a note. A note fails a recording that is to be kept for a scenario.
- - The proofs of how a last turn ended and the excuses go.
- - The cases left open under "How each last turn ended, and every line used" in [one route for every input](../design/replay-by-types.md) are looked at again here, since most of them rest on what goes.
+- [x] The replay simplified (Dickson, 2026-12-22): nothing the recording holds is worked out by the replay. Built: 6afffc42b, e1c704ff8, b037ff9af, e9b797b38, 4598f78f7.
+ - [x] Each process is judged by its own log. A receiver takes what its log says it took, in the replayed sender's version if there is one.
+ - [x] A thread's replay stops at its last recorded line, with a note, which fails a recording whose process ended cleanly, but for a call that never returned ([one route for every input](../design/replay-by-types.md), "Where a thread's log ends"). The cases still open are listed in that page, under "Where each thread's log ends, and every line used".
 - [ ] Inputs only through each shared body's recorded inbox and outlet: a body that the live run and the replay share takes nothing and gives nothing by another way.
 - [ ] Recording by copying the ring ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps"): lines are written only to the ring, and a background thread copies it to files (Dickson, 2026-12-22). In this order:
  - [ ] The measurements, in a throwaway build.
@@ -157,7 +154,7 @@ Next action: the replay simplified, then the inputs of the shared bodies, then t
   - [x] The readers' roots on the turn.
   - [x] Core's items and effects, one body each.
   - [x] A worker's job and a registration item, one body each.
-  - [x] How each last turn ended, and every line used. Built: its last part, the exact replay of a new recording, is the keep check of "Keeping a recording". Its open cases are under "The replay simplified" (Claude, 2026-12-22).
+  - [x] Where each thread's log ends, and every line used. Built: its last part, the exact replay of a new recording, is the keep check of "Keeping a recording" (Claude, 2026-12-22).
   - [x] Routes and delivery.
  - [x] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the design](../design/trace.md), "5. Load and replay"). Built: 3388763ab through 56deebe5e, `dump_in_notepad`'s `check dump`.
 - [x] The test corpus kept current by a one-way converter per format change. Built: 179fbdf45.

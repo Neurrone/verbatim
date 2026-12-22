@@ -930,7 +930,7 @@ fn a_contained_callback_panic_replays_past_it() {
 /// for, fails the replay: here the focus callback delivered inside its
 /// registration call, of a live run with no fault, panics at the replay's
 /// fault point, armed on the replaying thread alone, and its catch lists a
-/// miss and unwinds on, out of the replay.
+/// miss and unwinds on, to the catch around its thread's last turn.
 #[cfg(feature = "faults")]
 #[test]
 fn a_panic_only_the_replay_has_fails_the_replay() {
@@ -939,16 +939,13 @@ fn a_panic_only_the_replay_has_fails_the_replay() {
         "reader::shell::contained::a_panic_only_the_replay_has_fails_the_replay",
     );
     verbatim_reader_rules_rewrite::faults::arm_heard_panics();
-    let replayed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| recorded.replay()));
-    let Err(payload) = replayed else {
-        panic!("the replay went past a panic the recording does not hold");
+    let judge = recorded.replay().judge;
+    let [miss] = judge.misses.as_slice() else {
+        panic!("one miss: {judge:?}");
     };
-    let message = payload
-        .downcast_ref::<&str>()
-        .copied()
-        .or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-    assert_eq!(
-        message,
-        Some("a UI Automation callback panics at the replay's fault point")
+    assert!(
+        miss.contains("panicked where the recording holds none")
+            && miss.contains("a UI Automation callback panics at the replay's fault point"),
+        "{miss}"
     );
 }

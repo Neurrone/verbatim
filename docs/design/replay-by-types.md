@@ -286,14 +286,14 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 - **Tests:**
   - **A message across the cut, on purpose** (built: `a_dump_with_messages_across_its_cut_replays`). Take a dump; have Core ask its readers once, and wait for its answer; take a second. `AwaitIdle` asks every reader, so the readers' second rings hold a message Core's first ring lacks. Then make a dump folder from Core's ring and record of the first and the readers' of the second: a dump whose thread was slow between copies. A folder the other way round tests messages to Core. It needs no product hook, no waiting for chance and no invented bytes, and it fails every time without the cut.
   - **A stop at a chosen point.** Take a real dump and end its logs just after a chosen line: a `panic` line on a main thread, a worker and the registration thread; the line before it; a `delivered` inside an open registration call; the listener's first hook; a job's open call. Each cut log is what a process that stopped at that moment leaves.
-  - **A killed reader and a crashed Core,** by the harness's existing faults. Each fails with its value forced to `Finished`.
+  - **A killed reader and a crashed Core,** by the harness's existing faults. Each is listed as a miss where a note is not given.
   - An extra call before a recorded `send`, and an extra `clock` line, are listed. A ring damaged on purpose is `Rejected` and Core still loads.
   - A cut in the middle of a turn of Core's, one as a reader takes an item, and one as an outpost takes its program, each log ended there (built: `cut_turns.rs` in the guardian's tests).
 - **The rule for a turn that stops** (built for a lack; the catch around every last turn keeps it for a panic): a turn that stops at a lack or a panic is judged only on what it finished. What the stop drops, such as Core's reducer with its children's open pipes and the replies it owes, or an item a reader's root was never stepped with, is never an output and never a defect, because the live process never dropped it. What a finished step dropped is still judged, in a cut turn too. In Core, `core/finished.rs` settles what its pipes and replies tell after each step and effect, and discards the rest at a stop; a reader's shell keeps an input it did not step in `Left`.
 - **Must also cover:**
   - A program closed before a dump is taken, and the dump replayed.
   - A child whose pipe Core had closed before a root part: the part does not say whether its exit was taken, so Core restored from it takes one as awaited. A second exit of that child, a defect live with no read of its code, is then listed as a missing read, not as the defect.
-- **Check there:** an `AwaitIdle` pending at a normal exit may give a false `Abandoned` in the replay; an extra clock read after a cut log's last line is not visible; and whether the checkpoint tests' `until_whole` rounds can be set up on purpose instead of waiting.
+- **Check there:** an `AwaitIdle` pending at a normal exit may give a false `Abandoned` in the replay; and whether the checkpoint tests' `until_whole` rounds can be set up on purpose instead of waiting.
 
 ### Routes and delivery (built)
 

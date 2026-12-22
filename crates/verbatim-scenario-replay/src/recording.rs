@@ -161,12 +161,12 @@ impl Process {
         let Some(of) = self.threads.get(&thread) else {
             return false;
         };
-        let part = |place: &usize| {
+        let saved = |place: &usize| {
             let kind = self.lines.get(*place).map(|line| &line.kind);
             matches!(kind, Some(Kind::Checkpoint(_)))
         };
         let past = of.lines.iter().skip(at.saturating_add(1));
-        limit >= of.lines.len() && !past.into_iter().any(part)
+        limit >= of.lines.len() && !past.into_iter().any(saved)
     }
 
     /// The place of the panic that ended the turn of `thread` that its line at
