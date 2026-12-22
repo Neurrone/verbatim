@@ -102,20 +102,40 @@ const LINES: usize = 20;
 /// than the room it leaves.
 const SHORT_LINE: usize = 16 << 10;
 
+/// The bytes [`fill`] writes.
+const FILLED: usize = LONGEST_LINE - 4 * SHORT_LINE;
+
 /// Fills `sink`'s first segment, before its recorder starts, with spaces,
 /// which are the header line's leading whitespace to the loader, but for
 /// room for the log's first lines and a few of [`SHORT_LINE`] bytes:
 /// encoding a segment's worth of lines takes seconds in a debug build.
 fn fill(sink: &mut Segments) {
-    let spaces = vec![b' '; LONGEST_LINE - 4 * SHORT_LINE];
-    let appended = sink.append(Offered::Header(&spaces));
-    assert!(matches!(appended, Appended::Written { .. }), "{appended:?}");
+    append_spaces(sink, FILLED);
 }
 
 /// Appends `bytes` spaces to `sink`, as [`fill`] does.
 fn append_spaces(sink: &mut Segments, bytes: usize) {
     let appended = sink.append(Offered::Header(&vec![b' '; bytes]));
     assert!(matches!(appended, Appended::Written { .. }), "{appended:?}");
+}
+
+/// Cuts from each of the log `id`'s segments in `folder` what no line is in:
+/// [`fill`]'s spaces from the first, and the zeroes from the end of each.
+/// Finalizing and loading read each file byte by byte several times, which
+/// for whole segments takes seconds in a debug build.
+fn cut_to_the_lines(folder: &Path, id: LogId) {
+    /// More than all the lines the tests write take.
+    const LINES_ROOM: usize = 1 << 20;
+    for number in 1..=u32::try_from(files(folder)).unwrap() {
+        let path = names(folder, id).path(NonZeroU32::new(number).unwrap());
+        let bytes = std::fs::read(&path).unwrap();
+        let (filled, rest) = bytes.split_at(if number == 1 { FILLED } else { 0 });
+        let (lines, zeroes) = rest.split_at(rest.len().min(LINES_ROOM));
+        // Compared whole, not byte by byte: that is quick in a debug build.
+        assert!(filled == vec![b' '; filled.len()], "not the filling");
+        assert!(zeroes == vec![0; zeroes.len()], "a line past {LINES_ROOM}");
+        std::fs::write(&path, lines).unwrap();
+    }
 }
 
 /// Waits until `sink`'s thread has made every spare, and gives how many are
@@ -191,6 +211,7 @@ fn a_writer_waits_for_a_held_segment_thread_then_writes_on() {
     recorder.quits();
     drop(recorder);
     thread.join().unwrap();
+    cut_to_the_lines(folder.path(), id);
     verbatim_recording::finalize::finalize(folder.path(), id, Exit::Code(0), 2).unwrap();
     let loaded = verbatim_recording::load::load_folder(folder.path()).unwrap();
     let [log] = loaded.logs.as_slice() else {
@@ -350,7 +371,11 @@ fn a_failed_recorder_start_deletes_its_segments() {
     let (mut sink, thread) = new_sink(folder.path(), core());
     fill(&mut sink);
     assert_eq!(spares(&sink), AHEAD);
-    assert!(recorder(sink, &header("x".repeat(SEGMENT_BYTES)), core()).is_err());
+    // Each character is six bytes of JSON, so that a debug build encodes a
+    // sixth of a segment's characters.
+    let header = header("\u{1}".repeat(SEGMENT_BYTES / 6 + 1));
+    let why = recorder(sink, &header, core()).unwrap_err();
+    assert!(why.contains("longer than a segment"), "{why}");
     thread.join().unwrap();
     assert_eq!(files(folder.path()), 0);
 }
