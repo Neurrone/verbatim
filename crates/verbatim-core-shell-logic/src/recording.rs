@@ -6,10 +6,16 @@
 //! A start asks the guardian first, which makes the folder. Core then begins
 //! its own copying before it tells any reader, so that no reader's log holds a
 //! message Core's lacks. A stop saves every rest first, since a rest ends its log
-//! and a reader told to stop copies no more.
+//! and a reader told to stop copies no more. Core's own copying that ends early
+//! stops the recording the same way, with nobody to answer.
+//!
+//! What the user hears of it is each function's answer: a start and a stop when
+//! they are done, a start that failed, an early end at once; nothing of a request
+//! its state refuses.
 
 use serde::{Deserialize, Serialize};
 use verbatim_core_rewrite::ToChild;
+use verbatim_model::Message;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::recording::{
     FromGuardian, RecordingLevel, ShortLog, Started, Stopped, ToGuardian, ToReader, VideoOf,
@@ -49,12 +55,10 @@ pub enum Recording<C, R> {
     Stopping {
         /// Its folder.
         folder: Utf16,
-        /// Core's copying, until the rests are saved.
+        /// Who asked; none where Core's own copying ended early, which was
+        /// said then.
         #[serde(skip)]
-        copying: C,
-        /// Who asked.
-        #[serde(skip)]
-        reply: R,
+        reply: Option<R>,
     },
 }
 
@@ -75,25 +79,15 @@ impl<C, R> Recording<C, R> {
         }
     }
 
-    /// This, as a root part holds it.
-    #[must_use]
-    pub fn saved(&self) -> Recording<(), ()> {
-        match self {
-            Self::Off => Recording::Off,
-            Self::Starting { folder, .. } => Recording::Starting {
-                folder: folder.clone(),
-                reply: (),
-            },
-            Self::On { folder, .. } => Recording::On {
-                folder: folder.clone(),
-                copying: (),
-            },
-            Self::Stopping { folder, .. } => Recording::Stopping {
-                folder: folder.clone(),
-                copying: (),
-                reply: (),
-            },
-        }
+    /// Why a request this state is not for is refused.
+    fn refuses(&self) -> Answered {
+        let why = match self {
+            Self::Off => NOT_RECORDING,
+            Self::Starting { .. } => RECORDING_STARTS,
+            Self::On { .. } => RECORDING_ALREADY,
+            Self::Stopping { .. } => RECORDING_STOPS,
+        };
+        Answered::Refused(why.to_owned())
     }
 }
 
@@ -108,10 +102,15 @@ pub enum Answered {
     Refused(String),
 }
 
-/// What a start is answered in any state but off.
-pub const RECORDING_ALREADY: &str = "Verbatim is recording already";
-/// What a stop is answered in any state but on.
+/// What a stop is answered where none runs.
 pub const NOT_RECORDING: &str = "Verbatim is not recording";
+/// What either request is answered while a recording starts, which it does not
+/// change.
+pub const RECORDING_STARTS: &str = "Verbatim is already starting a recording, which goes on; it can be stopped once it has started";
+/// What a start is answered while one runs.
+pub const RECORDING_ALREADY: &str = "Verbatim is recording already";
+/// What either request is answered while a recording stops.
+pub const RECORDING_STOPS: &str = "Verbatim is already stopping a recording";
 
 type Reply<O> = <<O as Outside>::Parts as Parts>::Reply;
 
@@ -119,7 +118,8 @@ type Reply<O> = <<O as Outside>::Parts as Parts>::Reply;
 pub(crate) fn start<O: Outside>(outside: &mut O, folder: String, reply: Reply<O>) {
     let recording = outside.recording();
     if !matches!(recording, Recording::Off) {
-        return outside.recording_told(reply, Answered::Refused(RECORDING_ALREADY.to_owned()));
+        let refused = recording.refuses();
+        return outside.recording_told(Some(reply), refused);
     }
     *recording = Recording::Starting {
         folder: Utf16::from(folder.as_str()),
@@ -134,19 +134,39 @@ pub(crate) fn start<O: Outside>(outside: &mut O, folder: String, reply: Reply<O>
 /// A client asks for the recording's end.
 pub(crate) fn stop<O: Outside>(outside: &mut O, reply: Reply<O>) {
     match std::mem::take(outside.recording()) {
+        Recording::On { folder, copying } => stopping(outside, folder, copying, Some(reply)),
+        other @ (Recording::Off | Recording::Starting { .. } | Recording::Stopping { .. }) => {
+            let refused = other.refuses();
+            *outside.recording() = other;
+            outside.recording_told(Some(reply), refused);
+        }
+    }
+}
+
+/// Core's own copying ended before Core: the recording stops, unless it has
+/// been asked to.
+pub(crate) fn copying_ended<O: Outside>(outside: &mut O) -> Option<Message> {
+    match std::mem::take(outside.recording()) {
         Recording::On { folder, copying } => {
-            outside.save_rests(&folder);
-            *outside.recording() = Recording::Stopping {
-                folder,
-                copying,
-                reply,
-            };
+            stopping(outside, folder, copying, None);
+            Some(Message::RecordingStopped)
         }
         other @ (Recording::Off | Recording::Starting { .. } | Recording::Stopping { .. }) => {
             *outside.recording() = other;
-            outside.recording_told(reply, Answered::Refused(NOT_RECORDING.to_owned()));
+            None
         }
     }
+}
+
+/// The recording into `folder` begins to stop, as `reply` asked, if any did.
+fn stopping<O: Outside>(
+    outside: &mut O,
+    folder: Utf16,
+    copying: O::Copying,
+    reply: Option<Reply<O>>,
+) {
+    outside.save_rests(&folder, copying);
+    *outside.recording() = Recording::Stopping { folder, reply };
 }
 
 /// The guardian answered.
@@ -154,7 +174,7 @@ pub(crate) fn guardian_answered<O: Outside>(
     outside: &mut O,
     answer: FromGuardian,
     by: &impl Sends,
-) {
+) -> Option<Message> {
     match (std::mem::take(outside.recording()), answer) {
         (
             Recording::Starting { folder, reply },
@@ -166,36 +186,53 @@ pub(crate) fn guardian_answered<O: Outside>(
                 copying,
             };
             tell_readers(outside, &ToReader::StartRecording(folder.clone()), by);
-            outside.recording_told(reply, Answered::Started(folder, video));
+            outside.recording_told(Some(reply), Answered::Started(folder, video));
+            Some(match video {
+                VideoOf::NotAsked => Message::RecordingEnabled,
+                VideoOf::Running => Message::RecordingVideoEnabled,
+                VideoOf::Failed => Message::RecordingVideoFailed,
+            })
         }
         (
             Recording::Starting { reply, .. },
             FromGuardian::RecordingStarted(Started::Refused(why)),
-        )
-        | (
+        ) => {
+            outside.recording_told(Some(reply), Answered::Refused(why));
+            Some(Message::RecordingFailed)
+        }
+        (
             Recording::Stopping { reply, .. },
             FromGuardian::RecordingStopped(Stopped::Unsealed(why)),
-        ) => outside.recording_told(reply, Answered::Refused(why)),
+        ) => {
+            outside.recording_told(reply, Answered::Refused(why));
+            None
+        }
         (
             Recording::Stopping { folder, reply, .. },
             FromGuardian::RecordingStopped(Stopped::Sealed(short)),
-        ) => outside.recording_told(reply, Answered::Stopped(folder, short)),
+        ) => {
+            outside.recording_told(reply, Answered::Stopped(folder, short));
+            None
+        }
         (recording, answer) => {
             *outside.recording() = recording;
             outside.defect(Defect::UnaskedAnswer(answer));
+            None
         }
     }
 }
 
-/// Every rest a stop saves is written or has failed: Core's copying ends, and
-/// each reader and the guardian are told.
-pub(crate) fn rests_saved<O: Outside>(outside: &mut O, by: &impl Sends) {
-    let Recording::Stopping { copying, .. } = outside.recording() else {
-        return outside.defect(Defect::UnaskedRests);
+/// Every rest a stop saves is written or has failed: each reader and the guardian
+/// are told.
+pub(crate) fn rests_saved<O: Outside>(outside: &mut O, by: &impl Sends) -> Option<Message> {
+    let Recording::Stopping { reply, .. } = outside.recording() else {
+        outside.defect(Defect::UnaskedRests);
+        return None;
     };
-    *copying = O::Copying::default();
+    let said = reply.is_some().then_some(Message::RecordingStopped);
     tell_readers(outside, &ToReader::StopRecording, by);
     outside.ask_guardian(ToGuardian::StopRecording);
+    said
 }
 
 /// The reader of `generation` started, launched to record into `launched`, or

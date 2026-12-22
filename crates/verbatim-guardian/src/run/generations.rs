@@ -314,14 +314,16 @@ impl Guardian<'_> {
 
     /// Ends a Core, hung or replaced as it starts: snapshots a hung one
     /// unless it was, terminates it, judges its end and waits out its
-    /// generation, its own exit first.
+    /// generation, its own exit first. What it had asked by now is taken, as at
+    /// an exit of its own.
     pub(super) fn end_core(
         &mut self,
-        core: CoreRun,
+        mut core: CoreRun,
         asked: Asked,
         why: End,
         now: Duration,
     ) -> Phase {
+        self.take_requests(&mut core, now);
         let CoreRun {
             process,
             pid,

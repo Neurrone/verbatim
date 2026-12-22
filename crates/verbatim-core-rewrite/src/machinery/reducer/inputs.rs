@@ -88,6 +88,8 @@ pub enum Input {
     /// it showed none: the error sound is played, as NVDA's log handler
     /// plays one for each.
     ErrorLogged(Option<TraceId>),
+    /// The shell has this said, in turn with the queue's jobs.
+    Say(verbatim_model::Message),
     /// Quit, in this way: every child is closed, and Core exits at the end
     /// of the step. A second quit does nothing.
     Quit(Leaving),

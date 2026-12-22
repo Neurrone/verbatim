@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving};
 use verbatim_input::FromHook;
+use verbatim_model::Message;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_windows_calls::api::{MenuAt, Sends};
@@ -104,20 +105,20 @@ fn item_taken<O: Outside, D: Steps>(
             outside.tell(Told::ExitChosen);
             quit(outside, Leaving::Quit)
         }
-        Item::Guardian(answer) => {
-            recording::guardian_answered(outside, answer, by);
-            Vec::new()
-        }
-        Item::RestsSaved => {
-            recording::rests_saved(outside, by);
-            Vec::new()
-        }
+        Item::Guardian(answer) => said(recording::guardian_answered(outside, answer, by)),
+        Item::RestsSaved => said(recording::rests_saved(outside, by)),
+        Item::CopyingEnded => said(recording::copying_ended(outside)),
         // Its taking is what makes Core's first checkpoint due.
         Item::RecordingBegun => Vec::new(),
         Item::ErrorLogged { line } => vec![Input::ErrorLogged(line)],
         Item::ReleaseHeldKeys(lost) => return Ok(Taken::Release(outside.lost(lost)?)),
     };
     Ok(Taken::Inputs(inputs))
+}
+
+/// The input that has `message` said, if there is one.
+fn said(message: Option<Message>) -> Vec<Input> {
+    message.map(Input::Say).into_iter().collect()
 }
 
 /// Each quit: the hook stops before it is stepped, so that no key joins the

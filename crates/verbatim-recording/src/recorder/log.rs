@@ -40,6 +40,9 @@ pub struct Log {
     /// set to never by a stop; loaded without the lock by the shell that
     /// decides a checkpoint. A sink that keeps every line leaves it never.
     left: AtomicU64,
+    /// How many places no copy of it goes past: each `gap` line, and its end.
+    /// Written under the lock, loaded without it ([`Log::broken`]).
+    broken: AtomicU64,
     /// The log's state, under its lock, private to this file so that only
     /// [`Held`] takes it and no thread holds it unmarked (Claude, 2026-12-20).
     state: Mutex<State>,
@@ -299,6 +302,7 @@ impl Log {
             clock,
             store,
             left: AtomicU64::new(checkpoint::NEVER),
+            broken: AtomicU64::new(0),
             state: Mutex::new(state),
         }
     }
@@ -543,6 +547,11 @@ impl Log {
         Ok(Some(number))
     }
 
+    /// How often a recording of it would have ended by now.
+    pub(super) fn broken(&self) -> u64 {
+        self.broken.load(Ordering::Relaxed)
+    }
+
     /// Counts `count` records dropped before they reached the recorder as
     /// lines lost, giving them the next numbers.
     pub(super) fn lost(&self, count: NonZeroU64) {
@@ -674,7 +683,10 @@ impl Log {
             let mut gap = self.line(thread, gap.key(), &gap_content);
             let given = give(writing, gap.at(t), Role::Other)?;
             match self.counted(given) {
-                Given::Written(..) => writing.lost = 0,
+                Given::Written(..) => {
+                    writing.lost = 0;
+                    self.broken.fetch_add(1, Ordering::Relaxed);
+                }
                 Given::Lost(_) => return lose(writing).map(Given::Lost),
             }
         }
@@ -734,6 +746,7 @@ impl Log {
             return;
         };
         self.left.store(checkpoint::NEVER, Ordering::Relaxed);
+        self.broken.fetch_add(1, Ordering::Relaxed);
         let thread = match self.own() {
             Own::Numbered { number, .. } => Some(number),
             Own::New | Own::Ending => next_thread(writing.threads.len()),

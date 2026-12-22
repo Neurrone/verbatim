@@ -213,7 +213,7 @@ fn finalize_logs(
     let later = |id: &LogId| {
         (last.zip(id.generation())).is_some_and(|(last, generation)| generation > last)
     };
-    for id in started(logs.iter().map(|recorded| &recorded.log))? {
+    for id in started(logs.iter().map(|recorded| &recorded.log)) {
         if !later(&id) {
             outcomes.entry(id).or_insert(Outcome::NotRecorded);
         }

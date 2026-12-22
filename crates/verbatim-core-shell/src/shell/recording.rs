@@ -20,7 +20,7 @@ use verbatim_live::core_shell::door::recording::CoreEnd;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::recording::{FromGuardian, Started, Stopped, ToGuardian};
 use verbatim_recording::load::DATABASE;
-use verbatim_recording::recorder::Hands;
+use verbatim_recording::recorder::{Hands, Recorder};
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -28,16 +28,59 @@ use super::to_core::{Item, OutsideInbox, ToCore};
 use super::{CoreShell, Devices};
 use crate::windows::Windows;
 
-/// Whether Core records, with its own copier: none where Core is not traced, or
+/// Whether Core records, with its own copying: none where Core is not traced, or
 /// its copying has ended.
-pub(super) type Records = Recording<Option<Copier<View>>, Responder>;
+pub(super) type Records = Recording<Option<OwnCopying>, Responder>;
+
+/// Core's copying of its own log. It holds a view of Core's whole ring, which the
+/// dump thread lets go of ([`CoreShell::save`]), never Core's.
+#[derive(Debug)]
+pub struct OwnCopying(Own);
+
+/// How far [`OwnCopying`] is.
+#[derive(Debug)]
+enum Own {
+    /// It goes on.
+    Copies {
+        copier: Copier<View>,
+        /// [`Recorder::broken`] as it began.
+        broken: u64,
+    },
+    /// It ended before Core, which has asked itself for the recording's stop.
+    Ended { _copier: Copier<View> },
+}
+
+impl OwnCopying {
+    /// Begun with Core's log, by `copier`.
+    pub(super) const fn from_start(copier: Copier<View>) -> Self {
+        Self(Own::Copies { copier, broken: 0 })
+    }
+
+    /// Why Core's recording has ended before Core, where it has and this was not
+    /// said: a few loads.
+    fn ended(&self, recorder: &Recorder) -> Option<String> {
+        let Self(Own::Copies { copier, broken }) = self else {
+            return None;
+        };
+        if recorder.broken() != *broken {
+            return Some("lines of Core's log were lost, or its recorder failed".to_owned());
+        }
+        copier.ended().map(|why| why.to_string())
+    }
+}
 
 /// Core's end of the pipe it asks its guardian for a recording on, and the
 /// request under way. Nothing is read of it before the first request, so a Core
 /// that never records is never woken by it.
-pub(super) struct Guardian {
+pub(super) struct Guardian(
     /// None for a shell tested alone, and once the guardian closed it.
-    pipe: Option<(PipeWriter, PortReader)>,
+    Option<Pipe>,
+);
+
+/// Core's end of that pipe.
+struct Pipe {
+    writer: PipeWriter,
+    reader: PortReader,
     asked: Option<Asked>,
 }
 
@@ -50,8 +93,7 @@ struct Asked {
 }
 
 impl Asked {
-    fn new(request: &ToGuardian, inbox: OutsideInbox, unanswered: &str) -> Self {
-        let why = unanswered.to_owned();
+    fn new(request: &ToGuardian, inbox: OutsideInbox, why: String) -> Self {
         let answer = match request {
             ToGuardian::StartRecording { .. } => Started::Refused(why).into(),
             ToGuardian::StopRecording => Stopped::Unsealed(why).into(),
@@ -85,17 +127,24 @@ impl Guardian {
     pub(super) fn on(end: Option<CoreEnd>, port: &mut RootPort<ToCore>) -> io::Result<Self> {
         let pipe = end
             .map(|CoreEnd { requests, answers }| {
-                let writer = PipeWriter::new(port.associate(requests)?);
-                io::Result::Ok((writer, PortReader::new(port.associate(answers)?)))
+                io::Result::Ok(Pipe {
+                    writer: PipeWriter::new(port.associate(requests)?),
+                    reader: PortReader::new(port.associate(answers)?),
+                    asked: None,
+                })
             })
             .transpose()?;
-        Ok(Self { pipe, asked: None })
+        Ok(Self(pipe))
     }
 
-    /// Asks `request`.
-    fn ask(&mut self, request: &ToGuardian, port: &RootPort<ToCore>, inbox: OutsideInbox) {
-        let asked = Asked::new(request, inbox, "Verbatim's guardian did not answer");
-        let Some((writer, reader)) = &mut self.pipe else {
+    /// Asks `request`, whose answer `asked` is.
+    fn ask(&mut self, request: &ToGuardian, port: &RootPort<ToCore>, answer: Asked) {
+        let Some(Pipe {
+            writer,
+            reader,
+            asked,
+        }) = &mut self.0
+        else {
             return;
         };
         let sent = Body::of(request)
@@ -107,7 +156,7 @@ impl Guardian {
                 Err(Unsent::Ended) => Err(io::Error::other("an earlier write failed")),
             });
         match sent {
-            Ok(()) => self.asked = Some(asked),
+            Ok(()) => *asked = Some(answer),
             Err(error) => log::warning!(
                 Category::Recording,
                 %error, "Core could not ask its guardian for a recording"
@@ -117,10 +166,14 @@ impl Guardian {
 
     /// Takes `completion`, where it is the pipe's: whether it was.
     pub(super) fn complete(&mut self, completion: &Completion, port: &RootPort<ToCore>) -> bool {
-        let Some((writer, reader)) = &mut self.pipe else {
+        let Some(Pipe {
+            writer,
+            reader,
+            asked,
+        }) = &mut self.0
+        else {
             return false;
         };
-        let asked = &mut self.asked;
         if writer.owns(completion) {
             if let Err(error) = writer.complete(completion) {
                 log::warning!(Category::Recording, %error, "a write to the guardian failed");
@@ -136,8 +189,7 @@ impl Guardian {
             });
             if let Reading::Ended(ended) = read {
                 log::warning!(Category::Recording, ?ended, "the guardian's pipe ended");
-                *asked = None;
-                self.pipe = None;
+                self.0 = None;
             }
         } else {
             return false;
@@ -157,8 +209,22 @@ impl Drop for Saving {
     }
 }
 
-/// Answers a client's request about a recording.
-pub(super) fn answer(reply: Responder, answered: Answered) {
+/// Answers a client's request about a recording, or logs what became of one that
+/// ended early.
+pub(super) fn answer(reply: Option<Responder>, answered: Answered) {
+    let Some(reply) = reply else {
+        return match answered {
+            Answered::Refused(why) => log::warning!(
+                Category::Recording,
+                %why, "the recording that ended early was not sealed"
+            ),
+            ended @ (Answered::Started(..) | Answered::Stopped(..)) => log::info!(
+                Category::Recording,
+                ?ended,
+                "the recording that ended early is sealed"
+            ),
+        };
+    };
     reply.answer(match answered {
         Answered::Started(folder, video) => Answer::Reply(ReplyPayload::RecordingStarted {
             folder: folder.lossy(),
@@ -185,26 +251,41 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let inbox = self.inbox.outside();
         let starts = matches!(request, ToGuardian::StartRecording { .. });
         if starts && self.dumps.own().is_none() {
-            drop(Asked::new(
-                request,
-                inbox,
-                "Core's own trace could not start",
-            ));
+            let why = "Core's own trace could not start".to_owned();
+            drop(Asked::new(request, inbox, why));
             return;
         }
-        self.guardian.ask(request, self.port.port(), inbox);
+        let unanswered = match &self.recording {
+            // Its guardian still records then, and would refuse another start.
+            Recording::Stopping { folder, .. } => format!(
+                "Verbatim's guardian did not answer; quit or restart Verbatim to have the \
+                 recording in {} sealed",
+                folder.lossy()
+            ),
+            Recording::Off | Recording::Starting { .. } | Recording::On { .. } => {
+                "Verbatim's guardian did not answer".to_owned()
+            }
+        };
+        let answer = Asked::new(request, inbox, unanswered);
+        self.guardian.ask(request, self.port.port(), answer);
     }
 
-    pub(super) fn begin(&self, folder: &Utf16, by: &impl Hands) -> Option<Copier<View>> {
+    pub(super) fn begin(&self, folder: &Utf16, by: &impl Hands) -> Option<OwnCopying> {
+        let mut broken = 0;
         let post = || {
             // Refused only as the process ends.
             drop(self.inbox.send(Item::RecordingBegun, by));
+            // A line lost before is counted by a `gap` ahead of the item's, which
+            // the file then lacks.
+            broken = self.recorder.broken();
         };
-        (self.dumps.own()?).start_in_mid_run(self.recorder, &path(folder), post)
+        let copier = (self.dumps.own()?).start_in_mid_run(self.recorder, &path(folder), post)?;
+        Some(OwnCopying(Own::Copies { copier, broken }))
     }
 
-    /// Core's own first, then each reader's, those closing among them.
-    pub(super) fn save(&mut self, folder: &Utf16) {
+    /// Core's own first, whose `copying` ends there, then each reader's, those
+    /// closing among them.
+    pub(super) fn save(&mut self, folder: &Utf16, copying: Option<OwnCopying>) {
         let saving = Arc::new(Saving(self.inbox.outside()));
         let folder: Arc<Path> = path(folder).into();
         let readers = self.table.each(None, |child: &Kept| child.ring.clone());
@@ -215,24 +296,34 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             .into_iter()
             .chain(readers)
             .collect();
+        // Core's, where it has one, is with its own log's, the first.
+        let mut copying = copying;
         for traced in logs {
             let (saving, folder) = (Arc::clone(&saving), Arc::clone(&folder));
+            let copying = copying.take();
             self.dumps.save(traced, move |traced| {
                 let saved = traced.save_stopped(&folder);
-                drop(saving);
+                drop((copying, saving));
                 saved
             });
         }
     }
 
     /// Looks whether Core's own recording has ended before Core, as when its
-    /// file's disk is full or stands still, and says so once: a few loads.
+    /// file's disk is full or stands still, or a line was lost, and asks once
+    /// for the whole recording's stop: a few loads, and nothing here waits.
     pub(super) fn look(&mut self) {
         if let Recording::On { copying, .. } = &mut self.recording
-            && let Some(why) = copying.as_ref().and_then(Copier::ended)
+            && let Some(why) = copying.as_ref().and_then(|own| own.ended(self.recorder))
         {
+            *copying = copying.take().map(|OwnCopying(own)| match own {
+                Own::Copies { copier, .. } | Own::Ended { _copier: copier } => {
+                    OwnCopying(Own::Ended { _copier: copier })
+                }
+            });
             log::warning!(Category::Recording, %why, "Core's recording ended before Core");
-            *copying = None;
+            // Refused only as the process ends.
+            let _ = self.inbox.outside().send(Item::CopyingEnded);
         }
     }
 }

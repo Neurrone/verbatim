@@ -2,6 +2,7 @@
 //! control pipe (`docs/design/recording-by-copying-the-ring.md`).
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use verbatim_control::client::Client;
@@ -18,10 +19,12 @@ use super::low::launched_after;
 use super::mid_run::{COPIED_RING, passes};
 use super::recorded::{cuts, loaded};
 use super::removed::each_form_is_missed_after_its_start;
-use super::{Guardian, Names, bound, pid_of, quit};
+use super::{Guardian, Names, bound, pid_of, quit, subscribe};
 
-/// What Core answers a start while a recording runs, or starts or stops.
+/// What Core answers a start while a recording runs.
 const RECORDING_ALREADY: &str = "Verbatim is recording already";
+/// What it answers either request while one starts.
+const RECORDING_STARTS: &str = "Verbatim is already starting a recording, which goes on; it can be stopped once it has started";
 /// What it answers a stop while none runs.
 const NOT_RECORDING: &str = "Verbatim is not recording";
 
@@ -123,6 +126,24 @@ fn of<'a>(folder: &'a Folder, log: &str) -> &'a Log {
     found.unwrap_or_else(|| panic!("no log of {log}"))
 }
 
+/// What Core says of recordings, from now on.
+fn recordings_said(names: &Names) -> Receiver<String> {
+    subscribe(names, |line| {
+        line.starts_with("SpeechQueued") && line.contains("\"Recording ")
+    })
+}
+
+/// The next thing `said`, which must come within the bound.
+fn heard(said: &Receiver<String>) -> String {
+    words(&said.recv_timeout(bound()).expect("it is said"))
+}
+
+/// The words of the frame `line`.
+fn words(line: &str) -> String {
+    let text = line.split('"').find(|text| text.starts_with("Recording "));
+    text.expect("its text").to_owned()
+}
+
 /// Waits until `holds`.
 fn waits(what: &str, holds: impl Fn() -> bool) {
     let until = Instant::now() + bound();
@@ -184,7 +205,9 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     let (mut asker, core) = Asker::of(&mut guardian, &names, 1);
     let core = format!("core-{core}-1");
     let listener = launched_after(&mut guardian, LISTENER, 0);
+    let said = recordings_said(&names);
 
+    // Refused by its state, which says nothing.
     assert_eq!(asker.refused(Request::StopRecording), NOT_RECORDING);
     let no_parent = asker.folder("missing").join("recording");
     let refused = asker.refused(Asker::start_of(&no_parent));
@@ -193,16 +216,20 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     let refused = asker.refused(Asker::start_of(&denied));
     assert!(refused.contains("could not be made"), "{refused}");
     assert!(!denied.exists());
+    assert_eq!(heard(&said), "Recording failed to start");
+    assert_eq!(heard(&said), "Recording failed to start");
 
     // Whole, with a listener's end and the next one's whole life in it.
     let first = asker.starts("first");
     let second = asker.folder("second");
     assert_eq!(asker.refused(Asker::start_of(&second)), RECORDING_ALREADY);
+    assert_eq!(heard(&said), "Recording enabled");
     asker.works(5);
     kill(listener);
     let next = launched_after(&mut guardian, LISTENER, 1);
     asker.works(20);
     let short = asker.stops();
+    assert_eq!(heard(&said), "Recording stopped");
     let whole = loaded(&first);
     assert!(!startless(of(&whole, &core)));
     assert_eq!(of(&whole, &core).ending, RAN_ON);
@@ -319,7 +346,6 @@ fn a_crash_leaves_a_recording_running_and_a_stop_begun_ends_it() {
 
     let (mut asker, second) = Asker::of(&mut guardian, &names, 2);
     assert_eq!(asker.refused(Asker::start_of(&folder)), RECORDING_ALREADY);
-    asker.works(5);
     let held = Held::hold(guardian.child.id());
     let stop = asker.client.send(Request::StopRecording);
     stop.expect("the stop is sent");
@@ -345,8 +371,59 @@ fn a_crash_leaves_a_recording_running_and_a_stop_begun_ends_it() {
     assert!(!account.contains(&format!("core-{third}-3")), "{account}");
     assert_eq!(asker.refused(Request::StopRecording), NOT_RECORDING);
     let again = asker.starts("again");
+    // A stop before its copier wrote its file's start has its log named as empty.
+    copied(&again, &format!("core-{third}-3"));
     asker.stops();
     of(&loaded(&again), &format!("core-{third}-3"));
+    guardian.end(&names);
+}
+
+/// Core's own copying ends while Core runs on: its copier stands still, as at a disk
+/// that does not answer, until the ring laps it, or a line is lost, here one longer
+/// than the ring. Each time the whole recording stops by itself, said once, and is
+/// sealed with Core's log named, while Core answers on; then another can start.
+#[test]
+fn a_recording_whose_core_copies_no_more_stops_by_itself() {
+    let mut names = Names::new("asked-early");
+    names.ring = COPIED_RING;
+    let mut guardian = Guardian::start(&names, &[], None);
+    let (mut asker, core) = Asker::of(&mut guardian, &names, 1);
+    let said = recordings_said(&names);
+    let mut ends_early =
+        |asker: &mut Asker, name: &str, end: &mut dyn FnMut(&mut Asker) -> String| {
+            let folder = asker.starts(name);
+            copied(&folder, &format!("core-{core}-1"));
+            assert_eq!(heard(&said), "Recording enabled");
+            assert_eq!(end(asker), "Recording stopped");
+            let sealed = guardian.expect("the recording that ended early");
+            assert!(sealed.contains("is sealed"), "{sealed}");
+            assert!(sealed.contains(&format!("core-{core}-1")), "{sealed}");
+            of(&loaded(&folder), &format!("core-{core}-1"));
+            assert_eq!(asker.refused(Request::StopRecording), NOT_RECORDING);
+        };
+    ends_early(&mut asker, "overrun", &mut |asker| {
+        let _held = Held::thread(core, "copier");
+        let until = Instant::now() + bound();
+        loop {
+            asker.works(10);
+            match said.try_recv() {
+                Ok(line) => return words(&line),
+                Err(TryRecvError::Empty) => {
+                    assert!(Instant::now() < until, "its copying goes on");
+                }
+                Err(TryRecvError::Disconnected) => panic!("nothing more is read of Core"),
+            }
+        }
+    });
+    ends_early(&mut asker, "lost", &mut |asker| {
+        let long = asker.folder(&"long".repeat(1 << 18));
+        assert_eq!(asker.refused(Asker::start_of(&long)), RECORDING_ALREADY);
+        heard(&said)
+    });
+    asker.starts("last");
+    assert_eq!(heard(&said), "Recording enabled");
+    asker.stops();
+    assert_eq!(heard(&said), "Recording stopped");
     guardian.end(&names);
 }
 
@@ -366,8 +443,8 @@ fn a_start_is_withdrawn_with_the_core_that_asked_for_it() {
     let client = Client::connect_pipe_named(&names.control);
     asker.client = client.expect("another connection");
     let second = asker.folder("second");
-    assert_eq!(asker.refused(Asker::start_of(&second)), RECORDING_ALREADY);
-    assert_eq!(asker.refused(Request::StopRecording), NOT_RECORDING);
+    assert_eq!(asker.refused(Asker::start_of(&second)), RECORDING_STARTS);
+    assert_eq!(asker.refused(Request::StopRecording), RECORDING_STARTS);
     kill(core);
     assert!(made.wait_exit(bound()).expect("the wait"), "it stays");
     let started = guardian.expect("Core is starting");

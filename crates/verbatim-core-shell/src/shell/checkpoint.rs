@@ -57,7 +57,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         }
         let shell = ShellFacts {
             children,
-            recording: self.recording.saved(),
+            recording: &self.recording,
             ignored: &self.ignored,
         };
         match root_state(&saved, shell) {

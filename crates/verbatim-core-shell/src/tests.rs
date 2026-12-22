@@ -508,9 +508,9 @@ impl Outside for Commits {
 
     fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) {}
 
-    fn save_rests(&mut self, _: &Utf16) {}
+    fn save_rests(&mut self, _: &Utf16, (): ()) {}
 
-    fn recording_told(&mut self, (): (), _: Answered) {}
+    fn recording_told(&mut self, _: Option<()>, _: Answered) {}
 
     fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
         panic!("no fault is asked for: {fault:?}")

@@ -104,6 +104,9 @@ pub enum Item<P: Parts> {
     /// Core's copying began in this run: posted by Core's thread to itself
     /// behind all that waits, and taking it makes the first checkpoint due.
     RecordingBegun,
+    /// Core's own copying ended before Core: posted by Core's thread to itself,
+    /// once, so that the recording stops with nobody asking.
+    CopyingEnded,
     /// An error was logged on some thread of Core's process, for which the
     /// reducer plays the error sound, as NVDA plays it for a logged error.
     ErrorLogged {
@@ -133,6 +136,7 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
             | Self::Guardian(_)
             | Self::RestsSaved
             | Self::RecordingBegun
+            | Self::CopyingEnded
             | Self::ErrorLogged { .. } => verbatim_windows_calls::api::route::Route::CoreInbox,
         }
     }

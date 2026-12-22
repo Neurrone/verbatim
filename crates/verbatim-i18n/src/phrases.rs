@@ -59,6 +59,7 @@ pub fn message_text(message: verbatim_model::Message) -> String {
         Message::RecordingVideoEnabled => i18n_embed_fl::fl!(loader, "recording-video-enabled"),
         Message::RecordingVideoFailed => i18n_embed_fl::fl!(loader, "recording-video-failed"),
         Message::RecordingFailed => i18n_embed_fl::fl!(loader, "recording-failed"),
+        Message::RecordingStopped => i18n_embed_fl::fl!(loader, "recording-stopped"),
     }
 }
 

@@ -29,7 +29,6 @@ use verbatim_protocol::peer::{
     NonEmpty, PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time, Unanswered,
 };
 
-use super::applications;
 #[cfg(any(test, feature = "sim"))]
 use super::kinds::Kind;
 use super::links::{Integrity, Peer};
@@ -38,6 +37,7 @@ use super::pump::Urgency;
 use super::queue::Jobs;
 use super::settings::Stack;
 use super::tickets::{Notice, Timers, Wake};
+use super::{applications, message};
 use crate::core::{Core, NotSend};
 
 pub(crate) use self::verdicts::Verdicts;
@@ -551,6 +551,7 @@ impl Shared {
                 let trace = line.unwrap_or_else(|| self.own_cause().trace());
                 self.effects.push(Effect::Play(Earcon::Error, trace));
             }
+            Input::Say(message) => self.queue(message::Job(message).into()),
             Input::Quit(leaving) => self.quit(leaving),
             #[cfg(any(test, feature = "sim"))]
             // A probe stands for a command's job, which asks at once.

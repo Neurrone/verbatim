@@ -170,7 +170,8 @@ pub enum Request {
     /// with [`ReplyPayload::RecordingStopped`] once it is sealed, which takes as
     /// long as its length asks; with [`Frame::Error`] where none runs, or where
     /// it could not be sealed, saying why and what to do. The recording has
-    /// ended either way.
+    /// ended either way, but for one that was still starting: that stop is
+    /// refused, and the recording goes on.
     StopRecording,
     /// Asks Verbatim to exit cleanly. It has no reply: its one answer is
     /// the end of every connection as the process exits, after every frame

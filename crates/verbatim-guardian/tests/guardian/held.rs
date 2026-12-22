@@ -3,12 +3,15 @@
 
 use std::collections::BTreeMap;
 
-use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, HLOCAL, LocalFree, WAIT_OBJECT_0,
+};
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows::Win32::System::Threading::{
-    OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME, THREAD_SYNCHRONIZE,
+    GetThreadDescription, OpenThread, ResumeThread, SuspendThread,
+    THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, THREAD_SYNCHRONIZE,
     WaitForSingleObject,
 };
 
@@ -35,6 +38,35 @@ impl Held {
             }
         }
     }
+}
+
+impl Held {
+    /// Suspends process `pid`'s one thread named `name`, the rest running on.
+    pub fn thread(pid: u32, name: &str) -> Self {
+        let mut named = threads_of(pid);
+        named.retain(|id| name_of(*id).is_some_and(|of| of == name));
+        let [id] = named.as_slice() else {
+            panic!("one thread named {name}: {named:?}");
+        };
+        let thread = suspend(*id).expect("it runs");
+        Self(BTreeMap::from([(*id, thread)]))
+    }
+}
+
+/// Thread `id`'s name; `None` for one that has ended.
+fn name_of(id: u32) -> Option<String> {
+    // SAFETY: opening a thread by its id.
+    let thread = unsafe { OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, id) }.ok()?;
+    // SAFETY: a handle opened to be asked this.
+    let name = unsafe { GetThreadDescription(thread) };
+    // SAFETY: the same handle, closed once.
+    let _ = unsafe { CloseHandle(thread) };
+    let name = name.ok()?;
+    // SAFETY: the text Windows gave, ended by a zero.
+    let text = unsafe { name.to_string() };
+    // SAFETY: Windows made it to be freed so, once.
+    unsafe { LocalFree(Some(HLOCAL(name.0.cast()))) };
+    text.ok()
 }
 
 impl Drop for Held {

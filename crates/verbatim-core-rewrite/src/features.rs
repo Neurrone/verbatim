@@ -22,7 +22,7 @@ use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::started::StartedPlace;
-use crate::machinery::{applications, desktop, drain, events as handling, peers};
+use crate::machinery::{applications, desktop, drain, events as handling, message, peers};
 use crate::objects::behaviours;
 
 property_set! {
@@ -341,6 +341,8 @@ pub enum Job {
     Pump(drain::Job),
     /// A desktop switch's, and the return's.
     Desktop(desktop::Job),
+    /// A message Core's shell has said.
+    Message(message::Job),
 }
 
 impl Job {
@@ -356,7 +358,8 @@ impl Job {
             | Self::EditableText(_)
             | Self::Gui(_)
             | Self::Pump(_)
-            | Self::Desktop(_) => false,
+            | Self::Desktop(_)
+            | Self::Message(_) => false,
         }
     }
 
@@ -377,6 +380,7 @@ impl Job {
             | Self::Event(_)
             | Self::Pump(_)
             | Self::Desktop(_)
+            | Self::Message(_)
             | Self::Commands(_) => None,
         }
     }
@@ -458,5 +462,6 @@ entries!(
     EditableText,
     Gui,
     Pump,
+    Message,
     Desktop
 );

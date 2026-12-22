@@ -228,13 +228,14 @@ pub trait Outside {
     /// posts [`Item::RecordingBegun`] first.
     fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> Self::Copying;
 
-    /// Saves, away from Core's thread, the rest of Core's log, then of each
-    /// reader's, ending each; [`Item::RestsSaved`] comes then, whatever
-    /// fails.
-    fn save_rests(&mut self, folder: &Utf16);
+    /// Saves, away from Core's thread, the rest of Core's log, whose `copying`
+    /// ends there and then, and of each reader's, ending each;
+    /// [`Item::RestsSaved`] comes then, whatever fails.
+    fn save_rests(&mut self, folder: &Utf16, copying: Self::Copying);
 
-    /// Answers a request about a recording.
-    fn recording_told(&mut self, reply: <Self::Parts as Parts>::Reply, answer: Answered);
+    /// Answers a request about a recording; one that ended early, which nobody
+    /// asked, is only logged.
+    fn recording_told(&mut self, reply: Option<<Self::Parts as Parts>::Reply>, answer: Answered);
 
     /// Acts `fault` on Core's process.
     ///

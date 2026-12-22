@@ -36,7 +36,7 @@ use verbatim_protocol::peer::end::{ChildEnd, FAST_FAIL, ReaderEnd, UNWANTED_BY_C
 use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::recording::Records;
+use super::recording::{OwnCopying, Records};
 use crate::harness::Fault;
 
 /// Where Core's dumps go, as its line says, and whether it records from its
@@ -70,7 +70,10 @@ impl Dumps {
         let (own, copier) = own.map(|Own { traced, copier }| (traced, copier)).unzip();
         Self {
             to: DumpsTo::To { dumps, own },
-            recording: Recording::launched(recording.and_then(Utf16::of_path), copier.flatten()),
+            recording: Recording::launched(
+                recording.and_then(Utf16::of_path),
+                copier.flatten().map(OwnCopying::from_start),
+            ),
         }
     }
 

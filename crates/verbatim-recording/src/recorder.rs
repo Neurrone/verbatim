@@ -669,6 +669,17 @@ impl Recorder {
         })
     }
 
+    /// How many times by now its log broke where a recording of it ends: at a
+    /// `gap` line that counts lines lost, or as its recorder failed or stopped.
+    /// One load, with no lock, so that Core can look between turns.
+    #[must_use]
+    pub fn broken(&self) -> u64 {
+        match self {
+            Self::On(log) => log.broken(),
+            Self::Off => 0,
+        }
+    }
+
     /// Writes that the message at `at` is about to be written to its pipe.
     fn write_pipe_send(&self, at: PipePlace) {
         if let Self::On(log) = self {

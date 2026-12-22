@@ -62,9 +62,14 @@ for any other version.
   where it asks for `video`, which is not built. A stop is answered with
   `RecordingStopped` once the recording is sealed, however long that takes:
   its database's path, and each log that ends early, was not recorded or
-  cannot be replayed, with why. It is refused while no recording runs. A stop
-  whose recording was not sealed is an error that says what to do; the
-  recording has ended all the same.
+  cannot be replayed, with why. It is refused while no recording runs, and
+  while one starts: that recording goes on, and can be stopped once its start
+  is answered. A stop whose recording was not sealed is an error that says what
+  to do; the recording has ended all the same. A start is answered even where
+  Core's own copying could not begin, as when Windows makes no thread for it or
+  its file cannot be made; the answer to the stop then names Core's log as not
+  recorded. A recording that ends early by itself stops with no request: its
+  client is told nothing, and a later stop is refused.
   [Recording by copying the ring](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording-by-copying-the-ring.md)
   has the rest.
 - **`AwaitIdle`.** Idle is the reducer's

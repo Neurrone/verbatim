@@ -26,20 +26,21 @@ use crate::start::Ignored;
 /// Core's root part's state, as its line holds it: `P` is a held process,
 /// written as its recording id.
 #[derive(Debug, Serialize)]
-pub struct RootState<'a, P> {
+pub struct RootState<'a, P, R> {
     /// Core's saved form.
     pub core: &'a RawValue,
     /// The shell's facts.
-    pub shell: ShellFacts<'a, P>,
+    pub shell: ShellFacts<'a, P, R>,
 }
 
-/// The facts of Core's shell a root part holds.
+/// The facts of Core's shell a root part holds: `R` is its [`Recording`], with
+/// what its line does not hold.
 #[derive(Debug, Serialize)]
-pub struct ShellFacts<'a, P> {
+pub struct ShellFacts<'a, P, R> {
     /// Each launched child the shell holds the resources of, by generation.
     pub children: Vec<ChildFacts>,
     /// Whether it records.
-    pub recording: Recording<(), ()>,
+    pub recording: &'a R,
     /// The processes Core ignores, held from Core's start.
     pub ignored: &'a Ignored<P>,
 }
@@ -117,9 +118,9 @@ impl std::fmt::Display for Unwritten {
 /// # Errors
 ///
 /// [`Unwritten`], a defect.
-pub fn root_state<P: Serialize>(
+pub fn root_state<P: Serialize, R: Serialize>(
     saved: &Saved,
-    shell: ShellFacts<'_, P>,
+    shell: ShellFacts<'_, P, R>,
 ) -> Result<verbatim_windows_calls::json::Json, Unwritten> {
     let core: &RawValue = serde_json::from_str(saved.as_str()).map_err(Unwritten::NotJson)?;
     verbatim_windows_calls::json::Json::of(&RootState { core, shell })

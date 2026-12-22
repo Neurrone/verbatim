@@ -8,8 +8,8 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use crate::ids::{LogId, ObjectId, ReaderRole};
 use crate::line::{
-    Cut, End, Exit, ExitLine, GenerationLine, Got, Kind, Line, Origin, Part, Returned, Sent,
-    StopWhy, Stopped, Typed,
+    Cut, End, Exit, ExitLine, GenerationLine, Got, Kind, Line, Origin, Returned, Sent, StopWhy,
+    Stopped, Typed,
 };
 use crate::load::{Ending, Log, Numbered};
 use verbatim_windows_calls::api::{Call, ProcessCall};
@@ -62,14 +62,11 @@ pub fn finalize(recorded: Recorded, exit: Exit, now: u64) -> Recorded {
 
 /// Every process `logs` say was started, by the log it writes: the guardian,
 /// each Core its `generation` lines start, and each reader whose launch a Core's
-/// log tells ([`launched`]) or that a root part of Core's names, as one launched
-/// before the log begins ([`children`]).
-///
-/// # Errors
-///
-/// A root part of a Core's does not say which readers ran, so that one with no
-/// log would go unnamed.
-pub fn started<'a>(logs: impl Iterator<Item = &'a Log>) -> Result<BTreeSet<LogId>, String> {
+/// log tells ([`launched`]) or that Core wrote a message to. A start in mid-run
+/// tells each reader that runs that it records, a line of Core's whether or not
+/// the reader's pipe takes it, so one that ended before it recorded is named too.
+#[must_use]
+pub fn started<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeSet<LogId> {
     let mut started = BTreeSet::from([LogId::Guardian]);
     for log in logs {
         for numbered in &log.lines {
@@ -80,19 +77,14 @@ pub fn started<'a>(logs: impl Iterator<Item = &'a Log>) -> Result<BTreeSet<LogId
                 (LogId::Core { generation, .. }, Kind::Send(Sent::Hand { item, .. })) => {
                     started.extend(launched(generation, item.text()));
                 }
-                (LogId::Core { .. }, Kind::Checkpoint(part)) => {
-                    if let Part::Root { state, .. } = &part.part {
-                        started.extend(children(state.text()).map_err(|why| {
-                            let (id, n) = (log.id, numbered.n);
-                            format!("the root part at line {n} of {id} names no readers: {why}")
-                        })?);
-                    }
+                (LogId::Core { .. }, Kind::Send(Sent::Pipe(at))) => {
+                    started.insert(at.pipe.child);
                 }
                 _ => {}
             }
         }
     }
-    Ok(started)
+    started
 }
 
 /// The reader whose launch the hand-off `text` tells the Core of `generation`
@@ -128,33 +120,6 @@ pub fn launched(generation: NonZeroU32, text: &str) -> Option<LogId> {
         generation,
         peer,
     })
-}
-
-/// The readers that ran and that Core had not closed, as the state of its root
-/// part, `text`, names them: what of `RootState`, in
-/// `verbatim-core-shell-logic`, names their logs. A test there holds the two
-/// together.
-///
-/// # Errors
-///
-/// It does not read so.
-pub fn children(text: &str) -> Result<Vec<LogId>, serde_json::Error> {
-    #[derive(serde::Deserialize)]
-    struct Root {
-        shell: Shell,
-    }
-    #[derive(serde::Deserialize)]
-    struct Shell {
-        children: Vec<Child>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Child {
-        log: LogId,
-        closed: bool,
-    }
-    let children = serde_json::from_str::<Root>(text)?.shell.children;
-    let open = children.into_iter().filter(|child| !child.closed);
-    Ok(open.map(|child| child.log).collect())
 }
 
 /// The exit codes `logs` hold, by process id and creation time, so that a

@@ -21,6 +21,7 @@ pub(crate) mod harness;
 pub(crate) mod keys;
 pub(crate) mod kinds;
 pub(crate) mod links;
+pub(crate) mod message;
 pub(crate) mod peers;
 pub(crate) mod pump;
 pub(crate) mod queue;

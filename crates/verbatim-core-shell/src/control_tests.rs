@@ -873,6 +873,7 @@ const fn in_a_run(item: &Item) -> bool {
         | Item::Guardian(_)
         | Item::RestsSaved
         | Item::RecordingBegun
+        | Item::CopyingEnded
         | Item::ErrorLogged { .. } => false,
     }
 }
@@ -904,6 +905,7 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         ),
         Item::RestsSaved,
         Item::RecordingBegun,
+        Item::CopyingEnded,
         Item::ErrorLogged {
             line: Some("listener-1.1:7".parse().expect("a trace id")),
         },

@@ -310,3 +310,13 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         "the recording holds no log"
     );
 }
+
+/// A reader that ran as a recording began in mid-run is named by the message Core
+/// told it so in, though it left no log.
+#[test]
+fn a_reader_core_wrote_to_was_started() {
+    let mut folder = exchange(100, 90);
+    folder.logs.retain(|log| log.id == core_id(30));
+    let started = crate::finalize::started(folder.logs.iter());
+    assert!(started.contains(&outpost_id(31)), "{started:?}");
+}

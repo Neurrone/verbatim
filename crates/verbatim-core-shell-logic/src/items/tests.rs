@@ -380,12 +380,15 @@ impl Outside for Noting {
         self.see(format_args!("begin copying"));
     }
 
-    fn save_rests(&mut self, _: &Utf16) {
+    fn save_rests(&mut self, _: &Utf16, (): ()) {
         self.see(format_args!("save rests"));
     }
 
-    fn recording_told(&mut self, (): (), answer: Answered) {
-        self.see(answer);
+    fn recording_told(&mut self, reply: Option<()>, answer: Answered) {
+        match reply {
+            Some(()) => self.see(answer),
+            None => self.see(format_args!("log {answer:?}")),
+        }
     }
 
     fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
@@ -470,43 +473,6 @@ fn an_item_of_the_shells_own_steps_only_what_the_reducer_is_told() {
         "{inputs:?}"
     );
     assert_eq!(seen, ["unwatch 7"]);
-}
-
-/// Finalizing a recording reads the readers that ran as it began from the state
-/// of Core's root part, but for one that Core had closed.
-#[test]
-fn a_root_part_names_its_readers_logs_to_finalizing() {
-    use crate::checkpoint::{ChildFacts, ShellFacts, root_state};
-    use verbatim_recording::ids::{LogId, ReaderRole};
-
-    let one = std::num::NonZeroU32::MIN;
-    let child = |pid, closed| ChildFacts {
-        generation: generation(),
-        log: LogId::Reader {
-            role: ReaderRole::Outpost,
-            pid: std::num::NonZeroU32::new(pid).expect("not zero"),
-            generation: one,
-            peer: generation().0.0,
-        },
-        next: one,
-        closed,
-    };
-    let (open, closed) = (child(7, false), child(8, true));
-    let runs = open.log;
-    let state = root_state(
-        &verbatim_core_rewrite::Saved::from_text(r#"{"core":1}"#.to_owned()),
-        ShellFacts {
-            recording: Recording::Off,
-            children: vec![open, closed],
-            ignored: &crate::start::Ignored::<u32>::none(),
-        },
-    )
-    .expect("written");
-    let children = verbatim_recording::finalize::children;
-    assert_eq!(children(state.text()).expect("it reads"), [runs]);
-    // A form of it that finalizing does not know is told, never read as none.
-    let renamed = state.text().replace("closed", "shut");
-    children(&renamed).expect_err("it says of no child whether it is closed");
 }
 
 /// Finalizing a recording reads a launch's item by its text alone, so it knows

@@ -2,9 +2,9 @@
 //! "5. The start"), made from one real run recorded from its start: each of its
 //! logs is written again, line by line, to a ring of its own, whose copying
 //! begins at a line in the middle, as a start there leaves its file. One start
-//! falls inside each kind of a reader's open spans, and none is made twice. Nothing asks a process to start in mid-run
-//! yet, so the root parts are those the run wrote as its rings filled; the ones a
-//! start makes due are tested where the recorder and the copier are.
+//! falls inside each kind of a reader's open spans, and none is made twice.
+//! The root parts are those the run wrote as its rings filled; the ones a start
+//! makes due are `asked.rs`'s, whose recordings a request begins.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
@@ -35,7 +35,6 @@ use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
 use super::dumps::ask;
 use super::recorded::{loaded, recorded};
-use super::removed::each_form_is_missed_after_its_start;
 use super::{GUARDIAN, Names, bound};
 
 /// The section's size, whose ring, 512 KiB of it, holds all that Core writes as it
@@ -47,8 +46,8 @@ pub const COPIED_RING: &str = "1048576";
 const ASKS: usize = 550;
 
 /// How many times before its copier is waited for: the lines of two such batches,
-/// about 200 KiB each, fit its ring, so that no load makes the ring overrun it.
-const BATCH: usize = 50;
+/// about 160 KiB each, fit its ring, so that no load makes the ring overrun it.
+const BATCH: usize = 110;
 
 /// The lines a process's log begins with, which every ring keeps.
 const FIRST: usize = 2;
@@ -494,9 +493,10 @@ fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
         let logs = names.copies().join("recording").join(LOGS);
         let until = Instant::now() + bound();
         for _ in 0..ASKS / BATCH {
-            ask(&mut client, BATCH, until);
-            // The next look copies the last of them at least.
             let copied = core_copied(&logs);
+            ask(&mut client, BATCH, until);
+            // It has looked since the batch began, so what it has not copied is
+            // two batches at most.
             while core_copied(&logs) == copied {
                 assert!(Instant::now() < until, "Core's copier does not go on");
                 std::thread::yield_now();
@@ -535,7 +535,7 @@ fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
     started
         .logs
         .retain(|log| !is_reader(log) || !startless(log));
-    each_form_is_missed_after_its_start(&started);
+    replays(core(last, None), started);
     let late = core(last, Some(past));
     assert!(!passes(&late, run.recording(late)).is_empty());
 

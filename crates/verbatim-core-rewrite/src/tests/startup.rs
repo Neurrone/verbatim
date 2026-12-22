@@ -182,6 +182,18 @@ fn the_recordings_announcement_is_said_after_the_first_focus_cancel_and_before_i
     );
 }
 
+/// What the shell has said is said by a job of its own, in the queue's turn and
+/// cutting nothing.
+#[test]
+fn a_message_of_the_shells_is_said_in_turn() {
+    let mut rig = Rig::pooled();
+    rig.step(Input::Say(verbatim_model::Message::RecordingStopped))
+        .nothing();
+    // The pump it asked for, as `queueHandler.queueFunction` asks.
+    let did = rig.pass(Duration::from_millis(10));
+    assert_eq!(did, ["say RecordingStopped"]);
+}
+
 /// A Word document with the focus at startup is judged a Word document by
 /// its own class name, read with it, as NVDA chooses `WordDocument` for
 /// the element (`NVDAObjects/UIA/__init__.py` 1264 to 1273): an input

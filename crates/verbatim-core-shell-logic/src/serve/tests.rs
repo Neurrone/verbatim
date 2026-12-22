@@ -309,6 +309,7 @@ fn refuses_a_send(input: &Input) -> Vec<Effect> {
         | Input::Worked(..)
         | Input::SpeechProgress(_)
         | Input::ErrorLogged(_)
+        | Input::Say(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
         | Input::Quit(_)

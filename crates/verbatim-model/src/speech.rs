@@ -460,19 +460,21 @@ pub enum Message {
     /// is up — NVDA's "Action unavailable while a dialog requires a
     /// response".
     DialogRequiresResponse,
-    /// Core's start, recording at the `detailed` level: "Recording
+    /// Core records at the `detailed` level, from its start or since asked: "Recording
     /// enabled". NVDA has none.
     RecordingEnabled,
-    /// Core's start, recording at the `video` level: "Recording with
+    /// The same at the `video` level: "Recording with
     /// screen and audio capture enabled".
     RecordingVideoEnabled,
-    /// Core's start, recording where the video was asked and did not start
+    /// The same where the video was asked and did not start
     /// or has stopped: "Screen and audio capture failed; recording without
     /// video".
     RecordingVideoFailed,
-    /// Core's start, where the recording process failed to start: "Recording
+    /// A recording that was asked for could not start: "Recording
     /// failed to start".
     RecordingFailed,
+    /// A recording stopped, asked for or ended early: "Recording stopped".
+    RecordingStopped,
 }
 
 /// One segment of an utterance, with an optional language override.

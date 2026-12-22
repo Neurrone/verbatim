@@ -14,7 +14,6 @@ use verbatim_core_shell_logic::recording::Answered;
 use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
-use verbatim_live::core_shell::door::dump::{Copier, View};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_log::{Category, SpanKind};
 use verbatim_model::{
@@ -29,7 +28,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::recording::Records;
+use super::recording::{OwnCopying, Records};
 use super::to_core::{Item, Live};
 use super::{CoreShell, Devices, sending};
 use crate::harness::Acts;
@@ -44,7 +43,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     type Windows = W;
     type Process = <Recorded<verbatim_live::System> as Objects>::Process;
     type Acts = Acts;
-    type Copying = Option<Copier<View>>;
+    type Copying = Option<OwnCopying>;
     type Exited = ExitAsked;
 
     fn stepped(&mut self) {}
@@ -219,15 +218,15 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.ask(&request);
     }
 
-    fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> Option<Copier<View>> {
+    fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> Option<OwnCopying> {
         self.begin(folder, by)
     }
 
-    fn save_rests(&mut self, folder: &Utf16) {
-        self.save(folder);
+    fn save_rests(&mut self, folder: &Utf16, copying: Option<OwnCopying>) {
+        self.save(folder, copying);
     }
 
-    fn recording_told(&mut self, reply: Responder, answer: Answered) {
+    fn recording_told(&mut self, reply: Option<Responder>, answer: Answered) {
         super::recording::answer(reply, answer);
     }
 

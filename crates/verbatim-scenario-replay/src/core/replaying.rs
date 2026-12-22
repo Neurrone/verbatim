@@ -398,10 +398,10 @@ impl Outside for Replaying {
     fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) {}
 
     /// Their end comes as recorded.
-    fn save_rests(&mut self, _: &Utf16) {}
+    fn save_rests(&mut self, _: &Utf16, (): ()) {}
 
     /// The control plane's answer, which nothing compares.
-    fn recording_told(&mut self, (): (), _: Answered) {}
+    fn recording_told(&mut self, _: Option<()>, _: Answered) {}
 
     /// A fault that ended Core is a call it never left, which stops its turn
     /// there as any other does.

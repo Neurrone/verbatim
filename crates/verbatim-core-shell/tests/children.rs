@@ -317,6 +317,7 @@ fn launch(
         | Input::Time
         | Input::SpeechProgress(_)
         | Input::ErrorLogged(_)
+        | Input::Say(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
         | Input::Quit(_)
@@ -381,6 +382,7 @@ fn exited(shell: &mut CoreShell<Hung, Detached>, generation: PeerGeneration) -> 
         | Input::Time
         | Input::SpeechProgress(_)
         | Input::ErrorLogged(_)
+        | Input::Say(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
         | Input::Quit(_)
@@ -447,6 +449,7 @@ fn a_launch_of_a_missing_executable_fails() {
         | Input::Time
         | Input::SpeechProgress(_)
         | Input::ErrorLogged(_)
+        | Input::Say(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
         | Input::Quit(_)
