@@ -19,7 +19,7 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -52,10 +52,9 @@ impl Waits {
             // One that no longer waits is gone.
             let _ = asker.send(());
         }
-        self.looking = match self.asked.recv_timeout(EVERY) {
-            Ok(asker) => Some(asker),
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => None,
-        };
+        // An error is its time, or its process's copying dropped, which the look
+        // finds.
+        self.looking = self.asked.recv_timeout(EVERY).ok();
     }
 }
 
@@ -79,7 +78,7 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
     ) -> io::Result<(Self, JoinHandle<()>)> {
         let copying = Arc::new(Copying::from_newest(ring));
         let path = logs.join(frames_file(log));
-        let copied = Arc::clone(&copying);
+        let shared = Arc::clone(&copying);
         let (ask, asked) = channel();
         let mut waits = Waits {
             asked,
@@ -89,7 +88,7 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
             .name("copier".to_owned())
             .spawn(move || {
                 let make = || File::create_new(&path);
-                if let Some(why) = copy(copied, make, move || waits.wait()) {
+                if let Some(why) = copy(shared, make, move || waits.wait()) {
                     log::warning!(
                         Category::Recording,
                         path = %path.display(), %why, "this process's recording ends here"
