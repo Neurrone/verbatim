@@ -260,20 +260,19 @@ impl Writes for Recorder {
         let Self::On(log) = self else {
             return None;
         };
-        let line = match Json::parse(body) {
-            Ok(item) => {
-                let pipe = PipeId {
-                    child: log.id,
-                    dir: Dir::ToChild,
-                };
-                let at = PipePlace { pipe, place };
-                Kind::Receive(Receive { at, item })
-            }
+        let line = if let Ok(item) = Json::parse(body) {
+            let pipe = PipeId {
+                child: log.id,
+                dir: Dir::ToChild,
+            };
+            let at = PipePlace { pipe, place };
+            Kind::Receive(Receive { at, item })
+        } else {
             // Why it is none is not kept: whoever reads its bytes learns it.
-            Err(_not_json) => Kind::Halt(Halt::NotJson {
+            Kind::Halt(Halt::NotJson {
                 place,
                 body: body.to_vec(),
-            }),
+            })
         };
         log.write_at(&line).map(|(_, t)| t)
     }

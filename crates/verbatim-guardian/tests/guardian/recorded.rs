@@ -76,13 +76,14 @@ fn ended_its_loops(log: &Log) -> Option<bool> {
         return Some(true);
     }
     assert_eq!(
-        ends.remove(threads::MAIN).expect("its root's thread"),
+        ends[threads::MAIN],
         [
             "PipeEnded",
             r#"Reader { code: 0, why: "PipeEnded" }"#,
             "Quit"
         ]
     );
+    ends.remove(threads::MAIN);
     assert!(
         ends.contains_key(threads::REGISTRATIONS) && ends.values().all(|end| end == &["Ended"]),
         "{}: {ends:?}",
