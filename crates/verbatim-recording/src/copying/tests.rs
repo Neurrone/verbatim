@@ -1,0 +1,423 @@
+//! A copier's looks against its ring's writer: a write that returns only at
+//! the end, a writer run before each of a look's loads and a look after each
+//! of a writer's stores; then the files loaded with what a killed process, a
+//! full disk and a lost line leave of them.
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::io;
+use std::num::NonZeroU64;
+use std::rc::Rc;
+use std::sync::atomic::AtomicU64;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+
+use verbatim_test_temp::TempFolder;
+
+use super::{
+    Copying, Ended, FramesHead, PIECE, Rest, copy, copy_pieces, frames_file, look, rest_file,
+    save_rest,
+};
+use crate::load::{Dumped, FramesLog, Numbered, Short, load_frames};
+use crate::memory::Memory;
+use crate::recorder::Role;
+use crate::recorder::route::Route;
+use crate::recorder::testing::TestLines as _;
+use crate::ring::tests::tearing::{Tearing, begun, write};
+use crate::ring::tests::{CORE, section};
+use crate::ring::{BETWEEN_STORES, RingReader, ring};
+
+type Section = Arc<[AtomicU64]>;
+
+/// A recorder over a ring of `words` words, which keeps beside it the log it
+/// wrote, and the ring's section.
+fn recorded(words: usize) -> (Memory, Section) {
+    let section = section(words);
+    let (sink, store) = ring(Arc::clone(&section), 64).unwrap();
+    let memory = Memory::teeing(CORE, Box::new(sink), Box::new(store)).unwrap();
+    (memory, section)
+}
+
+/// The reader of `section`'s ring.
+fn reader(section: &Section) -> RingReader<Section> {
+    RingReader::of(Arc::clone(section)).unwrap()
+}
+
+/// The bytes a file holds, kept past its copier's end.
+#[derive(Clone, Default)]
+struct Kept(Arc<Mutex<Vec<u8>>>);
+
+impl Kept {
+    fn bytes(&self) -> Vec<u8> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+impl io::Write for Kept {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The frames file of `section`'s ring from its newest frame on, each of
+/// `writes` run after one look; after the last one's look the process drops
+/// its copying.
+fn copied(section: &Section, writes: Vec<Box<dyn FnOnce() + '_>>) -> Vec<u8> {
+    let copying = Arc::new(Copying::from_newest(reader(section)));
+    let mut owner = Some(Arc::clone(&copying));
+    let mut writes = writes.into_iter();
+    let file = Kept::default();
+    let wait = || match writes.next() {
+        Some(write) => write(),
+        None => owner = None,
+    };
+    assert_eq!(copy(copying, || Ok(file.clone()), wait), None);
+    file.bytes()
+}
+
+/// `file` and `rest` loaded: the log's lines, and why it is short.
+fn loaded(file: &[u8], rest: Option<&[u8]>) -> (Vec<Numbered>, Option<Short>) {
+    match load_frames(CORE, file, rest).unwrap() {
+        FramesLog::Loaded { log, short } => (log.log().lines.clone(), short),
+        FramesLog::NotRecorded => panic!("its start is in"),
+    }
+}
+
+/// A file each of whose writes from the third returns only once released.
+struct Stuck {
+    file: Kept,
+    writes: usize,
+    entered: Sender<()>,
+    release: Receiver<()>,
+}
+
+impl io::Write for Stuck {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.writes += 1;
+        if self.writes == 3 {
+            self.entered.send(()).unwrap();
+            self.release.recv().unwrap();
+        }
+        self.file.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Writers go on for three laps of the ring while the copier's third write, its
+/// second look's, does not return. The process's own look finds the overrun
+/// meanwhile, the copier at its next look with no line written after, and the
+/// file holds exactly what came before; the rest its parent saves then begins
+/// past a hole, which ends the log at the same line.
+#[test]
+fn a_write_that_does_not_return_delays_no_writer_and_ends_the_log_at_the_overrun() {
+    let (memory, section) = recorded(640);
+    let copying = Arc::new(Copying::from_newest(reader(&section)));
+    let file = Kept::default();
+    let (entered, enters) = channel();
+    let (release, released) = channel();
+    let (waits, waiting) = channel();
+    let (go, goes) = channel::<()>();
+    let stuck = Stuck {
+        file: file.clone(),
+        writes: 0,
+        entered,
+        release: released,
+    };
+    memory.recorder.clock(1);
+    let copier = {
+        let copying = Arc::clone(&copying);
+        std::thread::spawn(move || {
+            let wait = || {
+                waits.send(()).unwrap();
+                goes.recv().unwrap();
+            };
+            copy(copying, || Ok(stuck), wait)
+        })
+    };
+    waiting.recv().unwrap();
+    memory.recorder.clock(2);
+    go.send(()).unwrap();
+    enters.recv().unwrap();
+    let before = memory.log().unwrap().lines;
+    assert_eq!(copying.ended(), None);
+    let lap = copying.ring.newest() + 3 * 640 * 8;
+    while copying.ring.newest() < lap {
+        memory.recorder.clock(3);
+    }
+    assert!(matches!(copying.ended(), Some(Ended::Overrun { .. })));
+    release.send(()).unwrap();
+    waiting.recv().unwrap();
+    go.send(()).unwrap();
+    drop(go);
+    let ended = copier.join().unwrap();
+    assert!(matches!(ended, Some(Ended::Overrun { .. })), "{ended:?}");
+    assert_eq!(copying.ended(), ended);
+    let bytes = file.bytes();
+    let (log, short) = loaded(&bytes, None);
+    assert_eq!(log, before);
+    let Some(Short::Frames { at, ring: None, .. }) = short else {
+        panic!("{short:?}");
+    };
+    let folder = TempFolder::new("copying-hole");
+    std::fs::write(folder.join(frames_file(CORE)), &bytes).unwrap();
+    assert_eq!(
+        save_rest(&copying.ring, &folder, CORE).unwrap(),
+        Rest::Saved
+    );
+    let rest = std::fs::read(folder.join(rest_file(CORE))).unwrap();
+    let (log, short) = loaded(&bytes, Some(&rest));
+    assert_eq!(log, before);
+    let hole = Short::Frames {
+        at,
+        ring: Some(copying.ring.newest()),
+        why: None,
+    };
+    assert_eq!(short, Some(hole));
+}
+
+/// A writer run before each load a copier makes, by a frame, a lap and more, in
+/// pieces that end inside frames: the file holds the ring's bytes as they were
+/// written, up to where it ends.
+#[test]
+#[expect(
+    clippy::arc_with_non_send_sync,
+    reason = "the copier's looks run on this thread"
+)]
+fn a_look_torn_at_any_load_writes_only_what_the_ring_held() {
+    // The same lines in a ring that holds them all.
+    let (mut sink, whole) = begun(4096, 48);
+    for n in 3..20 {
+        write(&mut sink, n, Role::Other);
+    }
+    let whole = RingReader::<_, [AtomicU64]>::of(whole).unwrap();
+    let whole = whole.read(0, u64::MAX).bytes;
+    let (mut went_on, mut overran, mut inside) = (0, 0, 0);
+    for (before, during) in [(0, 1), (0, 4), (2, 1), (2, 2), (2, 7)] {
+        // Until the copier makes fewer loads than that.
+        for at in 0.. {
+            let (sink, section) = begun(96, 48);
+            let (sink, next, torn) = (RefCell::new(sink), Cell::new(3), Cell::new(false));
+            let append = |lines: u64| {
+                for _ in 0..lines {
+                    write(&mut sink.borrow_mut(), next.get(), Role::Other);
+                    next.set(next.get() + 1);
+                }
+            };
+            let writer = || {
+                append(during);
+                torn.set(true);
+            };
+            let tearing = Box::new(Tearing::new(&section, at, Box::new(writer)));
+            let copying = RingReader::<_, Tearing<'_>>::of(tearing).map(Copying::from_newest);
+            let copying = Arc::new(copying.unwrap());
+            append(before);
+            let plain = RingReader::<_, [AtomicU64]>::of(Arc::clone(&section)).unwrap();
+            let newest = plain.newest();
+            let mut owner = Some(Arc::clone(&copying));
+            let mut looks = 0;
+            let wait = || {
+                looks += 1;
+                if looks == 2 {
+                    owner = None;
+                }
+            };
+            let file = Kept::default();
+            let ended = copy_pieces(copying, || Ok(file.clone()), wait, 40);
+            let file = file.bytes();
+            let head = FramesHead::of(&file).unwrap().unwrap();
+            let (_, ring_bytes) = head.split(&file).unwrap();
+            let from = usize::try_from(head.began).unwrap();
+            let end = from + ring_bytes.len();
+            let what = format!("{before} and {during} torn at load {at}");
+            assert_eq!(ring_bytes, &whole[from..end], "{what}");
+            match ended {
+                None => {
+                    assert!(end >= usize::try_from(newest).unwrap(), "{what}");
+                    went_on += 1;
+                }
+                Some(Ended::Overrun { .. }) => {
+                    overran += 1;
+                    inside += usize::from(ends_inside_a_frame(ring_bytes));
+                }
+                Some(Ended::File(why)) => panic!("{what}: {why}"),
+            }
+            if !torn.get() {
+                break;
+            }
+        }
+    }
+    assert!(
+        went_on > 0 && overran > 0 && inside > 0,
+        "{went_on} {overran} {inside}"
+    );
+}
+
+/// Whether `held`, the ring's bytes from its first frame, ends inside a frame.
+fn ends_inside_a_frame(held: &[u8]) -> bool {
+    let (words, _) = held.as_chunks::<8>();
+    let words: Vec<u64> = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
+    crate::ring::run(&words, None).broken.is_some()
+}
+
+/// A whole look after each store of each line a recorder writes, so with the
+/// recorder's lock and the ring's both held, over many laps of the ring, with
+/// frames across its end and one that all but fills it: the log is whole.
+#[test]
+fn a_look_after_each_store_of_a_writer_takes_no_lock_and_copies_every_line() {
+    let (memory, section) = recorded(640);
+    let copying = Arc::new(Copying::from_newest(reader(&section)));
+    let file = Rc::new(RefCell::new(copied(&section, Vec::new())));
+    let (held, into) = (Arc::downgrade(&copying), Rc::clone(&file));
+    BETWEEN_STORES.set(Some(Box::new(move || {
+        let looked = look(&held, &mut *into.borrow_mut(), PIECE);
+        assert!(looked.is_ok(), "the copier is a frame behind at most");
+    })));
+    for us in 0..200 {
+        memory.recorder.clock(us);
+    }
+    let capacity = copying.ring.newest() - copying.ring.overwritten();
+    let filler = "x".repeat(usize::try_from(capacity).unwrap() - 250);
+    let _ = memory.recorder.send(Route::CoreInbox, filler);
+    memory.recorder.quits();
+    BETWEEN_STORES.set(None);
+    let (log, short) = loaded(&file.borrow(), None);
+    assert_eq!(short, None);
+    assert_eq!(log, memory.log().unwrap().lines);
+}
+
+/// A process ended with lines not copied, whose last write's length ran ahead
+/// of its data: the rest its parent saves makes the log whole, though the
+/// copier goes on after it. Without it the log ends where the data does, as it
+/// does with it at a zero just below what a rest covers, and at a hole of one whole
+/// frame. A process ended
+/// before its start was written was not recorded.
+#[test]
+fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
+    let (memory, section) = recorded(1 << 19);
+    let folder = TempFolder::new("copying-rest");
+    let ring = reader(&section);
+    let saved = |file: &[u8]| {
+        std::fs::write(folder.join(frames_file(CORE)), file).unwrap();
+        let rest = save_rest(&ring, &folder, CORE).unwrap();
+        (rest == Rest::Saved).then(|| std::fs::read(folder.join(rest_file(CORE))).unwrap())
+    };
+    let filler = "x".repeat(100_000);
+    let lines = |count: usize| {
+        for _ in 0..count {
+            let _ = memory.recorder.send(Route::CoreInbox, &filler);
+        }
+        memory.log().unwrap().lines
+    };
+    assert_eq!(save_rest(&ring, &folder, CORE).unwrap(), Rest::NotRecorded);
+    let copying = Arc::new(Copying::from_newest(reader(&section)));
+    let mut file = copied(&section, Vec::new());
+    for unwritten in [&file[..40], &[&file[..40], &[0; 4096][..]].concat()] {
+        let loaded = load_frames(CORE, unwritten, None).unwrap();
+        assert_eq!(loaded, FramesLog::NotRecorded);
+    }
+    assert_eq!(saved(&file[..40]), None);
+    let copied = lines(15);
+    assert!(look(&Arc::downgrade(&copying), &mut file, PIECE).is_ok());
+    let killed = lines(1);
+    let rest = saved(&file).unwrap();
+    assert_eq!(loaded(&file, Some(&rest)), (killed.clone(), None));
+    let (log, short) = loaded(&file, None);
+    assert_eq!(log, copied);
+    assert!(matches!(short, Some(Short::Frames { why: None, .. })));
+
+    let data = file.len() - usize::try_from(PIECE).unwrap();
+    let mut ahead = file.clone();
+    ahead[data..].fill(0);
+    let rest = saved(&ahead).unwrap();
+    assert_eq!(loaded(&ahead, Some(&rest)), (killed.clone(), None));
+    let (log, short) = loaded(&ahead, None);
+    assert!(log.len() < copied.len() && copied.starts_with(&log));
+    assert!(short.is_some());
+    ahead[data - 8..].fill(0);
+    let (log, short) = loaded(&ahead, Some(&rest));
+    assert!(log.len() < copied.len() && copied.starts_with(&log));
+    assert!(short.is_some(), "a zero no rest covers");
+
+    let later = lines(1);
+    assert!(look(&Arc::downgrade(&copying), &mut file, PIECE).is_ok());
+    assert_eq!(loaded(&file, Some(&rest)), (later.clone(), None));
+
+    let hole = file.len();
+    for _ in 0..2 {
+        lines(1);
+        assert!(look(&Arc::downgrade(&copying), &mut file, PIECE).is_ok());
+    }
+    let after = hole + (file.len() - hole) / 2;
+    let (log, short) = loaded(&[&file[..hole], &file[after..]].concat(), None);
+    assert_eq!(log, later, "a hole of one whole frame");
+    assert!(matches!(short, Some(Short::Frames { why: Some(_), .. })));
+}
+
+/// A recording begun in mid-run counts the lines between the start region and
+/// its first frame as overwritten; one that lost a line ends before the `gap`
+/// line, and one whose recorder failed is short though its `stopped` line is
+/// there.
+#[test]
+fn a_log_begun_in_mid_run_loads_and_one_with_a_loss_or_a_failure_is_short() {
+    let (memory, section) = recorded(4096);
+    for us in 0..5 {
+        memory.recorder.clock(us);
+    }
+    let before = memory.log().unwrap().lines;
+    let recorder = memory.recorder;
+    let file = copied(&section, vec![Box::new(|| recorder.clock(5))]);
+    let load = |file: &[u8]| match load_frames(CORE, file, None).unwrap() {
+        FramesLog::Loaded { log, short } => (*log, short),
+        FramesLog::NotRecorded => panic!("its start is in"),
+    };
+    let (Dumped::NoWholeCheckpoint { log, overwritten }, _) = load(&file) else {
+        panic!("it holds no checkpoint");
+    };
+    let overwritten = overwritten.unwrap();
+    assert_eq!((overwritten.first.get(), overwritten.count.get()), (3, 5));
+    let written = memory.log().unwrap().lines;
+    assert_eq!(log.lines, [&before[..2], &written[7..]].concat());
+
+    let lost = || {
+        recorder.clock(6);
+        recorder.lost(NonZeroU64::MIN, "a test's ring");
+        recorder.clock(7);
+    };
+    let (log, short) = loaded(&copied(&section, vec![Box::new(lost)]), None);
+    assert_eq!(short, NonZeroU64::new(11).map(Short::Gap));
+    assert_eq!(log.last().unwrap().n.get(), 9);
+    // JSON has no key that is no text.
+    let unwritable = BTreeMap::from([((1, 2), 3)]);
+    let fails = || drop(recorder.send(Route::CoreInbox, unwritable));
+    let (_, short) = loaded(&copied(&section, vec![Box::new(fails)]), None);
+    assert!(matches!(short, Some(Short::Failed(_))), "{short:?}");
+}
+
+/// A file that cannot be made, or written, ends the copying with why, which
+/// the process reads.
+#[test]
+fn a_file_not_made_or_written_ends_the_copying() {
+    let (memory, section) = recorded(4096);
+    let copying = || Arc::new(Copying::from_newest(reader(&section)));
+    let refused = copying();
+    let make = || Err::<Vec<u8>, _>(io::Error::other("no folder"));
+    let why = Some(Ended::File("no folder".to_owned()));
+    assert_eq!(copy(Arc::clone(&refused), make, || {}), why);
+    assert_eq!(refused.ended(), why);
+    // Room for the start and part of a line.
+    let start = copied(&section, Vec::new()).len();
+    let room = vec![0; start + 20].into_boxed_slice();
+    let full = copying();
+    let make = move || Ok(io::Cursor::new(room));
+    let ended = copy(Arc::clone(&full), make, || memory.recorder.clock(1));
+    assert!(matches!(ended, Some(Ended::File(_))), "{ended:?}");
+    assert_eq!(full.ended(), ended);
+}

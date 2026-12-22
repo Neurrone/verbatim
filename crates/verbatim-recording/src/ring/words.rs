@@ -19,10 +19,17 @@
 //! `max(written, reserved)` less the capacity, never keeps a torn one; a
 //! slot whose sequence word moved during the copy is torn.
 //!
+//! A [`RingReader`] reads a range of the frames' bytes by the same rule:
+//! `written` (acquire), the range's words up to it (relaxed), an acquire
+//! fence, then `reserved`, and gives only the bytes above `reserved` less
+//! the capacity. How far a copier has read with it is a [`Position`], a word
+//! outside the ring that no writer loads.
+//!
 //! A `loom` model checks these orderings: the frame's (a copy that loaded
 //! `written` holds the frame whole; one that loaded a frame's word loads
-//! its `reserved`) and the panic slot's (a slot whose sequence word did not
-//! move holds what that sequence wrote). It runs with
+//! its `reserved`), the panic slot's (a slot whose sequence word did not
+//! move holds what that sequence wrote) and the range read's (what it gives
+//! while a frame laps it is the ring's bytes at their places). It runs with
 //! `RUSTFLAGS="--cfg loom" cargo test -p verbatim-recording --lib --release
 //! --target-dir target/loom ring::words`; under `cfg(loom)` the model's
 //! atomics and fences stand in for std's through [`Atomic`] and
@@ -32,7 +39,7 @@
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering, fence};
 
-use super::layout::{Layout, MIN_RING_WORDS, RESERVED, START_END, WRITTEN};
+use super::layout::{HEADER_WORDS, Layout, MIN_RING_WORDS, RESERVED, START_END, WRITTEN};
 
 /// A word the writer stores and its fence: std's, or `loom`'s in the
 /// model.
@@ -148,9 +155,9 @@ impl<W: AsRef<[A]>, A: Atomic> Words<W, A> {
 #[cfg(test)]
 thread_local! {
     /// What a test runs after each store the writer makes, on the
-    /// writer's thread: a whole copy, for the tear test. No product code
+    /// writer's thread: a whole copy, for the tear test, or a copier's look. No product code
     /// sets it.
-    pub(super) static BETWEEN_STORES: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+    pub(crate) static BETWEEN_STORES: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
         const { std::cell::RefCell::new(None) };
 }
 
@@ -311,6 +318,118 @@ pub fn copy<S: WordSource + ?Sized>(source: &S) -> Copied {
     Copied { image, slots_after }
 }
 
+/// A run of a ring's bytes, read while its writer may run and found not
+/// overwritten.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Piece {
+    /// The place of its first byte: past the place asked for when the bytes
+    /// there were overwritten before they were read safely.
+    pub at: u64,
+    /// The bytes, a whole number of words.
+    pub bytes: Vec<u8>,
+}
+
+/// Reads the ring's bytes in `source` from the place `from`, a whole number of
+/// words, to the newest whole frame's end, or `most` bytes on where that comes
+/// first, giving those that no writer had begun to overwrite.
+fn read<S: WordSource + ?Sized>(source: &S, layout: &Layout, from: u64, most: u64) -> Piece {
+    let written = source.load(WRITTEN, Ordering::Acquire);
+    let to = written.min(from.saturating_add(most));
+    // What is overwritten already is not read.
+    let from = from.max(layout.overwritten(written));
+    let words: Vec<u64> = (from / 8..to / 8)
+        .map(|at| source.load(layout.index(at), Ordering::Relaxed))
+        .collect();
+    source.acquire();
+    let reserved = source.load(RESERVED, Ordering::Relaxed);
+    let at = from.max(layout.overwritten(reserved));
+    let bytes = (from / 8..)
+        .zip(words)
+        .filter(|&(place, _)| place >= at / 8)
+        .flat_map(|(_, word)| word.to_le_bytes())
+        .collect();
+    Piece { at, bytes }
+}
+
+/// A begun ring's bytes, read while its writer runs, by its copier or by its
+/// process's parent. It is made from the ring's words alone, so it can
+/// reach neither the ring's lock nor the recorder's.
+pub struct RingReader<W, S: ?Sized = [AtomicU64]> {
+    words: W,
+    layout: Layout,
+    source: PhantomData<fn(&S)>,
+}
+
+impl<W: AsRef<S>, S: WordSource + ?Sized> RingReader<W, S> {
+    /// The reader of the ring in the section `words`.
+    ///
+    /// # Errors
+    ///
+    /// The section holds no ring, or one not begun or abandoned.
+    pub fn of(words: W) -> Result<Self, String> {
+        let source = words.as_ref();
+        let start_end = source.load(START_END, Ordering::Acquire);
+        let magic = source.load(0, Ordering::Relaxed);
+        let layout = Layout::of(magic, start_end, source.word_count())?;
+        Ok(Self {
+            words,
+            layout,
+            source: PhantomData,
+        })
+    }
+
+    /// The start region's bytes, which no writer overwrites.
+    #[must_use]
+    pub fn start_region(&self) -> Vec<u8> {
+        let source = self.words.as_ref();
+        (HEADER_WORDS..self.layout.slots)
+            .flat_map(|index| source.load(index, Ordering::Relaxed).to_le_bytes())
+            .collect()
+    }
+
+    /// The place of the newest whole frame's end.
+    #[must_use]
+    pub fn newest(&self) -> u64 {
+        self.words.as_ref().load(WRITTEN, Ordering::Acquire)
+    }
+
+    /// The place below which the ring's bytes may have been overwritten.
+    #[must_use]
+    pub fn overwritten(&self) -> u64 {
+        let reserved = self.words.as_ref().load(RESERVED, Ordering::Relaxed);
+        self.layout.overwritten(reserved)
+    }
+
+    /// Reads from the place `from`, a whole number of words, towards the
+    /// newest whole frame, at most `most` bytes.
+    #[must_use]
+    pub fn read(&self, from: u64, most: u64) -> Piece {
+        read(self.words.as_ref(), &self.layout, from, most)
+    }
+}
+
+/// How far a copier has safely read its ring: one word, which the copier
+/// alone moves and its process looks at. It orders nothing: a look that sees
+/// it late takes the copier to be further behind than it is.
+pub(crate) struct Position(AtomicU64);
+
+impl Position {
+    /// At `place`.
+    pub(crate) const fn new(place: u64) -> Self {
+        Self(AtomicU64::new(place))
+    }
+
+    /// Where it is.
+    pub(crate) fn get(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    /// Moves it to `place`.
+    pub(crate) fn set(&self, place: u64) {
+        self.0.store(place, Ordering::Relaxed);
+    }
+}
+
 /// The `loom` model of the orderings, under `cfg(loom)` only.
 #[cfg(loom)]
 mod model {
@@ -322,7 +441,7 @@ mod model {
     use super::super::layout::{
         HEADER_WORDS, Layout, MIN_SLOT_WORDS, RESERVED, WRITTEN, magic, word,
     };
-    use super::{Atomic, WordSource, Words, copy};
+    use super::{Atomic, WordSource, Words, copy, read};
 
     impl Atomic for AtomicU64 {
         fn load_with(&self, order: Ordering) -> u64 {
@@ -392,6 +511,36 @@ mod model {
             if image[4] == 11 || image[5] == 12 {
                 assert_eq!(image[RESERVED], END, "a word seen, so its reserved");
             }
+        });
+    }
+
+    /// A frame written over a full ring's oldest two words while a range is
+    /// read: each word given is the one written at its place, whether the
+    /// read ended before the new frame, gave the frame, or left off what it
+    /// overwrote.
+    #[test]
+    fn a_range_read_while_a_frame_laps_it_gives_each_places_own_word() {
+        // The ring's words at places 0 to 9: a lap of eight, then the frame.
+        const WORDS: [u64; 10] = [10, 11, 12, 13, 14, 15, 16, 17, 21, 22];
+        model(|| {
+            let layout = Layout::after_start(MIN_SLOT_WORDS, HEADER_WORDS, 60).unwrap();
+            assert_eq!(layout.capacity, 8);
+            let mut held = vec![(WRITTEN, 64), (RESERVED, 64)];
+            held.extend((layout.ring..).zip(WORDS).take(8));
+            let words = section(60, &held);
+            let writer = Arc::clone(&words);
+            let ring = layout.ring;
+            let thread = loom::thread::spawn(move || {
+                let values = [(ring, 21), (ring + 1, 22)].into_iter();
+                Words::<_, AtomicU64>::new(writer).frame(80, values);
+            });
+            let piece = read(&*words, &layout, 0, u64::MAX);
+            thread.join().unwrap();
+            let first = usize::try_from(piece.at / 8).unwrap();
+            let (given, _) = piece.bytes.as_chunks::<8>();
+            let given: Vec<u64> = given.iter().map(|word| u64::from_le_bytes(*word)).collect();
+            assert_eq!(given, WORDS[first..first + given.len()], "from {first}");
+            assert!(given.len() >= 6, "what no frame overwrote is given");
         });
     }
 

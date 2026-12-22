@@ -18,7 +18,7 @@ use super::{Cuts, LoadError, Log, header_of};
 use crate::dump::{CopyRecord, DUMP_FILE, DumpRecord, SectionRecord, ring_file};
 use crate::ids::LogId;
 use crate::line::{Header, Kind, Line};
-use crate::ring::{Frame, FrameKind, parse, unbegun};
+use crate::ring::{Frame, FrameKind, FrameWindow, parse, unbegun};
 
 /// A dump's log, by whether it replays.
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +47,39 @@ pub enum Dumped {
         /// blobs were.
         overwritten: Option<Overwritten>,
     },
+}
+
+impl Dumped {
+    /// The log.
+    #[must_use]
+    pub const fn log(&self) -> &Log {
+        match self {
+            Self::FromStart(log)
+            | Self::FromCheckpoint { log, .. }
+            | Self::NoWholeCheckpoint { log, .. } => log,
+        }
+    }
+}
+
+/// What a `gap` line in the ring, or a frame whose text is no line, does to
+/// its log.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Gaps {
+    /// A `gap` line is kept, and the lines it counts are lost; a text that is
+    /// no line refuses the log: a dump's.
+    Kept,
+    /// The log ends before either: a recording's, which holds every line,
+    /// and whose file may hold zeros inside a line.
+    EndTheLog,
+}
+
+/// What a log ends before.
+#[derive(Debug)]
+pub(super) enum Before {
+    /// The `gap` line numbered so.
+    Gap(NonZeroU64),
+    /// The text numbered so, which is no line, with why.
+    NoLine(NonZeroU64, LoadError),
 }
 
 /// What came of one section of a dump.
@@ -132,6 +165,22 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
     };
     let words: Vec<u64> = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
     let window = parse(&words).map_err(image_error)?;
+    load_window(id, &window, Gaps::Kept).map(|(dumped, _)| dumped)
+}
+
+/// Loads `id`'s log from the frames of `window`, and says what it ends
+/// before, where `gaps` has something end it.
+///
+/// # Errors
+///
+/// As [`load_dump`], from its frames on.
+pub(super) fn load_window(
+    id: LogId,
+    window: &FrameWindow,
+    gaps: Gaps,
+) -> Result<(Dumped, Option<Before>), LoadError> {
+    let image_error = |why: String| LoadError::Image { log: id, why };
+    let mut ended = None;
     let mut store = BTreeMap::new();
     let (header, start) = start_lines(id, &window.start, &mut store)?;
     let last = start.last().map_or(0, |(n, _)| n.get());
@@ -157,8 +206,19 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
                 if newest.is_some_and(|newest| newest >= n.get()) || n.get() <= last {
                     return Err(image_error(format!("line {n} comes after a later line")));
                 }
-                let line = line(id, &frame.bytes, *n)?;
+                let line = match (line(id, &frame.bytes, *n), gaps) {
+                    (Ok(line), _) => line,
+                    (Err(why), Gaps::Kept) => return Err(why),
+                    (Err(why), Gaps::EndTheLog) => {
+                        ended = Some(Before::NoLine(*n, why));
+                        break;
+                    }
+                };
                 let counted = if let Kind::Gap(gap) = &line.kind {
+                    if gaps == Gaps::EndTheLog {
+                        ended = Some(Before::Gap(*n));
+                        break;
+                    }
                     gap.lost.get()
                 } else {
                     0
@@ -203,16 +263,17 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
         }
     }
     if window.from_start {
-        return Ok(Dumped::FromStart(log));
+        return Ok((Dumped::FromStart(log), ended));
     }
-    Ok(match start_points(&log).last() {
+    let dumped = match start_points(&log).last() {
         Some(&start) => Dumped::FromCheckpoint {
             log,
             overwritten,
             start,
         },
         None => Dumped::NoWholeCheckpoint { log, overwritten },
-    })
+    };
+    Ok((dumped, ended))
 }
 
 /// The start region's header and numbered lines, its blobs put in

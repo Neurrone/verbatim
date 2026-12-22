@@ -16,11 +16,23 @@ use crate::recorder::{Appended, InputLine, NumberedLine, Offered, Placed, Role, 
 
 /// A word source over a section that runs `writer` once, just before its
 /// load numbered `at`.
-struct Tearing<'a> {
+pub(crate) struct Tearing<'a> {
     words: &'a [AtomicU64],
     loads: Cell<usize>,
     at: usize,
     writer: RefCell<Option<Box<dyn FnOnce() + 'a>>>,
+}
+
+impl<'a> Tearing<'a> {
+    /// `words`, with `writer` run before load `at`.
+    pub(crate) fn new(words: &'a [AtomicU64], at: usize, writer: Box<dyn FnOnce() + 'a>) -> Self {
+        Self {
+            words,
+            loads: Cell::new(0),
+            at,
+            writer: RefCell::new(Some(writer)),
+        }
+    }
 }
 
 impl WordSource for Tearing<'_> {
@@ -45,10 +57,10 @@ fn text(n: u64) -> Vec<u8> {
     format!("line {n:03}{pad}\n").into_bytes()
 }
 
-type Ring = RingSink<Arc<[AtomicU64]>>;
+pub(crate) type Ring = RingSink<Arc<[AtomicU64]>>;
 
 /// Writes line `n` in `role`, giving where it went.
-fn write(sink: &mut Ring, n: u64, role: Role) -> Placed {
+pub(crate) fn write(sink: &mut Ring, n: u64, role: Role) -> Placed {
     let text = text(n);
     let line = NumberedLine {
         n: NonZeroU64::new(n).unwrap(),
@@ -63,7 +75,7 @@ fn write(sink: &mut Ring, n: u64, role: Role) -> Placed {
 
 /// A begun ring of `words` words with slots of `slot_bytes`, after its
 /// header and lines 1 and 2.
-fn begun(words: usize, slot_bytes: usize) -> (Ring, Arc<[AtomicU64]>) {
+pub(crate) fn begun(words: usize, slot_bytes: usize) -> (Ring, Arc<[AtomicU64]>) {
     let section = section(words);
     let (mut sink, _store) = ring(Arc::clone(&section), slot_bytes).unwrap();
     assert!(matches!(
@@ -83,12 +95,7 @@ fn torn<'a>(
     at: usize,
     writer: Box<dyn FnOnce() + 'a>,
 ) -> (super::super::Copied, usize) {
-    let tearing = Tearing {
-        words: section,
-        loads: Cell::new(0),
-        at,
-        writer: RefCell::new(Some(writer)),
-    };
+    let tearing = Tearing::new(section, at, writer);
     let copied = copy(&tearing);
     (copied, tearing.loads.get())
 }

@@ -123,6 +123,10 @@ crates/verbatim-reader-rules-rewrite/src/rig.rs 2
 # a restore is under way, and the stray a restore supplies, are a scope of
 # the saving thread's, set for the one call and cleared as it ends.
 crates/verbatim-reader-rules-rewrite/src/saved.rs 1
+# reason: why a process's copying ended, set once by its copier and read by the
+# process at its next look; the copier may be stuck in a write, so no message or
+# lock that either waits for can carry it.
+crates/verbatim-recording/src/copying.rs 1
 # reason: the run recording's one lock per process, which every recording
 # thread appends its lines through and which holds only the log's bytes
 # written and its sink (the recording's design, section 8.1); each
@@ -153,6 +157,10 @@ crates/verbatim-recording/src/recorder/log.rs 5
 # the lock is the hand-off between the two, and the frames it orders are
 # the ring's own fact.
 crates/verbatim-recording/src/ring.rs 2
+# reason: how far a copier has safely read its ring, which it alone moves and its
+# process looks at to find an overrun while the copier is stuck in a write, with
+# no lock a writer could wait for.
+crates/verbatim-recording/src/ring/words.rs 1
 # reason: a panic's location reaches the replay's catch only through the
 # panic hook, a plain function apart from the catch; the thread's last
 # location is the hand-off the catch takes.

@@ -166,6 +166,12 @@ impl Layout {
         word(self.capacity).saturating_mul(8)
     }
 
+    /// The place below which a writer that has claimed up to `reserved` may
+    /// have overwritten the ring's bytes.
+    pub(super) fn overwritten(&self, reserved: u64) -> u64 {
+        reserved.saturating_sub(self.capacity_bytes())
+    }
+
     /// The section's index of the ring's word at absolute word offset `at`.
     pub(super) fn index(&self, at: u64) -> usize {
         let within = at.checked_rem(word(self.capacity)).unwrap_or(0);

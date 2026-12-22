@@ -2,7 +2,8 @@
 //! the line types
 //! and their format ([`line`], [`raw`], [`ids`], [`utf16`]), the stamps
 //! hand-offs carry and the recorder neutral code appends through
-//! ([`recorder`]), a process's ring for its trace ([`ring`]), a dump's
+//! ([`recorder`]), a process's ring for its trace ([`ring`]) and its copy in
+//! files ([`copying`]), a dump's
 //! names, record and pruning ([`dump`]), the files that stay beside a
 //! recording's database ([`extra`]), the loader
 //! ([`load`]), what a loaded log's threads ended with, for tests of real
@@ -23,6 +24,7 @@
 //! - Raw values keep the type they came as; a float is its IEEE 754 bits; a string from outside is `Utf16`, whose unpaired surrogates a buffered value would refuse, so no kind's content is decoded through one. A hand-off's item is the JSON text its own `Serialize` wrote (`line::Json`), never a `serde_json::Value`.
 //! - The loader owns the rules for what a log, a store file and a folder may hold: a store file is good when it exists and its bytes hash to its name; a torn line is accepted only as the last line before the trailing segments that hold no content; and each thread's lines keep to its spans, an input, its calls and their callbacks, and its loop's end (`load/spans.rs`, `docs/design/complete-recordings.md`). A thread whose loop has no `over` line loads, since a process may end at any line; a `due` or `refused` line out of its place is the replay's to list. It refuses once, so a replay sees only loaded types.
 //! - A recorder hands its sink each line with its number and whether it is an input line, and keeps the place of the thread's last input line in the thread's entry, so a `panic` line names it and a ring copies it into a panic slot. A ring's frames carry the recorder's numbers, so `load::load_dump` checks its own numbering against them. `ring::words` is the crate's one module of hand-written concurrency, the ring's seqlock and panic slots (Dickson, 2026-12-20); nothing else touches a ring's words.
+//! - A ring is copied to files by `copying`, used by tests only so far: a copier reads it through a `ring::RingReader`, which can reach no lock a writer takes, so no writer waits for it; and `load::load_frames` takes a log so copied for whole only where its frames run unbroken by the ring's own numbers to a quit's `stopped` line or to the end its parent's rest gives, never by a file's length.
 //! - `finalize::finalize` is idempotent. `seal::seal` orders lines of different processes by the pipes' edges first, so a `receive` is written only after its `send`, then by time, with the process's id breaking a tie.
 //! - Limits: calls `verbatim-ia2` and `verbatim-win32` make below the Windows platform's own methods are not written, each method being one `call` with the facts it read; and the extension kinds (`guest`, `import`, `limit`, `guest_end`) come with the extensions phase's hosts.
 
@@ -48,6 +50,7 @@
 pub mod account;
 pub use verbatim_windows_calls::blob;
 pub mod closes;
+pub mod copying;
 pub mod dump;
 pub mod extra;
 pub mod files;

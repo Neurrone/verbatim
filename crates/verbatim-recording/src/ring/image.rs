@@ -5,9 +5,9 @@
 use std::num::NonZeroU64;
 
 use super::layout::{
-    FRAME_HEAD, KIND_BLOB, KIND_HEADER, KIND_LINE, Layout, NOT_BEGUN, RESERVED, SLOT_COPIED,
-    SLOT_HEAD, SLOT_NOT_IN_RING, SLOT_OVERWRITTEN, SLOT_TOO_LONG, START_END, WRITTEN, frame_words,
-    unpacked, word,
+    FRAME_HEAD, HEADER_WORDS, KIND_BLOB, KIND_HEADER, KIND_LINE, Layout, NOT_BEGUN, RESERVED,
+    SLOT_COPIED, SLOT_HEAD, SLOT_NOT_IN_RING, SLOT_OVERWRITTEN, SLOT_TOO_LONG, START_END, WRITTEN,
+    frame_words, unpacked, word,
 };
 use super::words::Copied;
 use crate::blob::Hash;
@@ -89,30 +89,60 @@ pub(crate) fn parse(image: &[u64]) -> Result<Window, String> {
     })
 }
 
-/// The start region's frames, which fill it exactly, numbered from 0.
-fn start_region(image: &[u64], layout: &Layout) -> Result<Vec<Frame>, String> {
+/// Frames read forward, one after another.
+pub(crate) struct Run {
+    /// The frames, whole and each numbered after the one before.
+    pub(crate) frames: Vec<Frame>,
+    /// The words they take.
+    pub(crate) words: usize,
+    /// Why what follows them is no next frame; none at the words' end.
+    pub(crate) broken: Option<String>,
+}
+
+/// The frames `words` begin with, the first numbered `next` where that is
+/// known.
+pub(crate) fn run(words: &[u64], mut next: Option<u64>) -> Run {
     let mut frames = Vec::new();
-    let mut at = super::layout::HEADER_WORDS;
-    while at < layout.slots {
+    let mut at = 0_usize;
+    let broken = loop {
+        let Some(rest) = words.get(at..).filter(|rest| !rest.is_empty()) else {
+            break None;
+        };
         let read = |k: u64| {
             usize::try_from(k)
                 .ok()
-                .and_then(|k| at.checked_add(k))
-                .filter(|&index| index < layout.slots)
-                .and_then(|index| image.get(index).copied())
+                .and_then(|index| rest.get(index).copied())
         };
-        let (frame, count) = frame(&read, word(layout.slots.saturating_sub(at)), None)?;
-        if frame.seq != word(frames.len()) {
-            return Err(format!(
-                "start frame {} is numbered {}",
-                frames.len(),
-                frame.seq
-            ));
+        let (frame, count) = match frame(&read, word(rest.len()), None) {
+            Ok(read) => read,
+            Err(why) => break Some(why),
+        };
+        if let Some(next) = next
+            && frame.seq != next
+        {
+            break Some(format!("frame {} comes where {next} is next", frame.seq));
         }
-        frames.push(frame);
+        next = frame.seq.checked_add(1);
         at = at.saturating_add(count);
+        frames.push(frame);
+    };
+    Run {
+        frames,
+        words: at,
+        broken,
     }
-    Ok(frames)
+}
+
+/// The start region's frames, which fill it exactly, numbered from 0.
+fn start_region(image: &[u64], layout: &Layout) -> Result<Vec<Frame>, String> {
+    let region = image
+        .get(HEADER_WORDS..layout.slots)
+        .ok_or("the image ends inside its start region")?;
+    let run = run(region, Some(0));
+    match run.broken {
+        None => Ok(run.frames),
+        Some(why) => Err(format!("the start region: {why}")),
+    }
 }
 
 /// The ring's whole frames between `max(written, reserved)` less the
@@ -123,9 +153,7 @@ fn window(
     written: u64,
     reserved: u64,
 ) -> Result<(Vec<Frame>, bool), String> {
-    let lower = written
-        .max(reserved)
-        .saturating_sub(layout.capacity_bytes());
+    let lower = layout.overwritten(written.max(reserved));
     let at_word = |at: u64| image.get(layout.index(at)).copied();
     let mut frames: Vec<Frame> = Vec::new();
     let mut end = written;

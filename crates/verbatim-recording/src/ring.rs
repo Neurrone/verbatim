@@ -24,7 +24,8 @@
 //!
 //! The ring's stores and the copy are the one module of hand-written
 //! concurrency ([`words`]); the loader reads a copy ([`image`],
-//! [`crate::load::load_dump`]).
+//! [`crate::load::load_dump`]). A [`RingReader`] reads the frames' bytes in
+//! pieces while the writer runs ([`crate::copying`]).
 //!
 //! Limits: a blob is written each time it is stored, since the ring keeps
 //! no set of what it holds; a blob longer than the ring stops recording,
@@ -43,7 +44,7 @@ use crate::recorder::{
     Appended, InputLine, Losses, NumberedLine, Offered, Placed, Role, Sink, Store, Window,
 };
 
-pub(crate) use image::{Frame, FrameKind, parse};
+pub(crate) use image::{Frame, FrameKind, Window as FrameWindow, parse, run};
 pub use image::{Held, Input, Slot, Slots, parse_slots, unbegun};
 use layout::{
     FRAME_HEAD, HEADER_WORDS, KIND_BLOB, KIND_HEADER, KIND_LINE, Layout, MAX_SLOT_WORDS,
@@ -51,7 +52,10 @@ use layout::{
     magic, packed, word,
 };
 pub use layout::{SLOT_BYTES, SLOTS};
-pub use words::{Copied, WordSource, copy};
+#[cfg(test)]
+pub(crate) use words::BETWEEN_STORES;
+pub(crate) use words::Position;
+pub use words::{Copied, Piece, RingReader, WordSource, copy};
 
 /// A ring's writing state, under its lock.
 struct Writer<W> {
@@ -386,4 +390,4 @@ impl<W: AsRef<[AtomicU64]> + Send> Store for RingStore<W> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

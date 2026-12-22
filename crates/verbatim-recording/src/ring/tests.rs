@@ -2,7 +2,7 @@
 //! wrap and the numbers it overwrote, images no writer leaves, and the panic slots.
 
 mod sections;
-mod tearing;
+pub(crate) mod tearing;
 mod window;
 
 use crate::recorder::route::Route;
@@ -24,13 +24,13 @@ use crate::start::{CoreStart, FileRead, Start};
 use crate::utf16::Utf16;
 
 /// The log every test writes.
-const CORE: LogId = LogId::Core {
+pub(crate) const CORE: LogId = LogId::Core {
     pid: NonZeroU32::MIN,
     generation: NonZeroU32::MIN,
 };
 
 /// A section of `words` zeros.
-pub(super) fn section(words: usize) -> Arc<[AtomicU64]> {
+pub(crate) fn section(words: usize) -> Arc<[AtomicU64]> {
     (0..words).map(|_| AtomicU64::new(0)).collect()
 }
 

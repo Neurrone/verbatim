@@ -39,6 +39,7 @@
 mod blobs;
 mod check;
 mod dump;
+mod frames;
 mod given;
 mod parts;
 mod queues;
@@ -61,6 +62,7 @@ use crate::markers::MARKERS;
 pub use blobs::{BLOBS, BlobSource};
 use check::check;
 pub use dump::{Dumped, Overwritten, Section, load_dump, load_dump_folder};
+pub use frames::{FramesLog, Short, load_frames};
 pub use start::{Unusable, start_points, usable};
 
 /// One process's log, loaded.
