@@ -6,7 +6,7 @@
 //! the video. The account is written into the token and renamed
 //! `recorder.jsonl`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -17,12 +17,14 @@ use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::account::{
     Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed,
 };
-use verbatim_recording::copying::LOGS;
+use verbatim_recording::copying::{LOGS, Rest, stop_finished};
 use verbatim_recording::extra::Extra;
 use verbatim_recording::finalize::{Recorded, exit_codes, finalize, started};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Exit;
-use verbatim_recording::load::{Folder, FramesLog, frames_logs, load_recorded, process_of};
+use verbatim_recording::load::{
+    Folder, FramesLog, frames_logs, load_recorded, process_of, startless,
+};
 use verbatim_recording_db::{FolderState, SealedFolder, Unsealed};
 use verbatim_win32::token::Token;
 
@@ -68,6 +70,9 @@ pub enum Running {
     WaitUntil(Instant),
     /// Refuses the whole folder: the finalize command's.
     Refuse,
+    /// Finalizes it as one that ends at the recording's stop, which its process
+    /// ran on past.
+    Stopped,
 }
 
 /// How the guardian's own exit is learnt: from its handle while the
@@ -122,7 +127,7 @@ pub fn finalize_folder(
 }
 
 /// Finalizes every log of `folder` whose process has ended, waiting for the
-/// running ones as `running` says. Refusing, a running or unknown process
+/// running ones as `running` says, or, at a stop, every log. Refusing, a running or unknown process
 /// refuses the whole folder, finalizing nothing. Each is read once every
 /// process waited for has ended, since a log's rest is saved by its parent.
 fn finalize_logs(
@@ -169,25 +174,39 @@ fn finalize_logs(
                 ));
             }
         }
+        Running::Stopped => {}
     }
+    let stopped = matches!(running, Running::Stopped);
     let mut processes = BTreeMap::new();
     let mut logs: Vec<Recorded> = Vec::new();
+    let mut ran_on = BTreeSet::new();
     for (id, process, state) in states {
-        let left = match state {
-            ProcessState::Ended => match load_recorded(&folder, id) {
-                Ok(FramesLog::Loaded { log, short }) => {
-                    processes.insert(id, process);
-                    logs.push(Recorded { log: *log, short });
-                    continue;
-                }
-                Ok(FramesLog::Empty) => Outcome::Empty,
-                Ok(FramesLog::NotRecorded) => Outcome::NotRecorded,
-                Err(why) => Outcome::Refused(why.to_string()),
-            },
+        let runs = match state {
+            ProcessState::Ended => false,
+            ProcessState::Running(_) if stopped => true,
             ProcessState::Running(_) => {
-                Outcome::Left("its process still ran at the deadline".to_owned())
+                let why = "its process still ran at the deadline".to_owned();
+                outcomes.insert(id, Outcome::Left(why));
+                continue;
             }
-            ProcessState::Unknown(why) => Outcome::Left(why),
+            ProcessState::Unknown(why) => {
+                outcomes.insert(id, Outcome::Left(why));
+                continue;
+            }
+        };
+        let left = match load_recorded(&folder, id, stopped) {
+            Ok((FramesLog::Loaded { log, short }, rest)) => {
+                // Its process may have ended since the stop.
+                if runs || rest == Some(Rest::Stopped) {
+                    ran_on.insert(id);
+                }
+                processes.insert(id, process);
+                logs.push(Recorded { log: *log, short });
+                continue;
+            }
+            Ok((FramesLog::Empty, _)) => Outcome::Empty,
+            Ok((FramesLog::NotRecorded, _)) => Outcome::NotRecorded,
+            Err(why) => Outcome::Refused(why.to_string()),
         };
         outcomes.insert(id, left);
     }
@@ -198,13 +217,18 @@ fn finalize_logs(
     }
     let logs = logs.into_iter().map(|recorded| {
         let id = recorded.log.id;
-        let exit = exit_of(id, processes.get(&id), &codes, guardian);
-        let exits = format!("{exit:?}");
+        let exit = if ran_on.contains(&id) {
+            Exit::RanOn
+        } else {
+            exit_of(id, processes.get(&id), &codes, guardian)
+        };
         let Recorded { log, short } = finalize(recorded, exit, now);
         let outcome = Outcome::Finalized {
             short,
             before: log.lacks.map(|lacks| lacks.count),
-            exit: exits,
+            // No replay runs the guardian.
+            startless: id != LogId::Guardian && startless(&log),
+            exit: format!("{exit:?}"),
         };
         outcomes.insert(id, outcome);
         log
@@ -380,7 +404,7 @@ fn exit_of(
 }
 
 /// `--finalize <folder>`: takes the folder's token, refuses a folder that
-/// is done or still written, and finishes it without waiting. A folder that
+/// is done or still written, which one whose recording was stopped is not, and finishes it without waiting. A folder that
 /// could not be sealed is an error; one sealed with files left over is not,
 /// since its recording is whole.
 pub fn finalize_command(folder: &Path) -> Result<(), String> {
@@ -402,7 +426,12 @@ pub fn finalize_command(folder: &Path) -> Result<(), String> {
     if done.exists() {
         return finished();
     }
-    match finalize_folder(folder, &GuardianExit::NotHeld, Running::Refuse)? {
+    let running = match stop_finished(&folder.join(LOGS)) {
+        Ok(true) => Running::Stopped,
+        Ok(false) => Running::Refuse,
+        Err(error) => return Err(format!("{}: {error}", folder.display())),
+    };
+    match finalize_folder(folder, &GuardianExit::NotHeld, running)? {
         // Nothing was finalized, so there is nothing to account for.
         Ready::Unsealed(_, Err(why)) => Err(why),
         ready @ (Ready::Sealed(_) | Ready::Unsealed(_, Ok(_))) => {
@@ -436,12 +465,15 @@ mod tests {
 
     use verbatim_log::LineKind;
     use verbatim_process::guardian::job::{Access, ProcessHandle};
-    use verbatim_recording::copying::{Copying, LOGS, copy, frames_file, save_rest};
+    use verbatim_process::recording::args::Level;
+    use verbatim_process::recording::link::{RecorderLink, RecorderStart};
+    use verbatim_recording::copying::{Copying, LOGS, Rest, copy, frames_file, save_rest};
     use verbatim_recording::ids::LogId;
     use verbatim_recording::line::{
-        Apartment, Header, Kind, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION,
+        Apartment, Exit, Header, Kind, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION,
         VideoStart, Windows,
     };
+    use verbatim_recording::load::{Ending, FramesLog, load_recorded};
     use verbatim_recording::recorder::Recorder;
     use verbatim_recording::recorder::route::Route;
     use verbatim_recording::recorder::testing::TestLines as _;
@@ -463,23 +495,28 @@ mod tests {
     /// copied by the product's copier and its rest saved where `rest`. It says
     /// that it launched outpost 9, which has no log.
     fn copied(folder: &TempFolder, generation: u32, created: u64, rest: bool) -> LogId {
-        copied_after(folder, generation, created, rest, (0, true))
+        let rest = rest.then_some(Rest::Ended);
+        copied_after(folder, core(generation), created, rest, (0, true))
     }
 
-    /// [`copied`], its copying begun after `before` lines, and with none written
-    /// after it unless it `launches`.
+    /// The log of a Core of `generation`, this test's own process.
+    fn core(generation: u32) -> LogId {
+        LogId::Core {
+            pid: NonZeroU32::new(std::process::id()).unwrap(),
+            generation: NonZeroU32::new(generation).unwrap(),
+        }
+    }
+
+    /// The log `id`, as [`copied`] has it, its copying begun after `before` lines,
+    /// with none written after it unless it `launches`, and saved to `rest`.
     fn copied_after(
         folder: &TempFolder,
-        generation: u32,
+        id: LogId,
         created: u64,
-        rest: bool,
+        rest: Option<Rest>,
         (before, launches): (u64, bool),
     ) -> LogId {
         let pid = NonZeroU32::new(std::process::id()).unwrap();
-        let id = LogId::Core {
-            pid,
-            generation: NonZeroU32::new(generation).unwrap(),
-        };
         let header = Header {
             version: VERSION,
             commit: "x".to_owned(),
@@ -529,8 +566,8 @@ mod tests {
         }
         let make = || std::fs::File::create_new(logs(folder).join(frames_file(id)));
         assert_eq!(copy(copying, make, || drop(held.take())), None);
-        if rest {
-            save_rest(&reader(), &logs(folder), id).unwrap();
+        if let Some(rest) = rest {
+            save_rest(&reader(), &logs(folder), id, rest).unwrap();
         }
         id
     }
@@ -783,11 +820,15 @@ mod tests {
     fn a_log_begun_in_mid_run_says_what_it_lacks_and_an_empty_one_fails_nothing() {
         let folder = TempFolder::new("finalize-mid-run");
         let before = created().saturating_sub(1);
-        copied_after(&folder, 1, before, true, (4, true));
-        copied_after(&folder, 2, before, true, (4, false));
+        let ended = Some(Rest::Ended);
+        copied_after(&folder, core(1), before, ended, (4, true));
+        copied_after(&folder, core(2), before, ended, (4, false));
         assert_eq!(super::finalize_command(folder.path()), Ok(()));
         let account = account(&folder);
-        assert!(account.contains(r#""short":null,"before":4,"#), "{account}");
+        assert!(
+            account.contains(r#""short":null,"before":4,"startless":true,"#),
+            "{account}"
+        );
         assert!(account.contains(r#""outcome":"empty""#), "{account}");
         let database = folder.path().join(verbatim_recording_db::DATABASE);
         let sealed = verbatim_recording_db::load(&database).unwrap();
@@ -796,6 +837,83 @@ mod tests {
             .iter()
             .map(|log| log.lacks.map(|lacks| (lacks.first.get(), lacks.count)));
         assert_eq!(lacks.collect::<Vec<_>>(), [Some((3, 4))]);
+    }
+
+    /// A recording that was stopped is sealed though its processes run on, each
+    /// log ending at the stop, whole where its rest was saved and short where it
+    /// was not, and one whose process ended before the stop with that. Until the
+    /// guardian has saved its own rest, last of all, the folder is refused; and a
+    /// rest saved for a stop that is not finished proves no end of a process that
+    /// was killed since.
+    #[test]
+    fn a_stopped_recording_is_sealed_while_its_processes_run() {
+        let folder = TempFolder::new("finalize-stopped");
+        let (runs, ended) = (created(), created().saturating_sub(1));
+        let (stop, all) = (Some(Rest::Stopped), (0, true));
+        copied_after(&folder, core(1), runs, stop, all);
+        copied_after(&folder, core(2), runs, None, all);
+        copied_after(&folder, core(3), ended, Some(Rest::Ended), all);
+        copied_after(&folder, core(4), ended, stop, all);
+        let refused = super::finalize_command(folder.path());
+        assert!(
+            refused
+                .as_ref()
+                .is_err_and(|why| why.contains("still runs")),
+            "{refused:?}"
+        );
+        assert!(matches!(
+            load_recorded(&logs(&folder), core(4), false),
+            Ok((FramesLog::Loaded { short: Some(_), .. }, None))
+        ));
+
+        copied_after(&folder, LogId::Guardian, runs, stop, all);
+        assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        let database = folder.path().join(verbatim_recording_db::DATABASE);
+        let sealed = verbatim_recording_db::load(&database).unwrap();
+        let mut ends = Vec::new();
+        for log in &sealed.logs {
+            let cut = (log.lines.iter()).any(|line| matches!(line.line.kind, Kind::Cut(_)));
+            let Ending::Finalized { exit } = log.ending else {
+                panic!("{} has no end", log.id);
+            };
+            ends.push((log.id, cut, exit));
+        }
+        ends.sort_by_key(|(id, ..)| *id);
+        let wanted = [
+            (LogId::Guardian, false, Exit::RanOn),
+            (core(1), false, Exit::RanOn),
+            (core(2), true, Exit::RanOn),
+            (core(3), false, Exit::Unknown),
+            (core(4), false, Exit::RanOn),
+        ];
+        assert_eq!(ends, wanted, "{}", account(&folder));
+    }
+
+    /// The recording process, told of a stop, seals and ends while the guardian
+    /// and the recorded processes, here this test's own, run on.
+    #[test]
+    fn a_recording_process_told_of_a_stop_seals_while_the_guardian_runs() {
+        let folder = TempFolder::new("record-stopped");
+        let runs = created();
+        for id in [core(1), LogId::Guardian] {
+            copied_after(&folder, id, runs, Some(Rest::Stopped), (0, true));
+        }
+        let link = RecorderLink::new().unwrap();
+        link.stop.set().unwrap();
+        let start = RecorderStart {
+            folder: folder.path().to_owned(),
+            level: Level::Detailed,
+            guardian: ProcessHandle::own().unwrap(),
+            ready: link.ready,
+            video_running: link.video_running,
+            stop: link.stop,
+        };
+        assert_eq!(crate::record::run(start), Ok(()));
+        let database = folder.path().join(verbatim_recording_db::DATABASE);
+        let sealed = verbatim_recording_db::load(&database).unwrap();
+        let ran_on = Ending::Finalized { exit: Exit::RanOn };
+        let ends: Vec<_> = sealed.logs.iter().map(|log| log.ending).collect();
+        assert_eq!(ends, [ran_on; 2], "{}", account(&folder));
     }
 
     /// A second finalizer of a folder, as a second recording process or the

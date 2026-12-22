@@ -178,6 +178,7 @@ fn every_kind_reads_back_as_written() {
         Kind::End(End {
             exit: Exit::Unknown,
         }),
+        Kind::End(End { exit: Exit::RanOn }),
         Kind::Key(KeyRecord {
             seq: Some(4),
             arrived: 10,

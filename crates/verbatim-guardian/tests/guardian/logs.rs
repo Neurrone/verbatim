@@ -371,7 +371,7 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
         "{log:#?}"
     );
     let logs = recording.join(verbatim_recording::copying::LOGS);
-    let recorded = load_recorded(&logs, LogId::Guardian).expect("its recording loads");
+    let (recorded, _) = load_recorded(&logs, LogId::Guardian, false).expect("its recording loads");
     let FramesLog::Loaded { log, short } = recorded else {
         panic!("its log: {recorded:?}");
     };

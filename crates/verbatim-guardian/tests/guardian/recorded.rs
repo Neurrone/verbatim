@@ -68,7 +68,7 @@ const CRASHED: u32 = 0xC000_0005;
 /// Core's end of the pipe and every other told to; and a process that was killed
 /// or crashed ended none. A reader Core did not live to read the exit of ended
 /// by itself where its log holds its last line, and none says otherwise. None
-/// too of a process ended by a code of its own.
+/// too of a process ended by a code of its own, or one a stop left running.
 fn ended_its_loops(log: &Log) -> Option<bool> {
     let mut ends = closes(log);
     let quits = |main: &[String]| main.last().is_some_and(|end| end == "Quit");
@@ -83,7 +83,7 @@ fn ended_its_loops(log: &Log) -> Option<bool> {
         }
         Exit::Code(0) => {}
         Exit::Unknown if ends.get(threads::MAIN).is_some_and(|main| quits(main)) => {}
-        Exit::Code(_) | Exit::Unknown => return None,
+        Exit::Code(_) | Exit::Unknown | Exit::RanOn => return None,
     }
     if let LogId::Core { .. } = log.id {
         assert_eq!(ends[threads::CORE], ["Exit", "Quit"]);

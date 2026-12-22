@@ -14,7 +14,7 @@ use verbatim_process::recording::args::{GenerationRecording, Level, Record, Reco
 use verbatim_process::recording::copier::Copier;
 use verbatim_process::recording::link::RecorderLink;
 use verbatim_process::recording::start::{Build, Starting, start_over};
-use verbatim_recording::copying::LOGS;
+use verbatim_recording::copying::{LOGS, Rest};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Apartment, ExitLine, Got};
 use verbatim_recording::recorder::{self, Carrier, GuardianLines as _, Recorder, carrier};
@@ -178,7 +178,7 @@ impl GuardianRecording {
             return None;
         };
         let (copying, logs) = (copier.copying(), folder.join(LOGS));
-        Some(move || copying.save_rest(&logs, LogId::Guardian))
+        Some(move || copying.save_rest(&logs, LogId::Guardian, Rest::Ended))
     }
 
     /// The run's recording's folder; none when it does not record.

@@ -8,7 +8,7 @@ use super::{
 use crate::finalize::{Recorded, finalize};
 use crate::ids::{Dir, LogId};
 use crate::line::{Cut, Exit, Kind, Line, Receive, Sent, StopWhy, Stopped, VideoStart};
-use crate::load::{Folder, Lacks, load_log};
+use crate::load::{Ending, Folder, Lacks, load_log};
 use crate::seal::{SealError, seal};
 
 /// Core's and an outpost's logs, where the outpost receives Core's message
@@ -99,8 +99,8 @@ fn sealing_orders_by_the_pipes_before_the_clock() {
 }
 
 /// A message received whose sender's log lacks its `send` is refused where
-/// that log holds a later one or is not cut, and accepted where it was cut
-/// before it, or where the sender was not recorded.
+/// that log holds a later one or is not cut, and accepted where it was cut or
+/// its recording stopped before it, or where the sender was not recorded.
 #[test]
 fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last() {
     let mut folder = exchange(100, 90);
@@ -113,6 +113,10 @@ fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last(
     let later = refusal(&folder);
     folder.logs[0].lines.remove(at);
     assert_eq!(refusal(&folder), later, "no line says that it was cut");
+    let ended = folder.logs[0].ending;
+    folder.logs[0].ending = Ending::Finalized { exit: Exit::RanOn };
+    seal(&folder, VideoStart::None).unwrap();
+    folder.logs[0].ending = ended;
     let last = folder.logs[0].lines.last_mut().unwrap();
     last.line.kind = Kind::Cut(Cut {
         why: "its rest was not saved".to_owned(),

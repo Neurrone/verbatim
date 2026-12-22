@@ -162,7 +162,7 @@ impl<W> std::fmt::Debug for Copier<W> {
 mod tests {
     use std::num::NonZeroU32;
 
-    use verbatim_recording::copying::{rest_file, save_rest};
+    use verbatim_recording::copying::{Rest, rest_file, save_rest};
     use verbatim_recording::line::Json;
     use verbatim_recording::load::{FramesLog, load_frames, start_points};
     use verbatim_recording::memory::Memory;
@@ -207,8 +207,8 @@ mod tests {
         }
         drop(copier);
         thread.join().unwrap();
-        save_rest(&reader(), &folder, id).unwrap();
-        let (file, rest) = (read(frames_file(id)), read(rest_file(id)));
+        save_rest(&reader(), &folder, id, Rest::Ended).unwrap();
+        let (file, rest) = (read(frames_file(id)), read(rest_file(id, Rest::Ended)));
         let FramesLog::Loaded { log, short } = load_frames(id, &file, Some(&rest)).unwrap() else {
             panic!("its start is in");
         };

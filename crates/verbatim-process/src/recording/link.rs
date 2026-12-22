@@ -1,15 +1,19 @@
 //! What joins the guardian to the recording process:
 //! the recording process's
 //! internal command line, `--folder <path> --level <level> --handles
-//! <guardian>,<ready>,<video_running>`, with the three handles it
+//! <guardian>,<ready>,<video_running>,<stop>`, with the four handles it
 //! inherits, made by the guardian ([`RecorderLink`]) and taken once by the
 //! recording process ([`RecorderStart`]). No pipe joins them, and no
 //! message of Core's protocol.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
+
+use windows::Win32::Foundation::WAIT_OBJECT_0;
+use windows::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 
 use super::args::Level;
 use crate::arguments::quote;
@@ -37,6 +41,9 @@ pub struct RecorderLink {
     pub ready: Signal,
     /// Set by the recording process while its video runs; manual-reset.
     pub video_running: Signal,
+    /// Set by the guardian to end the recording while Verbatim runs on, once
+    /// every log's rest is saved; manual-reset.
+    pub stop: Signal,
 }
 
 impl RecorderLink {
@@ -50,11 +57,12 @@ impl RecorderLink {
             guardian: ProcessHandle::own()?,
             ready: Signal::new()?,
             video_running: Signal::new()?,
+            stop: Signal::new()?,
         })
     }
 
     /// Starts the recording process `exe` over `folder` at `level`, in no
-    /// job of its own, inheriting the three handles and this process's
+    /// job of its own, inheriting the four handles and this process's
     /// standard handles: its handle and process id.
     ///
     /// # Errors
@@ -70,6 +78,7 @@ impl RecorderLink {
             self.guardian.handle().owned(),
             self.ready.handle(),
             self.video_running.handle(),
+            self.stop.handle(),
         ];
         let values: Vec<String> = inherited
             .iter()
@@ -100,6 +109,37 @@ pub struct RecorderStart {
     pub ready: Signal,
     /// Set while the video runs.
     pub video_running: Signal,
+    /// Set to end the recording while the guardian runs on.
+    pub stop: Signal,
+}
+
+/// How a recording ended, as its recording process is told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordingEnd {
+    /// It was stopped, and Verbatim runs on.
+    Stopped,
+    /// The guardian ended.
+    GuardianEnded,
+}
+
+/// Waits for the recording's end: `stop` set, or the exit of `guardian`.
+///
+/// # Errors
+///
+/// The wait's error.
+pub fn wait_end(stop: &Signal, guardian: &ProcessHandle) -> std::io::Result<RecordingEnd> {
+    let handles = [
+        crate::raw(stop.handle()),
+        crate::raw(guardian.handle().owned()),
+    ];
+    // SAFETY: handles both borrowed values own, open across the wait.
+    let woken = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+    // Of two that are signalled the first is given.
+    match woken.0.checked_sub(WAIT_OBJECT_0.0) {
+        Some(0) => Ok(RecordingEnd::Stopped),
+        Some(1) => Ok(RecordingEnd::GuardianEnded),
+        _ => Err(std::io::Error::last_os_error()),
+    }
 }
 
 /// What the recording process was asked to do.
@@ -160,10 +200,10 @@ impl RecorderCommand {
                     .map_err(|error| {
                         RecorderRefused(format!("handles that are not numbers: {error}"))
                     })?;
-                let [guardian, ready, video_running] = values[..] else {
-                    return Err(refused("not three handles"));
+                let [guardian, ready, video_running, stop] = values[..] else {
+                    return Err(refused("not four handles"));
                 };
-                if guardian == ready || ready == video_running || guardian == video_running {
+                if BTreeSet::from([guardian, ready, video_running, stop]).len() != 4 {
                     return Err(refused("a handle named twice"));
                 }
                 let open = |error: std::io::Error| {
@@ -175,12 +215,15 @@ impl RecorderCommand {
                 let ready = unsafe { Signal::inherited(ready) }.map_err(open)?;
                 // SAFETY: as above.
                 let video_running = unsafe { Signal::inherited(video_running) }.map_err(open)?;
+                // SAFETY: as above.
+                let stop = unsafe { Signal::inherited(stop) }.map_err(open)?;
                 Ok(Self::Record(RecorderStart {
                     folder: PathBuf::from(folder),
                     level,
                     guardian,
                     ready,
                     video_running,
+                    stop,
                 }))
             }
             _ => Err(refused(
@@ -193,6 +236,15 @@ impl RecorderCommand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stop ends the recording while its guardian runs on.
+    #[test]
+    fn a_stop_ends_a_recording_whose_guardian_runs() {
+        let link = RecorderLink::new().unwrap();
+        link.stop.set().unwrap();
+        let end = wait_end(&link.stop, &link.guardian).unwrap();
+        assert_eq!(end, RecordingEnd::Stopped);
+    }
 
     /// The finalize command's folder is made absolute; anything else that
     /// is not the guardian's line is refused.

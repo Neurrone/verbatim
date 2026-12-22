@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
-use verbatim_recording::copying::{LOGS, save_rest};
+use verbatim_recording::copying::{LOGS, Rest, save_rest};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::ring::RingReader;
 use verbatim_win32::section::Section;
@@ -191,6 +191,6 @@ impl Traced {
     /// The section cannot be mapped or holds no ring, or as [`save_rest`].
     pub fn save_rest(&self, folder: &Path) -> io::Result<()> {
         let ring = RingReader::of(self.section().map()?).map_err(io::Error::other)?;
-        save_rest(&ring, &folder.join(LOGS), self.log())
+        save_rest(&ring, &folder.join(LOGS), self.log(), Rest::Ended)
     }
 }

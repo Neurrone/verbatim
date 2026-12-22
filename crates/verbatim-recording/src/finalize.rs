@@ -8,7 +8,8 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use crate::ids::{LogId, ObjectId, ReaderRole};
 use crate::line::{
-    Cut, End, Exit, ExitLine, GenerationLine, Got, Kind, Line, Origin, Part, Returned, Sent, Typed,
+    Cut, End, Exit, ExitLine, GenerationLine, Got, Kind, Line, Origin, Part, Returned, Sent,
+    StopWhy, Stopped, Typed,
 };
 use crate::load::{Ending, Log, Numbered};
 use verbatim_windows_calls::api::{Call, ProcessCall};
@@ -23,14 +24,21 @@ pub struct Recorded {
 }
 
 /// Adds the last lines of `recorded`, whose process ended with `exit`, at `now`
-/// on the run's clock.
+/// on the run's clock: `end`, which says how the log's recording ended, with its
+/// process or at a stop, after a `cut` where it ended early.
 ///
-/// One that ended with code 0 quit, which its log says last: a whole log that
+/// One whose log says that it quit did not run on, though the stop came as it
+/// quit. One that ended with code 0 quit, which its log says last: a whole log that
 /// does not is of a process that another program ended, and is short.
 #[must_use]
 pub fn finalize(recorded: Recorded, exit: Exit, now: u64) -> Recorded {
     let Recorded { mut log, short } = recorded;
     let quits = |line: &Numbered| matches!(line.line.kind, Kind::Stopped(_));
+    let quit = Kind::Stopped(Stopped { why: StopWhy::Quit });
+    let exit = match exit {
+        Exit::RanOn if log.lines.iter().any(|line| line.line.kind == quit) => Exit::Unknown,
+        exit @ (Exit::Code(_) | Exit::Unknown | Exit::RanOn) => exit,
+    };
     let short = short.or_else(|| {
         (exit == Exit::Code(0) && !log.lines.iter().any(quits))
             .then(|| "its process ended with code 0, and no line says that it quit".to_owned())

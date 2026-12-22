@@ -70,6 +70,9 @@ pub enum Outcome {
         /// How many lines its process wrote before its recording began in
         /// mid-run; none where it was recorded from its start.
         before: Option<u64>,
+        /// Whether no replay can start in it: it lacks its process's start,
+        /// and holds no checkpoint one may start at.
+        startless: bool,
         /// Its process's exit.
         exit: String,
     },
@@ -170,8 +173,27 @@ pub struct Skipped {
     pub why: String,
 }
 
+impl LogOutcome {
+    /// Why the log is not whole or cannot be replayed; none for one that is and
+    /// can.
+    #[must_use]
+    pub fn fault(&self) -> Option<String> {
+        match &self.outcome {
+            Outcome::Finalized {
+                short, startless, ..
+            } => short.clone().or_else(|| {
+                startless.then(|| "it holds no checkpoint that a replay may start at".to_owned())
+            }),
+            Outcome::Empty => Some("it is empty".to_owned()),
+            Outcome::NotRecorded => Some("it was not recorded".to_owned()),
+            Outcome::Left(why) => Some(format!("it was left unfinalized: {why}")),
+            Outcome::Refused(why) => Some(format!("it was refused: {why}")),
+        }
+    }
+}
+
 impl Account {
-    /// What went wrong, for a checker: each log short, begun in mid-run, empty, missing, left or refused, a seal
+    /// What went wrong, for a checker: each log's fault ([`LogOutcome::fault`]), each begun in mid-run, a seal
     /// that failed, a file left over and, at `video`, a join that failed or joined no sound.
     #[must_use]
     pub fn problems(&self, video: bool) -> Vec<String> {
@@ -183,33 +205,20 @@ impl Account {
             Logs::SealedBefore(sealed) => problems.extend(sealed.problems()),
             Logs::Finished { logs, seal } => {
                 for log in logs {
-                    match &log.outcome {
-                        Outcome::Finalized { short, before, .. } => {
-                            // Every recording so far is asked for at its
-                            // processes' start.
-                            problems.extend(before.map(|before| {
-                                format!("the recording began {before} lines into {}", log.log)
-                            }));
-                            problems.extend(
-                                short
-                                    .as_ref()
-                                    .map(|why| format!("the recording cut {}: {why}", log.log)),
-                            );
-                        }
-                        Outcome::Empty => {
-                            problems.push(format!("the recording's log of {} is empty", log.log));
-                        }
-                        Outcome::NotRecorded => {
-                            problems.push(format!("the recording holds no log of {}", log.log));
-                        }
-                        Outcome::Left(why) => {
-                            problems
-                                .push(format!("the recording left {} unfinalized: {why}", log.log));
-                        }
-                        Outcome::Refused(why) => {
-                            problems.push(format!("the recording refused {}: {why}", log.log));
-                        }
+                    // Every recording a checker reads is asked for at its
+                    // processes' start.
+                    if let Outcome::Finalized {
+                        before: Some(before),
+                        ..
+                    } = log.outcome
+                    {
+                        let log = &log.log;
+                        problems.push(format!("the recording began {before} lines into {log}"));
                     }
+                    let fault = log.fault().into_iter();
+                    problems.extend(
+                        fault.map(|fault| format!("the recording's log of {}: {fault}", log.log)),
+                    );
                 }
                 match seal {
                     Seal::Sealed(sealed) => problems.extend(sealed.problems()),
@@ -264,6 +273,7 @@ mod tests {
             Outcome::Finalized {
                 short: None,
                 before: None,
+                startless: false,
                 exit: "Code(0)".to_owned(),
             },
             Seal::Sealed(Sealed::Clean("x".to_owned())),
@@ -280,22 +290,36 @@ mod tests {
                 Outcome::Finalized {
                     short: Some("early".to_owned()),
                     before: None,
+                    startless: true,
                     exit: "Unknown".to_owned(),
                 },
-                "the recording cut core-1-1: early",
+                "the recording's log of core-1-1: early",
+            ),
+            (
+                Outcome::Finalized {
+                    short: None,
+                    before: None,
+                    startless: true,
+                    exit: "RanOn".to_owned(),
+                },
+                "the recording's log of core-1-1: it holds no checkpoint that a replay may start at",
+            ),
+            (
+                Outcome::Empty,
+                "the recording's log of core-1-1: it is empty",
             ),
             (
                 Outcome::Finalized {
                     short: None,
                     before: Some(7),
+                    startless: false,
                     exit: "Unknown".to_owned(),
                 },
                 "the recording began 7 lines into core-1-1",
             ),
-            (Outcome::Empty, "the recording's log of core-1-1 is empty"),
             (
                 Outcome::NotRecorded,
-                "the recording holds no log of core-1-1",
+                "the recording's log of core-1-1: it was not recorded",
             ),
         ] {
             let mut lacking = clean.clone();

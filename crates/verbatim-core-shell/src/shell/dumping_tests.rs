@@ -11,7 +11,7 @@ use verbatim_live::core_shell::door::launch::Own;
 use verbatim_process::recording::copier::Copier;
 use verbatim_process::recording::dump::ToCopy;
 use verbatim_protocol::peer::end::{EndWhy, ReaderEnd};
-use verbatim_recording::copying::{LOGS, rest_file};
+use verbatim_recording::copying::{LOGS, Rest, rest_file};
 use verbatim_recording::dump::{DUMP_FILE, PART};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
@@ -256,6 +256,6 @@ fn a_child_s_rest_is_saved_only_once_it_has_ended() {
         let clean = ExitRead::Code(ReaderEnd::PipeClosed.code());
         dumps.child_ended(clean, left, Vec::new, || {});
         let _ = dumps.finish(crate::tests::instant() + BOUND);
-        assert_eq!(logs.join(rest_file(id)).exists(), ended);
+        assert_eq!(logs.join(rest_file(id, Rest::Ended)).exists(), ended);
     }
 }

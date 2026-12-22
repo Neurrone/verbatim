@@ -14,7 +14,7 @@ use std::path::Path;
 
 use super::dump::{Gaps, load_window, start_lines};
 use super::{LoadError, Log};
-use crate::copying::{Stored, frames_file, rest_file, start_of, stored};
+use crate::copying::{RESTS, Rest, Stored, frames_file, rest_file, start_of, stored};
 use crate::ids::LogId;
 use crate::line::{Kind, StopWhy, Stopped};
 use crate::ring::{FrameWindow, run};
@@ -169,11 +169,12 @@ pub fn frames_logs(logs: &Path) -> Result<Vec<LogId>, LoadError> {
             .and_then(|name| name.split_once('.'))
             .and_then(|(id, kind)| Some((id.parse::<LogId>().ok()?, kind)))
             .ok_or_else(|| LoadError::Stray(path.clone()))?;
-        match kind {
-            "frames" => found.push(id),
-            // A rest whose parent ended as it wrote it proves nothing.
-            "rest" | "rest.part" => {}
-            _ => return Err(LoadError::Stray(path)),
+        // A rest whose parent ended as it wrote it, a part, proves nothing.
+        let rest = kind.strip_suffix(".part").unwrap_or(kind);
+        if kind == "frames" {
+            found.push(id);
+        } else if !RESTS.contains(&rest) {
+            return Err(LoadError::Stray(path));
         }
     }
     found.sort();
@@ -190,20 +191,33 @@ fn bytes_of(logs: &Path, name: &str) -> Result<Option<Vec<u8>>, LoadError> {
     }
 }
 
-/// Loads `id`'s log from its files in the folder `logs`; one with no frames
-/// file was not recorded.
+/// Loads `id`'s log from its files in the folder `logs`, with the rest it was
+/// read to: that of its process's end, or else, where a finished stop ended the
+/// recording (`stopped`), that of the stop. One with no frames file was not
+/// recorded.
 ///
 /// # Errors
 ///
 /// A file cannot be read, or as [`load_frames`].
-pub fn load_recorded(logs: &Path, id: LogId) -> Result<FramesLog, LoadError> {
+pub fn load_recorded(
+    logs: &Path,
+    id: LogId,
+    stopped: bool,
+) -> Result<(FramesLog, Option<Rest>), LoadError> {
     let Some(file) = bytes_of(logs, &frames_file(id))? else {
-        return Ok(FramesLog::NotRecorded);
+        return Ok((FramesLog::NotRecorded, None));
     };
-    let read = read_frames(id, &file, bytes_of(logs, &rest_file(id))?.as_deref())?;
+    let mut rest = None;
+    for at in [Rest::Ended, Rest::Stopped] {
+        if rest.is_none() && (stopped || at == Rest::Ended) {
+            rest = bytes_of(logs, &rest_file(id, at))?.map(|bytes| (at, bytes));
+        }
+    }
+    let read = read_frames(id, &file, rest.as_ref().map(|(_, bytes)| bytes.as_slice()))?;
     // Its lines take several times its size.
     drop(file);
-    read.map_or(Ok(FramesLog::NotRecorded), |read| log_of(id, read))
+    let log = read.map_or(Ok(FramesLog::NotRecorded), |read| log_of(id, read))?;
+    Ok((log, rest.map(|(at, _)| at)))
 }
 
 /// The process that writes `id`'s log in `logs`, its id and creation time;

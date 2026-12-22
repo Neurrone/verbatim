@@ -42,7 +42,7 @@ pub use text::{Untimed, assemble, header_text, key_of};
 /// kind, to what a hand-off, a message or a saved part in a line may hold,
 /// or to the sealed database's tables, changes it, since a replay reads
 /// each back; a recording of another version is not read.
-pub const VERSION: u32 = 25;
+pub const VERSION: u32 = 26;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -724,13 +724,15 @@ pub struct End {
 /// A process's exit code as finalizing learnt it: from the guardian's log
 /// or Core's, from the guardian's handle, or not at all where neither log
 /// holds it.
-/// Written as the number, or as `"unknown"`.
+/// Written as the number, or as `"unknown"` or `"ran_on"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
     /// The exit code, raw.
     Code(u32),
     /// The guardian ended before it wrote the code.
     Unknown,
+    /// It had none: the recording was stopped, and the process ran on.
+    RanOn,
 }
 
 impl Serialize for Exit {
@@ -738,6 +740,7 @@ impl Serialize for Exit {
         match self {
             Self::Code(code) => serializer.serialize_u32(*code),
             Self::Unknown => serializer.serialize_str("unknown"),
+            Self::RanOn => serializer.serialize_str("ran_on"),
         }
     }
 }
@@ -748,14 +751,14 @@ impl<'de> Deserialize<'de> for Exit {
     }
 }
 
-/// Reads an exit code, or `"unknown"`.
+/// Reads an exit code, `"unknown"` or `"ran_on"`.
 struct ExitVisitor;
 
 impl Visitor<'_> for ExitVisitor {
     type Value = Exit;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("an exit code or \"unknown\"")
+        f.write_str("an exit code, \"unknown\" or \"ran_on\"")
     }
 
     fn visit_u64<E: de::Error>(self, code: u64) -> Result<Exit, E> {
@@ -767,8 +770,9 @@ impl Visitor<'_> for ExitVisitor {
     fn visit_str<E: de::Error>(self, text: &str) -> Result<Exit, E> {
         match text {
             "unknown" => Ok(Exit::Unknown),
+            "ran_on" => Ok(Exit::RanOn),
             other => Err(E::custom(format!(
-                "{other:?} is neither an exit code nor \"unknown\""
+                "{other:?} is no exit code, \"unknown\" or \"ran_on\""
             ))),
         }
     }

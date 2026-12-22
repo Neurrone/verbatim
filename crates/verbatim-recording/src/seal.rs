@@ -17,7 +17,7 @@ use std::fmt;
 use std::num::NonZeroU64;
 
 use crate::ids::{Dir, LogId, PipePlace};
-use crate::line::{Header, Kind, Sent, VideoStart};
+use crate::line::{Exit, Header, Kind, Sent, VideoStart};
 use crate::load::{Ending, Folder, Log};
 
 /// Why a recording could not be sealed.
@@ -32,7 +32,7 @@ pub enum SealError {
     /// A pipe message was received at one place twice.
     ReceivedTwice(PipePlace),
     /// A message was received with no `send` line in its sender's log, which was
-    /// neither cut before it nor, a reader's, begun after it.
+    /// neither ended before it, cut or at a stop, nor, a reader's, begun after it.
     Unsent {
         /// The receiver.
         log: LogId,
@@ -163,7 +163,7 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
                 waits.insert((index, place), send);
                 continue;
             }
-            // One sent after its sender's log was cut, by a process that was not
+            // One sent after its sender's log was cut or stopped, by a process that was not
             // recorded, or by a reader before its log began lacks its `send`.
             // Core begins to record before it has any reader do so. A `send` lost
             // between that reader's log's beginning and the first it holds passes
@@ -174,8 +174,11 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
                 .range(..at)
                 .next_back()
                 .is_some_and(|(at, _)| on_pipe(at));
-            let cut =
-                |log: &Log| (log.lines.iter()).any(|line| matches!(line.line.kind, Kind::Cut(_)));
+            let ran_on = Ending::Finalized { exit: Exit::RanOn };
+            let cut = |log: &Log| {
+                log.ending == ran_on
+                    || (log.lines.iter()).any(|line| matches!(line.line.kind, Kind::Cut(_)))
+            };
             let sender = (folder.logs.iter()).find(|other| is_end(other.id, at, true));
             let before =
                 |sender: &Log| at.pipe.dir == Dir::ToCore && sender.lacks.is_some() && !earlier;

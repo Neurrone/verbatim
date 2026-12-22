@@ -46,10 +46,64 @@ pub fn frames_file(log: LogId) -> String {
     format!("{log}.frames")
 }
 
-/// The rest file of `log`.
+/// Which end a parent saved the rest of a ring at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rest {
+    /// Its process's: nothing was written after it.
+    Ended,
+    /// The recording's, by a stop, while its process ran on. It proves nothing
+    /// unless the stop was finished ([`stop_finished`]).
+    Stopped,
+}
+
+/// The extensions of both rests' files.
+pub(crate) const RESTS: [&str; 2] = ["rest", "stop"];
+
+/// The file of `log`'s `rest`.
 #[must_use]
-pub fn rest_file(log: LogId) -> String {
-    format!("{log}.rest")
+pub fn rest_file(log: LogId, rest: Rest) -> String {
+    let [ended, stopped] = RESTS;
+    let extension = match rest {
+        Rest::Ended => ended,
+        Rest::Stopped => stopped,
+    };
+    format!("{log}.{extension}")
+}
+
+/// Whether the recording whose logs are in `logs` was stopped: the guardian
+/// saves its own rest last.
+///
+/// # Errors
+///
+/// Whether it did cannot be read.
+pub fn stop_finished(logs: &Path) -> io::Result<bool> {
+    logs.join(rest_file(LogId::Guardian, Rest::Stopped))
+        .try_exists()
+}
+
+/// Deletes each rest in `logs` of a stop that `core`, which has ended, did not
+/// finish, its own and its readers': a later Core's stop would make each prove
+/// the end of a process that went on past it.
+///
+/// # Errors
+///
+/// The folder cannot be listed, or a rest cannot be deleted.
+pub fn undo_stop(logs: &Path, core: LogId) -> io::Result<()> {
+    let [_, stopped] = RESTS;
+    for entry in fs::read_dir(logs)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let named = name.to_str().and_then(|name| name.split_once('.'));
+        if let Some((id, extension)) = named
+            && extension == stopped
+            && id
+                .parse()
+                .is_ok_and(|id: LogId| id.generation() == core.generation())
+        {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 
 /// A file that holds the start region `start` and the ring's bytes `ring`, whose
@@ -196,8 +250,8 @@ impl<W: Deref<Target: WordSource>> Copying<W> {
     /// # Errors
     ///
     /// As [`save_rest`].
-    pub fn save_rest(&self, logs: &Path, log: LogId) -> io::Result<()> {
-        save_rest(&self.ring, logs, log)
+    pub fn save_rest(&self, logs: &Path, log: LogId, rest: Rest) -> io::Result<()> {
+        save_rest(&self.ring, logs, log, rest)
     }
 }
 
@@ -287,8 +341,8 @@ fn look<W: Deref<Target: WordSource>>(
     Ok(())
 }
 
-/// Saves the part of `ring` that `log`'s frames file in `logs` lacks, after
-/// its process ended or while it runs, over any rest saved before. It begins
+/// Saves the part of `ring` that `log`'s frames file in `logs` lacks, at the
+/// end `at`, over any rest saved at one before. It begins
 /// [`PIECE`] before the file's end. Where the ring overwrote bytes past that
 /// end, no reader joins what it still has to the file, so the rest is only
 /// the place it ends at.
@@ -301,6 +355,7 @@ pub fn save_rest<W: Deref<Target: WordSource>>(
     ring: &RingReader<W>,
     logs: &Path,
     log: LogId,
+    at: Rest,
 ) -> io::Result<()> {
     let file = File::open(logs.join(frames_file(log)))?;
     let len = file.metadata()?.len();
@@ -320,8 +375,8 @@ pub fn save_rest<W: Deref<Target: WordSource>>(
         rest.at = rest.at.saturating_add(left);
         rest.bytes.clear();
     }
-    let path = logs.join(rest_file(log));
-    let part = path.with_extension("rest.part");
+    let path = logs.join(rest_file(log, at));
+    let part = path.with_added_extension("part");
     fs::write(&part, file_of(&[], rest.at, &rest.bytes))?;
     fs::rename(&part, &path)
 }

@@ -1,6 +1,6 @@
 //! The recording process's run under its guardian:
 //! its token, its `ready`, the
-//! video at its level, the wait for the guardian's end, and finishing in
+//! video at its level, the wait for the recording's stop or the guardian's end, and finishing in
 //! one path for every end.
 
 use std::sync::mpsc::RecvTimeoutError;
@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_log::{self as log, Category};
 use verbatim_process::recording::args::Level;
-use verbatim_process::recording::link::RecorderStart;
+use verbatim_process::recording::link::{RecorderStart, RecordingEnd, wait_end};
 use verbatim_recording::account::{By, Join};
 use verbatim_win32::token::Token;
 
@@ -35,6 +35,7 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
         guardian,
         ready,
         video_running,
+        stop,
     } = start;
     let token = Token::take(&folder.join("recorder.jsonl.part"), true)
         .map_err(|error| format!("the folder's token could not be taken: {error}"))?;
@@ -86,28 +87,15 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
         ?level,
         "the recording process is ready"
     );
-    loop {
-        match guardian.wait_exit(Duration::from_secs(3600)) {
-            Ok(true) => break,
-            Ok(false) => {}
-            Err(error) => {
-                return Err(format!(
-                    "the guardian's end could not be waited on: {error}"
-                ));
-            }
-        }
-    }
-    let ended = Instant::now();
-    log::info!(
-        Category::Recording,
-        "the guardian has ended; the recording is finished"
-    );
+    let end = wait_end(&stop, &guardian)
+        .map_err(|error| format!("the recording's end could not be waited on: {error}"))?;
+    let running = match end {
+        RecordingEnd::Stopped => Running::Stopped,
+        RecordingEnd::GuardianEnded => Running::WaitUntil(left(Instant::now(), PROCESSES_LIMIT)),
+    };
+    log::info!(Category::Recording, ?end, "the recording is finished");
     let video_end = capture.map(crate::video::Capture::stop);
-    let finalized = finalize_folder(
-        &folder,
-        &GuardianExit::Held(&guardian),
-        Running::WaitUntil(left(ended, PROCESSES_LIMIT)),
-    )?;
+    let finalized = finalize_folder(&folder, &GuardianExit::Held(&guardian), running)?;
     let by = By::Recorder {
         level: level.name().to_owned(),
         capture: video_end.map(|end| format!("{end:?}")),

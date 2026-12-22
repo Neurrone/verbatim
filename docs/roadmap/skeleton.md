@@ -115,6 +115,7 @@ Next action: the remaining steps of [recording by copying the ring](../design/re
  - [x] The measurements of what the copier leaves uncopied, with that step's copier in a release build ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps").
  - [x] Every `--record` run uses it. Built: a8f6fb53e through 112527ce2.
  - [x] A recording that begins mid-run, on the spans of complete recordings: what a process copies, its loading and its replay. The request comes with the last of these items.
+ - [x] A recording that ends while its processes run on: how each log says that it ended there, the recording process's event for it, and its sealing.
  - [ ] The guardian's pipe to Core and its states.
  - [ ] The sound tap given to a running audio thread and taken back.
  - [ ] Core's states, the readers' two messages, the control requests `StartRecording` and `StopRecording`, and the speech.

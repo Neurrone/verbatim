@@ -1,6 +1,6 @@
 # Recording by copying the ring
 
-Status: the first three of its steps are built: every recording from a start with `--record` is made so (`verbatim_recording::copying`, `load::load_frames`, `verbatim_process::recording::copier`), and [Recording and replay](../../books/dev/src/explanation/design/recording.md) describes it. A process can also begin copying in mid-run (`Copier::start_in_mid_run`), and what it writes loads, seals and replays, but nothing asks one to yet: what is left is the request, its messages and the end. The build steps, in section 11, are in the order of [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay". Every other choice is (Claude, 2026-12-22) unless it is listed under "Decided by Dickson" or named there as his.
+Status: the first three of its steps are built, and the end half of the fourth: every recording from a start with `--record` is made so (`verbatim_recording::copying`, `load::load_frames`, `verbatim_process::recording::copier`), and [Recording and replay](../../books/dev/src/explanation/design/recording.md) describes it. A process can also begin copying in mid-run (`Copier::start_in_mid_run`), and what it writes loads, seals and replays, and a recording can end while its processes run on: its recording process has an event for it (`RecorderLink::stop`) and seals such a folder. Nothing asks for either yet: what is left is the request and its messages. The build steps, in section 11, are in the order of [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay". Every other choice is (Claude, 2026-12-22) unless it is listed under "Decided by Dickson" or named there as his.
 
 ## Summary
 
@@ -30,7 +30,7 @@ A process started with `--record` begins its ring as always and starts its copie
 
 ## 2. The files
 
-The recording's folder holds a folder `logs`, with `<log>.frames` for each process and `<log>.rest` where a parent saved one.
+The recording's folder holds a folder `logs`, with `<log>.frames` for each process, `<log>.rest` where a parent saved one after the process ended, and `<log>.stop` where one was saved at a stop, while the process ran on (`copying::Rest`; Claude, 2026-12-22). A stop is finished once `guardian.stop` is there, since the guardian saves its own last. Until then no other `.stop` is read, so one that its Core did not live to finish never counts as the end of a reader that went on and was killed. The guardian deletes those of a dead Core and its readers (`undo_stop`) when that Core's stop was not finished, so that a later stop does not make them count.
 - **Both** start with the same three words: a mark, the start region's size, and the place of the first of the ring's bytes held. Then come the start region and the ring's bytes, in order.
 - **A frames file**'s three words and start region are one write. A piece may end inside a frame.
 - **A rest file** has no start region. It is written even when empty, because its end says where the ring ended, and for the same reason it is written as a part and renamed once whole.
@@ -46,10 +46,10 @@ The recording's folder holds a folder `logs`, with `<log>.frames` for each proce
 
 **Finalizing and sealing.** Finalizing changes no log. The recording process reads `logs`, adds the ends of the processes that have ended, writes the database, and only then deletes `logs`. If it dies half way it can run again. Four rules change, because processes begin and end recording at slightly different moments:
 - The database keeps where a log really begins, in its table `lacks`: the first line the log lacks and how many, none for a log that holds its process's start (`load::Lacks`). It is written out, not read off the lines' numbers, since a row that went missing would then look like lines never copied.
-- `load_sealed_log` refuses a log with no `end`, and one whose process ended with code 0 but that has no `stopped`, `cut` or `gap` line. That rule is never dropped, since without it a missing `stopped` is a guess (Claude, 2026-12-22). A process that another program ends with code 0 has none of the three either, so finalizing gives its log a `cut`. How a log's recording ended is told by its last lines. One that ends with its process holds a quit's `stopped`, and so does a reader that closed after its Core crashed (section 7). One that ends early has the `cut` that finalizing adds, with why: an overrun, a full disk, a reader killed after its Core crashed, or one that closed then on a disk that did not answer. Left for step 6 is a log that ends at a stop: its process runs on, so it has no `end`, and finalizing must write that it ended there.
+- `load_sealed_log` refuses a log with no `end`, and one whose process ended with code 0 but that has no `stopped`, `cut` or `gap` line. That rule is never dropped, since without it a missing `stopped` is a guess (Claude, 2026-12-22). A process that another program ends with code 0 has none of the three either, so finalizing gives its log a `cut`. How a log's recording ended is told by its last lines. One that ends with its process holds a quit's `stopped`, and so does a reader that closed after its Core crashed (section 7). One that ends early has the `cut` that finalizing adds, with why: an overrun, a full disk, a reader killed after its Core crashed, or one that closed then on a disk that did not answer. One that ends at a stop has `end` with the exit `ran_on`, and is not asked for a `stopped`, since only code 0 is; one that quit just as the recording stopped has `unknown`, since it did end (Claude, 2026-12-22). A stopped log whose rest was not saved is short, with a `cut`, unless its file reaches its own quit.
 - The lines missing after the start region are given to the loader as overwritten, in a sealed log too: its rule that a hand-off is not taken behind an earlier one that waits is right only past lines it knows were lost.
 - `seal.rs` refuses a message received but never sent (`Unsent`). Places on a pipe are numbered, so a missing `send` is accepted only in these cases:
-  - its place is above the last one in the sender's log, and that log is cut;
+  - its place is above the last one in the sender's log, and that log is cut or ended at a stop, since Core's rest is saved before its readers';
   - it went from a reader to Core, the reader's log lacks its process's start, and its place is below the first one that log holds, or it holds none;
   - the sender has no log at all, and is named as not recorded.
 - Any other stays an error: one between two held places, or one from Core below Core's first place.
@@ -145,7 +145,7 @@ A log that is whole may still have threads that stop in the middle of a turn, an
 - Core sends `StartRecording`, with the level and the folder. Without it nobody makes the folder or starts the recording process.
 - The guardian answers `RecordingStarted`: ready, with whether the video runs, or refused with the reason. Without it Core could record before the video runs, or wait for ever on a start that cannot be made.
 - Core sends `StopRecording`. Without it nothing is sealed until Verbatim quits.
-- The guardian answers `RecordingStopped`: sealed, or not, with the exit code. Without it the client would open a file still being written.
+- The guardian answers `RecordingStopped`: sealed, with the short logs of the recording process's account, or not, with why. It names no path, since Core knows the folder. Without it the client would open a file still being written.
 - **When Core dies**, the guardian reads that Core's pipe to its end before it judges whether the next Core records. One wait may show it Core's exit before Core's last message. A `StopRecording` found there is completed, and a start not yet answered is withdrawn. If the pipe does not end, because Core could not be ended, it reads what is there and closes it.
 
 **Core and each reader.** Two ordinary messages on the existing pipe, in the three types Core writes to a reader.
@@ -207,7 +207,7 @@ A log that is whole may still have threads that stop in the middle of a turn, an
 - *The copier loses the processor at any point, for any time.* It holds nothing, so every writer goes on. If they pass it by a ring's length, its check drops the piece. Holds.
 - *A copier stuck in a write to an old folder returns during the next recording.* It has its own file and position, finds its owner gone, and ends. Holds.
 - *The guardian dies, and the logs end up to 100 ms apart.* A message received may lack its `send`, but above the last place in the sender's log, which `Unsent` accepts. Holds.
-- *Core crashes between the rests and the stop.* The guardian finds no `StopRecording`, so the recording goes on, and its later rest of Core replaces the first. An old reader that ends itself then copies its last line. One that is killed after its rest may lack lines, and step 6 has to tell that rest from one saved after its end.
+- *Core crashes between the rests and the stop.* The guardian finds no `StopRecording`, so the recording goes on, and its later rest of Core replaces the first. An old reader that ends itself then copies its last line. One that is killed after its rest may lack lines: its `.stop` is not read, since the stop was not finished, so its log is short. Holds.
 - *A key pressed as the start is taken.* It is in Core's checkpoint, or recorded whole. Holds.
 
 ## 11. Measurements, then build steps
@@ -230,11 +230,33 @@ A log that is whole may still have threads that stop in the middle of a turn, an
 1. **The copier, its file, the rest, and the loader for both.** Built. Its tests are in `crates/verbatim-recording/src/copying/tests.rs`, and the `loom` case in `ring/words.rs` is run by hand.
 2. **Every `--record` run uses it.** Built, format version 24. Core saves a reader's rest only once it has exited, so that a rest proves where its log ends. A write of the copier's to a pipe can be cancelled as its process ends and a stuck disk's perhaps not, so section 7's bounds are held by the scripted tests of `GenerationWait`. The process tests are in `verbatim-guardian/tests/guardian/recorded.rs` and `verbatim-process/tests/traced.rs`.
 3. **A recording that begins mid-run.** Built, format version 25. What starts it and posts the item is step 6's: a caller of `Copier::start_in_mid_run` gives the post. `verbatim-guardian/tests/guardian/mid_run.rs` writes a real run's logs again, their copying begun inside each kind of a reader's spans and between them, and `verbatim-process/src/recording/copier.rs` tests the checkpoint that a start makes due.
-4. **The guardian's pipe and its states.** 250 added, with the dead Core's pipe read to its end. Process tests: Core killed during a start, during a stop, and just after writing `StopRecording`.
+4. **The guardian's pipe and its states**, in two halves (Claude, 2026-12-22).
+   - **A recording that ends while its processes run.** Built, format version 26: the two kinds of rest, the recording process's `stop` event, the end `ran_on`, and the account naming a log no replay can start in. Its tests are in `verbatim-recorder/src/finish.rs`. `Rest::Stopped` and `undo_stop` have no caller in the product until the second half.
+   - **The pipe, its two requests and the states**, as section 12 sets out, with the dead Core's pipe read to its end. 700 added. Process tests: Core killed during a start, during a stop, and just after writing `StopRecording`.
 5. **The sound tap given to a running audio thread and taken back.** 100 added. The audio thread takes and gives back its tap through a one-place ring each way, woken by the mixer's `Waker`, and the delivery thread drops it. The shell allocates the tap's rings when a device format is known, else `opened` does, as today. A tap ends when its writer thread has closed the file.
-6. **Core's states, the readers' two messages, the control requests and the speech.** "Recording stopped" is said for a line lost in Core as for the copier's end (section 3). 240 added. Process tests, and one end-to-end scenario that starts, stops and replays. A rest saved for a stop that Core did not finish, since it crashed, proves nothing of a reader that went on and was then killed: its log is short unless it holds the reader's last line. Shown failing by not telling a reader that was starting.
+6. **Core's states, the readers' two messages, the control requests and the speech.** "Recording stopped" is said for a line lost in Core as for the copier's end (section 3). 240 added. Process tests, and one end-to-end scenario that starts, stops and replays. Shown failing by not telling a reader that was starting.
 
 Step 3 uses the spans of [Complete recordings](complete-recordings.md), which recording format 22 holds. The six scenarios come last.
+
+## 12. The guardian's states
+
+Not built. Every choice here is (Claude, 2026-12-22).
+
+**One value, four variants.** Off holds nothing. Preparing holds the recording, its deadline and the start's answer. On holds the recording: its folder, level, recording process and copier. Sealing holds the folder, the recording process and the stop's answer. An answer is a token whose drop sends one, so each request is answered once. A recording from `--record` goes to On at the launch, with nobody to answer.
+
+**What each state does.**
+- *A start.* Off: takes the folder, copies its own log and starts the recording process, then Preparing. A folder or process that cannot be had is refused and leaves Off. Preparing, On and Sealing: refused, with which it is.
+- *The recording process is ready.* Preparing: answered, then On. It ends, or its limit passes: refused, the process ended, then Off, and the folder keeps what was made in it.
+- *A stop.* On: the dump thread saves the guardian's rest after every earlier one and signals `stop`, then Sealing. With the recording process gone already, answered as not sealed, then Off. Off, Preparing and Sealing: answered that none runs.
+- *The recording process ends.* Sealing: answered with its account's short logs, or with why it did not seal, then Off. On: as today, the processes record on and `--finalize` seals.
+- *Core ends.* Its last requests are read once its generation is gone. A stop among them is finished before the next Core starts, so that one does not record. A start among them is not begun, and one in Preparing is withdrawn. On without a stop: the next Core records. Sealing goes on, its answer going nowhere.
+- *A reader ends.* Nothing: Core saves its rest.
+- *A quit or the session's end.* Off: nothing. Preparing: withdrawn with its Core. On: as today, the recording process finishes at the guardian's end. Sealing: the recording process outlives the guardian and finishes.
+- *A full disk.* A start is refused where the folder cannot be made. On: each copier ends, with a warning. Sealing: answered as not sealed.
+
+**What it costs when nothing records.** No copier and no wake. The guardian has its 1 MiB ring and its recorder always, as every other process has, so that a start needs no new recorder; its few lines each take that recorder's own lock.
+
+**What the guardian's log needs.** The line that names the running Core is written again once a start has begun copying the log, so that finalizing knows that Core was running (`finalize::started`).
 
 ## Decided by Dickson, 2026-12-22
 

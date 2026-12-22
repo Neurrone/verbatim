@@ -120,21 +120,23 @@ fn whole(log: &Log, at: usize) -> Result<(), Unusable> {
 /// ([`usable`]).
 #[must_use]
 pub fn start_points(log: &Log) -> Vec<NonZeroU64> {
+    points(log).collect()
+}
+
+/// [`start_points`], each found as it is asked for.
+fn points(log: &Log) -> impl Iterator<Item = NonZeroU64> + '_ {
     let parts = log
         .lines
         .iter()
         .filter(|line| is_root_part(&line.line.kind));
-    parts
-        .map(|line| line.n)
-        .filter(|n| usable(log, *n).is_ok())
-        .collect()
+    parts.map(|line| line.n).filter(|n| usable(log, *n).is_ok())
 }
 
 /// Whether no replay of `log` can start: it lacks its process's start, and
 /// holds no root part one may start at.
 #[must_use]
 pub fn startless(log: &Log) -> bool {
-    log.lacks.is_some() && start_points(log).is_empty()
+    log.lacks.is_some() && points(log).next().is_none()
 }
 
 /// The numbers of `log`'s lines that name a blob its blobs lack, in

@@ -15,8 +15,8 @@ use std::sync::{Arc, Mutex};
 use verbatim_test_temp::TempFolder;
 
 use super::{
-    Copying, Ended, PIECE, copy, copy_pieces, frames_file, look, rest_file, save_rest, start_of,
-    stored,
+    Copying, Ended, PIECE, Rest, copy, copy_pieces, frames_file, look, rest_file, save_rest,
+    start_of, stored, undo_stop,
 };
 use crate::load::{FramesLog, Log, Numbered, load_frames, process_of, start_points};
 use crate::memory::Memory;
@@ -173,8 +173,8 @@ fn a_write_that_does_not_return_delays_no_writer_and_ends_the_log_at_the_overrun
     assert!(short.is_some());
     let folder = TempFolder::new("copying-hole");
     std::fs::write(folder.join(frames_file(CORE)), &bytes).unwrap();
-    save_rest(&copying.ring, &folder, CORE).unwrap();
-    let rest = std::fs::read(folder.join(rest_file(CORE))).unwrap();
+    save_rest(&copying.ring, &folder, CORE, Rest::Ended).unwrap();
+    let rest = std::fs::read(folder.join(rest_file(CORE, Rest::Ended))).unwrap();
     let (log, short) = loaded(&bytes, Some(&rest));
     assert_eq!(log, before);
     assert!(short.is_some());
@@ -304,8 +304,8 @@ fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
     let ring = reader(&section);
     let saved = |file: &[u8]| {
         std::fs::write(folder.join(frames_file(CORE)), file).unwrap();
-        save_rest(&ring, &folder, CORE)?;
-        std::fs::read(folder.join(rest_file(CORE)))
+        save_rest(&ring, &folder, CORE, Rest::Ended)?;
+        std::fs::read(folder.join(rest_file(CORE, Rest::Ended)))
     };
     let filler = "x".repeat(100_000);
     let lines = |count: usize| {
@@ -314,7 +314,10 @@ fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
         }
         memory.log().unwrap().lines
     };
-    assert!(save_rest(&ring, &folder, CORE).is_err(), "no frames file");
+    assert!(
+        save_rest(&ring, &folder, CORE, Rest::Ended).is_err(),
+        "no frames file"
+    );
     let copying = Arc::new(Copying::from_newest(reader(&section)));
     let mut file = copied(&section, Vec::new());
     for unwritten in [&file[..32], &[&file[..32], &[0; 4096][..]].concat()] {
@@ -381,6 +384,37 @@ fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
     assert!(short.unwrap().contains("were lost"));
 }
 
+/// A Core that ended before it finished a stop leaves none of the rests it saved
+/// for it, its own or its readers', and every other file.
+#[test]
+fn a_stop_not_finished_is_undone_in_its_own_generation_alone() {
+    let folder = TempFolder::new("copying-undo");
+    let names = [
+        "core-1-1.frames",
+        "core-1-1.rest",
+        "core-1-1.stop",
+        "core-7-2.stop",
+        "guardian.stop",
+        "listener-2-1-1.stop",
+        "outpost-8-2-1.stop",
+    ];
+    for name in names {
+        std::fs::write(folder.join(name), "").unwrap();
+    }
+    assert_eq!(CORE.to_string(), "core-1-1");
+    undo_stop(&folder, CORE).unwrap();
+    let left = std::fs::read_dir(&*folder).unwrap();
+    let mut left: Vec<_> = left
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(
+        left,
+        [names[0], names[1], names[3], names[4], names[6]],
+        "{left:?}"
+    );
+}
+
 /// A recording begun in mid-run counts the lines between the start region and
 /// its first frame as overwritten, a `gap` line's too, and holds nothing where
 /// its process wrote none after; one whose recorder failed is short though its
@@ -396,8 +430,8 @@ fn a_log_begun_in_mid_run_says_what_it_lacks_and_one_whose_recorder_failed_is_sh
     let folder = TempFolder::new("copying-idle");
     let idle = copied(&section, Vec::new());
     std::fs::write(folder.join(frames_file(CORE)), &idle).unwrap();
-    save_rest(&reader(&section), &folder, CORE).unwrap();
-    let rest = std::fs::read(folder.join(rest_file(CORE))).unwrap();
+    save_rest(&reader(&section), &folder, CORE, Rest::Ended).unwrap();
+    let rest = std::fs::read(folder.join(rest_file(CORE, Rest::Ended))).unwrap();
     for rest in [None, Some(rest.as_slice())] {
         let idle = load_frames(CORE, &idle, rest).unwrap();
         assert_eq!(idle, FramesLog::Empty, "of 7 lines it holds 2");
