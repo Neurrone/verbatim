@@ -1,0 +1,383 @@
+//! The removal test of `docs/design/complete-recordings.md` (its fourth
+//! step): each line of a real run's logs, taken out as if it had never been
+//! written, is noticed. The log is refused, its replay misses, departs or says
+//! something else, or it says that the recording ends where it did not say so
+//! before. A line that nothing notices is one the replay goes on from by a
+//! guess, unless it is of [`MAY_GO`].
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+use verbatim_recording::ids::LogId;
+use verbatim_recording::line::{
+    End, Exit, Kind, Line, Origin, Over, Part as Saved, Sent, Take, Unwritten,
+};
+use verbatim_recording::load::{Ending, Folder, Log, Numbered, load_sealed_log, start_points};
+use verbatim_scenario_replay::parts::{Part, split};
+use verbatim_scenario_replay::recording::{Process, Role};
+use verbatim_scenario_replay::report::{Verdict, verdict};
+use verbatim_scenario_replay::{Options, replay_with};
+
+/// A line of a log, by its place, for [`MAY_GO`].
+struct Of<'a> {
+    log: &'a Log,
+    process: &'a Process,
+    place: usize,
+}
+
+impl Of<'_> {
+    const fn kind(&self) -> &Kind {
+        &self.numbered().line.kind
+    }
+
+    const fn numbered(&self) -> &Numbered {
+        &self.log.lines.as_slice()[self.place]
+    }
+
+    /// Its thread's next line, with anything but objects' references.
+    fn next(&self) -> Option<&Kind> {
+        let th = self.numbered().line.th;
+        let mut after = self.log.lines[self.place + 1..].iter();
+        let next = after.find(|line| {
+            line.line.th == th && !matches!(line.line.kind, Kind::Release(_) | Kind::Copy(_))
+        });
+        next.map(|line| &line.line.kind)
+    }
+
+    /// Whether the replay runs nothing on its thread.
+    fn not_run(&self) -> bool {
+        let Origin::Thread(thread) = self.numbered().line.th else {
+            return false;
+        };
+        self.process.threads[&thread].role == Role::World
+    }
+
+    /// Whether it takes the last hand-off taken of those its sender made on one
+    /// route: what follows it, if anything, waits still.
+    fn last_taken(&self) -> bool {
+        let Kind::Take(Take::Line(taken)) = self.kind() else {
+            return false;
+        };
+        let queue = |number: NonZeroU64| {
+            let sent = self.log.lines.iter().find(|line| line.n == number)?;
+            match &sent.line.kind {
+                Kind::Send(Sent::Hand { route, .. }) => Some((sent.line.th, Some(*route), None)),
+                Kind::Receive(receive) => Some((sent.line.th, None, Some(receive.at.pipe))),
+                _ => None,
+            }
+        };
+        let of = queue(*taken);
+        let later = |line: &Numbered| match line.line.kind {
+            Kind::Take(Take::Line(number)) => number > *taken && queue(number) == of,
+            _ => false,
+        };
+        !self.log.lines.iter().any(later)
+    }
+}
+
+/// Whether a line is one of an entry's of [`MAY_GO`].
+type Is = fn(&Of) -> bool;
+
+/// The lines that may go unnoticed, each by why nothing depends on it
+/// (`docs/design/complete-recordings.md`, "Lines that may go unnoticed").
+const MAY_GO: [(&str, Is); 10] = [
+    ("a reference's copy or release", |of| {
+        matches!(of.kind(), Kind::Copy(_) | Kind::Release(_))
+    }),
+    ("speech's, audio's and the guardian's own", |of| {
+        let guards = matches!(of.kind(), Kind::Generation(_) | Kind::Exit(_));
+        let speaks = matches!(
+            of.kind(),
+            Kind::Speech(_) | Kind::Synth(_) | Kind::Device(_) | Kind::Pass(_)
+        );
+        guards || speaks
+    }),
+    ("the end of a loop that its channel's close ends", |of| {
+        matches!(of.kind(), Kind::Over(Over::Ended))
+    }),
+    ("the end of a thread of Windows' last callback", |of| {
+        matches!(of.kind(), Kind::Ended(_)) && of.next().is_none()
+    }),
+    (
+        "a reading or a call's answer on a thread not replayed",
+        |of| of.not_run() && matches!(of.kind(), Kind::Clock(_) | Kind::Returned(_)),
+    ),
+    (
+        "what nobody took, sent from outside a turn or read of a pipe",
+        |of| {
+            let number = of.numbered().n;
+            let takes = |line: &Numbered| matches!(line.line.kind, Kind::Take(Take::Line(taken)) if taken == number);
+            let outside = match of.kind() {
+                Kind::Send(Sent::Hand { route, .. }) => route.outside() || of.not_run(),
+                Kind::Receive(_) => of.not_run(),
+                _ => false,
+            };
+            outside && !of.log.lines.iter().any(takes)
+        },
+    ),
+    (
+        "its sender's last hand-off taken, whose step made nothing",
+        |of| of.last_taken(),
+    ),
+    ("a failed write, whose step made nothing more", |of| {
+        matches!(of.kind(), Kind::Unwritten(Unwritten::Sending { .. }))
+            && matches!(of.next(), Some(Kind::Halt(_)))
+    }),
+    (
+        "that a process quit, where its exit code does not say so",
+        |of| {
+            let clean = Ending::Finalized {
+                exit: Exit::Code(0),
+            };
+            matches!(of.kind(), Kind::Stopped(_)) && of.log.ending != clean
+        },
+    ),
+    (
+        "a panic with nothing after it, in a process that never quit",
+        |of| {
+            let quits = |line: &Numbered| matches!(line.line.kind, Kind::Stopped(_));
+            matches!(of.kind(), Kind::Panic(_))
+                && of.next().is_none()
+                && !of.log.lines.iter().any(quits)
+        },
+    ),
+];
+
+/// Moves a reference to a line as the line numbered `gone` goes: one past it is
+/// numbered one less, and `gone` itself is no line's.
+fn renumber(number: &mut NonZeroU64, gone: NonZeroU64) {
+    if *number == gone {
+        *number = NonZeroU64::MAX;
+    } else if *number > gone {
+        *number = NonZeroU64::new(number.get() - 1).expect("one past the first");
+    }
+}
+
+/// `log`'s lines without the one at `place`, each number that names a line
+/// moved with it.
+fn without(log: &Log, place: usize) -> Vec<Line> {
+    let gone = log.lines[place].n;
+    let mut lines: Vec<Line> = log.lines.iter().map(|line| line.line.clone()).collect();
+    lines.remove(place);
+    for line in &mut lines {
+        let named = match &mut line.kind {
+            Kind::Take(Take::Line(sent)) => Some(sent),
+            Kind::Returned(returned) => Some(&mut returned.call),
+            Kind::Answer(answer) => Some(&mut answer.call),
+            Kind::Ended(ended) => Some(&mut ended.delivered),
+            Kind::Delivered(delivered) => delivered.inside.as_mut(),
+            Kind::Panic(panic) => panic.input.as_mut(),
+            Kind::Checkpoint(checkpoint) => match &mut checkpoint.part {
+                Saved::Worker { root, .. } | Saved::Registrations { root, .. } => Some(root),
+                Saved::Root { .. } => None,
+            },
+            _ => None,
+        };
+        if let Some(named) = named {
+            renumber(named, gone);
+        }
+    }
+    lines
+}
+
+/// What the replays of a run's Cores list, once each says what the run said
+/// with no miss: the departures, and where a thread's recording ends.
+#[derive(Debug, Default)]
+struct Listed {
+    departures: Vec<String>,
+    notes: Vec<String>,
+}
+
+/// The replay of every Core of `whole`, from `core_from`, or why one differs.
+fn replayed(whole: Folder, core_from: Option<NonZeroU64>) -> Result<Listed, String> {
+    let split = split(whole).map_err(|error| error.to_string())?;
+    if let Some(coreless) = split.coreless.first() {
+        return Err(coreless.to_string());
+    }
+    let mut listed = Listed::default();
+    for part in split.parts {
+        let options = Options {
+            core_from,
+            ..Options::default()
+        };
+        let replayed = replay_with(part, options).map_err(|error| error.to_string())?;
+        if let Verdict::Differs(why) = verdict(&replayed) {
+            return Err(why);
+        }
+        listed.departures.extend(replayed.judge.departures);
+        let notes = replayed.judge.notes.iter().map(ToString::to_string);
+        listed.notes.extend(notes);
+    }
+    Ok(listed)
+}
+
+/// A run, with what its replays list as it is.
+struct Run<'a> {
+    whole: &'a Folder,
+    core_from: Option<NonZeroU64>,
+    notes: Vec<String>,
+}
+
+impl Run<'_> {
+    /// Whether anything notices that the line at `place` of the log at `at` is
+    /// gone.
+    fn notices(&self, (at, place): (usize, usize)) -> bool {
+        let log = &self.whole.logs[at];
+        let blobs = log.blobs.iter();
+        let blobs: BTreeMap<_, _> = blobs.map(|(hash, bytes)| (*hash, bytes.to_vec())).collect();
+        let lines = without(log, place);
+        let Ok(log) = load_sealed_log(log.id, log.header.clone(), lines, &blobs) else {
+            return true;
+        };
+        // A part that its root part names is needed where a replay starts there,
+        // which refuses one whose checkpoint is not whole.
+        if start_points(&log).len() < start_points(&self.whole.logs[at]).len() {
+            return true;
+        }
+        let mut whole = self.whole.clone();
+        whole.logs[at] = log;
+        replayed(whole, self.core_from).map_or(true, |found| {
+            let ends = found.notes.iter().any(|note| !self.notes.contains(note));
+            ends || !found.departures.is_empty()
+        })
+    }
+
+    /// Those of `places` that nothing notices the lack of, tried on every
+    /// processor.
+    fn unnoticed(&self, places: &[(usize, usize)]) -> BTreeSet<(usize, usize)> {
+        let next = AtomicUsize::new(0);
+        let one = || {
+            let mut unnoticed = Vec::new();
+            while let Some(at) = places.get(next.fetch_add(1, Ordering::Relaxed)) {
+                if !self.notices(*at) {
+                    unnoticed.push(*at);
+                }
+            }
+            unnoticed
+        };
+        std::thread::scope(|scope| {
+            let threads = std::thread::available_parallelism().map_or(1, usize::from);
+            let each: Vec<_> = (0..threads).map(|_| scope.spawn(one)).collect();
+            let each = each.into_iter();
+            each.flat_map(|each| each.join().expect("a replay"))
+                .collect()
+        })
+    }
+}
+
+/// Holds that each of `places` in `whole`, replayed from `core_from`, is
+/// noticed once it is gone, but for [`MAY_GO`]'s; and that of each of those
+/// that any is of, one goes unnoticed.
+fn hold(whole: &Folder, core_from: Option<NonZeroU64>, places: &[(usize, usize)]) {
+    let begins = Instant::now();
+    let sound = replayed(whole.clone(), core_from).expect("the run replays");
+    assert_eq!(sound.departures, Vec::<String>::new());
+    let run = Run {
+        whole,
+        core_from,
+        notes: sound.notes,
+    };
+    let unnoticed = run.unnoticed(places);
+    eprintln!(
+        "{} lines gone, one at a time, {} unnoticed, in {:?}",
+        places.len(),
+        unnoticed.len(),
+        begins.elapsed()
+    );
+    let logs = whole.logs.iter();
+    let processes: Vec<Process> = logs.map(|log| Process::of(log.clone())).collect();
+    let mut guessed = Vec::new();
+    let mut may_go = BTreeMap::<&str, (usize, usize)>::new();
+    for (at, place) in places {
+        let of = Of {
+            log: &whole.logs[*at],
+            process: &processes[*at],
+            place: *place,
+        };
+        let gone = unnoticed.contains(&(*at, *place));
+        let of_these = MAY_GO.iter().find(|(_, is)| is(&of));
+        if let Some((why, _)) = of_these {
+            let (goes, all) = may_go.entry(why).or_default();
+            *goes += usize::from(gone);
+            *all += 1;
+        } else if gone {
+            guessed.push(format!(
+                "{}, line {}: {:?}",
+                of.log.id,
+                of.numbered().n,
+                of.kind()
+            ));
+        }
+    }
+    eprintln!("may go, of how many: {may_go:?}");
+    assert!(guessed.is_empty(), "nothing notices it gone: {guessed:#?}");
+}
+
+/// Each line of the recorded run `whole` is noticed once it is gone.
+///
+/// # Panics
+///
+/// At those that are not.
+pub fn each_line_is_missed(whole: &Folder) {
+    let logs = whole.logs.iter().enumerate();
+    let places = logs.flat_map(|(at, log)| (0..log.lines.len()).map(move |place| (at, place)));
+    hold(whole, None, &places.collect::<Vec<_>>());
+}
+
+/// A line's form: its kind, and which of its kind's own: a call's name, a
+/// part's, or the first field of its content.
+fn form(line: &Line) -> String {
+    let text = line.text().expect("a line's text");
+    let content: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    let content = &content[line.kind.key()];
+    let own = content.get("part").unwrap_or(content);
+    let own = match own {
+        serde_json::Value::Object(fields) => fields.keys().next().cloned(),
+        serde_json::Value::Array(call) => call[0].as_str().map(str::to_owned),
+        own => own.as_str().map(str::to_owned),
+    };
+    format!("{} {}", line.kind.name(), own.unwrap_or_default())
+}
+
+/// One line of each form that the dump `part` holds is noticed once it is
+/// gone, in the logs whose rings hold their processes' starts, each ended as
+/// the finalizing ends one.
+///
+/// # Panics
+///
+/// At those that are not.
+pub fn each_form_is_missed(part: &Part, core_from: Option<NonZeroU64>) {
+    let mut whole = Folder {
+        logs: part.logs().cloned().collect(),
+    };
+    let mut forms = BTreeMap::new();
+    for (at, log) in whole.logs.iter_mut().enumerate() {
+        let last = log.lines.last().expect("a line");
+        let held = usize::try_from(last.n.get()) == Ok(log.lines.len());
+        if !held || log.id == LogId::Guardian {
+            continue;
+        }
+        let end = Numbered {
+            n: last.n.checked_add(1).expect("a number"),
+            line: Line {
+                p: log.id,
+                th: Origin::Finalizer,
+                t: last.line.t,
+                kind: Kind::End(End {
+                    exit: Exit::Unknown,
+                }),
+            },
+        };
+        log.lines.push(end);
+        log.ending = Ending::Finalized {
+            exit: Exit::Unknown,
+        };
+        for (place, line) in log.lines.iter().enumerate() {
+            forms.entry(form(&line.line)).or_insert((at, place));
+        }
+    }
+    eprintln!("{:?}", forms.keys().collect::<Vec<_>>());
+    hold(&whole, core_from, &forms.into_values().collect::<Vec<_>>());
+}

@@ -41,6 +41,7 @@ mod check;
 mod dump;
 mod given;
 mod parts;
+mod queues;
 mod spans;
 mod start;
 
@@ -54,7 +55,7 @@ use std::sync::Arc;
 use crate::blob::Hash;
 use crate::extra::Extra;
 use crate::ids::LogId;
-use crate::line::{Exit, Header, HeaderLine, Line, VERSION};
+use crate::line::{Exit, Header, HeaderLine, Kind, Line, VERSION};
 use crate::markers::MARKERS;
 
 pub use blobs::{BLOBS, BlobSource};
@@ -633,14 +634,15 @@ pub fn load_files(
 /// # Errors
 ///
 /// A line is not a recording's line or breaks one of the format's rules,
-/// or a line names a blob the store does not hold whole.
+/// a line names a blob the store does not hold whole, or no line says how the
+/// process ended, or that it quit where it ended with code 0.
 pub fn load_sealed_log(
     id: LogId,
     header: Header,
     lines: Vec<Line>,
     store: &dyn BlobSource,
 ) -> Result<Log, LoadError> {
-    check(
+    let log = check(
         id,
         header,
         lines,
@@ -648,7 +650,23 @@ pub fn load_sealed_log(
         store,
         Cuts::Ends(Cut::Refused),
         None,
-    )
+    )?;
+    let whole = |line: &Numbered| !matches!(line.line.kind, Kind::Gap(_) | Kind::Cut(_));
+    let quits = |line: &Numbered| matches!(line.line.kind, Kind::Stopped(_));
+    let why = match log.ending {
+        Ending::Finalized {
+            exit: Exit::Code(0),
+        } if log.lines.iter().all(whole) && !log.lines.iter().any(quits) => {
+            "its process ended with code 0, and no line says that it quit"
+        }
+        Ending::Finalized { .. } => return Ok(log),
+        Ending::Unfinalized { .. } | Ending::Unstored { .. } => "no line says how it ended",
+    };
+    Err(LoadError::Rule {
+        log: id,
+        n: log.lines.last().map_or(NonZeroU64::MIN, |last| last.n),
+        why: why.to_owned(),
+    })
 }
 
 /// Reads a sealed recording's header line, refusing one of another

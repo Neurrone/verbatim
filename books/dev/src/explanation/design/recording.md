@@ -108,7 +108,7 @@ An old recording tests a changed build only as far as the build does the same th
 - **A recorded line of a replayed turn that the replay never used**: a miss, of any kind, and that thread's replay ends there.
 - **A hand-off or a message with other content**: a departure, and the changed content goes on to its receiver.
 - **A hand-off or a message the recorded turn does not have, or one it has that is no longer made**: a miss. The replay invents no place for an added one, so it does not reach its receiver. Where one is no longer made, its receiver, whose log says it took it, is given the recorded content.
-- **A message its receiver passed over** on a pipe, which it takes in order: a miss, from the receiver's log alone.
+- **A message passed over** on a pipe, which is read in order: a miss, from its reader's log alone.
 - **Lines lost in a `gap`, or a log stopped by a failure**: a miss, and the replay goes on with what it holds.
 - **Speech added, dropped, reordered or reworded**: shown beside the recorded speech, and it fails.
 

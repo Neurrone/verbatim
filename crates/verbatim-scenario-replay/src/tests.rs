@@ -112,39 +112,6 @@ fn from_listener(place: u32) -> PipePlace {
     }
 }
 
-/// What is found of a Core whose pipe thread read the messages at places 5
-/// and 6 of the listener's, and whose own thread took those `taken` says, in
-/// that order.
-fn found_of_taking(taken: &[u32]) -> Vec<String> {
-    let core = Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap();
-    let mut read = std::collections::BTreeMap::new();
-    for place in [5, 6] {
-        read.insert(place, core.recorder.receive(from_listener(place), ()));
-    }
-    for place in taken {
-        core.recorder.take(read.remove(place).unwrap());
-    }
-    let mut judge = Judge::default();
-    lost(&[Rc::new(Process::of(core.log().unwrap()))], &mut judge);
-    judge.misses
-}
-
-/// A message Core's pipe thread read and its own thread passed over, as it
-/// took the next, was lost in Core's inbox, which is a miss; one read after the
-/// last it took was still waiting as the log ended.
-#[test]
-fn a_message_cores_thread_passed_over_is_a_miss() {
-    assert_eq!(found_of_taking(&[5, 6]), Vec::<String>::new());
-    assert_eq!(found_of_taking(&[5]), Vec::<String>::new());
-    assert_eq!(found_of_taking(&[]), Vec::<String>::new());
-    let found = found_of_taking(&[6]);
-    assert_eq!(found.len(), 1, "{found:?}");
-}
-
 /// A reader's root takes a message as it reads it, so one place it never read
 /// is passed over; past lost lines, which may have held it, none is.
 #[test]

@@ -9,8 +9,8 @@ use super::{
 };
 use crate::ids::{LogId, ReaderRole};
 use crate::line::{
-    Answer, Call, Clock, Cut, End, Exit, Gap, GenerationLine, Header, Kind, Release, StopWhy,
-    Stopped, VERSION,
+    Answer, Call, Clock, Cut, End, Exit, Gap, GenerationLine, Header, Kind, Release, Sent, StopWhy,
+    Stopped, Take, VERSION,
 };
 use crate::load::{Ending, LoadError, load_folder, load_log};
 use crate::raw::Raw;
@@ -111,6 +111,50 @@ fn the_loader_refuses_threads_out_of_their_order() {
     .unwrap();
     let beyond = opened_with(core, vec![thread_line(core, 2), stop(4)]);
     assert!(refused(core, &beyond).contains("thread 4 writes a stopped line"));
+}
+
+/// A channel keeps its order, so a hand-off taken behind an earlier one of its
+/// thread's on its route that waits still is a log with a `take` missing;
+/// another route's, or one whose `take` lost lines may have held, is not.
+#[test]
+fn the_loader_refuses_a_hand_off_passed_over() {
+    let core = core_id(50);
+    let hand = |route| {
+        let item = crate::line::Json::of(&1).unwrap();
+        line(core, 1, 1, Kind::Send(Sent::Hand { route, item }))
+    };
+    let take = |n| {
+        line(
+            core,
+            1,
+            1,
+            Kind::Take(Take::Line(NonZeroU64::new(n).unwrap())),
+        )
+    };
+    let of = |lines| {
+        load_log(
+            core,
+            &[(
+                NonZeroU32::MIN,
+                log_text(&opened_with(core, lines)).as_bytes(),
+            )],
+            &empty(),
+        )
+    };
+    let (inbox, speech) = (Route::CoreInbox, Route::ToSpeech);
+    let passed = opened_with(core, vec![hand(inbox), hand(inbox), take(4)]);
+    assert!(refused(core, &passed).contains("though line 3, handed on before it, was not taken"));
+    of(vec![hand(inbox), hand(inbox), take(3), take(4)]).unwrap();
+    of(vec![hand(speech), hand(inbox), take(4)]).unwrap();
+    let gap = line(
+        core,
+        1,
+        1,
+        Kind::Gap(Gap {
+            lost: NonZeroU64::MIN,
+        }),
+    );
+    of(vec![hand(inbox), hand(inbox), gap, take(4)]).unwrap();
 }
 
 /// The run's clock never goes back on a thread, so a log where it does is

@@ -60,7 +60,7 @@ pub(super) fn running_to(
         let writes = core.spawn_scoped(scope, move || {
             write(recorder);
             if went_on {
-                taken(recorder, serde_json::json!("Hooked"));
+                recorder.take(recorder.send(Route::CoreStart, "Hooked"));
             }
         });
         writes.unwrap().join().unwrap();

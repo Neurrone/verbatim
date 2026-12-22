@@ -24,6 +24,7 @@ use verbatim_scenario_replay::whole::check_dump;
 use verbatim_scenario_replay::{Options, dump as replay_dump, replay_with};
 
 use super::dumps::{Loaded, RING, ask, dump, load, mixed, spoil, until_whole};
+use super::removed::each_form_is_missed;
 use super::{Guardian, Names, bound};
 
 /// How many times Core is asked whether it is idle before the first dump,
@@ -169,6 +170,7 @@ fn the_steps_of_cores_timer_replay() {
     eprintln!("{dues} steps of Core's timer");
     assert!(dues >= DUES, "{dues} steps of Core's timer");
     assert_eq!(loaded.core_from, None, "the ring holds Core's start");
+    each_form_is_missed(&loaded.part, None);
     let replayed = replay_with(loaded.part, Options::default()).expect("the dump replays");
     assert_eq!(replayed.judge.misses, Vec::<String>::new());
     assert_eq!(replayed.judge.departures, Vec::<String>::new());

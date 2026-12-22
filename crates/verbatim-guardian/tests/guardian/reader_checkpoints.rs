@@ -30,6 +30,7 @@ use verbatim_scenario_replay::parts;
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
 use super::dumps::{Loaded, RING, until_whole};
+use super::removed::each_form_is_missed;
 use super::{Guardian, Names};
 
 /// How many times Core is asked whether it is idle before the first dump:
@@ -257,10 +258,11 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     let part = loaded.part;
     let taken = replays(&part, core_from);
     eprintln!("the readers' roots took {taken} items from their recorded content");
+    let whole = unwrapped.take().expect("found only after it");
     if !over {
-        let (part, core_from) = unwrapped.take().expect("found only after it");
-        replays(&part, core_from);
+        replays(&whole.0, whole.1);
     }
+    each_form_is_missed(&whole.0, whole.1);
     let read = items_read_back(&part).expect("each item handed a root reads back");
     eprintln!("{read} items read back");
     assert!(read > 0, "a thread handed its root an item");

@@ -65,6 +65,10 @@ mod readers;
 #[path = "guardian/recorded.rs"]
 mod recorded;
 
+/// That each line of a real run is missed once it is gone.
+#[path = "guardian/removed.rs"]
+mod removed;
+
 /// Whether a recorded run is kept as its scenario's recording.
 #[path = "guardian/kept.rs"]
 mod kept;

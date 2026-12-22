@@ -93,7 +93,7 @@ The next action is under "Recording and replay". The replay's two items that blo
 
 ### Recording and replay
 
-Next action: the removal test of [complete recordings](../design/complete-recordings.md), then the measurements and the six build steps of [recording by copying the ring](../design/recording-by-copying-the-ring.md), in the order of the items below. Then what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
+Next action: the measurements and the six build steps of [recording by copying the ring](../design/recording-by-copying-the-ring.md), in the order of the items below. Then what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.
@@ -105,11 +105,11 @@ Next action: the removal test of [complete recordings](../design/complete-record
  - [x] Each process is judged by its own log. A receiver takes what its log says it took, in the replayed sender's version if there is one.
  - [x] A thread's replay stops at its last recorded line, with a note ([one route for every input](../design/replay-by-types.md), "Where a thread's log ends"). The cases still open are listed in that page, under "Where each thread's log ends, and every line used".
 - [x] What a body shared by the live run and the replay takes and gives is recorded (4751d5328, 000c5e421, 741a24e53): it takes only a recorded or replayed API, Core's shell's neutral half is held to the determinism rule, and a child's launch, its end and the keyboard hook's view are held against their lines ([one route for every input](../design/replay-by-types.md), "Routes and delivery"). Left out: the lines after a failure, and which sound played.
-- [ ] Complete recordings ([its design](../design/complete-recordings.md)): whatever the replay needs and does not compute is read from one named line (Dickson, 2026-12-22). Each step lands alone, in this order:
+- [x] Complete recordings ([its design](../design/complete-recordings.md)): whatever the replay needs and does not compute is read from one named line (Dickson, 2026-12-22). Each step lands alone, in this order:
  - [x] Core's exit and the callbacks' hand-offs, with no format change.
  - [x] The format, all its changes together (badfd7e9e, 90b38d0b6).
  - [x] The cursor, the only way from the replay's answers to a line.
- - [ ] The removal test.
+ - [x] The removal test, which takes each line out of a real run.
 - [ ] Recording by copying the ring ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps"): lines are written only to the ring, and a background thread copies it to files (Dickson, 2026-12-22). In this order:
  - [ ] The measurements, in a throwaway build.
  - [ ] The copier, its file, the rest a parent saves, and the loader for both.

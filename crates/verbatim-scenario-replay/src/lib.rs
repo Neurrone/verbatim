@@ -10,7 +10,7 @@
 //! - A panic a reader contained live is an input taken from the recording: its `panic` line, or, for one inside the recorder's locked section, the line its catch wrote, which the replay names before the contained work (`World::contain`); never decided by whether the replay's own code panics. What the replay's code does past the live panic is a note, and a panic only the replay has is a miss (`World::unwound`). Limit: a callback's panic inside the recorder's locked section writes no line at all, and the loader refuses the log where a later one is heard on that thread.
 //! - A callback delivered inside a call, whose `delivered` line names the call, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, and what it heard is handed on as it runs (`Turns`'s `called_back`).
 //! - Every line and saved part names an object by its one id, whichever clone the live thread held, as the replay's own references do, so calls, hand-offs and parts are compared as they were written.
-//! - Every hand-off a replayed turn makes is held against its thread's next line: other content on the same route is a departure, and another route a miss. What a receiver takes is what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content, listed as a miss where the sender's turn is run and made nothing (`World::unmade`). What its log does not say it took is never asked for. As a part loads, each log is checked alone for a message its receiver passed over on a pipe, which is a miss (`passed_over`).
+//! - Every hand-off a replayed turn makes is held against its thread's next line: other content on the same route is a departure, and another route a miss. What a receiver takes is what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content, listed as a miss where the sender's turn is run and made nothing (`World::unmade`). What its log does not say it took is never asked for. As a part loads, each log is checked alone for a message its reader passed over on a pipe, which is a miss (`passed_over`).
 //! - What Core does outside its thread, a launch, an end of a child and a view given to the keyboard hook, is held against its own `send` line (`verbatim_core_shell_logic::act`); that no thread takes one is not asked.
 //! - A departure, such as other words handed to speech, is listed and fails nothing; `--exact` fails on one.
 //! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
@@ -661,7 +661,7 @@ fn words(processes: &[Rc<Process>]) -> BTreeMap<u64, String> {
 }
 
 /// Lists as a miss each place a log lost lines: a `gap`, and a log that
-/// stopped short; and each message its receiver passed over ([`passed_over`]).
+/// stopped short; and each message passed over on a pipe ([`passed_over`]).
 /// The recording then lacks what the lost lines held, so the scenario fails
 /// whatever the replay of the rest says, and the replay goes on with what it
 /// holds.
@@ -686,18 +686,17 @@ fn lost(processes: &[Rc<Process>], judge: &mut Judge) {
     }
 }
 
-/// Each message `process` took out of its place on its pipe, by its own log
-/// alone: a receiver takes a pipe's messages in order, so one it read and took
-/// no more, though it took a later one, was lost inside it. A reader's root
-/// takes a message at its `receive`, Core's thread at the `take` that names its
-/// pipe thread's `receive`. Past lost lines, the next one taken may be any.
+/// Each message `process` read out of its place on its pipe, by its own log
+/// alone: a pipe keeps its order, so one before it was read, and its `receive`
+/// is missing. Past lost lines, the next one read may be any. That Core's thread
+/// takes what its pipe threads read in order, the loader holds.
 /// And each message a reader read on a pipe that is not its own, as where a log
 /// was put with another Core's.
 fn passed_over(process: &Process) -> Vec<String> {
     let core = matches!(process.id, LogId::Core { .. });
     let window = process.window_start();
     let mut found = Vec::new();
-    // Each pipe's next place to take; none where lost lines may have held it.
+    // Each pipe's next place; none where lost lines may have held it.
     let mut next: BTreeMap<PipeId, Option<u32>> = BTreeMap::new();
     for (place, line) in process.lines.iter().enumerate() {
         if window == Some(place) || matches!(line.kind, Kind::Gap(_)) {
@@ -705,37 +704,19 @@ fn passed_over(process: &Process) -> Vec<String> {
                 *next = None;
             }
         }
-        let named = if let Kind::Take(Take::Line(number)) = &line.kind {
-            let named = process.place(number.get());
-            named.and_then(|named| process.lines.get(named))
-        } else {
-            None
+        let Kind::Receive(receive) = &line.kind else {
+            continue;
         };
-        let read = |line: &Line| {
-            if let Kind::Receive(receive) = &line.kind {
-                Some(receive.at)
-            } else {
-                None
-            }
-        };
-        if let Some(at) = read(line) {
-            if !core && at.pipe.child != process.id {
-                found.push(format!("it read a message on {}'s pipe", at.pipe.child));
-            }
-            next.entry(at.pipe).or_insert(Some(at.place.get()));
+        let at = receive.at;
+        if !core && at.pipe.child != process.id {
+            found.push(format!("it read a message on {}'s pipe", at.pipe.child));
         }
-        let taken = if core {
-            named.and_then(read)
-        } else {
-            read(line)
-        };
-        let Some(at) = taken else { continue };
         let place = at.place.get();
         if let Some(due) = next.insert(at.pipe, place.checked_add(1)).flatten()
             && due != place
         {
             found.push(format!(
-                "it took the message at place {place} on {}'s pipe, where the one at place {due} was next",
+                "it read the message at place {place} on {}'s pipe, where the one at place {due} was next",
                 at.pipe.child
             ));
         }

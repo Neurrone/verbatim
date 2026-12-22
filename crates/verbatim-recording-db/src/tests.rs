@@ -77,6 +77,7 @@ fn recorded_folder(folder: &Path, pid: u32) -> LogId {
     });
     let stamped = memory.recorder.send(Route::CoreInbox, 7_u8);
     memory.recorder.take(stamped);
+    memory.recorder.quits();
     let segment = SegmentName {
         log: id,
         segment: NonZeroU32::MIN,

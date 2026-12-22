@@ -9,10 +9,11 @@ use verbatim_windows_calls::api::Call;
 use super::blobs::{BlobSource, Blobs, cut_at};
 use super::given::Given;
 use super::parts::Parts;
+use super::queues::Queues;
 use super::spans::Spans;
 use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten};
 use crate::ids::{LogId, ObjectId, ThreadNo};
-use crate::line::{Exit, Header, Kind, Line, Origin, Release, Returned, Sent, Take, Typed};
+use crate::line::{Exit, Header, Kind, Line, Origin, Release, Returned, Take, Typed};
 use crate::raw::Raw;
 
 /// What one thread has said so far, for the checks.
@@ -157,7 +158,7 @@ pub(super) fn check(
 ) -> Result<Log, LoadError> {
     let mut numbered = Vec::with_capacity(lines.len());
     let mut threads = Threads::default();
-    let mut handed: BTreeSet<NonZeroU64> = BTreeSet::new();
+    let mut queues = Queues::default();
     let mut lost: Vec<(NonZeroU64, NonZeroU64)> = Vec::new();
     let mut given = Given::default();
     let mut typed: BTreeMap<NonZeroU64, Call> = BTreeMap::new();
@@ -212,6 +213,7 @@ pub(super) fn check(
         // Lines lost before this one, its own gap's included.
         let gapped = !lost.is_empty();
         (spans.line(thread, (n, &line), lost.len())).map_err(rule)?;
+        queues.line((n, thread), &line.kind, lost.len());
         match &line.kind {
             Kind::Thread(start) => {
                 threads.number(thread, gapped).map_err(rule)?;
@@ -259,20 +261,16 @@ pub(super) fn check(
                 threads.writer(thread, gapped).map_err(rule)?;
                 object_line(&line.kind, &mut given, gapped).map_err(rule)?;
             }
-
-            Kind::Send(Sent::Hand { .. }) | Kind::Receive(_) => {
-                threads.writer(thread, gapped).map_err(rule)?;
-                handed.insert(n);
-            }
             Kind::Take(Take::Line(stamp)) => {
                 threads.writer(thread, gapped).map_err(rule)?;
-                if !handed.contains(stamp) && !lost_there(*stamp) {
+                if !queues.take(*stamp).map_err(rule)? && !lost_there(*stamp) {
                     return Err(rule(format!(
                         "a take of line {stamp}, which is no send or receive line"
                     )));
                 }
             }
-            Kind::Send(Sent::Pipe(_))
+            Kind::Send(_)
+            | Kind::Receive(_)
             | Kind::Take(
                 Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer { .. },
             )

@@ -1,6 +1,6 @@
 # Complete recordings: the replay guesses nothing
 
-Status: settled (Claude, 2026-12-22), built in the four steps at the end, the first three of them built. Dickson asked for it (2026-12-22): where the replay would need a guess, the recording is made complete instead. [One route for every input](replay-by-types.md) holds the rest of the replay's design.
+Status: settled (Claude, 2026-12-22), built in the four steps at the end. Dickson asked for it (2026-12-22): where the replay would need a guess, the recording is made complete instead. [One route for every input](replay-by-types.md) holds the rest of the replay's design.
 
 ## The rule
 
@@ -72,7 +72,7 @@ Failures that have no line become openers, in the `halt` line. How a child's pip
 
 ## The types
 
-- **The loader parses each thread into spans once.** The close is one value: `Next`, `Over(why)`, `Ended`, `Panicked` or `LogEnds`. A bracket that does not match is refused as the log is loaded. So is a clock that goes back on one thread.
+- **The loader parses each thread into spans once.** The close is one value: `Next`, `Over(why)`, `Ended`, `Panicked` or `LogEnds`. A bracket that does not match is refused as the log is loaded. So are a clock that goes back on one thread; a hand-off taken behind an earlier one of its sender's, on its route or pipe, that waits still, since a channel keeps its order and loses nothing; and a sealed log that does not say how its process ended, or that it quit where its exit code is 0.
 - **`Cursor`, in a private module of its own, is the only way to a line.** There is one for each thread, over the index of its process's lines. Its one operation takes the kind wanted and gives the next line as that kind. Another kind or other content is a miss; at the log's end what is asked is a note that the recording ends there. Either ends that thread's replay, so a miss is listed once and everything asked later is `Missed`. It has no peek, no index and no way to another thread's lines.
 - **A line written only where something happened** (`refused`, a failed write's `unwritten`) is asked for by that kind, and the cursor moves only if it is next. Leaving one unasked is a miss at the next thing asked.
 - **It passes over** what no replayed code makes, by one exhaustive `match`: `copy`, `release` and `key` lines, `outside` sends, the recorder's own lines, and those of speech, audio and the guardian. A saved part is passed over only between two turns.
@@ -123,6 +123,21 @@ Start points, abandoned workers, a line after a part, a callback that panicked i
 
 **Test tools.** The removal test makes logs that no live run writes, to show that each is noticed. It expects no speech and generates no sequence. It cannot show a fact that no line ever held.
 
+## Lines that may go unnoticed
+
+The replay and the loader say nothing where one of these is missing, since nothing they do depends on it. The removal test holds the same list (`MAY_GO`), and any other line that nothing misses fails it.
+
+- An object's `copy` or `release`: a call names the object, not the reference.
+- Speech's, audio's and the guardian's own lines, which no replay runs.
+- The `over` of a worker, the registration thread or the event thread, whose loop ends as its channel closes: without it, the recording ends there.
+- The last `ended` of a thread of Windows', with nothing after it, for the same reason.
+- On a thread the replay does not run, a clock read and the last answer.
+- An outside `send`, or a pipe's `receive`, that nobody took.
+- The `take` of the last hand-off taken of those one thread made on one route, where its step made nothing. It reads as a hand-off still waiting, which is what the log of a thread that ended first holds.
+- A failed write's `unwritten`, where its step had nothing more to make and the pipe's end is next: the reader ends there alike.
+- Why a process's recording stopped, where its exit code is not known to be 0.
+- A `panic` with nothing after it, in a process that then crashed: the recording ends there with it or without it.
+
 ## What stays unknowable
 
 - What a thread did after its last line, in a process killed, crashed, or cut by a dump or a quit.
@@ -148,6 +163,7 @@ Each lands alone, with main green and no interim code. Sizes are estimates witho
    - Tests: what each thread's log ends with in real runs, at a quit, a killed reader, a crash of Core's, a contained panic then a crash, and a panic on Core's thread and beside it; each `halt`, live then replayed; the close that a caught panic and a nested callback each leave; `compile_fail` for an input after `over`.
 3. **The cursor.** Built, in `verbatim-scenario-replay`'s `world/cursor.rs`, with recording format 23, whose one change is a route for the word of a worker that could not start.
    - Tests: the cursor's own, over small logs: another kind, other content, a line too many, a line missing and the log's end; a real run's logs cut at each line.
-4. **The removal test,** about 150 lines, all test. It takes every line, one at a time, out of a small real run, and one of each form out of a scenario's recording, as if it had never been written. Each must be refused, be a miss or a departure, or end the recording. At most 5 seconds.
-   - Only `copy`, `release`, speech and device lines may go unreported. A saved part that a root part names must be refused.
-   - Shown failing by letting the cursor pass over a `clock` line.
+4. **The removal test.** Built, in the guardian's tests (`removed.rs`).
+   - It takes each line, one at a time, out of three whole recorded runs: a quit, a crash of Core's and a crash of the listener's; and one line of each form out of a dump over Core's timer and a dump over the readers' checkpoints. Each must be refused by the loader, be a miss or a departure, change what is said, or end the recording where it did not end before. A run takes under a second.
+   - It fails when a clock read with no line is given a time.
+   - Kinds that none of these runs holds, such as a key's `take`, an `ended`, a `refused` or a failed wait, are held by the unit tests alone.

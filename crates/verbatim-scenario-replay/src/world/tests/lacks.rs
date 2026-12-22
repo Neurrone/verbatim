@@ -1,7 +1,7 @@
 //! What proves that a live thread went on past what the replay does, and what
 //! does not: each note, beside the nearest case that is none.
 
-use verbatim_recording::ids::{Dir, PipeId, PipePlace, ReaderRole};
+use verbatim_recording::ids::ReaderRole;
 use verbatim_recording::line::{Backtrace, Delivered, Due, Line, Over, PanicCatch, Typed};
 use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::Waits;
@@ -26,17 +26,6 @@ pub(super) fn outpost(peer: u64) -> LogId {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
         peer: NonZeroU64::new(peer).unwrap(),
-    }
-}
-
-/// Core's first message to the outpost `peer`.
-fn message_to(peer: u64) -> PipePlace {
-    PipePlace {
-        pipe: PipeId {
-            child: outpost(peer),
-            dir: Dir::ToChild,
-        },
-        place: NonZeroU32::MIN,
     }
 }
 
@@ -79,85 +68,6 @@ pub(super) fn panics(recorder: &'static Recorder) {
     let backtrace = || Backtrace::NotCaptured;
     let what = ("a defect", "a.rs:1:1");
     recorder.panic(what, PanicCatch::Uncaught, backtrace, Waits::ForTheLock);
-}
-
-/// A recorded line the replay uses only after it made a call the turn lacks
-/// proves, as one it never uses does, that the live thread went on without
-/// that call: it is a note only past the last.
-#[test]
-fn a_lack_before_a_line_used_later_is_listed() {
-    let (seven, eight) = (Pid::of::<7>(), Pid::of::<8>());
-    for (calls, found) in [([eight, seven], (1, 0, 0)), ([seven, eight], (0, 0, 1))] {
-        let (turns, judge) = replaying_to(false, |mut api| {
-            api.open(&seven).unwrap().unwrap();
-        });
-        let mut replayed = Replayed::new(turns);
-        for call in calls {
-            let _ = replayed.open(&call);
-        }
-        assert_eq!(counts(&judge), found, "{calls:?}");
-    }
-}
-
-/// A message of Core's to a reader that its thread's next line is not is a miss,
-/// and a note only where the log ends.
-#[test]
-fn a_message_with_no_recorded_send_is_listed() {
-    for (written, went_on, found) in [
-        ([1, 2], false, (1, 0, 0)),
-        ([2, 1], false, (0, 0, 1)),
-        ([2, 1], true, (1, 0, 0)),
-    ] {
-        let (turns, judge) = over_log(log_of(CORE, threads::CORE, |recorder| {
-            recorder.pipe_send(message_to(2));
-            if went_on {
-                taken(recorder);
-            }
-        }));
-        for peer in written {
-            turns.0.borrow_mut().sends(message_to(peer));
-        }
-        assert_eq!(
-            counts(&judge),
-            found,
-            "{written:?}, went on {went_on}: {:?}",
-            judge.borrow()
-        );
-    }
-}
-
-/// A reader's message to Core past the ones its turn recorded is a miss, as
-/// Core's to a reader is, and a note only where the log ends; it is given no
-/// place on the pipe.
-#[test]
-fn a_readers_extra_last_message_is_listed() {
-    let sent = PipePlace {
-        pipe: PipeId {
-            child: outpost(1),
-            dir: Dir::ToCore,
-        },
-        place: NonZeroU32::MIN,
-    };
-    for (went_on, found) in [(true, (1, 0, 0)), (false, (0, 0, 1))] {
-        let (turns, judge) = over_log(log_of(outpost(1), threads::MAIN, |recorder| {
-            recorder.pipe_send(sent);
-            if went_on {
-                taken(recorder);
-            }
-        }));
-        let mut world = turns.0.borrow_mut();
-        let second = sent.place.saturating_add(1);
-        assert!(world.unwritten(sent.place).is_none());
-        assert!(world.unwritten(second).is_none());
-        assert_eq!(world.wrote(), [Some(sent.place), None]);
-        drop(world);
-        assert_eq!(
-            counts(&judge),
-            found,
-            "went on {went_on}: {:?}",
-            judge.borrow()
-        );
-    }
 }
 
 /// What Core's thread sends after its own panic, as its end does, is held

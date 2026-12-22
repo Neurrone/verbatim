@@ -39,7 +39,7 @@ pub fn recorded(names: &Names, fault: Option<&str>, during: impl FnOnce(&mut Gua
 }
 
 /// The recording sealed in `folder`, loaded.
-fn loaded(folder: &std::path::Path) -> Folder {
+pub fn loaded(folder: &std::path::Path) -> Folder {
     load(&folder.join(DATABASE)).unwrap_or_else(|error| {
         let account = std::fs::read_to_string(folder.join("recorder.jsonl"));
         panic!("{error}; its account: {account:?}")
@@ -175,6 +175,7 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
     let (clean, killed) = ended(&whole, is_reader);
     assert!(clean > 0, "the second Core's readers");
     assert_eq!(killed, 1, "the first Core's listener");
+    super::removed::each_line_is_missed(&whole);
     let mut swapped = whole.clone();
     replays(&names, whole, &[1, 2]);
     for log in &mut swapped.logs {
@@ -248,6 +249,7 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
             assert_eq!(root, &["a panic caught by start fault"], "{}", log.id);
         }
     }
+    super::removed::each_line_is_missed(&whole);
     replays(&names, whole, &[1]);
 }
 
@@ -339,4 +341,5 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
         "{readers} readers: {quit:?}"
     );
     assert_eq!([stopped, ended], ["stopped Quit", "ended Code(0)"]);
+    super::removed::each_line_is_missed(&whole);
 }

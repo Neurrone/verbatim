@@ -313,31 +313,6 @@ fn each_call_takes_its_threads_next_line() {
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }
 
-/// A call the recording lacks, or one past the recorded count, is a miss,
-/// listed, never a default.
-#[test]
-fn a_call_past_the_recorded_ones_is_a_miss() {
-    let (turns, judge) = replaying(|mut api| {
-        api.open(&Pid::of::<7>()).unwrap().unwrap();
-    });
-    let mut replayed = Replayed::new(turns);
-    assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
-    assert!(
-        replayed.open(&Pid::of::<7>()).is_err(),
-        "a second open was never recorded"
-    );
-    assert!(
-        replayed.open(&Pid::of::<8>()).is_err(),
-        "process 8 was never opened"
-    );
-    assert_eq!(
-        judge.borrow().misses.len(),
-        1,
-        "a thread's replay is over at its first miss: {:?}",
-        judge.borrow().misses
-    );
-}
-
 /// A clone's calls and hand-offs replay in a window that lost its `copy`
 /// line, in a turn begun after it, by the object's id, which a restored part
 /// holds, with no miss and no departure.
@@ -387,38 +362,6 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
-}
-
-/// What a thread's last turn does past its last recorded call, no line says:
-/// it is a note. A call made with a recorded one still ahead is listed, as is
-/// any in a turn another follows.
-#[test]
-fn past_its_last_line_a_thread_does_what_no_line_says() {
-    let (seven, eight) = (Pid::of::<7>(), Pid::of::<8>());
-    let found = |went_on: bool, calls: &[Pid]| {
-        let (turns, judge) = replaying_to(went_on, |mut api| {
-            api.open(&seven).unwrap().unwrap();
-        });
-        let mut replayed = Replayed::new(turns);
-        for call in calls {
-            let _ = replayed.open(call);
-        }
-        let judge = judge.borrow();
-        (judge.misses.len(), judge.notes.len())
-    };
-    assert_eq!(found(false, &[seven, eight]), (0, 1), "past the last call");
-    assert_eq!(found(false, &[eight]), (1, 0), "before the last call");
-    assert_eq!(
-        found(true, &[seven, eight]),
-        (1, 0),
-        "a turn another follows"
-    );
-    // A job stopped between its two clock reads has no second time, and none is
-    // made up for it.
-    let (turns, judge) = replaying_to(false, |_| {});
-    let world = Rc::clone(&turns.0);
-    assert_eq!(world.borrow_mut().now(), None);
-    assert_eq!(judge.borrow().notes.len(), 1);
 }
 
 /// Core's window reads replay through the typed calls as they ran: the
@@ -520,23 +463,6 @@ fn an_exit_code_replays_as_the_shell_read_it() {
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
-}
-
-/// An exit read the log lacks, of a child the shell never read, is a miss,
-/// listed, and the read is that miss, never a code or an end.
-#[test]
-fn an_exit_code_the_log_lacks_is_a_miss() {
-    let (turns, judge) = replaying(|api| {
-        live(Composing::new(api).exit_code(Pid::of::<7>()));
-    });
-    let read = Composing::new(Replayed::new(turns)).exit_code(Pid::of::<8>());
-    assert!(read.is_err(), "{read:?}");
-    assert_eq!(
-        judge.borrow().misses.len(),
-        1,
-        "{:?}",
-        judge.borrow().misses
-    );
 }
 
 /// A turn entered at a place its thread has no line at is a miss, and
@@ -665,33 +591,6 @@ fn a_hand_off_on_another_route_than_its_recorded_one_is_a_miss() {
         drop(world);
         let misses = judge.borrow().misses.clone();
         assert_eq!(misses.len(), missed, "{route:?}: {misses:?}");
-    }
-}
-
-/// In a thread's last turn, a call made while a recorded hand-off is still
-/// ahead is listed: the live thread went on past it without that call.
-#[test]
-fn an_extra_call_before_a_recorded_send_is_listed() {
-    for (sent, listed) in [(false, 0), (true, 1)] {
-        let memory = Memory::start(LogId::Core {
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-        })
-        .unwrap();
-        memory.recorder.clock(1);
-        if sent {
-            let _ = memory.recorder.send(Route::ToSpeech, "item");
-        }
-        let (turns, judge) = over(&memory);
-        let world = Rc::clone(&turns.0);
-        assert!(world.borrow_mut().now().is_some());
-        assert!(Replayed::new(turns).open(&Pid::of::<7>()).is_err());
-        let judge = judge.borrow();
-        assert_eq!(
-            (judge.misses.len(), judge.notes.len()),
-            (listed, 1 - listed),
-            "{judge:?}"
-        );
     }
 }
 
