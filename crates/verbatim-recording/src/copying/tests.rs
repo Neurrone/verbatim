@@ -15,9 +15,10 @@ use std::sync::{Arc, Mutex};
 use verbatim_test_temp::TempFolder;
 
 use super::{
-    Copying, Ended, PIECE, copy, copy_pieces, frames_file, look, rest_file, save_rest, stored,
+    Copying, Ended, PIECE, copy, copy_pieces, frames_file, look, rest_file, save_rest, start_of,
+    stored,
 };
-use crate::load::{Dumped, FramesLog, Numbered, load_frames};
+use crate::load::{Dumped, FramesLog, Numbered, load_frames, process_of};
 use crate::memory::Memory;
 use crate::recorder::Role;
 use crate::recorder::route::Route;
@@ -326,6 +327,10 @@ fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
     let killed = lines(1);
     let rest = saved(&file).unwrap();
     assert_eq!(loaded(&file, Some(&rest)), (killed.clone(), None));
+    let start = file.len() - stored(&file).unwrap().unwrap().ring.len();
+    let read = start_of(&folder.join(frames_file(CORE))).unwrap();
+    assert!(read == file[..start], "the start alone is read");
+    assert!(process_of(&folder, CORE).unwrap().is_some());
     let (log, short) = loaded(&file, None);
     // One whose bytes Windows had not written as it crashed is none.
     for cut in [&rest[..16], &[0; 64]] {

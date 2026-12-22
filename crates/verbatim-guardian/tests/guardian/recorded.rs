@@ -250,20 +250,21 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
 
 /// Core is killed in a recorded run just after it took a message from each of
 /// its readers: each reader's log goes on to its last line, though no Core was
-/// left to save it, and the recording replays. A dump asked of that Core first
-/// is one as in any run, and changes nothing of the recording.
+/// left to save it, and the recording replays.
 #[test]
 fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() {
     on_own_desktop!();
     let names = Names::new("recorded-kill");
     let folder = recorded(&names, None, |guardian| {
-        let pid = guardian.core_started();
+        let core = guardian.core_started();
         guardian.expect_once("Core is ready");
-        let core = ProcessHandle::open(pid, Access::WatchAndEnd).expect("it opens");
+        let core = ProcessHandle::open(core, Access::WatchAndEnd).expect("it opens");
         let client = Client::connect_pipe_named(&names.control);
-        let mut client = client.expect("Core's control pipe");
-        dumps_all(&names, &mut client, pid);
-        ask(&mut client, 1, Instant::now() + bound());
+        ask(
+            &mut client.expect("Core's control pipe"),
+            1,
+            Instant::now() + bound(),
+        );
         core.terminate(KILLED).expect("Core ends");
         guardian.core_started();
         // Core's own line, in no fixed order with the guardian's of its start.
@@ -279,6 +280,23 @@ fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() 
         "each to its last line"
     );
     replays(&names, whole, &[1, 2]);
+}
+
+/// `DumpRecorder` in a recorded run is answered with a dump as in any run, which
+/// changes nothing of the recording. It has a run of its own, since a dump is
+/// written below normal priority, and takes seconds where every processor is busy.
+#[test]
+fn a_dump_asked_of_a_core_that_records_is_an_ordinary_one() {
+    let names = Names::new("recorded-dump");
+    let folder = recorded(&names, None, |guardian| {
+        let pid = guardian.core_started();
+        guardian.expect_once("Core is ready");
+        let client = Client::connect_pipe_named(&names.control);
+        dumps_all(&names, &mut client.expect("Core's control pipe"), pid);
+    });
+    let whole = loaded(&folder);
+    assert_eq!(cuts(&whole), Vec::<String>::new());
+    replays(&names, whole, &[1]);
 }
 
 /// A reader killed while its Core hangs, which its guardian then ends: no
