@@ -15,7 +15,9 @@ use crate::line::{
     Windows,
 };
 use crate::load::{LoadError, Log, load_log};
-use crate::recorder::{Appended, NumberedLine, Offered, Placed, Recorder, Sink, Store, Window};
+use crate::recorder::{
+    Appended, Losses, NumberedLine, Offered, Placed, Recorder, Sink, Store, Window,
+};
 use crate::utf16::Utf16;
 
 /// A recorder whose log is kept in memory, its clock counting one
@@ -77,8 +79,8 @@ impl Store for MemoryStore {
 type Bytes = Arc<Mutex<Vec<u8>>>;
 
 /// The sink: every line appended to one buffer, which keeps them all, and
-/// the window it gives its recorder.
-struct Buffer(Arc<Mutex<Vec<u8>>>, Window);
+/// the window and losses it gives its recorder.
+struct Buffer(Arc<Mutex<Vec<u8>>>, Window, Losses);
 
 impl Sink for Buffer {
     fn append(&mut self, line: Offered<'_>) -> Appended {
@@ -109,6 +111,10 @@ impl Sink for Buffer {
 
     fn window(&self) -> Window {
         self.1
+    }
+
+    fn losses(&self) -> Losses {
+        self.2
     }
 }
 
@@ -148,6 +154,10 @@ impl Sink for Tee {
 
     fn window(&self) -> Window {
         self.ring.window()
+    }
+
+    fn losses(&self) -> Losses {
+        self.ring.losses()
     }
 }
 
@@ -194,6 +204,27 @@ impl Memory {
     }
 
     /// A recorder of `id`'s log, started on the calling thread, whose sink
+    /// holds every line as a recording's segments do: a line lost ends the
+    /// log ([`Losses::EndTheLog`]).
+    ///
+    /// # Errors
+    ///
+    /// The recorder could not start ([`Recorder::start`]).
+    pub fn holding_every_line(id: LogId) -> Result<Self, String> {
+        let (recorder, bytes, store) = Self::recorder(
+            id,
+            MemoryStore::default(),
+            (Window::Whole, Losses::EndTheLog),
+        )?;
+        Ok(Self {
+            recorder: Box::leak(Box::new(recorder)),
+            id,
+            bytes,
+            store,
+        })
+    }
+
+    /// A recorder of `id`'s log, started on the calling thread, whose sink
     /// gives `window`, so that a test sees checkpoints come due.
     ///
     /// # Errors
@@ -206,7 +237,7 @@ impl Memory {
     /// A recorder of `id`'s log storing into `store` through a sink of
     /// `window`.
     fn start_with(id: LogId, store: MemoryStore, window: Window) -> Result<Self, String> {
-        let (recorder, bytes, store) = Self::recorder(id, store, window)?;
+        let (recorder, bytes, store) = Self::recorder(id, store, (window, Losses::Counted))?;
         Ok(Self {
             recorder: Box::leak(Box::new(recorder)),
             id,
@@ -224,7 +255,8 @@ impl Memory {
     ///
     /// The recorder could not start, or the process has one installed.
     pub fn install(id: LogId) -> Result<Self, String> {
-        let (recorder, bytes, store) = Self::recorder(id, MemoryStore::default(), Window::Whole)?;
+        let (recorder, bytes, store) =
+            Self::recorder(id, MemoryStore::default(), (Window::Whole, Losses::Counted))?;
         let recorder = crate::recorder::install(recorder).map_err(|(_, refused)| {
             drop(refused);
             "the process has a recorder installed".to_owned()
@@ -241,12 +273,12 @@ impl Memory {
     fn recorder(
         id: LogId,
         store: MemoryStore,
-        window: Window,
+        (window, losses): (Window, Losses),
     ) -> Result<(Recorder, Bytes, MemoryStore), String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let recorder = Self::started(
             id,
-            Box::new(Buffer(Arc::clone(&bytes), window)),
+            Box::new(Buffer(Arc::clone(&bytes), window, losses)),
             Box::new(store.clone()),
             counting(),
         )?;
@@ -264,7 +296,7 @@ impl Memory {
     pub fn clocked(id: LogId, clock: crate::recorder::ClockFn) -> Result<Self, String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let store = MemoryStore::default();
-        let sink = Buffer(Arc::clone(&bytes), Window::Whole);
+        let sink = Buffer(Arc::clone(&bytes), Window::Whole, Losses::Counted);
         let recorder = Self::started(id, Box::new(sink), Box::new(store.clone()), clock)?;
         Ok(Self {
             recorder: Box::leak(Box::new(recorder)),
@@ -290,7 +322,7 @@ impl Memory {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let store = MemoryStore::default();
         let sink = Tee {
-            buffer: Buffer(Arc::clone(&bytes), Window::Whole),
+            buffer: Buffer(Arc::clone(&bytes), Window::Whole, Losses::Counted),
             ring,
         };
         let tee_store = TeeStore {

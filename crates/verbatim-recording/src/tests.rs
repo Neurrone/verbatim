@@ -82,6 +82,10 @@ impl Sink for Buffer {
     fn window(&self) -> crate::recorder::Window {
         crate::recorder::Window::Whole
     }
+
+    fn losses(&self) -> crate::recorder::Losses {
+        crate::recorder::Losses::Counted
+    }
 }
 
 fn header() -> Header {

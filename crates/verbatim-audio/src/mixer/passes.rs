@@ -1,12 +1,18 @@
 //! The audio thread's records for a run's recording:
 //! each pass that wrote frames
 //! or found an underrun, and each opening of the device. The audio thread
-//! may neither block nor take a lock, and its outbound ring is not to be
-//! shared, so with recording on it pushes these into a ring of their own,
-//! which the delivery thread drains each time it wakes for its reports,
-//! and writes. A record that finds the ring full is dropped, never a
-//! sound, and counted in the next record that fits.
+//! may neither wait, nor allocate, nor take a lock, and its outbound ring is
+//! not to be shared, so with recording on it pushes these into a ring of
+//! their own, which the delivery thread drains each time it wakes for its
+//! reports, and writes. A record that finds the ring full is dropped, never
+//! a sound, and counted in the next record that fits, or, for those after
+//! the last that fitted, sent as the audio thread's end drops its end of the
+//! ring. The delivery thread gives each count to the recorder as lost: a
+//! recording's log ends as `Failed`, naming the ring, and a trace counts it
+//! in a `gap` line.
 
+use std::num::NonZeroU64;
+use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
 use std::time::Instant;
 
 use rtrb::{Consumer, Producer, RingBuffer};
@@ -113,12 +119,24 @@ impl Sources {
 /// dropped for want of room since one last fitted, and the record.
 type Entry = (u64, u64, AudioRecord);
 
-/// The audio thread's end: the ring, the passes' count and the records
-/// dropped since one last fitted.
+/// The audio thread's end: the ring, the passes' count, the records
+/// dropped since one last fitted, and where its drop sends those. It holds
+/// no recorder, so the audio thread writes no line.
 pub(crate) struct Passes {
     ring: Producer<Entry>,
     next: u64,
     dropped: u64,
+    ended: SyncSender<u64>,
+}
+
+impl Drop for Passes {
+    /// Sends the records dropped after the last that fitted, into the
+    /// channel's one place, made beforehand, so nothing is allocated.
+    fn drop(&mut self) {
+        if self.dropped > 0 {
+            let _ = self.ended.try_send(self.dropped);
+        }
+    }
 }
 
 impl Passes {
@@ -142,10 +160,12 @@ impl Passes {
     }
 }
 
-/// The delivery thread's end: the ring, where its lines go and how a
-/// pass's time is placed on the run's clock.
+/// The delivery thread's end: the ring, the count the audio thread's end
+/// sends, where its lines go and how a pass's time is placed on the run's
+/// clock.
 pub(crate) struct PassWriter {
     ring: Consumer<Entry>,
+    ended: Receiver<u64>,
     lines: Carrier<carrier::Speech>,
     clock: fn(Instant) -> u64,
 }
@@ -154,11 +174,31 @@ impl PassWriter {
     /// Writes every record in the ring.
     pub(crate) fn drain(&mut self) {
         while let Ok((n, dropped, record)) = self.ring.pop() {
-            self.write(n, dropped, record);
+            if let Some(dropped) = NonZeroU64::new(dropped) {
+                self.lines.lost(dropped);
+            }
+            self.write(n, record);
         }
     }
 
-    fn write(&self, n: u64, dropped: u64, record: AudioRecord) {
+    /// Writes every record in the ring and, once the audio thread's end of
+    /// it has gone, the records it dropped after the last that fitted:
+    /// whether it has gone, so that the delivery thread ends only after.
+    pub(crate) fn end(&mut self) -> bool {
+        self.drain();
+        match self.ended.try_recv() {
+            Ok(dropped) => {
+                if let Some(dropped) = NonZeroU64::new(dropped) {
+                    self.lines.lost(dropped);
+                }
+                true
+            }
+            Err(TryRecvError::Disconnected) => true,
+            Err(TryRecvError::Empty) => false,
+        }
+    }
+
+    fn write(&self, n: u64, record: AudioRecord) {
         match record {
             AudioRecord::Pass(pass) => {
                 let at = (self.clock)(pass.at);
@@ -172,7 +212,6 @@ impl PassWriter {
                         "sources": sources,
                         "sources_unrecorded": pass.sources.unrecorded(),
                         "room": pass.room,
-                        "dropped_before": dropped,
                     }))?;
                     Ok(Observed::Pass(Pass {
                         n,
@@ -193,7 +232,6 @@ impl PassWriter {
                         "rate": format.sample_rate,
                         "channels": format.channels,
                         "buffer": format.buffer_frames,
-                        "dropped_before": dropped,
                     }),
                 )
                 .map(Observed::Device)
@@ -212,14 +250,17 @@ pub(crate) fn ends(
         return None;
     }
     let (ring, taken) = RingBuffer::new(RECORDS);
+    let (ended, ends) = mpsc::sync_channel(1);
     Some((
         Passes {
             ring,
             next: 1,
             dropped: 0,
+            ended,
         },
         PassWriter {
             ring: taken,
+            ended: ends,
             lines: Carrier::of(recorder),
             clock,
         },
@@ -233,4 +274,87 @@ pub(crate) fn hash(samples: &[f32]) -> u64 {
             .iter()
             .flat_map(|sample| sample.to_bits().to_le_bytes()),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU32;
+
+    use verbatim_recording::ids::LogId;
+    use verbatim_recording::memory::Memory;
+
+    use super::*;
+
+    fn core() -> LogId {
+        LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        }
+    }
+
+    fn record() -> PassRecord {
+        PassRecord {
+            at: Instant::now(),
+            padding: 0,
+            frames: 1,
+            hash: 0,
+            underrun: false,
+            sources: Sources::default(),
+            room: true,
+        }
+    }
+
+    /// Fills the ring of `memory`'s recorder past full by one, drains it,
+    /// then passes one more and drains it, giving what was written.
+    fn overflowed(memory: &Memory) -> Vec<(&'static str, String)> {
+        let (mut passes, mut writer) = ends(memory.recorder, |_| 7).unwrap();
+        for _ in 0..=RECORDS {
+            passes.pass(record());
+        }
+        writer.drain();
+        passes.pass(record());
+        writer.drain();
+        memory.written().unwrap()
+    }
+
+    /// A pass that finds the ring full ends a recording's log, naming the
+    /// ring, and leaves a `gap` in a trace, which goes on.
+    #[test]
+    fn a_full_ring_ends_a_recording_and_leaves_a_gap_in_a_trace() {
+        let written = overflowed(&Memory::holding_every_line(core()).unwrap());
+        assert_eq!(written.len(), RECORDS + 1);
+        let (kind, why) = written.last().unwrap();
+        assert_eq!(*kind, "stopped");
+        assert!(
+            why.contains("the audio thread's passes dropped 1 record(s)"),
+            "{why}"
+        );
+        let written = overflowed(&Memory::start(core()).unwrap());
+        let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
+        assert_eq!(kinds.len(), RECORDS + 2);
+        assert_eq!(kinds[RECORDS..], ["gap", "pass"]);
+        assert_eq!(written[RECORDS].1, r#"{"lost":1}"#);
+    }
+
+    /// Passes dropped after the last that fitted reach the recorder once
+    /// the audio thread's end has gone, and the delivery thread's end waits
+    /// for it.
+    #[test]
+    fn passes_dropped_at_the_end_are_lost_once_the_audio_thread_has_gone() {
+        let memory = Memory::holding_every_line(core()).unwrap();
+        let (mut passes, mut writer) = ends(memory.recorder, |_| 7).unwrap();
+        for _ in 0..=RECORDS {
+            passes.pass(record());
+        }
+        assert!(!writer.end(), "ended with the audio thread's end there");
+        drop(passes);
+        assert!(writer.end());
+        let written = memory.written().unwrap();
+        let (kind, why) = written.last().unwrap();
+        assert_eq!(*kind, "stopped");
+        assert!(
+            why.contains("the audio thread's passes dropped 1 record(s)"),
+            "{why}"
+        );
+    }
 }

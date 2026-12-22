@@ -454,8 +454,17 @@ type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 /// Devices that note what Core's shell asks of them, whose menu takes every
 /// post, and that do nothing else; with a channel a dump's answer is told
 /// on, their drain of the hook's ring waits a second for it, and notes
-/// whether it came.
-struct Noting(Noted, Option<std::sync::mpsc::Receiver<()>>);
+/// whether it came; with a ring's taker, they take each of its wakes.
+struct Noting(
+    Noted,
+    Option<std::sync::mpsc::Receiver<()>>,
+    Option<HookRing>,
+);
+
+/// The taker of a ring of the hook's posts.
+type HookRing = verbatim_live::core_shell::door::link::RingTaker<
+    verbatim_recording::recorder::Stamped<verbatim_input::FromHook>,
+>;
 
 impl Noting {
     fn note(&self, what: String) {
@@ -478,9 +487,12 @@ impl Devices for Noting {
 
     fn keys(
         &mut self,
-        _: &verbatim_live::core_shell::door::link::Completion,
+        completion: &verbatim_live::core_shell::door::link::Completion,
     ) -> Option<Vec<verbatim_recording::recorder::Stamped<verbatim_input::FromHook>>> {
-        None
+        let ring = self.2.as_mut().filter(|ring| ring.woke(completion))?;
+        let taken = ring.take();
+        self.note(format!("keys taken: {}", taken.len()));
+        Some(taken)
     }
 
     fn after_speech(&self, answer: verbatim_core_rewrite::IdleAnswer, _: &impl Hands) {
@@ -527,7 +539,7 @@ impl Devices for Noting {
 /// the test's own, that pipe's name and what the devices noted.
 fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
     let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted), None);
+    let devices = Noting(std::sync::Arc::clone(&noted), None, None);
     let pipe = test_pipe();
     let shell = start_with(&pipe, Dumps::untraced(), |_, _| Ok(devices)).expect("the shell starts");
     (shell, pipe, noted)
@@ -549,7 +561,7 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
     );
     let (tell, told) = std::sync::mpsc::channel();
     let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted), Some(told));
+    let devices = Noting(std::sync::Arc::clone(&noted), Some(told), None);
     let pipe = test_pipe();
     let dumps = Dumps::traced(folder.to_path_buf(), Some(own));
     let mut shell = start_with(&pipe, dumps, |_, _| Ok(devices)).expect("the shell starts");
@@ -832,4 +844,32 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
             serde_json::from_str(&written).unwrap();
         assert_eq!(format!("{read:?}"), format!("{item:?}"), "{written}");
     }
+}
+
+/// The hook's empty wake of its ring, which it posts when its key records'
+/// ring is half full, has the devices take the ring and write the records,
+/// and brings Core's thread no turn: its wait goes on to its timer.
+#[test]
+fn an_empty_wake_of_the_hooks_ring_is_taken_and_brings_no_turn() {
+    let noted = Noted::default();
+    let (give, given) = std::sync::mpsc::channel();
+    let devices = std::sync::Arc::clone(&noted);
+    let pipe = test_pipe();
+    let mut shell = start_with(&pipe, Dumps::untraced(), move |port, _| {
+        let (poster, taker) = port.ring(4)?;
+        give.send(poster).expect("the test takes the poster");
+        Ok(Noting(devices, None, Some(taker)))
+    })
+    .expect("the shell starts");
+    let poster: verbatim_live::core_shell::door::link::RingPoster<
+        verbatim_recording::recorder::Stamped<verbatim_input::FromHook>,
+    > = given.recv().expect("the poster");
+    poster.waker().wake().expect("the wake is posted");
+    let woken = shell.wait(Some(Wake::Timer(Time(0)))).expect("the wait");
+    let opened = crate::tests::opened(verbatim_recording::recorder::unrecorded(), woken);
+    assert!(
+        matches!(opened.as_slice(), [crate::tests::Brought::Timer]),
+        "{opened:?}"
+    );
+    assert_eq!(*noted.lock().expect("noted"), ["keys taken: 0"]);
 }

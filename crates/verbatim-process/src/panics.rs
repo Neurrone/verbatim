@@ -12,8 +12,11 @@
 //!   its backtrace captured before the lock is taken, waiting for the
 //!   recorder's lock, so the line is definitive:
 //!   written on every thread but one inside the recorder's locked section,
-//!   which would wait for itself, and the keyboard hook's while another
-//!   thread holds the lock, which never waits. On a catching thread it
+//!   which would wait for itself, and the keyboard hook's or a segment
+//!   thread's while another thread holds the lock, which never wait. A
+//!   segment thread's first sets its log's backlog to `Failed`
+//!   (`recording::segments`), since a writer holding the lock may be
+//!   waiting for it. On a catching thread it
 //!   returns, so the panic unwinds to its `catching`; on any other it
 //!   carries out the policy and never returns, so nothing unwinds there.
 //! - A debug build aborts at a failed lock check
@@ -181,8 +184,12 @@ fn on_panic(policy: Policy, info: &PanicHookInfo<'_>) {
         },
         Catching::Outside => PanicCatch::Uncaught,
     };
+    let message = info.payload_as_str().unwrap_or("Box<dyn Any>");
+    // On a segment thread, before anything could wait for the recorder's
+    // lock: a writer holding it may be waiting for this thread.
+    let segments = crate::recording::segments::fail_on_panic(message);
     verbatim_recording::recorder::panicked(
-        (info.payload_as_str().unwrap_or("Box<dyn Any>"), &location),
+        (message, &location),
         catch,
         || {
             if key_hook {
@@ -191,7 +198,7 @@ fn on_panic(policy: Policy, info: &PanicHookInfo<'_>) {
                 Backtrace::Captured(std::backtrace::Backtrace::force_capture().to_string())
             }
         },
-        if key_hook {
+        if key_hook || segments {
             Waits::Never
         } else {
             Waits::ForTheLock

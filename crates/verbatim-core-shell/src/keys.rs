@@ -28,6 +28,8 @@ pub const RING_KEYS: usize = 1024;
 /// publishes after each step, to decide which keys it holds or defers
 /// ([`crate::Steps::hook_view`]), and `stamp`, the busy stamp of Core's
 /// thread, by which it passes keys around a Core past its activity limit.
+/// While Core records, the hook posts an empty wake of Core's ring when its
+/// key records' ring is half full, so that Core writes them in time.
 /// After a panic on its thread, the thread unhooks and restarts Core
 /// ([`crate::core_exit::restart`]).
 ///
@@ -41,6 +43,7 @@ pub fn start(
     recorder: &'static Recorder,
 ) -> std::io::Result<(InputHook, Option<KeyRecords>)> {
     let (config, tables) = start.into_parts();
+    let wake = core.waker();
     InputHook::start_recorded(
         config,
         tables.gesture_map(),
@@ -48,6 +51,6 @@ pub fn start(
             (KeyPorts::to_core(core, speech, last_key), view, stamp),
             crate::core_exit::restart,
         ),
-        recorder,
+        (recorder, wake),
     )
 }

@@ -226,23 +226,6 @@ fn line(log: &mut Log, is: impl Fn(&Kind) -> bool) -> &mut Numbered {
         .expect("a line of the kind")
 }
 
-/// `kind`, a pass or an opened device, saying `lost` records of sound were
-/// lost before it, or nothing of any.
-fn sound_lost(kind: &mut Kind, lost: Option<u64>) {
-    let item = match kind {
-        Kind::Pass(pass) => &mut pass.inputs,
-        Kind::Device(device) => &mut device.item,
-        other => panic!("no line of the audio thread's: {other:?}"),
-    };
-    let mut content: serde_json::Value = serde_json::from_str(item.text()).expect("JSON");
-    let content_of = content.as_object_mut().expect("an object");
-    content_of.remove("dropped_before");
-    if let Some(lost) = lost {
-        content_of.insert("dropped_before".to_owned(), lost.into());
-    }
-    *item = Json::of(&content).expect("JSON");
-}
-
 /// A condition by name, and whether a refusal is of it.
 type Condition = (&'static str, fn(&Refusal) -> bool);
 
@@ -290,12 +273,6 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
             ("a log lost lines", |refusal| {
                 matches!(refusal, Refusal::Lost(_, _, 1))
             }),
-            ("passes were lost", |refusal| {
-                matches!(refusal, Refusal::SoundLost(_, _, 3))
-            }),
-            ("a device's records may be lost", |refusal| {
-                matches!(refusal, Refusal::SoundUnsaid(..))
-            }),
         ],
         &|made| {
             made.problems.push("a log was left".to_owned());
@@ -311,8 +288,6 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
             line(core, is_pass).line.kind = Kind::Gap(Gap {
                 lost: NonZeroU64::MIN,
             });
-            sound_lost(&mut line(core, is_pass).line.kind, Some(3));
-            sound_lost(&mut line(core, is_opened).line.kind, None);
             line(core, is_stopped).line.kind = Kind::Stopped(Stopped {
                 why: StopWhy::Failed("the disk is full".to_owned()),
             });
@@ -381,11 +356,6 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
 /// Whether `kind` is one of the audio thread's passes.
 fn is_pass(kind: &Kind) -> bool {
     matches!(kind, Kind::Pass(_))
-}
-
-/// Whether `kind` is an opened audio device.
-fn is_opened(kind: &Kind) -> bool {
-    matches!(kind, Kind::Device(device) if device.what == "open")
 }
 
 /// Whether `kind` is why a log's recording stopped.

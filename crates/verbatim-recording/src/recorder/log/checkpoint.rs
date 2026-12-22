@@ -175,9 +175,9 @@ impl Log {
             Own::Numbered { number, minted } => (number, minted),
             Own::New => match self.number_thread(writing, &Naming::Unnamed)? {
                 Some(number) => (number, 0),
-                None => return lose(writing).map(Given::Lost),
+                None => return lose(writing, super::Lost::ThreadEnding).map(Given::Lost),
             },
-            Own::Ending => return lose(writing).map(Given::Lost),
+            Own::Ending => return lose(writing, super::Lost::ThreadEnding).map(Given::Lost),
         };
         let kind = Kind::Checkpoint(Checkpoint {
             minted,

@@ -270,6 +270,10 @@ impl Sink for ToFile {
     fn window(&self) -> verbatim_recording::recorder::Window {
         verbatim_recording::recorder::Window::Whole
     }
+
+    fn losses(&self) -> verbatim_recording::recorder::Losses {
+        verbatim_recording::recorder::Losses::Counted
+    }
 }
 
 /// A blob store writing each blob to a file named by its hash.

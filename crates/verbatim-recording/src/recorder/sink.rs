@@ -34,6 +34,25 @@ pub trait Sink: Send {
     /// a checkpoint is due once the sink took half of it since the last,
     /// so that a window always holds its newest checkpoint.
     fn window(&self) -> Window;
+
+    /// What a line lost does to its log ([`Losses`]).
+    fn losses(&self) -> Losses;
+}
+
+/// What a line lost does to a log: one its sink could not take, one a thread
+/// with no number wrote, or a record a thread that may not wait dropped from
+/// its ring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Losses {
+    /// It is counted in a `gap` line before the next line written, and the
+    /// log goes on: a ring, which is a window and lapped all the same, or a
+    /// test's buffer.
+    Counted,
+    /// It ends the log as `Failed`, with why: a recording's segments, which
+    /// hold every line, so that a recording is whole up to its end
+    /// (`docs/design/recording-from-a-running-verbatim.md`, "What a wait
+    /// means on each thread").
+    EndTheLog,
 }
 
 /// The bytes of a log a sink keeps, by which its checkpoints are timed
@@ -150,10 +169,11 @@ pub enum Appended {
         /// frame's words; a segment's text.
         took: u64,
     },
-    /// The next segment was not ready, or the line is longer than the
-    /// ring: the line is lost, and later lines may be written.
+    /// The line is longer than a ring holds: it is lost, and later lines
+    /// may be written. Only a sink whose losses are [`Losses::Counted`]
+    /// answers it.
     Lost,
-    /// The log can take no more lines, with the error: a full disk or a
-    /// segment that could not be made.
+    /// The log can take no more lines, with the error: a full disk, a
+    /// segment that could not be made, or a line longer than a segment.
     Failed(String),
 }

@@ -480,7 +480,7 @@ fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
         first,
         &(
             "device",
-            r#"{"what":"open","item":{"buffer":10,"channels":1,"dropped_before":0,"opened":"device","rate":1000}}"#
+            r#"{"what":"open","item":{"buffer":10,"channels":1,"opened":"device","rate":1000}}"#
                 .to_owned()
         )
     );
@@ -490,7 +490,6 @@ fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
         let pass: serde_json::Value = serde_json::from_str(content).unwrap();
         assert_eq!(pass["n"], number + 1, "{content}");
         assert_eq!(pass["at"], 7, "{content}");
-        assert_eq!(pass["inputs"]["dropped_before"], 0, "{content}");
         assert_ne!(pass["frames"], 0, "{content}");
         frames += pass["frames"].as_u64().unwrap();
     }

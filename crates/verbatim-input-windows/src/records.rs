@@ -1,19 +1,24 @@
 //! The keyboard hook's records for a run's recording:
 //! each key event as the hook
 //! received it, the key number it minted, its decision and the shared
-//! facts the decision read. The hook thread may neither log nor block, so
-//! with recording on it pushes each record into a ring of its own, with no
-//! wake, before it posts anything of the key; Core's shell drains it each
-//! time it has taken Core's hook ring, before that ring's `take` lines, and
-//! at Core's end, writing each as a `key` line. A record that finds the ring
-//! full is dropped, never a key, and counted as lines lost, which the
-//! recorder's `gap` line before the next line written counts.
+//! facts the decision read. The hook thread may neither log nor wait, so
+//! with recording on it pushes each record into a ring of its own before it
+//! posts anything of the key; Core's shell drains it each time it has taken
+//! Core's hook ring, before that ring's `take` lines, and at Core's end,
+//! writing each as a `key` line. Releases and swallowed repeats post Core
+//! nothing, so the push that fills half the ring posts Core's port one
+//! empty wake of the hook's ring ([`RingWaker`]), at which Core drains the
+//! records as at a post. A record that finds the ring full all the same,
+//! Core not having run for half a ring of keys, is dropped, never a key, and
+//! reaches the recorder as lost: a recording's log ends as `Failed`, naming
+//! the ring, and a trace counts it in a `gap` line.
 
 use std::num::NonZeroU64;
 
 use rtrb::{Consumer, Producer, RingBuffer};
 use verbatim_input::deciding::{DecidedAs, KeyRead};
 use verbatim_model::KeySeq;
+use verbatim_process::link::RingWaker;
 use verbatim_recording::line::{Json, KeyRecord};
 use verbatim_recording::recorder::{Carrier, KeyLines as _, Recorder, carrier};
 
@@ -58,17 +63,29 @@ pub(crate) enum Decided {
     },
 }
 
-/// The hook thread's end of the ring.
+/// How many records the ring holds when the hook wakes Core to drain it.
+const HALF: usize = RECORDS / 2;
+
+/// The hook thread's end of the ring, and the wake of Core's hook ring it
+/// posts at half full. It holds no recorder, so the hook writes no line.
 pub(crate) struct KeyRing {
     ring: Producer<(Raw, Decided, u64)>,
     dropped: u64,
+    wake: RingWaker,
 }
 
 impl KeyRing {
-    /// Pushes a key's record, unless the ring is full.
+    /// Pushes a key's record, unless the ring is full; the push that makes
+    /// it half full wakes Core. A wake the port refuses, which only a system
+    /// out of memory does, leaves the records for Core's next wake.
     pub(crate) fn push(&mut self, raw: Raw, decided: Decided) {
         match self.ring.push((raw, decided, self.dropped)) {
-            Ok(()) => self.dropped = 0,
+            Ok(()) => {
+                self.dropped = 0;
+                if RECORDS.saturating_sub(self.ring.slots()) == HALF {
+                    let _ = self.wake.wake();
+                }
+            }
             Err(rtrb::PushError::Full(_)) => self.dropped = self.dropped.saturating_add(1),
         }
     }
@@ -107,19 +124,32 @@ impl KeyRecords {
     }
 }
 
-/// The ring's two ends, for `recorder`, or none when it does not record.
-pub(crate) fn ends(recorder: &'static Recorder) -> Option<(KeyRing, KeyRecords)> {
+/// The ring's two ends, for `recorder`, the hook's posting `wake` at half
+/// full, or none when it does not record.
+pub(crate) fn ends(recorder: &'static Recorder, wake: RingWaker) -> Option<(KeyRing, KeyRecords)> {
     if matches!(recorder, Recorder::Off) {
         return None;
     }
     let (ring, taken) = RingBuffer::new(RECORDS);
     Some((
-        KeyRing { ring, dropped: 0 },
+        KeyRing {
+            ring,
+            dropped: 0,
+            wake,
+        },
         KeyRecords {
             ring: taken,
             lines: Carrier::of(recorder),
         },
     ))
+}
+
+/// A wake of a port no test reads, for a test that does not count wakes.
+#[cfg(test)]
+pub(crate) fn unread_wake() -> RingWaker {
+    let mut port = verbatim_process::link::RootPort::<()>::new().expect("a port");
+    let (poster, _taker) = port.ring::<()>(1).expect("a ring");
+    poster.waker()
 }
 
 /// The `key` line of a record.
@@ -182,7 +212,7 @@ mod tests {
             generation: NonZeroU32::MIN,
         })
         .unwrap();
-        let (mut ring, mut records) = ends(memory.recorder).unwrap();
+        let (mut ring, mut records) = ends(memory.recorder, unread_wake()).unwrap();
         ring.push(raw(0x26), Decided::PassedOn(9));
         ring.push(
             raw(0x28),
@@ -234,5 +264,80 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// The push that fills half the ring posts one empty wake of Core's
+    /// hook ring, which Core's taker takes as the ring's wake and finds
+    /// nothing new in; pushes before and past it post none.
+    #[test]
+    fn half_a_ring_of_records_wakes_core_once() {
+        use std::time::Duration;
+        use verbatim_process::link::{RootPort, Woke};
+        let memory = Memory::start(LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        })
+        .unwrap();
+        let mut port = RootPort::<()>::new().unwrap();
+        let (poster, mut taker) = port.ring::<u8>(1).unwrap();
+        let (mut ring, _records) = ends(memory.recorder, poster.waker()).unwrap();
+        let unwoken = |port: &mut RootPort<()>| {
+            assert!(matches!(
+                port.wait(Some(Duration::ZERO)).unwrap(),
+                Woke::Due
+            ));
+        };
+        for _ in 1..HALF {
+            ring.push(raw(0x26), Decided::PassedOn(9));
+        }
+        unwoken(&mut port);
+        ring.push(raw(0x26), Decided::PassedOn(9));
+        match port.wait(Some(Duration::ZERO)).unwrap() {
+            Woke::Io(completion) => {
+                assert!(taker.woke(&completion));
+                assert_eq!(taker.take().len(), 0);
+            }
+            other @ (Woke::Inbox(_) | Woke::Due) => panic!("no wake: {other:?}"),
+        }
+        for _ in 0..HALF {
+            ring.push(raw(0x26), Decided::PassedOn(9));
+        }
+        unwoken(&mut port);
+    }
+
+    /// A record that finds the ring full ends a recording's log, naming the
+    /// ring, at the drain of the next record that fits; and so does one
+    /// dropped after the last that fitted, at the hook's end. A trace
+    /// counts them in a `gap` (`each_key_pushed_is_written_when_drained`).
+    #[test]
+    fn a_full_ring_ends_a_recording_naming_the_ring() {
+        let full = |end: bool| {
+            let memory = Memory::holding_every_line(LogId::Core {
+                pid: NonZeroU32::MIN,
+                generation: NonZeroU32::MIN,
+            })
+            .unwrap();
+            let (mut ring, mut records) = ends(memory.recorder, unread_wake()).unwrap();
+            for _ in 0..=RECORDS {
+                ring.push(raw(0x26), Decided::PassedOn(9));
+            }
+            records.drain();
+            if end {
+                records.end(&ring);
+            } else {
+                ring.push(raw(0x26), Decided::PassedOn(9));
+                records.drain();
+            }
+            let written = memory.written().unwrap();
+            let (kind, why) = written.last().unwrap();
+            assert_eq!(*kind, "stopped", "{written:?}");
+            assert!(
+                why.contains("the keyboard hook's records dropped 1 record(s)"),
+                "{why}"
+            );
+            assert_eq!(written.len(), RECORDS + 1);
+        };
+        full(false);
+        full(true);
     }
 }

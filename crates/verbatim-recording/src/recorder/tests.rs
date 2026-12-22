@@ -3,7 +3,7 @@
 
 use std::num::NonZeroU32;
 
-use super::log::{THREADS, cut_why, give, lose, next_thread};
+use super::log::{Lost, THREADS, cut_why, give, lose, next_thread};
 use super::*;
 
 /// A sink that takes every line.
@@ -31,6 +31,10 @@ impl Sink for Taking {
 
     fn window(&self) -> Window {
         Window::Whole
+    }
+
+    fn losses(&self) -> Losses {
+        Losses::Counted
     }
 }
 
@@ -69,7 +73,10 @@ fn a_line_past_the_last_number_stops_recording() {
         give(&mut writing, "x\n", Role::Other),
         Err(StopWhy::Failed(_))
     ));
-    assert!(matches!(lose(&mut writing), Err(StopWhy::Failed(_))));
+    assert!(matches!(
+        lose(&mut writing, Lost::Sink),
+        Err(StopWhy::Failed(_))
+    ));
 }
 
 #[test]

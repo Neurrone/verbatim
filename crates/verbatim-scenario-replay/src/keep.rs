@@ -6,10 +6,9 @@
 use std::fmt::{self, Display};
 use std::path::Path;
 
-use serde::Deserialize;
 use verbatim_recording::account::Account;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{GenerationLine, Json, Kind, Profile, StopWhy};
+use verbatim_recording::line::{GenerationLine, Kind, Profile, StopWhy};
 use verbatim_recording::load::{Ending, Folder};
 use verbatim_recording::markers::PlacedMarker;
 use verbatim_recording_db::DATABASE;
@@ -64,11 +63,6 @@ pub enum Refusal {
     Stopped(LogId, String),
     /// Lines are missing from this log, before the line of this number.
     Lost(LogId, u64, u64),
-    /// Records of sound are missing before the line of this number, so many.
-    SoundLost(LogId, u64, u64),
-    /// The line of this number does not say how many records of sound were
-    /// lost before it, with why.
-    SoundUnsaid(LogId, u64, String),
     /// It holds no log of the guardian's.
     NoGuardian,
     /// This Core, by its generation and process id, has no log.
@@ -102,13 +96,6 @@ impl Display for Refusal {
             Self::Cut(log) => write!(f, "{log} is cut before its process's end"),
             Self::Stopped(log, why) => write!(f, "{log} could not be written further: {why}"),
             Self::Lost(log, n, lost) => write!(f, "{log}, line {n}: {lost} lines lost before it"),
-            Self::SoundLost(log, n, lost) => {
-                write!(f, "{log}, line {n}: {lost} records of sound lost before it")
-            }
-            Self::SoundUnsaid(log, n, why) => write!(
-                f,
-                "{log}, line {n}: it does not say how many records of sound were lost before it: {why}"
-            ),
             Self::NoGuardian => f.write_str("it holds no log of the guardian's"),
             Self::CoreUnlogged(generation, pid) => {
                 write!(f, "Core {generation}, process {pid}, has no log")
@@ -219,39 +206,9 @@ fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
             {
                 refused.push(Refusal::Stopped(log.id, why.clone()));
             }
-            let Some(sound) = sound_of(kind) else {
-                continue;
-            };
-            match serde_json::from_str::<Dropped>(sound.text()) {
-                Ok(Dropped { dropped_before: 0 }) => {}
-                Ok(Dropped { dropped_before }) => {
-                    refused.push(Refusal::SoundLost(log.id, n, dropped_before));
-                }
-                Err(error) => refused.push(Refusal::SoundUnsaid(log.id, n, error.to_string())),
-            }
         }
     }
     refused
-}
-
-/// What a line of the audio thread's says of its ring: a pass's inputs, or an
-/// opened device's item.
-fn sound_of(kind: &Kind) -> Option<&Json> {
-    if let Kind::Pass(pass) = kind {
-        return Some(&pass.inputs);
-    }
-    if let Kind::Device(device) = kind
-        && device.what == "open"
-    {
-        return Some(&device.item);
-    }
-    None
-}
-
-/// What a line of the audio thread's ring says it lost.
-#[derive(Deserialize)]
-struct Dropped {
-    dropped_before: u64,
 }
 
 /// Each process `folder`'s logs say was started that has no log in it: the

@@ -189,7 +189,8 @@ fn a_keys_record_is_pushed_before_its_posts() {
         })
         .unwrap(),
     ));
-    let (ring, records) = crate::records::ends(memory.recorder).unwrap();
+    let (ring, records) =
+        crate::records::ends(memory.recorder, crate::records::unread_wake()).unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let ports = KeyPorts::of(Draining {
         records: Arc::new(Mutex::new(records)),
@@ -249,7 +250,8 @@ fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
         })
         .unwrap(),
     ));
-    let (ring, mut records) = crate::records::ends(memory.recorder).unwrap();
+    let (ring, mut records) =
+        crate::records::ends(memory.recorder, crate::records::unread_wake()).unwrap();
     let (stamp, reader) = verbatim_process::guardian::page::StampWriter::private();
     let map = GestureMap::new([GestureId::parse("kb:escape").expect("valid id")]);
     let mut state = HookState::new(

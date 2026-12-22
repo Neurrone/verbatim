@@ -14,7 +14,7 @@ use super::{FORMAT_CHANGED, PlaybackListener};
 use crate::{PlaybackEvent, Signal, Waker};
 
 /// Runs the delivery thread until the audio thread has stopped and every
-/// record has been taken, or its wait fails. After a drain that took at
+/// record has been taken, the passes' included, or its wait fails. After a drain that took at
 /// least half the ring it wakes the audio thread, so events held back for
 /// room go out without waiting for its next period: the audio thread
 /// holds events back only when it finds the ring full, and the drain that
@@ -41,10 +41,10 @@ pub(crate) fn run(
         if took >= capacity / 2 {
             audio();
         }
-        if ring.is_abandoned() && ring.is_empty() {
-            if let Some(passes) = passes.as_mut() {
-                passes.drain();
-            }
+        // The audio thread drops its ends before it sets this thread's
+        // event, so a wake that finds the passes' end still there is
+        // followed by another.
+        if ring.is_abandoned() && ring.is_empty() && passes.as_mut().is_none_or(PassWriter::end) {
             return;
         }
         if let Err(error) = signal.wait() {

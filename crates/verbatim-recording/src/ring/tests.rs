@@ -312,7 +312,7 @@ fn a_wrapped_window_may_begin_at_the_recorders_own_gap() {
         let mut next = 3;
         for us in 1..=lines {
             if us % 7 == 0 {
-                recorder.lost(NonZeroU64::MIN);
+                recorder.lost(NonZeroU64::MIN, "a test's ring");
                 next += 2;
             }
             recorder.clock(us);

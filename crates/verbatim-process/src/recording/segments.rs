@@ -1,20 +1,38 @@
 //! The Windows [`Sink`]: a log's memory-mapped segments, and the segment
-//! thread that makes and retires them. The sink lives inside the recorder's lock and never waits: it
-//! copies a line into the current segment, asks the segment thread for the
-//! next once the current is half used, takes the answer with `try_recv`
-//! when a line does not fit, and hands every segment it is done with back
-//! to the thread, so that no system call is made under the lock but the
-//! channel's send.
+//! thread that makes and retires them
+//! (`docs/design/recording-from-a-running-verbatim.md`, "What a wait means
+//! on each thread").
+//!
+//! The sink lives inside the recorder's lock. It copies a line into the
+//! current segment; at a line that does not fit, it takes the next segment
+//! from the [`Backlog`], which the segment thread keeps [`AHEAD`] segments
+//! ahead, and hands the filled one back for the thread to unmap. With none
+//! ready, the writer waits on the backlog inside the recorder's lock, and
+//! every other writer of the process waits at that lock: a line is never
+//! lost. The wait ends at the thread's next segment, or at `Failed`, which
+//! a segment that could not be made or the thread's panic sets, and which
+//! ends the log. A line that fits touches nothing of the backlog, so the
+//! common append takes no lock, wake or allocation more than before.
+//!
+//! The segment thread never takes the recorder's lock, on any path, since a
+//! writer holding it may be waiting for this thread: a panic here sets
+//! `Failed` first and then writes its line only if the lock is free
+//! ([`fail_on_panic`], read by the panic hook), and this thread logs
+//! nothing above a warning, since an error logged in Core posts a hand-off,
+//! whose `send` line would take the lock.
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::mem::ManuallyDrop;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::JoinHandle;
 
 use verbatim_log::{self as log, Category};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::{
-    Appended, NumberedLine, Offered, Placed, STOPPED_ROOM, Sink, Window,
+    Appended, Losses, NumberedLine, Offered, Placed, STOPPED_ROOM, Sink, Window,
 };
 use verbatim_win32::segment::{self, Mapped, NewSegment, SEGMENT_BYTES};
 
@@ -22,57 +40,93 @@ use verbatim_win32::segment::{self, Mapped, NewSegment, SEGMENT_BYTES};
 /// the log's last lines.
 const LONGEST_LINE: usize = SEGMENT_BYTES - STOPPED_ROOM;
 
-/// The written bytes at which the next segment is asked for.
-const HALF: usize = SEGMENT_BYTES / 2;
-
-/// A made segment, or why it could not be made.
-type Made = Result<Mapped, String>;
-
-/// The segment thread's one input.
-#[derive(Debug)]
-enum SegmentWork {
-    /// Create the file new at full size, map it whole, touch each page and
-    /// answer.
-    Make {
-        /// The file's path.
-        path: PathBuf,
-        /// The request's only answer.
-        answer: SyncSender<Made>,
-    },
-    /// Unmap and close what the sink gives back.
-    Retire(Retired),
-}
+/// How many segments the thread keeps made ahead of the current one, so
+/// that a writer waits only when the disk is slower than two segments of
+/// lines (the roadmap's "A recording never has a gap").
+const AHEAD: usize = 2;
 
 /// What the sink gives back to the segment thread.
 #[derive(Debug)]
 enum Retired {
-    /// A filled segment, or the current one at a stop.
-    Mapped(Mapped),
-    /// The current segment of a log whose recorder could not start:
-    /// unmapped and deleted.
-    Abandoned(Mapped),
-    /// At a stop, a request's receiver: the thread takes its answer and
-    /// unmaps it.
-    Asked(Receiver<Made>),
+    /// A segment to unmap and close, keeping what it holds: a filled one,
+    /// the current one at the log's end, or one made ahead and never
+    /// written, which finalizing deletes.
+    Kept(Mapped),
+    /// A segment of a log whose recorder could not start: unmapped and
+    /// deleted, so that no log is left without its first lines.
+    Deleted(Mapped),
 }
 
-/// What the sink's drop does with its current segment.
+/// The segment thread's work, one value under the backlog's lock.
+#[derive(Debug)]
+enum Work {
+    /// The sink writes: the segments made ahead, at most [`AHEAD`], and
+    /// those it gave back.
+    Open {
+        ready: VecDeque<Mapped>,
+        retired: Vec<Retired>,
+    },
+    /// No segment can be made, and why, which ends the log at its next
+    /// segment; what the sink gave back is still unmapped.
+    Failed { why: String, retired: Vec<Retired> },
+    /// The sink has gone: what is left to unmap or delete, after which the
+    /// thread ends, and what becomes of a segment made meanwhile.
+    Closed(Vec<Retired>, Ending),
+}
+
+/// What becomes of a log's segments once its sink has gone.
 #[derive(Clone, Copy, Debug)]
 enum Ending {
-    /// Unmaps it, keeping what it holds: the log's end.
+    /// They keep what they hold: the log's end.
     Keep,
-    /// Unmaps and deletes it: its recorder could not start
-    /// ([`Sink::abandon`]).
+    /// They are deleted: its recorder could not start ([`Sink::abandon`]).
     Delete,
 }
 
-/// The next segment's state.
+impl Ending {
+    /// `mapped`, retired as this says.
+    const fn retire(self, mapped: Mapped) -> Retired {
+        match self {
+            Self::Keep => Retired::Kept(mapped),
+            Self::Delete => Retired::Deleted(mapped),
+        }
+    }
+}
+
+/// The segment thread's work and its one condition variable, which the
+/// writer and the thread each wait on for their own condition.
 #[derive(Debug)]
-enum Next {
-    /// Not asked: the current segment is less than half used.
-    Idle,
-    /// Asked: the answer waits in its channel until taken.
-    Asked(Receiver<Made>),
+struct Backlog {
+    work: Mutex<Work>,
+    changed: Condvar,
+}
+
+impl Backlog {
+    /// The work, a poisoned lock taken as it is: no code under it panics.
+    fn lock(&self) -> MutexGuard<'_, Work> {
+        self.work.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sets `Failed` with `why`, unless it is failed or closed already,
+    /// and wakes a writer that waits.
+    fn fail(&self, why: String) {
+        let mut work = self.lock();
+        if let Work::Open { retired, .. } = &mut *work {
+            let retired = std::mem::take(retired);
+            *work = Work::Failed { why, retired };
+        }
+        self.changed.notify_all();
+    }
+}
+
+/// What the segment thread does next.
+enum Job {
+    /// Make the next segment.
+    Make,
+    /// Unmap these, or delete them.
+    Retire(Vec<Retired>),
+    /// Unmap or delete these, then end.
+    End(Vec<Retired>),
 }
 
 /// What names each segment of a log: its folder and the log's id.
@@ -97,16 +151,13 @@ impl SegmentNames {
 pub struct Segments {
     /// The current segment, taken only by `Drop`.
     current: ManuallyDrop<Mapped>,
-    /// What `Drop` does with the current segment.
+    /// What `Drop` does with the segments.
     ending: Ending,
-    /// The current segment's number in its log.
-    number: NonZeroU32,
-    /// The next segment's state.
-    next: Next,
-    /// The segment thread's channel; the sink holds its only sender.
-    server: Sender<SegmentWork>,
-    /// What names each segment.
-    names: SegmentNames,
+    /// The segment thread's work, shared with it.
+    backlog: Arc<Backlog>,
+    /// The log, which a test's points name.
+    #[cfg(test)]
+    id: LogId,
 }
 
 /// Why a log's segments could not start: the first segment could not be
@@ -124,135 +175,121 @@ impl std::fmt::Display for NotStarted {
 impl Segments {
     /// Maps and touches `first`, the log's first segment, which the
     /// starting thread created, on the calling thread; then spawns the
-    /// segment thread and gives the sink holding its sender.
+    /// segment thread, which makes the next [`AHEAD`] at once, and gives
+    /// the sink.
     ///
     /// # Errors
     ///
     /// `first` could not be mapped, or the thread could not be spawned;
     /// either way `first`'s file is unmapped and deleted.
     pub fn start(first: NewSegment, names: SegmentNames) -> Result<Self, NotStarted> {
+        Self::start_serving(first, names).map(|(sink, _thread)| sink)
+    }
+
+    /// [`Self::start`], with the segment thread's handle, which a test
+    /// joins.
+    fn start_serving(
+        first: NewSegment,
+        names: SegmentNames,
+    ) -> Result<(Self, JoinHandle<()>), NotStarted> {
         let mapped = first.map().map_err(|error| {
             NotStarted(format!(
                 "the log's first segment could not be mapped: {error}"
             ))
         })?;
-        let (server, work) = mpsc::channel();
+        let backlog = Arc::new(Backlog {
+            work: Mutex::new(Work::Open {
+                ready: VecDeque::with_capacity(AHEAD),
+                retired: Vec::new(),
+            }),
+            changed: Condvar::new(),
+        });
+        #[cfg(test)]
+        let id = names.id;
+        let served = Arc::clone(&backlog);
         let spawned = std::thread::Builder::new()
             .name("verbatim-segments".to_owned())
-            .spawn(move || serve(&work));
-        if let Err(error) = spawned {
-            let deleted = match mapped.delete() {
-                Ok(()) => String::new(),
-                Err(deleted) => format!("; its first segment could not be deleted: {deleted}"),
-            };
-            return Err(NotStarted(format!(
-                "the segment thread could not be spawned: {error}{deleted}"
-            )));
-        }
-        Ok(Self::over(mapped, names, server))
-    }
-
-    /// The sink over `first`, segment 1, sending to `server`.
-    fn over(first: Mapped, names: SegmentNames, server: Sender<SegmentWork>) -> Self {
-        Self {
-            current: ManuallyDrop::new(first),
-            ending: Ending::Keep,
-            number: NonZeroU32::MIN,
-            next: Next::Idle,
-            server,
-            names,
-        }
-    }
-
-    /// Asks the segment thread for the next segment.
-    fn ask(&mut self) -> Result<(), String> {
-        let number = self
-            .number
-            .checked_add(1)
-            .ok_or_else(|| "the log's segments ran out of numbers".to_owned())?;
-        let (answer, receiver) = mpsc::sync_channel(1);
-        let path = self.names.path(number);
-        // A send fails only once the thread has ended, which only its panic
-        // does: the request then comes back and is dropped here, and the
-        // receiver reads `Disconnected` at its take.
-        let _ = self.server.send(SegmentWork::Make { path, answer });
-        self.next = Next::Asked(receiver);
-        Ok(())
-    }
-
-    /// Takes the next segment if it is ready, retiring the current one.
-    fn take(&mut self) -> Taken {
-        let Next::Asked(receiver) = &self.next else {
-            return match self.ask() {
-                Ok(()) => Taken::NotReady,
-                Err(why) => Taken::Failed(why),
-            };
-        };
-        match receiver.try_recv() {
-            Ok(Ok(mapped)) => {
-                self.next = Next::Idle;
-                let filled = std::mem::replace(&mut *self.current, mapped);
-                self.number = self.number.saturating_add(1);
-                self.retire(Retired::Mapped(filled));
-                Taken::Ready
-            }
-            Ok(Err(why)) => {
-                self.next = Next::Idle;
-                Taken::Failed(why)
-            }
-            Err(TryRecvError::Empty) => Taken::NotReady,
-            Err(TryRecvError::Disconnected) => {
-                self.next = Next::Idle;
-                Taken::Failed("the segment thread ended".to_owned())
+            .spawn(move || serve(&served, &names));
+        match spawned {
+            Ok(thread) => Ok((
+                Self {
+                    current: ManuallyDrop::new(mapped),
+                    ending: Ending::Keep,
+                    backlog,
+                    #[cfg(test)]
+                    id,
+                },
+                thread,
+            )),
+            Err(error) => {
+                let deleted = match mapped.delete() {
+                    Ok(()) => String::new(),
+                    Err(deleted) => format!("; its first segment could not be deleted: {deleted}"),
+                };
+                Err(NotStarted(format!(
+                    "the segment thread could not be spawned: {error}{deleted}"
+                )))
             }
         }
     }
 
-    /// Hands `retired` to the segment thread; once the thread has ended it
-    /// comes back and is dropped here.
-    fn retire(&self, retired: Retired) {
-        let _ = self.server.send(SegmentWork::Retire(retired));
+    /// Makes the next segment current, waiting for the segment thread
+    /// while none is ready, and gives the filled one back to it.
+    ///
+    /// # Errors
+    ///
+    /// Why no segment can be made ([`Work::Failed`]).
+    fn take(&mut self) -> Result<(), String> {
+        let mut work = self.backlog.lock();
+        #[cfg(test)]
+        let mut waited = false;
+        loop {
+            match &mut *work {
+                Work::Open { ready, retired } => {
+                    if let Some(next) = ready.pop_front() {
+                        let filled = std::mem::replace(&mut *self.current, next);
+                        retired.push(Retired::Kept(filled));
+                        self.backlog.changed.notify_all();
+                        return Ok(());
+                    }
+                }
+                Work::Failed { why, .. } => return Err(why.clone()),
+                // Only the sink's drop closes the work.
+                Work::Closed(..) => return Err("the log's segments were closed".to_owned()),
+            }
+            #[cfg(test)]
+            if !waited {
+                waited = true;
+                verbatim_faults::reach(verbatim_faults::Fault::WriterWaits, &self.id);
+            }
+            work = self
+                .backlog
+                .changed
+                .wait(work)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
     }
-}
-
-/// What a take found.
-enum Taken {
-    /// The next segment is current.
-    Ready,
-    /// The segment thread has not answered yet, or was just asked.
-    NotReady,
-    /// The next segment could not be made.
-    Failed(String),
 }
 
 impl Sink for Segments {
     fn append(&mut self, line: Offered<'_>) -> Appended {
         let line = line.text();
         if line.len() > LONGEST_LINE {
-            return Appended::Lost;
+            return Appended::Failed(format!(
+                "a line of {} bytes is longer than a segment holds",
+                line.len()
+            ));
         }
-        if line.len() > self.current.room().saturating_sub(STOPPED_ROOM) {
-            match self.take() {
-                Taken::Ready => {}
-                Taken::NotReady => return Appended::Lost,
-                Taken::Failed(why) => return Appended::Failed(why),
-            }
+        if line.len() > self.current.room().saturating_sub(STOPPED_ROOM)
+            && let Err(why) = self.take()
+        {
+            return Appended::Failed(why);
         }
         if !self.current.write(line) {
             return Appended::Failed(format!(
                 "a line of {} bytes did not fit a new segment",
                 line.len()
             ));
-        }
-        let asked = match self.next {
-            Next::Idle => false,
-            Next::Asked(_) => true,
-        };
-        if self.current.written() >= HALF
-            && !asked
-            && let Err(why) = self.ask()
-        {
-            return Appended::Failed(why);
         }
         Appended::Written {
             at: Placed::NotInRing,
@@ -289,49 +326,166 @@ impl Sink for Segments {
             .and_then(std::num::NonZeroU64::new)
             .map_or(Window::Whole, Window::Bytes)
     }
+
+    /// A recording holds every line, so a loss ends its log.
+    fn losses(&self) -> Losses {
+        Losses::EndTheLog
+    }
 }
 
 impl Drop for Segments {
+    /// Gives the thread every segment to unmap, or to delete when the
+    /// recorder could not start, and lets it end; no system call is made
+    /// here, under the recorder's lock.
     fn drop(&mut self) {
         #[expect(unsafe_code, reason = "the current segment is taken once, at the drop")]
         // SAFETY: `current` is taken here only, and `self` is not used after.
         let current = unsafe { ManuallyDrop::take(&mut self.current) };
-        self.retire(match self.ending {
-            Ending::Keep => Retired::Mapped(current),
-            Ending::Delete => Retired::Abandoned(current),
-        });
-        if let Next::Asked(receiver) = std::mem::replace(&mut self.next, Next::Idle) {
-            self.retire(Retired::Asked(receiver));
+        let ending = self.ending;
+        let mut work = self.backlog.lock();
+        let mut left = match std::mem::replace(&mut *work, Work::Closed(Vec::new(), ending)) {
+            Work::Open { ready, mut retired } => {
+                retired.extend(ready.into_iter().map(|mapped| ending.retire(mapped)));
+                retired
+            }
+            Work::Failed { retired, .. } | Work::Closed(retired, _) => retired,
+        };
+        left.push(ending.retire(current));
+        *work = Work::Closed(left, ending);
+        self.backlog.changed.notify_all();
+    }
+}
+
+thread_local! {
+    /// The backlog of the log whose segment thread this is, set once at
+    /// its start, for [`fail_on_panic`].
+    static SERVING: RefCell<Option<Arc<Backlog>>> = const { RefCell::new(None) };
+}
+
+/// On a segment thread, from the panic hook: sets its log's backlog to
+/// `Failed`, naming the panic's `message`, and wakes the writer that waits,
+/// whose log then stops; true, so that the hook writes its `panic` line
+/// only if the recorder's lock is free. False on any other thread. It must
+/// run before the hook could wait for the recorder's lock, which a writer
+/// waiting for this thread holds.
+pub(crate) fn fail_on_panic(message: &str) -> bool {
+    let serving = SERVING
+        .try_with(|serving| serving.try_borrow().ok().and_then(|held| held.clone()))
+        .ok()
+        .flatten();
+    match serving {
+        Some(backlog) => {
+            backlog.fail(format!("the segment thread panicked: {message}"));
+            true
+        }
+        None => false,
+    }
+}
+
+/// The segment thread's loop: takes the first there is of a segment to
+/// make and a segment to retire, until the sink has gone.
+fn serve(backlog: &Arc<Backlog>, names: &SegmentNames) {
+    let _ = SERVING.try_with(|serving| *serving.borrow_mut() = Some(Arc::clone(backlog)));
+    let _unwinding = FailsOnUnwind(backlog);
+    let mut next = NonZeroU32::MIN.checked_add(1);
+    loop {
+        match next_job(backlog) {
+            Job::Make => {
+                #[cfg(test)]
+                {
+                    verbatim_faults::hold(verbatim_faults::Fault::SegmentThreadHeld, &names.id);
+                    assert!(
+                        !verbatim_faults::hit(
+                            verbatim_faults::Fault::SegmentThreadPanics,
+                            &names.id
+                        ),
+                        "a test's segment thread panics"
+                    );
+                }
+                let Some(number) = next else {
+                    backlog.fail("the log's segments ran out of numbers".to_owned());
+                    continue;
+                };
+                next = number.checked_add(1);
+                made(backlog, names, number);
+            }
+            Job::Retire(retired) => retired.into_iter().for_each(retire),
+            Job::End(retired) => {
+                retired.into_iter().for_each(retire);
+                return;
+            }
         }
     }
 }
 
-/// The segment thread's loop: serves each item in the order sent, until
-/// every sender is gone.
-fn serve(work: &Receiver<SegmentWork>) {
-    while let Ok(item) = work.recv() {
-        match item {
-            SegmentWork::Make { path, answer } => {
-                let made = segment::make(&path).map_err(|error| {
-                    let why = format!("segment {} could not be made: {error}", path.display());
-                    log::warning!(Category::Recording, why, "the recording stops");
-                    why
-                });
-                // The receiver is the sink's or comes back in a `Retire`
-                // served after this, so the send finds it; were it gone, the
-                // segment would come back and be unmapped here.
-                let _ = answer.send(made);
+/// Fails the backlog as the segment thread unwinds, where no panic hook
+/// did first ([`fail_on_panic`]), as in a test's process, so that a writer
+/// waiting for the thread never waits for good.
+struct FailsOnUnwind<'a>(&'a Backlog);
+
+impl Drop for FailsOnUnwind<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.fail("the segment thread panicked".to_owned());
+        }
+    }
+}
+
+/// Makes segment `number`, and puts it in the backlog, or fails the
+/// backlog with why; a warning, never an error, which in Core would take
+/// the recorder's lock (the module's docs).
+fn made(backlog: &Backlog, names: &SegmentNames, number: NonZeroU32) {
+    let path = names.path(number);
+    match segment::make(&path) {
+        Ok(mapped) => {
+            let mut work = backlog.lock();
+            match &mut *work {
+                Work::Open { ready, .. } => ready.push_back(mapped),
+                // The sink went meanwhile: retired with the rest.
+                Work::Closed(left, ending) => left.push(ending.retire(mapped)),
+                Work::Failed { retired, .. } => retired.push(Retired::Kept(mapped)),
             }
-            SegmentWork::Retire(Retired::Mapped(mapped)) => drop(mapped),
-            SegmentWork::Retire(Retired::Abandoned(mapped)) => {
-                if let Err(error) = mapped.delete() {
-                    log::warning!(
-                        Category::Recording,
-                        %error, "an abandoned log's segment could not be deleted"
-                    );
-                }
+            backlog.changed.notify_all();
+        }
+        Err(error) => {
+            let why = format!("segment {} could not be made: {error}", path.display());
+            log::warning!(Category::Recording, why, "the recording stops");
+            backlog.fail(why);
+        }
+    }
+}
+
+/// The thread's next job, waiting until there is one.
+fn next_job(backlog: &Backlog) -> Job {
+    let mut work = backlog.lock();
+    loop {
+        match &mut *work {
+            Work::Open { ready, .. } if ready.len() < AHEAD => return Job::Make,
+            Work::Open { retired, .. } | Work::Failed { retired, .. } if !retired.is_empty() => {
+                return Job::Retire(std::mem::take(retired));
             }
-            SegmentWork::Retire(Retired::Asked(receiver)) => drop(receiver.try_recv()),
+            Work::Closed(left, _) => return Job::End(std::mem::take(left)),
+            Work::Open { .. } | Work::Failed { .. } => {}
+        }
+        work = backlog
+            .changed
+            .wait(work)
+            .unwrap_or_else(PoisonError::into_inner);
+    }
+}
+
+/// Unmaps and closes `retired`, deleting it when its recorder could not
+/// start.
+fn retire(retired: Retired) {
+    match retired {
+        Retired::Kept(mapped) => drop(mapped),
+        Retired::Deleted(mapped) => {
+            if let Err(error) = mapped.delete() {
+                log::warning!(
+                    Category::Recording,
+                    %error, "an abandoned log's segment could not be deleted"
+                );
+            }
         }
     }
 }

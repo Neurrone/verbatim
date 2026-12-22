@@ -15,12 +15,15 @@
 //! Its life is `Recording`, then `Stopped` only when its sink fails, a
 //! line cannot be encoded, a count runs out, or its process quits, never
 //! left; every stop writes a `stopped` line with why, as the log's last.
-//! Every line, written or lost, takes the next number. Lines
-//! a sink could not take while its next segment was not ready are lost and
-//! counted, and a `gap` line with their count is written before the next
-//! line that is taken; a lost `gap` line is counted too, and the line it
-//! came before is then counted lost without being offered, so that no line
-//! is written whose number the loader could not work out.
+//! Every line, written or lost, takes the next number. What a line lost
+//! does is its sink's [`Losses`]: a recording's segments hold every line, so
+//! a loss there ends the log as `Failed` with why, and a writer that finds
+//! no room waits for its segment thread instead of losing its line. In a
+//! ring, lines lost are counted, and a `gap` line with their count is
+//! written before the next line that is taken; a lost `gap` line is counted
+//! too, and the line it came before is then counted lost without being
+//! offered, so that no line is written whose number the loader could not
+//! work out.
 //!
 //! Threads are numbered in the order they first record. A thread names its
 //! role with [`Recorder::thread`] before it records; one that records
@@ -62,7 +65,9 @@ use verbatim_windows_calls::blob::{BlobRef, Hash};
 pub use carrying::{Carrier, GuardianLines, KeyLines, Observed, Parts, SpeechLines};
 pub use log::{Checkpoints, DueCheckpoint, Log};
 use log::{Minted, Naming, Own, SERIALS, State, Writing, unwritable};
-pub use sink::{Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store, Window};
+pub use sink::{
+    Appended, InputLine, Losses, NumberedLine, Offered, Placed, Role, Sink, Store, Window,
+};
 
 /// The bytes a [`Sink`] keeps free, after any failure, for the log's last
 /// lines: a `gap` line and the `stopped` line, whose failure text is cut
@@ -547,13 +552,14 @@ impl Recorder {
         }
     }
 
-    /// Counts `count` lines lost before they reached the recorder, such as
-    /// the records a thread that may not block dropped when their ring
-    /// was full: the next line written follows a `gap` that counts them,
-    /// as for lines the sink lost.
-    pub(crate) fn lost(&self, count: NonZeroU64) {
+    /// Takes `count` records lost before they reached the recorder, which
+    /// a thread that may not wait dropped from `ring`, named, while it was
+    /// full. Decided under the lock by the sink's [`Losses`]: in a ring the
+    /// next line written follows a `gap` that counts them, as for lines the
+    /// sink lost; in segments the log ends as `Failed`, naming the ring.
+    pub(crate) fn lost(&self, count: NonZeroU64, ring: &'static str) {
         if let Self::On(log) = self {
-            log.lost(count);
+            log.lost(count, ring);
         }
     }
 

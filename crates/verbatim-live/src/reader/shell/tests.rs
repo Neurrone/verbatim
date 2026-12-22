@@ -596,6 +596,10 @@ impl verbatim_recording::recorder::Sink for Stderr {
     fn window(&self) -> verbatim_recording::recorder::Window {
         verbatim_recording::recorder::Window::Whole
     }
+
+    fn losses(&self) -> verbatim_recording::recorder::Losses {
+        verbatim_recording::recorder::Losses::Counted
+    }
 }
 
 /// A store that keeps nothing: the child writes no blob.

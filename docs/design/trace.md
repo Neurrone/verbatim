@@ -193,7 +193,7 @@ Sequences:
 | Speech progress and the synthesizer | threads in Core, the host's pipe | `speech`, `synth`, the `send` of `Item::Spoke` | nothing |
 | The checkpoint decision | the recorder's count, read by the live shell | nothing: the replay never decides one | nothing |
 
-A line the next segment is not ready for is still lost in a recorded run, which the skeleton's "A recording never has a gap" owns. A process's exact replay stops at a `gap`.
+A recorded run loses no line: its writers wait for the next segment, and a loss ends the log with why ([the recording](../../books/dev/src/explanation/design/recording.md), "Where a line is written"). In a trace a process's exact replay stops at a `gap`.
 
 ### Recording from a running Verbatim
 

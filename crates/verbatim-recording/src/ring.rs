@@ -40,7 +40,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::blob::Hash;
 use crate::recorder::{
-    Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store, Window,
+    Appended, InputLine, Losses, NumberedLine, Offered, Placed, Role, Sink, Store, Window,
 };
 
 pub(crate) use image::{Frame, FrameKind, parse};
@@ -354,6 +354,11 @@ impl<W: AsRef<[AtomicU64]> + Send> Sink for RingSink<W> {
             .unwrap_or(u64::MAX)
             .saturating_mul(8);
         NonZeroU64::new(bytes).map_or(Window::Whole, Window::Bytes)
+    }
+
+    /// A ring is a window, lapped all the same, so a loss is a `gap`.
+    fn losses(&self) -> Losses {
+        Losses::Counted
     }
 }
 

@@ -1,6 +1,6 @@
 # Recording from a running Verbatim, with no gap, kept for a scenario
 
-Status: reviewed; its steps "Markers" and "Keeping a recording" are built, the others are built in the order of "Build steps", in [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay". Every choice here is (Claude, 2026-12-22) unless that section holds it as Dickson's. What waits for Dickson is under "Questions for Dickson", and nothing there is decided.
+Status: reviewed; its steps "Markers", "Keeping a recording" and "Waits in place of losses" are built, the others are built in the order of "Build steps", in [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay". Every choice here is (Claude, 2026-12-22) unless that section holds it as Dickson's. "Questions for Dickson" holds his answers and what still waits for him.
 
 ## In short
 
@@ -13,9 +13,9 @@ Status: reviewed; its steps "Markers" and "Keeping a recording" are built, the o
 ## The current model it changes
 
 - `Recorder::On(Arc<Log>)` writes each line under one lock to one `Sink`, chosen at the process's start: `Segments` in a recorded run, the ring in a shared section otherwise (`crates/verbatim-recording/src/recorder/log.rs`, `crates/verbatim-process/src/recording/start.rs`).
-- `Segments` asks for the next 64 MiB file at half use and takes it by `try_recv`. Not ready is `Appended::Lost`, later a `gap` line. A line longer than a segment is lost too.
+- `Segments` keeps two 64 MiB files made ahead by its segment thread, and a writer that finds none ready waits for it; any loss in segments ends the log as `Failed` (`crates/verbatim-process/src/recording/segments.rs`).
 - A blob is hashed and written by the calling thread, outside the recorder's lock, through a second trait, `Store`.
-- The keyboard hook writes no line. It pushes a record of every key into a ring of 1,024 with no wake, and Core drains it when a post of the hook's wakes it; a full ring drops the record (`crates/verbatim-input-windows/src/records.rs`). The audio thread does the same towards the delivery thread (`crates/verbatim-audio/src/mixer/passes.rs`).
+- The keyboard hook writes no line. It pushes a record of every key into a ring of 1,024, posts Core one empty wake of its ring at half full, and Core drains it at that wake or when a post of the hook's wakes it; a full ring drops the record, which ends a recording's log (`crates/verbatim-input-windows/src/records.rs`). The audio thread does the same towards the delivery thread, with no wake (`crates/verbatim-audio/src/mixer/passes.rs`).
 - The guardian starts the recording process only at its own start. The recording process finishes only at the guardian's end.
 
 ## Speech in each sequence changed
@@ -28,7 +28,7 @@ Status: reviewed; its steps "Markers" and "Keeping a recording" are built, the o
 
 ## Messages
 
-### Control protocol, version 10 (open: the first of the questions for Dickson)
+### Control protocol, version 10 (approved by Dickson, 2026-12-22)
 
 The client sends each, Core's shell answers it through its `Responder`, and neither steps the reducer, as `DumpRecorder` does not.
 
@@ -42,7 +42,9 @@ The client sends each, Core's shell answers it through its `Responder`, and neit
 
 A same-user client can already start Verbatim with `--record-folder`, so the request crosses no new trust boundary.
 
-### Between processes: one link kind, no message in Core's protocol (open: the second of the questions for Dickson)
+### Between processes: one link kind, no message in Core's protocol (rejected by Dickson, 2026-12-22: to be redesigned)
+
+To be redesigned, and nothing of this section is built: Core passes recording requests to the guardian and the readers by messages in Core's protocol, in a separate design. The section below is the rejected link, kept until that design replaces it.
 
 `RecordingLink` follows `CrashLink`: one unnamed section page and two auto-reset events, `asked` and `answered`, made anew for each child and inherited through its command line as `--recording-link`. Core always asks and the other process always answers. One ask is out at a time: the asker owns the page until it sets `asked`, and the answerer until it sets `answered`, so nothing in it is read torn. The page is parsed once into these types, and a value that does not parse is a failed answer.
 
@@ -63,7 +65,7 @@ Each step below raises the version by one. The last four ship a one-way converte
 - *Markers*, built: the database has the table `marker`, from version 17. No recording could be kept before it, so it has no converter.
 - *Keeping a recording*, built, version 18: a marker holds its run's token and what the runner did, a step or the steps' end, and a sound Core plays on its own is a `speech` line, `sound`, as the live run hears it. No recording was kept before it, so it has no converter.
 - *Routes and delivery* (`replay-by-types.md`), built, version 19: a hand-off's `send` line names its route. No recording is kept, so it has no converter.
-- *Waits in place of losses*: a pass and a device opening lose `dropped_before`. Converter: removes it, 0 in every kept recording by the check.
+- *Waits in place of losses*, built, version 20: a pass and a device opening lose `dropped_before`. No recording is kept, so it has no converter.
 - *Blobs with their line*: `BlobRef::Stored { n, bytes }` in place of the hash, the log's `n`th blob and its length, in `blobs/<log>-<n>`; the table `blob` is keyed by log and `n`. Converter: numbers each log's blobs in the order its lines name them.
 - *The log's switch*. Converter: the version alone, as no kept recording holds any of these three.
   - `from { n }`: this line's own number, which the next lines count on from, so the numbers since the line before it are held elsewhere. It means the same in segments and in a ring. The loader starts the log's window at its newest `from`, and replays from the root part after it.
@@ -93,7 +95,7 @@ Each step below raises the version by one. The last four ship a one-way converte
 
 **The ring behind a recording.** Every process has its section, and a recorded one begins its ring at its start and keeps it in `Writing` while the segments are written. Back on it, the ring goes on where it was: its start region is not rewritten, its frame sequence and byte offsets run on, and `from` says which numbers it lacks. So a thread's last input line kept as a ring offset (`THREADS`, thread-local, which no other thread can reset) still names the same frame.
 
-**The segment thread's work** (`Backlog`), one value under one `Mutex` with one `Condvar`: `Open { ready: up to 2 segments, retired, blobs, blob_bytes }` or `Failed(why)`. Its thread always takes the first there is of: a segment to make, a segment to retire, a blob to write.
+**The segment thread's work** (`Backlog`), one value under one `Mutex` with one `Condvar`: `Open { ready: up to 2 segments, retired }`, `Failed { why, retired }`, or `Closed`, once the sink has gone, with what is left to unmap or delete; "Blobs with their line" adds `blobs` and `blob_bytes` to `Open`. Its thread always takes the first there is of: a segment to make, a segment to retire, a blob to write.
 
 Invalid values a type cannot remove: a `from` whose number is not above the line before it (the loader refuses the log), and a folder of unpaired UTF-16 (refused at the parse).
 
@@ -103,7 +105,7 @@ Invalid values a type cannot remove: a `from` whose number is not above the line
 - **The segment thread** never takes the recorder's lock, on any path, since a writer that holds it may be waiting for this thread. Two paths would take it today. A panic here: the panic hook on this thread first sets the `Backlog` to `Failed`, then writes its line only if the lock is free (`Waits::Never`, as on the keyboard hook's thread, `crates/verbatim-process/src/panics.rs`). An error logged in Core, which posts `ErrorLogged`, a `send` line: this thread logs nothing above warning, and the writer it wakes stops the log with its reason.
 - **The keyboard hook's thread** never waits, since Windows removes a low-level hook that is slow. Its record ring also takes releases and swallowed repeats, which post nothing, so at half full it posts Core's port one empty wake of the hook's ring. Core drains the records at it as at a post, before it takes the hook's posts, so each `key` line comes before Core's `take` of that key. A ring full all the same means Core has not run for 512 keys.
 - **The audio thread** may neither wait nor allocate, or sound breaks up. Its ring of 1,024 passes is drained at each report.
-- **A record either ring dropped** reaches `Recorder::lost` with its count, which decides under the lock: in segments the log ends as `Failed`, naming the ring; in a trace it is a `gap`, as the hook's is today, and the trace goes on. Accepted and logged.
+- **A record either ring dropped** reaches `Recorder::lost` with its count, which decides under the lock: in segments the log ends as `Failed`, naming the ring; in a trace it is a `gap`, and the trace goes on. Accepted and logged. Every other loss in segments, a line written by a thread whose thread-local values are gone among them, ends the log the same way, decided by the sink's `Losses` (Claude, 2026-12-22).
 - In a **ring**, `gap` lines and laps stay, since a trace is a window.
 - **A line longer than a segment** ends the log as `Failed`. A text answer's own line holds a blob's name above 64 KiB, but the `send` lines that hand its text on, a pipe's `receive` line and a saved part hold their text inline.
 
@@ -192,7 +194,7 @@ Core's state and the guardian's are two facts, not one held twice: the guardian'
 - **`cargo xtask e2e <scenario> --keep-recording [--into <folder>]`**, built (`xtask/src/local_e2e.rs`, `verbatim_scenario_replay::keep`). One scenario, one run, on this machine, recorded at `detailed`: more, or `--endpoint`, is refused, since its own build must replay the recording. After a run that passed, xtask runs `verbatim-scenario-replay --keep <name> <folder>`, which keeps the recording only if every line below holds, and otherwise names each that does not:
   - the header's commit and profile are this build's;
   - the folder is sealed, its account names no problem, and no log is cut or ends in `stopped: failed`;
-  - nothing was lost: no `gap`, and until "Waits in place of losses" is built, no `dropped_before` but 0;
+  - nothing was lost: no `gap`; in segments a loss ends the log as `Failed`, which the line above refuses;
   - there is a log of the guardian's, of each Core, and of every child each Core's log says was `Launched`. A reader with no log would otherwise be replayed from Core's `receive` lines with nothing listed;
   - `whole::check` passes for each Core with no miss and no departure;
   - nothing is excused, but in the last turn of a worker, registration or callback thread that was inside a call that never returned. Core's own last turn is excused nothing, since `stopped: quit` proves it finished; that rule is the roadmap's "How each last turn ended";
@@ -215,8 +217,6 @@ What is left is proof on real recordings, and whatever defects it shows. When th
 ## What is deleted, and what relied on it
 
 - `Store`, `hash_of`, `Hash` and `BlobFolder`, with the ring's second lock. Relied on by `FilesApi::read` and Core's settings, which move to the new append; the loader's blob checks go by number and length. One file read twice is stored twice.
-- `Appended::Lost` from `Segments`, and `Next`, `Taken` and `try_recv`. The tests that expect a loss at a handover instead expect a wait.
-- `dropped_before` in recorded passes, whose count goes to `Recorder::lost`.
 - "A recorded process has no section" in `start_keeping`, and `DumpsTo`'s choice at start.
 
 Kept: `--record`, `--trace`, `--finalize`, the dumps, and `OwedRecordingMessage`.
@@ -255,7 +255,7 @@ None sleeps, waits on chance or assumes an order between two processes. Each is 
 
 - *Markers.* The runner, sealing and the table. Built.
 - *Keeping a recording.* `--keep-recording`, `--keep`, the shared comparison. Built. From here a scenario can be recorded and kept.
-- *Waits in place of losses.* The `Backlog`, two segments ahead, the segment thread's rule, and the hook's and audio's records.
+- *Waits in place of losses.* The `Backlog`, two segments ahead, the segment thread's rule, and the hook's and audio's records. Built.
 - *Blobs with their line.* Numbered blobs, blob 0, shared text answers, `Store` deleted. Needs the waits.
 - *The log's switch.* `Offer`, `from`, `Take::Off` with its place, `StopWhy::Ended`, a section in every process, and the loader.
 - *The link and the readers' side.* `RecordingLink`, the pool wait, the wake.
@@ -268,6 +268,6 @@ None sleeps, waits on chance or assumes an order between two processes. Each is 
 
 ## Questions for Dickson
 
-- **Is the control protocol as written above right?** `StartRecording`'s answer adds one field to the form the roadmap gives, `video`, so that a client learns that the video failed; otherwise it is only spoken. Claude recommends it.
-- **May Core and the guardian, and Core and each reader, be joined by the recording link instead of new messages in Core's protocol?** Claude recommends the link, for the reasons under "Between processes". The design goes on with it.
+- **Is the control protocol as written above right?** `StartRecording`'s answer adds one field to the form the roadmap gives, `video`, so that a client learns that the video failed; otherwise it is only spoken. Claude recommends it. Answered: approved as written, `video` included (2026-12-22).
+- **May Core and the guardian, and Core and each reader, be joined by the recording link instead of new messages in Core's protocol?** Answered: no; Core passes recording requests to the guardian and the readers by messages in Core's protocol, in a separate design (2026-12-22).
 - **May the six scenarios be recorded once "Keeping a recording" is built, before the rest?** Claude recommends it: the check refuses any recording with a loss, and the replays then guard the steps that change the recorder. It costs up to four small converters. The design goes on with the skeleton's order, recording them last.

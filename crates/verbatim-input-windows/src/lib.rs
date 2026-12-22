@@ -142,6 +142,7 @@ use verbatim_input::state::{DecisionConfig, RaisedGesture};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq};
 use verbatim_process::guardian::page::StampReader;
+use verbatim_process::link::RingWaker;
 use verbatim_process::panics::KeyHookThread;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 
@@ -396,7 +397,8 @@ impl InputHook {
 
     /// [`InputHook::start`], recording each key the hook receives through
     /// `recorder` while it records: the hook pushes each key's record into
-    /// a ring of its own, whose other end, given back, writes them.
+    /// a ring of its own, whose other end, given back, writes them, and
+    /// posts `wake`, a wake of Core's hook ring, when that ring is half full.
     ///
     /// # Errors
     ///
@@ -405,9 +407,9 @@ impl InputHook {
         config: DecisionConfig,
         map: GestureMap,
         (effects, restart): (Effects, Restart),
-        recorder: &'static verbatim_recording::recorder::Recorder,
+        (recorder, wake): (&'static verbatim_recording::recorder::Recorder, RingWaker),
     ) -> io::Result<(Self, Option<KeyRecords>)> {
-        let (ring, records) = records::ends(recorder).unzip();
+        let (ring, records) = records::ends(recorder, wake).unzip();
         Self::start_with(config, map, (effects, restart), ring).map(|hook| (hook, records))
     }
 

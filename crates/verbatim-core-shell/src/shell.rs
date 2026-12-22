@@ -390,6 +390,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
                 Came::Item(item) => return Ok(Untaken::items([given(item)?])),
                 Came::Due(due) | Came::Slept(due) => return Ok(Untaken::due(due.0)),
                 Came::Io(completion) => match self.devices.keys(&completion) {
+                    // A wake whose posts an earlier drain took, or the hook's
+                    // empty wake of its half-full key records, which the
+                    // drain has written: no turn.
+                    Some(told) if told.is_empty() => {}
                     Some(told) => {
                         let told = told.into_iter().map(|told| told.map(Woken::Hooked));
                         return Ok(Untaken::items(told));

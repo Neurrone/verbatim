@@ -28,8 +28,8 @@
 /// Core's ports, its I/O thread's reads and its writes to its children.
 pub mod link {
     pub use verbatim_process::link::{
-        Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingPoster, RingTaker, RootPort,
-        SleepTimer, Slept, Unposted, Unsent, Woke, decode, encode,
+        Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingPoster, RingTaker, RingWaker,
+        RootPort, SleepTimer, Slept, Unposted, Unsent, Woke, decode, encode,
     };
     pub use verbatim_process::overlapped::Completion;
     pub use verbatim_process::port_queue::{PortQueue, Poster, port_queue};

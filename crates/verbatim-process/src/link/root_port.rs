@@ -448,6 +448,16 @@ pub enum RingRefused<T> {
 }
 
 impl<T> RingPoster<T> {
+    /// A wake of this ring with no item, for the sending thread to post
+    /// when something beside the ring wants draining ([`RingWaker`]).
+    #[must_use]
+    pub fn waker(&self) -> RingWaker {
+        RingWaker {
+            port: Arc::clone(&self.port),
+            key: self.key,
+        }
+    }
+
     /// Whether the port's thread still holds the ring's taker.
     #[must_use]
     pub fn is_open(&self) -> bool {
@@ -481,6 +491,37 @@ impl<T> RingPoster<T> {
             Ok(()) => RingSent::Woken,
             Err(error) => RingSent::Unwoken(error),
         })
+    }
+}
+
+/// A ring's wake with no item ([`RingPoster::waker`]): the port's thread
+/// takes it as a wake of the ring, which finds nothing new, and drains what
+/// it drains with the ring. The keyboard hook posts it when its key
+/// records' ring is half full, since releases and swallowed repeats post
+/// nothing to Core. Never waits and never logs; not `Clone`, since one
+/// thread posts it.
+pub struct RingWaker {
+    port: Arc<Port>,
+    key: usize,
+}
+
+impl std::fmt::Debug for RingWaker {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RingWaker")
+            .field("key", &self.key)
+            .finish_non_exhaustive()
+    }
+}
+
+impl RingWaker {
+    /// Posts the wake.
+    ///
+    /// # Errors
+    ///
+    /// The port refused it, which only a system out of memory does.
+    pub fn wake(&self) -> io::Result<()> {
+        self.port.post(self.key)
     }
 }
 

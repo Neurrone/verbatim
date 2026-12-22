@@ -211,7 +211,7 @@ fn a_thread_table_unlike_the_logs_thread_line_is_refused() {
 fn a_thread_table_numbering_fewer_threads_than_the_log_is_refused() {
     let memory = windowed();
     let recorder = memory.recorder;
-    recorder.lost(NonZeroU64::MIN);
+    recorder.lost(NonZeroU64::MIN, "a test's ring");
     std::thread::scope(|scope| {
         scope.spawn(|| recorder.clock(1));
     });
