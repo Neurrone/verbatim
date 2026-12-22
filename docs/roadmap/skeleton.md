@@ -29,7 +29,7 @@ Each step comes before what is built on it, and everything that changes what a r
 5. The control plane: the focus report's ancestors, then the control protocol's types with its serialized form pinned, then the event stream, whose frames carry the trace id, then part B of "Logging and latency": the fourteen latency stages in control protocol version 8 and `Latency`. Done.
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide. Done.
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the rest of containment, with `InjectFault` before its tests; containment's two parts that wait for the crash trace's dumps are built with it in step 8. The hook's changes are done: Core's hook view, published after every step (7994c040f).
-8. Recording and replay, in the order under that section's "Next action": the replay simplified; recording by copying the ring; the rest of the crash trace, with containment's two parts that wait for its dumps; the replay of held keys, cut speech and caret waits; then the scenarios recorded, and their replay in CI.
+8. Recording and replay, in the order under that section's "Next action": the replay simplified; complete recordings; recording by copying the ring; the rest of the crash trace, with containment's two parts that wait for its dumps; the replay of held keys, cut speech and caret waits; then the scenarios recorded, and their replay in CI.
 
 The next action is under "Recording and replay". The replay's two items that blocked every listener replay, a callback delivered inside its registration call and the trace number taken outside the recorder's lock, are built (2026-12-20).
 9. The settings owner's saver thread, and the rest in the sections' order.
@@ -93,7 +93,7 @@ The next action is under "Recording and replay". The replay's two items that blo
 
 ### Recording and replay
 
-Next action: the inputs of the shared bodies, then the measurements and the six build steps of [recording by copying the ring](../design/recording-by-copying-the-ring.md), in the order of the items below. Then what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
+Next action: the four steps of [complete recordings](../design/complete-recordings.md), then the measurements and the six build steps of [recording by copying the ring](../design/recording-by-copying-the-ring.md), in the order of the items below. Then what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.
@@ -105,6 +105,11 @@ Next action: the inputs of the shared bodies, then the measurements and the six 
  - [x] Each process is judged by its own log. A receiver takes what its log says it took, in the replayed sender's version if there is one.
  - [x] A thread's replay stops at its last recorded line, with a note, which fails a recording whose process ended cleanly, but for a call that never returned ([one route for every input](../design/replay-by-types.md), "Where a thread's log ends"). The cases still open are listed in that page, under "Where each thread's log ends, and every line used".
 - [x] What a body shared by the live run and the replay takes and gives is recorded (4751d5328, 000c5e421, 741a24e53): it takes only a recorded or replayed API, Core's shell's neutral half is held to the determinism rule, and a child's launch, its end and the keyboard hook's view are held against their lines ([one route for every input](../design/replay-by-types.md), "Routes and delivery"). Left out: the lines after a failure, and which sound played.
+- [ ] Complete recordings ([its design](../design/complete-recordings.md)): whatever the replay needs and does not compute is read from one named line (Dickson, 2026-12-22). Each step lands alone, in this order:
+ - [ ] Core's exit and the callbacks' hand-offs, with no format change.
+ - [ ] The format, all its changes together.
+ - [ ] The cursor, the only way from the replay's answers to a line.
+ - [ ] The removal test.
 - [ ] Recording by copying the ring ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps"): lines are written only to the ring, and a background thread copies it to files (Dickson, 2026-12-22). In this order:
  - [ ] The measurements, in a throwaway build.
  - [ ] The copier, its file, the rest a parent saves, and the loader for both.

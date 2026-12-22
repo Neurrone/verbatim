@@ -152,6 +152,9 @@ captures and troubleshooting.
     each process's ring in a section its parent creates, the dumps written
     after a death or on request, Core's state as one saved root, and the
     checkpoints a dump replays from.
+  - [complete-recordings.md](design/complete-recordings.md) — the skeleton
+    phase: every fact the replay needs read from one named line, the spans
+    of a thread's log, and the one cursor that reads them.
   - [recording-by-copying-the-ring.md](design/recording-by-copying-the-ring.md)
     — the skeleton phase: every recording made by a background thread that
     copies its process's ring to a file, started and stopped while Verbatim
