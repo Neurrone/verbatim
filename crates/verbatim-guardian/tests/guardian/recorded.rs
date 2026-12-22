@@ -286,10 +286,12 @@ fn quit_of(core: &Log) -> Vec<String> {
 
 /// Core's quit is recorded in the order it is made: speech cut, its loop over
 /// at an exit, the GUI asked to end, the exit sound, the GUI's end, then the
-/// takes of what its inbox still brings, each reader's exit with its code among them, and at last why
-/// its log stopped. The order is judged from the quit's cut on, the last there
-/// is: a timer of Core's already due as the quit is taken is stepped first, its
-/// lines between the take and that cut, a cut and speech of its own among them.
+/// takes of what its inbox still brings, each reader's exit with its code among
+/// them, and at last why its log stopped. The order is judged from the quit's
+/// cut on, the last there is: a timer of Core's already due as the quit is
+/// taken is stepped first, its lines between the take and that cut, a cut and
+/// speech of its own among them. The clock read for the quit's own step comes
+/// after those, so a timer's cut is never taken for a quit's that is missing.
 #[test]
 fn core_leaves_in_order_and_records_each_readers_exit() {
     on_own_desktop!();

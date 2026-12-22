@@ -137,6 +137,9 @@ fn every_kind_reads_back_as_written() {
             n: 3,
             item: json(&serde_json::json!(null)),
         }),
+        Kind::Take(Take::Off {
+            item: json(&serde_json::json!("hooked")),
+        }),
         Kind::Receive(Receive {
             at: pipe,
             item: json(&serde_json::json!({"ask": 1})),
@@ -145,9 +148,21 @@ fn every_kind_reads_back_as_written() {
         Kind::Refused(Refused {
             why: Refusal::Abandoned,
         }),
+        Kind::Refused(Refused {
+            why: Refusal::InUse,
+        }),
+        Kind::Refused(Refused {
+            why: Refusal::NoApartment,
+        }),
         Kind::Take(Take::Timer { due: 98 }),
         Kind::Due(Due { at: 97 }),
         Kind::Halt(Halt::PipeEnded),
+        Kind::Halt(Halt::PipeFailed(IoFailure::of(
+            &std::io::Error::from_raw_os_error(6),
+        ))),
+        Kind::Halt(Halt::Wait(IoFailure::of(
+            &std::io::Error::from_raw_os_error(6),
+        ))),
         Kind::Halt(Halt::NotJson {
             place: NonZeroU32::MIN,
             body: vec![0xff, 0x7b],
@@ -162,6 +177,9 @@ fn every_kind_reads_back_as_written() {
             why: "Core's pipe ended".to_owned(),
         }),
         Kind::Over(Over::Exit),
+        Kind::Over(Over::Stopped(CoreStop::WaitFailed)),
+        Kind::Over(Over::Stopped(CoreStop::ThreadLost)),
+        Kind::Over(Over::Stopped(CoreStop::GuiEnded)),
         Kind::Over(Over::Stopped(CoreStop::Panicked)),
         Kind::Unwritten(Unwritten::Sending {
             at: pipe,
