@@ -36,15 +36,15 @@ use verbatim_model::{
 };
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
-    ActiveTheme, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents, SpeechInbox,
-    SpeechInboxTaker, SpeechManager, SpeechManagerConfig, SpeechSettingsHost, SpeechSettingsStore,
-    SynthId, SynthRegistry, SynthTiming,
+    ActiveTheme, EarconHeard, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
+    SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig, SpeechSettingsHost,
+    SpeechSettingsStore, SynthId, SynthRegistry, SynthTiming,
 };
 use verbatim_synth_capture::CaptureSynth;
 
 use crate::harness::Audio;
 use crate::latency::Ledger;
-use crate::shell::{Heard, Item, OutsideInbox};
+use crate::shell::{Item, OutsideInbox};
 
 /// The synthesizer host beside Core's executable, which runs every native
 /// synthesizer (decision D18).
@@ -274,23 +274,11 @@ impl Speech {
         self.manager.play_earcon(&mut self.token, earcon, trace, by);
     }
 
-    /// Plays the exit sound on `trace` as the theme gives it, and waits
-    /// until it has been heard to its end, or `until`, as [`Speech::apply`]
-    /// hands it on.
-    pub fn farewell(
-        &mut self,
-        trace: TraceId,
-        until: std::time::Instant,
-        by: &impl Hands,
-    ) -> Heard {
-        let heard = self
-            .manager
-            .play_earcon_heard(&mut self.token, Earcon::Exit, trace, by);
-        if heard.wait_until(until) {
-            Heard::Heard
-        } else {
-            Heard::NotHeard
-        }
+    /// Plays the exit sound on `trace` as the theme gives it, as
+    /// [`Speech::apply`] hands it on, and gives what waits for its end.
+    pub fn farewell(&mut self, trace: TraceId, by: &impl Hands) -> EarconHeard {
+        self.manager
+            .play_earcon_heard(&mut self.token, Earcon::Exit, trace, by)
     }
 
     /// Gives `answer` once the speech queue has taken everything posted

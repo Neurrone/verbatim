@@ -121,7 +121,7 @@ What this means for a reader that is:
 
 **The rule.** After any end of a child, clean or not, its parent saves its rest. Core does it for a reader, the guardian for Core. The way it ended decides only whether there is a minidump, as today.
 
-**At a quit.** Core plays its exit sound first. Only then does it wait for its readers and for what its dump thread still writes, within the 2 seconds it already has (`EXIT_LIMIT`). The guardian saves Core's rest and then its own on its dump thread, and waits at most 1 second for them. That can delay only a launch that replaces a running Verbatim.
+**At a quit.** Core starts its exit sound, waits for its readers, saving each one's rest as its exit is taken, then for the sound's end and for what its dump thread still writes, all within the 2 seconds it already has (`EXIT_LIMIT`). The sound is waited for after the readers, since it alone may take all of that time (Claude, 2026-12-22). The guardian saves Core's rest and then its own on its dump thread, and waits at most 1 second for them. That can delay only a launch that replaces a running Verbatim.
 
 **A reader does not wait at its quit.** Its `end` (`verbatim-live/src/reader/shell.rs`) writes its root's `over` line, ends its workers, handlers and hooks, each thread writing its own `over`, and then finishes its log. Two others wait for its exit: the guardian before it starts the next Core (`GenerationWait`), and Core before it runs that reader again.
 

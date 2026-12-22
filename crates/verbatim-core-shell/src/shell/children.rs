@@ -117,11 +117,8 @@ pub(super) enum ProgramWatch {
 
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Carries out Core's exit, in order: the guardian is told Core is
-    /// exiting, so that it judges only its exiting limit; the GUI is asked
-    /// to end; the exit sound is played and waited for, unless Core is
-    /// replaced, and then the GUI's end, the readers' exits and the dumps
-    /// being written, each bounded by [`EXIT_LIMIT`] from the exit's start
-    /// ([`EXIT_LIMIT`] says how); the control plane writes what
+    /// exiting, so that it judges only its exiting limit; what
+    /// [`Self::wind_down`] does; the control plane writes what
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. It writes by `after`, what the thread's turns left once over, so
@@ -151,31 +148,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             reason = "it bounds the exit's waits, after Core's last step; a clock reading plus two seconds stays in the clock's range"
         )]
         let deadline = Instant::now() + EXIT_LIMIT;
-        let ending = self.devices.end_menu(EXIT_LIMIT);
-        match leaving {
-            Leaving::Quit => {
-                if self.devices.farewell(trace, deadline, after) == Heard::NotHeard {
-                    log::warning!(
-                        Category::Processes,
-                        bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound"
-                    );
-                }
-            }
-            Leaving::Replaced => log::info!(
-                Category::Processes,
-                "Core is replaced, and plays no exit sound"
-            ),
-        }
-        match self.devices.menu_ended(ending) {
-            MenuEnded::Gone => {}
-            MenuEnded::TimedOut => {
-                log::warning!(
-                    Category::Processes,
-                    bound = ?EXIT_LIMIT, "the GUI did not end by its bound"
-                );
-            }
-        }
-        self.await_exits(deadline, after);
+        self.wind_down(leaving, trace, deadline, after);
         // No step follows, so none is asked of what stays here.
         let dumps = std::mem::replace(&mut self.dumps, Dumping::new(Dumps::untraced()));
         let dumped = dumps.finish(deadline);
@@ -194,6 +167,50 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         end_at_quit(dumped)
     }
 
+    /// Asks the GUI to end and plays the exit sound, unless Core is replaced;
+    /// then waits for the GUI's end, the readers' exits and the sound's end,
+    /// each until `deadline` ([`EXIT_LIMIT`] says how). The sound last: it
+    /// takes over half of that time, and more on a slow device, while the
+    /// readers' exits come in the first of it, and what each lacks in the
+    /// recording is saved as its exit is taken.
+    pub(super) fn wind_down(
+        &mut self,
+        leaving: Leaving,
+        trace: TraceId,
+        deadline: Instant,
+        after: &AfterTurns,
+    ) {
+        let ending = self.devices.end_menu(EXIT_LIMIT);
+        let farewell = match leaving {
+            Leaving::Quit => Some(self.devices.farewell(trace, after)),
+            Leaving::Replaced => {
+                log::info!(
+                    Category::Processes,
+                    "Core is replaced, and plays no exit sound"
+                );
+                None
+            }
+        };
+        match self.devices.menu_ended(ending) {
+            MenuEnded::Gone => {}
+            MenuEnded::TimedOut => {
+                log::warning!(
+                    Category::Processes,
+                    bound = ?EXIT_LIMIT, "the GUI did not end by its bound"
+                );
+            }
+        }
+        self.await_exits(deadline, after);
+        if let Some(farewell) = farewell
+            && self.devices.heard(farewell, deadline) == Heard::NotHeard
+        {
+            log::warning!(
+                Category::Processes,
+                bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound"
+            );
+        }
+    }
+
     /// Waits, until `deadline`, for the exits of the readers whose pipes
     /// Core's quit closed, and records each as it comes, so that a
     /// recording holds every reader's exit code.
@@ -210,13 +227,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 reason = "what is left of the exit's bound, after Core's last step"
             )]
             let left = deadline.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                log::warning!(
-                    Category::Processes,
-                    bound = ?EXIT_LIMIT, "a reader had not exited by Core's exit bound"
-                );
-                return;
-            }
             let woke = match self.port.port().wait(Some(left)) {
                 Ok(woke) => woke,
                 Err(error) => {
@@ -229,6 +239,15 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             };
             if let Woke::Inbox(items) = woke {
                 self.drop_items(items, after);
+            }
+            // Judged after the look, which finds an exit that came before the
+            // deadline though Core looks after it.
+            if left.is_zero() && self.table.awaiting() {
+                log::warning!(
+                    Category::Processes,
+                    bound = ?EXIT_LIMIT, "a reader had not exited by Core's exit bound"
+                );
+                return;
             }
         }
     }

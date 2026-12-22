@@ -40,7 +40,7 @@ use crate::{Shell, Taken, Waits};
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(10);
 
-struct NoWindows;
+pub(super) struct NoWindows;
 
 impl Windows for NoWindows {
     type Miss = std::convert::Infallible;
@@ -462,7 +462,7 @@ type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 /// on, their drain of the hook's ring waits a second for it, and notes
 /// whether it came; with a ring's taker, they take each of its wakes; and
 /// whose exit sound does what [`ExitSound`] says.
-struct Noting(
+pub(super) struct Noting(
     Noted,
     Option<std::sync::mpsc::Receiver<()>>,
     Option<HookRing>,
@@ -470,9 +470,11 @@ struct Noting(
 );
 
 /// What the exit sound of [`Noting`] does.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ExitSound {
     Heard,
+    /// It is waited for until its bound, as on a device that plays slowly.
+    NotHeard,
     Panics,
 }
 
@@ -489,6 +491,7 @@ impl Noting {
 
 impl Devices for Noting {
     type MenuEnding = ();
+    type Farewell = ();
 
     fn speak(&self, _: crate::speech::SpeechEffect, _: &impl Hands) {}
 
@@ -538,16 +541,18 @@ impl Devices for Noting {
         self.note(format!("play {earcon:?} {trace}"));
     }
 
-    fn farewell(
-        &mut self,
-        _: TraceId,
-        _: std::time::Instant,
-        _: &impl Hands,
-    ) -> crate::shell::Heard {
+    fn farewell(&mut self, _: TraceId, _: &impl Hands) {
         self.note("farewell".to_owned());
+        assert_ne!(self.3, ExitSound::Panics, "the test's panic as Core leaves");
+    }
+
+    fn heard(&mut self, (): (), until: std::time::Instant) -> crate::shell::Heard {
         match self.3 {
-            ExitSound::Heard => crate::shell::Heard::Heard,
-            ExitSound::Panics => panic!("the test's panic as Core leaves"),
+            ExitSound::Heard | ExitSound::Panics => crate::shell::Heard::Heard,
+            ExitSound::NotHeard => {
+                std::thread::sleep(until.saturating_duration_since(std::time::Instant::now()));
+                crate::shell::Heard::NotHeard
+            }
         }
     }
 
@@ -568,8 +573,19 @@ impl Devices for Noting {
 /// A shell with devices that note what they are asked, serving a pipe of
 /// the test's own, that pipe's name and what the devices noted.
 fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
+    sounding_shell(ExitSound::Heard)
+}
+
+/// A shell whose exit sound is not heard by its bound.
+pub(super) fn unheard_shell() -> CoreShell<NoWindows, Noting> {
+    let (shell, _, _) = sounding_shell(ExitSound::NotHeard);
+    shell
+}
+
+/// [`noted_shell`], its exit sound as `sound` says.
+fn sounding_shell(sound: ExitSound) -> (CoreShell<NoWindows, Noting>, String, Noted) {
     let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted), None, None, ExitSound::Heard);
+    let devices = Noting(std::sync::Arc::clone(&noted), None, None, sound);
     let pipe = test_pipe();
     let shell = start_with(&pipe, Dumps::untraced(), |_, _| Ok(devices)).expect("the shell starts");
     (shell, pipe, noted)

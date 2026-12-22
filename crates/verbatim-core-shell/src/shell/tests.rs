@@ -756,6 +756,57 @@ fn an_exit_held_before_the_quit_is_kept() {
     assert_eq!(takes.count(), 3, "every item is taken");
 }
 
+/// A reader's exit that comes while the exit sound plays is taken, though the
+/// sound is not heard before Core's bound has passed: its code is read, and what
+/// the recording lacks of its log can be saved.
+#[test]
+fn an_exit_is_taken_though_the_exit_sound_outlasts_the_bound() {
+    let mut shell = super::control_tests::unheard_shell();
+    let _pipes = exited(&mut shell);
+    let bound = crate::tests::instant() + std::time::Duration::from_millis(100);
+    let quit = verbatim_core_rewrite::Leaving::Quit;
+    let trace = verbatim_protocol::peer::fixtures::TRACE;
+    let after = crate::tests::after_turns(shell.recorder);
+    shell.wind_down(quit, trace, bound, &after);
+    assert!(!shell.table.awaiting(), "the exit settled its child");
+}
+
+/// A reader's exit that Core's inbox holds is taken though Core comes to look
+/// only once its bound has passed.
+#[test]
+fn an_exit_that_came_is_taken_past_the_bound() {
+    let mut shell = super::control_tests::unheard_shell();
+    let _pipes = exited(&mut shell);
+    let after = crate::tests::after_turns(shell.recorder);
+    shell.await_exits(crate::tests::instant(), &after);
+    assert!(!shell.table.awaiting(), "the exit settled its child");
+}
+
+/// Gives `shell` a child whose pipe Core has closed and whose exit its inbox
+/// holds, and gives the child's pipes.
+fn exited<W: Windows<Miss = std::convert::Infallible>, D: super::Devices>(
+    shell: &mut CoreShell<W, D>,
+) -> [std::os::windows::io::OwnedHandle; 2] {
+    let (commands, messages, child) = pinging();
+    child.terminate(1).expect("the child ends");
+    let writer = Writer {
+        places: None,
+        end: WritingEnd::Broken,
+    };
+    shell.table.insert(GENERATION, writer, child);
+    let _closed = shell.table.close(GENERATION, |child| {
+        let process = child.process.try_clone().expect("a second handle");
+        Some(
+            verbatim_live::core_shell::door::process::ExitWait::start(process.into(), || {})
+                .expect("a wait"),
+        )
+    });
+    let exit = super::Item::Exited(super::Exit(GENERATION));
+    let sent = shell.inbox.outside().send(exit);
+    sent.expect("Core's inbox takes it");
+    [commands, messages]
+}
+
 /// The folder above this test that holds the readers' executables, built
 /// first with `cargo build -p verbatim-reader-windows --bins`.
 pub(super) fn readers() -> std::path::PathBuf {

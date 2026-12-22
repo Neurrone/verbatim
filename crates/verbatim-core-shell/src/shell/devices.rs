@@ -14,6 +14,7 @@ use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort, por
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Earcon, HookForeground, TraceId};
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, Stamped, carrier};
+use verbatim_speech::EarconHeard;
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
 use super::to_core::{CoreInbox, Item, ToCore};
@@ -38,6 +39,9 @@ pub enum Heard {
 pub trait Devices {
     /// An end asked of the GUI, which its wait takes.
     type MenuEnding;
+
+    /// The exit sound played, which its wait takes.
+    type Farewell;
 
     /// Carries out one of Core's speech effects, in a turn, by which, as
     /// `by`, it writes the line of what it hands to speech.
@@ -72,9 +76,12 @@ pub trait Devices {
     /// says.
     fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands);
 
-    /// Plays the exit sound on `trace` and waits until it has been heard,
-    /// or `until`, asked as [`Devices::play`] asks.
-    fn farewell(&mut self, trace: TraceId, until: Instant, by: &impl Hands) -> Heard;
+    /// Plays the exit sound on `trace`, asked as [`Devices::play`] asks, to
+    /// be waited for by [`Devices::heard`], which takes what this gives.
+    fn farewell(&mut self, trace: TraceId, by: &impl Hands) -> Self::Farewell;
+
+    /// Waits until the exit sound `farewell` has been heard, or `until`.
+    fn heard(&mut self, farewell: Self::Farewell, until: Instant) -> Heard;
 
     /// Asks the GUI to pop Verbatim's menu, as `at` says.
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
@@ -266,6 +273,7 @@ impl Attached {
 
 impl Devices for Attached {
     type MenuEnding = MenuEnding;
+    type Farewell = EarconHeard;
 
     fn speak(&self, effect: SpeechEffect, by: &impl Hands) {
         self.speech.apply(effect, by);
@@ -308,8 +316,16 @@ impl Devices for Attached {
         self.speech.play(earcon, trace, by);
     }
 
-    fn farewell(&mut self, trace: TraceId, until: Instant, by: &impl Hands) -> Heard {
-        self.speech.farewell(trace, until, by)
+    fn farewell(&mut self, trace: TraceId, by: &impl Hands) -> EarconHeard {
+        self.speech.farewell(trace, by)
+    }
+
+    fn heard(&mut self, farewell: EarconHeard, until: Instant) -> Heard {
+        if farewell.wait_until(until) {
+            Heard::Heard
+        } else {
+            Heard::NotHeard
+        }
     }
 
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
@@ -357,6 +373,7 @@ impl Detached {
 
 impl Devices for Detached {
     type MenuEnding = MenuEnding;
+    type Farewell = ();
 
     fn speak(&self, effect: SpeechEffect, _: &impl Hands) {
         log::debug!(
@@ -395,7 +412,9 @@ impl Devices for Detached {
         );
     }
 
-    fn farewell(&mut self, _: TraceId, _: Instant, _: &impl Hands) -> Heard {
+    fn farewell(&mut self, _: TraceId, _: &impl Hands) {}
+
+    fn heard(&mut self, (): (), _: Instant) -> Heard {
         Heard::Heard
     }
 
