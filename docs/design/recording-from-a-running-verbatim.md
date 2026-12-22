@@ -13,7 +13,7 @@ Status: reviewed; its steps "Markers", "Keeping a recording" and "Waits in place
 ## The current model it changes
 
 - `Recorder::On(Arc<Log>)` writes each line under one lock to one `Sink`, chosen at the process's start: `Segments` in a recorded run, the ring in a shared section otherwise (`crates/verbatim-recording/src/recorder/log.rs`, `crates/verbatim-process/src/recording/start.rs`).
-- `Segments` keeps two 64 MiB files made ahead by its segment thread, and a writer that finds none ready waits for it; any loss in segments ends the log as `Failed` (`crates/verbatim-process/src/recording/segments.rs`).
+- `Segments` keeps two 64 MiB files made ahead by its segment thread once the first is half used, and a writer that finds none ready waits for it; any loss in segments ends the log as `Failed` (`crates/verbatim-process/src/recording/segments.rs`).
 - A blob is hashed and written by the calling thread, outside the recorder's lock, through a second trait, `Store`.
 - The keyboard hook writes no line. It pushes a record of every key into a ring of 1,024, posts Core one empty wake of its ring at half full, and Core drains it at that wake or when a post of the hook's wakes it; a full ring drops the record, which ends a recording's log (`crates/verbatim-input-windows/src/records.rs`). The audio thread does the same towards the delivery thread, with no wake (`crates/verbatim-audio/src/mixer/passes.rs`).
 - The guardian starts the recording process only at its own start. The recording process finishes only at the guardian's end.
@@ -164,7 +164,7 @@ Core's state and the guardian's are two facts, not one held twice: the guardian'
 - Whether the next Core records: the guardian; its own state; yes.
 - Whether a log is finished: the recording process; the log's `stopped` line or its process's exit; yes, since Core asks only after every answer.
 
-**Mechanisms** to save time: none new. Two segments ahead and the shared answer are the roadmap's ("A recording never has a gap"), made so that waits are rare. Cost to know: each recorded process holds three segments, 192 MiB of file, where today it holds one or two.
+**Mechanisms** to save time: none new. Two segments ahead and the shared answer are the roadmap's ("A recording never has a gap"), made so that waits are rare. Cost to know: each recorded process holds three segments, 192 MiB of file, once its first is half used; a shorter log holds one, since finishing reads every file whole.
 
 **Order.** Rule; what keeps it.
 

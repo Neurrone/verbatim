@@ -116,6 +116,32 @@ fn fill(sink: &mut Segments) {
     assert!(matches!(appended, Appended::Written { .. }), "{appended:?}");
 }
 
+/// Appends `bytes` spaces to `sink`, as [`fill`] does.
+fn append_spaces(sink: &mut Segments, bytes: usize) {
+    let appended = sink.append(Offered::Header(&vec![b' '; bytes]));
+    assert!(matches!(appended, Appended::Written { .. }), "{appended:?}");
+}
+
+/// Waits until `sink`'s thread has made every spare, and gives how many are
+/// ready; fewer than [`AHEAD`] if they were not made in [`LIMIT`].
+fn spares(sink: &Segments) -> usize {
+    let ready = |work: &Work| match work {
+        Work::Open { ready, .. } => ready.len(),
+        Work::Failed { .. } | Work::Closed(..) => 0,
+    };
+    let (work, _) = sink
+        .backlog
+        .changed
+        .wait_timeout_while(sink.backlog.lock(), LIMIT, |work| ready(work) < AHEAD)
+        .unwrap();
+    ready(&work)
+}
+
+/// How many files `folder` holds.
+fn files(folder: &Path) -> usize {
+    std::fs::read_dir(folder).unwrap().count()
+}
+
 /// Writes [`LINES`] `receive` lines of about `bytes` bytes through
 /// `recorder`, then gives why it stopped, if it did.
 fn write(recorder: &Recorder, bytes: usize) -> Option<StopWhy> {
@@ -211,6 +237,56 @@ fn a_segment_thread_that_unwinds_with_no_hook_stops_the_log() {
     assert!(thread.join().is_err(), "the segment thread did not panic");
 }
 
+/// A log that ends with its first segment under half used, as a short run's
+/// does, leaves that one file: its thread made no spare for finishing the
+/// recording to read.
+#[test]
+fn a_log_under_half_a_segment_leaves_no_spare_file() {
+    let folder = TempFolder::new("segments-short");
+    let (mut sink, thread) = new_sink(folder.path(), core());
+    append_spaces(&mut sink, SEGMENT_BYTES / 2 - 1);
+    assert!(
+        matches!(&*sink.backlog.lock(), Work::Open { ahead: 0, .. }),
+        "a spare was asked for"
+    );
+    drop(sink);
+    thread.join().unwrap();
+    assert_eq!(files(folder.path()), 1);
+}
+
+/// The byte that half fills the first segment has the thread make the
+/// spares, so that they are ready before the segment is full.
+#[test]
+fn a_log_past_half_a_segment_has_its_spares_ready() {
+    let folder = TempFolder::new("segments-half");
+    let (mut sink, thread) = new_sink(folder.path(), core());
+    append_spaces(&mut sink, SEGMENT_BYTES / 2 - 1);
+    append_spaces(&mut sink, 1);
+    assert_eq!(spares(&sink), AHEAD);
+    drop(sink);
+    thread.join().unwrap();
+    assert_eq!(files(folder.path()), 1 + AHEAD);
+}
+
+/// A line too long for what is left of a first segment under half used asks
+/// for the next itself, and is written there. The writer has its own thread,
+/// so that one never woken fails the test instead of hanging it.
+#[test]
+fn a_long_line_after_under_half_a_segment_is_written() {
+    let folder = TempFolder::new("segments-long-line");
+    let (mut sink, thread) = new_sink(folder.path(), core());
+    append_spaces(&mut sink, SEGMENT_BYTES / 4);
+    let (written, write) = mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        append_spaces(&mut sink, LONGEST_LINE);
+        written.send(sink.current.written()).unwrap();
+    });
+    let written = write.recv_timeout(LIMIT).expect("the writer never woke");
+    assert_eq!(written, LONGEST_LINE);
+    writer.join().unwrap();
+    thread.join().unwrap();
+}
+
 /// A segment the thread cannot make, its name taken, ends the log as
 /// `Failed` with why at the writer that waits for it.
 #[test]
@@ -258,7 +334,9 @@ fn a_line_longer_than_a_segment_fails() {
 #[test]
 fn a_stop_retires_every_segment_and_ends_the_thread() {
     let folder = TempFolder::new("segments-drop");
-    let (sink, thread) = new_sink(folder.path(), core());
+    let (mut sink, thread) = new_sink(folder.path(), core());
+    fill(&mut sink);
+    assert_eq!(spares(&sink), AHEAD);
     drop(sink);
     thread.join().unwrap();
     for entry in std::fs::read_dir(folder.path()).unwrap() {
@@ -272,10 +350,12 @@ fn a_stop_retires_every_segment_and_ends_the_thread() {
 #[test]
 fn a_failed_recorder_start_deletes_its_segments() {
     let folder = TempFolder::new("segments-start");
-    let (sink, thread) = new_sink(folder.path(), core());
+    let (mut sink, thread) = new_sink(folder.path(), core());
+    fill(&mut sink);
+    assert_eq!(spares(&sink), AHEAD);
     assert!(recorder(sink, &header("x".repeat(SEGMENT_BYTES)), core()).is_err());
     thread.join().unwrap();
-    assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
+    assert_eq!(files(folder.path()), 0);
 }
 
 /// Set in a child, which runs its case instead of judging it, to the

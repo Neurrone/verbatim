@@ -6,13 +6,15 @@
 //! The sink lives inside the recorder's lock. It copies a line into the
 //! current segment; at a line that does not fit, it takes the next segment
 //! from the [`Backlog`], which the segment thread keeps [`AHEAD`] segments
-//! ahead, and hands the filled one back for the thread to unmap. With none
+//! ahead once the first is half used, so that a short log makes no spare
+//! file, and hands the filled one back for the thread to unmap. With none
 //! ready, the writer waits on the backlog inside the recorder's lock, and
 //! every other writer of the process waits at that lock: a line is never
 //! lost. The wait ends at the thread's next segment, or at `Failed`, which
 //! a segment that could not be made or the thread's panic sets, and which
-//! ends the log. A line that fits touches nothing of the backlog, so the
-//! common append takes no lock, wake or allocation more than before.
+//! ends the log. A line that fits touches nothing of the backlog, but for
+//! the one that half fills its segment, so the common append takes no lock,
+//! wake or allocation.
 //!
 //! The segment thread never takes the recorder's lock while a writer
 //! holding it may be waiting for this thread: a panic here sets `Failed`
@@ -41,10 +43,17 @@ use verbatim_win32::segment::{self, Mapped, NewSegment, SEGMENT_BYTES};
 /// the log's last lines.
 const LONGEST_LINE: usize = SEGMENT_BYTES - STOPPED_ROOM;
 
-/// How many segments the thread keeps made ahead of the current one, so
-/// that a writer waits only when the disk is slower than two segments of
-/// lines (the roadmap's "A recording never has a gap").
+/// How many segments the thread keeps made ahead of the current one, once
+/// the log's first is half used, so that a writer waits only when the disk is
+/// slower than half a segment of lines for the first spare, and than two
+/// segments after (the roadmap's "A recording never has a gap").
 const AHEAD: usize = 2;
+
+/// The written bytes of the log's first segment at which its spares are
+/// asked for. A short log makes none: finishing a recording reads every
+/// file whole, and two unused ones per process took it past seven seconds
+/// on GitHub's runner (Claude, 2026-12-22).
+const HALF: usize = SEGMENT_BYTES / 2;
 
 /// What the sink gives back to the segment thread.
 #[derive(Debug)]
@@ -61,9 +70,11 @@ enum Retired {
 /// The segment thread's work, one value under the backlog's lock.
 #[derive(Debug)]
 enum Work {
-    /// The sink writes: the segments made ahead, at most [`AHEAD`], and
-    /// those it gave back.
+    /// The sink writes: how many segments to keep made ahead, none until it
+    /// asks for them ([`Backlog::ask`]) and [`AHEAD`] from then on; those
+    /// made; and those it gave back.
     Open {
+        ahead: usize,
         ready: VecDeque<Mapped>,
         retired: Vec<Retired>,
     },
@@ -106,6 +117,17 @@ impl Backlog {
     /// The work, a poisoned lock taken as it is: no code under it panics.
     fn lock(&self) -> MutexGuard<'_, Work> {
         self.work.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Asks the thread to keep [`AHEAD`] segments made, waking it, if `work`,
+    /// this backlog's, is open and was not asked before.
+    fn ask(&self, work: &mut Work) {
+        if let Work::Open { ahead, .. } = work
+            && *ahead == 0
+        {
+            *ahead = AHEAD;
+            self.changed.notify_all();
+        }
     }
 
     /// Sets `Failed` with `why`, unless it is failed or closed already,
@@ -176,8 +198,8 @@ impl std::fmt::Display for NotStarted {
 impl Segments {
     /// Maps and touches `first`, the log's first segment, which the
     /// starting thread created, on the calling thread; then spawns the
-    /// segment thread, which makes the next [`AHEAD`] at once, and gives
-    /// the sink.
+    /// segment thread, which makes the next [`AHEAD`] once `first` is half
+    /// used, and gives the sink.
     ///
     /// # Errors
     ///
@@ -200,6 +222,7 @@ impl Segments {
         })?;
         let backlog = Arc::new(Backlog {
             work: Mutex::new(Work::Open {
+                ahead: 0,
                 ready: VecDeque::with_capacity(AHEAD),
                 retired: Vec::new(),
             }),
@@ -235,18 +258,21 @@ impl Segments {
     }
 
     /// Makes the next segment current, waiting for the segment thread
-    /// while none is ready, and gives the filled one back to it.
+    /// while none is ready, and gives the filled one back to it. It asks
+    /// for the spares too, since a long line may not fit a first segment
+    /// under half used.
     ///
     /// # Errors
     ///
     /// Why no segment can be made ([`Work::Failed`]).
     fn take(&mut self) -> Result<(), String> {
         let mut work = self.backlog.lock();
+        self.backlog.ask(&mut work);
         #[cfg(test)]
         let mut waited = false;
         loop {
             match &mut *work {
-                Work::Open { ready, retired } => {
+                Work::Open { ready, retired, .. } => {
                     if let Some(next) = ready.pop_front() {
                         let filled = std::mem::replace(&mut *self.current, next);
                         retired.push(Retired::Kept(filled));
@@ -286,11 +312,16 @@ impl Sink for Segments {
         {
             return Appended::Failed(why);
         }
+        let before = self.current.written();
         if !self.current.write(line) {
             return Appended::Failed(format!(
                 "a line of {} bytes did not fit a new segment",
                 line.len()
             ));
+        }
+        // The one line of a segment that half fills it.
+        if before < HALF && self.current.written() >= HALF {
+            self.backlog.ask(&mut self.backlog.lock());
         }
         Appended::Written {
             at: Placed::NotInRing,
@@ -345,7 +376,9 @@ impl Drop for Segments {
         let ending = self.ending;
         let mut work = self.backlog.lock();
         let mut left = match std::mem::replace(&mut *work, Work::Closed(Vec::new(), ending)) {
-            Work::Open { ready, mut retired } => {
+            Work::Open {
+                ready, mut retired, ..
+            } => {
                 retired.extend(ready.into_iter().map(|mapped| ending.retire(mapped)));
                 retired
             }
@@ -462,7 +495,7 @@ fn next_job(backlog: &Backlog) -> Job {
     let mut work = backlog.lock();
     loop {
         match &mut *work {
-            Work::Open { ready, .. } if ready.len() < AHEAD => return Job::Make,
+            Work::Open { ahead, ready, .. } if ready.len() < *ahead => return Job::Make,
             Work::Open { retired, .. } | Work::Failed { retired, .. } if !retired.is_empty() => {
                 return Job::Retire(std::mem::take(retired));
             }
