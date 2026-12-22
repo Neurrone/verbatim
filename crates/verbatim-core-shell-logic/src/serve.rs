@@ -16,7 +16,9 @@ use verbatim_core_rewrite::{
 use verbatim_input::HookedKey;
 use verbatim_model::HookForeground;
 use verbatim_protocol::peer::Time;
-use verbatim_windows_calls::api::{Hands, Injected, Opened, Sends, ShellApi, Turn, Turns, Untaken};
+use verbatim_windows_calls::api::{
+    Hands, Injected, Opened, Sends, ShellApi, Turn, Turns, Untaken, Witnessed,
+};
 
 use crate::act::Act;
 use crate::inbox::Waking;
@@ -436,7 +438,7 @@ where
 /// order, with one `SendInput`, none when a panic tore them. `sending` hears
 /// how many before they go. Gives its records back, to be held until the
 /// process ends, with what the send came to, where one was made.
-pub fn send_unsent<A: ShellApi>(
+pub fn send_unsent<A: ShellApi + Witnessed>(
     acts: &mut A,
     reducer: Reducer,
     sending: impl FnOnce(usize),

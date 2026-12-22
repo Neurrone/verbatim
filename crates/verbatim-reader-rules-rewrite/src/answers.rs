@@ -9,6 +9,7 @@
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_windows_calls::api::{ProcessApi, Witnessed};
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
 
 pub use verbatim_windows_calls::failure::{Api, failure};
@@ -162,7 +163,7 @@ impl Unheld {
 /// # Errors
 ///
 /// A read the recording does not hold, a replay's alone.
-pub fn held_exe<A: verbatim_windows_calls::api::ProcessApi>(
+pub fn held_exe<A: ProcessApi + Witnessed>(
     api: &mut A,
     held: &A::Process,
 ) -> Result<windows::ExeName, verbatim_windows_calls::api::Missed> {
@@ -176,7 +177,7 @@ pub fn held_exe<A: verbatim_windows_calls::api::ProcessApi>(
 /// # Errors
 ///
 /// Why it is not held.
-pub fn hold_run<A: verbatim_windows_calls::api::ProcessApi>(
+pub fn hold_run<A: ProcessApi + Witnessed>(
     api: &mut A,
     run: verbatim_protocol::peer::ProcessRun,
 ) -> Result<A::Process, Unheld> {

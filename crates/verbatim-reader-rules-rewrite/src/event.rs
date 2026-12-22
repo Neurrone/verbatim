@@ -28,7 +28,7 @@ use crate::platform::{Access, Ancestor, UnopenedElement, Value, Windows};
 use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
 use verbatim_windows_calls::api::{
-    ClockApi, EventNumbers, Missed, Objects, ProcessApi, WindowsApi,
+    ClockApi, EventNumbers, Missed, Objects, ProcessApi, WindowsApi, Witnessed,
 };
 
 use check::facet;
@@ -331,7 +331,7 @@ pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<UiaPropert
 /// # Errors
 ///
 /// [`NotHeard`] for an event that is not told to Core.
-pub fn uia_heard<P: CallbackApis>(
+pub fn uia_heard<P: CallbackApis + Witnessed>(
     api: &mut P,
     kind: EventKind,
     (sender, nearest): (P::Element, Option<WindowHandle>),
@@ -381,7 +381,7 @@ pub fn uia_heard<P: CallbackApis>(
         return Err(NotHeard::Defect);
     };
     let about = stamped(
-        &mut WindowReads(api),
+        &mut WindowReads::new(api),
         said,
         (process, window),
         cached,
@@ -457,7 +457,7 @@ const fn not_heard(unread: Unread) -> NotHeard {
 /// [`NotHeard`] when the states read from the sender's cache could not be
 /// read, as the event's own read of that cache drops it: a window read with
 /// it gone (`Gone`), a refusal or a defect.
-fn property_changed<P: CallbackApis>(
+fn property_changed<P: CallbackApis + Witnessed>(
     api: &mut P,
     (sender, nearest): (&P::Element, Nearest),
     (property, value): (PropertyId, Result<Value, AppFailure>),
@@ -522,7 +522,7 @@ fn property_changed<P: CallbackApis>(
 /// `None` for an event whose process Windows does not name, as for a window
 /// that has gone: nothing tells Core of an event of a process it was not
 /// told of.
-fn stamped<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Objects>::Miss>>(
+fn stamped<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Objects>::Miss> + Witnessed>(
     platform: &mut WindowReads<'_, A>,
     said: Said,
     (process, window): (Option<Pid>, Option<WindowHandle>),

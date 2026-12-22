@@ -393,7 +393,7 @@ impl<A: Apis> Platform<A> {
 
     /// Its window, process and clock reads.
     pub const fn reads(&mut self) -> WindowReads<'_, Gated<A, Tally>> {
-        WindowReads(&mut self.api)
+        WindowReads::new(&mut self.api)
     }
 
     /// Answers steps that a remote program may run as one.

@@ -5,7 +5,7 @@
 
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{Program, Time};
-use verbatim_windows_calls::api::{ClockApi, Objects, ProcessApi, WindowsApi};
+use verbatim_windows_calls::api::{ClockApi, Objects, ProcessApi, WindowsApi, Witnessed};
 
 use super::{Ancestor, PlainRead, ThreadWindows, WindowFacts, Windows};
 use crate::answers::windows as facts;
@@ -13,9 +13,18 @@ use crate::answers::windows as facts;
 /// The window, process and clock reads over `A`, each miss, which only the
 /// replay gives and it lists, passed on as `A`'s miss.
 #[derive(Debug)]
-pub struct WindowReads<'a, A>(pub &'a mut A);
+pub struct WindowReads<'a, A>(&'a mut A);
 
-impl<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Objects>::Miss>> WindowReads<'_, A> {
+impl<'a, A: Witnessed> WindowReads<'a, A> {
+    /// The reads over `api`.
+    pub const fn new(api: &'a mut A) -> Self {
+        Self(api)
+    }
+}
+
+impl<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Objects>::Miss> + Witnessed>
+    WindowReads<'_, A>
+{
     /// The time now.
     ///
     /// # Errors
@@ -44,7 +53,7 @@ impl<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Objects>::Miss>> Windo
     }
 }
 
-impl<A: WindowsApi> WindowReads<'_, A> {
+impl<A: WindowsApi + Witnessed> WindowReads<'_, A> {
     /// The window before `window` among its siblings.
     ///
     /// # Errors
@@ -67,7 +76,7 @@ impl<A: WindowsApi> WindowReads<'_, A> {
     }
 }
 
-impl<A: WindowsApi> Windows for WindowReads<'_, A> {
+impl<A: WindowsApi + Witnessed> Windows for WindowReads<'_, A> {
     type Miss = A::Miss;
 
     fn window(&mut self, window: WindowHandle) -> Result<Option<WindowFacts>, A::Miss> {

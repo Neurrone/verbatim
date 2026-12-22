@@ -246,7 +246,7 @@ fn measure_a_followed_events_local_calls() {
             Recorded::new(CallbackCalls::new(mta), recorder)
         };
         let mut api = made(mta);
-        let mut reads = WindowReads(&mut api);
+        let mut reads = WindowReads::new(&mut api);
         let front = verbatim_win32::window::gui_thread(verbatim_win32::window::GuiOf::Foreground)
             .and_then(|thread| thread.focus)
             .or_else(verbatim_win32::window::foreground_window_handle)

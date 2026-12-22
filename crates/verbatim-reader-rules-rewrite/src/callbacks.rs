@@ -17,17 +17,36 @@ use std::num::NonZeroU64;
 
 use verbatim_log::{self as log, SpanKind};
 use verbatim_protocol::peer::EventKind;
-use verbatim_windows_calls::api::{ClockApi, MsaaCallback, UiaCallback, WindowsApi};
+use verbatim_windows_calls::api::{ClockApi, MsaaCallback, UiaCallback, WindowsApi, Witnessed};
 
 use crate::event::{EventTraces, Listened};
 use crate::platform::CallbackApis;
 use crate::registration::{self, Of};
 use crate::win_event::hooked_tell;
 
-/// Where a reader's callbacks read and hand what they heard, `D`.
+/// Where a reader's callbacks read and hand what they heard, `D`. An API
+/// whose calls no line of a recording holds, as `verbatim_live::System`,
+/// does not compile here:
+///
+/// ```compile_fail,E0277
+/// use verbatim_reader_rules_rewrite::callbacks::Callbacks;
+/// use verbatim_reader_rules_rewrite::event::EventTraces;
+/// struct System;
+/// struct Raw(EventTraces);
+/// impl<D> Callbacks<D> for Raw {
+///     type Api = System;
+///     fn traces(&self) -> &EventTraces {
+///         &self.0
+///     }
+///     fn reading<T>(&self, read: impl FnOnce(&mut System) -> T) -> Option<T> {
+///         Some(read(&mut System))
+///     }
+///     fn hand(&self, _: D) {}
+/// }
+/// ```
 pub trait Callbacks<D> {
     /// What a callback reads through.
-    type Api;
+    type Api: Witnessed;
 
     /// The traces its events begin.
     fn traces(&self) -> &EventTraces;
@@ -50,7 +69,7 @@ pub trait HookCallbacks<D>: Callbacks<D> {
 
 /// An invocation of a handler of `of`'s that hears events of `kind`, its
 /// event numbered `number`.
-pub fn uia<O: Of, A: CallbackApis>(
+pub fn uia<O: Of, A: CallbackApis + Witnessed>(
     callbacks: &impl Callbacks<O::Delivered<A::Element>, Api = A>,
     (of, kind): (O, EventKind),
     callback: UiaCallback<A::Element>,

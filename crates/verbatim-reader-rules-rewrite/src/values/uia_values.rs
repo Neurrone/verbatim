@@ -5,8 +5,8 @@ use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{Number, PropertyValue};
 use verbatim_model::{CellPosition, Pid, Role, State, StateSet, TableCounts, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, CachedId, UiaProperty};
-use verbatim_windows_calls::api::Gated;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::{Gated, Witnessed};
 
 use super::roles::role_of_type;
 use super::{Nearest, cached, facts, own_window_read, parent_automation_id, rect, uia};
@@ -38,7 +38,7 @@ pub(super) struct Cached<'a, A: CallbackApis> {
     pub(super) role: Option<Role>,
 }
 
-impl<A: CallbackApis> Cached<'_, A> {
+impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     /// What Windows says of the element's nearest window.
     ///
     /// # Errors
@@ -48,7 +48,7 @@ impl<A: CallbackApis> Cached<'_, A> {
     /// property on a path that did not read the window.
     fn nearest_facts(&mut self) -> Call<WindowFacts> {
         match self.nearest {
-            Nearest::Known(window) => facts(&mut WindowReads(&mut *self.api), window),
+            Nearest::Known(window) => facts(&mut WindowReads::new(&mut *self.api), window),
             Nearest::Unread => {
                 log::defect!(
                     Category::Uia,

@@ -4,10 +4,10 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::ElementKey;
 use verbatim_protocol::peer::AppFailure;
-use verbatim_windows_calls::api::UiaCacheApi;
 use verbatim_windows_calls::api::uia::{
     CachedFailure, ElementsOr, Endpoint, TextUnit, TreeStep, UiaAttributeId, UiaPropertyId,
 };
+use verbatim_windows_calls::api::{UiaCacheApi, Witnessed};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Apis, NATIVE_WINDOW, Platform, Runs, missed};
@@ -20,7 +20,7 @@ use crate::platform::{Access, Call, CallError, Condition, Read, TextLength, Valu
 ///
 /// [`CallError::Defect`] for a property the element's request did not hold,
 /// logged here; else the read's failure.
-pub fn cached<A: UiaCacheApi>(
+pub fn cached<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
     property: UiaPropertyId,

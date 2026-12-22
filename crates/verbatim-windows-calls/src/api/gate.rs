@@ -2,9 +2,9 @@
 
 use std::fmt::Debug;
 
-use super::Objects;
 use super::others::LinkApi;
 use super::replay::Replayed;
+use super::{Objects, Witnessed};
 
 /// What a counted call counts as: each gated API's kinds say it, by one
 /// exhaustive match.
@@ -58,7 +58,10 @@ pub struct Gated<A, C> {
 
 impl<A, C> Gated<A, C> {
     /// `api` behind an open gate, counting into `count`.
-    pub const fn new(api: A, count: C) -> Self {
+    pub const fn new(api: A, count: C) -> Self
+    where
+        A: Witnessed,
+    {
         Self {
             api,
             gate: Gate::Open,

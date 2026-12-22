@@ -15,8 +15,8 @@ use verbatim_protocol::peer::{
     AppFailure, CachedId, CommonProperty, MsaaProperty, NodeRef, PropertyRead, PropertyReads,
     ReadSet, UiaProperty,
 };
-use verbatim_windows_calls::api::UiaCacheApi;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::{UiaCacheApi, Witnessed};
 
 use crate::api_reads::{self, MsaaRead, UiaConversion, UiaRead, WindowRead, msaa_read, uia_read};
 use crate::platform::{
@@ -336,7 +336,7 @@ pub fn read_plain<P: Apis>(
 ///
 /// [`Unread`] when the element or a window read is no longer there, or a
 /// call was refused.
-pub fn read_element<A: CallbackApis>(
+pub fn read_element<A: CallbackApis + Witnessed>(
     api: &mut A,
     element: &A::Element,
     nearest: Nearest,
@@ -360,7 +360,7 @@ pub fn read_element<A: CallbackApis>(
 /// # Errors
 ///
 /// [`CallError::Defect`], logged, when the cache could not be read.
-pub fn cached_runtime_id<A: UiaCacheApi>(
+pub fn cached_runtime_id<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
 ) -> Call<Option<ElementKey>> {
@@ -520,7 +520,10 @@ fn window_of(handle: i32) -> Option<WindowHandle> {
 /// # Errors
 ///
 /// [`Missed`], a replay's alone.
-pub fn own_window<A: UiaCacheApi>(api: &mut A, element: &A::Element) -> Read<Option<WindowHandle>> {
+pub fn own_window<A: UiaCacheApi + Witnessed>(
+    api: &mut A,
+    element: &A::Element,
+) -> Read<Option<WindowHandle>> {
     match own_window_read(api, element) {
         Ok(window) => Ok(window),
         // Logged as a defect where it was read.
@@ -534,7 +537,7 @@ pub fn own_window<A: UiaCacheApi>(api: &mut A, element: &A::Element) -> Read<Opt
 }
 
 /// The one read of the window an element is, from its cache.
-fn own_window_read<A: UiaCacheApi>(
+fn own_window_read<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
 ) -> Call<Option<WindowHandle>> {
@@ -554,7 +557,7 @@ fn own_window_read<A: UiaCacheApi>(
 /// read, with no call into the application, that fails only for a
 /// property the request did not hold, which is the reader asking what it
 /// did not request, a defect logged here.
-fn cached<A: UiaCacheApi>(
+fn cached<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
     property: UiaPropertyId,

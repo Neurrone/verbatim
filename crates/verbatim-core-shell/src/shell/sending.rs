@@ -8,7 +8,7 @@ use std::convert::Infallible;
 use verbatim_core_rewrite::{Reducer, Spent};
 use verbatim_core_shell_logic::serve;
 use verbatim_log::Category;
-use verbatim_windows_calls::api::{Injected, ShellApi};
+use verbatim_windows_calls::api::{Injected, ShellApi, Witnessed};
 
 /// Logs any keys sent that Windows did not take, which are lost.
 pub(super) fn log_sent(sent: Injected) {
@@ -43,7 +43,10 @@ pub(super) fn log_released(named: usize, released: Injected) {
 
 /// Core's end's first part ([`serve::send_unsent`]), logged; its records given
 /// back, to be held until the process ends.
-pub(super) fn send_unsent<A: ShellApi<Miss = Infallible>>(acts: &mut A, reducer: Reducer) -> Spent {
+pub(super) fn send_unsent<A: ShellApi<Miss = Infallible> + Witnessed>(
+    acts: &mut A,
+    reducer: Reducer,
+) -> Spent {
     let (keys_sent, spent) = serve::send_unsent(acts, reducer, |keys| {
         verbatim_log::info!(Category::Keyboard, keys, "Core's end sends its unsent keys");
     });
@@ -63,8 +66,11 @@ mod tests {
     use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
     use verbatim_model::{KeySeq, Pid, ReaderSettings};
     use verbatim_protocol::peer::{ProcessRun, Time};
+    use verbatim_recording::recorder::unrecorded;
     use verbatim_recording::utf16::Utf16;
-    use verbatim_windows_calls::api::{Injected, Objects, ShellApi, Signalled, TestFault};
+    use verbatim_windows_calls::api::{
+        Injected, Objects, Recorded, ShellApi, Signalled, TestFault,
+    };
 
     /// A `ShellApi` that keeps the keys each act is given, and makes no
     /// other act.
@@ -162,14 +168,14 @@ mod tests {
         ] {
             let _ = reducer.step(input, Time(1_000));
         }
-        let mut kept = Kept::default();
+        let mut kept = Recorded::new(Kept::default(), unrecorded());
         let _held = super::send_unsent(&mut kept, reducer);
         let control = |pressed, sequence| SentTransition::Deferred {
             stroke: stroke(0x11, sequence),
             pressed,
         };
         assert_eq!(
-            kept.sent,
+            kept.into_api().sent,
             [vec![
                 SentTransition::Held(down),
                 control(true, 2),
@@ -181,8 +187,8 @@ mod tests {
     /// An end with no unsent keys makes no act.
     #[test]
     fn an_end_with_no_unsent_keys_sends_nothing() {
-        let mut kept = Kept::default();
+        let mut kept = Recorded::new(Kept::default(), unrecorded());
         let _held = super::send_unsent(&mut kept, reducer());
-        assert_eq!(kept.sent, Vec::<Vec<SentTransition>>::new());
+        assert_eq!(kept.into_api().sent, Vec::<Vec<SentTransition>>::new());
     }
 }

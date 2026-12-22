@@ -104,7 +104,7 @@ pub trait Registers<E: Debug>: Hears<E> + sealed::Sealed {
     /// Makes `registration` through `api`, each handler's invocations going
     /// to the sink `sink` makes of whom and what it hears, and gives its
     /// answer.
-    fn register<A: Apis<Element = E> + UiaEventApi>(
+    fn register<A: Apis<Element = E> + UiaEventApi + Witnessed>(
         registrar: &mut Registrar<A>,
         api: &mut A,
         may_block: &A::MayBlock,
@@ -128,7 +128,7 @@ impl<E: Debug> Registers<E> for FromListener {
         None
     }
 
-    fn register<A: Apis<Element = E> + UiaEventApi>(
+    fn register<A: Apis<Element = E> + UiaEventApi + Witnessed>(
         registrar: &mut Registrar<A>,
         api: &mut A,
         _: &A::MayBlock,
@@ -154,7 +154,7 @@ impl<E: Debug> Registers<E> for FromOutpost {
         Some(following.trace)
     }
 
-    fn register<A: Apis<Element = E> + UiaEventApi>(
+    fn register<A: Apis<Element = E> + UiaEventApi + Witnessed>(
         registrar: &mut Registrar<A>,
         api: &mut A,
         may_block: &A::MayBlock,
@@ -181,14 +181,11 @@ pub struct Serving<A: UiaEventApi> {
     state: State,
 }
 
-impl<A: Apis + UiaEventApi> Serving<A> {
+impl<A: Apis + UiaEventApi + Witnessed> Serving<A> {
     /// `registrar`'s registrations, made through `api`: a new one's, before
     /// anything is asked, or a restored one's.
     #[must_use]
-    pub const fn new(registrar: Registrar<A>, api: A) -> Self
-    where
-        A: Witnessed,
-    {
+    pub const fn new(registrar: Registrar<A>, api: A) -> Self {
         Self {
             registrar,
             api,

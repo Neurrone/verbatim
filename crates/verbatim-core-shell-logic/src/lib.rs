@@ -161,7 +161,7 @@ impl<A: Witnessed> Composing<A> {
     }
 }
 
-impl<A: WindowsApi> Composing<A> {
+impl<A: WindowsApi + Witnessed> Composing<A> {
     /// `window`, or the hung window it stands for when it is a ghost.
     fn judged(&mut self, window: WindowHandle) -> Result<WindowHandle, A::Miss> {
         Ok(compose::hung_of_ghost(&mut self.0, window)?.unwrap_or(window))
@@ -170,7 +170,7 @@ impl<A: WindowsApi> Composing<A> {
 
 /// Each miss, which only the replay gives and it lists, is passed on as
 /// `A`'s ([`Windows::Miss`]).
-impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
+impl<A: WindowsApi + ProcessApi + Witnessed> Windows for Composing<A> {
     type Miss = A::Miss;
 
     fn hung(&mut self, window: WindowHandle) -> Result<bool, A::Miss> {
@@ -315,7 +315,7 @@ impl<A: WindowsApi + ProcessApi> Windows for Composing<A> {
 
 /// The readers' window facts over the same reads, for acceptance's rule,
 /// each miss passed on as `A`'s.
-impl<A: WindowsApi> verbatim_reader_rules_rewrite::platform::Windows for Composing<A> {
+impl<A: WindowsApi + Witnessed> verbatim_reader_rules_rewrite::platform::Windows for Composing<A> {
     type Miss = A::Miss;
 
     fn window(&mut self, window: WindowHandle) -> Result<Option<WindowFacts>, A::Miss> {

@@ -85,7 +85,10 @@ impl<E: Clone + Debug, A: ProcessApi> OutpostRoot<E, A> {
 /// before it answers anything, as [`Unheld::stop`] says. Its log then names
 /// the program, by its executable too: a name Windows does not give is said
 /// to be unread, and ends nothing.
-fn hold<A: ProcessApi>(api: &mut A, assignment: &Assignment) -> Result<A::Process, Stop> {
+fn hold<A: ProcessApi + Witnessed>(
+    api: &mut A,
+    assignment: &Assignment,
+) -> Result<A::Process, Stop> {
     let program = assignment.program;
     let held = hold_run(api, program).map_err(|unheld| {
         if unheld != Unheld::Gone {
@@ -126,7 +129,7 @@ where
     }
 }
 
-impl<E: Clone + Debug, A: ProcessApi> Root<E> for OutpostRoot<E, A> {
+impl<E: Clone + Debug, A: ProcessApi + Witnessed> Root<E> for OutpostRoot<E, A> {
     type Sent = FromOutpost;
 
     fn start(&mut self) -> Vec<Effect<E, FromOutpost>> {

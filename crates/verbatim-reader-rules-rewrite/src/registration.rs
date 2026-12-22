@@ -28,7 +28,9 @@ use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{AppFailure, EventKind, RequestNumber, Teller};
 
 use crate::event_source::{Source as KindSource, source};
-use verbatim_windows_calls::api::{Handled, Missed, Route, TreeScope, UiaCallback, UiaEventApi};
+use verbatim_windows_calls::api::{
+    Handled, Missed, Route, TreeScope, UiaCallback, UiaEventApi, Witnessed,
+};
 
 use crate::answers::{self, Api};
 use crate::event::{FOLLOWED, Heard, Listened, NotHeard, acceptance, uia_cache, uia_heard};
@@ -87,7 +89,7 @@ pub trait Of: Copy {
     /// # Errors
     ///
     /// Why the event is not heard.
-    fn heard<P: CallbackApis>(
+    fn heard<P: CallbackApis + Witnessed>(
         self,
         api: &mut P,
         kind: EventKind,
@@ -115,7 +117,7 @@ impl Of for Desktop {
         }
     }
 
-    fn heard<P: CallbackApis>(
+    fn heard<P: CallbackApis + Witnessed>(
         self,
         api: &mut P,
         kind: EventKind,
@@ -152,7 +154,7 @@ impl Of for Follow {
         Some(Self(number, window))
     }
 
-    fn heard<P: CallbackApis>(
+    fn heard<P: CallbackApis + Witnessed>(
         self,
         api: &mut P,
         kind: EventKind,
@@ -161,7 +163,7 @@ impl Of for Follow {
         trace: TraceId,
     ) -> Result<FollowHeard<P::Element>, NotHeard> {
         let Self(number, window) = self;
-        let facts = acceptance(&mut WindowReads(api), window).map_err(|miss| {
+        let facts = acceptance(&mut WindowReads::new(api), window).map_err(|miss| {
             CallError::Missed(miss.into()).into_message("a followed event's window facts")
         });
         let heard = uia_heard(api, kind, (sender, Some(window)), change, trace)?;
@@ -181,7 +183,7 @@ impl Of for Follow {
 ///
 /// Only with the `faults` feature, on a thread whose fault point is armed
 /// (`crate::faults`).
-pub(crate) fn heard<P: CallbackApis, O: Of>(
+pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
     api: &mut P,
     of: O,
     kind: EventKind,
@@ -555,7 +557,7 @@ fn made<T, M: Into<Missed>>(read: Result<Result<T, i32>, M>) -> Call<T> {
     }
 }
 
-impl<A: Apis + UiaEventApi> Registrar<A> {
+impl<A: Apis + UiaEventApi + Witnessed> Registrar<A> {
     /// Registers the desktop's events, the listener's, in NVDA's order
     /// (`UIAHandler/__init__.py` 547 to 593): the desktop's root fetched
     /// first, then the focus handler on the client, then the global group

@@ -2,14 +2,17 @@
 //! [`WindowsApi`] and
 //! [`ProcessApi`] make each call and decide nothing, and these functions
 //! decide what the answers mean, for the readers' `Platform` and Core's
-//! shell alike, live and in the replay.
+//! shell alike, live and in the replay. Each takes its API as [`Witnessed`]
+//! but the rule for "ended" ([`opening`], [`exit`], [`run_state`],
+//! [`process_state`]), which `verbatim_process::run` also asks of Windows
+//! with no recording, for the guardian and the exit waits.
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::ThreadId;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::{AppName, ProcessKey, ProcessRun, Program};
-use verbatim_windows_calls::api::{GuiThreadOf, ProcessApi, WindowOwner, WindowsApi};
+use verbatim_windows_calls::api::{GuiThreadOf, ProcessApi, WindowOwner, WindowsApi, Witnessed};
 use verbatim_windows_calls::utf16::Utf16;
 
 use verbatim_model::{Pid, WindowHandle};
@@ -226,7 +229,10 @@ impl std::fmt::Display for ExeName {
 /// # Errors
 ///
 /// A read's miss.
-pub fn exe_name<A: ProcessApi>(api: &mut A, process: &A::Process) -> Result<ExeName, A::Miss> {
+pub fn exe_name<A: ProcessApi + Witnessed>(
+    api: &mut A,
+    process: &A::Process,
+) -> Result<ExeName, A::Miss> {
     Ok(match api.image(process)? {
         Ok(image) => ExeName::Read(file_name(&image.lossy()).to_owned()),
         Err(code) => ExeName::Unread(code),
@@ -257,7 +263,10 @@ pub fn identity(image: &str) -> String {
 /// # Errors
 ///
 /// A read's miss.
-pub fn program<A: ProcessApi>(api: &mut A, pid: Pid) -> Result<Option<Program>, A::Miss> {
+pub fn program<A: ProcessApi + Witnessed>(
+    api: &mut A,
+    pid: Pid,
+) -> Result<Option<Program>, A::Miss> {
     let unopenable = Program {
         key: ProcessKey::Unopenable(pid),
         name: AppName::NotRead,
@@ -319,7 +328,7 @@ pub fn provider(window: WindowHandle, raw: ProbeRaw) -> Result<ProviderAnswer, C
 /// provider its console host, read from the client; a console window whose
 /// host cannot be read is [`ServingProcess::UnreadConsole`], never the
 /// client.
-fn serving<A: WindowsApi>(
+fn serving<A: WindowsApi + Witnessed>(
     api: &mut A,
     class: &str,
     process: Pid,
@@ -337,7 +346,7 @@ fn serving<A: WindowsApi>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn window_thread<A: WindowsApi>(
+pub fn window_thread<A: WindowsApi + Witnessed>(
     api: &mut A,
     window: WindowHandle,
 ) -> Result<Option<ThreadId>, A::Miss> {
@@ -351,7 +360,7 @@ pub fn window_thread<A: WindowsApi>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn thread_focus<A: WindowsApi>(
+pub fn thread_focus<A: WindowsApi + Witnessed>(
     api: &mut A,
     thread: Option<ThreadId>,
 ) -> Result<Option<WindowHandle>, A::Miss> {
@@ -365,7 +374,7 @@ pub fn thread_focus<A: WindowsApi>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn hung_of_ghost<A: WindowsApi>(
+pub fn hung_of_ghost<A: WindowsApi + Witnessed>(
     api: &mut A,
     window: WindowHandle,
 ) -> Result<Option<WindowHandle>, A::Miss> {
@@ -403,7 +412,7 @@ impl Readability {
 /// # Errors
 ///
 /// A read's miss.
-pub fn readability<A: WindowsApi>(
+pub fn readability<A: WindowsApi + Witnessed>(
     api: &mut A,
     window: WindowHandle,
 ) -> Result<Readability, A::Miss> {
@@ -418,7 +427,7 @@ pub fn readability<A: WindowsApi>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn hang_state<A: WindowsApi>(
+pub fn hang_state<A: WindowsApi + Witnessed>(
     api: &mut A,
     window: WindowHandle,
 ) -> Result<Readability, A::Miss> {
@@ -436,7 +445,7 @@ pub fn hang_state<A: WindowsApi>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn window_facts<A: WindowsApi>(
+pub fn window_facts<A: WindowsApi + Witnessed>(
     api: &mut A,
     window: WindowHandle,
 ) -> Result<Option<WindowFacts>, A::Miss> {
@@ -480,7 +489,10 @@ pub fn window_facts<A: WindowsApi>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn may_be_group_box<A: WindowsApi>(api: &mut A, window: WindowHandle) -> Result<bool, A::Miss> {
+pub fn may_be_group_box<A: WindowsApi + Witnessed>(
+    api: &mut A,
+    window: WindowHandle,
+) -> Result<bool, A::Miss> {
     let class = after_found(api.class_name(&window)?, Utf16::default, "class");
     if class.is_none_or(|class| class.lossy() != "Button") {
         return Ok(false);
@@ -526,7 +538,10 @@ const INVALID_WINDOW_HANDLE: i32 = 0x8007_0578_u32.cast_signed();
 /// # Errors
 ///
 /// A read's miss.
-pub fn plain<A: WindowsApi>(api: &mut A, window: WindowHandle) -> Result<PlainRead, A::Miss> {
+pub fn plain<A: WindowsApi + Witnessed>(
+    api: &mut A,
+    window: WindowHandle,
+) -> Result<PlainRead, A::Miss> {
     if !api.is_window(&window)? {
         return Ok(PlainRead::Gone);
     }
@@ -552,7 +567,7 @@ pub fn plain<A: WindowsApi>(api: &mut A, window: WindowHandle) -> Result<PlainRe
 /// # Errors
 ///
 /// A read's miss.
-pub fn ancestor<A: WindowsApi>(
+pub fn ancestor<A: WindowsApi + Witnessed>(
     api: &mut A,
     window: WindowHandle,
     which: Ancestor,
@@ -566,7 +581,9 @@ pub fn ancestor<A: WindowsApi>(
 /// # Errors
 ///
 /// A read's miss.
-pub fn foreground_thread<A: WindowsApi>(api: &mut A) -> Result<Option<ThreadWindows>, A::Miss> {
+pub fn foreground_thread<A: WindowsApi + Witnessed>(
+    api: &mut A,
+) -> Result<Option<ThreadWindows>, A::Miss> {
     api.gui_thread(&GuiThreadOf::Foreground)
 }
 

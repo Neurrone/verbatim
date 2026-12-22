@@ -606,7 +606,7 @@ pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Read<Option<(To
 /// the time; nothing
 /// for an event dropped, or one whose filter stopped at a replayed read the
 /// recording lacks, which the replay listed.
-pub(crate) fn hooked_tell<A: WindowsApi + ClockApi>(
+pub(crate) fn hooked_tell<A: WindowsApi + ClockApi + Witnessed>(
     api: &mut A,
     callback: MsaaCallback,
     trace: TraceId,
@@ -741,7 +741,7 @@ pub struct ApiReads<'a, A> {
     api: &'a mut A,
 }
 
-impl<'a, A: WindowsApi> ApiReads<'a, A> {
+impl<'a, A: WindowsApi + Witnessed> ApiReads<'a, A> {
     /// The reads through `api`.
     pub const fn new(api: &'a mut A) -> Self {
         Self { api }
