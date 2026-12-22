@@ -226,8 +226,8 @@ impl Part {
     /// Deletes it, where there is one.
     fn remove(&self) -> std::io::Result<()> {
         match fs::remove_file(&self.0) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
-            Ok(()) | Err(_) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            removed => removed,
         }
     }
 }
