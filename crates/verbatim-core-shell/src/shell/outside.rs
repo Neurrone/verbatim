@@ -42,6 +42,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     /// Core's exit ends its process, so its loop has no end here.
     type Exited = Infallible;
 
+    fn stepped(&mut self) {}
+
+    fn published(&self) -> Option<HookForeground> {
+        self.devices.published()
+    }
+
     fn publish(&mut self, view: Option<HookForeground>) {
         self.devices.publish(view);
     }

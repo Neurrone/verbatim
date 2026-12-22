@@ -442,11 +442,13 @@ fn a_core_broken_in_a_turn_it_never_takes_is_a_miss() {
 /// listed and no line left unused.
 #[test]
 fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
+    use verbatim_core_rewrite::ChildKind;
+    use verbatim_core_shell_logic::act::Act;
     use verbatim_core_shell_logic::{Composing, Windows as _};
     use verbatim_input::{FromHook, HookedKey};
     use verbatim_model::CoreReading;
     use verbatim_recording::recorder::{Carrier, KeyLines as _, Stamp, Stamped, carrier};
-    use verbatim_windows_calls::api::Recorded;
+    use verbatim_windows_calls::api::{HandOff as _, Recorded};
     let frequency = NonZeroU64::MIN;
     let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
     let records = [1, 2].map(|seq| crate::keys::tests::caps(seq, CoreReading::Waiting, &swallowed));
@@ -479,6 +481,14 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
                     };
                     windows.open_run(own).unwrap();
                     recorder.clock(5);
+                    // What that step has it launch.
+                    let launches = [(2, ChildKind::Listener), (3, ChildKind::Outpost)];
+                    for (number, kind) in launches {
+                        let number = NonZeroU64::new(number).unwrap();
+                        let generation = PeerGeneration(RequestNumber(number));
+                        let launch = Act::Launch { generation, kind };
+                        let _ = recorder.send(launch.route(), launch);
+                    }
                 }
             }
             // Handed on by another thread, as the one that waits for it is.

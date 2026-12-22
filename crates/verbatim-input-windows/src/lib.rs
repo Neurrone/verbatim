@@ -199,11 +199,15 @@ pub struct ViewPublisher {
 }
 
 impl ViewPublisher {
-    /// Publishes Core's newest view, when it changed.
+    /// The view it published last.
+    #[must_use]
+    pub fn published(&self) -> Option<HookForeground> {
+        self.view.get()
+    }
+
+    /// Publishes `view`, Core's newest.
     pub fn set(&self, view: Option<HookForeground>) {
-        if self.view.get() != view {
-            self.view.0.store(view.map(Arc::new));
-        }
+        self.view.0.store(view.map(Arc::new));
     }
 }
 

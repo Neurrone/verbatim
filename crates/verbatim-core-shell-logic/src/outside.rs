@@ -49,8 +49,14 @@ pub trait Outside {
     /// is one such end, so no body goes on past one.
     type Exited: From<Self::Miss>;
 
-    /// Gives the keyboard hook its view, after a step and before the step's
-    /// effects.
+    /// A step finished, and its effects are not yet applied.
+    fn stepped(&mut self);
+
+    /// The view the keyboard hook has, as it was last published; none before
+    /// the first.
+    fn published(&self) -> Option<HookForeground>;
+
+    /// Gives the keyboard hook `view`, another than it has.
     fn publish(&mut self, view: Option<HookForeground>);
 
     /// Runs `apply`, which applies one effect, made for `trace` when it is

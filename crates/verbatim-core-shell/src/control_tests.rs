@@ -499,6 +499,18 @@ impl Devices for Noting {
         answer.give();
     }
 
+    /// Always another view than Core's before its first foreground, so that
+    /// each step's is published and noted.
+    fn published(&self) -> Option<verbatim_model::HookForeground> {
+        Some(verbatim_model::HookForeground {
+            window: verbatim_model::WindowHandle::of::<1>(),
+            holds_keys: false,
+            focus_text: verbatim_model::FocusTextKind::None,
+            keyboard_thread: None,
+            desktop_switches: 0,
+        })
+    }
+
     fn publish(&self, view: Option<verbatim_model::HookForeground>) {
         self.note(format!("publish {view:?}"));
     }

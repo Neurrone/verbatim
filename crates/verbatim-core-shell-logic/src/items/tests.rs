@@ -212,6 +212,14 @@ impl Outside for Noting {
     type Acts = Recorded<Acts>;
     type Exited = Infallible;
 
+    fn stepped(&mut self) {
+        panic!("no item or effect is a step")
+    }
+
+    fn published(&self) -> Option<HookForeground> {
+        panic!("no item or effect publishes")
+    }
+
     fn publish(&mut self, _: Option<HookForeground>) {
         panic!("no item or effect publishes")
     }

@@ -26,7 +26,8 @@ What lets the faults be written today:
 | Core: key to inputs | shared (`Steps::key`) | shared | |
 | Core: effects | shared (`effects::apply`) | shared | |
 | Core: checkpoint between turns | live only | live only | reads `&reducer`; the checkpoint check exercises the saved form |
-| Core: publishing the hook's view | live only | live only | each key's record holds the view it was decided by |
+| Core: publishing the hook's view | shared (`Shell::publish`) | shared | giving it to the hook, whose record of each key holds the view it was decided by |
+| Core: a child's launch and its end | shared (`effects`) | shared | starting and ending the process |
 | Core: what is handed on before its first turn | live only | live only, by `Carrier<Start>` | its start values and `Hooked`, which the replay reads from their lines |
 | Core: the hook's records | live only | live only, by `Carrier<Keys>` | the replay checks each key's decision against its line |
 | Core: exit (`await_exits`, `drop_items`) | live only | live only, by `Carrier<AtExit>` | no reducer is left; its takes are a listed exception |
@@ -188,7 +189,10 @@ pub trait HandOff: Serialize { fn route(&self) -> Route; }
 
 - **The route is a method, not a constant,** because one type travels several: a reader's `Item` comes from a worker, the registration thread or a callback, and matches its variants exhaustively, so a new variant asks for its route. A type carried by one channel names that channel's route.
 - **The route is one fact, written on the `send` line** (Claude, 2026-12-22): the recorder writes the route the item's `HandOff::route` gives beside its content. A replayed hand-off on another route than its recorded `send`'s is a departure; Core's hand-offs that its replay claims by kind (speech commands and words, `Hooked`, `ProgramExited`, `Unwaited`) are not held against their route.
-- **Routes:** Core's start values; Core to a reader; a reader to Core; the hook to Core; Core's inbox; speech to Core; Core, the hook and the audio pass to speech; the root to a worker; a worker to the root; the root to the registration thread, and its answers; a callback to the root.
+- **Routes:** Core's start values; Core to a reader; a reader to Core; the hook to Core; Core's inbox; speech to Core; Core, the hook and the audio pass to speech; the root to a worker; a worker to the root; the root to the registration thread, and its answers; a callback to the root; and three that no thread takes, for what Core does outside its thread, a launch, an end of a child's process and the hook's view.
+- **What Core does outside its thread is a hand-off** (Claude, 2026-12-22): `act::Act` in `verbatim-core-shell-logic`, whose `send` line the shared body writes just before the act. The replay holds its own Core's against it, so a child ended wrongly, an extra launch or a wrong view is a departure. No `take` names one, which nothing reports. On Core's thread a hand-off is matched to the turn's first unused `send` on its own route, since speech's and `Unwaited` are claimed by kind.
+- **The hook's view has a line only as it changes** (Claude, 2026-12-22): after each step the shared body compares it with the one the hook has, read from the hook's own cell, so no second copy is held. A replay from a start point begins with the restored Core's view.
+- **The ends of a child with no such line:** one whose exit cannot be waited for, which its `Unwaited` item says; and any after Core's own panic, a lost thread or a failed wait, and at a quit, where Core ends no process: a quit closes the pipes and waits, and otherwise Core's own exit ends the pipes.
 - **A sender that made nothing is found by its own log** (Dickson, 2026-12-22): its recorded `send` stays unused, a departure (`World::every_line_used`). The receiver's side uses that line only where the replay does not run its turn, as it does not the word of a worker that could not start.
 - **A worker or the registration thread that took what its replayed root never asked is a miss,** and is not given the recorded job: its `take` is a line the replay could not use (Claude, 2026-12-22).
 - **A message its receiver passed over is a miss** (Claude, 2026-12-22), found as a part loads, from the receiver's log alone (`passed_over`): a reader's root takes a pipe's messages at each `receive`, and Core's thread at the `take` that names its pipe thread's `receive`, each in order. One read and not taken as the log ends is still waiting. Past lost lines the next place may be any.
@@ -361,7 +365,7 @@ None is left unfixed.
 - **A new Windows call:** one line in its `api!` list, with `reads` or `acts`. Leaving either out does not compile.
 - **A new message between processes:** its variant and its arms. No replay code.
 - **A new item between threads:** its variant, its route, and its arm in the one shared body.
-- **A new effect:** its variant and its arm in the one shared body. If it reaches something new outside, a method on the trait, which both sides must implement.
+- **A new effect:** its variant and its arm in the one shared body. If it reaches something new outside, a method on the trait, which both sides must implement, and, where no other line shows it, an `Act`.
 - **A new thread:** either a loop over `begin`, `turn` and `end` with its own `Turns`, or a `Carrier` from the closed list. It needs a route for what it sends and a row in the table above.
 - **A new field of saved state:** nothing more, if derived. Skipped with a default, the compiler says nothing.
 - **A new line kind:** `must_use` and the loader's matches do not compile until it is classed.
@@ -423,9 +427,11 @@ The mixed dump folders give only orders that a slow dump thread gives. Logs ende
 
 - A shared body given a `Recorded` over a recorder that writes nothing: `Witnessed` says that a call has a line, not that the line is kept.
 - A wrong order written inside one of the two loop functions.
+- Which sound Core plays: a worded sound is held only by its kind.
+- A line after a failure: why Core's wait failed, a message that would not encode, and a callback dropped as its reads could not be had. Each is loud in the replay.
 - A field skipped with a default. A check that every hand-off reads back waits until recordings exist.
 - A carrier of a listed kind made by code that is given the recorder: the types say what a carrier may write, not who holds it.
-- `Instant::now` in the two shell crates, and the raw clock inside `verbatim-live`: a lint, not a type.
+- `Instant::now` in Core's shell (`verbatim-core-shell`), and the raw clock inside `verbatim-live`: a lint, not a type.
 - Raw Windows calls in the six crates that `xtask/src/tiers.rs` leaves outside the door, audio, GUI and the hook among them.
 - A live-only step that changes a shell's fact with no line. The table is reviewed by hand; the exact replay finds it if it changes an output.
 - What a replay does past a thread's last recorded line: a note, which fails only a recording whose process ended cleanly ("Where a thread's log ends").

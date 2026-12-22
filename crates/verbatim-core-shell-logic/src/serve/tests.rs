@@ -89,7 +89,7 @@ impl Shell for Recording {
     type Woken = Woke;
     type Exited = Infallible;
 
-    fn publish(&mut self, view: Option<HookForeground>) {
+    fn publish(&mut self, view: Option<HookForeground>, _: &impl Hands) {
         let published = Seen::Published(view.map(|view| view.desktop_switches));
         if self.publishes {
             self.seen.push(published);
@@ -393,7 +393,7 @@ impl Shell for Launching {
     type Woken = Woke;
     type Exited = Infallible;
 
-    fn publish(&mut self, _: Option<HookForeground>) {}
+    fn publish(&mut self, _: Option<HookForeground>, _: &impl Hands) {}
 
     fn apply(
         &mut self,
@@ -479,7 +479,7 @@ impl Shell for Releasing {
     type Woken = Woke;
     type Exited = Exits;
 
-    fn publish(&mut self, _: Option<HookForeground>) {}
+    fn publish(&mut self, _: Option<HookForeground>, _: &impl Hands) {}
 
     fn apply(
         &mut self,
@@ -580,7 +580,7 @@ impl Shell for PanicsAtTheErrorSound {
     type Woken = Woke;
     type Exited = Infallible;
 
-    fn publish(&mut self, _: Option<HookForeground>) {}
+    fn publish(&mut self, _: Option<HookForeground>, _: &impl Hands) {}
 
     #[expect(
         clippy::panic_in_result_fn,

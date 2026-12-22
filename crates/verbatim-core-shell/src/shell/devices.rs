@@ -55,8 +55,11 @@ pub trait Devices {
     /// as [`Devices::speak`] asks.
     fn after_speech(&self, answer: IdleAnswer, by: &impl Hands);
 
-    /// Publishes the keyboard hook's view of the window in front, after a
-    /// step and before its effects.
+    /// The view the keyboard hook has, as [`Devices::publish`] gave it.
+    fn published(&self) -> Option<HookForeground>;
+
+    /// Publishes the keyboard hook's view of the window in front, as a step
+    /// changed it, before the step's effects.
     fn publish(&self, view: Option<HookForeground>);
 
     /// Stops the keyboard hook, at a quit, so that no key joins Core's
@@ -289,6 +292,10 @@ impl Devices for Attached {
         self.speech.after_queued(answer, by);
     }
 
+    fn published(&self) -> Option<HookForeground> {
+        self.view.published()
+    }
+
     fn publish(&self, view: Option<HookForeground>) {
         self.view.set(view);
     }
@@ -325,6 +332,8 @@ impl Devices for Attached {
 #[derive(Debug)]
 pub struct Detached {
     menu: Menu,
+    /// The hook's view, which with no hook nothing reads but the next step.
+    view: ViewPublisher,
 }
 
 impl Detached {
@@ -341,6 +350,7 @@ impl Detached {
         let (menu, _gone) = verbatim_gui::menu();
         Ok(Self {
             menu: Menu::new(menu, core.recorder()),
+            view: ForegroundView::new().0,
         })
     }
 }
@@ -367,8 +377,13 @@ impl Devices for Detached {
         answer.give();
     }
 
-    /// With no hook, nothing reads it.
-    fn publish(&self, _: Option<HookForeground>) {}
+    fn published(&self) -> Option<HookForeground> {
+        self.view.published()
+    }
+
+    fn publish(&self, view: Option<HookForeground>) {
+        self.view.set(view);
+    }
 
     fn stop_keys(&mut self) {}
 

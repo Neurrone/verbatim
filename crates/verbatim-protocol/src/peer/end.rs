@@ -83,7 +83,7 @@ pub const UNWANTED_BY_CORE: u32 = 0x5642_0001;
 
 /// Why Core ends a child. The child's exit code carries it to whoever reads
 /// its end, so nothing beside the code keeps it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum EndWhy {
     /// It did not exit within its shutdown limit.
     Hung,

@@ -52,6 +52,8 @@ pub(super) struct Replaying {
     pub(super) tickets: BTreeMap<PeerGeneration, LaunchTicket>,
     pub(super) children: Children,
     pub(super) hook: Hook,
+    /// The view the replayed Core last gave the keyboard hook.
+    pub(super) view: Option<HookForeground>,
     /// The number of the line the turn under way began at.
     pub(super) at: u64,
     /// The processes Core ignores, which it never opens, held from the
@@ -232,11 +234,19 @@ impl Outside for Replaying {
     type Acts = Replayed<Turns>;
     type Exited = Stopped;
 
-    /// The hook's key records carry the view each key was decided by, so
-    /// the replay publishes none; it follows each step, which finished.
-    fn publish(&mut self, _: Option<HookForeground>) {
+    fn stepped(&mut self) {
         self.breaking.step();
         self.settle();
+    }
+
+    fn published(&self) -> Option<HookForeground> {
+        self.view
+    }
+
+    /// Kept for the next step alone: the replayed hook decides each key by the
+    /// view the key's line holds, as the live hook read it.
+    fn publish(&mut self, view: Option<HookForeground>) {
+        self.view = view;
     }
 
     fn applying(
@@ -327,7 +337,8 @@ impl Outside for Replaying {
         }
     }
 
-    /// The launch's answer comes as recorded.
+    /// The launch's answer comes as recorded; that it was asked is held
+    /// against its own line, as an end of a child and a view are.
     fn launch(&mut self, ticket: LaunchTicket, _: ChildKind) {
         self.tickets.insert(ticket.generation(), ticket);
     }

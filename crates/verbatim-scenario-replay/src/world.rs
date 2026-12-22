@@ -534,7 +534,10 @@ impl World {
     /// first recorded `send` not yet matched, a callback's delivered inside
     /// its calls aside: a thread hands on in its own order, so a hand-off is
     /// matched by its place, and a route or content that differs is a
-    /// departure of that hand-off. One the turn holds none for is lacking.
+    /// departure of that hand-off. On Core's thread it is the first on its
+    /// route, since what Core hands speech, and what is posted there from
+    /// outside its turns, are matched otherwise or by nothing. One the turn
+    /// holds none for is lacking.
     /// Says the line's place.
     pub fn match_send(&mut self, route: Route, content: &serde_json::Value) -> Option<usize> {
         let matched = self.matched(route, content, None);
@@ -573,13 +576,19 @@ impl World {
         content: &serde_json::Value,
         inside: Option<usize>,
     ) -> Option<usize> {
-        let sends = self.hand_offs(inside);
-        let (place, recorded) = sends.first()?;
-        self.used.insert(*place);
-        let on = match self.process.lines.get(*place).map(|line| &line.kind) {
+        let on = |place: usize| match self.process.lines.get(place).map(|line| &line.kind) {
             Some(Kind::Send(Sent::Hand { route, .. })) => Some(*route),
             _ => None,
         };
+        let thread = self
+            .turn
+            .and_then(|turn| self.process.threads.get(&turn.thread));
+        let core = thread.is_some_and(|thread| thread.role == Role::Core);
+        let sends = self.hand_offs(inside);
+        let mut sends = sends.iter();
+        let (place, recorded) = sends.find(|(place, _)| !core || on(*place) == Some(route))?;
+        let on = on(*place);
+        self.used.insert(*place);
         if recorded != content || on != Some(route) {
             self.differs(format_args!(
                 "a hand-off differs from its recorded one: replayed {content} on {route:?}, \

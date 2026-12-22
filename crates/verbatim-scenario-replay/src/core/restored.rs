@@ -55,7 +55,12 @@ impl Core {
         shell.world.borrow_mut().start_at(place);
         shell.begin(self.thread, place);
         self.state = match self.shell.restored(&saved) {
-            Ok(reducer) => State::Running(Box::new(reducer)),
+            Ok(reducer) => {
+                // The live shell published this one after its last step
+                // before the part.
+                self.shell.view = reducer.hook_view();
+                State::Running(Box::new(reducer))
+            }
             Err(error) => {
                 self.shell.wrong(error);
                 State::Unread

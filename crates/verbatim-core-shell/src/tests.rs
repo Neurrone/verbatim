@@ -354,6 +354,12 @@ impl Outside for Commits {
     type Acts = Acts;
     type Exited = Infallible;
 
+    fn stepped(&mut self) {}
+
+    fn published(&self) -> Option<HookForeground> {
+        self.publisher.published()
+    }
+
     fn publish(&mut self, view: Option<HookForeground>) {
         self.publisher.set(view);
     }

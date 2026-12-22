@@ -374,7 +374,7 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
     // As `serve::steps` makes a step: its view is published, then its
     // effects are applied.
     drop(stepped);
-    Shell::publish(&mut core.shell, None);
+    Shell::publish(&mut core.shell, None, &by());
     let ran = core
         .shell
         .apply(Effect::Check(Vec::new()), Time(0), &by(), &mut Vec::new());

@@ -79,7 +79,7 @@ fn item_taken<O: Outside, D: Steps>(
         // not hold.
         Item::Strayed(generation) => {
             effects::close(outside, generation, by);
-            outside.end_child(generation, EndWhy::Unwanted);
+            effects::end_child(outside, generation, EndWhy::Unwanted, by);
             Vec::new()
         }
         Item::Spoke(progress) => vec![Input::SpeechProgress(progress)],

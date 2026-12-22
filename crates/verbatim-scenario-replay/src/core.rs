@@ -167,6 +167,7 @@ impl Core {
                 tickets: BTreeMap::new(),
                 children: replaying::Children::default(),
                 hook,
+                view: None,
                 at: 0,
                 ignored,
                 outbox: Vec::new(),
@@ -445,6 +446,8 @@ fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Result<Ignored<Obje
     Ignored::hold(&mut Replayed::new(Turns(Rc::clone(world))), pids)
 }
 
+#[cfg(test)]
+mod act_tests;
 mod breaking;
 #[cfg(test)]
 mod effect_tests;

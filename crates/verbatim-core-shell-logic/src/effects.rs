@@ -3,10 +3,12 @@
 
 use verbatim_core_rewrite::{Effect, Input};
 use verbatim_model::TraceId;
+use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
 use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
 
 use crate::Windows as _;
+use crate::act::Act;
 use crate::outside::{Defect, NotOpen, Outside, Told};
 
 /// Applies one effect of the step made at `now`, as
@@ -55,14 +57,18 @@ fn applied<O: Outside>(
             }
         }
         Effect::ClosePipe(open) => close(outside, open.close(), by),
-        Effect::Launch(ticket, kind) => outside.launch(ticket, kind),
+        Effect::Launch(ticket, kind) => {
+            let generation = ticket.generation();
+            Act::Launch { generation, kind }.told(by);
+            outside.launch(ticket, kind);
+        }
         Effect::Open(generation, run) => {
             let (windows, ignored) = outside.windows();
             let opened = ignored.open_run(windows, run)?;
             outside.tell(Told::Opened(generation, run, opened));
             inline.push(opened.input(generation, run));
         }
-        Effect::EndChild(generation, why) => outside.end_child(generation, why),
+        Effect::EndChild(generation, why) => end_child(outside, generation, why, by),
         Effect::Check(windows) => inline.push(crate::check(outside.windows().0, windows)?),
         Effect::Work(work) => {
             let mut unbuilt = None;
@@ -125,6 +131,17 @@ pub(crate) fn close(outside: &mut impl Outside, generation: PeerGeneration, by: 
     if let Err(NotOpen) = outside.close(generation, by) {
         outside.defect(Defect::NoOpenPipe(generation));
     }
+}
+
+/// Ends the process of the child of `generation`, for `why`.
+pub(crate) fn end_child(
+    outside: &mut impl Outside,
+    generation: PeerGeneration,
+    why: EndWhy,
+    by: &impl Hands,
+) {
+    Act::EndChild { generation, why }.told(by);
+    outside.end_child(generation, why);
 }
 
 /// The trace `effect` is made for, none for one that is of no one trace.

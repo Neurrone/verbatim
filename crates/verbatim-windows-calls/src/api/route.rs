@@ -33,6 +33,14 @@ pub enum Route {
     CoreInbox,
     /// Speech's word to Core of its progress.
     SpeechToCore,
+    /// A launch Core asks its launcher for, which no line takes: its answer is
+    /// an item of Core's inbox.
+    CoreToLauncher,
+    /// Core's end of a child's process, which no thread takes.
+    CoreEndsChild,
+    /// The view Core gives the keyboard hook, which no line takes: the hook
+    /// reads the newest at each key, and the key's line holds it.
+    CoreToHook,
     /// What Core, the hook and the audio pass give the speech queue.
     ToSpeech,
     /// A reader's root's message to one of its workers.

@@ -18,6 +18,7 @@ use verbatim_model::HookForeground;
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::{Hands, Injected, Opened, Sends, ShellApi, Turn, Turns, Untaken};
 
+use crate::act::Act;
 use crate::inbox::Waking;
 use crate::outside::Outside;
 use crate::{effects, items};
@@ -130,7 +131,7 @@ impl Steps for Reducer {
 /// impl Shell for Own {
 ///     type Woken = ();
 ///     type Exited = ();
-///     fn publish(&mut self, _: Option<verbatim_model::HookForeground>) {}
+///     fn publish(&mut self, _: Option<verbatim_model::HookForeground>, _: &impl Hands) {}
 ///     fn apply(
 ///         &mut self,
 ///         _: Effect,
@@ -155,10 +156,10 @@ pub trait Shell: sealed::Sealed {
     type Exited;
 
     /// Publishes the keyboard hook's view after a step, before that
-    /// step's effects are applied: the live shell stores it for the hook,
-    /// and the replay, whose key records carry the view each key was
-    /// decided by, does nothing.
-    fn publish(&mut self, view: Option<HookForeground>);
+    /// step's effects are applied, if the hook does not have it: written by
+    /// `by`, the step's turn, and then stored for the hook by the live shell,
+    /// and in the replay as what its next one is compared with.
+    fn publish(&mut self, view: Option<HookForeground>, by: &impl Hands);
 
     /// Applies one effect of the step made at `now`, what it hands on to
     /// other threads by `by`, the step's turn. An effect whose result
@@ -205,8 +206,12 @@ impl<O: Outside> Shell for O {
     type Woken = Waking<O::Parts>;
     type Exited = O::Exited;
 
-    fn publish(&mut self, view: Option<HookForeground>) {
-        Outside::publish(self, view);
+    fn publish(&mut self, view: Option<HookForeground>, by: &impl Hands) {
+        self.stepped();
+        if self.published() != view {
+            Act::HookView(view).told(by);
+            Outside::publish(self, view);
+        }
     }
 
     fn apply(
@@ -489,7 +494,7 @@ where
     let mut queue = VecDeque::from(inputs);
     while let Some(input) = queue.pop_front() {
         let (effects, now) = reducer.step(input, turn)?;
-        shell.publish(reducer.hook_view());
+        shell.publish(reducer.hook_view(), &*turn);
         let mut inline = Vec::new();
         for effect in effects {
             shell.apply(effect, now, &*turn, &mut inline)?;
