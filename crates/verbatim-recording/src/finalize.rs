@@ -36,9 +36,12 @@ pub fn finalize(recorded: Recorded, exit: Exit, now: u64) -> Recorded {
     let Recorded { mut log, short } = recorded;
     let last = log.lines.last();
     let n = last.map_or(NonZeroU64::MIN, |last| last.n);
-    let stopped = last.and_then(|last| match &last.line.kind {
-        Kind::Stopped(Stopped { why }) => Some(why),
-        _ => None,
+    let stopped = last.and_then(|last| {
+        if let Kind::Stopped(Stopped { why }) = &last.line.kind {
+            Some(why)
+        } else {
+            None
+        }
     });
     let (lines, exit, short) = last_lines((log.id, n, stopped), short, exit, now);
     log.lines.extend(lines);

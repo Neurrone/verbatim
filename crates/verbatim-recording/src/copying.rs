@@ -156,8 +156,8 @@ pub(crate) fn stored<F: Read + Seek>(mut file: F) -> io::Result<Result<Option<St
     let mut start = Vec::new();
     (&mut file).take(head.start).read_to_end(&mut start)?;
     let from = head.ring_at();
-    let held = file.seek(SeekFrom::End(0))?.checked_sub(from);
-    Ok(Ok(held.map(|held| Stored {
+    let ring = file.seek(SeekFrom::End(0))?.checked_sub(from);
+    Ok(Ok(ring.map(|held| Stored {
         start,
         at: head.at,
         held,

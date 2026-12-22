@@ -30,7 +30,7 @@ fn kept() -> Vec<PathBuf> {
 #[test]
 fn each_recordings_lines_by_time_keep_the_order_of_their_processes_and_pipes() {
     let kept = kept();
-    assert!(!kept.is_empty());
+    assert_ne!(kept, [""; 0].map(PathBuf::from));
     for path in kept {
         let db = Connection::open(&path).unwrap();
         let mut query = db

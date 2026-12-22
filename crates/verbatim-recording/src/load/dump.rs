@@ -186,9 +186,10 @@ pub(super) fn read_window(
         }
         if let Piece::Line(line) = &piece {
             read.last = line.n;
-            read.stopped = match &line.line.kind {
-                Kind::Stopped(Stopped { why }) => Some(why.clone()),
-                _ => None,
+            read.stopped = if let Kind::Stopped(Stopped { why }) = &line.line.kind {
+                Some(why.clone())
+            } else {
+                None
             };
         }
         take(piece);

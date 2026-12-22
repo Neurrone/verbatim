@@ -93,7 +93,7 @@ pub struct Finalized {
     all: bool,
     /// The folder's database, holding the logs finalized, or why it could not be
     /// written.
-    sealing: Result<Sealing, SealFolderError>,
+    sealing: Result<Box<Sealing>, SealFolderError>,
 }
 
 /// A folder ready to be finished ([`finish`]).
@@ -252,7 +252,7 @@ fn finalize_logs(
     }
     let left = |outcome: &Outcome| matches!(outcome, Outcome::Left(_) | Outcome::Refused(_));
     Ok(Finalized {
-        sealing,
+        sealing: sealing.map(Box::new),
         all: !outcomes.values().any(left),
         logs: outcomes
             .into_iter()
@@ -332,7 +332,7 @@ pub fn finish(
                     sealing,
                 }) => Logs::Finished {
                     logs,
-                    seal: match sealing.and_then(|sealing| unsealed.seal(sealing)) {
+                    seal: match sealing.and_then(|sealing| unsealed.seal(*sealing)) {
                         Ok(sealed) => Seal::Sealed(delete_sealed(&sealed)),
                         Err(error) => Seal::Failed(error.to_string()),
                     },

@@ -138,24 +138,23 @@ impl Starts {
         if !held {
             self.bars.push((n, Unusable::Unheld(n)));
         }
-        match &line.kind {
-            Kind::Returned(returned) => drop(self.typed.remove(&returned.call)),
-            Kind::Checkpoint(checkpoint) => {
-                if let Part::Root { parts, .. } = &checkpoint.part {
-                    self.roots.push((n, parts.clone()));
-                } else if let Some((root, unwritten)) = self.roots.last_mut()
-                    && checkpoint.part.root() == Some(*root)
-                {
-                    let written = checkpoint.part.name();
-                    unwritten.retain(|part| Some(*part) != written);
-                }
+        if let Kind::Returned(returned) = &line.kind {
+            self.typed.remove(&returned.call);
+        } else if let Kind::Checkpoint(checkpoint) = &line.kind {
+            if let Part::Root { parts, .. } = &checkpoint.part {
+                self.roots.push((n, parts.clone()));
+            } else if let Some((root, unwritten)) = self.roots.last_mut()
+                && checkpoint.part.root() == Some(*root)
+            {
+                let written = checkpoint.part.name();
+                unwritten.retain(|part| Some(*part) != written);
             }
-            Kind::Take(Take::Line(stamp)) if is_lost(&self.missing, *stamp) => {
-                let stamp = *stamp;
-                self.bars
-                    .push((n, Unusable::UnheldContent { take: n, stamp }));
-            }
-            _ => {}
+        } else if let Kind::Take(Take::Line(stamp)) = &line.kind
+            && is_lost(&self.missing, *stamp)
+        {
+            let stamp = *stamp;
+            self.bars
+                .push((n, Unusable::UnheldContent { take: n, stamp }));
         }
     }
 

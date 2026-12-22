@@ -18,7 +18,7 @@ fn count(took: usize, gave: usize) {
     let signed = |bytes: usize| isize::try_from(bytes).unwrap_or(isize::MAX);
     let _ = HELD.try_with(|held| {
         let (now, most) = held.get();
-        let now = now + signed(took) - signed(gave);
+        let now = now.wrapping_add(signed(took)).wrapping_sub(signed(gave));
         held.set((now, most.max(now)));
     });
 }
@@ -61,5 +61,5 @@ pub fn most_held<T>(run: impl FnOnce() -> T) -> (T, isize) {
     let before = HELD.get().0;
     HELD.set((before, before));
     let done = run();
-    (done, HELD.get().1 - before)
+    (done, HELD.get().1.wrapping_sub(before))
 }
