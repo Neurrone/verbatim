@@ -32,6 +32,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: the rounds end at 5 seconds (`ROUNDS_FOR`, `dumps.rs`), and the outpost's root part comes with about the sixth. Six rounds took 2.3 and 3.5 seconds in the two runs after it; the failed run's asks took about three times as long each, so it was cut at its fourth.
 - Fix: none yet. The bound was set for rounds that took a second or two.
 
+## A failed launch's copied guardian that cannot be removed
+
+- Test: `verbatim-guardian`'s `logs::a_launch_that_fails_prunes_no_older_launch`, locally, four times on 2026-12-22: at 15:32, twice within ten seconds at 18:18 in two worktrees, and once in 20 runs of it alone.
+- How: every assertion passes, then its folder's removal panics with "Access is denied. (os error 5)", and the copied `verbatim-guardian.exe` is left in it.
+- Cause: Explorer had the copy in use. Asked throughout 20 runs which processes used the file (`FileProcessIdsUsingFileInformation`), Windows named only the guardian itself in 19, and `explorer.exe` too in one, from 9 ms before the guardian's exit was seen until at most 4 ms after it. That the failing runs are those where Explorer still had it at the removal is inferred: none failed while being asked. The test's own handles are not the cause: with them still open the copy was removed at the first try, 10 times of 10.
+- Fix: none yet. The guardian shows its message box there, and the test closes it at once and removes the copy.
+
 ## A killed child's exit code missing from the agent's job
 
 - Test: `verbatim-agent`'s `process::tests::killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits`, locally, once on 2026-12-09 during a guardian build's `cargo xtask check`; it passed on the rerun and in the check after.
