@@ -402,6 +402,8 @@ fn a_tap_turned_on_gets_what_is_written_from_then_on() {
         harness
             .device
             .wait_written(written, "the device's queue is filled");
+        // The pass that wrote is over, so it no longer looks at the tap.
+        harness.device.settle();
     };
 
     speak(&mut harness, 1, &[1_000, 2_000], 10);
