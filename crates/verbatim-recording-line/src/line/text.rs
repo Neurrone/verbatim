@@ -141,11 +141,63 @@ impl Kind {
 /// a sealed recording write lines alike.
 #[must_use]
 pub fn assemble(p: LogId, th: Origin, t: u64, key: &str, content: &str) -> String {
-    let th = match th {
-        Origin::Thread(number) => number.0.to_string(),
-        Origin::Finalizer => "\"finalizer\"".to_owned(),
-    };
-    format!("{{\"p\":\"{p}\",\"h\":{th},\"t\":{t},\"{key}\":{content}}}\n")
+    String::from_utf8_lossy(Untimed::new(p, th, key, content).at(t)).into_owned()
+}
+
+/// The most digits a time has.
+const DIGITS: usize = 20;
+
+/// A line's text, all but its time, which a recorder makes before it takes its
+/// lock: under the lock, [`Self::at`] allocates nothing and copies no content.
+#[derive(Debug)]
+pub struct Untimed {
+    /// What comes before the time; room for it once more and for the time's
+    /// digits; then what comes after the time.
+    bytes: Vec<u8>,
+    /// The bytes before the time.
+    head: usize,
+    /// Where the time ends.
+    end: usize,
+}
+
+impl Untimed {
+    /// The line of an envelope and its kind's `key` and `content`.
+    #[must_use]
+    pub fn new(p: LogId, th: Origin, key: &str, content: &str) -> Self {
+        let head = match th {
+            Origin::Thread(number) => format!("{{\"p\":\"{p}\",\"h\":{},\"t\":", number.0),
+            Origin::Finalizer => format!("{{\"p\":\"{p}\",\"h\":\"finalizer\",\"t\":"),
+        };
+        let end = head.len().saturating_mul(2).saturating_add(DIGITS);
+        let after = [",\"", key, "\":", content, "}\n"];
+        let len = after.iter().map(|part| part.len()).sum::<usize>();
+        let mut bytes = Vec::with_capacity(end.saturating_add(len));
+        bytes.extend_from_slice(head.as_bytes());
+        bytes.resize(end, 0);
+        for part in after {
+            bytes.extend_from_slice(part.as_bytes());
+        }
+        let head = head.len();
+        Self { bytes, head, end }
+    }
+
+    /// The line's text, newline included, at the time `t`.
+    pub fn at(&mut self, t: u64) -> &[u8] {
+        let (mut from, mut left) = (self.end, t);
+        loop {
+            from = from.saturating_sub(1);
+            if let Some(byte) = self.bytes.get_mut(from) {
+                *byte = b'0' | (left % 10).to_le_bytes()[0];
+            }
+            left /= 10;
+            if left == 0 {
+                break;
+            }
+        }
+        from = from.saturating_sub(self.head);
+        self.bytes.copy_within(..self.head, from);
+        self.bytes.get(from..).unwrap_or_default()
+    }
 }
 
 impl Line {

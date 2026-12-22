@@ -36,7 +36,7 @@ use verbatim_windows_calls::utf16::Utf16;
 use crate::ids::{LogId, ObjectId, PipePlace, RefId, ThreadNo};
 
 pub use spans::{CoreStop, Due, Ended, Halt, Over, Refusal};
-pub use text::{assemble, header_text, key_of};
+pub use text::{Untimed, assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
 /// kind, to what a hand-off, a message or a saved part in a line may hold,

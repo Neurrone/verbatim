@@ -14,7 +14,7 @@ use super::{Appended, ClockFn, InputLine, NumberedLine, Placed, Role, Sink, Stor
 use crate::ids::{LogId, ThreadNo};
 use crate::line::{
     Apartment, Delivered, Gap, Kind, Origin, StopWhy, Stopped, Take, ThreadRole, ThreadStart,
-    Unwritten, assemble,
+    Untimed, Unwritten, assemble,
 };
 
 mod checkpoint;
@@ -190,6 +190,20 @@ pub(super) enum Own {
     Ending,
 }
 
+/// A line of the calling thread's as it is before the lock is taken: its text
+/// is made, and is freed once the lock is let go, so that a thread that loses the
+/// processor while it does either keeps no other thread's line waiting
+/// (Dickson, 2026-12-22).
+pub(super) enum Ready {
+    /// All but its time, of the thread with this number.
+    Numbered(ThreadNo, Untimed),
+    /// The key and content of a thread's first line, which gets its number under
+    /// the lock.
+    First(&'static str, String),
+    /// Lost: the thread can be given no number.
+    Ending,
+}
+
 /// What became of one numbered line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Given {
@@ -314,7 +328,8 @@ impl Log {
             Err(why) => return Err(format!("{why:?}")),
         };
         for (name, content) in [("pr", process), ("th", thread)] {
-            match self.put(writing, number, (name, Role::Other), content) {
+            let mut line = self.line(number, name, content);
+            match self.put(writing, number, &mut line, Role::Other) {
                 Ok(Given::Written(..)) => {}
                 Ok(Given::Lost(_)) => return Err(format!("the {name} line was lost")),
                 Err(why) => return Err(format!("{why:?}")),
@@ -523,7 +538,8 @@ impl Log {
         let Some(number) = self.register(writing, start)? else {
             return Ok(None);
         };
-        self.put(writing, number, ("th", Role::Other), &content)?;
+        let mut line = self.line(number, "th", &content);
+        self.put(writing, number, &mut line, Role::Other)?;
         Ok(Some(number))
     }
 
@@ -561,21 +577,13 @@ impl Log {
     /// Writes `kind`: its number, and its time unless it was lost. The hand-off
     /// that it takes is `taken`.
     fn timed(&self, kind: &Kind, taken: Option<NonZeroU64>) -> Option<(NonZeroU64, Option<u64>)> {
-        let content = kind.content();
+        let mut line = self.ready(kind);
         let mut state = self.lock();
         let State::Recording(writing) = &mut *state else {
             return None;
         };
         writing.written_at = None;
-        let outcome = content.map_err(unwritable).and_then(|content| {
-            self.append(
-                writing,
-                &Naming::Unnamed,
-                (kind.key(), role_of(kind)),
-                &content,
-            )
-        });
-        match outcome {
+        match self.append(writing, &Naming::Unnamed, &mut line, role_of(kind)) {
             Ok(number) => {
                 if let Some(taken) = taken {
                     self.taken(writing, taken);
@@ -589,30 +597,51 @@ impl Log {
         }
     }
 
-    /// Under the lock: numbers the thread if it is new, then writes one
-    /// line of kind `name` in its `role`, its number returned. A thread
+    /// A line of `thread`'s, its kind's key `key`.
+    fn line(&self, thread: ThreadNo, key: &str, content: &str) -> Untimed {
+        Untimed::new(self.id, Origin::Thread(thread), key, content)
+    }
+
+    /// The calling thread's line of `kind`, before the lock is taken; or why
+    /// recording stops, where it cannot be encoded.
+    pub(super) fn ready(&self, kind: &Kind) -> Result<Ready, StopWhy> {
+        let content = kind.content().map_err(unwritable)?;
+        Ok(match self.own() {
+            Own::Numbered { number, .. } => {
+                Ready::Numbered(number, self.line(number, kind.key(), &content))
+            }
+            Own::New => Ready::First(kind.key(), content),
+            Own::Ending => Ready::Ending,
+        })
+    }
+
+    /// Under the lock: numbers the thread if it is new, then writes `line`
+    /// in its `role`, its number returned. A thread
     /// that can be given no number has its line counted lost.
     pub(super) fn append(
         &self,
         writing: &mut Writing,
         naming: &Naming,
-        (name, role): (&str, Role),
-        content: &str,
+        line: &mut Result<Ready, StopWhy>,
+        role: Role,
     ) -> Result<NonZeroU64, StopWhy> {
-        let number = match self.own() {
-            Own::Numbered { number, .. } => number,
-            Own::New => match self.number_thread(writing, naming)? {
-                Some(number) => number,
+        let given = match line {
+            Ok(Ready::Numbered(number, line)) => self.put(writing, *number, line, role)?,
+            Ok(Ready::First(key, content)) => match self.number_thread(writing, naming)? {
+                Some(number) => {
+                    let mut line = self.line(number, key, content);
+                    self.put(writing, number, &mut line, role)?
+                }
                 None => return lose(writing),
             },
-            Own::Ending => return lose(writing),
+            Ok(Ready::Ending) => return lose(writing),
+            Err(why) => return Err(why.clone()),
         };
-        self.put(writing, number, (name, role), content)
-            .map(Given::number)
+        Ok(given.number())
     }
 
     /// Under the lock: writes a gap line first if lines were lost, then
-    /// the line, of kind `name` in its `role`. When the gap line is lost
+    /// `line`, `thread`'s, in its `role`. When the gap line is lost
     /// too, the line is counted lost without being offered, since the
     /// loader could not number it. An input line, written or lost, becomes
     /// the thread's last.
@@ -620,10 +649,10 @@ impl Log {
         &self,
         writing: &mut Writing,
         thread: ThreadNo,
-        (name, role): (&str, Role),
-        content: &str,
+        line: &mut Untimed,
+        role: Role,
     ) -> Result<Given, StopWhy> {
-        let given = self.put_after_gap(writing, thread, (name, role), content)?;
+        let given = self.put_after_gap(writing, thread, line, role)?;
         if role == Role::Input {
             self.note_input(given);
         }
@@ -635,22 +664,21 @@ impl Log {
         &self,
         writing: &mut Writing,
         thread: ThreadNo,
-        (name, role): (&str, Role),
-        content: &str,
+        line: &mut Untimed,
+        role: Role,
     ) -> Result<Given, StopWhy> {
         let t = (self.clock)();
         if let Some(lost) = NonZeroU64::new(writing.lost) {
             let gap = Kind::Gap(Gap { lost });
             let gap_content = gap.content().map_err(unwritable)?;
-            let text = assemble(self.id, Origin::Thread(thread), t, gap.key(), &gap_content);
-            let given = give(writing, &text, Role::Other)?;
+            let mut gap = self.line(thread, gap.key(), &gap_content);
+            let given = give(writing, gap.at(t), Role::Other)?;
             match self.counted(given) {
                 Given::Written(..) => writing.lost = 0,
                 Given::Lost(_) => return lose(writing).map(Given::Lost),
             }
         }
-        let text = assemble(self.id, Origin::Thread(thread), t, name, content);
-        let given = give(writing, &text, role)?;
+        let given = give(writing, line.at(t), role)?;
         writing.written_at = match given {
             Given::Written(..) => Some(t),
             Given::Lost(_) => None,
@@ -755,7 +783,7 @@ pub(super) fn next_thread(count: usize) -> Option<ThreadNo> {
 /// counting it lost when the sink lost it. The number advances once the
 /// sink has answered, and not when it failed, after which only the
 /// `stopped` line follows.
-pub(super) fn give(writing: &mut Writing, text: &str, role: Role) -> Result<Given, StopWhy> {
+pub(super) fn give(writing: &mut Writing, text: &[u8], role: Role) -> Result<Given, StopWhy> {
     let number = writing.next;
     let following = number
         .checked_add(1)
@@ -763,7 +791,7 @@ pub(super) fn give(writing: &mut Writing, text: &str, role: Role) -> Result<Give
     let line = NumberedLine {
         n: number,
         role,
-        text: text.as_bytes(),
+        text,
     };
     match writing.sink.append(super::Offered::Line(line)) {
         Appended::Written { at, took } => {

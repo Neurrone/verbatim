@@ -6,9 +6,11 @@
 //! writes nothing and costs no lock, or [`Recorder::start`], which writes
 //! the header and the `process` line before it returns, so no line or
 //! hand-off of the process comes before them. A recording recorder is one
-//! lock over its log's [`Sink`]: a line's content is encoded on the thread
-//! that writes it, and under the lock its time is read and the line
-//! copied, so a process's lines are in time order as well as lock order.
+//! lock over its log's [`Sink`]: a line's text is made on the thread
+//! that writes it before it takes the lock, all but its time, which is read
+//! under the lock as the line is copied, so a process's lines are in time order
+//! as well as lock order. Only a rare line's text is made under it: a thread's
+//! first, a `gap`, a root part and a `stopped` line.
 //! The lock takes a poisoned lock as it is, as `CheckedLock` does, so a
 //! panic inside an append does not end recording.
 //!
@@ -61,7 +63,7 @@ use verbatim_windows_calls::blob::{BlobRef, Hash};
 
 pub use carrying::{Carrier, GuardianLines, KeyLines, Observed, Parts, SpeechLines};
 pub use log::{Checkpoints, DueCheckpoint, Log};
-use log::{Minted, Naming, Own, SERIALS, State, Writing, unwritable};
+use log::{Minted, Naming, Own, SERIALS, State, Writing};
 pub use sink::{Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store, Window};
 
 /// The hash a blob is stored under: SHA-256, which a collision is not
@@ -707,9 +709,8 @@ impl Recorder {
     }
 
     /// Writes a panic from the panic hook, waiting for the lock as `waits`
-    /// says, its backtrace captured by `backtrace` once the lock is taken,
-    /// so that the line's place in the log is where the hook reached the
-    /// lock, not where a capture ended. On a thread that holds the lock
+    /// says, its backtrace captured by `backtrace` and its text made before
+    /// the lock is taken. On a thread that holds the lock
     /// itself, the panic came from inside its locked section, so nothing is
     /// written: waiting would never end. A lock poisoned by an earlier panic
     /// is taken as it is.
@@ -730,16 +731,6 @@ impl Recorder {
         // Captured before the lock is taken, so no recording thread waits
         // on its symbolization (Claude, 2026-12-20).
         let backtrace = backtrace();
-        let held = match waits {
-            Waits::ForTheLock => Some(log.lock()),
-            Waits::Never => log.try_lock(),
-        };
-        let Some(mut state) = held else {
-            return;
-        };
-        let State::Recording(writing) = &mut *state else {
-            return;
-        };
         // The thread's last input line, the one its unfinished turn began
         // at, which a ring copies into a panic slot.
         let input = log.last_input();
@@ -750,16 +741,19 @@ impl Recorder {
             backtrace,
             input: input.map(|line| line.n),
         });
-        let content = kind.content();
-        let outcome = content.map_err(unwritable).and_then(|content| {
-            log.append(
-                writing,
-                &Naming::Unnamed,
-                (kind.key(), Role::Panic(input)),
-                &content,
-            )
-        });
-        if let Err(why) = outcome {
+        let mut line = log.ready(&kind);
+        let held = match waits {
+            Waits::ForTheLock => Some(log.lock()),
+            Waits::Never => log.try_lock(),
+        };
+        let Some(mut state) = held else {
+            return;
+        };
+        let State::Recording(writing) = &mut *state else {
+            return;
+        };
+        let written = log.append(writing, &Naming::Unnamed, &mut line, Role::Panic(input));
+        if let Err(why) = written {
             log.halt(&mut state, why);
         }
     }

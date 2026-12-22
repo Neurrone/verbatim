@@ -56,7 +56,7 @@ fn a_line_past_the_last_number_stops_recording() {
     let mut writing = writing();
     writing.next = NonZeroU64::MAX;
     assert!(matches!(
-        give(&mut writing, "x\n", Role::Other),
+        give(&mut writing, b"x\n", Role::Other),
         Err(StopWhy::Failed(_))
     ));
     assert!(matches!(lose(&mut writing), Err(StopWhy::Failed(_))));

@@ -371,3 +371,22 @@ fn a_read_is_its_value_or_its_failures_code() {
     let other: std::io::Result<u64> = Err(std::io::Error::other("odd"));
     assert_eq!(Got::of(&other), Got::Failed { os_error: None });
 }
+
+/// A line made before its time is known is the line written at once, whatever
+/// digits its time has, and at each time it is given.
+#[test]
+fn a_line_made_before_its_time_reads_as_one_written_with_it() {
+    let thread = Origin::Thread(ThreadNo(NonZeroU32::MIN));
+    let (guardian, clock) = (LogId::Guardian, r#"{"us":7}"#);
+    let mut line = Untimed::new(guardian, thread, "ck", clock);
+    for t in [u64::MAX, 0, 9, 10, 1_234_567] {
+        let whole = format!("{{\"p\":\"{guardian}\",\"h\":1,\"t\":{t},\"ck\":{clock}}}\n");
+        assert_eq!(line.at(t), whole.as_bytes());
+        assert_eq!(assemble(guardian, thread, t, "ck", clock), whole);
+    }
+    let sealed = assemble(guardian, Origin::Finalizer, 5, "ct", "{}");
+    assert!(
+        sealed.contains(r#","h":"finalizer","t":5,"ct":{}}"#),
+        "{sealed}"
+    );
+}
