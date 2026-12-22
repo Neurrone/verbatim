@@ -25,9 +25,23 @@ use std::process::ExitCode;
 
 use verbatim_log::Category;
 use verbatim_process::log;
-use verbatim_process::recording::link::RecorderCommand;
+use verbatim_process::recording::link::{RecorderCommand, RecorderStart};
 use verbatim_process::report_error;
+use verbatim_process::start_fault;
 use verbatim_recording::recorder;
+
+/// A debug build's start fault, under `recorder:`: its one is `hold`, which keeps
+/// the recording process from being ready while its guardian runs, so that a test
+/// puts what it likes before that.
+fn held(start: &RecorderStart) -> Result<(), String> {
+    match start_fault::read(start_fault::Taker::Recorder, &[("hold", ())])? {
+        None => Ok(()),
+        Some(()) => match start.guardian.wait_exit(std::time::Duration::MAX) {
+            Ok(_) => Err("its fault held it until its guardian ended".to_owned()),
+            Err(error) => Err(format!("its guardian cannot be waited for: {error}")),
+        },
+    }
+}
 
 fn main() -> ExitCode {
     // A panic on any thread ends the process: a frame thread that died
@@ -57,7 +71,7 @@ fn main() -> ExitCode {
     };
     log::start(log::ProcessName::recorder(), None, log::Chosen::from_env());
     let done = match command {
-        RecorderCommand::Record(start) => record::run(start),
+        RecorderCommand::Record(start) => held(&start).and_then(|()| record::run(start)),
         RecorderCommand::Finalize(folder) => finish::finalize_command(&folder),
     };
     let code = match done {

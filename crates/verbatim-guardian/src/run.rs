@@ -18,9 +18,11 @@ use verbatim_process::child::end_without_detach;
 use verbatim_process::crash::{DumpWriter, Minidump};
 use verbatim_process::guardian::job::ProcessHandle;
 use verbatim_process::guardian::pipe::{InstancePipe, Pending};
+use verbatim_process::guardian::requests::Request;
 use verbatim_process::guardian::window::{
     GuardianWindow, SessionMessage, Waitable, Woken, unbiased_now,
 };
+use verbatim_protocol::peer::recording::Stopped;
 use verbatim_recording::extra::DumpReason;
 use verbatim_recording::line::Apartment;
 use verbatim_win32::threads::MayBlock;
@@ -90,12 +92,9 @@ struct Process {
 /// The guardian's phase.
 #[derive(Debug)]
 enum Phase {
-    /// Before Core's first generation, the recording process is waited
-    /// for: its `ready`, its exit or the deadline.
-    AwaitingRecorder {
-        deadline: Duration,
-        gone: GenerationGone,
-    },
+    /// Before Core's first generation, the recording the launch asked for, if
+    /// any, is waited for until it is prepared.
+    AwaitingRecorder { gone: GenerationGone },
     /// Core has not set `started`.
     Starting { core: CoreRun, deadline: Duration },
     /// Core runs.
@@ -119,6 +118,17 @@ enum Phase {
 
 impl Phase {
     const fn core(&self) -> Option<&CoreRun> {
+        match self {
+            Self::Starting { core, .. } | Self::Running { core } | Self::Stopping { core, .. } => {
+                Some(core)
+            }
+            Self::Ending { .. } | Self::AwaitingSession { .. } | Self::AwaitingRecorder { .. } => {
+                None
+            }
+        }
+    }
+
+    const fn core_mut(&mut self) -> Option<&mut CoreRun> {
         match self {
             Self::Starting { core, .. } | Self::Running { core } | Self::Stopping { core, .. } => {
                 Some(core)
@@ -163,8 +173,11 @@ enum Next {
 /// What one of the wait's handles is.
 #[derive(Clone, Copy, Debug)]
 enum Wake {
-    /// The recording process exited or set `ready`.
+    /// The recording process of a recording being made exited or set `ready`,
+    /// which the next pass acts on.
     Recorder,
+    /// Core asked for something of a recording, or closed its pipe.
+    Requests,
     Pipe,
     Launch,
     Core,
@@ -227,18 +240,8 @@ impl Guardian<'_> {
     /// The guardian's loop, until it exits.
     fn serve(&mut self) -> io::Result<()> {
         let now = unbiased_now()?;
-        let mut phase = match self.options.recording.awaits() {
-            Some(limit) => Phase::AwaitingRecorder {
-                deadline: now.saturating_add(limit),
-                gone: GenerationGone::at_start(),
-            },
-            None => match self.start_core(GenerationGone::at_start(), now) {
-                Next::Go(phase) => phase,
-                Next::Exit(_gone) => return Ok(()),
-            },
-        };
-        let (mut instance, listening) = self.listen(phase, now)?;
-        phase = listening;
+        let gone = GenerationGone::at_start();
+        let (mut instance, mut phase) = self.listen(Phase::AwaitingRecorder { gone }, now)?;
         loop {
             let now = unbiased_now()?;
             let (passed, checked) = self.check_times(instance, phase, now)?;
@@ -333,31 +336,35 @@ impl Guardian<'_> {
                 }
                 at(generation.wait.due());
             }
-            Phase::AwaitingRecorder { deadline, .. } => {
-                if let Some((process, ready)) = self.options.recording.awaited() {
-                    waited.push((Wake::Recorder, Waitable::process(process)));
-                    waited.push((Wake::Recorder, Waitable::signal(ready)));
-                }
-                at(*deadline);
-            }
-            Phase::AwaitingSession { .. } => {}
+            Phase::AwaitingRecorder { .. } | Phase::AwaitingSession { .. } => {}
+        }
+        // After Core's own handles, so that a Core that has ended wakes the guardian
+        // as that first.
+        let requests = phase.core().and_then(|core| core.link.requests.waitable());
+        waited.extend(requests.map(|requests| (Wake::Requests, requests)));
+        if let Some((due, process, ready)) = self.options.recording.preparing() {
+            waited.push((Wake::Recorder, Waitable::process(process)));
+            waited.push((Wake::Recorder, Waitable::signal(ready)));
+            at(due);
         }
         let (wakes, waitables) = waited.into_iter().unzip();
         (wakes, waitables, due.map(|due| due.saturating_sub(now)))
     }
 
     /// Acts on every time that has come: the instance's deadline, the
-    /// phase's limits, the stamp's read and the generation's wait.
+    /// phase's limits, the stamp's read, the generation's wait and a recording's
+    /// preparing.
     fn check_times(
         &mut self,
         instance: Instance,
         phase: Phase,
         now: Duration,
     ) -> io::Result<(Instance, Next)> {
+        let prepared = self.options.recording.prepared(now);
         let next = match phase {
             // A launch that replaces Verbatim while no Core has started:
             // the guardian exits, as it hands over at a generation's end.
-            Phase::AwaitingRecorder { gone, .. }
+            Phase::AwaitingRecorder { gone }
                 if matches!(instance, Instance::HandingOver { .. }) =>
             {
                 log::info!(
@@ -366,13 +373,7 @@ impl Guardian<'_> {
                 );
                 return Ok((instance, Next::Exit(gone)));
             }
-            Phase::AwaitingRecorder { deadline, gone } if now >= deadline => {
-                log::warning!(
-                    Category::Processes,
-                    "the recording process set no ready within its limit; Core starts"
-                );
-                self.start_core(gone, now)
-            }
+            Phase::AwaitingRecorder { gone } if prepared => self.start_core(gone, now),
             Phase::Starting { core, deadline } if now >= deadline => {
                 if debugged(&core) {
                     Next::Go(Phase::Starting {
@@ -500,21 +501,14 @@ impl Guardian<'_> {
         now: Duration,
     ) -> io::Result<(Instance, Next)> {
         Ok(match wake {
-            Wake::Recorder => match phase {
-                Phase::AwaitingRecorder { gone, .. } => {
-                    log::info!(
-                        Category::Processes,
-                        "the recording process is ready or has exited; Core starts"
-                    );
-                    let next = self.start_core(gone, now);
-                    (instance, next)
+            Wake::Recorder => (instance, Next::Go(phase)),
+            Wake::Requests => {
+                let mut phase = phase;
+                if let Some(core) = phase.core_mut() {
+                    self.take_requests(core, now);
                 }
-                phase @ (Phase::Starting { .. }
-                | Phase::Running { .. }
-                | Phase::Stopping { .. }
-                | Phase::Ending { .. }
-                | Phase::AwaitingSession { .. }) => (instance, Next::Go(phase)),
-            },
+                (instance, Next::Go(phase))
+            }
             Wake::Pipe => {
                 let (instance, phase) = self.pipe_event(instance, phase, now)?;
                 (instance, Next::Go(phase))
@@ -583,6 +577,34 @@ impl Guardian<'_> {
         })
     }
 
+    /// Acts on what `core` asks of a recording; its pipe closed, it takes no answer
+    /// to a start, which is withdrawn.
+    fn take_requests(&mut self, core: &mut CoreRun, now: Duration) {
+        for request in core.link.requests.take() {
+            let recording = &mut self.options.recording;
+            match request {
+                Request::Start {
+                    level,
+                    folder,
+                    asked,
+                } => {
+                    if recording.prepare(level, folder, asked, now) {
+                        // Copied from here on, the guardian's log says again that
+                        // this Core runs, for finalizing.
+                        core.write_start(recording.lines());
+                    }
+                }
+                Request::Stop(asked) => match recording.stop() {
+                    Some(stopped) => stopped.seal(&mut self.dumps, Some(asked)),
+                    None => asked.answer(Stopped::Unsealed("no recording runs".to_owned())),
+                },
+            }
+        }
+        if core.link.requests.waitable().is_none() {
+            self.options.recording.withdraw_start();
+        }
+    }
+
     /// A message the hidden window was told.
     fn session_message(
         &mut self,
@@ -634,7 +656,7 @@ impl Guardian<'_> {
                         generation,
                         then: Then::Exit,
                     }),
-                    Phase::AwaitingSession { gone } | Phase::AwaitingRecorder { gone, .. } => {
+                    Phase::AwaitingSession { gone } | Phase::AwaitingRecorder { gone } => {
                         Next::Exit(gone)
                     }
                 }

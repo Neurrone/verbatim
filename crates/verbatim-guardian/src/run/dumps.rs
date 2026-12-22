@@ -39,6 +39,13 @@ pub(super) struct Saves {
     rest: Option<Traced>,
 }
 
+impl Saves {
+    /// The log of a Core that a recording ran with to its end.
+    pub(super) fn recorded(&self) -> Option<LogId> {
+        self.rest.as_ref().map(Traced::log)
+    }
+}
+
 /// How `exit` says Core ended, as a dump's name gives it: a fast fail's
 /// code apart from any other crash, so no crash reads as a normal end.
 pub(super) const fn exit_reason(exit: CoreExit) -> &'static str {
@@ -89,7 +96,8 @@ impl Guardian<'_> {
         }
     }
 
-    /// Sends what is saved of a dead Core to the dump thread.
+    /// Sends what is saved of a dead Core to the dump thread; no rest where its
+    /// stop has ended the recording, whose log ends at the stop's.
     pub(super) fn write_saves(&mut self, Saves { dump, rest }: Saves) {
         if let Some(dump) = dump {
             let (written, writing) = channel::<Infallible>();

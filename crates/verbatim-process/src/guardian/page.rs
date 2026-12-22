@@ -8,8 +8,9 @@
 //! left by a dead Core cannot be read as the next one's. Core's side is
 //! [`GuardianLink`], taken once from its command line, whose parts each have
 //! one owner: the one [`StampWriter`], moved to Core's thread; [`Started`],
-//! consumed by its one set; the exiting event; and the two stop events,
-//! waited on by the pool.
+//! consumed by its one set; the exiting event; the two stop events,
+//! waited on by the pool; and Core's end of its requests' pipe
+//! ([`super::requests`]).
 
 use std::io;
 use std::os::windows::io::OwnedHandle;
@@ -18,6 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use windows::Win32::System::Threading::SetEvent;
 
 use super::raw;
+use super::requests::{CoreEnd, CoreRequests};
 use crate::crash::CrashLink;
 pub use crate::inherited::LinkMiss;
 use crate::inherited::{listed, take_listed};
@@ -63,6 +65,8 @@ pub struct CoreLink {
     pub stop_quit: Signal,
     /// Set by the guardian to make Core stop for a replacement.
     pub stop_replaced: Signal,
+    /// What Core asks for.
+    pub requests: CoreRequests,
 }
 
 impl std::fmt::Debug for CoreLink {
@@ -73,15 +77,18 @@ impl std::fmt::Debug for CoreLink {
 
 impl CoreLink {
     /// A new link: the page's section, mapped, `ring`, the section of
-    /// Core's trace, the events and the crash link.
+    /// Core's trace, the events, the requests' pipe and the crash link; and
+    /// Core's end of that pipe, which is dropped once Core has inherited it, so
+    /// that the pipe ends where Core closes it.
     ///
     /// # Errors
     ///
     /// The error of a section, a view or an event that cannot be made.
-    pub fn new(ring: Option<Section>) -> io::Result<Self> {
+    pub fn new(ring: Option<Section>) -> io::Result<(Self, CoreEnd)> {
+        let (requests, core_end) = CoreRequests::new()?;
         let section = Section::new(size_of::<Page>())?;
         let page = Typed::map(&section)?;
-        Ok(Self {
+        let link = Self {
             section,
             page,
             ring,
@@ -90,7 +97,9 @@ impl CoreLink {
             crash: CrashLink::new()?,
             stop_quit: Signal::new()?,
             stop_replaced: Signal::new()?,
-        })
+            requests,
+        };
+        Ok((link, core_end))
     }
 
     /// Core's thread as its busy stamp shows it now.
@@ -108,34 +117,36 @@ impl CoreLink {
         self.ring.take()
     }
 
-    /// The handles Core inherits: the link's, its crash link's, then its
-    /// trace's section.
+    /// The handles Core inherits: the link's, `end`'s among them, its crash
+    /// link's, then its trace's section.
     #[must_use]
-    pub fn inherited(&self) -> Vec<&OwnedHandle> {
-        let mut inherited = self.linked().to_vec();
+    pub fn inherited<'a>(&'a self, end: &'a CoreEnd) -> Vec<&'a OwnedHandle> {
+        let mut inherited = self.linked(end).to_vec();
         inherited.extend(self.crash.inherited());
         inherited.extend(self.ring.as_ref().map(Section::handle));
         inherited
     }
 
     /// The link's handles, in the order [`Self::argument`] names them.
-    const fn linked(&self) -> [&OwnedHandle; 5] {
+    const fn linked<'a>(&'a self, end: &'a CoreEnd) -> [&'a OwnedHandle; 7] {
         [
             self.section.handle(),
             self.started.handle(),
             self.exiting.handle(),
             self.stop_quit.handle(),
             self.stop_replaced.handle(),
+            &end.requests,
+            &end.answers,
         ]
     }
 
     /// Core's `--guardian` argument and its crash link's, each a flag and its
     /// value.
     #[must_use]
-    pub fn argument(&self) -> String {
+    pub fn argument(&self, end: &CoreEnd) -> String {
         format!(
             "{GUARDIAN} {} {}",
-            listed(&self.linked()),
+            listed(&self.linked(end)),
             self.crash.argument()
         )
     }
@@ -238,6 +249,7 @@ pub struct GuardianLink {
     started: Started,
     exiting: ExitingSignal,
     stops: Stops,
+    requests: CoreEnd,
 }
 
 impl GuardianLink {
@@ -256,7 +268,7 @@ impl GuardianLink {
     /// most once.
     pub unsafe fn take(argument: Option<&str>) -> Result<Self, LinkMiss> {
         // SAFETY: the caller's promise.
-        let [section, started, exiting, quit, replaced] =
+        let [section, started, exiting, quit, replaced, requests, answers] =
             unsafe { take_listed(GUARDIAN, argument) }?;
         let page = Typed::<Page>::map(&Section::of(section)).map_err(LinkMiss::Unmapped)?;
         // Core's page lives as long as Core's process.
@@ -266,13 +278,20 @@ impl GuardianLink {
             started: Started(started),
             exiting: ExitingSignal(exiting),
             stops: Stops { quit, replaced },
+            requests: CoreEnd { requests, answers },
         })
     }
 
     /// Its parts, each to its one owner.
     #[must_use]
-    pub fn into_parts(self) -> (StampWriter, Started, ExitingSignal, Stops) {
-        (self.stamp, self.started, self.exiting, self.stops)
+    pub fn into_parts(self) -> (StampWriter, Started, ExitingSignal, Stops, CoreEnd) {
+        (
+            self.stamp,
+            self.started,
+            self.exiting,
+            self.stops,
+            self.requests,
+        )
     }
 }
 
@@ -288,7 +307,7 @@ mod tests {
     /// the guardian reads, through two mappings of one section.
     #[test]
     fn a_stamp_core_writes_is_the_one_the_guardian_reads() {
-        let link = CoreLink::new(None).expect("a link");
+        let (link, _end) = CoreLink::new(None).expect("a link");
         let section = {
             let mut copy = HANDLE::default();
             // SAFETY: this process's pseudo-handle; no precondition.
@@ -321,7 +340,7 @@ mod tests {
         assert_eq!(link.stamp(), CoreThread::Waiting);
     }
 
-    /// The argument names five distinct open handles; anything else is
+    /// The argument names seven distinct open handles; anything else is
     /// refused before a handle is taken.
     #[test]
     fn a_malformed_argument_is_refused() {
@@ -330,15 +349,17 @@ mod tests {
         assert!(matches!(take(None), Err(LinkMiss::Missing(_))));
         assert!(matches!(take(Some("1,2,3")), Err(LinkMiss::Malformed(..))));
         assert!(matches!(
-            take(Some("4,4,8,12,16")),
+            take(Some("4,4,8,12,16,20,24")),
             Err(LinkMiss::Malformed(..))
         ));
         assert!(matches!(
-            take(Some("a,b,c,d,e")),
+            take(Some("a,b,c,d,e,f,g")),
             Err(LinkMiss::Malformed(..))
         ));
         assert!(matches!(
-            take(Some("999992,999996,1000000,1000004,1000008")),
+            take(Some(
+                "999992,999996,1000000,1000004,1000008,1000012,1000016"
+            )),
             Err(LinkMiss::NotOpen(999_992))
         ));
     }

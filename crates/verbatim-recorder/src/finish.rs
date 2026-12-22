@@ -15,9 +15,9 @@ use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::account::{
-    Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed,
+    ACCOUNT, Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed,
 };
-use verbatim_recording::copying::{LOGS, Rest, stop_finished};
+use verbatim_recording::copying::{LOGS, Rest, stop_saved};
 use verbatim_recording::extra::Extra;
 use verbatim_recording::finalize::{Recorded, exit_codes, finalize, started};
 use verbatim_recording::ids::LogId;
@@ -310,11 +310,7 @@ pub fn finish(
             ..
         } => Ok(()),
     };
-    let written = write_account(
-        token,
-        &Account { by, logs, video },
-        &path.join("recorder.jsonl"),
-    );
+    let written = write_account(token, &Account { by, logs, video }, &path.join(ACCOUNT));
     match (sealed, written) {
         (Err(unsealed), Err(unwritten)) => Err(format!("{unsealed}. {unwritten}")),
         (sealed, written) => sealed.and(written),
@@ -404,7 +400,7 @@ fn exit_of(
 /// be sealed is an error; one sealed with files left over is not, since its
 /// recording is whole.
 pub fn finalize_command(folder: &Path) -> Result<(), String> {
-    let done = folder.join("recorder.jsonl");
+    let done = folder.join(ACCOUNT);
     let finished = || {
         Err(format!(
             "{} is finished already; if its recorder.jsonl says it was not sealed or names files left over, delete that file once the cause is gone and run this again",
@@ -422,7 +418,7 @@ pub fn finalize_command(folder: &Path) -> Result<(), String> {
     if done.exists() {
         return finished();
     }
-    let running = match stop_finished(&folder.join(LOGS)) {
+    let running = match stop_saved(&folder.join(LOGS), LogId::Guardian) {
         Ok(true) => Running::Stopped,
         Ok(false) => Running::Refuse,
         Err(error) => return Err(format!("{}: {error}", folder.display())),
@@ -461,7 +457,7 @@ mod tests {
 
     use verbatim_log::LineKind;
     use verbatim_process::guardian::job::{Access, ProcessHandle};
-    use verbatim_process::recording::args::Level;
+    use verbatim_process::recording::args::RecordingLevel;
     use verbatim_process::recording::link::{RecorderLink, RecorderStart};
     use verbatim_recording::copying::{Copying, LOGS, Rest, copy, frames_file, save_rest};
     use verbatim_recording::ids::LogId;
@@ -948,7 +944,7 @@ mod tests {
         link.stop.set().unwrap();
         let start = RecorderStart {
             folder: folder.path().to_owned(),
-            level: Level::Detailed,
+            level: RecordingLevel::Detailed,
             guardian: ProcessHandle::own().unwrap(),
             ready: link.ready,
             video_running: link.video_running,

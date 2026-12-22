@@ -5,6 +5,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ids::LogId;
+
+/// The account's file in the recording's folder.
+pub const ACCOUNT: &str = "recorder.jsonl";
+
 /// A folder's account.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Account {
@@ -193,7 +198,7 @@ impl LogOutcome {
 }
 
 impl Account {
-    /// What went wrong, for a checker: each log's fault ([`LogOutcome::fault`]), each begun in mid-run, a seal
+    /// What went wrong, for a checker: each log's fault ([`LogOutcome::fault`]), each begun later than the recording, a seal
     /// that failed, a file left over and, at `video`, a join that failed or joined no sound.
     #[must_use]
     pub fn problems(&self, video: bool) -> Vec<String> {
@@ -204,13 +209,25 @@ impl Account {
             }
             Logs::SealedBefore(sealed) => problems.extend(sealed.problems()),
             Logs::Finished { logs, seal } => {
+                // One asked for while Verbatim ran begins in the middle of the
+                // guardian's log, as only it does.
+                let guardian = LogId::Guardian.to_string();
+                let asked_for = logs.iter().any(|log| {
+                    log.log == guardian
+                        && matches!(
+                            log.outcome,
+                            Outcome::Finalized {
+                                before: Some(_),
+                                ..
+                            }
+                        )
+                });
                 for log in logs {
-                    // Every recording a checker reads is asked for at its
-                    // processes' start.
                     if let Outcome::Finalized {
                         before: Some(before),
                         ..
                     } = log.outcome
+                        && !asked_for
                     {
                         let log = &log.log;
                         problems.push(format!("the recording began {before} lines into {log}"));
@@ -249,6 +266,7 @@ impl Account {
 #[cfg(test)]
 mod tests {
     use super::{Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed};
+    use crate::ids::LogId;
 
     fn account(outcome: Outcome, seal: Seal, video: Join) -> Account {
         Account {
@@ -329,6 +347,25 @@ mod tests {
             logs[0].outcome = outcome;
             assert_eq!(lacking.problems(true), [problem]);
         }
+        let mut asked_for = clean.clone();
+        let Logs::Finished { logs, .. } = &mut asked_for.logs else {
+            unreachable!("made finished")
+        };
+        let mid_run = |log: LogId| LogOutcome {
+            log: log.to_string(),
+            outcome: Outcome::Finalized {
+                short: None,
+                before: Some(7),
+                startless: false,
+                exit: "RanOn".to_owned(),
+            },
+        };
+        let core = LogId::Core {
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::MIN,
+        };
+        *logs = vec![mid_run(LogId::Guardian), mid_run(core)];
+        assert_eq!(asked_for.problems(true), Vec::<String>::new());
         let broken = account(
             Outcome::Left("still ran".to_owned()),
             Seal::Failed("a log was left unfinalized".to_owned()),

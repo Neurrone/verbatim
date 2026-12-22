@@ -70,15 +70,15 @@ pub fn rest_file(log: LogId, rest: Rest) -> String {
     format!("{log}.{extension}")
 }
 
-/// Whether every rest of a stop is in `logs`, so that the recording can be
-/// sealed though its processes run on: the guardian saves its own last.
+/// Whether the rest of `log` that a stop saves is in `logs`. Core saves its own
+/// first, so with it the stop has begun, and the guardian last, so with it the
+/// recording can be sealed though its processes run on.
 ///
 /// # Errors
 ///
-/// Whether it did cannot be read.
-pub fn stop_finished(logs: &Path) -> io::Result<bool> {
-    logs.join(rest_file(LogId::Guardian, Rest::Stopped))
-        .try_exists()
+/// Whether it is cannot be read.
+pub fn stop_saved(logs: &Path, log: LogId) -> io::Result<bool> {
+    logs.join(rest_file(log, Rest::Stopped)).try_exists()
 }
 
 /// A file that holds the start region `start` and the ring's bytes `ring`, whose

@@ -14,38 +14,10 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+pub use verbatim_protocol::peer::recording::RecordingLevel;
+
 use super::trace::{InheritedSection, SectionValue};
 use crate::arguments::quote;
-
-/// How much a recording holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Level {
-    /// `detailed`: the logs.
-    Detailed,
-    /// `video`: the logs, with a video of the screen and Verbatim's audio.
-    Video,
-}
-
-impl Level {
-    /// Its name on the command line.
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Detailed => "detailed",
-            Self::Video => "video",
-        }
-    }
-
-    /// The level `name` names.
-    #[must_use]
-    pub fn parse(name: &OsStr) -> Option<Self> {
-        match name.to_str()? {
-            "detailed" => Some(Self::Detailed),
-            "video" => Some(Self::Video),
-            _ => None,
-        }
-    }
-}
 
 /// A launch's recording, as its flags give it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +27,7 @@ pub enum Record {
     /// `--record <level> --record-folder <path>`, the folder made absolute.
     On {
         /// The level.
-        level: Level,
+        level: RecordingLevel,
         /// The folder, absolute.
         folder: PathBuf,
     },
@@ -87,7 +59,7 @@ impl Record {
                 let value = args
                     .next()
                     .ok_or_else(|| Refused(format!("{RECORD} needs a level: detailed or video")))?;
-                let parsed = Level::parse(&value).ok_or_else(|| {
+                let parsed = RecordingLevel::parse(&value).ok_or_else(|| {
                     Refused(format!(
                         "{RECORD} {} is no level: detailed or video",
                         value.display()
@@ -516,7 +488,7 @@ mod tests {
         assert_eq!(
             record,
             Record::On {
-                level: Level::Video,
+                level: RecordingLevel::Video,
                 folder: PathBuf::from(r"C:\r")
             }
         );

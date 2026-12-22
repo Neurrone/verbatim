@@ -42,6 +42,24 @@ pub(super) struct CoreRun {
     pub(super) crash: Crash,
 }
 
+impl CoreRun {
+    /// Writes that this Core runs to the guardian's log.
+    pub(super) fn write_start(&self, lines: Carrier<carrier::Guardian>) {
+        match self.process.created() {
+            Ok(created) => lines.generation(|| GenerationLine::Start {
+                n: self.generation,
+                pid: self.pid,
+                created,
+            }),
+            Err(error) => log::warning!(
+                Category::Processes,
+                %error,
+                "Core's creation time is unread; its generation's start is not recorded"
+            ),
+        }
+    }
+}
+
 /// A dead Core's generation: its job, the wait for it, and what to save of
 /// it once the next Core has started.
 #[derive(Debug)]
@@ -223,6 +241,7 @@ impl Guardian<'_> {
         } = core;
         let ring = link.take_ring();
         drop(link);
+        self.options.recording.withdraw_start();
         let minidump = match crash {
             Crash::Clear => None,
             Crash::Snapshotted { dump, .. } => dump,
@@ -321,6 +340,7 @@ impl Guardian<'_> {
         };
         let ring = link.take_ring();
         drop(link);
+        self.options.recording.withdraw_start();
         // Never at a replacement.
         let traced = matches!(why, End::Hung(_));
         let ring = core_ring(ring, pid, generation);
@@ -404,8 +424,10 @@ impl Guardian<'_> {
         }
     }
 
-    /// The one rule at a generation's end, then what is saved of it, after
-    /// the next Core's start so that its writing does not delay the start.
+    /// The one rule at a generation's end, a recording the dead Core had begun to
+    /// stop ended before it, so that the next Core does not record; then what is
+    /// saved of it, after the next Core's start so that its writing does not delay
+    /// the start, and at last that recording's seal, which lists its dump.
     fn generation_gone(
         &mut self,
         gone: GenerationGone,
@@ -414,8 +436,13 @@ impl Guardian<'_> {
         instance: &Instance,
         now: Duration,
     ) -> Next {
+        let stopped =
+            (saves.recorded()).and_then(|core| self.options.recording.finish_stop_of(core));
         let next = self.after_gone(gone, then, instance, now);
         self.write_saves(saves);
+        if let Some(stopped) = stopped {
+            stopped.seal(&mut self.dumps, None);
+        }
         next
     }
 
@@ -469,16 +496,17 @@ impl Guardian<'_> {
             section: ring.as_ref().map(trace::SectionValue::of),
         };
         let started = (|| {
-            let link = CoreLink::new(ring)?;
+            let (link, end) = CoreLink::new(ring)?;
             let job = GenerationJob::create()?;
-            let mut arguments = std::ffi::OsString::from(link.argument());
+            let mut arguments = std::ffi::OsString::from(link.argument(&end));
             arguments.push(format!(" {GENERATION} {generation}"));
             if extensions == Extensions::Off {
                 arguments.push(" --extensions-off");
             }
             arguments.push(recording.arguments());
             arguments.push(trace::dumps_argument(&self.options.dumps));
-            let (process, pid) = job.start(&self.options.core, &arguments, &link.inherited())?;
+            let (process, pid) =
+                job.start(&self.options.core, &arguments, &link.inherited(&end))?;
             let pid = NonZeroU32::new(pid)
                 .ok_or_else(|| io::Error::other("Core's process id reads as 0"))?;
             Ok::<_, io::Error>(CoreRun {
@@ -501,24 +529,7 @@ impl Guardian<'_> {
                     ?recording,
                     "Core is starting"
                 );
-                let pid = core.pid;
-                match core.process.created() {
-                    Ok(created) => {
-                        self.options
-                            .recording
-                            .lines()
-                            .generation(|| GenerationLine::Start {
-                                n: generation,
-                                pid,
-                                created,
-                            });
-                    }
-                    Err(error) => log::warning!(
-                        Category::Processes,
-                        %error,
-                        "Core's creation time is unread; its generation's start is not recorded"
-                    ),
-                }
+                core.write_start(self.options.recording.lines());
                 let GenerationGone { .. } = gone;
                 Next::Go(Phase::Starting {
                     core,

@@ -18,7 +18,7 @@ use super::{GUARDIAN, Guardian, Names, core, pid_of, quit};
 #[link(name = "ntdll")]
 unsafe extern "system" {
     /// Reads one class of a process's facts.
-    fn NtQueryInformationProcess(
+    pub fn NtQueryInformationProcess(
         process: HANDLE,
         class: i32,
         read: *mut c_void,

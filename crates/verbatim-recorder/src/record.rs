@@ -7,7 +7,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::{Duration, Instant};
 
 use verbatim_log::{self as log, Category};
-use verbatim_process::recording::args::Level;
+use verbatim_process::recording::args::RecordingLevel;
 use verbatim_process::recording::link::{RecorderStart, RecordingEnd, wait_end};
 use verbatim_recording::account::{By, Join};
 use verbatim_win32::token::Token;
@@ -40,8 +40,8 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
     let token = Token::take(&folder.join("recorder.jsonl.part"), true)
         .map_err(|error| format!("the folder's token could not be taken: {error}"))?;
     let capture = match level {
-        Level::Detailed => None,
-        Level::Video => Some(video::start(
+        RecordingLevel::Detailed => None,
+        RecordingLevel::Video => Some(video::start(
             &folder,
             video_running,
             left(Instant::now(), VIDEO_START_LIMIT),
@@ -103,7 +103,7 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
     // Finishing has no bound: the video is stopped and joined and the logs
     // finalized and sealed, however long each takes.
     finish(finalized, token, by, |folder| match level {
-        Level::Video => crate::join::join(folder),
-        Level::Detailed => Join::NotAtThisLevel,
+        RecordingLevel::Video => crate::join::join(folder),
+        RecordingLevel::Detailed => Join::NotAtThisLevel,
     })
 }

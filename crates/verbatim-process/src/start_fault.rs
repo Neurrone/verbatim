@@ -30,17 +30,20 @@ pub enum Taker {
     Listener,
     /// An outpost: `outpost:`.
     Outpost,
+    /// The recording process: `recorder:`.
+    Recorder,
     /// A synthesizer host: `synth:`.
     Synth,
 }
 
 impl Taker {
     /// Every taker.
-    const EVERY: [Self; 5] = [
+    const EVERY: [Self; 6] = [
         Self::Core,
         Self::Guardian,
         Self::Listener,
         Self::Outpost,
+        Self::Recorder,
         Self::Synth,
     ];
 
@@ -52,6 +55,7 @@ impl Taker {
             Self::Guardian => "guardian",
             Self::Listener => "listener",
             Self::Outpost => "outpost",
+            Self::Recorder => "recorder",
             Self::Synth => "synth",
         }
     }

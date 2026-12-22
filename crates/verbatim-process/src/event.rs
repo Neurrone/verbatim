@@ -83,6 +83,12 @@ impl Event {
     }
 }
 
+impl AsRawHandle for Event {
+    fn as_raw_handle(&self) -> std::os::windows::io::RawHandle {
+        self.handle.as_raw_handle()
+    }
+}
+
 /// Sets the named event `name`, which another process made: opened for
 /// setting alone, set, and closed, as the end-to-end harness's readiness
 /// event is set once Verbatim is ready.

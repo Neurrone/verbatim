@@ -14,6 +14,7 @@ name = "verbatim-guardian"
 path = "src/main.rs"
 
 [dependencies]
+serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-i18n.workspace = true
 verbatim-model.workspace = true
@@ -24,7 +25,6 @@ verbatim-win32.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-serde_json.workspace = true
 verbatim-control.workspace = true
 verbatim-recording-db.workspace = true
 verbatim-scenario.workspace = true

@@ -8,12 +8,14 @@
 //!   handles the guardian holds.
 //! - [`pipe`]: the instance pipe, the guardian's server end and a launch's
 //!   client end.
+//! - [`requests`]: the private pipe Core asks for a recording on.
 //! - [`window`]: the guardian's hidden window and its one wait, the screen
 //!   reader flag and the clock the guardian judges by.
 
 pub mod job;
 pub mod page;
 pub mod pipe;
+pub mod requests;
 pub mod window;
 
 use crate::raw;

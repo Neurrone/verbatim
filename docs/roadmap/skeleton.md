@@ -116,7 +116,7 @@ Next action: the remaining steps of [recording by copying the ring](../design/re
  - [x] Every `--record` run uses it. Built: a8f6fb53e through 112527ce2.
  - [x] A recording that begins mid-run, on the spans of complete recordings: what a process copies, its loading and its replay. The request comes with Core's states.
  - [x] A recording that ends while its processes run on: how each log says that it ended there, the recording process's event for it, and its sealing.
- - [ ] The guardian's pipe to Core and its states.
+ - [x] The guardian's pipe to Core and its states: a recording starts and stops as Core asks on the pipe, which Core does not do yet.
  - [ ] Core's states, the readers' two messages, the control requests `StartRecording` and `StopRecording`, and the speech.
    - Stopping is for Claude's own use, the end-to-end runner's among it (2026-12-21).
    - Verbatim speaks at every start and stop of a recording, by the control plane, the GUI or a command (2026-12-21).

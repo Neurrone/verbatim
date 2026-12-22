@@ -81,6 +81,11 @@ crates/verbatim-process/src/error_reporting.rs 1
 # reason: the Core page is memory shared between Core and its guardian, the
 # busy stamp its design names (books/dev/src/reference/adr/0010-the-guardian.md).
 crates/verbatim-process/src/guardian/page.rs 3
+# reason: the guardian's thread and the thread that waits for a stopped
+# recording's seal each write a whole answer to Core's one pipe, so its writer is
+# behind a lock; each request reaches it weakly, so that the pipe's close is the
+# answer of those still held (docs/design/recording-by-copying-the-ring.md, 12).
+crates/verbatim-process/src/guardian/requests.rs 2
 # reason: the window procedure and the console-close handler are called by
 # Windows with nothing of the guardian's, so the session messages they turn
 # into values, and the handlers, are handed over through thread-local and

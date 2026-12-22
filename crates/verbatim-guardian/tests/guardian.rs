@@ -73,6 +73,10 @@ mod removed;
 #[path = "guardian/mid_run.rs"]
 mod mid_run;
 
+/// Recordings that start and stop while Verbatim runs.
+#[path = "guardian/asked.rs"]
+mod asked;
+
 /// Whether a recorded run is kept as its scenario's recording.
 #[path = "guardian/kept.rs"]
 mod kept;

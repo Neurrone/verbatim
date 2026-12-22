@@ -40,7 +40,7 @@ use super::{GUARDIAN, Names, bound};
 
 /// The section's size, whose ring, 512 KiB of it, holds all that Core writes as it
 /// starts, about half of that, and falls due a checkpoint for each half.
-const COPIED_RING: &str = "1048576";
+pub const COPIED_RING: &str = "1048576";
 
 /// How many times Core is asked whether it is idle: enough that each process
 /// writes a root part.
@@ -403,14 +403,14 @@ fn replays(begins: Begins, mut folder: Folder) {
 }
 
 /// Holds that `folder` passes every check from its Core's first start point, each
-/// reader with none listed, of which there is one.
-fn passes(begins: Begins, folder: Folder) {
+/// reader with none listed, and gives those.
+pub fn passes(begins: &impl std::fmt::Debug, folder: Folder) -> BTreeSet<LogId> {
     let core = folder.logs.iter().find(|log| is_core(log));
-    let base = start_points(core.expect("Core's log")).first().copied();
+    let core = core.expect("Core's log");
+    let base = core.lacks.and_then(|_| start_points(core).first().copied());
     let unrun = folder.logs.iter().filter(|log| is_reader(log));
     let unrun = unrun.filter(|log| startless(log)).map(|log| log.id);
     let unrun: BTreeSet<LogId> = unrun.collect();
-    assert!(!unrun.is_empty(), "{begins:?}");
     let checked = checked(folder);
     assert_eq!(checked.base, base, "{begins:?}");
     let not_run = checked.not_run.iter().map(|each| each.reader);
@@ -419,6 +419,7 @@ fn passes(begins: Begins, folder: Folder) {
         .outcome
         .unwrap_or_else(|why| panic!("{begins:?}: {why}"));
     assert_eq!(listed.departures, Vec::<String>::new(), "{begins:?}");
+    unrun
 }
 
 /// Holds that `folder` says its Core has no start point.
@@ -532,7 +533,7 @@ fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
     // too late to.
     each_form_is_missed_after_its_start(&run.recording(core(last, None)));
     let late = core(last, Some(past));
-    passes(late, run.recording(late));
+    assert!(!passes(&late, run.recording(late)).is_empty());
 
     // Every process ends soon after the start: with a root part of Core's by then and
     // readers launched since, and with none.

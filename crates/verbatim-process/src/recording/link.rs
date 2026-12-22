@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::WAIT_OBJECT_0;
 use windows::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 
-use super::args::Level;
+use super::args::RecordingLevel;
 use crate::arguments::quote;
 use crate::guardian::job::{ProcessHandle, start_outside_jobs};
 use crate::signal::Signal;
@@ -72,7 +72,7 @@ impl RecorderLink {
         &self,
         exe: &Path,
         folder: &Path,
-        level: Level,
+        level: RecordingLevel,
     ) -> std::io::Result<(ProcessHandle, u32)> {
         let inherited = [
             self.guardian.handle().owned(),
@@ -102,7 +102,7 @@ pub struct RecorderStart {
     /// The recording's folder.
     pub folder: PathBuf,
     /// Its level.
-    pub level: Level,
+    pub level: RecordingLevel,
     /// The guardian's process, opened to be waited on.
     pub guardian: ProcessHandle,
     /// Set once the token is held and the video runs or failed.
@@ -190,7 +190,8 @@ impl RecorderCommand {
                 handles_flag,
                 handles,
             ] if folder_flag == FOLDER && level_flag == LEVEL && handles_flag == HANDLES => {
-                let level = Level::parse(level).ok_or_else(|| refused("an unknown level"))?;
+                let level =
+                    RecordingLevel::parse(level).ok_or_else(|| refused("an unknown level"))?;
                 let values: Vec<usize> = handles
                     .to_str()
                     .ok_or_else(|| refused("handles that are not Unicode"))?

@@ -167,7 +167,10 @@ pub fn run_core(
         dumps,
     } = start;
     fault.hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
-    let (stamp, started, exiting, stops) = link.into_parts();
+    // Core's end of the pipe it asks for a recording on, held while Core runs.
+    // Nothing asks yet: that is step 6 of
+    // `docs/design/recording-by-copying-the-ring.md`.
+    let (stamp, started, exiting, stops, _requests) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting);
     let core_thread = watched.reader();
     let control = (pipe.as_str(), ready, keyboard);

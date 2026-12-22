@@ -6,7 +6,8 @@
 //! session. It judges Core's thread by the Core activity limit
 //! (`verbatim_model::CORE_ACTIVITY_LIMIT`) from Core's start, and takes
 //! `--record <detailed|video> --record-folder <folder>`, which records the
-//! run.
+//! run. It also starts and stops a recording as Core asks on their private pipe
+//! (`recording.rs`).
 //!
 //! It is `verbatim-guardian.exe` while `verbatim-app` builds
 //! `verbatim.exe` (Claude, 2026-12-09); its image check compares the
@@ -180,12 +181,12 @@ fn main() -> ExitCode {
             %error, "the console's close cannot clear the screen reader flag"
         );
     }
-    let options = Options {
+    let options = |recording| Options {
         core: folder.join(CORE),
         dumps: test_setting(TEST_DUMPS).map_or_else(|| folder.join("dumps"), PathBuf::from),
         recording,
     };
-    let ended = run::run(pipe, options);
+    let ended = recording.and_then(|recording| run::run(pipe, options(recording)));
     clear_flag();
     let code = match ended {
         Ok(()) => ExitCode::SUCCESS,

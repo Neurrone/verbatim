@@ -19,6 +19,7 @@ pub mod position;
 mod program;
 pub mod properties;
 mod read;
+pub mod recording;
 pub mod reference;
 mod rules;
 pub mod set;
