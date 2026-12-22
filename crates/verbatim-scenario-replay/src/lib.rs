@@ -657,6 +657,8 @@ fn lost(processes: &[Rc<Process>], judge: &mut Judge) {
 /// no more, though it took a later one, was lost inside it. A reader's root
 /// takes a message at its `receive`, Core's thread at the `take` that names its
 /// pipe thread's `receive`. Past lost lines, the next one taken may be any.
+/// And each message a reader read on a pipe that is not its own, as where a log
+/// was put with another Core's.
 fn passed_over(process: &Process) -> Vec<String> {
     let core = matches!(process.id, LogId::Core { .. });
     let window = process.window_start();
@@ -683,6 +685,9 @@ fn passed_over(process: &Process) -> Vec<String> {
             }
         };
         if let Some(at) = read(line) {
+            if !core && at.pipe.child != process.id {
+                found.push(format!("it read a message on {}'s pipe", at.pipe.child));
+            }
             next.entry(at.pipe).or_insert(Some(at.place.get()));
         }
         let taken = if core {
