@@ -300,6 +300,12 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
         self.reader.dump()
     }
 
+    /// The number of the next worker it starts.
+    #[must_use]
+    pub const fn next_worker(&self) -> u64 {
+        self.reader.crew.next_worker()
+    }
+
     /// The workers it abandoned, whose calls had not returned: each is
     /// still to be sent its end.
     pub fn abandoned_workers(&self) -> impl Iterator<Item = WorkerId> {

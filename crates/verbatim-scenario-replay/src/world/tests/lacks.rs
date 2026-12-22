@@ -523,19 +523,20 @@ fn what_a_callback_hands_on_is_matched_inside_its_call() {
 }
 
 /// A reader's own end is held against its main thread's `over` line: the same
-/// code is no difference, another is a miss, and with none, as where the process
+/// is no difference, another code or reason is a miss, and with none, as where the process
 /// was killed, the end is a note.
 #[test]
 fn a_readers_own_end_is_held_against_its_over_line() {
     for (over, found) in [
-        (Some(3), (0, 0, 0)),
-        (Some(0), (1, 0, 0)),
+        (Some((3, "its end")), (0, 0, 0)),
+        (Some((0, "its end")), (1, 0, 0)),
+        (Some((3, "another")), (1, 0, 0)),
         (None, (0, 0, 1)),
     ] {
         let (turns, judge) = over_log(log_of(outpost(1), threads::MAIN, |recorder| {
             recorder.input();
-            if let Some(code) = over {
-                let why = "its end".to_owned();
+            if let Some((code, why)) = over {
+                let why = why.to_owned();
                 recorder.line(&Kind::Over(Over::Reader { code, why }));
             }
         }));
@@ -544,7 +545,8 @@ fn a_readers_own_end_is_held_against_its_over_line() {
         let take = world.process().lines.iter().position(is_take).unwrap();
         let thread = world.process().thread_of(take).unwrap();
         world.enter(thread, take);
-        world.reader_ended(3, ("the outpost", "its defect".to_owned()));
+        let why = "its end".to_owned();
+        world.ended("the outpost", &Over::Reader { code: 3, why });
         assert_eq!(counts(&judge), found, "over {over:?}");
     }
 }

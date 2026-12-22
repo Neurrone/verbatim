@@ -47,16 +47,6 @@ pub(crate) struct Fake {
     opened: u64,
 }
 
-/// What a [`Fake`] whose windows are all gone says it opened.
-const NO_WINDOW: u64 = u64::MAX;
-
-impl Fake {
-    /// One whose windows are all gone.
-    pub(crate) const fn without_windows() -> Self {
-        Self { opened: NO_WINDOW }
-    }
-}
-
 impl Objects for Fake {
     type Element = u32;
     type Range = u32;
@@ -107,7 +97,7 @@ impl ProcessApi for Fake {
 /// 5 in process 7, its own root and root owner.
 impl WindowsApi for Fake {
     fn is_window(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
-        Ok(self.opened != NO_WINDOW && (*window == DESKTOP || *window == FRONT))
+        Ok(*window == DESKTOP || *window == FRONT)
     }
 
     fn class_name(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {

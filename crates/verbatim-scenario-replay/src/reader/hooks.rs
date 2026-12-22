@@ -28,9 +28,9 @@ pub enum Hooks {
     /// Set, their sinks kept by the world under each hook's id, each handing
     /// the root what it heard.
     Set,
-    /// Not all of them: Windows refused one, as the recording holds, or the
-    /// recording lacks one, which was judged. The reader ended before its
-    /// root's start.
+    /// Not all of them: Windows refused one, as the recording holds, the
+    /// recording lacks one, which was judged, or it holds no event thread. The
+    /// reader ended before its root's start.
     Unset,
 }
 
@@ -129,16 +129,16 @@ pub(super) fn hook_sink(
 
 /// Sets the listener's hooks over the recording, from the start of its
 /// event thread, with the live hooks' sinks, and gives each hook's event
-/// and recorded id, which its root holds. A log with no event thread, a
-/// test's of the main thread alone, sets none, so a callback of a hook
-/// there is a miss at its delivery.
+/// and recorded id, which its root holds. A log with no event thread is of a
+/// listener that ended before it, so what its main thread did after its start is
+/// a miss.
 pub(super) fn set_listener_hooks(
     world: &Rc<RefCell<World>>,
     traces: &Rc<EventTraces>,
     handed: &Handed<FromListener>,
 ) -> (Hooks, Vec<DesktopHook>) {
-    let Some(thread) = world.borrow().process().named(threads::EVENTS) else {
-        return (Hooks::Set, Vec::new());
+    let Some(thread) = world.borrow().named(threads::EVENTS) else {
+        return (Hooks::Unset, Vec::new());
     };
     world.borrow_mut().from_start(thread);
     let mut api = Replayed::new(Turns(Rc::clone(world)));

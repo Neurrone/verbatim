@@ -58,12 +58,11 @@ impl Replaying {
     pub(super) fn read_back(&mut self, take: &Take, message: Option<FromChild>) -> Option<Waking> {
         match take {
             Take::Line(number) => {
-                let place = self.world.borrow().process().place(number.get());
-                let Some(place) = place else {
-                    self.wrong(format_args!("a take of line {number}, which the log lacks"));
-                    return None;
+                let named = {
+                    let world = self.world.borrow();
+                    world.numbered(*number).map(|(_, kind)| kind.clone())
                 };
-                match self.line(place) {
+                match named {
                     Some(Kind::Receive(receive)) => self.received(&receive, message),
                     Some(Kind::Send(Sent::Hand { item: json, .. })) => {
                         let item = self.parsed("an item", json.text())?;
@@ -71,7 +70,7 @@ impl Replaying {
                     }
                     Some(_) | None => {
                         self.wrong(format_args!(
-                            "a take of line {number}, which is no hand-off"
+                            "a take of line {number}, which the log holds no hand-off at"
                         ));
                         None
                     }

@@ -63,8 +63,9 @@ impl Replay {
     }
 
     /// Breaks the one rule on purpose: the restored reader reads `again`, a
-    /// message of Core's it read before its root part. A reader that did not
-    /// restore, which is listed, reads nothing.
+    /// message of Core's it read before its root part, in the turn that part
+    /// begins, as [`crate::core::Core::take_again`] has Core. A reader that did
+    /// not restore, which is listed, reads nothing.
     pub(crate) fn read_again(&mut self, again: Again) {
         let (log, place) = (again.log(), again.place());
         let Some(at) = self.processes.iter().position(|process| process.id == log) else {
@@ -73,16 +74,20 @@ impl Replay {
         let Some(process) = self.processes.get(at).map(Rc::clone) else {
             return;
         };
-        let (Some(thread), Some(Kind::Receive(receive))) = (
-            process.thread_of(place),
+        let (Some(ReaderFrom::Checkpoint(start)), Some(world), Some(Kind::Receive(receive))) = (
+            self.readers_at.get(&at),
+            self.worlds.get(at),
             process.lines.get(place).map(|line| &line.kind),
         ) else {
             return;
         };
-        let Some(reader) = self.readers.get_mut(&at) else {
+        let (Some(reader), Some(thread)) =
+            (self.readers.get_mut(&at), process.thread_of(start.root))
+        else {
             return;
         };
-        let written = reader.read((thread, place), receive.item.text().as_bytes());
+        world.borrow_mut().enter(thread, start.root);
+        let written = reader.read_again(receive.item.text().as_bytes());
         self.written(at, written);
     }
 }

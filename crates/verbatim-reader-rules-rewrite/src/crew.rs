@@ -371,6 +371,12 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
         Ok(Quiet::minted())
     }
 
+    /// The number of the next worker it starts, each one's greater than the last.
+    #[must_use]
+    pub const fn next_worker(&self) -> u64 {
+        self.next
+    }
+
     /// The abandoned workers, whose calls had not returned.
     pub fn abandoned_workers(&self) -> impl Iterator<Item = WorkerId> {
         self.abandoned.keys().copied()

@@ -49,7 +49,7 @@ About which line answers:
 9. A call, by equality among the turn's unused ones: the thread's next line, equal in kind and arguments.
 10. A clock read, by the next `clock` line past others: the thread's next line.
 11. A hand-off, by route or by content: the thread's next line, on the same route. Other content there is a departure.
-12. A `send` from outside a turn, by its content: the route on its line, which its item's type names, never the code that sends it. A route is a turn's or it is from outside (`Route::outside`), so no second mark is written. Every post to Core's inbox is from outside, the ones that Core's thread makes for something that only Windows knows among them, and the words a sound's theme gives it, which speech numbers, have a route of their own.
+12. A `send` from outside a turn, by its content: the route on its line, which its item's type names, never the code that sends it. A route is a turn's or it is from outside (`Route::outside`), so no second mark is written. Every post to Core's inbox is from outside, the ones that Core's thread makes for something that only Windows knows among them, and the words a sound's theme gives it, which speech numbers, have a route of their own, as has a worker's word that Windows refused its start.
 13. The gate's refusal, a dropped callback and a failed write, by what is absent: the next line. `refused` says why.
 
 About time and order:
@@ -60,11 +60,11 @@ About time and order:
 Values that only look valid:
 
 16. A `take` whose replayed sender made nothing: a miss at the `take`, which then goes on with the recorded content, as Core goes on past a listed mismatch. Before a start point, or from a thread not run, the recorded content is the input and nothing is listed.
-17. A listener's log with no event thread: a miss.
+17. A listener's log with no event thread: its root is not started, so anything its main thread did after its start is a miss.
 18. An error kind this build does not know, or an item that does not serialize: a miss.
 19. The first message a receiver took, taken for its pipe's first: a whole log's pipes begin at place 1.
 20. A frame that is not JSON, replayed from another form: its bytes are kept.
-21. Whether a worker with no part had been left: the root's saved state.
+21. Whether a worker with no part had been left: the number of the next worker in the root's saved state. One not below it is started by the re-run root; any other was let go before.
 22. The part a root part means, the first of its name after it: `Part::Worker` and `Part::Registrations` name their root part by its line number.
 23. A thread's role, worked out from its holding a `delivered` line: the name on its `thread` line, one of `verbatim_recording::threads` for each thread the replay runs again, the event thread among them; for a thread whose `thread` line the log does not hold, the first root part's table of threads, which repeats that line. A thread with no such name is Windows' own, and its opener, `delivered`, says that it calls back. A role beside the name would hold one fact twice.
 
@@ -72,7 +72,7 @@ Failures that have no line become openers, in the `halt` line. How a child's pip
 
 ## The types
 
-- **The loader parses each thread into spans once.** The close is one value: `Next`, `Over(why)`, `Ended`, `Panicked` or `LogEnds`. A bracket that does not match is refused as the log is loaded.
+- **The loader parses each thread into spans once.** The close is one value: `Next`, `Over(why)`, `Ended`, `Panicked` or `LogEnds`. A bracket that does not match is refused as the log is loaded. So is a clock that goes back on one thread.
 - **`Cursor`, in a private module of its own, is the only way to a line.** There is one for each thread, over the index of its process's lines. Its one operation takes the kind wanted and gives the next line as that kind. Another kind or other content is a miss; at the log's end what is asked is a note that the recording ends there. Either ends that thread's replay, so a miss is listed once and everything asked later is `Missed`. It has no peek, no index and no way to another thread's lines.
 - **A line written only where something happened** (`refused`, a failed write's `unwritten`) is asked for by that kind, and the cursor moves only if it is next. Leaving one unasked is a miss at the next thing asked.
 - **It passes over** what no replayed code makes, by one exhaustive `match`: `copy`, `release` and `key` lines, `outside` sends, the recorder's own lines, and those of speech, audio and the guardian. A saved part is passed over only between two turns.
@@ -132,6 +132,8 @@ Start points, abandoned workers, a line after a part, a callback that panicked i
 - The order of two processes' lines with no message between them.
 - What the control plane was answered, which is not recorded: no user hears it and no step reads it.
 
+**Limits.** A thread the replay does not run, such as Core's launcher, its pipe threads and speech's, is held only to the loader's rules and to its acts. A run under a start fault that ends Core as it leaves, `core:crash-at-exit` or `core:fast-fail-at-exit`, does not replay: the fault's call is a line the replay never makes, a miss.
+
 **Accepted cost.** A build that stops making a read is a miss, after which that thread's replay stops, until the scenario is recorded again. A build that adds, moves or changes a call is one already.
 
 ## The steps
@@ -144,7 +146,7 @@ Each lands alone, with main green and no interim code. Sizes are estimates witho
 2. **The format, all its changes together.** Built, as recording format 22. The lines above, the loader's check of the spans, and the lines' places in the database. The replay reads the facts it needs in place of inferences 12, 14, 22 and 23, and a nested callback's call in place of its position.
    - Files: `verbatim-recording-line`; `turn.rs`, `callback.rs`, `carrier.rs` and `route.rs`; `verbatim-recording`; `verbatim-recording-db`; the shells. About 1,650 added, 510 removed, their comments among them.
    - Tests: what each thread's log ends with in real runs, at a quit, a killed reader, a crash of Core's, a contained panic then a crash, and a panic on Core's thread and beside it; each `halt`, live then replayed; the close that a caught panic and a nested callback each leave; `compile_fail` for an input after `over`.
-3. **The cursor.** Built, in `verbatim-scenario-replay`'s `world/cursor.rs`. No format change.
+3. **The cursor.** Built, in `verbatim-scenario-replay`'s `world/cursor.rs`, with recording format 23, whose one change is a route for the word of a worker that could not start.
    - Tests: the cursor's own, over small logs: another kind, other content, a line too many, a line missing and the log's end; a real run's logs cut at each line.
 4. **The removal test,** about 150 lines, all test. It takes every line, one at a time, out of a small real run, and one of each form out of a scenario's recording, as if it had never been written. Each must be refused, be a miss or a departure, or end the recording. At most 5 seconds.
    - Only `copy`, `release`, speech and device lines may go unreported. A saved part that a root part names must be refused.

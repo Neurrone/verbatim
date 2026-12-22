@@ -213,9 +213,10 @@ where
 {
     fn route(&self) -> verbatim_windows_calls::api::route::Route {
         match self {
-            Self::Completed(..) | Self::Panicked(_) | Self::Unstarted(..) => {
+            Self::Completed(..) | Self::Panicked(_) => {
                 verbatim_windows_calls::api::route::Route::WorkerToRoot
             }
+            Self::Unstarted(..) => verbatim_windows_calls::api::route::Route::UnstartedWorker,
             Self::RegistrationPanicked | Self::Answered(_) => {
                 verbatim_windows_calls::api::route::Route::RegistrationToRoot
             }
@@ -908,12 +909,25 @@ pub fn exit_code(ending: &Ending) -> ReaderEnd {
 }
 
 /// What the `over` line of the main thread says of a reader that ends for
-/// `ending`, with `end`.
+/// `ending`, with `end`: the same for the live one and for the one a replay ends
+/// by the lines it wrote, so an I/O error by its text, which its line keeps.
 #[must_use]
 pub fn over(ending: &Ending, end: ReaderEnd) -> Over {
+    let why = match ending {
+        Ending::PipeFailed(error) => format!("PipeFailed({error})"),
+        Ending::WriteFailed(error) => format!("WriteFailed({error})"),
+        Ending::Port(error) => format!("Port({error})"),
+        Ending::Root(_)
+        | Ending::PipeEnded
+        | Ending::Undecoded(_)
+        | Ending::WorkerUnstarted(..)
+        | Ending::Panicked(_)
+        | Ending::Defect(_)
+        | Ending::Unread(_) => format!("{ending:?}"),
+    };
     Over::Reader {
         code: end.code(),
-        why: format!("{ending:?}"),
+        why,
     }
 }
 

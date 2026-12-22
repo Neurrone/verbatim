@@ -249,9 +249,8 @@ where
         match stopped {
             Stopped::PipeClosed | Stopped::Ends(Ending::Unread(_)) => {}
             Stopped::Ends(ending) => {
-                let code = shell::exit_code(&ending).code();
-                let why = (R::Sent::NAME, format!("{ending:?}"));
-                self.world.borrow_mut().reader_ended(code, why);
+                let over = shell::over(&ending, shell::exit_code(&ending));
+                self.world.borrow_mut().ended(R::Sent::NAME, &over);
                 if !matches!(
                     ending,
                     Ending::Defect(_) | Ending::Panicked(PanickedOn::Registration)
@@ -321,6 +320,11 @@ where
         if !self.world.borrow_mut().enter(thread, place) {
             return Vec::new();
         }
+        self.given(body)
+    }
+
+    /// Its root takes `body` in the turn the world is in.
+    fn given(&mut self, body: &[u8]) -> Written {
         // The recording, not a count here, checks its place on the pipe.
         let mut uncounted = NonZeroU32::MIN;
         let frames = Frames::read(&mut uncounted, vec![body.to_vec()]);
@@ -439,8 +443,16 @@ where
 
     /// [`Reader::end_registrations`].
     fn end_registrations(&mut self) {
-        if self.life == Life::Ended && self.world.borrow_mut().enter_end() {
+        let mut world = self.world.borrow_mut();
+        if !world.enter_end() {
+            return;
+        }
+        if self.life == Life::Ended {
+            drop(world);
             self.bench.end_registrations();
+        } else if world.root_stopped() {
+            // Its end follows from the root's, which was judged.
+            world.leave();
         }
     }
 
@@ -554,8 +566,8 @@ where
     /// The number of the line the take at `place` names.
     fn names(&self, place: usize) -> Option<NonZeroU64> {
         let world = self.world.borrow();
-        match world.process().lines.get(place).map(|line| &line.kind) {
-            Some(Kind::Take(Take::Line(number))) => Some(*number),
+        match world.opener(place) {
+            Some((_, Kind::Take(Take::Line(number)))) => Some(*number),
             _ => None,
         }
     }
@@ -563,7 +575,7 @@ where
     /// The place of the `send` the take at `place` names.
     fn sent_by(&self, place: usize) -> Option<usize> {
         let number = self.names(place)?;
-        self.world.borrow().process().place(number.get())
+        self.world.borrow().numbered(number).map(|(sent, _)| sent)
     }
 
     /// Hands what the thread of the current turn made to the root, by that
@@ -743,6 +755,15 @@ impl Reader {
         }
     }
 
+    /// Its root, just restored, takes Core's message `body` once more, in the turn
+    /// its root part's line begins ([`crate::Options::deliver_again`]).
+    pub(crate) fn read_again(&mut self, body: &[u8]) -> Written {
+        match self {
+            Self::Listener(reading, _) => reading.given(body),
+            Self::Outpost(reading) => reading.given(body),
+        }
+    }
+
     /// Its main thread's turn at its line at `place` on `thread`, whose
     /// kind is `kind`: the failure of a write in flight where the line is
     /// its `unwritten` line, its root's end where it is a `halt`, its root's own timer where it is the timer's
@@ -820,12 +841,7 @@ impl Reader {
             Self::Listener(reading, _) => Rc::clone(&reading.world),
             Self::Outpost(reading) => Rc::clone(&reading.world),
         };
-        let line = world
-            .borrow()
-            .process()
-            .lines
-            .get(place)
-            .map(|line| line.kind.clone());
+        let line = world.borrow().opener(place).map(|(_, kind)| kind.clone());
         let Some(Kind::Delivered(delivered)) = line else {
             return;
         };

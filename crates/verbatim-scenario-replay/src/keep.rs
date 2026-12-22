@@ -60,6 +60,9 @@ pub enum Refusal {
     Cut(LogId),
     /// This log could not be written further, with the error.
     Stopped(LogId, String),
+    /// This log says that its process quit, and the thread that says so did not
+    /// end its loop, which it does first.
+    Unended(LogId),
     /// Lines are missing from this log, before the line of this number.
     Lost(LogId, u64, u64),
     /// It holds no log of the guardian's.
@@ -91,6 +94,9 @@ impl Display for Refusal {
             ),
             Self::Cut(log) => write!(f, "{log} is cut before its process's end"),
             Self::Stopped(log, why) => write!(f, "{log} could not be written further: {why}"),
+            Self::Unended(log) => {
+                write!(f, "{log} says that it quit, but not that its loop was over")
+            }
             Self::Lost(log, n, lost) => write!(f, "{log}, line {n}: {lost} lines lost before it"),
             Self::NoGuardian => f.write_str("it holds no log of the guardian's"),
             Self::CoreUnlogged(generation, pid) => {
@@ -190,9 +196,20 @@ fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
         if !matches!(log.ending, Ending::Finalized { .. }) || log.lines.iter().any(cut) {
             refused.push(Refusal::Cut(log.id));
         }
+        let mut over = Vec::new();
         for numbered in &log.lines {
             let n = numbered.n.get();
             let kind = &numbered.line.kind;
+            if matches!(kind, Kind::Over(_)) {
+                over.push(numbered.line.th);
+            }
+            // The guardian has no such loop.
+            if matches!(kind, Kind::Stopped(stopped) if stopped.why == StopWhy::Quit)
+                && log.id != LogId::Guardian
+                && !over.contains(&numbered.line.th)
+            {
+                refused.push(Refusal::Unended(log.id));
+            }
             if let Kind::Gap(gap) = kind {
                 refused.push(Refusal::Lost(log.id, n, gap.lost.get()));
             }

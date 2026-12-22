@@ -425,17 +425,17 @@ impl Replay {
             Dir::ToCore => id == at.pipe.child,
             Dir::ToChild => matches!(id, LogId::Core { .. }),
         };
-        let Some(sender) = self.processes.iter().position(|process| sends(process.id)) else {
+        let mut processes = self.processes.iter().enumerate();
+        let Some((sender, process)) = processes.find(|(_, process)| sends(process.id)) else {
             return;
         };
         if self.unrun(sender) {
             return;
         }
-        let mut world = self.shared(sender).borrow_mut();
-        let mut lines = world.process().lines.iter();
+        let mut lines = process.lines.iter();
         let sent = |line: &Line| matches!(&line.kind, Kind::Send(Sent::Pipe(sent)) if *sent == at);
         if let Some(place) = lines.position(sent) {
-            world.unmade(place);
+            self.shared(sender).borrow_mut().unmade(place);
         }
     }
 

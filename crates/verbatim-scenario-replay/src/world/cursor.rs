@@ -25,7 +25,7 @@ use verbatim_windows_calls::object::ObjectId;
 
 use crate::caught::{self, Caught};
 use crate::judge::{Judge, Lack};
-use crate::recording::{Process, ReaderThread, Role, begins_turn};
+use crate::recording::{Process, ReaderThread, Role};
 use crate::starts::ThreadStart;
 
 /// The line a thread's catch writes of a panic that wrote no line of its own,
@@ -56,8 +56,6 @@ pub(super) struct Cursor {
     lines: Vec<usize>,
     /// The index of its next line.
     at: usize,
-    /// The number of the line that opened its span.
-    opener: Option<u64>,
     /// How its thread's catch would tell of a panic of the work under way.
     catch: Option<CatchLine>,
     /// Whether the replay is past the panic that ended its live turn, until the
@@ -84,7 +82,6 @@ impl Cursor {
             role: of.role,
             at: first.unwrap_or(of.lines.len()),
             lines: of.lines.clone(),
-            opener: None,
             catch: None,
             unwinding: false,
             // Nothing of its is run, or asked.
@@ -119,15 +116,7 @@ impl Cursor {
             return false;
         }
         let at = self.lines.binary_search(&place).ok();
-        // Its thread's first line may be entered twice, for what the thread
-        // does before its first input.
-        let again = |at: usize| {
-            let between = self.lines.get(at..self.at).unwrap_or_default();
-            between
-                .iter()
-                .all(|place| self.kind(*place).is_some_and(passed))
-        };
-        let Some(at) = at.filter(|at| *at >= self.at || again(*at)) else {
+        let Some(at) = at.filter(|at| *at >= self.at) else {
             self.stop(format_args!("no line at place {place} to go on to"));
             return false;
         };
@@ -139,8 +128,7 @@ impl Cursor {
             self.left(left);
             return false;
         }
-        self.at = self.at.max(at.saturating_add(1));
-        self.opener = self.process.numbers.get(place).copied();
+        self.at = at.saturating_add(1);
         true
     }
 
@@ -148,11 +136,8 @@ impl Cursor {
     /// or that closes the span: a part, its callback's `ended`, or its panic.
     fn closed(&mut self) -> bool {
         let kind = self.lines.get(self.at).and_then(|place| self.kind(*place));
-        let closes = kind.is_some_and(|kind| {
-            let ends = matches!(kind, Kind::Ended(ended)
-                if Some(ended.delivered.get()) == self.opener);
-            ends || matches!(kind, Kind::Panic(_)) || passed(kind)
-        });
+        let closes = kind
+            .is_some_and(|kind| matches!(kind, Kind::Ended(_) | Kind::Panic(_)) || passed(kind));
         self.at = self.at.saturating_add(usize::from(closes));
         closes
     }
@@ -181,14 +166,6 @@ impl Cursor {
     pub(super) fn finish(&mut self) {
         if self.stopped {
             return;
-        }
-        // A worker's own span, before its first input, holds only that Windows
-        // refused it, which only a live thread learns and its root takes.
-        let starts = matches!(self.role, Role::Reader(ReaderThread::Worker(_)));
-        if starts && self.opener.is_none() {
-            let begins = |place: &usize| self.kind(*place).is_some_and(begins_turn);
-            let first = self.lines.iter().position(begins);
-            self.at = self.at.max(first.unwrap_or(self.lines.len()));
         }
         let closes_itself = !matches!(self.role, Role::Core | Role::Reader(ReaderThread::Root));
         while let Some(place) = self.lines.get(self.at).copied() {
@@ -400,11 +377,12 @@ impl Cursor {
         )
     }
 
-    /// Why the gate refuses, or an event was dropped, where one is.
-    pub(super) fn refusal(&mut self) -> Option<Refusal> {
+    /// Why something was not done, where `is` says that it is the reason asked
+    /// for; another is left, for what is asked next to miss.
+    pub(super) fn refusal(&mut self, is: impl FnOnce(Refusal) -> bool) -> Option<Refusal> {
         self.optional(|kind| {
             if let Kind::Refused(refused) = kind {
-                Some(refused.why)
+                Some(refused.why).filter(|why| is(*why))
             } else {
                 None
             }
@@ -448,11 +426,11 @@ impl Cursor {
         })
     }
 
-    /// The end of its thread's loop, one that `is` says is the replay's.
-    pub(super) fn over(&mut self, lack: Lack, is: impl FnOnce(&Over) -> bool) -> Option<()> {
+    /// The end of its thread's loop, `whose`, as `over` says.
+    pub(super) fn over(&mut self, whose: &'static str, over: &Over) -> Option<()> {
         self.next(
-            || lack,
-            |_, kind| matches!(kind, Kind::Over(over) if is(over)).then_some(()),
+            || Lack::Over(whose, over.clone()),
+            |_, kind| matches!(kind, Kind::Over(ended) if ended == over).then_some(()),
         )
     }
 }

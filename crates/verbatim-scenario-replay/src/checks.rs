@@ -31,6 +31,7 @@ use verbatim_recording::load::start_points;
 use verbatim_recording::threads;
 
 use crate::core::Spoken;
+use crate::judge::Judge;
 use crate::parts::Part;
 use crate::reader::reads_back;
 use crate::recording::{Process, Unloaded, hand_of, reader_role};
@@ -104,55 +105,68 @@ impl<'a> Base<'a> {
             readers: reader_points(self.part),
         };
         for point in &started.core {
-            self.replay_from_core_point(*point, None)??;
+            self.replay_from_core_point(*point)??;
         }
         for at in &started.readers {
-            self.replay_from_reader_point(*at, None)??;
+            self.replay_from_reader_point(*at)??;
         }
         Ok(started)
     }
 
     /// The start-at-each-checkpoint check at each of `breaks`, broken so:
-    /// what it found at each.
+    /// what it found at each, a message of the process that took one input
+    /// twice, which its log or the reader's of it holds none of.
     ///
     /// # Errors
     ///
-    /// The first break it found nothing at, or why it did not replay.
+    /// The first break it found no such message at, or why it did not replay.
     pub fn broken(&self, breaks: &[Break]) -> Result<Vec<String>, String> {
         let mut seen = Vec::new();
         for each in breaks {
             let Break { point, again } = *each;
-            let found = if again.log() == self.part.core().id {
-                self.replay_from_core_point(point, Some(again))?
+            let log = again.log();
+            let cores = log == self.part.core().id;
+            let options = if cores {
+                from(Some(point))
             } else {
-                self.replay_from_reader_point((again.log(), point), Some(again))?
+                Options {
+                    readers_from: ReadersFrom::At(log, point),
+                    ..from(self.start)
+                }
             };
-            match found {
-                Err(found) => seen.push(found),
-                Ok(()) => return Err(format!("the broken rule went unseen: {each:?}")),
-            }
+            let broken = run(
+                self.part,
+                Options {
+                    deliver_again: Some(again),
+                    ..options
+                },
+            )?;
+            // One too many, or one of Core's numbered or timed otherwise.
+            let more = format!("miss {log}: a message at place ");
+            let Judge {
+                misses, departures, ..
+            } = broken.judge;
+            let more = misses.into_iter().find(|miss| miss.starts_with(&more));
+            let other = departures
+                .into_iter()
+                .find(|differs| cores && differs.contains(": Core's message at place "));
+            let base = &self.whole.judge;
+            let found = more.filter(|miss| !base.misses.contains(miss));
+            let other = other.filter(|differs| !base.departures.contains(differs));
+            seen.push(found.or(other).ok_or_else(|| {
+                format!("no message showed the broken rule at line {point} of {log}")
+            })?);
         }
         Ok(seen)
     }
 
-    /// Core replayed from its root part `point`, given `again` once more, against
-    /// the base's replay.
+    /// Core replayed from its root part `point`, against the base's replay.
     ///
     /// # Errors
     ///
     /// It did not replay.
-    fn replay_from_core_point(
-        &self,
-        point: NonZeroU64,
-        again: Option<Again>,
-    ) -> Result<Found, String> {
-        let from = run(
-            self.part,
-            Options {
-                deliver_again: again,
-                ..from(Some(point))
-            },
-        )?;
+    fn replay_from_core_point(&self, point: NonZeroU64) -> Result<Found, String> {
+        let from = run(self.part, from(Some(point)))?;
         let after: Vec<&Spoken> = self
             .whole
             .spoken_at
@@ -174,23 +188,18 @@ impl<'a> Base<'a> {
             .and_then(|()| unlike_nowhere(&what, &from, &self.whole)))
     }
 
-    /// The reader of a log replayed from its root part, `at`, given `again` once
-    /// more, against the base's replay.
+    /// The reader of a log replayed from its root part, `at`, against the base's
+    /// replay.
     ///
     /// # Errors
     ///
     /// It did not replay.
-    fn replay_from_reader_point(
-        &self,
-        at: (LogId, NonZeroU64),
-        again: Option<Again>,
-    ) -> Result<Found, String> {
+    fn replay_from_reader_point(&self, at: (LogId, NonZeroU64)) -> Result<Found, String> {
         let (log, point) = at;
         let from = run(
             self.part,
             Options {
                 readers_from: ReadersFrom::At(log, point),
-                deliver_again: again,
                 ..from(self.start)
             },
         )?;

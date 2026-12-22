@@ -52,6 +52,9 @@ pub enum Route {
     RootToWorker(u64),
     /// A worker's item for its root.
     WorkerToRoot,
+    /// A worker's word that Windows refused its start, which only a live thread
+    /// learns: its first and last, before any turn.
+    UnstartedWorker,
     /// A reader's root's request of its registration thread.
     RootToRegistration,
     /// The registration thread's answer to its root.
@@ -73,7 +76,8 @@ impl Route {
             | Self::HookToCore
             | Self::CoreInbox
             | Self::SpeechToCore
-            | Self::SoundWords => true,
+            | Self::SoundWords
+            | Self::UnstartedWorker => true,
             Self::CoreToReader
             | Self::ReaderToCore
             | Self::CoreToLauncher

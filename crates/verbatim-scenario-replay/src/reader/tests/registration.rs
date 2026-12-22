@@ -4,12 +4,15 @@
 
 use super::*;
 use std::convert::Infallible;
+use verbatim_windows_calls::api::WindowsApi as _;
 use verbatim_windows_calls::api::route::Route;
 
+use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_reader_rules_rewrite::bench::Handed;
 use verbatim_reader_rules_rewrite::callbacks::{self, Callbacks, HookCallbacks};
 use verbatim_reader_rules_rewrite::event::Listened;
-use verbatim_recording::line::{Line, Over, Refused};
+use verbatim_reader_rules_rewrite::shell::{Ending, PanickedOn};
+use verbatim_recording::line::{Line, Refused};
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::threads;
 use verbatim_windows_calls::api::{
@@ -96,10 +99,8 @@ fn a_registration_threads_panic_ends_the_reader_unlisted() {
         recorder.input();
         let told = recorder.send(Route::RegistrationToRoot, told());
         recorder.take(told);
-        recorder.line(&Kind::Over(Over::Reader {
-            code: verbatim_protocol::peer::end::ReaderEnd::Panicked.code(),
-            why: "its registration thread panicked".to_owned(),
-        }));
+        let ending = Ending::Panicked(PanickedOn::Registration);
+        recorder.line(&Kind::Over(shell::over(&ending, ReaderEnd::Panicked)));
         recorder.quits();
     });
     let world = &logged.world;
@@ -153,10 +154,8 @@ fn an_ask_behind_the_registration_threads_panic_is_taken_in_the_replay() {
             told
         });
         recorder.take(registers.unwrap().join().unwrap());
-        recorder.line(&Kind::Over(Over::Reader {
-            code: verbatim_protocol::peer::end::ReaderEnd::Panicked.code(),
-            why: "its registration thread panicked".to_owned(),
-        }));
+        let ending = Ending::Panicked(PanickedOn::Registration);
+        recorder.line(&Kind::Over(shell::over(&ending, ReaderEnd::Panicked)));
         recorder.quits();
     });
     let turns: Vec<(ThreadNo, usize, Kind)> = {
@@ -216,9 +215,7 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
     let event = process.named(threads::EVENTS);
     let mut threads = process.threads.iter();
     let main = threads.find(|(thread, _)| Some(**thread) != event);
-    let main = main
-        .map(|(thread, lines)| (*thread, lines.lines[0]))
-        .unwrap();
+    let main = opens(&process, *main.unwrap().0);
     let judge = Rc::new(RefCell::new(Judge::default()));
     let world = World::new(Rc::new(process), Rc::clone(&judge));
     let world = Rc::new(RefCell::new(world));
@@ -235,6 +232,84 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
     let judge = judge.borrow();
     assert_eq!(judge.misses, Vec::<String>::new());
     assert_eq!(judge.departures, Vec::<String>::new());
+}
+
+/// What the registration thread did as its loop ended follows from its root's
+/// end, so where the root's replay stopped at a miss, that miss is the one
+/// listed.
+#[test]
+fn a_roots_miss_is_the_only_one_though_its_registration_thread_ended() {
+    let logged = world_started(|memory| {
+        let recorder = memory.recorder;
+        sets_hooks(recorder);
+        let reads = move || {
+            // A read of the clock that no root makes as it starts.
+            recorder.clock(5);
+            let _received = recorder.receive(to_child(1), "Core's message");
+        };
+        let ends = move || {
+            let mut api = Recorded::new(Fake::default(), recorder);
+            assert!(api.foreground().unwrap().is_some());
+        };
+        for (name, runs) in [
+            (threads::MAIN, Box::new(reads) as Box<dyn FnOnce() + Send>),
+            (threads::REGISTRATIONS, Box::new(ends)),
+        ] {
+            let thread = std::thread::Builder::new().name(name.to_owned());
+            thread.spawn(runs).unwrap().join().unwrap();
+        }
+    });
+    let (main, received) = {
+        let world = logged.world.borrow();
+        let process = world.process();
+        let received = process
+            .lines
+            .iter()
+            .position(|line| matches!(line.kind, Kind::Receive(_)));
+        let main = process.named(threads::MAIN).unwrap();
+        (opens(process, main), received.unwrap())
+    };
+    let start = Start::Listener {
+        ignored: Vec::new(),
+    };
+    let (mut reader, _) =
+        Reader::start(&start, TRACE.origin(), (&logged.world, false), main).unwrap();
+    logged.judge.borrow_mut().misses.clear();
+    reader.read((main.0, received), b"{}");
+    reader.end_registrations();
+    logged.world.borrow_mut().every_line_used();
+    let misses = &logged.judge.borrow().misses;
+    assert!(misses.is_empty(), "past the root's own: {misses:?}");
+}
+
+/// A listener's log with no event thread is of one that ended before it had
+/// one: its root starts nothing, and what its main thread went on to is a miss.
+#[test]
+fn a_listener_with_no_event_thread_never_starts_its_root() {
+    let logged = world_started(|memory| {
+        let recorder = memory.recorder;
+        let main = std::thread::Builder::new().name(threads::MAIN.to_owned());
+        let reads = move || {
+            let _received = recorder.receive(to_child(1), "Core's message");
+        };
+        main.spawn(reads).unwrap().join().unwrap();
+    });
+    let start = Start::Listener {
+        ignored: Vec::new(),
+    };
+    let main = {
+        let world = logged.world.borrow();
+        opens(world.process(), world.named(threads::MAIN).unwrap())
+    };
+    let (reader, written) =
+        Reader::start(&start, TRACE.origin(), (&logged.world, false), main).unwrap();
+    assert!(written.is_empty() && reader.ended(), "{written:?}");
+    logged.world.borrow_mut().every_line_used();
+    let misses = &logged.judge.borrow().misses;
+    assert!(
+        matches!(misses.as_slice(), [only] if only.contains("Some(Receive")),
+        "{misses:?}"
+    );
 }
 
 /// Event handlers whose focus handler is called back on another thread, as UI
@@ -347,15 +422,13 @@ fn a_callback_on_another_thread_reaches_the_handler_of_an_open_registration() {
                 .unwrap();
             (process.thread_of(place).unwrap(), place)
         };
-        let main = place(&|kind| matches!(kind, Kind::Process(_)));
+        let (main, _) = place(&|kind| matches!(kind, Kind::Process(_)));
+        let main = opens(&process, main);
         let focused = place(&|kind| {
             matches!(kind, Kind::Delivered(delivered)
                 if matches!(delivered.callback, Callback::Uia(_)))
         });
-        let first = |name: &str| {
-            let thread = process.named(name).unwrap();
-            (thread, process.threads[&thread].lines[0])
-        };
+        let first = |name: &str| opens(&process, process.named(name).unwrap());
         let hooks = hook_too.then(|| first("hooks"));
         let registrations = first(threads::REGISTRATIONS);
         let judge = Rc::new(RefCell::new(Judge::default()));

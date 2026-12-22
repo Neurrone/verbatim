@@ -336,6 +336,27 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
         },
     );
     expect(
+        &[("Core's loop has no end, though it quit", |refusal| {
+            matches!(refusal, Refusal::Unended(LogId::Core { .. }))
+        })],
+        &|made| {
+            // Its thread stops in its last turn, whose end nothing else says.
+            let lines = &mut log(made, is_core).lines;
+            let quits = lines.iter().find(|line| is_stopped(&line.line.kind));
+            let core = quits.expect("its stopped line").line.th;
+            let over = |line: &Numbered| matches!(line.line.kind, Kind::Over(_));
+            let over = lines
+                .iter()
+                .position(|line| line.line.th == core && over(line));
+            let over = over.expect("its loop's end");
+            let mut place = 0;
+            lines.retain(|line| {
+                place += 1;
+                place <= over || line.line.th != core || is_stopped(&line.line.kind)
+            });
+        },
+    );
+    expect(
         &[("Core played another sound", |refusal| {
             matches!(refusal, Refusal::Departs(1, _))
         })],

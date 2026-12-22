@@ -20,6 +20,8 @@ use crate::raw::Raw;
 struct ThreadSeen {
     /// Its calls not yet answered, by line number.
     open: BTreeSet<NonZeroU64>,
+    /// Its last reading of the clock.
+    clock: Option<u64>,
 }
 
 /// The threads a log has numbered so far, for the checks.
@@ -33,6 +35,16 @@ struct Threads {
 }
 
 impl Threads {
+    /// Takes `thread`'s reading of the clock, `us`, which never goes back.
+    fn reads(&mut self, thread: ThreadNo, gapped: bool, us: u64) -> Result<(), String> {
+        match self.writer(thread, gapped)?.clock.replace(us) {
+            Some(last) if us < last => Err(format!(
+                "the clock goes back on its thread, from {last} to {us}"
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// Whether `thread` may write a `gap` or `stopped` line: one numbered;
     /// the one numbered next, whose `thread` line follows or was kept from
     /// being written; or, after an earlier gap, any, since `thread` lines
@@ -264,7 +276,6 @@ pub(super) fn check(
             | Kind::Take(
                 Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer { .. },
             )
-            | Kind::Clock(_)
             | Kind::Refused(_)
             | Kind::Unwritten(_)
             | Kind::Halt(_)
@@ -279,6 +290,7 @@ pub(super) fn check(
             | Kind::Pass(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
             }
+            Kind::Clock(clock) => threads.reads(thread, gapped, clock.us).map_err(rule)?,
             Kind::Checkpoint(checkpoint) => {
                 threads.writer(thread, gapped).map_err(rule)?;
                 let known = |root: &NonZeroU64| parts.roots(*root) || lost_there(*root);

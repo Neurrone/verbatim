@@ -349,7 +349,8 @@ fn index(
 }
 
 /// What a thread named `name` is to the replay, in a reader's process or
-/// Core's, `calls_back` when callbacks run on it.
+/// Core's, `calls_back` when callbacks run on it, as on a thread of Windows'
+/// own, which has none of these names.
 fn role(reader: bool, name: Option<&str>, calls_back: bool) -> Role {
     if !reader {
         return if name == Some(threads::CORE) {
@@ -362,6 +363,7 @@ fn role(reader: bool, name: Option<&str>, calls_back: bool) -> Role {
     Role::Reader(match (name, worker) {
         (Some(threads::MAIN), _) => ReaderThread::Root,
         (Some(threads::REGISTRATIONS), _) => ReaderThread::Registration,
+        (Some(threads::EVENTS), _) => ReaderThread::Callbacks,
         (_, Some(worker)) => ReaderThread::Worker(worker),
         _ if calls_back => ReaderThread::Callbacks,
         _ => return Role::World,

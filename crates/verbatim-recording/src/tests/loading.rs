@@ -113,6 +113,23 @@ fn the_loader_refuses_threads_out_of_their_order() {
     assert!(refused(core, &beyond).contains("thread 4 writes a stopped line"));
 }
 
+/// The run's clock never goes back on a thread, so a log where it does is
+/// damaged; two threads' readings may be written out of their order.
+#[test]
+fn the_loader_refuses_a_clock_that_goes_back_on_a_thread() {
+    let core = core_id(50);
+    let clock = |th, us| line(core, th, 1, Kind::Clock(Clock { us }));
+    let back = opened_with(core, vec![clock(1, 7), clock(1, 5)]);
+    assert!(refused(core, &back).contains("the clock goes back on its thread, from 7 to 5"));
+    let apart = opened_with(core, vec![thread_line(core, 2), clock(2, 7), clock(1, 5)]);
+    load_log(
+        core,
+        &[(NonZeroU32::MIN, log_text(&apart).as_bytes())],
+        &empty(),
+    )
+    .unwrap();
+}
+
 #[test]
 fn the_loader_refuses_lines_out_of_their_place() {
     let core = core_id(51);

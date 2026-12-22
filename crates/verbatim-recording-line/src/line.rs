@@ -42,7 +42,7 @@ pub use text::{assemble, header_text, key_of};
 /// kind, to what a hand-off, a message or a saved part in a line may hold,
 /// or to the sealed database's tables, changes it, since a replay reads
 /// each back; a recording of another version is not read.
-pub const VERSION: u32 = 22;
+pub const VERSION: u32 = 23;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -385,17 +385,14 @@ impl IoFailure {
     }
 
     /// The error rebuilt, of its kind, from which the code that met it
-    /// decides; a kind this build does not name is rebuilt as `Other`, its
-    /// name kept in the text, which no code decides by.
+    /// decides, and with its text; a kind this build does not name is rebuilt as
+    /// `Other`.
     #[must_use]
     pub fn error(&self) -> std::io::Error {
         let kind = IO_KINDS
             .into_iter()
             .find(|kind| format!("{kind:?}") == self.kind);
-        match kind {
-            Some(kind) => std::io::Error::new(kind, self.text.clone()),
-            None => std::io::Error::other(format!("{}: {}", self.kind, self.text)),
-        }
+        std::io::Error::new(kind.unwrap_or(std::io::ErrorKind::Other), self.text.clone())
     }
 }
 

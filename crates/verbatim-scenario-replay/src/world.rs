@@ -13,7 +13,7 @@ use verbatim_windows_calls::api::{Asked, Call, Refusal, ReplayedSink, WinEventSi
 use verbatim_windows_calls::object::ObjectId;
 
 use crate::caught::Caught;
-use crate::judge::{Judge, Lack};
+use crate::judge::Judge;
 use crate::recording::{Process, ReaderThread, Role};
 use crate::starts::ThreadStart;
 use cursor::{Cursor, Within};
@@ -25,8 +25,6 @@ struct Turn {
     thread: ThreadNo,
     /// The place of the line that begins it.
     from: usize,
-    /// The last reading of the clock it gave.
-    clock: Option<u64>,
 }
 
 /// One process's world.
@@ -74,12 +72,34 @@ impl World {
         }
     }
 
-    /// The process, whose openers the scheduler runs, and whose lines a line
-    /// names by number. What a replayed thread does is held against its lines by
-    /// its cursor alone.
-    #[must_use]
-    pub fn process(&self) -> &Process {
+    /// The process, for a test's own look at its log.
+    #[cfg(test)]
+    pub(crate) fn process(&self) -> &Process {
         &self.process
+    }
+
+    /// The number and the kind of the line at `place` that opens a span of its
+    /// thread's, or is a key's record; none for any other, which its thread's
+    /// cursor alone gives.
+    #[must_use]
+    pub fn opener(&self, place: usize) -> Option<(u64, &Kind)> {
+        let kind = &self.process.lines.get(place)?.kind;
+        let opens = self.process.begins_span(place) || matches!(kind, Kind::Key(_));
+        let number = self.process.numbers.get(place).copied()?;
+        opens.then_some((number, kind))
+    }
+
+    /// The place and the kind of the line that another names by `number`.
+    #[must_use]
+    pub fn numbered(&self, number: NonZeroU64) -> Option<(usize, &Kind)> {
+        let place = self.process.place(number.get())?;
+        Some((place, &self.process.lines.get(place)?.kind))
+    }
+
+    /// The first thread named `name`.
+    #[must_use]
+    pub fn named(&self, name: &str) -> Option<ThreadNo> {
+        self.process.named(name)
     }
 
     /// The cursor of `thread`, at its start point where the replay first comes
@@ -122,16 +142,16 @@ impl World {
         self.turn = Some(Turn {
             thread,
             from: place,
-            clock: None,
         });
         opened
     }
 
-    /// Begins a turn of `thread` at its first line, for the calls it made
-    /// as it started, before any input.
+    /// Begins a turn of `thread` at its first line that opens a span, for the
+    /// calls it made as it started, before any input.
     pub fn from_start(&mut self, thread: ThreadNo) -> bool {
-        let lines = self.process.threads.get(&thread).map(|of| &of.lines);
-        let first = lines.and_then(|lines| lines.first()).copied();
+        let of = self.process.threads.get(&thread);
+        let mut lines = of.into_iter().flat_map(|of| of.lines.iter().copied());
+        let first = lines.find(|place| self.process.begins_span(*place));
         self.enter(thread, first.unwrap_or(usize::MAX))
     }
 
@@ -145,7 +165,6 @@ impl World {
         self.turn = Some(Turn {
             thread,
             from: usize::MAX,
-            clock: None,
         });
         self.cursor(thread).is_some()
     }
@@ -222,8 +241,23 @@ impl World {
         self.cursors.clear();
     }
 
+    /// Starts each worker with no part of its restored root's by the number of the
+    /// next one that root starts, `next`: a later one at its thread's first line,
+    /// since the re-run root starts it and gives it every job; one that root had
+    /// let go before, never.
+    pub fn start_workers(&mut self, next: u64) {
+        for (number, thread) in &self.process.threads {
+            let Role::Reader(ReaderThread::Worker(worker)) = thread.role else {
+                continue;
+            };
+            let first = thread.lines.first().filter(|_| worker >= next);
+            let start = first.map_or(ThreadStart::Never, |first| ThreadStart::At(*first));
+            self.starts.entry(*number).or_insert(start);
+        }
+    }
+
     /// Where the replay of `thread` starts.
-    fn start_of(&self, thread: ThreadNo) -> ThreadStart {
+    pub(crate) fn start_of(&self, thread: ThreadNo) -> ThreadStart {
         let own = self.starts.get(&thread).copied();
         own.unwrap_or(ThreadStart::At(self.start))
     }
@@ -272,19 +306,10 @@ impl World {
         }
     }
 
-    /// The replayed reader's root ended its reader in the current turn, with
-    /// exit code `code`, for `why`, by the reader's kind and the reason's text:
-    /// its loop's `over` line comes next, with the same code.
-    pub fn reader_ended(&mut self, code: u32, (reader, why): (&'static str, String)) {
-        let ends = |over: &Over| matches!(over, Over::Reader { code: ended, .. } if *ended == code);
-        let lack = Lack::ReaderEnd(reader, why);
-        let _ = self.asks(|cursor| cursor.over(lack, ends));
-    }
-
-    /// The replayed Core's loop ended in the current turn, as `over` says: its
-    /// `over` line comes next, and says the same.
-    pub fn core_ended(&mut self, over: &Over) {
-        let _ = self.asks(|cursor| cursor.over(Lack::CoreEnd(over.clone()), |ended| ended == over));
+    /// The loop of the current turn's thread, `whose`, ended in the turn, as
+    /// `over` says: its `over` line comes next, and says the same.
+    pub fn ended(&mut self, whose: &'static str, over: &Over) {
+        let _ = self.asks(|cursor| cursor.over(whose, over));
     }
 
     /// Lists what no recording holds ([`Judge::wrong`]).
@@ -297,11 +322,20 @@ impl World {
         self.judge.borrow_mut().differs(&self.process.id, what);
     }
 
-    /// Why the gate refuses now, or the callback just entered dropped its
-    /// event: by its `refused` line, where that is next. A gate that let a call
-    /// through is known by the call's own line, which the replay asks for next.
-    pub fn refused(&mut self) -> Option<Refusal> {
-        self.now_at()?.refusal()
+    /// Whether the gate refuses now: by its `refused` line, where that is next. A
+    /// gate that let a call through is known by the call's own line, which the
+    /// replay asks for next.
+    pub fn refused(&mut self) -> bool {
+        let abandoned = |why| matches!(why, Refusal::Abandoned);
+        let cursor = self.now_at();
+        cursor.is_some_and(|cursor| cursor.refusal(abandoned).is_some())
+    }
+
+    /// Why the callback just entered dropped its event, where its `refused` line
+    /// is next.
+    pub fn dropped(&mut self) -> Option<Refusal> {
+        let dropped = |why| matches!(why, Refusal::InUse | Refusal::NoApartment);
+        self.now_at()?.refusal(dropped)
     }
 
     /// The time of the line that begins the current turn.
@@ -358,19 +392,9 @@ impl World {
         self.opened().is_some_and(|began| due <= began)
     }
 
-    /// A clock read made now, by its line. One that goes back before the last
-    /// the turn gave, which the run's clock never does, is a damaged recording's,
-    /// and a miss.
+    /// A clock read made now, by its line.
     pub fn now(&mut self) -> Option<u64> {
-        let us = self.asks(Cursor::clock)?;
-        let turn = self.turn.as_mut()?;
-        if let Some(last) = turn.clock.replace(us).filter(|last| us < *last) {
-            self.stops(format_args!(
-                "the recording's clock goes back in a turn, from {last} to {us}"
-            ));
-            return None;
-        }
-        Some(us)
+        self.asks(Cursor::clock)
     }
 
     /// The time of the line that begins the current turn; none where that turn

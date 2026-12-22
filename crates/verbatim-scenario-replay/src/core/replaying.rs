@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{
@@ -124,21 +124,18 @@ impl Replaying {
         }
     }
 
-    /// The kind of its thread's line at `place`.
+    /// The kind of its thread's line at `place`, which opens a span or is a key's
+    /// record.
     pub(super) fn line(&self, place: usize) -> Option<Kind> {
-        self.world
-            .borrow()
-            .process()
-            .lines
-            .get(place)
-            .map(|line| line.kind.clone())
+        let world = self.world.borrow();
+        world.opener(place).map(|(_, kind)| kind.clone())
     }
 
     /// Enters `thread`'s turn that its line at `place` begins, and holds
     /// that line's number for what the turn says and answers; whether it did.
     pub(super) fn begin(&mut self, thread: ThreadNo, place: usize) -> bool {
         let entered = self.world.borrow_mut().enter(thread, place);
-        let number = self.world.borrow().process().numbers.get(place).copied();
+        let number = self.world.borrow().opener(place).map(|(number, _)| number);
         match number {
             Some(number) => self.at = number,
             None => self.wrong(format_args!(
@@ -149,16 +146,10 @@ impl Replaying {
     }
 
     /// The content of the hand-off whose `send` is line `number`.
-    pub(super) fn hand(&self, number: u64) -> Option<String> {
+    pub(super) fn hand(&self, number: NonZeroU64) -> Option<String> {
         let world = self.world.borrow();
-        let process = world.process();
-        let place = process.place(number)?;
-        let Kind::Send(verbatim_recording::line::Sent::Hand { item: json, .. }) =
-            &process.lines.get(place)?.kind
-        else {
-            return None;
-        };
-        Some(json.text().to_owned())
+        let (_, kind) = world.numbered(number)?;
+        crate::recording::hand_of(kind).map(str::to_owned)
     }
 
     /// Holds the child of `generation`, just launched, whose log is `log`.

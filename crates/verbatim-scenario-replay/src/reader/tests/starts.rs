@@ -351,7 +351,7 @@ fn replayed(log: Log) -> Replay {
     .unwrap();
     let mut written = Vec::new();
     for turn in turns(std::slice::from_ref(&process)) {
-        if !start.of_thread(turn.thread).runs(turn.place) {
+        if world.borrow().turn_before_start(turn.place) {
             continue;
         }
         let Role::Reader(ran) = process.threads[&turn.thread].role else {
@@ -559,9 +559,8 @@ fn hand_offs_are_delivered_when_the_ring_lost_their_turns_first_lines() {
 }
 
 /// Four workers and the event thread around one root part: worker 5, named
-/// in it; worker 1, given its first job before it, which it takes after the
-/// parts; worker 6, given its first job after it; and worker 4, whose
-/// thread took its job before the window.
+/// in it; workers 1 and 4, let go before it, one of which takes its job only after
+/// the parts; and worker 6, which its root starts after it.
 #[test]
 fn a_worker_starts_at_its_part_at_its_first_line_or_never() {
     let memory = recorder();
@@ -587,8 +586,14 @@ fn a_worker_starts_at_its_part_at_its_first_line_or_never() {
     log.lines.retain(|line| line.n > took);
     let process = Process::of(log);
     let start = start_of(&process);
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let mut world = World::new(Rc::new(process), judge);
+    world.start_threads(start.process, start.threads());
+    // Its root starts worker 6 next.
+    world.start_workers(6);
+    let process = world.process();
     let thread = |name: &str| process.named(name).unwrap();
-    let of = |name: &str| start.of_thread(thread(name));
+    let of = |name: &str| world.start_of(thread(name));
     let place = |name| {
         process.lines.iter().position(|line| {
             matches!(&line.kind, Kind::Checkpoint(checkpoint) if checkpoint.part.name() == Some(name))

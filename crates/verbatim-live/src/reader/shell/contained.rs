@@ -516,8 +516,9 @@ fn child(case: Case, folder: &Path) -> ! {
         Runs::Listener,
     )
     .expect("a shell");
+    let hooks = crate::reader::events::set_unheard(&shell.process.hearing);
     shell.serve(
-        ListenerRoot::<Element>::new(std::collections::BTreeSet::new(), Vec::new()),
+        ListenerRoot::<Element>::new(std::collections::BTreeSet::new(), hooks),
         None,
     )
 }
@@ -743,7 +744,7 @@ fn went_past(ran: &Ran, past: Option<&str>) {
     assert_eq!(judge.departures, Vec::<String>::new());
     let notes: Vec<String> = judge.notes.iter().map(ToString::to_string).collect();
     match (notes.as_slice(), past) {
-        ([], _) => {}
+        ([], None) => {}
         ([note], Some(past)) => assert!(note.contains(past), "{note}"),
         (notes, past) => panic!("noted {notes:?}, not {past:?}"),
     }

@@ -25,11 +25,13 @@ use verbatim_reader_rules_rewrite::event::{EventTraces, Listened};
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_reader_rules_rewrite::reader::Effect;
 use verbatim_reader_rules_rewrite::shell::{self, Item, Left, Stopped};
+use verbatim_reader_rules_rewrite::win_event::set_hooks;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{IoFailure, Kind, Take, Unwritten};
+use verbatim_recording::line::{IoFailure, Kind, Over, Take, Unwritten};
 use verbatim_recording::memory::Memory;
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
-use verbatim_windows_calls::api::{ProcessApi, Recorded};
+use verbatim_windows_calls::api::{ProcessApi, Recorded, WinEventSink};
 
 use super::Reader;
 use crate::judge::{Judge, Lack, Note};
@@ -58,8 +60,8 @@ fn closed() -> io::Error {
     io::Error::from(io::ErrorKind::BrokenPipe)
 }
 
-/// A world over the listener's log, in a turn of its main thread from its
-/// first line, with its judge, the thread and the places of its lines.
+/// A world over the listener's log, with its judge, its main thread and the
+/// places of that thread's lines from the first that opens a span.
 struct Logged {
     world: Rc<RefCell<World>>,
     judge: Rc<RefCell<Judge>>,
@@ -67,10 +69,23 @@ struct Logged {
     lines: Vec<usize>,
 }
 
-/// The world over the listener's log, its main thread's lines written by
-/// `record` after what its root's start hands on.
+/// Writes what the listener's event thread does as it starts: its hooks set, and
+/// held past the log's end.
+fn sets_hooks(recorder: &'static Recorder) {
+    let sets = move || {
+        let mut api = Recorded::new(crate::world::tests::Fake::default(), recorder);
+        let sink = || WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(()));
+        std::mem::forget(set_hooks(&mut api, sink).unwrap());
+    };
+    let thread = std::thread::Builder::new().name(verbatim_recording::threads::EVENTS.to_owned());
+    thread.spawn(sets).unwrap().join().unwrap();
+}
+
+/// The world over the listener's log, its event thread started and its main
+/// thread's lines written by `record` after what its root's start hands on.
 fn world_of(record: impl FnOnce(&Memory)) -> Logged {
     world_started(|memory| {
+        sets_hooks(memory.recorder);
         let register = serde_json::json!({ "Register": null });
         let _ = memory.recorder.send(Route::RootToRegistration, register);
         record(memory);
@@ -84,10 +99,10 @@ fn world_started(record: impl FnOnce(&Memory)) -> Logged {
     record(&memory);
     let process = Process::of(memory.log().unwrap());
     let (thread, lines) = process.threads.iter().next().unwrap();
-    let (thread, lines) = (*thread, lines.lines.clone());
+    let (thread, mut lines) = (*thread, lines.lines.clone());
+    lines.retain(|place| *place >= opens(&process, thread).1);
     let judge = Rc::new(RefCell::new(Judge::default()));
-    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.from_start(thread);
+    let world = World::new(Rc::new(process), Rc::clone(&judge));
     Logged {
         world: Rc::new(RefCell::new(world)),
         judge,
@@ -96,8 +111,17 @@ fn world_started(record: impl FnOnce(&Memory)) -> Logged {
     }
 }
 
-/// The listener's bench over `world`.
+/// `thread`'s first line of `process` that opens a span.
+fn opens(process: &Process, thread: ThreadNo) -> (ThreadNo, usize) {
+    let mut lines = process.threads[&thread].lines.iter().copied();
+    let first = lines.find(|place| process.begins_span(*place));
+    (thread, first.unwrap())
+}
+
+/// The listener's bench over `world`, its main thread started.
 fn bench(world: &Rc<RefCell<World>>) -> Bench<FromListener, Turns> {
+    let main = *world.borrow().process().threads.keys().next().unwrap();
+    world.borrow_mut().from_start(main);
     Bench::over(
         Turns(Rc::clone(world)),
         Runs::Listener,
@@ -249,7 +273,7 @@ fn only_a_write_failed_as_it_completed_begins_a_turn() {
 /// makes, is a miss at the replay's end: the live reader stopped there.
 #[test]
 fn a_failed_write_the_replay_never_made_is_a_miss() {
-    let Logged { world, judge, .. } = world_of(|memory| {
+    let Logged { world, judge, .. } = world_started(|memory| {
         let recorder = memory.recorder;
         let writes = move || {
             recorder.pipe_send(FIRST);
@@ -410,11 +434,11 @@ fn a_roots_own_end_is_a_note_only_past_its_threads_last_line() {
         assert!(written.is_empty(), "{written:?}");
         let judge = judge.borrow();
         assert_eq!(judge.departures, Vec::<String>::new());
-        let end = |found: &[String]| matches!(found, [end] if end.contains("the listener ended: Undecoded("));
+        let end = |found: &[String]| matches!(found, [end] if end.contains("the listener ended") && end.contains("Undecoded("));
         let listed = answered || went_on;
         assert_eq!(end(&judge.misses), listed, "{:?}", *judge);
         let noted = matches!(judge.notes.as_slice(), [Note {
-            lack: Lack::ReaderEnd("the listener", why),
+            lack: Lack::Over("the listener", Over::Reader { why, .. }),
             ..
         }] if why.starts_with("Undecoded("));
         assert_eq!(noted, !listed, "{:?}", *judge);
@@ -461,6 +485,7 @@ fn given_the_first_message(
         lines,
     } = world_started(|memory| {
         if matches!(start, Start::Listener { .. }) {
+            sets_hooks(memory.recorder);
             let register = serde_json::json!({ "Register": null });
             let _ = memory.recorder.send(Route::RootToRegistration, register);
         }

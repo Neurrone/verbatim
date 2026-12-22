@@ -44,6 +44,9 @@ pub trait Restores: Saves + Sized {
     /// [`Unrestorable`] when `saved` is not this root's.
     fn restore(saved: &Saved, world: &Rc<RefCell<World>>) -> Result<Self, Unrestorable>;
 
+    /// The number of the next worker it starts.
+    fn next_worker(&self) -> u64;
+
     /// The workers it holds abandoned, which wrote no part and are still to
     /// be sent their end.
     fn abandoned(&self) -> Vec<WorkerId>;
@@ -111,6 +114,10 @@ impl Restores for ListenerRoot<Element> {
         Self::restore(saved, stray)
     }
 
+    fn next_worker(&self) -> u64 {
+        self.listener().next_worker()
+    }
+
     fn abandoned(&self) -> Vec<WorkerId> {
         self.listener().abandoned_workers().collect()
     }
@@ -119,6 +126,10 @@ impl Restores for ListenerRoot<Element> {
 impl Restores for OutpostRoot<Element, Replayed<Turns>> {
     fn restore(saved: &Saved, world: &Rc<RefCell<World>>) -> Result<Self, Unrestorable> {
         Self::restore(saved, Replayed::new(Turns(Rc::clone(world))), stray)
+    }
+
+    fn next_worker(&self) -> u64 {
+        self.outpost().next_worker()
     }
 
     fn abandoned(&self) -> Vec<WorkerId> {
@@ -148,6 +159,7 @@ where
         let root =
             R::restore(&start.saved, world).map_err(|error| format!("its root part: {error}"))?;
         let sent = SentPlaces::from_next(start.shell.sent);
+        world.borrow_mut().start_workers(root.next_worker());
         let abandoned = root.abandoned();
         let mut reading = Self::new(root, (traces, Handed::default()), (world, sent), how);
         for worker in abandoned {

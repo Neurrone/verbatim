@@ -71,11 +71,8 @@ pub enum Lack {
     Said(serde_json::Value),
     /// A panic, by its message and where it was.
     Panic(Option<String>, Option<String>),
-    /// The end of a reader of this kind, for this reason of its own, written
-    /// as text since what it holds, such as an I/O error, cannot be compared.
-    ReaderEnd(&'static str, String),
-    /// The end of Core's loop.
-    CoreEnd(Over),
+    /// The end of a loop, by whose it is.
+    Over(&'static str, Over),
 }
 
 impl Display for Lack {
@@ -99,8 +96,7 @@ impl Display for Lack {
                 message.as_deref().unwrap_or("with no text"),
                 location.as_deref().unwrap_or("no known place")
             ),
-            Self::ReaderEnd(reader, why) => write!(f, "{reader} ended: {why}"),
-            Self::CoreEnd(over) => write!(f, "Core's loop ended: {over:?}"),
+            Self::Over(whose, over) => write!(f, "{whose} ended: {over:?}"),
         }
     }
 }

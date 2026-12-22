@@ -180,11 +180,11 @@ impl Source for Turns {
     }
 
     fn refused(&mut self) -> bool {
-        self.0.borrow_mut().refused().is_some()
+        self.0.borrow_mut().refused()
     }
 
     fn dropped(&mut self) -> Option<Refusal> {
-        self.0.borrow_mut().refused()
+        self.0.borrow_mut().dropped()
     }
 
     fn unwritten(&mut self, at: std::num::NonZeroU32) -> Option<std::io::Error> {

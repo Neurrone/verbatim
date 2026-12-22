@@ -278,9 +278,8 @@ impl Core {
                         .shell
                         .world
                         .borrow()
-                        .process()
-                        .place(number.get())
-                        .and_then(|sent| received.remove(&sent))
+                        .numbered(*number)
+                        .and_then(|(sent, _)| received.remove(&sent))
                         .map(|(_, message)| message),
                     Take::Key { .. }
                     | Take::Pass { .. }
@@ -314,7 +313,7 @@ impl Core {
     /// before its loop, and begins the loop.
     fn start(&mut self, take: &Take) {
         let reducing = match take {
-            Take::Line(number) => self.shell.hand(number.get()),
+            Take::Line(number) => self.shell.hand(*number),
             Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer { .. } => None,
         };
         let Some(text) = reducing else {
@@ -437,7 +436,7 @@ impl Core {
                 }
                 self.shell.settle();
                 let world = Rc::clone(&self.shell.world);
-                world.borrow_mut().core_ended(&Over::Exit);
+                world.borrow_mut().ended("Core", &Over::Exit);
                 let left = contained(&world, || {
                     self.shell.end_menu();
                     Ok(())
@@ -457,7 +456,7 @@ impl Core {
             }
             Err(Stopped::Ends(stop)) => {
                 let over = Over::Stopped(stop);
-                self.shell.world.borrow_mut().core_ended(&over);
+                self.shell.world.borrow_mut().ended("Core", &over);
                 self.end();
             }
         }
@@ -473,13 +472,7 @@ impl Core {
 ///
 /// A miss, which the replay lists.
 fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Result<Ignored<ObjectId>, Missed> {
-    let main = world
-        .borrow()
-        .process()
-        .threads
-        .iter()
-        .find(|(_, thread)| thread.name.as_deref() == Some(threads::MAIN))
-        .map(|(number, _)| *number);
+    let main = world.borrow().named(threads::MAIN);
     if let Some(main) = main {
         world.borrow_mut().from_start(main);
     }

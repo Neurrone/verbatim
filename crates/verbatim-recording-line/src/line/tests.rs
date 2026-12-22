@@ -42,7 +42,7 @@ fn a_hand_off_item_keeps_an_unpaired_surrogate() {
 
 /// A failed write's error is rebuilt of the kind std gave it, on any
 /// platform, from its name; a kind this build does not name is rebuilt as
-/// `Other`, its name kept in the text.
+/// `Other`. Each keeps its text.
 #[test]
 fn an_io_failure_is_rebuilt_of_its_kind() {
     let closed = IoFailure::of(&std::io::Error::from(std::io::ErrorKind::BrokenPipe));
@@ -60,7 +60,7 @@ fn an_io_failure_is_rebuilt_of_its_kind() {
         text: "why".to_owned(),
     };
     assert_eq!(unnamed.error().kind(), std::io::ErrorKind::Other);
-    assert_eq!(unnamed.error().to_string(), "SomeKindToCome: why");
+    assert_eq!(unnamed.error().to_string(), "why");
 }
 
 #[test]

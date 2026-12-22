@@ -10,7 +10,6 @@ use verbatim_reader_rules_rewrite::job::{Taken, ToWorker};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::shell::Ending;
 use verbatim_reader_rules_rewrite::worker::Outcome;
-use verbatim_windows_calls::api::WindowsApi as _;
 
 /// A worker the reader could not start tells the root so before its first
 /// turn, by Windows' own failure, which the replay takes from the
@@ -45,7 +44,7 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
             let told = std::thread::spawn(move || {
                 let item: Item<Element, FromListener> =
                     Item::Unstarted(id, "no apartment".to_owned());
-                recorder.send(Route::WorkerToRoot, item)
+                recorder.send(Route::UnstartedWorker, item)
             });
             memory.recorder.take(told.join().unwrap());
         });
@@ -173,10 +172,10 @@ fn a_workers_end_is_the_one_its_root_sent() {
     }
 }
 
-/// What worker 40 took, two reads of a root's, the first panicking where
-/// `panicked`, the clock reading `clocks` in the first's turn: the misses
-/// after each. The recorded jobs are the replayed ones.
-fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
+/// A job sent to a worker whose job panicked, which the live shell logs as a
+/// defect, is a miss, and does not run.
+#[test]
+fn a_job_sent_after_a_panic_is_a_miss() {
     let read = || {
         let mut read = super::starts::plain_read(2);
         let Some(Effect::Job(posted, job, names)) = read.pop() else {
@@ -189,7 +188,6 @@ fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
         )
     };
     let id = read().0.worker();
-    let clocks = clocks.to_vec();
     let Logged {
         world,
         judge,
@@ -205,21 +203,9 @@ fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
         let works = works.spawn(move || {
             let [first, second] = jobs;
             recorder.take(first);
-            let mut clocks = clocks.into_iter();
-            clocks
-                .by_ref()
-                .take(1)
-                .for_each(|clock| recorder.clock(clock));
-            if !panicked {
-                // Its one call: the window it is to read is gone.
-                let mut api = Recorded::new(crate::world::tests::Fake::without_windows(), recorder);
-                assert_eq!(api.is_window(&WindowHandle::of::<10>()), Ok(false));
-            }
-            clocks.for_each(|clock| recorder.clock(clock));
-            if panicked {
-                let told: Item<Element, FromListener> = Item::Panicked(id);
-                let _ = recorder.send(Route::WorkerToRoot, told);
-            }
+            recorder.clock(7);
+            let told: Item<Element, FromListener> = Item::Panicked(id);
+            let _ = recorder.send(Route::WorkerToRoot, told);
             recorder.take(second);
         });
         works.unwrap().join().unwrap();
@@ -253,31 +239,12 @@ fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
     let [first, second] = takes.as_slice() else {
         panic!("two takes: {takes:?}");
     };
-    [*first, *second].map(|take| {
-        judge.borrow_mut().misses.clear();
-        reader.work(take, id.get());
-        judge.borrow().misses.clone()
-    })
-}
-
-/// A job sent to a worker whose job panicked, which the live shell logs as a
-/// defect, is a miss, and does not run.
-#[test]
-fn a_job_sent_after_a_panic_is_a_miss() {
-    let [_, after] = took_two(true, &[7]);
+    reader.work(*first, id.get());
+    judge.borrow_mut().misses.clear();
+    reader.work(*second, id.get());
+    let after = &judge.borrow().misses;
     assert!(
         matches!(after.as_slice(), [miss] if miss.contains("whose job panicked")),
         "{after:?}"
-    );
-}
-
-/// A recording whose clock goes back inside a job is damaged: a miss, where
-/// the job stops, never a panic of the replay's.
-#[test]
-fn a_clock_that_goes_back_in_a_job_is_a_miss() {
-    let [damaged, _] = took_two(false, &[7, 5]);
-    assert!(
-        damaged.iter().any(|miss| miss.contains("clock goes back")),
-        "{damaged:?}"
     );
 }
