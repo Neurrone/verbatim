@@ -17,8 +17,7 @@ use verbatim_scenario::speech::{Expected, Steps};
 
 use crate::core::launched;
 use crate::heard::{Unheard, held_to};
-use crate::judge::{Excuse, Past};
-use crate::recording::{ReaderThread, Role, hand_of};
+use crate::recording::hand_of;
 use crate::whole::{self, Checked, Listed};
 
 /// The name of the recording process's account in its folder.
@@ -76,9 +75,6 @@ pub enum Refusal {
     Differs(u32, String),
     /// The replay of the Core of this generation departs so.
     Departs(u32, String),
-    /// The replay of the Core of this generation was excused this, which is
-    /// not the one thing a kept recording may leave open.
-    Excused(u32, Box<Excuse>),
     /// Its speech is not the scenario's.
     Speech(Unheard),
 }
@@ -106,7 +102,6 @@ impl Display for Refusal {
             Self::Unsplit(why) => f.write_str(why),
             Self::Differs(core, why) => write!(f, "Core {core} does not replay: {why}"),
             Self::Departs(core, departure) => write!(f, "Core {core}: {departure}"),
-            Self::Excused(core, excuse) => write!(f, "Core {core}: {excuse}"),
             Self::Speech(why) => write!(f, "its speech: {why}"),
         }
     }
@@ -277,38 +272,15 @@ fn replayed(folder: &Folder) -> Vec<Refusal> {
         } = part;
         let core = generation.get();
         match outcome {
-            Ok(Listed {
-                departures,
-                excused,
-                ..
-            }) => {
-                refused.extend(
-                    departures
-                        .into_iter()
-                        .map(|each| Refusal::Departs(core, each)),
-                );
-                let excused = excused.into_iter().filter(|each| !may_be_open(each));
-                refused.extend(excused.map(|each| Refusal::Excused(core, Box::new(each))));
-            }
+            Ok(Listed { departures, .. }) => refused.extend(
+                departures
+                    .into_iter()
+                    .map(|each| Refusal::Departs(core, each)),
+            ),
             Err(why) => refused.push(Refusal::Differs(core, why)),
         }
     }
     refused
-}
-
-/// Whether a kept recording may leave `excuse` open: only a call that never
-/// returned, in the last turn of a reader's worker, registration or callback
-/// thread, since a reader that quits ends those in whatever call they are in.
-fn may_be_open(excuse: &Excuse) -> bool {
-    let thread = match excuse.role {
-        Role::Reader(thread) => thread,
-        Role::Core | Role::World => return false,
-    };
-    let ended_in_calls = match thread {
-        ReaderThread::Worker(_) | ReaderThread::Registration | ReaderThread::Callbacks => true,
-        ReaderThread::Root => false,
-    };
-    ended_in_calls && excuse.past == Past::Call
 }
 
 /// `list`, the text of `awaiting-recording.txt`, without the line of
@@ -318,44 +290,4 @@ pub fn no_longer_awaiting(list: &str, scenario: &str) -> String {
     list.split_inclusive('\n')
         .filter(|line| line.trim() != scenario)
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use std::num::NonZeroU32;
-
-    use super::*;
-    use crate::judge::Lack;
-
-    /// The one thing left open is a call that never returned in a thread a
-    /// reader ends inside its calls: not in Core's or a reader's root, not
-    /// past a last line or a panic, and not a thread the replay does not run.
-    #[test]
-    fn only_a_call_a_reader_ended_inside_may_be_open() {
-        let reader = |thread| Role::Reader(thread);
-        let ended_in_calls = [
-            reader(ReaderThread::Worker(1)),
-            reader(ReaderThread::Registration),
-            reader(ReaderThread::Callbacks),
-        ];
-        let others = [Role::Core, Role::World, reader(ReaderThread::Root)];
-        for role in ended_in_calls.into_iter().chain(others) {
-            for past in [Past::Call, Past::LastLine, Past::Panic] {
-                let excuse = Excuse {
-                    log: LogId::Core {
-                        pid: NonZeroU32::MIN,
-                        generation: NonZeroU32::MIN,
-                    },
-                    role,
-                    past,
-                    lack: Lack::Clock,
-                };
-                assert_eq!(
-                    may_be_open(&excuse),
-                    ended_in_calls.contains(&role) && past == Past::Call,
-                    "{role:?} {past:?}"
-                );
-            }
-        }
-    }
 }

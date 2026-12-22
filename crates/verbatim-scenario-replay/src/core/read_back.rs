@@ -48,38 +48,6 @@ pub(crate) fn posted_from_outside(text: &str) -> bool {
     )
 }
 
-/// Whether Core's turn of the item `text` holds may write the keyboard hook's
-/// records itself, in the turn: each caller of its shell's `drain_keys` and
-/// `stop_keys` that an item leads to. A child's exit is dumped by its code, or
-/// by a crash its watch saw, which the log does not hold, so every one may.
-pub(crate) fn may_drain_keys(text: &str) -> bool {
-    let Ok(item) = serde_json::from_str::<Item>(text) else {
-        return false;
-    };
-    match item {
-        Item::Exited(_) | Item::Stop(_) | Item::Quit => true,
-        Item::Control(control) => match control {
-            Control::Quit | Control::DumpRecorder(()) => true,
-            Control::Read(_)
-            | Control::AwaitIdle { .. }
-            | Control::DumpTree { .. }
-            | Control::OpenMenu(())
-            | Control::InjectFault(_) => false,
-        },
-        Item::Launched(..)
-        | Item::LaunchFailed(_)
-        | Item::Ended(_)
-        | Item::ProgramExited(_)
-        | Item::Unwaited(_)
-        | Item::Unjoined(_)
-        | Item::Strayed(_)
-        | Item::Spoke(_)
-        | Item::Hooked
-        | Item::ReleaseHeldKeys(_)
-        | Item::ErrorLogged { .. } => false,
-    }
-}
-
 /// The child whose launch the hand-off holding `text` tells Core of, by its
 /// launch's generation, if it is such a hand-off.
 pub(crate) fn launched(text: &str) -> Option<(PeerGeneration, LaunchedChild)> {
@@ -87,12 +55,6 @@ pub(crate) fn launched(text: &str) -> Option<(PeerGeneration, LaunchedChild)> {
         Ok(Item::Launched(launch, child)) => Some((launch, child)),
         _ => None,
     }
-}
-
-/// Whether the hand-off holding `text` is Core's own word of a child whose
-/// exit it could not wait for, which it posts once it has dumped it.
-pub(crate) fn ends_unwaited(text: &str) -> bool {
-    matches!(serde_json::from_str(text), Ok(Item::Unwaited(_)))
 }
 
 /// What a `take` of Core's thread names, read back.

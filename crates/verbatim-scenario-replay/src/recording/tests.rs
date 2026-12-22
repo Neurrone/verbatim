@@ -1,320 +1,99 @@
-//! How a thread's last turn ended, by what its log holds alone.
+//! Where a turn of a thread's ends, and how its process ended, by its own log
+//! alone.
 
 use std::num::{NonZeroU32, NonZeroU64};
-use verbatim_windows_calls::api::route::Route;
 
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::ids::{ObjectId, ThreadNo};
-use verbatim_recording::line::{Delivered, Kind, PanicCatch, StopWhy};
+use verbatim_recording::line::{
+    Backtrace, End, Exit, Kind, Line, Origin, PanicCatch, StopWhy, Stopped,
+};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Recorder, Waits};
-use verbatim_recording::threads::{CORE, EVENTS, MAIN, REGISTRATIONS, worker};
-use verbatim_windows_calls::api::{
-    Call, Callback, MsaaCallback, ProcessApi as _, Recorded, UiaCall,
-};
+use verbatim_recording::threads::{MAIN, worker};
 
-use super::{Process, TurnEnd};
+use super::Process;
 
-/// What a turn's thread does in it.
-type Does = fn(&'static Recorder);
-
-fn nothing(_: &'static Recorder) {}
-
-fn reads_the_clock(recorder: &'static Recorder) {
-    recorder.clock(1);
-}
-
-fn hands_on(recorder: &'static Recorder) {
-    drop(recorder.send(
-        Route::WorkerToRoot,
-        serde_json::json!({ "Completed": null }),
-    ));
-}
-
-fn panics(recorder: &'static Recorder, catch: PanicCatch) {
-    let backtrace = || verbatim_recording::line::Backtrace::NotCaptured;
-    recorder.panic(
-        ("a defect", "a.rs:1:1"),
-        catch,
-        backtrace,
-        Waits::ForTheLock,
-    );
-}
-
-fn panics_caught(recorder: &'static Recorder) {
-    let edge = "a turn".to_owned();
-    panics(recorder, PanicCatch::Caught { edge });
-}
-
-fn panics_uncaught(recorder: &'static Recorder) {
-    panics(recorder, PanicCatch::Uncaught);
-}
-
-/// How the last turn of a listener's thread `name` ended that took `item` and
-/// then did as `does` says, its main thread having gone on where `root_did`.
-fn ended(name: &str, item: serde_json::Value, does: Does, root_did: bool) -> TurnEnd {
-    let id = LogId::Reader {
+/// A listener's log, written by its thread `name` as `write` says.
+fn log(name: &str, write: impl FnOnce(&'static Recorder) + Send + 'static) -> Process {
+    let memory = Memory::start(LogId::Reader {
         role: ReaderRole::Listener,
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
         peer: NonZeroU64::MIN,
-    };
-    let memory = Memory::start(id).unwrap();
+    })
+    .unwrap();
     let recorder = memory.recorder;
-    let on = |name: &str, run: Box<dyn FnOnce() + Send>| {
-        let thread = std::thread::Builder::new().name(name.to_owned());
-        thread.spawn(run).unwrap().join().unwrap();
-    };
-    if root_did {
-        on(MAIN, Box::new(move || hands_on(recorder)));
-    }
-    let sent = recorder.send(Route::CoreInbox, item);
-    let run = move || {
-        let _ = recorder.take(sent);
-        does(recorder);
-    };
-    on(name, Box::new(run));
-    let process = Process::of(memory.log().unwrap());
-    let thread = process.named(name).unwrap();
-    let lines = &process.threads[&thread].lines;
-    let take = |place: &usize| matches!(process.lines[*place].kind, Kind::Take(_));
-    let at = lines.iter().position(take).unwrap();
-    process.turn_end(thread, (at, lines.len()))
+    let thread = std::thread::Builder::new().name(name.to_owned());
+    thread
+        .spawn(move || write(recorder))
+        .unwrap()
+        .join()
+        .unwrap();
+    Process::of(memory.log().unwrap())
 }
 
-/// A last turn is open unless its log proves its end, and panicked at the
-/// `panic` line it holds, which on a main thread only a caught panic's is.
+/// A turn ends at its thread's `panic` line, which on a reader's main thread
+/// only a caught panic's is: one outside its catch is its clean end's.
 #[test]
-fn a_last_turn_is_open_unless_its_log_proves_its_end() {
-    let job = || serde_json::json!({ "Job": null });
-    let open = TurnEnd::Open { in_call: None };
+fn a_turn_ends_at_its_panic_unless_it_is_a_readers_clean_ends() {
     let worker = &*worker(1);
-    for (name, item, does, root_did, end) in [
-        (worker, job(), nothing as Does, true, open),
-        (worker, job(), reads_the_clock, true, open),
-        (worker, job(), hands_on, true, TurnEnd::Finished),
-        (
-            worker,
-            serde_json::json!({ "End": "Done" }),
-            nothing,
-            true,
-            TurnEnd::Finished,
-        ),
-        (REGISTRATIONS, job(), nothing, true, open),
-        (REGISTRATIONS, job(), hands_on, true, TurnEnd::Finished),
-        (EVENTS, job(), nothing, false, open),
-        (EVENTS, job(), nothing, true, TurnEnd::Finished),
-        // What a root or a hook's callback handed on proves nothing.
-        (MAIN, job(), hands_on, false, open),
-        (EVENTS, job(), hands_on, false, open),
-        // Every turn of a reader's main thread runs under its catch, so this
-        // one came after the last.
-        (MAIN, job(), panics_uncaught, false, TurnEnd::Finished),
+    for (name, caught, panics) in [
+        (worker, true, true),
+        (worker, false, true),
+        (MAIN, true, true),
+        (MAIN, false, false),
     ] {
-        assert_eq!(ended(name, item, does, root_did), end, "{name}");
-    }
-    for (name, does) in [
-        (worker, panics_caught as Does),
-        (worker, panics_uncaught),
-        (MAIN, panics_caught),
-    ] {
-        let end = ended(name, job(), does, false);
-        assert!(matches!(end, TurnEnd::Panicked { .. }), "{name}: {end:?}");
-    }
-}
-
-/// How the last turn of a listener's thread `name` ended that took a job and
-/// did nothing more, where its registration thread then made the last call of
-/// its registrations' end if they were `ended`, and its main thread quit if it
-/// did.
-fn ended_before_the_process(name: &str, ended: bool, quit: bool) -> TurnEnd {
-    let id = LogId::Reader {
-        role: ReaderRole::Listener,
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-        peer: NonZeroU64::MIN,
-    };
-    let memory = Memory::start(id).unwrap();
-    let recorder = memory.recorder;
-    let sent = recorder.send(Route::RootToWorker, serde_json::json!({ "Job": null }));
-    let (registration, main) = (name == REGISTRATIONS, name == MAIN);
-    let mut sent = Some(sent);
-    let mut on = |name: &str, takes: bool, ends: bool, quits: bool| {
-        let taken = if takes { sent.take() } else { None };
-        std::thread::scope(|scope| {
-            let thread = std::thread::Builder::new().name(name.to_owned());
-            let runs = thread.spawn_scoped(scope, move || {
-                if let Some(sent) = taken {
-                    recorder.take(sent);
-                }
-                if ends {
-                    ends_registrations(recorder);
-                }
-                if quits {
-                    recorder.quits();
-                }
-            });
-            runs.unwrap().join().unwrap();
-        });
-    };
-    on(name, true, registration && ended, main && quit);
-    if ended && !registration {
-        on(REGISTRATIONS, false, true, false);
-    }
-    if quit && !main {
-        on(MAIN, false, false, true);
-    }
-    let mut log = memory.log().unwrap();
-    // The one call of the log's stands in for the registrations' end.
-    for line in &mut log.lines {
-        if let Kind::Typed(typed) = &mut line.line.kind {
-            typed.0 = Call::Uia(UiaCall::RemoveAllEventHandlers {});
-        }
-    }
-    let process = Process::of(log);
-    let thread = process.named(name).unwrap();
-    let lines = &process.threads[&thread].lines;
-    let take = |place: &usize| matches!(process.lines[*place].kind, Kind::Take(_));
-    let at = lines.iter().position(take).unwrap();
-    process.turn_end(thread, (at, lines.len()))
-}
-
-/// Writes the call that stands in for the last of the registrations' end.
-fn ends_registrations(recorder: &'static Recorder) {
-    let mut api = Recorded::new(crate::world::tests::Fake::default(), recorder);
-    api.open(&verbatim_model::Pid::of::<7>()).unwrap().unwrap();
-}
-
-/// A quit proves the end of the last turn of the thread that wrote it alone,
-/// since a reader that found a defect in itself quits at once, its other
-/// threads still running. That the registrations were ended proves a worker's
-/// and the registration thread's, which that end follows, and the two together
-/// the hook thread's, waited for between them.
-#[test]
-fn a_clean_end_proves_the_last_turns_it_waited_for() {
-    let open = TurnEnd::Open { in_call: None };
-    let finished = TurnEnd::Finished;
-    for (name, [quit_alone, ended_alone, both]) in [
-        (MAIN, [finished, open, finished]),
-        (&*worker(1), [open, finished, finished]),
-        (REGISTRATIONS, [open, finished, finished]),
-        (EVENTS, [open, open, finished]),
-        ("", [open, open, open]),
-    ] {
-        for (ended, quit, end) in [
-            (false, false, open),
-            (false, true, quit_alone),
-            (true, false, ended_alone),
-            (true, true, both),
-        ] {
-            assert_eq!(
-                ended_before_the_process(name, ended, quit),
-                end,
-                "{name:?}, registrations ended {ended}, quit {quit}"
-            );
-        }
-    }
-}
-
-/// Core's quit proves the end of its thread's last turn; a log that stopped
-/// for a failure of its own does not.
-#[test]
-fn cores_quit_proves_its_threads_last_turn() {
-    let failed = StopWhy::Failed("the disk is full".to_owned());
-    for (why, end) in [
-        (StopWhy::Quit, TurnEnd::Finished),
-        (failed, TurnEnd::Open { in_call: None }),
-    ] {
-        let id = LogId::Core {
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-        };
-        let memory = Memory::start(id).unwrap();
-        let recorder = memory.recorder;
-        let core = std::thread::Builder::new().name(CORE.to_owned());
-        let run = move || {
+        let process = log(name, move |recorder| {
             recorder.input();
-            recorder.quits();
-        };
-        core.spawn(run).unwrap().join().unwrap();
-        let mut log = memory.log().unwrap();
-        for line in &mut log.lines {
-            if let Kind::Stopped(stopped) = &mut line.line.kind {
-                stopped.why = why.clone();
-            }
-        }
-        let process = Process::of(log);
-        let thread = process.named(CORE).unwrap();
+            let catch = if caught {
+                let edge = "a turn".to_owned();
+                PanicCatch::Caught { edge }
+            } else {
+                PanicCatch::Uncaught
+            };
+            let what = ("a defect", "a.rs:1:1");
+            recorder.panic(what, catch, || Backtrace::NotCaptured, Waits::ForTheLock);
+        });
+        let thread = process.named(name).unwrap();
         let lines = &process.threads[&thread].lines;
         let take = |place: &usize| matches!(process.lines[*place].kind, Kind::Take(_));
         let at = lines.iter().position(take).unwrap();
-        assert_eq!(process.turn_end(thread, (at, lines.len())), end);
+        let panicked = process.panicked(thread, (at, lines.len()));
+        assert_eq!(panicked.is_some(), panics, "{name}, caught {caught}");
     }
 }
 
-/// That the main thread went on proves that the hooks were set, and nothing
-/// of a hook's callback after them: a last turn that is one's is open, in the
-/// call it was in.
+/// A process ended cleanly where its log holds its quit or its exit with code
+/// zero, not where its log failed or it ended with another code.
 #[test]
-fn a_hooks_last_callback_is_open_though_the_root_went_on() {
-    let id = LogId::Reader {
-        role: ReaderRole::Listener,
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-        peer: NonZeroU64::MIN,
+fn a_process_ended_cleanly_where_its_log_says_so() {
+    let quit = || Kind::Stopped(Stopped { why: StopWhy::Quit });
+    let failed = || {
+        let why = StopWhy::Failed("the disk is full".to_owned());
+        Kind::Stopped(Stopped { why })
     };
-    let memory = Memory::start(id).unwrap();
-    let recorder = memory.recorder;
-    let on = |name: &str, run: Box<dyn FnOnce() + Send>| {
-        let thread = std::thread::Builder::new().name(name.to_owned());
-        thread.spawn(run).unwrap().join().unwrap();
+    let exit = |code| {
+        Kind::End(End {
+            exit: Exit::Code(code),
+        })
     };
-    on(MAIN, Box::new(move || hands_on(recorder)));
-    on(
-        EVENTS,
-        Box::new(move || {
-            // The clock's lines stand in for the hooks' and the callback's.
-            recorder.clock(1);
-            recorder.clock(2);
-        }),
-    );
-    let mut log = memory.log().unwrap();
-    let callback = log
-        .lines
-        .iter_mut()
-        .rev()
-        .find(|line| matches!(line.line.kind, Kind::Clock(_)));
-    callback.unwrap().line.kind = Kind::Delivered(Delivered {
-        to: ObjectId {
-            thread: ThreadNo(NonZeroU32::MIN),
-            n: NonZeroU32::MIN,
-        },
-        callback: Callback::Msaa(MsaaCallback::WinEvent {
-            event: 0x8005,
-            window: 1,
-            object: -4,
-            child: 0,
-            thread: 1,
-            time: 1,
-        }),
-        trace: NonZeroU64::MIN,
-    });
-    let process = Process::of(log);
-    let thread = process.named(EVENTS).unwrap();
-    let lines = &process.threads[&thread].lines;
-    let at = |callback: bool| {
-        let begins =
-            |place: &usize| matches!(process.lines[*place].kind, Kind::Delivered(_)) == callback;
-        lines.iter().position(begins).unwrap()
-    };
-    let last = lines.len();
-    assert_eq!(
-        process.turn_end(thread, (at(true), last)),
-        TurnEnd::Open { in_call: None }
-    );
-    assert_eq!(
-        process.turn_end(thread, (at(false), at(true))),
-        TurnEnd::Finished
-    );
+    for (kinds, clean) in [
+        (vec![], false),
+        (vec![quit()], true),
+        (vec![quit(), exit(3)], true),
+        (vec![failed()], false),
+        (vec![exit(0)], true),
+        (vec![exit(0xC000_0005)], false),
+    ] {
+        let mut process = log(MAIN, |recorder| recorder.clock(1));
+        let last = process.lines.last().unwrap().clone();
+        let lines = kinds.iter().cloned().map(|kind| Line {
+            th: Origin::Finalizer,
+            kind,
+            ..last.clone()
+        });
+        process.lines.extend(lines);
+        assert_eq!(process.quit(), clean, "{kinds:?}");
+    }
 }

@@ -32,7 +32,7 @@ use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{ProcessApi, Recorded};
 
 use super::Reader;
-use crate::judge::{Excuse, Judge, Lack, Past};
+use crate::judge::{Judge, Lack, Note};
 use crate::recording::Process;
 use crate::world::{Turns, World};
 
@@ -381,12 +381,12 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }
 
-/// A root's own end in its thread's last turn is excused, since a reader's
+/// A root's own end in its thread's last turn is a note, since a reader's
 /// end has no line, and listed where the turn holds a `send` still ahead of
 /// it, or another turn comes after: here a message that does not decode,
 /// which the live reader answered, or read another after.
 #[test]
-fn a_roots_own_end_is_excused_only_past_its_threads_last_line() {
+fn a_roots_own_end_is_a_note_only_past_its_threads_last_line() {
     for (answered, went_on) in [(false, false), (true, false), (false, true)] {
         let Logged {
             world,
@@ -419,12 +419,11 @@ fn a_roots_own_end_is_excused_only_past_its_threads_last_line() {
         let end = |found: &[String]| matches!(found, [end] if end.contains("the listener ended: Undecoded("));
         let listed = answered || went_on;
         assert_eq!(end(&judge.departures), listed, "{:?}", *judge);
-        let excused = matches!(judge.excused.as_slice(), [Excuse {
-            past: Past::LastLine,
+        let noted = matches!(judge.notes.as_slice(), [Note {
             lack: Lack::ReaderEnd("the listener", why),
             ..
         }] if why.starts_with("Undecoded("));
-        assert_eq!(excused, !listed, "{:?}", *judge);
+        assert_eq!(noted, !listed, "{:?}", *judge);
     }
 }
 
@@ -482,7 +481,7 @@ fn given_the_first_message(
 }
 
 /// An outpost whose log ends between Core's `Assign` and the process calls of
-/// its step stops there, the call excused, since its live thread may have
+/// its step stops there, the call a note, since its live thread may have
 /// ended there; where it read another message after, the call is the one miss,
 /// and no end is made up beside it.
 #[test]
@@ -496,11 +495,11 @@ fn a_message_whose_calls_the_log_lacks_is_judged_once() {
     let call = |found: &[String]| matches!(found, [call] if call.contains("none in its turn"));
     let (written, ended, judge) = given_the_first_message((false, false), &start, &assign);
     assert_eq!((written, ended), (0, true));
-    let excused = judge.excused.as_slice();
+    let noted = judge.notes.as_slice();
     assert!(
         matches!(
-            excused,
-            [Excuse {
+            noted,
+            [Note {
                 lack: Lack::Call(_),
                 ..
             }]
@@ -515,14 +514,14 @@ fn a_message_whose_calls_the_log_lacks_is_judged_once() {
     assert_eq!((written, ended), (0, true));
     assert!(call(&judge.misses), "{judge:?}");
     assert!(
-        judge.excused.is_empty() && judge.departures.is_empty(),
+        judge.notes.is_empty() && judge.departures.is_empty(),
         "{judge:?}"
     );
 }
 
 /// A message's step is made at the time of its own line, so a log with no
 /// `clock` line after it replays with nothing listed. A message the root
-/// writes Core that the log holds no `send` of is written to nobody: excused
+/// writes Core that the log holds no `send` of is written to nobody: a note
 /// in its thread's last turn, and a departure in one before.
 #[test]
 fn a_message_is_stepped_at_its_lines_time() {
@@ -545,7 +544,7 @@ fn a_message_is_stepped_at_its_lines_time() {
     );
     let (written, ended, judge) = given_the_first_message((false, false), &start, &ping);
     assert_eq!(
-        (written, ended, judge.excused.len()),
+        (written, ended, judge.notes.len()),
         (0, false, 1),
         "{judge:?}"
     );
@@ -560,7 +559,7 @@ fn a_message_is_stepped_at_its_lines_time() {
         "{judge:?}"
     );
     assert!(
-        judge.misses.is_empty() && judge.excused.is_empty(),
+        judge.misses.is_empty() && judge.notes.is_empty(),
         "{judge:?}"
     );
 }

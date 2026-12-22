@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
-use verbatim_reader_rules_rewrite::job::ToWorkerKind;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{
@@ -14,10 +13,9 @@ use verbatim_recording::line::{
     Typed, Unwritten,
 };
 use verbatim_recording::threads;
-use verbatim_windows_calls::api::{Call, UiaCall};
+use verbatim_windows_calls::api::Call;
 
 use crate::parts;
-use crate::proof::Proof;
 
 /// What one thread of a process is to the replay: one of the threads it
 /// runs again, or one whose hand-offs it takes from the recording.
@@ -45,26 +43,6 @@ pub enum ReaderThread {
     /// A thread its callbacks run on: the hook thread's, or UI
     /// Automation's.
     Callbacks,
-}
-
-/// How one turn of a thread ended, as its log proves it
-/// ([`Process::turn_end`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TurnEnd {
-    /// The log proves that it ran to its end.
-    Finished,
-    /// It is its thread's last, and nothing proves its end: it may have
-    /// stopped at any point after its last line, at a dump's cut, a kill, a
-    /// crash or a power loss alike.
-    Open {
-        /// The place of the call it is in, whose answer the log lacks.
-        in_call: Option<usize>,
-    },
-    /// Its thread panicked in it.
-    Panicked {
-        /// The place of its `panic` line.
-        at: usize,
-    },
 }
 
 /// One thread's lines.
@@ -174,143 +152,49 @@ impl Process {
         self.inside.get(&call).map_or(&[], Vec::as_slice)
     }
 
-    /// How the turn of `thread` ended that its line at index `at` of its lines
-    /// begins, the next one's first line at index `limit`: the one answer for
-    /// every turn, whatever ended its process.
-    ///
-    /// A turn followed by another is finished, or panicked where it holds a
-    /// `panic` line of its own, which on a reader's main thread only a
-    /// caught panic's is: one outside its catch, in its clean end, is no
-    /// turn's. A thread's last turn is open unless the log proves its end:
-    ///
-    /// - It is followed by a line of its own thread that is written only between
-    ///   two turns or after the last ([`Proof::Ended`]).
-    /// - A worker or the registration thread sent what the turn came to,
-    ///   which is the last thing it does, or took its end.
-    /// - A callback handed on what it heard, the last thing it does, on UI
-    ///   Automation's threads and the hook thread alike.
-    /// - Core's thread wrote anything, which its main thread starts only once
-    ///   what the replay runs of its start is over.
-    /// - The listener's hooks were set, in the first turn of their thread:
-    ///   its main thread, which waits for them, sent or took something after.
-    /// - Its process ended cleanly after it:
-    ///   - The reader's registrations were ended
-    ///     ([`Process::registrations_ended`]), by the registration thread after
-    ///     its last turn, and only once every worker was waited for. The quit
-    ///     of the main thread alone proves neither, since a reader that found a
-    ///     defect in itself quits at once.
-    ///   - The reader quit after its registrations' end, so its hook thread was
-    ///     waited for, a last callback of a hook's too.
-    ///
-    /// The last turn of a UI Automation callback's thread, one of Windows',
-    /// that handed on nothing stays open: a registration's end does not wait
-    /// for it, since `RemoveAllEventHandlers` returns while a callback of what
-    /// it removes still runs
-    /// (`uia-facts/a-client-processs-events-run-on-one-worker`, `removal`).
+    /// Whether the turn of `thread` that its line at index `at` of its lines
+    /// begins, the next one's first line at index `limit`, is its last: no
+    /// other turn follows it, nor a part of the thread's state, which is
+    /// written only between two turns.
     #[must_use]
-    pub fn turn_end(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> TurnEnd {
+    pub fn is_last(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> bool {
         let Some(of) = self.threads.get(&thread) else {
-            return TurnEnd::Open { in_call: None };
+            return false;
         };
-        let kind = |place: usize| self.lines.get(place).map(|line| &line.kind);
+        let part = |place: &usize| {
+            let kind = self.lines.get(*place).map(|line| &line.kind);
+            matches!(kind, Some(Kind::Checkpoint(_)))
+        };
+        let past = of.lines.iter().skip(at.saturating_add(1));
+        limit >= of.lines.len() && !past.into_iter().any(part)
+    }
+
+    /// The place of the panic that ended the turn of `thread` that its line at
+    /// index `at` of its lines begins, the next one's first line at index
+    /// `limit`: its own `panic` line, a callback's inside a call aside, which
+    /// on a reader's main thread only a caught panic's is, since one outside
+    /// its catch, in its clean end, is no turn's.
+    #[must_use]
+    pub fn panicked(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> Option<usize> {
+        let of = self.threads.get(&thread)?;
         let end = of.lines.get(limit).copied().unwrap_or(usize::MAX);
-        let own = self.own_lines(&of.lines, at, |place| place >= end);
         let root = of.role == Role::Reader(ReaderThread::Root);
-        let panicked = own.iter().copied().find(|place| {
-            matches!(kind(*place), Some(Kind::Panic(panic))
-                if !root || matches!(panic.catch, PanicCatch::Caught { .. }))
-        });
-        if let Some(at) = panicked {
-            return TurnEnd::Panicked { at };
-        }
-        if limit < of.lines.len() {
-            return TurnEnd::Finished;
-        }
-        let turn = of.lines.get(at..limit).unwrap_or_default();
-        let proofs = own.iter().map(|place| self.proof(of.role, turn, *place));
-        if proofs.into_iter().any(|proof| proof == Proof::Ended) {
-            return TurnEnd::Finished;
-        }
-        let hands_on = own.iter().any(|at| kind(*at).and_then(hand_of).is_some());
-        let first = turn.first().copied().and_then(kind);
-        let proven = match of.role {
-            Role::Core | Role::Reader(ReaderThread::Root) => false,
-            Role::Reader(ReaderThread::Worker(_) | ReaderThread::Registration) => {
-                let took_end = first.is_some_and(|first| {
-                    let Kind::Take(Take::Line(sent)) = first else {
-                        return false;
-                    };
-                    let sent = self.place(sent.get()).and_then(kind).and_then(hand_of);
-                    let sent = sent.map(serde_json::from_str::<ToWorkerKind>);
-                    matches!(sent, Some(Ok(ToWorkerKind::End(_))))
-                });
-                took_end || hands_on || self.registrations_ended().is_some()
-            }
-            Role::Reader(ReaderThread::Callbacks) | Role::World => {
-                let named = |name: &str| of.name.as_deref() == Some(name);
-                // A hook's callback comes after the turn that sets the hooks.
-                let callback = matches!(first, Some(Kind::Delivered(_)));
-                let hooks = named(threads::EVENTS);
-                callback && hands_on
-                    || hooks && !callback && self.root_went_on()
-                    || hooks && self.registrations_ended().is_some() && self.quit()
-                    || named(threads::MAIN) && at == 0 && self.core_started()
-            }
-        };
-        if proven {
-            return TurnEnd::Finished;
-        }
-        let in_call = own.into_iter().rev().find(|place| {
-            matches!(kind(*place), Some(Kind::Typed(_))) && self.answer_of(*place).is_none()
-        });
-        TurnEnd::Open { in_call }
+        let own = self.own_lines(&of.lines, at, |place| place >= end);
+        own.into_iter().find(|place| {
+            matches!(self.lines.get(*place).map(|line| &line.kind),
+                Some(Kind::Panic(panic))
+                    if !root || matches!(panic.catch, PanicCatch::Caught { .. }))
+        })
     }
 
-    /// Whether `thread` wrote its log's `stopped` line at a quit in the turn
-    /// its line at index `at` of its lines begins, the next one's first line at
-    /// index `limit`: at a deliberate end, Core's at its exit or once its GUI's
-    /// loop ended, a reader's clean end or its end at a defect, each on the
-    /// thread that serves the process and after its last turn.
+    /// Whether the process ended cleanly, as its log says: it wrote its
+    /// `stopped` line at a quit, which is a deliberate end, or its exit code is
+    /// zero. A process that crashed or was killed did neither.
     #[must_use]
-    pub fn quits_in(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> bool {
-        let lines = self.threads.get(&thread).map(|thread| &thread.lines);
-        let turn = lines.and_then(|lines| lines.get(at..limit));
-        let mut turn = turn.unwrap_or_default().iter();
-        turn.any(|place| self.quits(*place))
-    }
-
-    /// Whether the line at `place` is the `stopped` line of a quit.
-    pub(crate) fn quits(&self, place: usize) -> bool {
-        matches!(
-            self.lines.get(place).map(|line| &line.kind),
-            Some(Kind::Stopped(Stopped { why: StopWhy::Quit }))
-        )
-    }
-
-    /// Whether the process quit, on whichever thread.
-    fn quit(&self) -> bool {
-        (0..self.lines.len()).any(|place| self.quits(place))
-    }
-
-    /// The place of the last call of a reader's registrations' end, which its
-    /// registration thread makes at a clean end alone, whatever it had
-    /// registered: `RemoveAllEventHandlers`. The main thread asks for that end
-    /// once it has waited for every worker, and never after a panic of the
-    /// registration thread's or at a defect of the reader's.
-    #[must_use]
-    pub fn registrations_ended(&self) -> Option<usize> {
-        let mut threads = self.threads.values();
-        let registration = Role::Reader(ReaderThread::Registration);
-        let thread = threads.find(|thread| thread.role == registration)?;
-        let ends = |place: &usize| {
-            matches!(
-                self.lines.get(*place).map(|line| &line.kind),
-                Some(Kind::Typed(Typed(Call::Uia(
-                    UiaCall::RemoveAllEventHandlers { .. }
-                ))))
-            )
-        };
-        thread.lines.iter().copied().rfind(ends)
+    pub fn quit(&self) -> bool {
+        let quits =
+            |line: &Line| matches!(line.kind, Kind::Stopped(Stopped { why: StopWhy::Quit }));
+        self.exit() == Some(0) || self.lines.iter().any(quits)
     }
 
     /// The process's exit code, where finalizing its recording learnt it.
@@ -325,28 +209,6 @@ impl Process {
             } else {
                 None
             }
-        })
-    }
-
-    /// Whether Core's thread wrote anything.
-    fn core_started(&self) -> bool {
-        let mut threads = self.threads.values();
-        threads.any(|thread| thread.role == Role::Core)
-    }
-
-    /// Whether a reader's main thread sent or took anything, which it does
-    /// only once its root started.
-    fn root_went_on(&self) -> bool {
-        let mut threads = self.threads.values();
-        let root = threads.find(|each| each.role == Role::Reader(ReaderThread::Root));
-        root.is_some_and(|root| {
-            root.lines.iter().any(|place| {
-                self.begins_turn_at(*place)
-                    || matches!(
-                        self.lines.get(*place).map(|line| &line.kind),
-                        Some(Kind::Send(_))
-                    )
-            })
         })
     }
 

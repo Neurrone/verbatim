@@ -22,7 +22,8 @@ use super::World;
 pub struct Turns(pub Rc<RefCell<World>>);
 
 impl Turns {
-    /// Delivers the callbacks delivered inside the call answered last, as
+    /// Delivers the callbacks delivered inside the call answered last, and then
+    /// judges that call where its recorded one never returned, as
     /// Windows ran them on its thread before it returned: each in its
     /// order, its turn's place moved to its `delivered` line and, once it
     /// ran, past its lines, so that the call's thread goes on at the call's
@@ -37,7 +38,10 @@ impl Turns {
     /// the recording holds panicking, cannot take it for its own
     /// (Claude, 2026-12-20).
     fn called_back(&self) {
-        let inside = std::mem::take(&mut self.0.borrow_mut().inside);
+        let (inside, unreturned) = {
+            let mut world = self.0.borrow_mut();
+            (std::mem::take(&mut world.inside), world.unreturned.take())
+        };
         for delivered in inside {
             let sink = self.0.borrow_mut().entered_callback(delivered);
             let ran = crate::caught::catching(|| match sink {
@@ -52,6 +56,10 @@ impl Turns {
                 caught.resume();
             }
             self.0.borrow_mut().left_callback(delivered);
+        }
+        // Held here, since the callbacks' own calls come through here too.
+        if let Some((call, asked)) = unreturned {
+            self.0.borrow().left_unreturned(call, asked);
         }
     }
 }

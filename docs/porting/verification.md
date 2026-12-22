@@ -26,7 +26,7 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 
 `cargo xtask scenario replay <name>` runs the real Core, listener and readers over the scenario's recording of a live run of Verbatim, with no desktop, and holds what the recording said in each step to the scenario's snapshot. A recording is made and kept by `cargo xtask e2e <name> --keep-recording`, which keeps it only where its own build replays it exactly. Replay only the recordings your change touches.
 
-- Each recording prints `same speech, no miss` with its departures and what was excused, or `FAILED` with each miss and each step whose speech differs. Start at the first.
+- Each recording prints `same speech, no miss` with its departures and notes, each note a thread whose replay stopped at its last recorded line, or `FAILED` with each miss and each step whose speech differs. Start at the first.
 - A miss is a read or an action of Verbatim's that the recording has no answer for, because Verbatim's code now asks something its recorded run did not ask. If NVDA's code does not make it there, correct yours; otherwise the scenario is recorded again, as [the recording's page](../../books/dev/src/explanation/design/recording.md) says under "What a changed build is tested on". Never edit the recording, the replay or the world crate to get past it. One before step 1 fails nothing.
 - `the run stopped` gives a panic's message. If it names something the replay does not handle, report that too.
 

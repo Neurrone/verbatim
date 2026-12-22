@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -631,4 +631,68 @@ fn assert_cuts_list_nothing(folder: &Path, cuts: Vec<Cut>) {
         }
     }
     assert!(found.is_empty(), "{} cuts: {found:#?}", found.len());
+}
+
+/// Every log of a run, cut as each of its lines was written, replays: what a
+/// thread's replay asks for past its last line is a note, and nothing is a miss
+/// or a departure.
+#[test]
+fn a_run_cut_at_every_line_replays() {
+    on_own_desktop!();
+    let names = Names::new("cut-at-every-line");
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    let Dumped { folder, .. } = dumped(&mut guardian, &names);
+    assert_eq!(guardian.exited(), 0);
+    let loaded = load(&folder);
+    let core = loaded
+        .part
+        .logs()
+        .find(|log| matches!(log.id, LogId::Core { .. }));
+    let started =
+        |line: &&verbatim_recording::load::Numbered| matches!(line.line.kind, Kind::Take(_));
+    let core = core.and_then(|log| log.lines.iter().find(started));
+    // Before Core's thread took anything there is no Core to replay.
+    let first = core.expect("Core's thread took something").line.t;
+    let lines = loaded.part.logs().flat_map(|log| &log.lines);
+    let times: BTreeSet<u64> = lines
+        .map(|line| line.line.t)
+        .filter(|at| *at > first)
+        .collect();
+    let times: Vec<u64> = times.into_iter().collect();
+    let started = Instant::now();
+    let workers = std::thread::available_parallelism().map_or(4, NonZeroUsize::get);
+    // One in `workers` each, so that each thread has short logs and long ones.
+    let ran: Vec<(usize, usize, Vec<String>)> = std::thread::scope(|scope| {
+        let each = |first: usize| {
+            let (times, loaded) = (&times, &loaded);
+            move || {
+                let (mut cuts, mut notes, mut found) = (0, 0, Vec::new());
+                for at in times.iter().skip(first).step_by(workers) {
+                    let run = replayed(cut(loaded, *at), Options::default());
+                    cuts += 1;
+                    notes += run.judge.notes.len();
+                    let listed = run.judge.misses.into_iter().chain(run.judge.departures);
+                    found.extend(listed.map(|each| format!("cut at {at}: {each}")));
+                }
+                (cuts, notes, found)
+            }
+        };
+        let threads: Vec<_> = (0..workers).map(|first| scope.spawn(each(first))).collect();
+        let joined = threads
+            .into_iter()
+            .map(|thread| thread.join().expect("the replays"));
+        joined.collect()
+    });
+    let cuts: usize = ran.iter().map(|(cuts, ..)| cuts).sum();
+    let notes: usize = ran.iter().map(|(_, notes, _)| notes).sum();
+    let found: Vec<&String> = ran.iter().flat_map(|(.., found)| found).collect();
+    eprintln!(
+        "{} times, {cuts} cuts replayed, {notes} notes, {:?}",
+        times.len(),
+        started.elapsed()
+    );
+    assert!(cuts > 0 && notes > 0, "no cut inside a turn");
+    let some: Vec<_> = found.iter().take(20).collect();
+    assert!(found.is_empty(), "{} listed: {some:#?}", found.len());
 }

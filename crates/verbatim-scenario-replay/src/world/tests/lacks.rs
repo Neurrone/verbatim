@@ -1,5 +1,5 @@
 //! What proves that a live thread went on past what the replay does, and what
-//! does not: each excuse, beside the nearest case it is not for.
+//! does not: each note, beside the nearest case that is none.
 
 use verbatim_recording::ids::{Dir, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Backtrace, Delivered, End, Exit, Line, Origin, PanicCatch, Typed};
@@ -64,13 +64,13 @@ pub(super) fn over_log(log: Log) -> (Turns, Rc<RefCell<Judge>>) {
     (Turns(Rc::new(RefCell::new(world))), judge)
 }
 
-/// How many misses, departures and excuses `judge` lists.
+/// How many misses, departures and notes `judge` lists.
 pub(super) fn counts(judge: &RefCell<Judge>) -> (usize, usize, usize) {
     let judge = judge.borrow();
     (
         judge.misses.len(),
         judge.departures.len(),
-        judge.excused.len(),
+        judge.notes.len(),
     )
 }
 
@@ -83,7 +83,7 @@ pub(super) fn panics(recorder: &'static Recorder) {
 
 /// A recorded line the replay uses only after it made a call the turn lacks
 /// proves, as one it never uses does, that the live thread went on without
-/// that call: it is excused only past the last.
+/// that call: it is a note only past the last.
 #[test]
 fn a_lack_before_a_line_used_later_is_listed() {
     let (seven, eight) = (Pid::of::<7>(), Pid::of::<8>());
@@ -100,7 +100,7 @@ fn a_lack_before_a_line_used_later_is_listed() {
 }
 
 /// A message of Core's to a reader whose `send` its turn lacks departs, and is
-/// excused only past the last line of its thread's last turn: before the
+/// a note only past the last line of its thread's last turn: before the
 /// recorded message to another reader, or in a turn another follows, it is
 /// listed.
 #[test]
@@ -129,7 +129,7 @@ fn a_message_with_no_recorded_send_is_listed() {
 }
 
 /// A reader's message to Core past the ones its turn recorded departs in a
-/// turn another follows, as Core's does to a reader, and is excused only past
+/// turn another follows, as Core's does to a reader, and is a note only past
 /// the last line of its thread's last turn; it is given no place on the pipe.
 #[test]
 fn a_readers_extra_last_message_is_listed() {
@@ -164,7 +164,7 @@ fn a_readers_extra_last_message_is_listed() {
 
 /// What Core's thread sends after its own panic, as its end does, is held
 /// against what the live one sent there: a recorded act the replay never makes
-/// is a miss, and one it lacks is excused only where the live one sent nothing.
+/// is a miss, and one it lacks is a note only where the live one sent nothing.
 /// Neither says anything of how far the work that panicked went.
 #[test]
 fn the_keys_core_sends_after_its_panic_are_checked() {
@@ -183,7 +183,7 @@ fn the_keys_core_sends_after_its_panic_are_checked() {
         }));
         turns.0.borrow().lacks(Lack::Clock);
         assert_eq!(counts(&judge), (0, 0, 1), "{:?}", judge.borrow());
-        judge.borrow_mut().excused.clear();
+        judge.borrow_mut().notes.clear();
         turns.0.borrow_mut().unwound();
         if let Some(pressed) = replayed {
             let _ = Replayed::new(turns.clone()).send_keys(&right_arrow(pressed));
@@ -338,6 +338,9 @@ pub(super) fn registering(inside: &[u32], returned: bool) -> Log {
     for ((line, hook), trace) in clocks.zip(inside).zip(1..) {
         line.line.kind = focused(*hook, trace);
     }
+    // What the open made is let go where the registration's thread is not.
+    let released = |line: &Numbered| matches!(line.line.kind, Kind::Release(_));
+    log.lines.retain(|line| !released(line));
     if returned {
         let answer = after(&log, answer);
         log.lines.push(answer);
@@ -374,7 +377,7 @@ fn a_callback_inside_an_open_registration_goes_to_its_own_sink() {
 /// What a callback heard is matched to its `send` only after the call it ran
 /// inside: one the recording lacks is listed where any line past the
 /// callback's shows that the live one ended without it, though the replay used
-/// that line by then, and excused only where none does.
+/// that line by then, and a note only where none does.
 #[test]
 fn what_a_callback_heard_is_judged_by_what_followed_the_callback() {
     for (inside, returned, found) in [
@@ -385,7 +388,7 @@ fn what_a_callback_heard_is_judged_by_what_followed_the_callback() {
         let (turns, judge) = over_log(registering(&inside, returned));
         let mut world = turns.0.borrow_mut();
         let _ = world.typed(&registers());
-        judge.borrow_mut().excused.clear();
+        judge.borrow_mut().notes.clear();
         // Each ran, as the call's return delivers them.
         for delivered in std::mem::take(&mut world.inside) {
             let _ = world.number_of(delivered);
@@ -408,8 +411,8 @@ fn what_a_callback_heard_is_judged_by_what_followed_the_callback() {
 
 /// The end of the registrations, which the registration thread makes after its
 /// last turn, is held against the recorded one: a call of it the replay never
-/// makes is listed, and so is one the recording lacks where its last call
-/// returned; one past an end the live thread never finished is excused.
+/// makes is listed, and so is one the recording lacks before a recorded one;
+/// one past the last is a note.
 #[test]
 fn the_registrations_end_is_held_against_the_recorded_one() {
     let removes_all = || Call::Uia(UiaCall::RemoveAllEventHandlers {});
@@ -426,7 +429,7 @@ fn the_registrations_end_is_held_against_the_recorded_one() {
             vec![removes_all()],
             true,
             vec![removes_all(), registers()],
-            (1, 0, 0),
+            (0, 0, 1),
         ),
         (
             vec![registers()],
@@ -450,8 +453,10 @@ fn the_registrations_end_is_held_against_the_recorded_one() {
             }
         }
         if !returned {
+            // The log ends inside the call.
             let answer = |line: &Numbered| matches!(line.line.kind, Kind::Returned(_));
-            log.lines.retain(|line| !answer(line));
+            log.lines
+                .truncate(log.lines.iter().position(answer).unwrap());
         }
         let (turns, judge) = over_log(log);
         let mut world = turns.0.borrow_mut();
@@ -462,6 +467,9 @@ fn the_registrations_end_is_held_against_the_recorded_one() {
         assert!(world.enter_end());
         for call in &replayed {
             let _ = world.typed(call);
+            if let Some((call, asked)) = world.unreturned.take() {
+                world.left_unreturned(call, asked);
+            }
         }
         world.every_line_used();
         assert_eq!(
@@ -514,14 +522,14 @@ fn what_a_callback_handed_on_is_no_proof_past_its_call() {
 }
 
 /// A reader's own end, in the turn after which its live main thread quit, is
-/// held against the exit code its log holds: the same one is no difference and
-/// another is one. With none in the log, as in a dump's, it is excused, as it
-/// is where the live thread never quit and may have stopped anywhere.
+/// held against the exit code its log holds: the same one is no difference.
+/// Another is a note that fails a recording, and one with none in the log, as
+/// in a dump's, or where the live thread never quit, a note.
 #[test]
 fn a_readers_own_end_is_held_against_its_exit_code() {
     for (quit, exit, found) in [
         (true, Some(3), (0, 0, 0)),
-        (true, Some(0), (0, 1, 0)),
+        (true, Some(0), (0, 0, 1)),
         (true, None, (0, 0, 1)),
         (false, None, (0, 0, 1)),
     ] {
@@ -551,5 +559,7 @@ fn a_readers_own_end_is_held_against_its_exit_code() {
         world.enter(thread, take);
         world.reader_ended(3, ("the outpost", "its defect".to_owned()));
         assert_eq!(counts(&judge), found, "quit {quit}, exit {exit:?}");
+        let judge = judge.borrow();
+        assert!(judge.notes.iter().all(|note| note.fails() == quit));
     }
 }

@@ -232,9 +232,9 @@ fn a_dump_with_messages_across_its_copies_replays() {
         assert_eq!(judge.misses, Vec::<String>::new(), "{name}");
         assert_eq!(judge.departures, Vec::<String>::new(), "{name}");
         eprintln!(
-            "{name}: {crossed} messages across the copies, excused {:#?}",
+            "{name}: {crossed} messages across the copies, noted {:#?}",
             judge
-                .excused
+                .notes
                 .iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()

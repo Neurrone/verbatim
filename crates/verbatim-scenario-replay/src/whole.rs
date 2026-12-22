@@ -13,7 +13,7 @@ use verbatim_recording::load::Folder;
 use crate::checks::{Base, Restores, from};
 use crate::core::Spoken;
 use crate::dump::{NotRun, PassedOver};
-use crate::judge::{Excuse, Judge};
+use crate::judge::{Judge, Note};
 use crate::parts::{Part, Unsplit, split};
 use crate::report::{Verdict, verdict};
 use crate::{Replayed, replay_with};
@@ -38,8 +38,8 @@ pub struct Checked {
 pub struct Listed {
     /// Its departures.
     pub departures: Vec<String>,
-    /// What it did past the last line of a turn that may have stopped there.
-    pub excused: Vec<Excuse>,
+    /// Where a thread's replay stopped at its last recorded line.
+    pub notes: Vec<Note>,
     /// How many utterances its speech, held against the recording's, holds.
     pub utterances: usize,
     /// How many times the checkpoint check restored Core and the readers.
@@ -102,7 +102,7 @@ pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
     let parts = split.parts.iter().map(|part| Checked {
         generation: part.generation(),
         readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
-        outcome: check_part(part, None),
+        outcome: check_part(part, None).and_then(whole),
     });
     let coreless = split.coreless.iter().map(|coreless| Checked {
         generation: coreless.generation,
@@ -112,6 +112,18 @@ pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
     let mut checked: Vec<Checked> = parts.chain(coreless).collect();
     checked.sort_by_key(|each| each.generation);
     Ok(checked)
+}
+
+/// What the replay of a recording's part `listed`, where none of its notes
+/// fails a recording ([`Note::fails`]).
+fn whole(listed: Listed) -> Result<Listed, String> {
+    let failing = listed.notes.iter().filter(|note| note.fails());
+    let failing: Vec<String> = failing.map(ToString::to_string).collect();
+    if failing.is_empty() {
+        Ok(listed)
+    } else {
+        Err(failing.join("\n"))
+    }
 }
 
 /// Checks the dump in `folder` ([`crate::dump::load`]) as [`check`] checks
@@ -158,13 +170,11 @@ fn check_part(part: &Part, base: Option<NonZeroU64>) -> Result<Listed, String> {
         .filter(|spoken| matches!(spoken, Spoken::Say(..)))
         .count();
     let Judge {
-        departures,
-        excused,
-        ..
+        departures, notes, ..
     } = first.judge;
     Ok(Listed {
         departures,
-        excused,
+        notes,
         utterances,
         restores,
     })
@@ -202,7 +212,7 @@ mod tests {
             judge: Judge {
                 misses: Vec::new(),
                 departures,
-                excused: Vec::new(),
+                notes: Vec::new(),
             },
             answered: Vec::new(),
             restored: 0,
@@ -220,7 +230,7 @@ mod tests {
                 readers: 2,
                 outcome: Ok(Listed {
                     departures: Vec::new(),
-                    excused: Vec::new(),
+                    notes: Vec::new(),
                     utterances,
                     restores: Restores { core, readers: 1 },
                 }),

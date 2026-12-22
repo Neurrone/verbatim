@@ -323,29 +323,37 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
         },
     );
     expect(
-        &[
-            ("Core read the clock once less", |refusal| {
-                matches!(refusal, Refusal::Departs(1, _))
-            }),
-            ("Core's log stops in its last turn", |refusal| {
-                matches!(refusal, Refusal::Excused(1, _))
-            }),
-        ],
+        &[("Core read the clock once less", |refusal| {
+            matches!(refusal, Refusal::Departs(1, _))
+        })],
         &|made| {
             let lines = &mut log(made, is_core).lines;
-            // The last thing its thread handed on is of the turn that quits,
-            // whose end nothing then proves.
-            let took = |line: &&Numbered| matches!(line.line.kind, Kind::Take(_));
-            let core = lines.iter().find(took).expect("a take").line.th;
-            let handed =
-                |line: &Numbered| line.line.th == core && matches!(line.line.kind, Kind::Send(_));
-            let last = lines.iter().rposition(handed).expect("a hand-off");
-            lines.truncate(last);
             let at = clock_read(lines);
             let mut twice = lines[at].clone();
             let after = lines.last().expect("a last line").n;
             twice.n = after.checked_add(1).expect("a number after it");
             lines.insert(at + 1, twice);
+        },
+    );
+    expect(
+        &[(
+            "Core's thread stops in its last turn",
+            |refusal| matches!(refusal, Refusal::Differs(1, why) if why.contains("note core")),
+        )],
+        &|made| {
+            let lines = &mut log(made, is_core).lines;
+            // The last thing its thread handed on is of the turn that quits;
+            // its process's end, on no thread, says that it ended cleanly.
+            let took = |line: &&Numbered| matches!(line.line.kind, Kind::Take(_));
+            let core = lines.iter().find(took).expect("a take").line.th;
+            let handed =
+                |line: &Numbered| line.line.th == core && matches!(line.line.kind, Kind::Send(_));
+            let last = lines.iter().rposition(handed).expect("a hand-off");
+            let mut place = 0;
+            lines.retain(|line| {
+                place += 1;
+                place <= last || line.line.th != core
+            });
         },
     );
     let unheard = refusals(&made.candidate, &Build::this(), &made.scenario, None);

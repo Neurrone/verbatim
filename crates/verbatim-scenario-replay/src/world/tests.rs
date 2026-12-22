@@ -390,7 +390,7 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
 }
 
 /// What a thread's last turn does past its last recorded call, no line says:
-/// it is excused. A call made with a recorded one still ahead is listed, as is
+/// it is a note. A call made with a recorded one still ahead is listed, as is
 /// any in a turn another follows.
 #[test]
 fn past_its_last_line_a_thread_does_what_no_line_says() {
@@ -404,7 +404,7 @@ fn past_its_last_line_a_thread_does_what_no_line_says() {
             let _ = replayed.open(call);
         }
         let judge = judge.borrow();
-        (judge.misses.len(), judge.excused.len())
+        (judge.misses.len(), judge.notes.len())
     };
     assert_eq!(found(false, &[seven, eight]), (0, 1), "past the last call");
     assert_eq!(found(false, &[eight]), (1, 0), "before the last call");
@@ -418,7 +418,7 @@ fn past_its_last_line_a_thread_does_what_no_line_says() {
     let (turns, judge) = replaying_to(false, |_| {});
     let world = Rc::clone(&turns.0);
     assert_eq!(world.borrow_mut().now(), None);
-    assert_eq!(judge.borrow().excused.len(), 1);
+    assert_eq!(judge.borrow().notes.len(), 1);
 }
 
 /// Core's window reads replay through the typed calls as they ran: the
@@ -734,7 +734,7 @@ fn an_extra_call_before_a_recorded_send_is_listed() {
         assert!(Replayed::new(turns).open(&Pid::of::<7>()).is_err());
         let judge = judge.borrow();
         assert_eq!(
-            (judge.misses.len(), judge.excused.len()),
+            (judge.misses.len(), judge.notes.len()),
             (listed, 1 - listed),
             "{judge:?}"
         );
@@ -899,11 +899,11 @@ fn past_a_panic() -> (Turns, Rc<RefCell<Judge>>) {
     (Turns(Rc::new(RefCell::new(world))), judge)
 }
 
-/// What the replay's code does past a live panic is excused only once it has
+/// What the replay's code does past a live panic is a note only once it has
 /// used every call before the panic: a call the turn lacks, made after both
 /// recorded opens.
 #[test]
-fn a_call_past_the_live_panic_is_excused() {
+fn a_call_past_the_live_panic_is_a_note() {
     let (turns, judge) = past_a_panic();
     let mut replayed = Replayed::new(turns);
     assert!(replayed.open(&Pid::of::<7>()).unwrap().is_ok());
@@ -911,7 +911,7 @@ fn a_call_past_the_live_panic_is_excused() {
     assert!(replayed.open(&Pid::of::<9>()).is_err());
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
-    assert_eq!(judge.excused.len(), 1, "{:?}", judge.excused);
+    assert_eq!(judge.notes.len(), 1, "{:?}", judge.notes);
 }
 
 /// A call the turn lacks, made before the replay reached the live panic,
@@ -925,8 +925,8 @@ fn a_call_before_the_live_panic_is_listed() {
     assert!(replayed.open(&Pid::of::<9>()).is_err());
     let judge = judge.borrow();
     assert_eq!(judge.misses.len(), 1, "{:?}", judge.misses);
-    assert_eq!(judge.excused.len(), 0, "{:?}", judge.excused);
+    assert_eq!(judge.notes.len(), 0, "{:?}", judge.notes);
 }
 
+mod ends;
 mod lacks;
-mod proofs;

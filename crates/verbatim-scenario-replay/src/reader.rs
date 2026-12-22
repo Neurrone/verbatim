@@ -26,13 +26,13 @@
 //!   turn, is no catch's, so it is not taken for that turn's.
 //!
 //! The job, item or turn still runs, under the replay's catch
-//! ([`crate::caught`]), what it does past the live panic excused once it has
+//! ([`crate::caught`]), what it does past the live panic a note once it has
 //! used what the turn holds before it (`Judge::lacks`), so a lack before it is
 //! listed: a panic of its own is held against the turn's `panic` line by
 //! message and file, a difference listed as a departure, and none means the
 //! live panic was in code only the live reader runs. A thread's last turn,
 //! which may have stopped at any point, runs under the same catch: a panic
-//! past its last line is excused, and ends what it would live, a job, an item
+//! past its last line is a note, and ends what it would live, a job, an item
 //! or the reader. A callback delivered inside a call is caught on its own, a
 //! panic there listed before it unwinds on (`World`'s `called_back`). Anywhere
 //! else nothing is caught, so a panic the recording does not hold fails the
@@ -67,7 +67,7 @@ use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Untaken};
 
 use crate::caught::{Caught, catching, judged};
-use crate::recording::{ReaderThread, TurnEnd};
+use crate::recording::ReaderThread;
 use crate::world::{Turns, World};
 
 /// A reader of either kind.
@@ -241,9 +241,12 @@ where
         ) -> Result<(), Stopped>,
     ) -> Written {
         let mut left = Left::default();
-        let end = self.world.borrow().turn_end();
+        let (may_stop, panicked) = {
+            let world = self.world.borrow();
+            (world.may_stop(), world.panicked().is_some())
+        };
         let (root, bench) = (&mut self.root, &mut self.bench);
-        if end == TurnEnd::Finished {
+        if !may_stop {
             let ran = stepping(|| step(root, bench, &mut left));
             self.ran(ran);
             let written = self.written();
@@ -261,7 +264,6 @@ where
                 Err(Ending::from(Unwound).into())
             }
         };
-        let panicked = matches!(end, TurnEnd::Panicked { .. });
         self.ran(if panicked {
             Err(Ending::from(Unwound).into())
         } else {
@@ -444,18 +446,22 @@ where
         panicked: &Item<Element, R::Sent>,
         run: impl FnOnce(&mut Bench<R::Sent, Turns>, Catching<'_>) -> T,
     ) -> T {
-        let end = self.world.borrow().turn_end();
+        let (may_stop, panics) = {
+            let world = self.world.borrow();
+            (world.may_stop(), world.panicked().is_some())
+        };
         let held = serde_json::to_value(panicked).is_ok_and(|content| {
             let world = self.world.borrow();
             world.holds_send_in_turn((thread, place), &content)
         });
         let mut caught = None;
-        let catch = match end {
-            // A panic inside the recorder's locked section writes no line.
-            TurnEnd::Panicked { .. } => Catching::AsRecorded(&mut caught),
-            TurnEnd::Finished | TurnEnd::Open { .. } if held => Catching::AsRecorded(&mut caught),
-            TurnEnd::Finished => Catching::Uncaught,
-            TurnEnd::Open { .. } => Catching::Open(&mut caught),
+        // A panic inside the recorder's locked section writes no line.
+        let catch = if panics || held {
+            Catching::AsRecorded(&mut caught)
+        } else if may_stop {
+            Catching::Open(&mut caught)
+        } else {
+            Catching::Uncaught
         };
         let ran = run(&mut self.bench, catch);
         self.world.borrow_mut().unwound();

@@ -22,14 +22,11 @@ use verbatim_windows_calls::object::ObjectId;
 
 use crate::caught::{catching, judged};
 use crate::keys::{Hook, Keys};
-use crate::recording::TurnEnd;
 use crate::world::{Turns, World};
 use breaking::Breaking;
 use finished::Finished;
 use read_back::Waking;
-pub(crate) use read_back::{
-    awaits_idle, ends_unwaited, launched, may_drain_keys, posted_from_outside,
-};
+pub(crate) use read_back::{awaits_idle, launched, posted_from_outside};
 use replaying::Replaying;
 pub use started::{Started, core_start, started};
 
@@ -77,17 +74,17 @@ fn contained(
     world: &Rc<RefCell<World>>,
     run: impl FnOnce() -> Result<(), Stopped>,
 ) -> Result<(), Stopped> {
-    let end = world.borrow().turn_end();
-    if end == TurnEnd::Finished {
+    if !world.borrow().may_stop() {
         return run();
     }
     let ran = catching(run);
     world.borrow_mut().unwound();
-    match (ran, end) {
-        (Ok(ran), TurnEnd::Finished | TurnEnd::Open { .. }) => ran,
+    let panicked = world.borrow().panicked().is_some();
+    match ran {
+        Ok(ran) if !panicked => ran,
         // The live panic was in code only the live Core runs.
-        (Ok(_), TurnEnd::Panicked { .. }) => Err(Stopped::Ends),
-        (Err(caught), _) => {
+        Ok(_) => Err(Stopped::Ends),
+        Err(caught) => {
             judged(&world.borrow(), &caught);
             Err(Stopped::Ends)
         }
@@ -346,8 +343,7 @@ impl Core {
         let reducer = match &mut self.state {
             State::Running(reducer) => reducer,
             // Stopped at a miss its replay listed, which fails it, or
-            // excused, and then this turn is its thread's last: what follows
-            // was never read by this Core.
+            // noted, and then this turn is its thread's last.
             State::Missed(_) | State::Unread => return,
             State::Unstarted | State::Exited => {
                 self.shell.differs(format_args!(

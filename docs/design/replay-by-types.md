@@ -108,7 +108,7 @@ impl<T: Serialize> Untaken<T> {
 
 **What the types do and do not give.** Code outside the two loop functions cannot name the loop's `Turns`, so it can neither open an input through it nor read the loop's clock. Nor can it take an item beside the loop or make a `Stamped`: only `verbatim-windows-calls` makes one, for a turn, a carrier or the replay. The reducer's own `step` lets it step at a time it chose; a `Turns` of its own does not compile, since the trait is sealed. Inside them, a wrong order still compiles, so each has one unit test of its order. Two takes collected before either is stepped also compile there, because the borrow alone does not stop it.
 
-**Core's failed writes.** Core's shell writes the `send` line of every message it means to send, whether or not the child's pipe is broken, and drops the frame when it is. Live and replay then do the same and neither needs to know: no reducer reads whether a write failed. The failed writer drops its handle, which closes the pipe (`a_failed_write_ends_the_pipe_for_a_reader_still_reading`), and a reader still running reads its pipe's end and ends cleanly (`a_ping_is_answered_and_the_pipes_end_ends_the_listener`), so the shell does nothing more to end it. Core learns of a reader's end only from its pipe's end. So a failed write has no line, no saved fact and no part in the replay, and a `send` its reader never read is excused by that reader's end.
+**Core's failed writes.** Core's shell writes the `send` line of every message it means to send, whether or not the child's pipe is broken, and drops the frame when it is. Live and replay then do the same and neither needs to know: no reducer reads whether a write failed. The failed writer drops its handle, which closes the pipe (`a_failed_write_ends_the_pipe_for_a_reader_still_reading`), and a reader still running reads its pipe's end and ends cleanly (`a_ping_is_answered_and_the_pipes_end_ends_the_listener`), so the shell does nothing more to end it. Core learns of a reader's end only from its pipe's end. So a failed write has no line, no saved fact and no part in the replay, and a `send` its reader never read is that reader's end's doing.
 
 **The raw clock** (built). `verbatim-live`'s door gives Core's shell no `now_us`. It gives the time left until a due (`left_until`, a `Duration`) and `ToldAt`, a type no reducer takes, for what the shell tells the control plane and the audio recorder. In `verbatim-core-shell` and `verbatim-live`, a `clippy.toml` bans `Instant::now` and `SystemTime::now`, with an `#[expect]` and its reason at each allowed site: outside tests, the bounds of the waits at Core's exit. A speech callback's own `Instant` is still placed on the run's clock by `at_us`, since it crosses to Core in a recorded hand-off; one that cannot be placed, a defect, is stamped by `ToldAt` in its place and crosses the same way.
 
@@ -126,59 +126,38 @@ impl<T: Serialize> Untaken<T> {
 - **What a thread is sent is opaque** (Claude, 2026-12-22): only `Serving::take` opens a `ToWorker` or an `Asked`, held by `compile_fail` tests.
 - **Saving takes `&self`,** as it does now. A save that empties a cache does not compile, except through a `RefCell`.
 
-### How a thread's last turn ended
+### Where a thread's log ends
 
-```rust
-pub enum TurnEnd {
-    Finished,                          // the log proves it
-    Open { in_call: Option<usize> },   // it may have stopped at any point after its last line
-    Panicked { at: usize },            // its `panic` line
-}
-```
+Each process is judged by its own log, and the replay of a thread stops at its last recorded line (Dickson, 2026-12-22). When a replayed thread asks for or makes something its log lacks, only its position in that log says what it is (`World::position`):
 
-`Process::turn_end` computes it from the loaded log for any turn. A turn followed by another on its thread is `Finished`, or `Panicked` if it holds a `panic` line. **A thread's last turn is `Open` unless its log proves the end** (Claude, 2026-12-22). So a dump's cut, a killed reader, a crashed Core, a power loss and a worker inside a call at its reader's end are one case, and no reader asks how the process ended. The takes Core makes at its exit follow its last turn, so that turn is `Finished`.
+- **A note,** and that thread's replay stops there: the turn is its thread's last, and no line of it that the replay must use (`must_use`) is left unused.
+- **A miss or a departure,** by what is lacking: a line of the turn is left unused, or the turn is not the last. A line used only later counts as unused, since the lack came before it. A turn is not its thread's last where another turn or a part follows it, since a part is written only between two turns.
 
-`Process::proof` (`proof.rs`) is one `match` over every kind of line, with no catch-all arm, that says what a line proves: that its thread's turn ended, that the thread went on while the replay has yet to use the line, or nothing, with the reason. It is apart from which lines the replay must use (`must_use`), since a line never owed may prove as much (Claude, 2026-12-22).
+A dump's cut, a kill, a crash and a power loss are therefore one case, and no reader of a log asks which it was. `Judge::lacks` judges everything that is lacking. `Judge::differs` lists what the recording holds otherwise, and `Judge::wrong` what no sound recording holds.
 
-Which line proves which thread's last turn:
+What a note means (`Note::fails`; Claude, 2026-12-22):
 
-- **A saved part,** a thread's own: written only between two turns.
-- **A `key` line,** Core's thread's, which writes the hook's records as its wait returns. It proves nothing in a turn that may have written them itself: a child's exit or an exit that could not be waited for, either of which may be dumped, a dump asked for, and a quit. The log does not say whether an exit was dumped, so every one counts.
-- **The turn's own result,** sent by a worker or the registration thread as its last act, or the end it took: that thread's.
-- **What a callback handed on,** the last thing it does, on UI Automation's threads and the hook thread alike, inside a call or not. The answer of the call it ran inside proves its end too.
-- **Any line of Core's own thread:** what the replay runs of Core's main thread, the hold on the processes to ignore, made before that thread starts.
-- **A reader's main thread's panic outside its catch,** which is its clean end's: that thread's.
-- **Anything the listener's main thread sent or took,** since it waits for its hooks first: the turn that sets them on the hook thread, never a hook's callback after it.
-- **`stopped` with `Quit`:** only the thread that wrote it, which is Core's thread, after its last step, and a reader's main thread. It is written after every other thread's end too, except where a reader finds a defect in itself and quits at once, so alone it proves none of theirs.
-- **The `RemoveAllEventHandlers` call,** the last of a reader's clean end and made in no other: every worker's, all waited for before it, and the registration thread's.
-- **Both of these:** the hook thread's, a hook's last callback included, since the reader waits for that thread between them.
-- **Nothing proves the last callback on a UI Automation thread,** one of Windows', that handed on nothing: `RemoveAllEventHandlers` returns while a callback still runs ([its fact](../../uia-facts/a-client-processs-events-run-on-one-worker/readme.md), `removal`), so it stays `Open`. So does a worker's last turn after the registration thread's panic, when the clean end makes no call.
+- **In a recording** it fails if the process ended cleanly, which its quit or an exit code of zero says: its threads had finished their work. `whole::check` applies it both when a recording is kept and when it is replayed later.
+- **Where the process crashed, was killed or hung,** it is only a note, since a recording of a crash must replay as a whole.
+- **In a dump** it is only a note, since the copied process was still running.
+- **A call the log holds with no answer** is only a note in each case. A reader that quits ends its other threads inside whatever calls they are in, and the log itself says that the thread stopped there. A line of the same thread's after such a call is a miss.
 
-The end of a reader's registrations is run again after its last turn, and is `Finished` where that last call returned.
+Callbacks and panics have positions too:
 
-**One function judges everything missing,** `Judge::lacks`. It takes the turn's `TurnEnd` and the first line that proves that the live thread went on, so nothing is judged without them. `Judge`'s `miss` and `departure` are private to `judge.rs`; its other two entries are for what no end of a turn's explains: `differs`, what the recording holds otherwise, and `wrong`, what no sound recording holds. A lack is judged as it is made (Claude, 2026-12-22): a line of the turn that the replay has yet to use is proof, though it uses that line later. Beside the kinds that are never proof, such as an object's release, which the replay matches to nothing, three are none:
-
-- What a callback handed on inside an earlier call, which the replay matches only after that call, and the lines of a callback about to be delivered inside the call under way.
-- A line on the other side of the turn's panic: a thread's catch, or Core's end, says nothing of how far the work that panicked went.
-- What Core's thread posts itself from outside its turns, such as `ErrorLogged`, which the replay never posts, so its line may as well come before the lack as after it.
-
-What a callback heard is itself matched late, so for it any line past the callback's own is proof, used by then or not. `lacks` answers:
-
-- **Excused**, listed in a third list as a typed `Excuse`, its log, its thread's role, how its turn ended and what was lacking, only if the turn is `Open` or `Panicked` and no line proves that the live thread went on.
-- Otherwise a miss or a departure, by what is lacking.
+- **A callback inside a call** ends at the next callback inside it or at the call's answer. At its log's end it ends as any last turn does. What it heard is matched only at its turn's end, so once it ran its lines are behind the thread's position.
+- **A call with no answer** ends the thread's turn. The callbacks recorded inside a registration are delivered first, to its sink, kept under the id in their `delivered` line's `to` (`Source::unanswered`), and the call is judged after them.
+- **A turn that panicked** ends at its `panic` line, whether or not it is the last. The live panic may have been in code only the live process runs, so the replay may go past it. This stays by hand: until the replay has unwound, only lines before the panic are ahead, and afterwards only lines after it. On a reader's main thread only a caught panic is a turn's (`PanicCatch::Caught`), since one outside its catch is its clean end's.
+- **Every last turn runs under the existing catch.** This stays by hand too: a panic there may be one whose line a cut or a crash lost, and without the catch it would end the replay. Past the last line it is a note and ends that thread. On a main thread it ends the reader, by the rule the live catch uses (`From<Unwound> for Ending`), and on Core's it ends Core (`serve::send_unsent`).
 
 What follows from it:
 
-- **Every last turn runs under the existing catch.** A panic past an `Open` turn's last line is excused and ends that thread; on a main thread it ends the reader, by the rule the live catch uses (`From<Unwound> for Ending`), and on Core's it ends Core (`serve::send_unsent`). A main thread's recorded panic belongs to its turn only where its line says a catch contained it (`PanicCatch::Caught`). A panic in a `Finished` turn with no `panic` line is not caught and fails the replay (Claude, 2026-12-22). So a cut just before, or just after, a panic's line stops no replay.
-- **A call with no answer ends the thread's turn there.** If it is a registration, the callbacks recorded inside it are delivered inside it, to its sink, kept under the id in their `delivered` line's `to` (`Source::unanswered`).
-- **An excused miss leaves that thread stopped,** and its log holds no later turn of it, since only a last turn is `Open`.
 - A hook the recording lacks is judged once, where it is set, and ends the replayed listener before its root's start.
-- **Every hand-off a replayed turn makes is held against that turn's own `send` lines** (Claude, 2026-12-22), so that a `send` still ahead is evidence: a root's to its workers and registration thread by `Source::handed`, a message to a pipe by its place, and Core's to speech by its kind. A hand-off whose `send` the turn lacks is lacking: a departure, or excused.
-- **A reader that ends for a reason of its own** in the replay, such as a defect it finds, is held against the exit code in its log: the same code where the live main thread quit in that turn is no difference, no code there, as in a dump, is excused, and anything else is lacking (Claude, 2026-12-22). An end the recording holds the word of, a worker that did not start, an unread pipe or the registration thread's panic, is not judged.
+- **Every hand-off a replayed turn makes is held against that turn's own `send` lines** (Claude, 2026-12-22): a root's to its workers and registration thread by `Source::handed`, a message to a pipe by its place, and Core's to speech by its kind.
+- **A reader that ends for a reason of its own** in the replay, such as a defect it finds, agrees with a log whose reader quit in its main thread's last turn with the same exit code. Otherwise the end is lacking. An end the recording holds the word of, such as a worker that did not start, a panic or a closed pipe, is the recording's.
 - **Core's takes at its exit** are replayed by the body the live one runs (`items::at_exit`), which reads a closing child's exit and steps nothing. A line of theirs that this leaves unused is a departure: the live Core had not ended.
-- **Speech past an `Open` end** is excused, and left out of the comparison; ahead of a recorded line it is a miss. In a `Finished` turn it is compared with the recording's, so extra speech fails the replay.
+- **Speech past the last line** is a note, and left out of the comparison. Ahead of a recorded line it is a miss, and in an earlier turn it is compared with the recording's.
 
-Limits: in an `Open` turn whose lines are all used, extra work by the replay is excused, not failed, and the list shows it. Scenario recordings assert that excuses come only from threads' last turns.
+Limit: in a dump, extra work past the last line of a last turn is a note even if the live thread had finished that turn, for example where only `key` lines follow it.
 
 ### Every line used or listed
 
@@ -192,7 +171,7 @@ Limits: in an `Open` turn whose lines are all used, extra work by the replay is 
 
 An unused `send` is only a departure because a later build may rightly make fewer or regrouped steps (`recording.md`, "Matching a call to its answer").
 
-The exceptions, all in that function: turns that are not run again, a last turn that stopped at what `lacks` excused, and what a thread did past its panic, but for what it handed on and, on Core's thread, the acts of Core's end, which sends its unsent keys (Claude, 2026-12-22). Core's takes at its exit are run again by their own body, so they are checked. Of a thread the replay runs nothing on, such as one of Core's shell's, only a call that acts is checked (Claude, 2026-12-22), since nothing in the replay makes the rest.
+The exceptions, all in that function: turns that are not run again, a last turn that stopped with a note, and what a thread did past its panic, but for what it handed on and, on Core's thread, the acts of Core's end, which sends its unsent keys (Claude, 2026-12-22). Core's takes at its exit are run again by their own body, so they are checked. Of a thread the replay runs nothing on, such as one of Core's shell's, only a call that acts is checked (Claude, 2026-12-22), since nothing in the replay makes the rest.
 
 **Acting is declared.** Each method in an `api!` list says `reads`, `acts`, or `acts if` a named function of its arguments, which `Uia::Run` needs for a program that selects. The macro has no form without one, so leaving it out does not compile. `Registration`, written by hand, answers the same method, `acts`, by an exhaustive match.
 
@@ -217,7 +196,7 @@ pub trait HandOff: Serialize { fn route(&self) -> Route; }
 - **A message delivered from its recorded content is read from its `receive` line's text,** which is the body the live read gave: the recorder keeps a frame's JSON as it came, and every frame Core writes is `serde_json`'s writing of a typed message, the same bytes the replay makes of its own Core's message (`a_frame_core_writes_is_recorded_as_its_body` in `verbatim-live`). Limit: a body that is not JSON, which only a test's stand-in Core writes, is recorded in an `undecoded` form, which is not the body.
 - **The keyboard hook's posts carry no route** (Claude, 2026-12-22): they write no `send` line, the `take` names them by stamp, and `verbatim-input` stays off `verbatim-windows-calls`. What Core takes of them is a function of the `take` alone, so the hook's stand-in (`keys::Hook`) gives Core each run `take`'s recorded key itself. `Item::Answered` travels as the registration thread's answer.
 - **A message with no `send` in its sender's whole log is taken all the same.** Limit: where the replayed sender makes no such message and none follows it on its pipe, nothing lists it.
-- **A hand-off the replay makes that no line records is lacking, so it goes through `lacks`:** a departure, or excused past an `Open` turn's end.
+- **A hand-off the replay makes that no line records is lacking, so it goes through `lacks`:** a departure, or a note past the thread's last line.
 - **Two equal hand-offs to different workers are interchangeable by place** (Claude, 2026-12-22): a root's turn matches its hand-offs in order, so a replay that gives two jobs of the same content to its workers the other way round is not seen; each worker is given the same item either way.
 
 ### Loading a dump
@@ -259,7 +238,7 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
 It needs none of the steps below and changes no line kind; a pipe's end as an item changed a hand-off's content, so the format's version.
 
 - **What Core's thread takes is one type, live and replayed:** `inbox::Waking` in `verbatim-core-shell-logic`, an item, a reader's message, a reader's frame that did not decode, or what the hook told. Both sides match every variant, so a new kind does not compile until the replay reads it back. What crosses by a `send` line is an `inbox::Item`, a pipe's end (`Item::Ended`) among them, and Core's start values are one type too (`start::Reducing`).
-- **Two items read back and are still a miss:** `Strayed`, a defect of Core's, and `ReleaseHeldKeys`, which "How each last turn ended" covers.
+- **Two items read back and are still a miss:** `Strayed`, a defect of Core's, and `ReleaseHeldKeys`, which "Where a thread's log ends" covers.
 - **A recording is split by its Cores.** `parts::split` gives each generation's part: one Core's log, its readers' logs and the guardian's log. `Replay::new` takes a `Part`, which only the split makes.
   - Nothing carries over from one Core to the next: each log has its own settings and start values, and the guardian waits, up to a bound, for a dead Core's readers before it starts the next.
   - Speech, its words included, and every check are judged for each part (`whole::check`). The replay compares speech with the recording's own; whatever compares it with a scenario's snapshot joins the parts' speech in order.
@@ -298,9 +277,9 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 - **Built with the worker's part** (Claude, 2026-12-22): the shell's workers are one table, `shell::workers::Workers`, whose rules both links share, so a job, an end or an abandonment of a worker the shell does not hold ends the reader at a defect, live and replayed. What a worker is sent is compared whole, its end too. A reader restored at a checkpoint holds the workers its root had abandoned. A worker that could not start ends the replayed reader with nothing listed, as only the recording says it.
 - **A clock that goes back in a turn** is a miss, a damaged recording's, never a panic of the replay's (Claude, 2026-12-22).
 
-### How each last turn ended, and every line used
+### Where each thread's log ends, and every line used
 
-- **Builds:** `TurnEnd`, `lacks`, the excused list, `must_use`, `reads` and `acts`, the outcome for each section, and the exact replay of a new recording.
+- **Builds:** `World::position`, `lacks`, the notes, `must_use`, `reads` and `acts`, the outcome for each section, and the exact replay of a new recording.
 - **Built:** all of it; the exact replay of a new recording is the keep check (`verbatim_scenario_replay::keep`), built with `cargo xtask e2e <scenario> --keep-recording` ([the recording](../../books/dev/src/explanation/design/recording.md), "Keeping a recording for a scenario").
 - **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-scenario-replay`, `verbatim-core-shell` (`unwaited`), `verbatim-guardian` (tests), and the crates that record a scenario. No format change.
 - **Deletes:** `Process.cut`, `past_cut`, `in_flight_at_cut`, `PastPanic`, `RecordedEnd`, `world/ends.rs`, `Call::deed`.
@@ -323,7 +302,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 
 ### What must come before what
 
-- **Before the six scenarios are recorded:** lines name objects, Core's turn, the readers' roots, Core's items and effects, a worker's job and a registration item, and how each last turn ended. The first three change what a log holds. The bodies come first because a difference between a body's two copies would make a good recording be refused. The last decides whether a new recording is accepted. A recording of a crash is built, and waited for none of them.
+- **Before the six scenarios are recorded:** lines name objects, Core's turn, the readers' roots, Core's items and effects, a worker's job and a registration item, and where each thread's log ends. The first three change what a log holds. The bodies come first because a difference between a body's two copies would make a good recording be refused. The last decides whether a new recording is accepted. A recording of a crash is built, and waited for none of them.
 - **Before the harness collects dumps and replays one end to end:** all of those, and routes and delivery. Hung readers and crashed Cores are the dumps it will collect.
 
 ## The findings
@@ -353,7 +332,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 | **Common window** | |
 | A killed process treated as whole | endings: `Open` by default |
 | A reader's extra last message hidden | endings: it is lacking where it is made; routes: at the run's end |
-| `past_cut` ignores proof and drops silently | endings: `lacks` and the excused list |
+| `past_cut` ignores proof and drops silently | positions: `lacks` and the notes |
 | A contained panic at the cut stops the replay | endings: the catch around every last turn |
 | The clock's fallback weakens uncut recordings | Core's turn: a miss |
 | One bad ring fails the dump; others silent | endings: an outcome for each section |
@@ -431,7 +410,7 @@ None is left unfixed.
 | Failure | Becomes |
 | --- | --- |
 | A write to a child fails | a dropped frame, its `send` line written; the failed writer drops its handle, which closes the pipe and starts the reader's clean end; the child's end comes by its pipe |
-| A replayed read has no line | a miss, or excused past an `Open` end; the thread stops |
+| A replayed read has no line | a miss, or a note past the last line; the thread stops |
 | A dump's section does not load | that section's outcome: a reader's leaves that reader not run, Core's refuses the dump |
 | Recording is off, or the log stopped | a turn whose time is a clock read; nothing is written |
 

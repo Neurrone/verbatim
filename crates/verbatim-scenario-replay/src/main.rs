@@ -344,20 +344,18 @@ fn printed(name: &str, outcome: Result<Listed, String>, exact: bool) -> bool {
             false
         }
         Ok(Listed {
-            departures,
-            excused,
-            ..
+            departures, notes, ..
         }) => {
             println!(
-                "{name}: same speech, no miss, {} departures, {} excused",
+                "{name}: same speech, no miss, {} departures, {} notes",
                 departures.len(),
-                excused.len()
+                notes.len()
             );
             for departure in &departures {
                 println!("  {departure}");
             }
-            for excuse in &excused {
-                println!("  {excuse}");
+            for note in &notes {
+                println!("  {note}");
             }
             true
         }
@@ -632,7 +630,7 @@ mod tests {
                 readers: 2,
                 outcome: Ok(Listed {
                     departures: Vec::new(),
-                    excused: Vec::new(),
+                    notes: Vec::new(),
                     utterances: 4,
                     restores: Restores {
                         core: 3,

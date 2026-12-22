@@ -107,11 +107,11 @@ fn wake(core: &mut Core) {
     core.woken(take, &mut BTreeMap::new());
 }
 
-/// A read Core's turn lacks is excused only where that turn is its thread's
+/// A read Core's turn lacks is a note only where that turn is its thread's
 /// last, whether a dump's cut, a kill or a crash ended it, and nothing recorded
 /// is still ahead of it.
 #[test]
-fn a_read_past_cores_last_line_is_excused() {
+fn a_read_past_cores_last_line_is_a_note() {
     for (went_on, ahead) in [(false, false), (true, false), (false, true)] {
         let (mut core, judge) = running_to(went_on, |recorder| {
             taken(recorder, serde_json::json!({ "Exited": 1 }));
@@ -124,7 +124,7 @@ fn a_read_past_cores_last_line_is_excused() {
         let judge = judge.borrow();
         let listed = usize::from(went_on || ahead);
         assert_eq!(
-            (judge.misses.len(), judge.excused.len()),
+            (judge.misses.len(), judge.notes.len()),
             (listed, 1 - listed),
             "{judge:?}"
         );
@@ -164,7 +164,7 @@ fn a_lost_threads_word_ends_core() {
 
 /// Core's end sends its unsent keys after its own panic too, each held against
 /// what the live one sent there: other keys are listed, and so are those it
-/// never sent, and what it sends where the live one sent nothing is excused.
+/// never sent, and what it sends where the live one sent nothing is a note.
 #[test]
 fn the_keys_cores_end_sends_after_a_panic_are_checked() {
     use verbatim_recording::line::{Backtrace, PanicCatch};
@@ -209,13 +209,13 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
         core.world().borrow().every_line_used();
         let mut judge = judge.borrow_mut();
         // The turn's own work, which read what its live one never got to.
-        judge.excused.retain(|each| {
+        judge.notes.retain(|each| {
             matches!(
                 &each.lack,
                 Lack::Call(Call::Shell(ShellCall::SendKeys { .. }))
             )
         });
-        let listed = (judge.misses.len(), judge.excused.len());
+        let listed = (judge.misses.len(), judge.notes.len());
         assert_eq!(listed, found, "{sent:?}: {judge:?}, {:?}", core.state);
     }
 }
@@ -349,7 +349,7 @@ fn a_menu_the_recording_lacks_stops_core() {
 }
 
 /// A fault acted by Core's shell whose recorded call has no answer ended
-/// Core there: the replayed Core ends with the call excused, and what its end
+/// Core there: the replayed Core ends with the call a note, and what its end
 /// drops is no output of its. One that returned, such as a panic asked of
 /// another thread, ends nothing.
 #[test]
@@ -365,7 +365,7 @@ fn a_fault_ends_core_where_its_call_has_no_answer() {
         wake(&mut core);
         assert_eq!(core.reducer().is_some(), returns, "{:?}", core.state);
         let judge = judge.borrow();
-        assert_eq!(judge.excused.len(), usize::from(!returns), "{judge:?}");
+        assert_eq!(judge.notes.len(), usize::from(!returns), "{judge:?}");
         assert_eq!(judge.misses, Vec::<String>::new());
         assert_eq!(judge.departures, Vec::<String>::new());
     }

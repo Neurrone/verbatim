@@ -37,7 +37,6 @@ use super::read_back::Line;
 use super::{Spoken, Stopped, number};
 use crate::judge::Lack;
 use crate::keys::Hook;
-use crate::recording::TurnEnd;
 use crate::world::{Turns, World};
 
 /// Core's shell in the replay: what it applies, read back from the
@@ -357,9 +356,7 @@ impl Outside for Replaying {
             |sent: &serde_json::Value| sent.pointer("/Speak/0").and_then(serde_json::Value::as_u64);
         let mut world = self.world.borrow_mut();
         // Its words are compared with the recording's at the end.
-        if world.claim_send(|sent| said(sent) == Some(id)).is_none()
-            && world.turn_end() != TurnEnd::Finished
-        {
+        if world.claim_send(|sent| said(sent) == Some(id)).is_none() && world.may_stop() {
             world.lacks(Lack::Said(content));
             return;
         }

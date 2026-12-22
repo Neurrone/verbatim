@@ -1,13 +1,13 @@
 //! What a replay finds that differs from its recording: misses, which fail
 //! the scenario; departures from the recorded order or content, which are
-//! listed; and what the recording lacks because its thread may have stopped
-//! before it, which is excused, and listed with its reason
-//! (`docs/design/replay-by-types.md`, "How a thread's last turn ended").
+//! listed; and notes, each where the replay of a thread stopped at its last
+//! recorded line (`docs/design/replay-by-types.md`, "Where a thread's log
+//! ends").
 //!
 //! One function judges everything the replay makes that the recording lacks,
-//! [`Judge::lacks`], by how the turn ended and by what of it comes later.
-//! What the recording holds otherwise ([`Judge::differs`]), and what it could
-//! never hold ([`Judge::wrong`]), no end of a turn's explains.
+//! [`Judge::lacks`], by its thread's position in its own log. What the
+//! recording holds otherwise ([`Judge::differs`]), and what it could never hold
+//! ([`Judge::wrong`]), is listed wherever the thread is.
 
 use std::fmt::{self, Display};
 
@@ -16,7 +16,7 @@ use verbatim_recording::line::{Kind, Typed};
 use verbatim_windows_calls::api::Call;
 
 use crate::core::posted_from_outside;
-use crate::recording::{Role, TurnEnd, hand_of};
+use crate::recording::hand_of;
 
 /// What the replay found so far, each one greppable line.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -26,47 +26,54 @@ pub struct Judge {
     pub misses: Vec<String>,
     /// Each hand-off or message made otherwise than recorded.
     pub departures: Vec<String>,
-    /// What the replay did past the last line of a turn that may have
-    /// stopped there, which the recording cannot hold.
-    pub excused: Vec<Excuse>,
+    /// Each thing a thread's replay asked for or made past its last recorded
+    /// line, where it stopped.
+    pub notes: Vec<Note>,
 }
 
-/// Something the replay made that its recording lacks, excused, since the
-/// live thread may have stopped before it.
+/// That the replay of a thread stopped where its log does: at its last recorded
+/// line, or at the panic that ended its turn.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Excuse {
-    /// The log that lacks it.
+pub struct Note {
+    /// The log that ends there.
     pub log: LogId,
-    /// What its thread is to the replay.
-    pub role: Role,
-    /// What it came past.
-    pub past: Past,
-    /// What was lacking.
+    /// Whether its process ended cleanly ([`crate::recording::Process::quit`]).
+    pub clean: bool,
+    /// What the replay asked for or made next.
     pub lack: Lack,
 }
 
-/// How a turn ended that may have stopped before what the replay did there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Past {
-    /// At any point past its thread's last line.
-    LastLine,
-    /// Inside a call that never returned.
-    Call,
-    /// At its thread's panic.
-    Panic,
+impl Note {
+    /// Whether it fails a recording, whose logs run to their processes' ends:
+    /// a process that ended cleanly had finished its threads' work, but for a
+    /// call that the log holds with no answer, since a reader that quits ends
+    /// its other threads in whatever call they are in, which reads from the
+    /// log where the thread stopped (Claude, 2026-12-22). A process that
+    /// crashed or was killed stopped its threads anywhere.
+    #[must_use]
+    pub const fn fails(&self) -> bool {
+        self.clean && !matches!(self.lack, Lack::Answer(_))
+    }
 }
 
-impl Display for Excuse {
+/// Where a thread is in its log as its replay makes something the log lacks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Position {
+    /// In a turn, or a callback inside a call, that others follow.
+    WentOn,
+    /// Before this line of its last turn's, which the replay has yet to use.
+    Before(String),
+    /// Past its last line, or the panic that ended its turn.
+    Past,
+}
+
+impl Display for Note {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self {
-            log, past, lack, ..
-        } = self;
-        let past = match past {
-            Past::LastLine => "its thread's last line",
-            Past::Call => "a call its thread never left",
-            Past::Panic => "its thread's panic",
-        };
-        write!(f, "excused {log}, past {past}: {lack}")
+        let Self { log, lack, .. } = self;
+        write!(
+            f,
+            "note {log}: a thread's replay stopped where its log does, before {lack}"
+        )
     }
 }
 
@@ -97,7 +104,7 @@ pub enum Lack {
 }
 
 impl Lack {
-    /// What it is where nothing excuses it.
+    /// What it is where its thread went on without it.
     #[must_use]
     pub const fn found(&self) -> As {
         match self {
@@ -152,8 +159,7 @@ pub enum As {
 
 /// What a line of a turn that was run again is, which the replay did not use:
 /// the one `match` over every kind of line that says so. None is a line that no
-/// replayed code makes. What a line proves is asked apart
-/// ([`crate::proof`]).
+/// replayed code makes.
 #[must_use]
 pub fn must_use(kind: &Kind) -> Option<As> {
     match kind {
@@ -194,40 +200,25 @@ pub fn must_use(kind: &Kind) -> Option<As> {
 }
 
 impl Judge {
-    /// Judges `lack`, which the replay of process `of` made in a turn of a
-    /// thread of `role`'s that ended as `end`, and which the recording lacks. It is excused only where
-    /// the turn may have stopped before it, and only where the turn holds no
-    /// line past it, `later`: such a line proves that the live thread went on
-    /// without it.
-    pub fn lacks(
-        &mut self,
-        of: &LogId,
-        role: Role,
-        (end, later): (TurnEnd, Option<&str>),
-        lack: Lack,
-    ) {
+    /// Judges `lack`, which the replay of process `of`, which ended cleanly or
+    /// not, made at `position` of its thread's log, and which the log lacks:
+    /// a note past the thread's last line, and otherwise what it is
+    /// ([`Lack::found`]).
+    pub fn lacks(&mut self, (of, clean): (&LogId, bool), position: Position, lack: Lack) {
         let as_ = lack.found();
-        let past = match (end, later) {
-            (TurnEnd::Finished, _) => {
-                return self.list(of, as_, lack);
-            }
-            (TurnEnd::Open { .. } | TurnEnd::Panicked { .. }, Some(later)) => {
-                return self.list(
-                    of,
-                    as_,
-                    format_args!("{lack}, with a recorded line still ahead: {later}"),
-                );
-            }
-            (TurnEnd::Open { in_call: None }, None) => Past::LastLine,
-            (TurnEnd::Open { in_call: Some(_) }, None) => Past::Call,
-            (TurnEnd::Panicked { .. }, None) => Past::Panic,
-        };
-        self.excused.push(Excuse {
-            log: *of,
-            role,
-            past,
-            lack,
-        });
+        match position {
+            Position::WentOn => self.list(of, as_, lack),
+            Position::Before(ahead) => self.list(
+                of,
+                as_,
+                format_args!("{lack}, with a recorded line still ahead: {ahead}"),
+            ),
+            Position::Past => self.notes.push(Note {
+                log: *of,
+                clean,
+                lack,
+            }),
+        }
     }
 
     /// Lists `what`, which the replay of process `of` made otherwise than its

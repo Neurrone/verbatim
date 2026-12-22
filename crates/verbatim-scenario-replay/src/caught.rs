@@ -17,7 +17,6 @@ use std::sync::Once;
 use verbatim_recording::line::Kind;
 
 use crate::judge::Lack;
-use crate::recording::TurnEnd;
 use crate::world::World;
 
 /// A panic the replay caught.
@@ -60,7 +59,7 @@ impl std::fmt::Debug for Caught {
 /// against the turn's `panic` line, by message and file, since a line and a
 /// column differ with every edit above them; and lacking where it holds none.
 pub fn judged(world: &World, caught: &Caught) {
-    let TurnEnd::Panicked { at } = world.turn_end() else {
+    let Some(at) = world.panicked() else {
         return world.lacks(Lack::Panic(
             caught.message().map(str::to_owned),
             caught.location.clone(),

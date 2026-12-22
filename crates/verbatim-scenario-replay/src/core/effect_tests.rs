@@ -14,6 +14,7 @@ use verbatim_windows_calls::api::route::Route;
 
 use super::stop_tests::{GENERATION, running, running_to};
 use super::{Core, State, Stopped};
+use crate::judge::Note;
 
 /// Applies `effect` to `core` as a step of its loop would.
 fn apply(core: &mut Core, effect: Effect) -> (Result<(), Stopped>, Vec<Input>) {
@@ -52,18 +53,13 @@ fn an_act_the_recording_lacks_stops_core() {
     assert_eq!(went_on, Vec::<&str>::new());
 }
 
-/// Core's quit, which its thread writes after its last step, proves that its
-/// last turn ran to its end: a message, a key or speech the replay adds there
-/// is listed, the speech by the comparison of what was said. Without it the
-/// live Core may have stopped before each, and each is excused.
+/// A message, a key or speech the replay adds past the last line of Core's
+/// last turn is a note, which fails a recording where Core's log says that it
+/// quit, since its thread had then finished its work.
 #[test]
-fn what_the_replay_adds_to_the_last_turn_of_a_core_that_quit_is_listed() {
+fn what_the_replay_adds_to_cores_last_turn_fails_where_core_quit() {
     for quit in [true, false] {
-        for (what, found) in [
-            ("a message", (0, 1, 0)),
-            ("a key", (1, 0, 0)),
-            ("speech", (0, 0, 1)),
-        ] {
+        for what in ["a message", "a key", "speech"] {
             let (mut core, judge) = running_to(false, |recorder| {
                 recorder.input();
                 if quit {
@@ -91,10 +87,9 @@ fn what_the_replay_adds_to_the_last_turn_of_a_core_that_quit_is_listed() {
                 judge.departures.len(),
                 core.spoken().len(),
             );
-            let found = if quit { found } else { (0, 0, 0) };
-            assert_eq!(listed, found, "{what}, quit {quit}: {judge:?}");
-            let excused = usize::from(!quit);
-            assert_eq!(judge.excused.len(), excused, "{what}: {judge:?}");
+            assert_eq!(listed, (0, 0, 0), "{what}, quit {quit}: {judge:?}");
+            let fails: Vec<bool> = judge.notes.iter().map(Note::fails).collect();
+            assert_eq!(fails, [quit], "{what}: {judge:?}");
         }
     }
 }
