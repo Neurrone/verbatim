@@ -4,7 +4,7 @@
 //! and its reads held against the recorded ones, and what reaches Core kept
 //! for Core's `take` of it.
 
-use std::collections::BTreeMap;
+use std::collections::VecDeque;
 use std::num::NonZeroU64;
 
 use verbatim_config::Settings;
@@ -76,8 +76,10 @@ pub struct Keys {
     decider: KeyDecider,
     /// The performance counter's frequency, from Core's log's header.
     frequency: NonZeroU64,
-    /// What each key gives Core, by its number, until Core takes it.
-    hooked: BTreeMap<u64, HookedKey>,
+    /// What the keys gave Core and Core has yet to take, in the hook's order,
+    /// which is Core's. A release carries its press's number, so one number
+    /// may be here twice.
+    hooked: VecDeque<HookedKey>,
 }
 
 impl Keys {
@@ -100,7 +102,7 @@ impl Keys {
         Self {
             decider,
             frequency,
-            hooked: BTreeMap::new(),
+            hooked: VecDeque::new(),
         }
     }
 
@@ -131,17 +133,15 @@ impl Keys {
             Decided::Key(decided) => decided,
         };
         let key = decided.key.get();
-        if let Some(hooked) = decided.for_core() {
-            self.hooked.insert(key, hooked);
-        }
+        self.hooked.extend(decided.for_core());
         same("numbered", &record.seq, &Some(key))?;
         same("decided", &recorded, &decided.named())?;
         same("read for the decision", &reads.read?, &decided.read)
     }
 
-    /// What key `seq` gave Core, taken once.
-    pub fn take(&mut self, seq: u64) -> Option<HookedKey> {
-        self.hooked.remove(&seq)
+    /// What the hook gave Core next, taken once.
+    pub fn take(&mut self) -> Option<HookedKey> {
+        self.hooked.pop_front()
     }
 }
 
@@ -164,14 +164,14 @@ impl Hook {
     /// # Errors
     ///
     /// The stand-in gave Core no input of that key, or another one.
-    pub fn reached(&mut self, told: HookedKey) -> Result<HookedKey, String> {
+    pub fn reached(&mut self, told: &HookedKey) -> Result<HookedKey, String> {
         let keys = match self {
-            Self::Taken => return Ok(told),
+            Self::Taken => return Ok(told.clone()),
             Self::Decided(keys) => keys,
         };
         let seq = told.key().get();
-        match keys.take(seq) {
-            Some(decided) if decided == told => Ok(decided),
+        match keys.take() {
+            Some(decided) if decided == *told => Ok(decided),
             Some(decided) => Err(format!(
                 "key {seq} reached Core otherwise: replayed {decided:?}, recorded {told:?}"
             )),
@@ -197,6 +197,7 @@ fn same<T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 mod tests {
+    use verbatim_input::FromHook;
     use verbatim_recording::line::Json;
 
     use super::*;
@@ -255,16 +256,68 @@ mod tests {
             let mut keys = Keys::new(&Settings::default(), FREQUENCY).unwrap();
             keys.decide(&caps(1, CoreReading::Waiting, &swallowed))
                 .unwrap();
-            let decided = keys.hooked.get(&1).cloned().unwrap();
+            let decided = keys.hooked.front().cloned().unwrap();
             (Hook::Decided(Box::new(keys)), decided)
         };
         let (mut hook, decided) = decide();
-        assert_eq!(hook.reached(decided.clone()), Ok(decided.clone()));
+        assert_eq!(hook.reached(&decided), Ok(decided.clone()));
         let mut told = serde_json::to_value(&decided).unwrap();
         told["at_us"] = serde_json::json!(2);
         let told: HookedKey = serde_json::from_value(told).unwrap();
         let (mut hook, _) = decide();
-        assert!(hook.reached(told.clone()).is_err());
-        assert_eq!(Hook::Taken.reached(told.clone()), Ok(told));
+        assert!(hook.reached(&told).is_err());
+        assert_eq!(Hook::Taken.reached(&told), Ok(told));
+    }
+
+    /// The `key` lines of a recorded right arrow, which Core sent on, and
+    /// Control and right arrow, that arrow's release and Control's decided
+    /// before Core took its press.
+    const HELD_KEYS: [&str; 8] = [
+        r#"{"seq":1,"arrived":1797906552171656,"vk":39,"scan":0,"flags":17,"time":518133671,"extra":6216374860654837761,"decision":{"decision":"swallow","act":"held"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":1,"arrived":1797906552171753,"vk":39,"scan":0,"flags":145,"time":518133671,"extra":6216515598143193089,"decision":{"decision":"swallow","act":"swallowed"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":null,"arrived":1797906552176256,"vk":39,"scan":0,"flags":17,"time":518133671,"extra":6215613242694172672,"decision":{"decision":"passed on"},"read":{}}"#,
+        r#"{"seq":null,"arrived":1797906552176440,"vk":39,"scan":0,"flags":145,"time":518133671,"extra":6215613242694172673,"decision":{"decision":"passed on"},"read":{}}"#,
+        r#"{"seq":2,"arrived":1797906552275936,"vk":162,"scan":0,"flags":16,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"pass","act":"reaches"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":3,"arrived":1797906552276116,"vk":39,"scan":0,"flags":17,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"swallow","act":"held"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338062101,"counter":5181338063736}},"num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":3,"arrived":1797906552276431,"vk":39,"scan":0,"flags":145,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"swallow","act":"swallowed"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338066085,"counter":5181338066491}},"num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":3,"arrived":1797906552276481,"vk":162,"scan":0,"flags":144,"time":518133781,"extra":6216515598143193090,"decision":{"decision":"swallow","act":"reaches"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338066085,"counter":5181338066925}},"num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+    ];
+
+    /// What Core's `take` lines of those keys hold, in their order.
+    const HELD_TAKES: [&str; 4] = [
+        r#"{"key":{"key":1,"at_us":1797906552171656,"event":{"vk":39,"scan_code":0,"extended":true,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"held":{"gesture":{"gesture":"kb:rightarrow","repeat":0},"key":{"motion":"NextCharacter","select":false},"place":1}},"modifier":false}}}"#,
+        r#"{"key":{"key":2,"at_us":1797906552275936,"event":{"vk":162,"scan_code":0,"extended":false,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"reaches":{"place":null,"observed":null,"typing":"translated","toggle":null}},"modifier":true}}}"#,
+        r#"{"key":{"key":3,"at_us":1797906552276116,"event":{"vk":39,"scan_code":0,"extended":true,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"held":{"gesture":{"gesture":"kb:control+rightarrow","repeat":0},"key":{"motion":"NextWord","select":false},"place":2}},"modifier":false}}}"#,
+        r#"{"key":{"key":3,"at_us":1797906552276481,"event":{"vk":162,"scan_code":0,"extended":false,"injected":true,"pressed":false},"decision":{"speech":null,"act":{"reaches":{"place":3,"observed":null,"typing":"nothing","toggle":null}},"modifier":false}}}"#,
+    ];
+
+    /// A release carries its press's number and may be decided before Core
+    /// takes the press: Core gets each in the order the hook gave them, and
+    /// another order is an error.
+    #[test]
+    fn a_release_decided_before_its_press_is_taken_waits_behind_it() {
+        let hook = || {
+            let mut keys = Keys::new(&Settings::default(), FREQUENCY).unwrap();
+            for line in HELD_KEYS {
+                assert_eq!(keys.decide(&serde_json::from_str(line).unwrap()), Ok(()));
+            }
+            Hook::Decided(Box::new(keys))
+        };
+        let [right, control, press, release] = HELD_TAKES.map(|take| {
+            let FromHook::Key(key) = serde_json::from_str(take).unwrap() else {
+                panic!("a key: {take}");
+            };
+            key
+        });
+        let mut in_order = hook();
+        for told in [&right, &control, &press, &release] {
+            assert_eq!(in_order.reached(told), Ok(told.clone()));
+        }
+        let mut swapped = hook();
+        for told in [&right, &control] {
+            assert_eq!(swapped.reached(told), Ok(told.clone()));
+        }
+        assert!(swapped.reached(&release).is_err());
+        assert!(swapped.reached(&press).is_err());
     }
 }

@@ -125,13 +125,14 @@ impl Replaying {
                 }
             }
             Take::Key { item, .. } => match self.parsed("a hook's post", item.text())? {
-                FromHook::Key(told) => match self.hook.reached(told) {
-                    Ok(key) => Some(Waking::Hooked(FromHook::Key(key))),
-                    Err(differs) => {
+                // Core goes on from the recorded key past a listed miss.
+                FromHook::Key(told) => {
+                    let reached = self.hook.reached(&told).unwrap_or_else(|differs| {
                         self.wrong(differs);
-                        None
-                    }
-                },
+                        told
+                    });
+                    Some(Waking::Hooked(FromHook::Key(reached)))
+                }
                 told @ (FromHook::Handled(_) | FromHook::WakeRefused { .. }) => {
                     Some(Waking::Hooked(told))
                 }

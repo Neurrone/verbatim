@@ -142,8 +142,7 @@ impl Both {
         let same = self.replayed.decide(&serde_json::from_str(line).unwrap());
         let same = same.and_then(|()| {
             let told = self.told.lock().unwrap().pop();
-            let seq = told.as_ref().map(|told| told.key().get());
-            let again = seq.and_then(|seq| self.replayed.take(seq));
+            let again = self.replayed.take();
             if again == told {
                 Ok(())
             } else {
