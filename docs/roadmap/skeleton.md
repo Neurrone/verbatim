@@ -101,7 +101,7 @@ Next action: the inputs of the shared bodies, then the measurements and the six 
 - [x] Raw calls recorded and replayed through the API traits; the capture and world server deleted. Built: f7fdb70ab, eab3bc553 and 1fadc01fb.
 - [x] NVDA's tooling reshaped: NVDA runs twice alone for `nvda.txt`. Built on the replay branch (Claude, 2026-12-11).
 - [x] The replay runner's tests, each check shown failing on a broken recording (`crates/verbatim-scenario-replay/tests/broken.rs`).
-- [x] The replay simplified (Dickson, 2026-12-22): nothing the recording holds is worked out by the replay. Built: 6afffc42b, e1c704ff8, b037ff9af, e9b797b38, 4598f78f7.
+- [x] The replay simplified (Dickson, 2026-12-22): nothing the recording holds is worked out by the replay. Built: 6afffc42b, e1c704ff8, b037ff9af, 7b62f4df8, 38883f19b.
  - [x] Each process is judged by its own log. A receiver takes what its log says it took, in the replayed sender's version if there is one.
  - [x] A thread's replay stops at its last recorded line, with a note, which fails a recording whose process ended cleanly, but for a call that never returned ([one route for every input](../design/replay-by-types.md), "Where a thread's log ends"). The cases still open are listed in that page, under "Where each thread's log ends, and every line used".
 - [ ] Inputs only through each shared body's recorded inbox and outlet: a body that the live run and the replay share takes nothing and gives nothing by another way.

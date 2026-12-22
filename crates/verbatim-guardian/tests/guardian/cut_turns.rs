@@ -1,5 +1,5 @@
 //! Core replayed from a dump cut in the middle of one of its turns
-//! (`docs/design/replay-by-types.md`, "How each last turn ended"): the
+//! (`docs/design/replay-by-types.md`, "Where a thread's log ends"): the
 //! replayed Core stops at the clock read or call the cut took away, and is
 //! judged only on what the turn finished before it. Each cut is a real
 //! dump's logs, ended at the time of such a line.

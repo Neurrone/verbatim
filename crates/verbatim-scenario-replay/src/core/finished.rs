@@ -1,6 +1,6 @@
 //! What a replayed Core dropped or answered, counted as its own only where
-//! the work that did it finished (`docs/design/replay-by-types.md`, "How
-//! each last turn ended"). A turn that stops at a miss drops the reducer
+//! the work that did it finished (`docs/design/replay-by-types.md`, "Where
+//! a thread's log ends"). A turn that stops at a miss drops the reducer
 //! and whatever was in flight, which live Core never does, and those drops
 //! say something too: an open pipe that it strayed, a reply that it was
 //! abandoned. Each goes on one channel, which the shell settles after each

@@ -6,7 +6,7 @@ The event work of a client process runs on one work-item thread at a time, in or
 
 ## What Verbatim relies on
 
-D9 (`books/dev/src/explanation/architecture.md`), whose stated reason is the shared worker and the flood, and each outpost holding its own application's registrations. If the worker became per client object, D9's reason would be wrong. The replay takes no removal as proof that a callback ended (`Process::turn_end`, `crates/verbatim-scenario-replay/src/recording.rs`); if a removal waited, it could.
+D9 (`books/dev/src/explanation/architecture.md`), whose stated reason is the shared worker and the flood, and each outpost holding its own application's registrations. If the worker became per client object, D9's reason would be wrong. The replay takes no removal as proof that a callback ended: it judges a callback by its position in its own thread's log (`World::position`, `crates/verbatim-scenario-replay/src/world.rs`).
 
 ## Method
 

@@ -155,8 +155,7 @@ captures and troubleshooting.
   - [recording-by-copying-the-ring.md](design/recording-by-copying-the-ring.md)
     — the skeleton phase: every recording made by a background thread that
     copies its process's ring to a file, started and stopped while Verbatim
-    runs, with the control protocol's two requests; one question in it waits
-    for Dickson.
+    runs, with the control protocol's two requests.
   - [crash-dumps.md](design/crash-dumps.md) — the skeleton phase: a crashed
     or hung reader's call stacks saved by Core, by the code the guardian
     saves Core's with.

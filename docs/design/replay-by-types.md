@@ -258,7 +258,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
   - `compile_fail` doc tests: a `send` with neither a `Turn` nor a `Carrier`, a reader's message with neither, a carrier of a kind outside the list, a speech carrier's `send`, a hook's stamp writing a line, a carrier asked for its recorder, and a `Stamped` made outside.
 - **Crates:** `verbatim-windows-calls` (`Turns` and `Stamped`), `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-input-windows`, `verbatim-recording`, `verbatim-recording-line`, `verbatim-scenario-replay`, `verbatim-core-shell` (its callers).
 - **Built: `Turns` is sealed** by a private supertrait.
-- **Built: a line after a part is of no turn before it.** A thread writes its part between two turns, so what it writes after the part and before its next input is checked, from a start point there, as a replayed turn's lines are; a deed there that the replay does not make is a miss. Types cannot forbid such a line: a defect logged in Core's wait posts `ErrorLogged` from the log's own callback, and a recorded Windows call needs no `Turn`. An unused `send` there is listed once every line is ("How each last turn ended").
+- **Built: a line after a part is of no turn before it.** A thread writes its part between two turns, so what it writes after the part and before its next input is checked, from a start point there, as a replayed turn's lines are; a deed there that the replay does not make is a miss. Types cannot forbid such a line: a defect logged in Core's wait posts `ErrorLogged` from the log's own callback, and a recorded Windows call needs no `Turn`. An unused `send` there is listed once every line is ("Where a thread's log ends").
 
 ### Core's items and effects, one body each (built)
 
@@ -284,7 +284,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 - **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-scenario-replay`, `verbatim-core-shell` (`unwaited`), `verbatim-guardian` (tests), and the crates that record a scenario. No format change.
 - **Deletes:** `Process.cut`, `past_cut`, `in_flight_at_cut`, `PastPanic`, `RecordedEnd`, `world/ends.rs`, `Call::deed`.
 - **Tests:**
-  - **A message across the cut, on purpose** (built: `a_dump_with_messages_across_its_cut_replays`). Take a dump; have Core ask its readers once, and wait for its answer; take a second. `AwaitIdle` asks every reader, so the readers' second rings hold a message Core's first ring lacks. Then make a dump folder from Core's ring and record of the first and the readers' of the second: a dump whose thread was slow between copies. A folder the other way round tests messages to Core. It needs no product hook, no waiting for chance and no invented bytes, and it fails every time without the cut.
+  - **A message across the copies, on purpose** (built: `a_dump_with_messages_across_its_copies_replays`). Take a dump; have Core ask its readers once, and wait for its answer; take a second. `AwaitIdle` asks every reader, so the readers' second rings hold a message Core's first ring lacks. Then make a dump folder from Core's ring and record of the first and the readers' of the second: a dump whose thread was slow between copies. A folder the other way round tests messages to Core. It needs no product hook, no waiting for chance and no invented bytes, and every run of it has such messages.
   - **A stop at a chosen point.** Take a real dump and end its logs just after a chosen line: a `panic` line on a main thread, a worker and the registration thread; the line before it; a `delivered` inside an open registration call; the listener's first hook; a job's open call. Each cut log is what a process that stopped at that moment leaves.
   - **A killed reader and a crashed Core,** by the harness's existing faults. Each is listed as a miss where a note is not given.
   - An extra call before a recorded `send`, and an extra `clock` line, are listed. A ring damaged on purpose is `Rejected` and Core still loads.
@@ -330,7 +330,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 | A deed left undeclared | endings: `reads` or `acts` |
 | An unrecorded clock read | Core's turn (loop), bodies (door, lint) |
 | **Common window** | |
-| A killed process treated as whole | endings: `Open` by default |
+| A killed process treated as whole | where a log ends, by position: a note |
 | A reader's extra last message hidden | endings: it is lacking where it is made; routes: at the run's end |
 | `past_cut` ignores proof and drops silently | positions: `lacks` and the notes |
 | A contained panic at the cut stops the replay | endings: the catch around every last turn |
@@ -375,7 +375,7 @@ None is left unfixed.
 | That a timer step was made | nobody: computed from that time and the due | |
 | An object's name | its first reference | every line, the replay |
 | Whether a child's pipe is broken | Core's shell, by one function | the shell's writes alone |
-| How a turn ended | `TurnEnd`, computed at load | `lacks`, the catch |
+| Where a thread's log ends | its last line, read by `World::position` | `lacks`, the catch |
 | Whether a call acts | its `api!` line | `must_use` |
 | What was received | the receiver's log | the receiver |
 
@@ -384,13 +384,13 @@ None is left unfixed.
 | Decision | Decider | Facts | Seen in order |
 | --- | --- | --- | --- |
 | Whether a timer's wake is a turn | `Turns::timer`, between steps | the due, one clock read | yes |
-| Whether something missing matters | `lacks`, offline | the turn's end and its unused lines | yes: the log is loaded |
+| Whether something missing matters | `lacks`, offline | the thread's position in its log and its unused lines | yes: the log is loaded |
 | What a receiver is given | the replay, at the receiver's line | the receiver's log, and what the replayed sender made | yes |
 
 ### States and mechanisms
 
 - **Speed mechanisms:** none.
-- **Added:** `Turns` with `Turn` and `Untaken`; `Carrier`; `RefId`; `TurnEnd` with `lacks`; `must_use`; `Route`. None is a waiting state.
+- **Added:** `Turns` with `Turn` and `Untaken`; `Carrier`; `RefId`; `World::position` with `lacks`; `must_use`; `Route`. None is a waiting state.
 - **Removed:** the inferred check; turns that run on across bounds; the `due` line; `Copies` and the translations; four second bodies; `cut`, `past_cut`, `PastPanic` and `RecordedEnd`; three end checks; the scattered delivery conditions.
 - **Live cost:** a turn with a due set writes two lines fewer and reads the clock less often. No lock, wake or cross-process call is added.
 
@@ -426,5 +426,5 @@ The mixed dump folders give only orders that a slow dump thread gives. Logs ende
 - `Instant::now` in the two shell crates, and the raw clock inside `verbatim-live`: a lint, not a type.
 - Raw Windows calls in the six crates that `xtask/src/tiers.rs` leaves outside the door, audio, GUI and the hook among them.
 - A live-only step that changes a shell's fact with no line. The table is reviewed by hand; the exact replay finds it if it changes an output.
-- What a replay does past an `Open` turn's last line: listed, not failed.
+- What a replay does past a thread's last recorded line: a note, which fails only a recording whose process ended cleanly ("Where a thread's log ends").
 - A call marked `reads` that acts.

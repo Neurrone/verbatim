@@ -216,8 +216,8 @@ The dying process writes nothing: its section outlives it and its parent copies 
 **Core's section at its end.** The guardian's `CoreLink` owns Core's section, and `drop(link)` runs at Core's exit and in `end_core` (`crates/verbatim-guardian/src/run/generations.rs`), before `generation_gone`. So the link gives up its section before each `drop(link)`, and the generation's end carries it, beside the `Dump` if any, to `generation_gone`, which hands it to the dump thread. A reader's message to Core is in Core's log as its `receive` line, so Core's replay needs no reader's ring.
 
 **Each log ends at its own copy's end** (Dickson, 2026-12-22). A dump's sections are copied one after another while their processes run, so a later copy may hold a message read whose sender's earlier copy holds no `send`. It is taken from its receiver's log, as any message with no replayed version is, so no log is cut to agree with another. The loader (`load_dump_folder`) gives one outcome for each section (`Section`), so a section that does not load loses no other.
-- A checkpoint is usable only where its root part and each part it names come before the cut.
-- A thread's last turn may stop anywhere at the cut, as at a kill or a crash. The replay of the thread stops at its last line, with a note ([one route for every input](replay-by-types.md), "Where a thread's log ends").
+- A checkpoint is usable only where its root part and each part it names come before its log's end.
+- A thread's last turn may stop anywhere at the copy's end, as at a kill or a crash. The replay of the thread stops at its last line, with a note ([one route for every input](replay-by-types.md), "Where a thread's log ends").
 
 **Files.** The guardian derives the one dumps folder (`options.dumps`, or `VERBATIM_GUARDIAN_TEST_DUMPS` in a debug build, `crates/verbatim-guardian/src/main.rs`) and passes it to Core on its command line.
 
@@ -236,7 +236,7 @@ The dying process writes nothing: its section outlives it and its parent copies 
 
 ## 5. Load and replay
 
-The loader gains `load_dump`. For each raw image it parses the four words strictly and walks back from `written` over the ring's sequence, keeping only frames above `max(written, reserved)` less the capacity; counts the line numbers overwritten below the window; takes the blob frames as the store; starts each thread at its start point from the newest whole checkpoint whose named blobs are all held; and `load_dump_folder` cuts every log of a dump at its common window.
+The loader gains `load_dump`. For each raw image it parses the four words strictly and walks back from `written` over the ring's sequence, keeping only frames above `max(written, reserved)` less the capacity; counts the line numbers overwritten below the window; takes the blob frames as the store; starts each thread at its start point from the newest whole checkpoint whose named blobs are all held; and `load_dump_folder` loads every log of a dump to its own copy's end.
 
 Both replays run the resulting logs unchanged. A dump becomes a test only when an agent commits it with a fix, with its snapshot: the speech its first passing replay gives, reviewed as any snapshot is.
 
