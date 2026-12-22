@@ -37,7 +37,7 @@ A run holds the workspace's run lock, `target/e2e-run.lock`, from before it clea
 
 ## The files a scenario keeps
 
-Committed beside the scenario, in the folder named after it: `recording.jsonl`, Verbatim's recording of a live run; `nvda.txt`, NVDA's reference speech, written by the runner and never edited; and `snapshot.txt`, Verbatim's expected speech, written by `cargo xtask scenario accept` and reviewed.
+Committed beside the scenario, in the folder named after it: `recording.sqlite`, Verbatim's recording of a live run; `nvda.txt`, NVDA's reference speech, written by the runner and never edited; and `snapshot.txt`, Verbatim's expected speech, written by `cargo xtask scenario accept` and reviewed.
 
 The two speech files share one layout so they read side by side: a heading per body step, then a line per utterance, `say` heard in full, `cut` not heard to its end, `sound` and `tone`, and `nothing` so that silence is never an omission. The snapshot is exact, since a recording's speech is the same on every replay. A step where it differs from NVDA's speech carries a `differs` line citing the parity entry that explains it; a step equal to NVDA's carries none, so a stale citation fails.
 
