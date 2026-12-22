@@ -1,7 +1,7 @@
 //! The ring's tests: a recorder's log read back from its ring's copy, a
 //! wrap and the numbers it overwrote, images no writer leaves, and the panic slots.
 
-mod cut;
+mod sections;
 mod tearing;
 mod window;
 

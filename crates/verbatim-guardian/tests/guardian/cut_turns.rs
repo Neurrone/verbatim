@@ -2,7 +2,7 @@
 //! (`docs/design/replay-by-types.md`, "How each last turn ended"): the
 //! replayed Core stops at the clock read or call the cut took away, and is
 //! judged only on what the turn finished before it. Each cut is a real
-//! dump's bound set earlier, to the time of such a line.
+//! dump's logs, ended at the time of such a line.
 
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
@@ -278,18 +278,11 @@ struct Broken {
 /// miss where that step finished, and nothing where the turn stopped before
 /// it.
 fn replay_cut(folder: &Path, whole: &Replayed, cuts: Vec<Cut>) -> Broken {
+    let uncut = load(folder);
     let (mut found, mut broken) = (Vec::new(), Broken::default());
     for each in cuts {
-        cut(folder, each.at);
-        let loaded = load(folder);
-        let to_break = Loaded {
-            part: loaded.part.clone(),
-            core_from: loaded.core_from,
-            wrapped: Vec::new(),
-            not_run: Vec::new(),
-            passed_over: Vec::new(),
-        };
-        let cut = replayed(loaded, Options::default());
+        let to_break = cut(&uncut, each.at);
+        let cut = replayed(cut(&uncut, each.at), Options::default());
         // What it answered is what it answered uncut, as far as it goes.
         let answered = whole.answered.starts_with(&cut.answered);
         if !answered || !cut.judge.misses.is_empty() || !cut.judge.departures.is_empty() {
@@ -629,10 +622,10 @@ fn a_dump_cut_as_its_readers_start_replays() {
 /// The dump in `folder`, cut at each of `cuts`, replays with no miss and no
 /// departure.
 fn assert_cuts_list_nothing(folder: &Path, cuts: Vec<Cut>) {
+    let uncut = load(folder);
     let mut found = Vec::new();
     for each in cuts {
-        cut(folder, each.at);
-        let judge = replayed(load(folder), Options::default()).judge;
+        let judge = replayed(cut(&uncut, each.at), Options::default()).judge;
         if !judge.misses.is_empty() || !judge.departures.is_empty() {
             found.push((each, judge));
         }

@@ -58,7 +58,7 @@ use crate::markers::MARKERS;
 
 pub use blobs::{BLOBS, BlobSource};
 use check::check;
-pub use dump::{Dumped, Overwritten, Section, bound, load_dump, load_dump_folder};
+pub use dump::{Dumped, Overwritten, Section, load_dump, load_dump_folder};
 pub use start::{Unusable, start_points, usable};
 
 /// One process's log, loaded.
@@ -113,14 +113,6 @@ pub enum Ending {
         place: usize,
         /// The blob.
         hash: Hash,
-    },
-    /// Cut at a dump's common window ([`load_dump_folder`]): its process
-    /// wrote on past the last line it holds, or its copy was made as it
-    /// did.
-    Cut {
-        /// The bound, on the run's clock in microseconds: each line is
-        /// earlier.
-        at: u64,
     },
 }
 

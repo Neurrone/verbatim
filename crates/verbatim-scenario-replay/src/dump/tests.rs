@@ -13,7 +13,7 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::ring::{copy, ring};
 use verbatim_test_temp::TempFolder;
 
-use super::{NoLine, NotRun, PassedOver, WhyNotRun, WhyPassedOver, load};
+use super::{NotRun, PassedOver, WhyNotRun, WhyPassedOver, load};
 
 const CORE: LogId = LogId::Core {
     pid: NonZeroU32::MIN,
@@ -43,12 +43,7 @@ enum Copy {
     Failed,
     /// Copied before its process began it: every word zero.
     Unbegun,
-    /// Copied whole, each of its lines written at the dump's cut or after.
-    Late,
 }
-
-/// The time, on the run's clock, the dumps [`write`] writes are cut at.
-const CUT: u64 = 100;
 
 /// What Core did with a message of a reader's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,8 +64,7 @@ fn write(folder: &Path, sections: &[(LogId, Copy)], messages: &[(LogId, Message)
         let words: Arc<[AtomicU64]> = (0..2_048).map(|_| AtomicU64::new(0)).collect();
         if *became != Copy::Unbegun {
             let (sink, store) = ring(Arc::clone(&words), 64).unwrap();
-            let at = if *became == Copy::Late { CUT } else { 1 };
-            let clock = Box::new(move || at);
+            let clock = Box::new(|| 1);
             let (sink, store) = (Box::new(sink), Box::new(store));
             let memory = Memory::teeing_clocked(*log, sink, store, clock).unwrap();
             memory.recorder.clock(5);
@@ -102,7 +96,6 @@ fn write(folder: &Path, sections: &[(LogId, Copy)], messages: &[(LogId, Message)
             }
         } else {
             CopyRecord::Copied {
-                clock_us: CUT,
                 written: copied.written().unwrap(),
                 reserved: copied.reserved().unwrap(),
                 slots: Vec::new(),
@@ -164,53 +157,43 @@ fn cores_unusable_section_refuses_the_dump() {
     }
 }
 
-/// The two ways a reader's copied section holds no line.
-const NO_LINE: [(Copy, NoLine); 2] = [
-    (Copy::Unbegun, NoLine::NotBegun),
-    (Copy::Late, NoLine::NothingBeforeCut),
-];
-
-/// A reader whose section holds no line though Core took a message from it
+/// A reader whose ring had not begun though Core took a message from it
 /// is not run, by name with its reason, since what it did is lost.
 #[test]
-fn a_reader_with_no_line_that_core_took_a_message_from_is_not_run() {
-    for (became, no_line) in NO_LINE {
-        let folder = TempFolder::new("dump-no-line-taken");
-        let sections = [(CORE, Copy::Whole), (outpost(1), became)];
-        write(&folder, &sections, &[(outpost(1), Message::Taken)]);
-        let dump = load(&folder).unwrap();
-        let expected = NotRun {
-            reader: outpost(1),
-            why: WhyNotRun::Took(no_line),
-        };
-        assert_eq!(dump.not_run, [expected], "{became:?}");
-        assert_eq!(dump.passed_over, [], "{became:?}");
-        let text = dump.not_run[0].to_string();
-        assert!(text.contains("though Core took a message"), "{text}");
-    }
+fn a_reader_not_begun_that_core_took_a_message_from_is_not_run() {
+    let folder = TempFolder::new("dump-no-line-taken");
+    let sections = [(CORE, Copy::Whole), (outpost(1), Copy::Unbegun)];
+    write(&folder, &sections, &[(outpost(1), Message::Taken)]);
+    let dump = load(&folder).unwrap();
+    let expected = NotRun {
+        reader: outpost(1),
+        why: WhyNotRun::NotBegun,
+    };
+    assert_eq!(dump.not_run, [expected]);
+    assert_eq!(dump.passed_over, []);
+    let text = dump.not_run[0].to_string();
+    assert!(text.contains("though Core took a message"), "{text}");
 }
 
-/// A reader whose section holds no line and that Core took nothing from, a
+/// A reader whose ring had not begun and that Core took nothing from, a
 /// message still waiting for its thread included, is named and is no miss:
 /// it may have been starting as the dump was made.
 #[test]
-fn a_reader_with_no_line_that_core_took_nothing_from_is_named_alone() {
-    for (became, no_line) in NO_LINE {
-        for messages in [vec![], vec![(outpost(1), Message::Read)]] {
-            let folder = TempFolder::new("dump-no-line-untaken");
-            write(
-                &folder,
-                &[(CORE, Copy::Whole), (outpost(1), became)],
-                &messages,
-            );
-            let dump = load(&folder).unwrap();
-            let expected = PassedOver {
-                reader: outpost(1),
-                why: WhyPassedOver::TookNothing(no_line),
-            };
-            assert_eq!(dump.not_run, [], "{became:?}");
-            assert_eq!(dump.passed_over, [expected], "{became:?}");
-        }
+fn a_reader_not_begun_that_core_took_nothing_from_is_named_alone() {
+    for messages in [vec![], vec![(outpost(1), Message::Read)]] {
+        let folder = TempFolder::new("dump-no-line-untaken");
+        write(
+            &folder,
+            &[(CORE, Copy::Whole), (outpost(1), Copy::Unbegun)],
+            &messages,
+        );
+        let dump = load(&folder).unwrap();
+        let expected = PassedOver {
+            reader: outpost(1),
+            why: WhyPassedOver::NotBegun,
+        };
+        assert_eq!(dump.not_run, []);
+        assert_eq!(dump.passed_over, [expected]);
     }
 }
 

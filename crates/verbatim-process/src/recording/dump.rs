@@ -265,10 +265,9 @@ fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<
     let mut inputs = Vec::new();
     for section in sections {
         let copy = match copy_section(&section.traced, &part) {
-            Ok((clock_us, copied, (written, reserved), took_us)) => {
+            Ok((copied, (written, reserved), took_us)) => {
                 copying_us = copying_us.saturating_add(took_us);
                 CopyRecord::Copied {
-                    clock_us,
                     written,
                     reserved,
                     slots: write_inputs((folder, name), section.traced.log(), &copied, &mut inputs),
@@ -304,17 +303,16 @@ fn write_sections(folder: &Path, name: &str, sections: &[ToCopy]) -> io::Result<
     Ok(whole)
 }
 
-/// Maps `traced`'s section, reads the run's clock, copies the section and
-/// writes its image in `part`: the clock, the copy, its `written` and
-/// `reserved`, and how many microseconds the copy took, or why not.
-fn copy_section(traced: &Traced, part: &Path) -> Result<(u64, Copied, (u64, u64), u64), String> {
+/// Maps `traced`'s section, copies it and writes its image in `part`: the
+/// copy, its `written` and `reserved`, and how many microseconds the copy took, or why not.
+fn copy_section(traced: &Traced, part: &Path) -> Result<(Copied, (u64, u64), u64), String> {
     let view = traced
         .section()
         .map()
         .map_err(|error| format!("the section could not be mapped: {error}"))?;
-    let clock_us = crate::clock::now_us();
+    let began_us = crate::clock::now_us();
     let copied = copy(view.words());
-    let took_us = crate::clock::now_us().saturating_sub(clock_us);
+    let took_us = crate::clock::now_us().saturating_sub(began_us);
     drop(view);
     let (Some(written), Some(reserved)) = (copied.written(), copied.reserved()) else {
         return Err(format!(
@@ -325,7 +323,7 @@ fn copy_section(traced: &Traced, part: &Path) -> Result<(u64, Copied, (u64, u64)
     let path = part.join(ring_file(traced.log()));
     write_image(&path, &copied)
         .map_err(|error| format!("{} could not be written: {error}", path.display()))?;
-    Ok((clock_us, copied, (written, reserved), took_us))
+    Ok((copied, (written, reserved), took_us))
 }
 
 /// Writes the words of `copied` a dump holds ([`Copied::used`]),

@@ -190,12 +190,13 @@ fn messages(loaded: &Loaded) -> (BTreeSet<PipePlace>, BTreeSet<PipePlace>) {
 
 /// A dump whose thread was slow between its copies, so that messages crossed
 /// between them, replays with no miss and no departure, whichever side was
-/// copied first: it holds no message read that it does not hold sent. Between
+/// copied first: each log ends at its own copy's end, and a message read whose
+/// sender's log ends before it was sent is taken from its reader's. Between
 /// the two dumps it is made of, Core asks every reader once and takes their
 /// answers, so the later rings hold messages of both ways that the earlier
 /// lack.
 #[test]
-fn a_dump_with_messages_across_its_cut_replays() {
+fn a_dump_with_messages_across_its_copies_replays() {
     on_own_desktop!();
     let names = Names::new("crossed-dumps");
     let mut guardian = Guardian::start(&names, &[], None);
@@ -221,11 +222,9 @@ fn a_dump_with_messages_across_its_cut_replays() {
         let folder = mixed(&first, &second, name, |id| of_core(id) == core_first);
         let loaded = load(&folder);
         let (sent, read) = messages(&loaded);
-        assert!(
-            read.is_subset(&sent),
-            "{name}: read and not sent: {:?}",
-            read.difference(&sent)
-        );
+        let unsent = read.difference(&sent);
+        let unsent = unsent.filter(|at| at.pipe.dir == dir).count();
+        assert_eq!(unsent, crossed, "{name}: read and not sent");
         assert_eq!(loaded.core_from, None, "the ring holds Core's start");
         let judge = replay_with(loaded.part, Options::default())
             .expect("the dump replays")
@@ -233,7 +232,7 @@ fn a_dump_with_messages_across_its_cut_replays() {
         assert_eq!(judge.misses, Vec::<String>::new(), "{name}");
         assert_eq!(judge.departures, Vec::<String>::new(), "{name}");
         eprintln!(
-            "{name}: {crossed} messages across the cut, excused {:#?}",
+            "{name}: {crossed} messages across the copies, excused {:#?}",
             judge
                 .excused
                 .iter()

@@ -158,9 +158,6 @@ pub struct SectionRecord {
 pub enum CopyRecord {
     /// Copied into its [`ring_file`].
     Copied {
-        /// The run's clock, in microseconds, read just before the copy
-        /// loaded `written`: a bound on the lines a live section holds.
-        clock_us: u64,
         /// `written`, as the copy loaded it.
         written: u64,
         /// `reserved`, as the copy loaded it after its words.
@@ -386,7 +383,6 @@ mod tests {
                 log: LogId::Guardian,
                 ended: true,
                 copy: CopyRecord::Copied {
-                    clock_us: 7,
                     written: 64,
                     reserved: 64,
                     slots: vec![SlotRecord::Unwritten {

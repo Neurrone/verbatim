@@ -158,7 +158,7 @@ fn a_message_a_readers_root_never_read_is_a_miss_unless_lines_were_lost() {
     let found = |places: &[u32], lost: bool| {
         let memory = Memory::start(at.pipe.child).unwrap();
         for place in places {
-            drop(memory.recorder.receive(read(*place), ()));
+            let _ = memory.recorder.receive(read(*place), ());
         }
         let mut process = Process::of(memory.log().unwrap());
         if lost {

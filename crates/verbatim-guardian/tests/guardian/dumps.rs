@@ -10,7 +10,9 @@ use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, ring_file};
 use verbatim_recording::ids::LogId;
+use verbatim_recording::load::Folder;
 use verbatim_scenario_replay::dump::{self, Dump, WhyNotRun};
+use verbatim_scenario_replay::parts::{Part, split};
 
 /// The section's size, 512 KiB of it the panic slots', which leaves a ring
 /// of 256 KiB. A checkpoint falls due each half of the ring, so the smaller
@@ -118,20 +120,31 @@ fn read(folder: &Path) -> Result<Loaded, String> {
     }
 }
 
-/// Cuts the dump in `folder` at `at`, on the run's clock, a time before the
-/// one it was cut at: the bound of each live section, in its record. Its
-/// logs then hold what a dump whose copies began at `at` holds.
-pub fn cut(folder: &Path, at: u64) {
-    let path = folder.join(DUMP_FILE);
-    let text = std::fs::read(&path).expect("the dump's record");
-    let mut record = DumpRecord::parse(&text).expect("a dump's record");
-    for section in &mut record.sections {
-        if let CopyRecord::Copied { clock_us, .. } = &mut section.copy {
-            *clock_us = at;
-        }
+/// `loaded`, whose rings hold their processes' starts, each log cut at `at`, on
+/// the run's clock: what a dump whose copies ended there holds, and what each
+/// process that stopped there leaves. A log with no line before it is left out.
+pub fn cut(loaded: &Loaded, at: u64) -> Loaded {
+    assert_eq!(loaded.core_from, None, "the ring holds Core's start");
+    assert!(
+        loaded.wrapped.is_empty(),
+        "the rings hold the readers' starts"
+    );
+    let logs = loaded.part.logs().cloned().filter_map(|mut log| {
+        log.lines.retain(|line| line.line.t < at);
+        (!log.lines.is_empty()).then_some(log)
+    });
+    let folder = Folder {
+        logs: logs.collect(),
+    };
+    let parts = split(folder).expect("one Core's logs").parts;
+    let [part] = <[Part; 1]>::try_from(parts).expect("one Core");
+    Loaded {
+        part,
+        core_from: None,
+        wrapped: Vec::new(),
+        not_run: Vec::new(),
+        passed_over: Vec::new(),
     }
-    let text = serde_json::to_vec(&record).expect("a dump's record");
-    std::fs::write(&path, text).expect("the dump's record");
 }
 
 /// A dump whose thread was slow between its copies: a folder `name` beside the

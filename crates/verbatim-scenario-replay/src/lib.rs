@@ -665,25 +665,30 @@ fn passed_over(process: &Process) -> Vec<String> {
     let mut next: BTreeMap<PipeId, Option<u32>> = BTreeMap::new();
     for (place, line) in process.lines.iter().enumerate() {
         if window == Some(place) || matches!(line.kind, Kind::Gap(_)) {
-            next.values_mut().for_each(|next| *next = None);
+            for next in next.values_mut() {
+                *next = None;
+            }
         }
-        let taken = match &line.kind {
-            Kind::Receive(receive) => {
-                let at = receive.at;
-                next.entry(at.pipe).or_insert(Some(at.place.get()));
-                (!core).then_some(at)
+        let named = if let Kind::Take(Take::Line(number)) = &line.kind {
+            let named = process.place(number.get());
+            named.and_then(|named| process.lines.get(named))
+        } else {
+            None
+        };
+        let read = |line: &Line| {
+            if let Kind::Receive(receive) = &line.kind {
+                Some(receive.at)
+            } else {
+                None
             }
-            Kind::Take(Take::Line(number)) => {
-                let named = process.place(number.get());
-                match named.and_then(|named| process.lines.get(named)) {
-                    Some(Line {
-                        kind: Kind::Receive(receive),
-                        ..
-                    }) => Some(receive.at),
-                    Some(_) | None => None,
-                }
-            }
-            _ => None,
+        };
+        if let Some(at) = read(line) {
+            next.entry(at.pipe).or_insert(Some(at.place.get()));
+        }
+        let taken = if core {
+            named.and_then(read)
+        } else {
+            read(line)
         };
         let Some(at) = taken else { continue };
         let place = at.place.get();
