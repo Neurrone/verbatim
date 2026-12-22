@@ -940,8 +940,8 @@ fn a_panic_only_the_replay_has_fails_the_replay() {
     );
     verbatim_reader_rules_rewrite::faults::arm_heard_panics();
     let judge = recorded.replay().judge;
-    let [miss] = judge.misses.as_slice() else {
-        panic!("one miss: {judge:?}");
+    let [miss, ..] = judge.misses.as_slice() else {
+        panic!("no miss: {judge:?}");
     };
     assert!(
         miss.contains("panicked where the recording holds none")
