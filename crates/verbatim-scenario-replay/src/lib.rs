@@ -191,6 +191,9 @@ struct Replay {
     /// The readers of which Core took a message whose `send` their logs do not
     /// hold.
     unheard: BTreeSet<LogId>,
+    /// The readers, by their process, whose last message from Core is one whose
+    /// `send` Core's log does not hold: they ran on past its end.
+    past_core: BTreeSet<usize>,
     /// Each reader that does not start at its start, by its process.
     readers_at: BTreeMap<usize, ReaderFrom>,
     /// Whether the checkpoint check runs.
@@ -277,6 +280,7 @@ impl Replay {
             to_children: BTreeMap::new(),
             to_core: BTreeMap::new(),
             unheard: BTreeSet::new(),
+            past_core: BTreeSet::new(),
             readers_at,
             restores: options.restore_at_quiet,
             answered: Vec::new(),
@@ -410,9 +414,12 @@ impl Replay {
                 ));
             }
         }
-        if message.is_none() {
-            // Core's log may lack the turn that sent it.
-            let _ = self.unmade(at);
+        // Core's log may lack the turn that sent it: one a dump's window lost,
+        // before those it holds, or one after its end.
+        if message.is_some() || self.unmade(at) {
+            self.past_core.remove(&turn.process);
+        } else {
+            self.past_core.insert(turn.process);
         }
         let Some(reader) = self.readers.get_mut(&turn.process) else {
             self.world(turn.process)
@@ -451,7 +458,8 @@ impl Replay {
     }
 
     /// Lists each object that Core's records hold as the replay ends and its
-    /// reader let go of ([`leaks`]), for each reader that still runs.
+    /// reader let go of ([`leaks`]), for each reader that still runs and was told
+    /// nothing after Core's log ends, by which Core may have let go of it.
     fn leaked_at_the_end(&self) {
         let Some(core) = self.core.reducer() else {
             return;
@@ -463,7 +471,8 @@ impl Replay {
             let Some(id @ LogId::Reader { peer, .. }) = id else {
                 continue;
             };
-            if reader.ended() || world.root_stopped() || self.unheard.contains(&id) {
+            let past_core = self.past_core.contains(process);
+            if reader.ended() || world.root_stopped() || self.unheard.contains(&id) || past_core {
                 continue;
             }
             let of_it = held.iter().filter(|(of, _)| of.0.0 == peer);
