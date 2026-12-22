@@ -8,9 +8,11 @@ use std::path::PathBuf;
 
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::ids::LogId;
-use verbatim_recording::load::Folder;
+use verbatim_recording::line::{Kind, Sent, Take, Typed};
+use verbatim_recording::load::{Folder, Log};
 use verbatim_recording_db::{DATABASE, files, load};
 use verbatim_scenario_replay::whole::{Checked, check};
+use verbatim_windows_calls::api::{Call, MenuCall, ProcessCall};
 
 use super::{Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
 
@@ -155,4 +157,80 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
     kept.sort();
     assert_eq!(kept, older);
     replays(&names, loaded(&folder), &[1]);
+}
+
+/// What `core`, Core's log, holds from its thread's take of the quit: each of
+/// the thread's lines in a word or two, but for a call's answer, a release and
+/// the calls that open a process to read its exit code, then the log's end.
+fn quit_of(core: &Log) -> Vec<String> {
+    let quits = |kind: &Kind| {
+        let Kind::Take(Take::Line(number)) = kind else {
+            return false;
+        };
+        let sent = core.lines.iter().find(|line| line.n == *number);
+        matches!(sent.map(|line| &line.line.kind),
+            Some(Kind::Send(Sent::Hand { item, .. })) if item.text().contains("Quit"))
+    };
+    let quit = core.lines.iter().rposition(|line| quits(&line.line.kind));
+    let from = &core.lines[quit.expect("Core took the quit")..];
+    let thread = from[0].line.th;
+    let its = from.iter().filter_map(|line| match &line.line.kind {
+        Kind::Stopped(stopped) => Some(format!("stopped {:?}", stopped.why)),
+        Kind::End(end) => Some(format!("ended {:?}", end.exit)),
+        _ if line.line.th != thread => None,
+        Kind::Take(_) => Some("take".to_owned()),
+        Kind::Send(Sent::Hand { item, .. }) => Some(format!("send {}", item.text())),
+        Kind::Speech(speech) => Some(speech.what.clone()),
+        Kind::Typed(Typed(Call::Menu(MenuCall::End { .. }))) => Some("end menu".to_owned()),
+        Kind::Typed(Typed(Call::Menu(MenuCall::Ended { .. }))) => Some("menu ended".to_owned()),
+        Kind::Typed(Typed(Call::Process(ProcessCall::ExitCode { .. }))) => {
+            Some("exit code".to_owned())
+        }
+        Kind::Returned(_) | Kind::Release(_) | Kind::Typed(Typed(Call::Process(_))) => None,
+        other => Some(format!("{other:?}")),
+    });
+    its.collect()
+}
+
+/// Core's quit is recorded in the order it is made: speech cut, the GUI asked
+/// to end, the exit sound, the GUI's end, then the takes of what its inbox
+/// still brings, each reader's exit with its code among them, and at last why
+/// its log stopped.
+#[test]
+fn core_leaves_in_order_and_records_each_readers_exit() {
+    on_own_desktop!();
+    let names = Names::new("recorded-quit");
+    let folder = recorded(&names, None, |guardian| {
+        guardian.core_started();
+        guardian.expect_once("Core is ready");
+    });
+    let whole = loaded(&folder);
+    let logs = |is: fn(&LogId) -> bool| whole.logs.iter().filter(move |log| is(&log.id));
+    let readers = logs(|id| matches!(id, LogId::Reader { .. })).count();
+    let core = logs(|id| matches!(id, LogId::Core { .. })).next();
+    let quit = quit_of(core.expect("Core's log"));
+    let [begins @ .., stopped, ended] = quit.as_slice() else {
+        panic!("too few lines: {quit:?}");
+    };
+    let (leaves, exits) = begins.split_at(begins.len().min(5));
+    let asked = [
+        "take",
+        "send {\"Cancel\":null}",
+        "end menu",
+        "sound",
+        "menu ended",
+    ];
+    assert_eq!(leaves, asked, "{quit:?}");
+    assert!(
+        exits
+            .iter()
+            .all(|line| line == "take" || line == "exit code"),
+        "{quit:?}"
+    );
+    let codes = exits.iter().filter(|line| *line == "exit code").count();
+    assert!(
+        readers > 0 && codes == readers,
+        "{readers} readers: {quit:?}"
+    );
+    assert_eq!([stopped, ended], ["stopped Quit", "ended Code(0)"]);
 }

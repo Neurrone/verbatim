@@ -201,13 +201,10 @@ pub fn run_core(
         );
         end_without_detach(CoreEnd::Defect.code());
     }
-    match crate::serve_to_end(reducer, &mut shell, turn, |ended, reducer| {
-        end_core(
-            ended,
-            reducer,
-            &mut Acts::new(verbatim_live::core_shell::Shell, recorder),
-        )
-    }) {}
+    let (ended, reducer) = crate::serve_to_end(reducer, &mut shell, turn);
+    let ended = ended.leaving(|asked| shell.leave(asked, turns));
+    let mut acts = Acts::new(verbatim_live::core_shell::Shell, recorder);
+    match end_core(ended, reducer, &mut acts) {}
 }
 
 /// Waits on the guardian's two stop events on Windows' pool, each wait's

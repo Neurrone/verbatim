@@ -123,7 +123,7 @@ fn quit(outside: &mut impl Outside, leaving: Leaving) -> Vec<Input> {
 pub fn exited<O: Outside>(
     outside: &mut O,
     exit: <O::Parts as Parts>::Exit,
-) -> Result<Vec<Input>, O::Exited> {
+) -> Result<Vec<Input>, O::Miss> {
     let generation: PeerGeneration = exit.into();
     let Some(pid) = outside.exiting(generation) else {
         outside.defect(Defect::NoClosingChild(generation));
@@ -141,7 +141,7 @@ pub fn exited<O: Outside>(
 /// # Errors
 ///
 /// A replay's recording does not hold the read.
-pub fn at_exit<O: Outside>(outside: &mut O, item: Item<O::Parts>) -> Result<(), O::Exited> {
+pub fn at_exit<O: Outside>(outside: &mut O, item: Item<O::Parts>) -> Result<(), O::Miss> {
     if let Item::Exited(exit) = item {
         let _unstepped = exited(outside, exit)?;
     }

@@ -6,11 +6,11 @@ use std::convert::Infallible;
 
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core_rewrite::{
-    ChildKind, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Leaving, Path, Reply, Speech,
-    ToChild,
+    ChildKind, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, Speech, ToChild,
 };
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
+use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_live::core_shell::door::launch::Kept;
@@ -39,8 +39,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     type Windows = W;
     type Process = <Recorded<verbatim_live::System> as Objects>::Process;
     type Acts = Acts;
-    /// Core's exit ends its process, so its loop has no end here.
-    type Exited = Infallible;
+    type Exited = ExitAsked;
 
     fn stepped(&mut self) {}
 
@@ -57,8 +56,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     fn applying(
         &mut self,
         trace: Option<TraceId>,
-        apply: impl FnOnce(&mut Self) -> Result<(), Infallible>,
-    ) -> Result<(), Infallible> {
+        apply: impl FnOnce(&mut Self) -> Result<(), ExitAsked>,
+    ) -> Result<(), ExitAsked> {
         self.watched.traced(trace);
         verbatim_log::under(SpanKind::Effect, trace, || apply(self))
     }
@@ -79,7 +78,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         Ok(self.devices.show_menu(at))
     }
 
-    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Infallible> {
+    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, ExitAsked> {
         Ok(named)
     }
 
@@ -161,10 +160,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.play(earcon, trace, by);
     }
 
-    fn exit(&mut self, leaving: Leaving, trace: TraceId, by: &impl Hands) -> Infallible {
-        self.leave(leaving, trace, by)
-    }
-
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy) {
         self.end_process(generation, why);
     }
@@ -173,7 +168,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.stop_keys();
     }
 
-    fn lost(&mut self, named: Lost) -> Result<Lost, Infallible> {
+    fn lost(&mut self, named: Lost) -> Result<Lost, ExitAsked> {
         Ok(named)
     }
 
@@ -199,8 +194,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.dumps.asked(reply, live, || devices.drain_keys());
     }
 
-    fn fault(&mut self, fault: &TestFault) -> Result<(), Infallible> {
-        self.acts.fault(fault)
+    fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
+        Ok(self.acts.fault(fault)?)
     }
 
     fn tell(&mut self, told: Told) {

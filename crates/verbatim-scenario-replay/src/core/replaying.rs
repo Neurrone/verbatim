@@ -7,8 +7,8 @@ use std::num::NonZeroU32;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{
-    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Leaving, Path, Reply,
-    Speech, ToChild,
+    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, Speech,
+    ToChild,
 };
 use verbatim_core_shell_logic::child::child_log;
 use verbatim_core_shell_logic::inbox::{LaunchedChild, Read};
@@ -403,10 +403,6 @@ impl Outside for Replaying {
                 .and_then(serde_json::Value::as_u64)
                 .is_some_and(words)
         });
-    }
-
-    fn exit(&mut self, _: Leaving, _: TraceId, _: &impl Hands) -> Stopped {
-        Stopped::Exit
     }
 
     /// The child's exit comes as recorded.

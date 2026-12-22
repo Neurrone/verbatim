@@ -15,7 +15,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::Serialize;
 
-use super::carrier::{Carrier, Hands, Sends, Start};
+use super::carrier::{AfterTurns, Carrier, Hands, Sends, Start};
 use super::route::{HandOff, Route};
 use super::{ClockApi, Missed, Only, Writes};
 use crate::ids::PipePlace;
@@ -535,7 +535,8 @@ impl<A: ClockApi> LiveTurns<A> {
     ///
     /// # Errors
     ///
-    /// `start`, given back while the thread has its turns already.
+    /// `start`, given back where the thread has its turns already, or had
+    /// them until they were [`over`](Self::over).
     pub fn of_thread<R: Writes>(
         clock: A,
         start: Carrier<Start, R>,
@@ -548,6 +549,18 @@ impl<A: ClockApi> LiveTurns<A> {
             recorder: start.through(),
             thread: PhantomData,
         })
+    }
+}
+
+impl<A> LiveTurns<A> {
+    /// Ends the thread's turns for good, by value, so that none is open and
+    /// no input is opened after it, and gives what the thread writes by from
+    /// then on.
+    pub fn over(self) -> AfterTurns {
+        let recorder = self.recorder;
+        // Not dropped, which would let the thread open its turns again.
+        std::mem::forget(self);
+        AfterTurns { recorder }
     }
 }
 

@@ -166,13 +166,14 @@ fn readiness_sets_the_named_event() {
     let mut shell = detached(crate::harness::ReadyEvent::Named(name));
     assert!(!event.is_set());
     let mut inline = Vec::new();
-    let Ok(()) = crate::Shell::apply(
+    crate::Shell::apply(
         &mut shell,
         verbatim_core_rewrite::Effect::Ready,
         crate::tests::now(),
         &by(),
         &mut inline,
-    );
+    )
+    .expect("Core goes on");
     assert!(inline.is_empty(), "{inline:?}");
     assert!(event.is_set());
 }
@@ -258,7 +259,7 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
         "{inputs:?}"
     );
     let mut inline = Vec::new();
-    let Ok(()) = crate::Shell::apply(
+    crate::Shell::apply(
         &mut shell,
         verbatim_core_rewrite::Effect::EndChild(
             GENERATION,
@@ -267,14 +268,16 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
         crate::tests::now(),
         &by(),
         &mut inline,
-    );
-    let Ok(()) = crate::Shell::apply(
+    )
+    .expect("Core goes on");
+    crate::Shell::apply(
         &mut shell,
         verbatim_core_rewrite::Effect::ClosePipe(open),
         crate::tests::now(),
         &by(),
         &mut inline,
-    );
+    )
+    .expect("Core goes on");
 }
 
 /// The inputs the shell takes from the items of what a wait brought.
@@ -291,6 +294,7 @@ fn inputs_of(
         match crate::Shell::take(shell, item, &NoSteps, &by()) {
             Ok(crate::Taken::Inputs(taken)) => inputs.extend(taken),
             Ok(crate::Taken::Release(lost)) => panic!("no thread is lost: {lost:?}"),
+            Err(asked) => panic!("no exit is asked: {asked:?}"),
         }
     }
     inputs
@@ -448,13 +452,14 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
     };
     let run = ProcessRun { pid, created };
     let mut inline = Vec::new();
-    let Ok(()) = crate::Shell::apply(
+    crate::Shell::apply(
         &mut shell,
         verbatim_core_rewrite::Effect::Open(GENERATION, run),
         crate::tests::now(),
         &by(),
         &mut inline,
-    );
+    )
+    .expect("Core goes on");
     let [stepped] = <[Input; 1]>::try_from(inline).expect("one input");
     stepped
 }
@@ -725,7 +730,10 @@ fn an_exit_held_before_the_quit_is_kept() {
     // The first is the last turn's; the rest are held.
     let woken = crate::Waits::wait(&mut shell, None).expect("Core's wait");
     assert_eq!(inputs_of(&mut shell, memory.recorder, woken).len(), 1);
-    shell.await_exits(crate::tests::instant());
+    shell.await_exits(
+        crate::tests::instant(),
+        &crate::tests::after_turns(shell.recorder),
+    );
     assert!(!shell.table.awaiting(), "the held exit settled its child");
     let lines = memory.log().expect("the log loads").lines;
     let takes = lines
@@ -777,7 +785,8 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
     shell.dumps = super::dumping::tests::dumping(&folder);
     let apply = |shell: &mut CoreShell<NoWindows, Detached>, effect| {
         let mut inline = Vec::new();
-        let Ok(()) = crate::Shell::apply(shell, effect, crate::tests::now(), &by(), &mut inline);
+        crate::Shell::apply(shell, effect, crate::tests::now(), &by(), &mut inline)
+            .expect("Core goes on");
         assert!(inline.is_empty(), "{inline:?}");
     };
     let ticket = LaunchTicket::fixture(GENERATION);

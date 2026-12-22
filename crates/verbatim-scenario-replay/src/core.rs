@@ -97,6 +97,12 @@ impl std::convert::From<Missed> for Stopped {
     }
 }
 
+impl std::convert::From<serve::ExitAsked> for Stopped {
+    fn from(_: serve::ExitAsked) -> Self {
+        Self::Exit
+    }
+}
+
 /// Something Core's speech effects did, in order, as the run-twice check
 /// compares them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -370,7 +376,7 @@ impl Core {
     fn at_exit(&mut self, take: &Take, message: Option<FromChild>) {
         if let Some(Waking::Item(item)) = self.shell.read_back(take, message) {
             // A read the recording lacks is judged where it is made.
-            drop(items::at_exit(&mut self.shell, item));
+            let _: Result<(), Missed> = items::at_exit(&mut self.shell, item);
         }
         // The live one drops what it takes there.
         self.shell.finished.discard();

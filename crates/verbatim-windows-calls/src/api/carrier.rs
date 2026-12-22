@@ -88,9 +88,6 @@ carriers! {
     /// A thread's that writes its part, between two of its turns: it writes a
     /// `checkpoint`. The replay never writes one; it may start from one.
     Part,
-    /// Core's, at its exit: it takes what the inbox still gives after the
-    /// last step. The replay steps none of it.
-    AtExit,
     /// A thread's until its [`Turns`](super::Turns) are made, which takes
     /// it by value ([`LiveTurns::of_thread`](super::LiveTurns::of_thread)):
     /// it writes what the thread hands on before its first turn, which are
@@ -105,8 +102,8 @@ carriers! {
     Guardian,
 }
 
-/// A kind any number of holders may share: all but the two a thread has at
-/// one end of its turns, [`Start`] and [`AtExit`].
+/// A kind any number of holders may share: all but the one a thread has
+/// before its turns, [`Start`].
 pub trait Shared: Carries {}
 impl Shared for Pipe {}
 impl Shared for Keys {}
@@ -123,7 +120,6 @@ impl Gives for Start {}
 /// A kind that takes items outside a replayed turn, each in a `take` line.
 pub trait Takes: Carries {}
 impl Takes for Speech {}
-impl Takes for AtExit {}
 
 /// The right to write the lines of the kind `K`, and no others, through the
 /// recorder `R`. The lines whose content this crate does not name are
@@ -200,8 +196,45 @@ impl HookStamp {
     }
 }
 
+/// What a thread writes by once its turns are over, made from its
+/// [`LiveTurns`](super::LiveTurns) alone ([`LiveTurns::over`](super::LiveTurns::over)),
+/// so that nothing is written by it inside a turn, and no input is opened
+/// after it: Core's, at its exit, hands on its exit sound's words and takes
+/// what its inbox still gives. The replay steps none of it.
+///
+/// ```compile_fail,E0451
+/// use verbatim_windows_calls::api::{Writes, carrier::AfterTurns};
+/// fn made(recorder: &'static dyn Writes) -> AfterTurns {
+///     AfterTurns { recorder }
+/// }
+/// ```
+pub struct AfterTurns {
+    pub(super) recorder: &'static dyn Writes,
+}
+
+impl fmt::Debug for AfterTurns {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("AfterTurns").finish_non_exhaustive()
+    }
+}
+
+impl AfterTurns {
+    /// Takes `given`, writing its `take` line.
+    pub fn take<T: Serialize>(&self, given: Stamped<T>) -> T {
+        given.taken(self.recorder).0
+    }
+}
+
+impl Hands for AfterTurns {
+    fn send<T: HandOff>(&self, item: T) -> Stamped<T> {
+        stamped(item, |route, content| {
+            self.recorder.send(route, content, Only(()))
+        })
+    }
+}
+
 /// What hands items to other threads: a [`Turn`](super::Turn), an [`Inbox`],
-/// a [`Start`], or, for a replayed thread's start, its
+/// a [`Start`], an [`AfterTurns`], or, for a replayed thread's start, its
 /// [`ReplayedTurns`](super::ReplayedTurns).
 pub trait Hands {
     /// `item`, to be given to another thread, stamped by the `send` line

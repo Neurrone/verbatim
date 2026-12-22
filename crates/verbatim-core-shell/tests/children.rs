@@ -192,7 +192,9 @@ fn now() -> Time {
 /// Applies `effect`, and returns what it gave at once.
 fn apply(shell: &mut CoreShell<Hung, Detached>, effect: Effect) -> Vec<Input> {
     let mut inline = Vec::new();
-    let Ok(()) = shell.apply(effect, now(), &by(), &mut inline);
+    shell
+        .apply(effect, now(), &by(), &mut inline)
+        .expect("Core goes on");
     inline
 }
 

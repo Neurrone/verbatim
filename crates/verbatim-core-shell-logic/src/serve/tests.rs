@@ -449,15 +449,11 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
         NonZeroU32::MIN,
         Integrity::Level(0x2000),
     );
-    let ended = started(|turn| {
-        serve_to_end(reducer, &mut shell, turn, |_, reducer| {
-            (strays.load(Ordering::Relaxed), reducer)
-        })
-    });
-    assert_eq!(ended.0, 0);
+    let _held = started(|turn| serve_to_end(reducer, &mut shell, turn));
+    assert_eq!(strays.load(Ordering::Relaxed), 0);
 }
 
-/// Core's exit, in a shell whose exit returns.
+/// Core's exit, as a test's shell ends its loop with it.
 #[derive(Debug, PartialEq, Eq)]
 struct Exits;
 
@@ -538,7 +534,7 @@ fn a_lost_threads_release_stops_the_loop() {
     assert_eq!(reducer.taken, ["Time"]);
 }
 
-/// Core's exit, in a shell whose exit returns, stops the loop with it.
+/// Core's exit stops the loop with it.
 #[test]
 fn cores_exit_stops_the_loop() {
     let mut reducer = Scripted {
@@ -674,15 +670,9 @@ fn a_panic_with_controls_release_deferred_sends_it() {
         NonZeroU32::MIN,
         Integrity::Level(0x2000),
     );
-    let (panicked, unsent) = started(|turn| {
-        serve_to_end(reducer, &mut shell, turn, |ended, reducer| {
-            (
-                matches!(ended, Ended::Panicked(_)),
-                reducer.into_unsent_keys().0,
-            )
-        })
-    });
-    assert!(panicked, "the loop ended by the panic");
+    let (ended, reducer) = started(|turn| serve_to_end(reducer, &mut shell, turn));
+    assert!(matches!(ended, Ended::Panicked(_)), "{ended:?}");
+    let unsent = reducer.into_unsent_keys().0;
     let control = |pressed, sequence| SentTransition::Deferred {
         stroke: stroke(0x11, sequence),
         pressed,

@@ -7,14 +7,15 @@
 
 use std::any::Any;
 use std::collections::VecDeque;
+use std::convert::Infallible;
 use std::panic::AssertUnwindSafe;
 
 use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{
-    Committed, Effect, Input, QueueReport, Reducer, Saved, Spent, Status, Unsaved, Wake,
+    Committed, Effect, Input, Leaving, QueueReport, Reducer, Saved, Spent, Status, Unsaved, Wake,
 };
 use verbatim_input::HookedKey;
-use verbatim_model::HookForeground;
+use verbatim_model::{HookForeground, TraceId};
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::{
     Hands, Injected, Opened, Sends, ShellApi, Turn, Turns, Untaken, Witnessed,
@@ -152,9 +153,9 @@ pub trait Shell: sealed::Sealed {
     /// One item a wait brought, as its `take` line writes it.
     type Woken: serde::Serialize;
 
-    /// What an exit ends the loop with: nothing a live shell gives, since
-    /// its exit ends the process ([`std::convert::Infallible`]), and the
-    /// replay's end of Core's run.
+    /// What ends the loop inside a turn: Core's exit as asked
+    /// ([`ExitAsked`]), which a live shell carries out once the turn has
+    /// closed, and in the replay also a read that missed.
     type Exited;
 
     /// Publishes the keyboard hook's view after a step, before that
@@ -314,6 +315,23 @@ pub enum Lost {
     GuiLoopEnded,
 }
 
+/// Core's exit, as its last step asked it. It ends the loop, and is carried
+/// out once the turn that asked it has closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExitAsked {
+    /// How Core leaves.
+    pub leaving: Leaving,
+    /// The trace of its farewell.
+    pub trace: TraceId,
+}
+
+/// No live read misses.
+impl From<Infallible> for ExitAsked {
+    fn from(never: Infallible) -> Self {
+        match never {}
+    }
+}
+
 /// Why Core's loop stopped (ADR 0010, "The guardian"), handed
 /// with the reducer to Core's end.
 #[derive(Debug)]
@@ -325,8 +343,29 @@ pub enum Ended<X> {
     Released(Lost),
     /// A panic on Core's thread unwound out of the loop.
     Panicked(Box<dyn Any + Send>),
-    /// Core exited, in a shell whose exit returns ([`Shell::Exited`]).
+    /// Core exits ([`Shell::Exited`]).
     Exited(X),
+}
+
+impl<X> Ended<X> {
+    /// Has `leave` carry out Core's exit, where the loop ended by one, which
+    /// ends the process; gives any other end, that of a panic in `leave` among
+    /// them, which ends Core as one in its loop does.
+    pub fn leaving(self, leave: impl FnOnce(X) -> Infallible) -> Ended<Infallible> {
+        match self {
+            Self::WaitFailed(error) => Ended::WaitFailed(error),
+            Self::Released(lost) => Ended::Released(lost),
+            Self::Panicked(panic) => Ended::Panicked(panic),
+            // What `leave` borrows is not used again after a panic but to end
+            // the process.
+            Self::Exited(asked) => {
+                match std::panic::catch_unwind(AssertUnwindSafe(|| leave(asked))) {
+                    Ok(never) => match never {},
+                    Err(panic) => Ended::Panicked(panic),
+                }
+            }
+        }
+    }
 }
 
 /// Why a [`turn`] stopped the loop.
@@ -334,7 +373,7 @@ pub enum Ended<X> {
 pub enum Stop<X> {
     /// Another thread's `ReleaseHeldKeys` was taken.
     Released(Lost),
-    /// Core exited, in a shell whose exit returns ([`Shell::Exited`]).
+    /// Core exits ([`Shell::Exited`]).
     Exited(X),
 }
 
@@ -350,7 +389,7 @@ impl<X> From<Stop<X>> for Ended<X> {
 /// Runs Core's loop on this thread: first [`begin`] in `start`, the turn of
 /// Core's start, then, for each wait, a [`turn`] with what it brought.
 /// Returns only when a wait fails, a lost thread's `ReleaseHeldKeys` is
-/// taken or Core exits in a shell whose exit returns.
+/// taken or Core exits.
 pub fn serve<D: Steps, S: Waits, T: Turns>(
     reducer: &mut D,
     shell: &mut S,
@@ -451,25 +490,24 @@ pub fn send_unsent<A: ShellApi + Witnessed>(
     (Some(acts.send_keys(&keys)), spent)
 }
 
-/// Serves `reducer` until a wait fails, another thread's panic is taken or
-/// a panic on this thread unwinds out of the loop, then hands why with the
-/// reducer to `end`, which takes it by value, so no step can follow it:
-/// Core's end ends the process there, so no live child's open pipe is
-/// dropped and taken for a stray (`verbatim_core_rewrite::Open`).
-pub fn serve_to_end<D: Steps, S: Waits, T: Turns, R>(
+/// Serves `reducer` until Core exits, a wait fails, another thread's panic is
+/// taken or a panic on this thread unwinds out of the loop, then gives why,
+/// its last turn closed, with the reducer. Core's end holds the reducer until
+/// the process ends, so no live child's open pipe is dropped and taken for a
+/// stray (`verbatim_core_rewrite::Open`).
+#[must_use = "Core's end holds the reducer until its process ends"]
+pub fn serve_to_end<D: Steps, S: Waits, T: Turns>(
     mut reducer: D,
     shell: &mut S,
     start: Turn<'_, T>,
-    end: impl FnOnce(Ended<S::Exited>, D) -> R,
-) -> R
+) -> (Ended<S::Exited>, D)
 where
     S::Exited: From<T::Miss>,
 {
     // The reducer and the shell are not used again after a panic but to be
     // handed to the end, which trusts nothing of their state.
     let served = std::panic::catch_unwind(AssertUnwindSafe(|| serve(&mut reducer, shell, start)));
-    let ended = served.unwrap_or_else(Ended::Panicked);
-    end(ended, reducer)
+    (served.unwrap_or_else(Ended::Panicked), reducer)
 }
 
 /// Steps `inputs` in order, publishing the hook's view after each step and

@@ -6,7 +6,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use verbatim_recording::recorder::testing::by;
-use verbatim_windows_calls::api::{Hands, MenuAt, MenuEnded, MenuPosted};
+use verbatim_recording::recorder::{Carrier, Stamp, Stamped};
+use verbatim_windows_calls::api::{Hands, LiveTurns, MenuAt, MenuEnded, MenuPosted, Turn};
 
 use crate::windows::IgnoredProcesses;
 use verbatim_control::client::Client;
@@ -168,6 +169,7 @@ fn taken<D: Devices>(shell: &mut CoreShell<NoWindows, D>, reducer: &Reducer) -> 
     match shell.take(woken, reducer, &by()) {
         Ok(Taken::Inputs(inputs)) => inputs,
         Ok(Taken::Release(lost)) => panic!("no thread is lost: {lost:?}"),
+        Err(asked) => panic!("no exit is asked: {asked:?}"),
     }
 }
 
@@ -368,12 +370,14 @@ fn an_outposts_end_reaches_an_event_subscriber() {
     };
     let end = ChildEnd::Deliberate(ReaderEnd::ProgramGone);
     let mut inline = Vec::new();
-    let Ok(()) = shell.apply(
-        Effect::OutpostEnded(program, end),
-        crate::tests::now(),
-        &by(),
-        &mut inline,
-    );
+    shell
+        .apply(
+            Effect::OutpostEnded(program, end),
+            crate::tests::now(),
+            &by(),
+            &mut inline,
+        )
+        .expect("Core goes on");
     assert!(inline.is_empty());
     assert_eq!(
         client.next_frame().expect("a frame"),
@@ -433,7 +437,9 @@ fn an_entrys_start_reaches_an_event_subscriber() {
             Some(trace)
         );
         let mut inline = Vec::new();
-        let Ok(()) = shell.apply(effect, crate::tests::now(), &by(), &mut inline);
+        shell
+            .apply(effect, crate::tests::now(), &by(), &mut inline)
+            .expect("Core goes on");
         assert!(inline.is_empty());
         assert_eq!(
             client.next_frame().expect("a frame"),
@@ -454,12 +460,21 @@ type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 /// Devices that note what Core's shell asks of them, whose menu takes every
 /// post, and that do nothing else; with a channel a dump's answer is told
 /// on, their drain of the hook's ring waits a second for it, and notes
-/// whether it came; with a ring's taker, they take each of its wakes.
+/// whether it came; with a ring's taker, they take each of its wakes; and
+/// whose exit sound does what [`ExitSound`] says.
 struct Noting(
     Noted,
     Option<std::sync::mpsc::Receiver<()>>,
     Option<HookRing>,
+    ExitSound,
 );
+
+/// What the exit sound of [`Noting`] does.
+#[derive(Clone, Copy)]
+enum ExitSound {
+    Heard,
+    Panics,
+}
 
 /// The taker of a ring of the hook's posts.
 type HookRing = verbatim_live::core_shell::door::link::RingTaker<
@@ -530,7 +545,10 @@ impl Devices for Noting {
         _: &impl Hands,
     ) -> crate::shell::Heard {
         self.note("farewell".to_owned());
-        crate::shell::Heard::Heard
+        match self.3 {
+            ExitSound::Heard => crate::shell::Heard::Heard,
+            ExitSound::Panics => panic!("the test's panic as Core leaves"),
+        }
     }
 
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
@@ -551,7 +569,7 @@ impl Devices for Noting {
 /// the test's own, that pipe's name and what the devices noted.
 fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
     let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted), None, None);
+    let devices = Noting(std::sync::Arc::clone(&noted), None, None, ExitSound::Heard);
     let pipe = test_pipe();
     let shell = start_with(&pipe, Dumps::untraced(), |_, _| Ok(devices)).expect("the shell starts");
     (shell, pipe, noted)
@@ -573,7 +591,12 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
     );
     let (tell, told) = std::sync::mpsc::channel();
     let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted), Some(told), None);
+    let devices = Noting(
+        std::sync::Arc::clone(&noted),
+        Some(told),
+        None,
+        ExitSound::Heard,
+    );
     let pipe = test_pipe();
     let dumps = Dumps::traced(folder.to_path_buf(), Some(own));
     let mut shell = start_with(&pipe, dumps, |_, _| Ok(devices)).expect("the shell starts");
@@ -624,7 +647,9 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     assert!(inputs.is_empty(), "{inputs:?}");
     let plays = |effect: &Effect| matches!(effect, Effect::Play(Earcon::Error, _));
     for effect in effects.into_iter().filter(plays) {
-        let Ok(()) = shell.apply(effect, crate::tests::now(), &by(), &mut Vec::new());
+        shell
+            .apply(effect, crate::tests::now(), &by(), &mut Vec::new())
+            .expect("Core goes on");
     }
     assert_eq!(*noted.lock().expect("noted"), ["play Error listener-1.1:7"]);
 }
@@ -645,9 +670,10 @@ fn each_steps_view_is_published_to_the_devices_before_its_effects() {
         .send(Item::ErrorLogged { line })
         .expect("Core's inbox takes it");
     let inputs = taken(&mut shell, &reducer);
-    let Ok(()) = crate::tests::started(verbatim_recording::recorder::unrecorded(), |mut turn| {
+    crate::tests::started(verbatim_recording::recorder::unrecorded(), |mut turn| {
         crate::steps(&mut reducer, &mut shell, &mut turn, inputs)
-    });
+    })
+    .expect("Core goes on");
     assert_eq!(reducer.hook_view(), None);
     let noted = noted.lock().expect("noted");
     let noted_steps = [
@@ -690,7 +716,9 @@ fn a_line_written_making_an_effect_shows_its_trace() {
     open.send(&mut effects, ask, None);
     for effect in effects {
         let ((), lines) = logged(|| {
-            let Ok(()) = shell.apply(effect, crate::tests::now(), &by(), &mut Vec::new());
+            shell
+                .apply(effect, crate::tests::now(), &by(), &mut Vec::new())
+                .expect("Core goes on");
         });
         let traces: Vec<_> = lines.iter().map(|line| line.trace).collect();
         assert_eq!(traces, [Some(trace)], "{lines:?}");
@@ -870,7 +898,7 @@ fn an_empty_wake_of_the_hooks_ring_is_taken_and_brings_no_turn() {
     let mut shell = start_with(&pipe, Dumps::untraced(), move |port, _| {
         let (poster, taker) = port.ring(4)?;
         give.send(poster).expect("the test takes the poster");
-        Ok(Noting(devices, None, Some(taker)))
+        Ok(Noting(devices, None, Some(taker), ExitSound::Heard))
     })
     .expect("the shell starts");
     let poster: verbatim_live::core_shell::door::link::RingPoster<
@@ -884,4 +912,34 @@ fn an_empty_wake_of_the_hooks_ring_is_taken_and_brings_no_turn() {
         "{opened:?}"
     );
     assert_eq!(*noted.lock().expect("noted"), ["keys taken: 0"]);
+}
+
+/// A panic as Core leaves, here as its exit sound plays, ends Core as a panic
+/// in its loop does, caught, with the reducer handed to Core's end, so that no
+/// live child's open pipe is dropped on the way.
+#[test]
+fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
+    let noted = Noted::default();
+    let devices = Noting(std::sync::Arc::clone(&noted), None, None, ExitSound::Panics);
+    let pipe = test_pipe();
+    let mut shell =
+        start_with(&pipe, Dumps::untraced(), |_, _| Ok(devices)).expect("the shell starts");
+    shell
+        .inbox
+        .outside()
+        .send(Item::Stop(Stop::Quit))
+        .expect("Core's inbox takes it");
+    let before = Carrier::of(verbatim_recording::recorder::unrecorded());
+    let mut turns = LiveTurns::of_thread(verbatim_live::System, before).expect("the one");
+    let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
+    let (ended, _held) = crate::serve_to_end(reducer(), &mut shell, start);
+    let ended = ended.leaving(|asked| shell.leave(asked, turns));
+    assert!(matches!(ended, crate::Ended::Panicked(_)), "{ended:?}");
+    let noted = noted.lock().expect("noted");
+    let asked = noted.iter().filter(|what| !what.starts_with("publish"));
+    let asked: Vec<&str> = asked.map(String::as_str).collect();
+    assert_eq!(
+        asked,
+        ["play Start core-1:1", "stop keys", "end menu", "farewell"]
+    );
 }

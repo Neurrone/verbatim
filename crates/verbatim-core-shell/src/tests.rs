@@ -8,12 +8,13 @@ use std::convert::Infallible;
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Effect, FocusWindowRead, IdleAnswer, Idleness, InUse, Input, Integrity,
-    KeySpeech, LaunchTicket, Leaving, Path, Peer, Press, Reducer, Reply, Speech, StartWindow,
-    ToChild, WindowRead, sim,
+    KeySpeech, LaunchTicket, Path, Peer, Press, Reducer, Reply, Speech, StartWindow, ToChild,
+    WindowRead, sim,
 };
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
+use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_input::{
@@ -38,6 +39,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_recording::recorder::{Carrier, Recorder, unrecorded};
 use verbatim_test_log::{Line, logged};
+use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{
     Hands, LiveTurns, MenuAt, MenuPosted, Opened, Sends, Stamp, Stamped, TestFault, Turn, Untaken,
 };
@@ -244,6 +246,13 @@ pub(crate) fn started<R>(
     body(turn)
 }
 
+/// What Core's thread writes by once its turns are over, on this thread, whose
+/// turns are over from here on.
+pub(crate) fn after_turns(recorder: &'static Recorder) -> AfterTurns {
+    let turns = LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder));
+    turns.expect("the one").over()
+}
+
 /// A thing a wait brought, opened.
 #[derive(Debug)]
 pub(crate) enum Brought<T> {
@@ -352,7 +361,7 @@ impl Outside for Commits {
     type Windows = Unfronted;
     type Process = ();
     type Acts = Acts;
-    type Exited = Infallible;
+    type Exited = ExitAsked;
 
     fn stepped(&mut self) {}
 
@@ -367,8 +376,8 @@ impl Outside for Commits {
     fn applying(
         &mut self,
         _: Option<TraceId>,
-        apply: impl FnOnce(&mut Self) -> Result<(), Infallible>,
-    ) -> Result<(), Infallible> {
+        apply: impl FnOnce(&mut Self) -> Result<(), ExitAsked>,
+    ) -> Result<(), ExitAsked> {
         apply(self)
     }
 
@@ -388,7 +397,7 @@ impl Outside for Commits {
         panic!("no menu is asked for: {at:?}")
     }
 
-    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Infallible> {
+    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, ExitAsked> {
         Ok(named)
     }
 
@@ -445,13 +454,9 @@ impl Outside for Commits {
 
     fn play(&mut self, _: Earcon, _: TraceId, _: &impl Hands) {}
 
-    fn exit(&mut self, _: Leaving, _: TraceId, _: &impl Hands) -> Infallible {
-        panic!("the test's Core does not quit")
-    }
-
     fn stop_keys(&mut self) {}
 
-    fn lost(&mut self, _: Lost) -> Result<Lost, Infallible> {
+    fn lost(&mut self, _: Lost) -> Result<Lost, ExitAsked> {
         panic!("no thread is lost")
     }
 
@@ -469,7 +474,7 @@ impl Outside for Commits {
 
     fn dump(&mut self, (): ()) {}
 
-    fn fault(&mut self, fault: &TestFault) -> Result<(), Infallible> {
+    fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
         panic!("no fault is asked for: {fault:?}")
     }
 
@@ -559,9 +564,10 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         std::num::NonZeroU32::MIN,
         Integrity::Level(CORES_LEVEL),
     );
-    let Ok(()) = started(unrecorded(), |mut turn| {
+    started(unrecorded(), |mut turn| {
         verbatim_core_shell_logic::serve::begin(&mut reducer, &mut world, &mut turn)
-    });
+    })
+    .expect("Core goes on");
     world.wakes(&mut reducer);
     let listener = reducer.serving(Peer::Listener).expect("the listener runs");
     let wake = |reducer: &mut Reducer, world: &mut Commits, from, message| {

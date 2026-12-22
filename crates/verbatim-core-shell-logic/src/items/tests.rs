@@ -24,7 +24,7 @@ use verbatim_windows_calls::utf16::Utf16;
 use super::take;
 use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, Waking};
 use crate::outside::{Defect, NotOpen, Outside, Told, Unwritten};
-use crate::serve::{Lost, Steps, Taken};
+use crate::serve::{ExitAsked, Lost, Steps, Taken};
 use crate::start::Ignored;
 use crate::{ExitRead, RunOpened, Windows};
 
@@ -210,7 +210,7 @@ impl Outside for Noting {
     type Windows = Codes;
     type Process = ();
     type Acts = Recorded<Acts>;
-    type Exited = Infallible;
+    type Exited = ExitAsked;
 
     fn stepped(&mut self) {
         panic!("no item or effect is a step")
@@ -227,8 +227,8 @@ impl Outside for Noting {
     fn applying(
         &mut self,
         trace: Option<TraceId>,
-        apply: impl FnOnce(&mut Self) -> Result<(), Infallible>,
-    ) -> Result<(), Infallible> {
+        apply: impl FnOnce(&mut Self) -> Result<(), ExitAsked>,
+    ) -> Result<(), ExitAsked> {
         self.see(format_args!("effect of {trace:?}"));
         apply(self)
     }
@@ -251,7 +251,7 @@ impl Outside for Noting {
         Ok(MenuPosted::Taken)
     }
 
-    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Infallible> {
+    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, ExitAsked> {
         Ok(named)
     }
 
@@ -318,10 +318,6 @@ impl Outside for Noting {
         self.see(earcon);
     }
 
-    fn exit(&mut self, _: Leaving, _: TraceId, _: &impl Hands) -> Infallible {
-        panic!("an exit ends the process")
-    }
-
     fn end_child(&mut self, _: PeerGeneration, why: EndWhy) {
         self.see(why);
     }
@@ -330,7 +326,7 @@ impl Outside for Noting {
         self.see(format_args!("stop keys"));
     }
 
-    fn lost(&mut self, _: Lost) -> Result<Lost, Infallible> {
+    fn lost(&mut self, _: Lost) -> Result<Lost, ExitAsked> {
         Ok(Lost::GuiLoopEnded)
     }
 
@@ -350,7 +346,7 @@ impl Outside for Noting {
 
     fn dump(&mut self, (): ()) {}
 
-    fn fault(&mut self, fault: &TestFault) -> Result<(), Infallible> {
+    fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
         self.see(fault);
         Ok(())
     }

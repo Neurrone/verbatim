@@ -9,6 +9,7 @@ use verbatim_control::plane::Finished;
 use verbatim_core_rewrite::{Leaving, ToChild};
 use verbatim_core_shell_logic::child::Carried;
 use verbatim_core_shell_logic::outside::{NotOpen, Unwritten};
+use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::{ExitRead, items};
 use verbatim_live::core_shell::door::guardian::{ExitingSignal, StampReader, StampWriter};
 use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke, encode};
@@ -20,8 +21,9 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::{CoreThread, Pid, TraceId};
 use verbatim_protocol::peer::end::{CoreEnd, ENDED_BY_CORE, EndWhy};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
-use verbatim_recording::recorder::{Carrier, Hands, Sends, carrier};
-use verbatim_windows_calls::api::MenuEnded;
+use verbatim_recording::recorder::{Hands, Sends};
+use verbatim_windows_calls::api::carrier::AfterTurns;
+use verbatim_windows_calls::api::{LiveTurns, MenuEnded};
 
 use super::devices::{Devices, Heard};
 use super::dumping::{Dumping, Dumps, DumpsFinished, Ended};
@@ -122,8 +124,18 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// ([`EXIT_LIMIT`] says how); the control plane writes what
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
-    /// quit. Nothing is applied after it.
-    pub(super) fn leave(&mut self, leaving: Leaving, trace: TraceId, by: &impl Hands) -> ! {
+    /// quit. It takes the thread's `turns`, the last of which has closed, so
+    /// nothing is stepped after it. Its lines show the farewell's trace.
+    pub(super) fn leave<A>(&mut self, asked: ExitAsked, turns: LiveTurns<A>) -> Infallible {
+        let after = turns.over();
+        log::under(log::SpanKind::Effect, Some(asked.trace), || {
+            self.left(asked, &after)
+        })
+    }
+
+    /// [`Self::leave`], in its trace, what it hands on and takes by `after`.
+    fn left(&mut self, asked: ExitAsked, after: &AfterTurns) -> ! {
+        let ExitAsked { leaving, trace } = asked;
         if let ExitTold::Guardian(exiting) = &self.watched.exiting
             && let Err(error) = exiting.set()
         {
@@ -143,7 +155,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let ending = self.devices.end_menu(EXIT_LIMIT);
         match leaving {
             Leaving::Quit => {
-                if self.devices.farewell(trace, deadline, by) == Heard::NotHeard {
+                if self.devices.farewell(trace, deadline, after) == Heard::NotHeard {
                     log::warning!(
                         Category::Processes,
                         bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound"
@@ -164,7 +176,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 );
             }
         }
-        self.await_exits(deadline);
+        self.await_exits(deadline, after);
         // No step follows, so none is asked of what stays here.
         let dumps = std::mem::replace(&mut self.dumps, Dumping::new(Dumps::untraced()));
         let dumped = dumps.finish(deadline);
@@ -189,10 +201,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Anything else Core's inbox brings now is too late to step, and is
     /// taken and dropped; a reader still running at the deadline is left to its
     /// guardian, as before (ADR 0010, "The guardian").
-    pub(super) fn await_exits(&mut self, deadline: Instant) {
+    pub(super) fn await_exits(&mut self, deadline: Instant, after: &AfterTurns) {
         // What the inbox gave before the quit's turn is held here.
         let held = self.port.take_waiting();
-        self.drop_items(held);
+        self.drop_items(held, after);
         while self.table.awaiting() {
             #[expect(
                 clippy::disallowed_methods,
@@ -217,21 +229,21 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 }
             };
             if let Woke::Inbox(items) = woke {
-                self.drop_items(items);
+                self.drop_items(items, after);
             }
         }
     }
 
-    /// Takes and drops `items`, but records each reader's exit among them.
-    fn drop_items(&mut self, items: impl IntoIterator<Item = ToCore>) {
-        let at_exit = Carrier::<carrier::AtExit>::of(self.recorder);
+    /// Takes by `after` and drops `items`, but records each reader's exit
+    /// among them.
+    fn drop_items(&mut self, items: impl IntoIterator<Item = ToCore>, after: &AfterTurns) {
         for item in items {
             let ToCore::Item(item) = item else {
                 continue;
             };
             // Taken, so that the recording shows what Core's inbox gave
             // it after its last step.
-            let Ok(()) = items::at_exit(self, at_exit.take(item));
+            let Ok(()) = items::at_exit(self, after.take(item));
         }
     }
 

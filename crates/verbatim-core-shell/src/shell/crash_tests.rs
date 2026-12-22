@@ -59,7 +59,8 @@ fn shell(folder: &TempFolder) -> TestShell {
 
 fn apply(shell: &mut TestShell, effect: Effect) {
     let mut inline = Vec::new();
-    let Ok(()) = crate::Shell::apply(shell, effect, crate::tests::now(), &by(), &mut inline);
+    crate::Shell::apply(shell, effect, crate::tests::now(), &by(), &mut inline)
+        .expect("Core goes on");
     assert!(inline.is_empty(), "{inline:?}");
 }
 
@@ -287,7 +288,10 @@ fn a_launch_that_comes_as_core_exits_holds_it_for_no_snapshot() {
         }
         // The first is the last turn's; the launch is held.
         drop(crate::Waits::wait(&mut shell, None).expect("Core's wait"));
-        shell.await_exits(crate::tests::instant());
+        shell.await_exits(
+            crate::tests::instant(),
+            &crate::tests::after_turns(shell.recorder),
+        );
         left.send(()).expect("the test waits");
     });
     let go = holds.recv_timeout(BOUND).expect("the capture is held");

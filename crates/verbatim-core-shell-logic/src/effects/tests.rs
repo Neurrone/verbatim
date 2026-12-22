@@ -21,7 +21,7 @@ fn noting() -> Noting {
 /// the note of its trace, which comes first.
 fn applied(outside: &mut Noting, effect: Effect) -> (Vec<Input>, Vec<String>) {
     let mut inline = Vec::new();
-    let Ok(()) = apply(outside, effect, Time(1), &by(), &mut inline);
+    apply(outside, effect, Time(1), &by(), &mut inline).expect("Core goes on");
     let mut seen = outside.seen();
     let trace = seen.remove(0);
     assert!(trace.starts_with("effect of"), "{trace}");

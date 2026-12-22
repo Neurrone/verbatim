@@ -217,10 +217,8 @@ fn a_key_after_a_panic_has_no_take() {
         ])]
         .into(),
     };
-    let panicked = serve_to_end(a_reducer(), &mut shell, start, |ended, _| {
-        matches!(ended, Ended::Panicked(_))
-    });
-    assert!(panicked, "the loop ended by the panic");
+    let (ended, _) = serve_to_end(a_reducer(), &mut shell, start);
+    assert!(matches!(ended, Ended::Panicked(_)), "{ended:?}");
     let log = memory.log().unwrap();
     let lines = log.lines.iter();
     let taken: Vec<u32> = lines
@@ -233,4 +231,21 @@ fn a_key_after_a_panic_has_no_take() {
         })
         .collect();
     assert_eq!(taken, [0]);
+}
+
+/// A thread whose turns are over still writes what it takes, and opens no turn
+/// again; one whose turns were only let go may.
+#[test]
+fn a_thread_whose_turns_are_over_opens_none_again() {
+    let memory = Memory::start(LOG).unwrap();
+    let opened = || LiveTurns::of_thread(Still, Carrier::of(memory.recorder));
+    drop(opened().expect("the one"));
+    let after = opened().expect("the one, let go before").over();
+    let posted = Stamped::made(Stamp::Key { seq: 7, place: 0 }, "an item");
+    assert_eq!(after.take(posted), "an item");
+    assert!(opened().is_err());
+    let log = memory.log().unwrap();
+    let kinds = log.lines.iter().map(|numbered| &numbered.line.kind);
+    let takes = kinds.filter(|kind| matches!(kind, Kind::Take(Take::Key { seq: 7, .. })));
+    assert_eq!(takes.count(), 1);
 }

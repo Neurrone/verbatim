@@ -53,8 +53,8 @@ pub use verbatim_core_shell_logic::serve::{
     Lost, Shell, Steps, Taken, ThreadName, Waits, serve, serve_to_end, steps,
 };
 
-/// Why Core's loop stopped, in the live shell, whose exit ends the process
-/// and so never ends the loop.
+/// Why Core's process ends, but for its exit, which ends it itself
+/// ([`shell::run_core`]).
 pub type Ended = verbatim_core_shell_logic::serve::Ended<std::convert::Infallible>;
 
 #[cfg(test)]

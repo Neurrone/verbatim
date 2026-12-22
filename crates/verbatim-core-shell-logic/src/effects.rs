@@ -10,6 +10,7 @@ use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
 use crate::Windows as _;
 use crate::act::Act;
 use crate::outside::{Defect, NotOpen, Outside, Told};
+use crate::serve::ExitAsked;
 
 /// Applies one effect of the step made at `now`, as
 /// [`crate::serve::Shell::apply`] says.
@@ -115,7 +116,7 @@ fn applied<O: Outside>(
         }
         // No command presses a chord yet.
         Effect::Press(_) => outside.defect(Defect::PressedChord),
-        Effect::Exit(leaving, trace) => return Err(outside.exit(leaving, trace, by)),
+        Effect::Exit(leaving, trace) => return Err(ExitAsked { leaving, trace }.into()),
         Effect::Log(_, decision) => outside.tell(Told::Decided(decision)),
         Effect::Gesture(_, raised) => outside.tell(Told::Gesture(raised)),
         Effect::OutpostEnded(program, end) => outside.tell(Told::OutpostEnded(program, end)),

@@ -5,8 +5,8 @@
 
 use verbatim_core_rewrite::settings::Stack;
 use verbatim_core_rewrite::{
-    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Leaving, Path, Reply,
-    Speech, Started, ToChild,
+    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, Speech,
+    Started, ToChild,
 };
 use verbatim_input::RaisedGesture;
 use verbatim_model::{
@@ -20,6 +20,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::inbox::{Parts, Read, Stop};
+use crate::serve::ExitAsked;
 use crate::serve::{Lost, Steps};
 use crate::start::Ignored;
 use crate::{ExitRead, RunOpened, Windows};
@@ -46,8 +47,8 @@ pub trait Outside {
     type Acts: ShellApi<Miss = Self::Miss> + Witnessed;
 
     /// How Core's loop ends here ([`crate::serve::Shell::Exited`]). A miss
-    /// is one such end, so no body goes on past one.
-    type Exited: From<Self::Miss>;
+    /// is one such end, so no body goes on past one, and Core's exit another.
+    type Exited: From<Self::Miss> + From<ExitAsked>;
 
     /// A step finished, and its effects are not yet applied.
     fn stepped(&mut self);
@@ -176,9 +177,6 @@ pub trait Outside {
 
     /// Plays `earcon` on `trace`.
     fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands);
-
-    /// Ends Core, `leaving` as it says, on `trace`: live, with its process.
-    fn exit(&mut self, leaving: Leaving, trace: TraceId, by: &impl Hands) -> Self::Exited;
 
     /// Stops the keyboard hook, so that it tells Core no later key.
     fn stop_keys(&mut self);
