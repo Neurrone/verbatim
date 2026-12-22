@@ -317,16 +317,31 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
     assert_eq!(kept, older);
     let (_, crashed) = ended(&whole, is_reader);
     assert!(crashed >= 2, "{crashed} listeners crashed");
-    for log in &whole.logs {
-        if let LogId::Reader {
+    let listeners = whole.logs.iter().filter_map(|log| match log.id {
+        LogId::Reader {
             role: ReaderRole::Listener,
+            peer,
             ..
-        } = log.id
-        {
-            assert_eq!(ended_its_loops(log), Some(false), "{}", log.id);
-            let root = &closes(log)[threads::MAIN];
-            assert_eq!(root, &["a panic caught by start fault"], "{}", log.id);
-        }
+        } => Some((peer, log)),
+        _ => None,
+    });
+    let mut listeners: Vec<_> = listeners.collect();
+    listeners.sort_by_key(|(peer, _)| *peer);
+    // One whose launch was under way as Core took the quit is never Core's: it
+    // reads no exit of it, and holds no ring to save.
+    if let Some((_, last)) = listeners.last()
+        && last.ending
+            == (Ending::Finalized {
+                exit: Exit::Unknown,
+            })
+    {
+        listeners.pop();
+    }
+    assert!(listeners.len() >= 2, "Core took the exit of each other");
+    for (_, log) in listeners {
+        assert_eq!(ended_its_loops(log), Some(false), "{}", log.id);
+        let root = &closes(log)[threads::MAIN];
+        assert_eq!(root, &["a panic caught by start fault"], "{}", log.id);
     }
     super::removed::each_line_is_missed(&whole);
     replays(&names, whole, &[1]);
