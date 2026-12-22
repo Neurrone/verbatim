@@ -152,10 +152,11 @@ captures and troubleshooting.
     each process's ring in a section its parent creates, the dumps written
     after a death or on request, Core's state as one saved root, and the
     checkpoints a dump replays from.
-  - [recording-from-a-running-verbatim.md](design/recording-from-a-running-verbatim.md)
-    — the skeleton phase: a recording started and stopped while Verbatim
-    runs and with no gap, the runner's markers, and which recordings are
-    kept for a scenario; three questions in it wait for Dickson.
+  - [recording-by-copying-the-ring.md](design/recording-by-copying-the-ring.md)
+    — the skeleton phase: every recording made by a background thread that
+    copies its process's ring to a file, started and stopped while Verbatim
+    runs, with the control protocol's two requests; one question in it waits
+    for Dickson.
   - [crash-dumps.md](design/crash-dumps.md) — the skeleton phase: a crashed
     or hung reader's call stacks saved by Core, by the code the guardian
     saves Core's with.

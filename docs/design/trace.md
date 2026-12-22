@@ -197,7 +197,7 @@ A recorded run loses no line: its writers wait for the next segment, and a loss 
 
 ### Recording from a running Verbatim
 
-A log that opens with the process's start region and then a checkpoint replays as a dump does, so [recording from a running Verbatim](recording-from-a-running-verbatim.md) needs only a new control request, Dickson's to shape, and each process switching its sink at its next quiet turn.
+A log that opens with the process's start region and then a checkpoint replays as a dump does. [Recording by copying the ring](recording-by-copying-the-ring.md) builds on that: a background thread in each process copies its ring to a file.
 
 ## 4. Dumps
 

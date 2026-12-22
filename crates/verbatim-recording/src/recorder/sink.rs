@@ -50,8 +50,8 @@ pub enum Losses {
     Counted,
     /// It ends the log as `Failed`, with why: a recording's segments, which
     /// hold every line, so that a recording is whole up to its end
-    /// (`docs/design/recording-from-a-running-verbatim.md`, "What a wait
-    /// means on each thread").
+    /// (`books/dev/src/explanation/design/recording.md`, "Where a line is
+    /// written").
     EndTheLog,
 }
 

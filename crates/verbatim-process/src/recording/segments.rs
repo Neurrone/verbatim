@@ -1,7 +1,7 @@
 //! The Windows [`Sink`]: a log's memory-mapped segments, and the segment
 //! thread that makes and retires them
-//! (`docs/design/recording-from-a-running-verbatim.md`, "What a wait means
-//! on each thread").
+//! (`books/dev/src/explanation/design/recording.md`, "Where a line is
+//! written").
 //!
 //! The sink lives inside the recorder's lock. It copies a line into the
 //! current segment; at a line that does not fit, it takes the next segment

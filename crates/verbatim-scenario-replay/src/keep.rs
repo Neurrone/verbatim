@@ -1,6 +1,6 @@
 //! Whether a recorded run of a scenario may be kept as the scenario's
-//! recording (`docs/design/recording-from-a-running-verbatim.md`, "The
-//! runner"): [`refusals`] names each reason it may not, and there is no other
+//! recording (`books/dev/src/explanation/design/recording.md`, "Keeping
+//! a recording for a scenario"): [`refusals`] names each reason it may not, and there is no other
 //! way to keep one.
 
 use std::fmt::{self, Display};

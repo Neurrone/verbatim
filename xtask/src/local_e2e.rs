@@ -28,7 +28,8 @@
 //! `--keep-recording` runs one scenario once on this machine, recorded at
 //! `detailed`, and once it passes has `verbatim-scenario-replay --keep` keep
 //! its recording as the scenario's, or name each reason it may not
-//! (`docs/design/recording-from-a-running-verbatim.md`, "The runner"): the
+//! (`books/dev/src/explanation/design/recording.md`, "Keeping a recording for
+//! a scenario"): the
 //! build that ran it replays it, so more scenarios or runs, another machine
 //! or another level are refused. `--into <folder>` keeps it there instead of
 //! beside the scenario. A recording not kept stays in the run's artifacts.
