@@ -121,8 +121,8 @@ fn write(recorder: &Recorder) -> Option<StopWhy> {
     recorder.stopped()
 }
 
-/// The longest any wait of these tests is given; each takes well under a
-/// second when it works.
+/// The longest any wait of these tests is given; the longest takes about two
+/// seconds when it works, the writing of a first segment in a debug build.
 const LIMIT: Duration = Duration::from_secs(5);
 
 /// How long a child may take before it is taken as hung: it takes about two

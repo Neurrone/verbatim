@@ -14,12 +14,13 @@
 //! ends the log. A line that fits touches nothing of the backlog, so the
 //! common append takes no lock, wake or allocation more than before.
 //!
-//! The segment thread never takes the recorder's lock, on any path, since a
-//! writer holding it may be waiting for this thread: a panic here sets
-//! `Failed` first and then writes its line only if the lock is free
-//! ([`fail_on_panic`], read by the panic hook), and this thread logs
-//! nothing above a warning, since an error logged in Core posts a hand-off,
-//! whose `send` line would take the lock.
+//! The segment thread never takes the recorder's lock while a writer
+//! holding it may be waiting for this thread: a panic here sets `Failed`
+//! first ([`fail_on_panic`], called by the panic hook), after which no
+//! writer waits for it, and only then writes its line, if the lock is free,
+//! and in Core posts Core's end, whose `send` line takes the lock. This
+//! thread logs nothing above a warning, since an error logged in Core posts
+//! a hand-off, whose `send` line would take the lock too.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -419,8 +420,9 @@ fn serve(backlog: &Arc<Backlog>, names: &SegmentNames) {
 }
 
 /// Fails the backlog as the segment thread unwinds, where no panic hook
-/// did first ([`fail_on_panic`]), as in a test's process, so that a writer
-/// waiting for the thread never waits for good.
+/// did first ([`fail_on_panic`]): in the guardian, whose hook only writes
+/// the panic's line (`log::write_panics`), and in a test's process. So a
+/// writer waiting for the thread never waits for good.
 struct FailsOnUnwind<'a>(&'a Backlog);
 
 impl Drop for FailsOnUnwind<'_> {
