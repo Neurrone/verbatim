@@ -1,14 +1,16 @@
 //! The readers' checkpoints (`docs/design/trace.md`, "3. Checkpoints") in a
 //! real traced run: Core traced on a small ring and asked whether it is
-//! idle, in rounds, each round followed by a dump, until a dump holds all
-//! the test asserts over, a whole checkpoint of the listener's and of an
-//! outpost's to start at after a base among it: its root part and, after
-//! it, the part of each worker and of the registrations it names, and some
-//! dump a reader whose ring still holds its start and a checkpoint of its
-//! own. Every reader's root part followed by a later one is whole, so a
+//! idle, in rounds, each round followed by a dump, until the dumps hold all
+//! the test asserts over: for each role, one holds a whole checkpoint of a
+//! reader's of that role to start at after a base, its root part and, after
+//! it, the part of each worker and of the registrations it names, with what
+//! Core read of that reader's around it; and one holds a reader whose ring
+//! still holds its start and a checkpoint of its own. No one dump need hold
+//! both roles': Core's ring holds about 45 asks, and the two write theirs
+//! further apart. Every reader's root part followed by a later one is whole, so a
 //! reader with no whole checkpoint holds at most its newest root part,
 //! whose parts the dump may have copied before they were written. Each ring
-//! loads with no error, and the dump replays, each reader from its start,
+//! loads with no error, and each such dump replays, each reader from its start,
 //! or from its newest usable root part where its ring wrapped, Core from
 //! its start point, with no miss and no departure, as does the dump of the
 //! reader whose ring holds its start; the checkpoint check and the
@@ -29,15 +31,17 @@ use verbatim_scenario_replay::checks::{Base, Side, breaks, items_read_back, read
 use verbatim_scenario_replay::parts;
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
-use super::dumps::{Loaded, RING, until_whole};
+use super::dumps::{Loaded, READERS_RING, until_whole};
 use super::removed::each_form_is_missed;
 use super::{Guardian, Names};
 
-/// How many times Core is asked whether it is idle before the first dump:
-/// somewhat fewer than a reader's first checkpoint takes to fall due.
-const ASKS: usize = 150;
+/// How many times Core is asked whether it is idle before the first dump: more
+/// than the listener's first checkpoint takes, about 60, and fewer than wrap its
+/// ring, about 160. An outpost's comes at about 130.
+const ASKS: usize = 90;
 
-/// How many times Core is asked again between two dumps.
+/// How many times Core is asked again between two dumps: fewer than the 45 that
+/// Core's ring holds, so that no root part of a reader's falls between two.
 const ROUND: usize = 25;
 
 /// Each role a reader has.
@@ -126,27 +130,63 @@ fn is(id: LogId, role: ReaderRole) -> bool {
     matches!(id, LogId::Reader { role: of, .. } if of == role)
 }
 
-/// What `loaded` lacks of what the test asserts over: for a reader of each
-/// role, a root part to start at after its base, any in a window that holds
-/// its start, a second in a wrapped one, one of them where the broken rule
-/// shows ([`breaks`]); and an item a thread handed its root.
-fn lacks(loaded: &Loaded) -> Option<String> {
-    let points = reader_points(&loaded.part);
-    for role in ROLES {
-        let name = role.name();
-        if !points.iter().any(|(id, _)| is(*id, role)) {
-            return Some(format!("a root part of the {name}'s after its base"));
+/// A dump that shows what the checks need of the readers of `roles`.
+struct Shown {
+    part: parts::Part,
+    core_from: Option<NonZeroU64>,
+    roles: Vec<ReaderRole>,
+}
+
+/// The dumps kept of a run's rounds.
+#[derive(Default)]
+struct Kept {
+    /// The first to show each role, one entry for a dump that shows both.
+    shown: Vec<Shown>,
+    /// The first holding a reader that replays from its start over its own
+    /// checkpoint, and an item a thread handed its root: a later one's ring is
+    /// sooner wrapped, and holds fewer forms of line.
+    unwrapped: Option<(parts::Part, Option<NonZeroU64>)>,
+}
+
+impl Kept {
+    /// Keeps `loaded` for what it is the first to show, and says what the dumps
+    /// so far lack: for a reader of each role, a root part to start at after its
+    /// base, any in a window that holds its start, a second in a wrapped one, one
+    /// of them where the broken rule shows ([`breaks`]); and
+    /// [`Self::unwrapped`].
+    fn takes(&mut self, loaded: &Loaded) -> Option<String> {
+        let read = items_read_back(&loaded.part);
+        let read = read.unwrap_or_else(|why| panic!("an item does not read back: {why}"));
+        if self.unwrapped.is_none() && over_its_checkpoints(loaded) && read > 0 {
+            self.unwrapped = Some((loaded.part.clone(), loaded.core_from));
         }
-        if breaks(&loaded.part, loaded.core_from, Side::Readers(role)).is_empty() {
+        let shows = |role: &ReaderRole| {
+            !breaks(&loaded.part, loaded.core_from, Side::Readers(*role)).is_empty()
+        };
+        let mut roles = self.unshown();
+        roles.retain(shows);
+        if !roles.is_empty() {
+            self.shown.push(Shown {
+                part: loaded.part.clone(),
+                core_from: loaded.core_from,
+                roles,
+            });
+        }
+        if let Some(role) = self.unshown().first() {
             return Some(format!(
-                "a root part of the {name}'s between two barriers it answered to Core"
+                "a root part of the {}'s after its base, between two barriers it answered to Core",
+                role.name()
             ));
         }
+        self.unwrapped.is_none().then(|| {
+            "a reader's whole checkpoint in a ring that holds its start, with an item a thread handed its root".to_owned()
+        })
     }
-    match items_read_back(&loaded.part) {
-        Ok(0) => Some("an item a thread of a reader's handed its root".to_owned()),
-        Ok(_) => None,
-        Err(why) => panic!("an item handed a root does not read back: {why}"),
+
+    /// The roles no dump kept so far shows.
+    fn unshown(&self) -> Vec<ReaderRole> {
+        let shown = |role: &ReaderRole| self.shown.iter().any(|each| each.roles.contains(role));
+        ROLES.into_iter().filter(|role| !shown(role)).collect()
     }
 }
 
@@ -196,35 +236,16 @@ fn an_unrun_reader_is_one_miss(part: &parts::Part, core_from: Option<NonZeroU64>
     assert!(why.contains("is not one a replay may start at"), "{why}");
 }
 
-/// Every reader of a traced run writes whole checkpoints, which load, and
-/// the dump that first holds one of each replays over them, each reader
-/// from its start or its newest usable root part, one from its start over
-/// its own, and holds through both checks over the readers, the rule broken
-/// at each role's shown failing.
-#[test]
-fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
-    on_own_desktop!();
-    let mut names = Names::new("reader-checkpoints");
-    names.ring = RING;
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    // The last dump holding a reader that replays from its start over its
-    // own checkpoint. The dump that holds the rest may hold none: the
-    // desktop's events fill the readers' rings too, and a busy desktop wraps
-    // the ring of the first reader to write one before the last does.
-    let unwrapped = RefCell::new(None);
-    let loaded = until_whole(&mut client, (ASKS, ROUND), |loaded| {
-        if over_its_checkpoints(loaded) {
-            unwrapped.replace(Some((loaded.part.clone(), loaded.core_from)));
-        }
-        let none = || "a reader's whole checkpoint in a ring that holds its start".to_owned();
-        lacks(loaded).or_else(|| unwrapped.borrow().is_none().then(none))
-    });
-    guardian.end(&names);
-    let loaded = loaded.expect("a dump that holds what the checks need");
-    for log in loaded.part.logs() {
+/// `shown`'s dump holds whole checkpoints, which load, replays with no miss and
+/// no departure, and holds through both checks over the readers, the rule broken
+/// at each of its roles' shown failing.
+fn holds(shown: &Shown) {
+    let Shown {
+        part,
+        core_from,
+        roles,
+    } = shown;
+    for log in part.logs() {
         if !matches!(log.id, LogId::Reader { .. }) {
             continue;
         }
@@ -249,24 +270,9 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     }
     // Each reader from its start or its newest usable root part, Core
     // from its newest usable root part.
-    let core_from = loaded.core_from;
-    let over = over_its_checkpoints(&loaded);
-    eprintln!("a reader replayed from its start over its checkpoint in this dump: {over}");
-    for (id, start) in &loaded.wrapped {
-        eprintln!("{id}'s ring wrapped: replayed from line {start}");
-    }
-    let part = loaded.part;
-    let taken = replays(&part, core_from);
+    let taken = replays(part, *core_from);
     eprintln!("the readers' roots took {taken} items from their recorded content");
-    let whole = unwrapped.take().expect("found only after it");
-    if !over {
-        replays(&whole.0, whole.1);
-    }
-    each_form_is_missed(&whole.0, whole.1);
-    let read = items_read_back(&part).expect("each item handed a root reads back");
-    eprintln!("{read} items read back");
-    assert!(read > 0, "a thread handed its root an item");
-    let base = Base::of(&part, core_from).expect("the dump replays from its base");
+    let base = Base::of(part, *core_from).expect("the dump replays from its base");
     let restored = base
         .restored_at_quiet_turns()
         .expect("the checkpoint check");
@@ -282,9 +288,9 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
         "replayed from the readers' root parts {:?}",
         started.readers
     );
-    assert_eq!(started.readers, reader_points(&part));
-    for role in ROLES {
-        let breaks = breaks(&part, core_from, Side::Readers(role));
+    assert_eq!(started.readers, reader_points(part));
+    for role in roles {
+        let breaks = breaks(part, *core_from, Side::Readers(*role));
         let seen = base.broken(&breaks).expect("each broken rule is seen");
         assert!(!seen.is_empty(), "no {}'s rule was broken", role.name());
         for seen in seen {
@@ -292,5 +298,34 @@ fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
             eprintln!("the broken rule at the {}: {seen}", role.name());
         }
     }
-    an_unrun_reader_is_one_miss(&part, core_from);
+    an_unrun_reader_is_one_miss(part, *core_from);
+}
+
+/// Every reader of a traced run writes whole checkpoints, which load, and
+/// the dumps that first hold one of each role's replay over them, each reader
+/// from its start or its newest usable root part, as does one that holds a
+/// reader's from its start over its own; and those of each role hold through
+/// both checks over the readers ([`holds`]).
+#[test]
+fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
+    on_own_desktop!();
+    let mut names = Names::new("reader-checkpoints");
+    names.ring = READERS_RING;
+    let mut guardian = Guardian::start(&names, &[], None);
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    let kept = RefCell::new(Kept::default());
+    let lacks = |loaded: &Loaded| kept.borrow_mut().takes(loaded);
+    let last = until_whole(&mut client, (ASKS, ROUND), lacks);
+    guardian.end(&names);
+    last.expect("the dumps hold what the checks need");
+    let Kept { shown, unwrapped } = kept.into_inner();
+    eprintln!("{} dumps show the two roles", shown.len());
+    for shown in &shown {
+        holds(shown);
+    }
+    let (whole, core_from) = unwrapped.expect("found among them");
+    replays(&whole, core_from);
+    each_form_is_missed(&whole, core_from);
 }

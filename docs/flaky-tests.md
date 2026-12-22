@@ -25,13 +25,6 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Fix: none; accepted as Notepad's, as NVDA's (Claude, 2026-12-19). A read cut short logs a handled line, "AccessibleChildren answered fewer children than accChildCount", with both counts, so a recurrence is matched to this entry from the log.
 - Why no wait: a capture on 2026-12-19 over 20 openings each of Notepad's Open and Save As dialogs, a message box and the Font dialog found no WinEvent or UI Automation event that reliably follows layout completion (`EVENT_SYSTEM_DIALOGSTART` came before completeness in 10 of 20 Open runs and after it in all 20 Save As runs; creates continued up to 344 ms after), and NVDA hooks none of `DIALOGSTART`, `REORDER` or `CREATE` (`nvda/source/IAccessibleHandler/internalWinEventHandler.py` 34 to 61), so the decision stands.
 
-## The readers' checkpoint test out of time on a loaded machine
-
-- Test: `verbatim-guardian`'s `reader_checkpoints::each_reader_writes_whole_checkpoints_in_a_traced_run`, locally, once on 2026-12-22 while another worktree's build and tests held the processor.
-- How: "after 150 asks and 4 rounds of 25 in 6.3532168s, the last dump lacked a root part of the outpost's after its base".
-- Cause: the rounds end at 5 seconds (`ROUNDS_FOR`, `dumps.rs`), and the outpost's root part comes with about the sixth. Six rounds took 2.3 and 3.5 seconds in the two runs after it; the failed run's asks took about three times as long each, so it was cut at its fourth.
-- Fix: none yet. The bound was set for rounds that took a second or two.
-
 ## A failed launch's copied guardian that cannot be removed
 
 - Test: `verbatim-guardian`'s `logs::a_launch_that_fails_prunes_no_older_launch`, locally, four times on 2026-12-22: at 15:32, twice within ten seconds at 18:18 in two worktrees, and once in 20 runs of it alone.
