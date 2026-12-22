@@ -1,15 +1,14 @@
-//! Finalizing a recording's logs once their processes ended: whether each
-//! that ends early is whole all the same ([`judge_readers`]), and its last
-//! lines, a `cut` where it is short and an `end` with its process's exit
-//! code ([`finalize`]). They are added to the loaded log alone, and no file is
+//! Finalizing a recording's logs once their processes ended: the last lines of
+//! each, a `cut` where it is short and an `end` with its process's exit code
+//! ([`finalize`]). They are added to the loaded log alone, and no file is
 //! changed, so a finalizing that ended half way runs again.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 
-use crate::ids::{Dir, LogId, ObjectId, PipePlace};
+use crate::ids::{LogId, ObjectId};
 use crate::line::{
-    Cut, End, Exit, ExitLine, Got, Kind, Line, Origin, Returned, Sent, StopWhy, Stopped, Typed,
+    Cut, End, Exit, ExitLine, Got, Kind, Line, Origin, Returned, StopWhy, Stopped, Typed,
 };
 use crate::load::{Ending, Log, Numbered};
 use verbatim_windows_calls::api::{Call, ProcessCall};
@@ -33,62 +32,6 @@ pub(crate) fn quit(log: &Log) -> bool {
     };
     // Finalizing's own lines come after it.
     log.lines.iter().rev().take(3).any(quit)
-}
-
-/// Judges the readers of each Core that crashed: nobody then held a reader's
-/// ring as it ended, so its log is whole where it holds the `send` of every
-/// message its Core's log received from it, and short otherwise, whatever its
-/// rest says, since that Core may have saved the rest before the reader's last
-/// lines (`docs/design/recording-by-copying-the-ring.md`, "7. Crashes and
-/// hangs").
-pub fn judge_readers(logs: &mut [Recorded]) {
-    // By generation, each crashed Core's messages received from readers;
-    // none where its own log ends early, which proves nothing.
-    let mut crashed: BTreeMap<NonZeroU32, Option<BTreeSet<PipePlace>>> = BTreeMap::new();
-    for core in logs.iter() {
-        if let LogId::Core { generation, .. } = core.log.id
-            && !quit(&core.log)
-        {
-            let received = core.log.lines.iter().filter_map(|line| {
-                let Kind::Receive(receive) = &line.line.kind else {
-                    return None;
-                };
-                (receive.at.pipe.dir == Dir::ToCore).then_some(receive.at)
-            });
-            let received = core.short.is_none().then(|| received.collect());
-            crashed.insert(generation, received);
-        }
-    }
-    for reader in logs {
-        let LogId::Reader { generation, .. } = reader.log.id else {
-            continue;
-        };
-        let Some(received) = crashed.get(&generation) else {
-            continue;
-        };
-        let Some(received) = received else {
-            reader.short = Some("its Core crashed, and that Core's log ends early".to_owned());
-            continue;
-        };
-        let sent: BTreeSet<PipePlace> = (reader.log.lines.iter())
-            .filter_map(|line| {
-                if let Kind::Send(Sent::Pipe(at)) = &line.line.kind {
-                    Some(*at)
-                } else {
-                    None
-                }
-            })
-            .collect();
-        let of_reader = |at: &&PipePlace| at.pipe.child == reader.log.id;
-        reader.short = (received.iter().filter(of_reader))
-            .find(|at| !sent.contains(at))
-            .map(|at| {
-                format!(
-                    "its Core crashed, having received its message {}, which it lacks",
-                    at.place
-                )
-            });
-    }
 }
 
 /// Adds the last lines of `recorded`, whose process ended with `exit`, at `now`

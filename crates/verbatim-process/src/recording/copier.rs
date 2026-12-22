@@ -2,9 +2,10 @@
 //! it records (`docs/design/recording-by-copying-the-ring.md`, "When the
 //! copier looks").
 //!
-//! It wakes by itself every [`EVERY`], and once as a reader begins to end
-//! ([`Copier::wake`]). No writer wakes it, waits for it or shares a lock with it: it is made from the ring's words alone. It runs
-//! at normal priority, since below it a busy machine could starve it until the
+//! It wakes by itself every [`EVERY`], and once more for a reader that has
+//! written its last line and waits for it ([`Copier::finish`]). No writer wakes
+//! it, waits for it or shares a lock with it: it is made from the ring's words
+//! alone. It runs at normal priority, since below it a busy machine could starve it until the
 //! ring fills. It logs a warning or below, since an error logged in Core posts
 //! an item, whose line takes the recorder's lock. It catches no panic, so one
 //! ends Core or a reader as a panic on any thread that does not catch does
@@ -18,7 +19,8 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-use std::thread::{self, JoinHandle, Thread};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
@@ -34,7 +36,27 @@ const EVERY: Duration = Duration::from_millis(100);
 /// finds this dropped.
 pub struct Copier<W> {
     copying: Arc<Copying<W>>,
-    thread: Thread,
+    ask: Sender<Sender<()>>,
+}
+
+/// The copier's waits: each ends at its time, or as its process asks for a
+/// look. An asker is told as the look after its asking ends.
+struct Waits {
+    asked: Receiver<Sender<()>>,
+    looking: Option<Sender<()>>,
+}
+
+impl Waits {
+    fn wait(&mut self) {
+        if let Some(asker) = self.looking.take() {
+            // One that no longer waits is gone.
+            let _ = asker.send(());
+        }
+        self.looking = match self.asked.recv_timeout(EVERY) {
+            Ok(asker) => Some(asker),
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => None,
+        };
+    }
 }
 
 impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
@@ -58,28 +80,32 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
         let copying = Arc::new(Copying::from_newest(ring));
         let path = logs.join(frames_file(log));
         let copied = Arc::clone(&copying);
+        let (ask, asked) = channel();
+        let mut waits = Waits {
+            asked,
+            looking: None,
+        };
         let thread = thread::Builder::new()
             .name("copier".to_owned())
             .spawn(move || {
                 let make = || File::create_new(&path);
-                if let Some(why) = copy(copied, make, || thread::park_timeout(EVERY)) {
+                if let Some(why) = copy(copied, make, move || waits.wait()) {
                     log::warning!(
                         Category::Recording,
                         path = %path.display(), %why, "this process's recording ends here"
                     );
                 }
             })?;
-        let copier = Self {
-            copying,
-            thread: thread.thread().clone(),
-        };
+        let copier = Self { copying, ask };
         Ok((copier, thread))
     }
 
-    /// Has it look now, and waits for nothing: a reader's end, which nobody
-    /// may be left to save the ring of ("7. Crashes and hangs").
-    pub fn wake(&self) {
-        self.thread.unpark();
+    /// Has it copy all the ring holds now, and waits until it has, its copying
+    /// has ended or its thread has, or for `bound`: a reader's end, whose ring
+    /// nobody may be left to save ("7. Crashes and hangs"). Whether it has.
+    pub fn finish(&self, bound: Duration) -> bool {
+        let (asker, looked) = channel();
+        self.ask.send(asker).is_ok() && looked.recv_timeout(bound).is_ok()
     }
 
     /// Why the copying ended, or `None` while it goes on: a few loads, with no
@@ -130,16 +156,42 @@ mod tests {
             memory.recorder.clock(us);
         }
         assert_eq!(copier.ended(), None);
-        copier.wake();
+        assert!(copier.finish(Duration::from_secs(10)));
+        let read = |name: String| std::fs::read(folder.join(name)).unwrap();
+        let copied = load_frames(id, &read(frames_file(id)), None).unwrap();
+        let FramesLog::Loaded { log, .. } = copied else {
+            panic!("its start is in");
+        };
+        assert_eq!(log.log().lines, memory.log().unwrap().lines, "no rest");
+        for us in 1000..2000 {
+            memory.recorder.clock(us);
+        }
         drop(copier);
         thread.join().unwrap();
         save_rest(&reader(), &folder, id).unwrap();
-        let read = |name: String| std::fs::read(folder.join(name)).unwrap();
         let (file, rest) = (read(frames_file(id)), read(rest_file(id)));
         let FramesLog::Loaded { log, short } = load_frames(id, &file, Some(&rest)).unwrap() else {
             panic!("its start is in");
         };
         assert_eq!(short, None);
         assert_eq!(log.log().lines, memory.log().unwrap().lines);
+    }
+
+    /// A reader whose copying ended, here as its file could not be made, does
+    /// not wait for a look that will not come.
+    #[test]
+    fn a_copying_that_ended_answers_at_once() {
+        let id = LogId::Guardian;
+        let folder = TempFolder::new("copier-ended");
+        std::fs::write(folder.join(frames_file(id)), "another's").unwrap();
+        let section = Section::new(2 << 20).unwrap();
+        let (sink, store) = ring(section.map().unwrap(), SLOT_BYTES).unwrap();
+        let _memory = Memory::teeing(id, Box::new(sink), Box::new(store)).unwrap();
+        let reader = RingReader::of(section.map().unwrap()).unwrap();
+        let (copier, thread) = Copier::start_copying(reader, &folder, id).unwrap();
+        // With no bound, a wait that nothing answers would not end.
+        assert!(!copier.finish(Duration::MAX));
+        assert!(matches!(copier.ended(), Some(Ended::File(_))));
+        thread.join().unwrap();
     }
 }

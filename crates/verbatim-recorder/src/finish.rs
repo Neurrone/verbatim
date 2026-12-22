@@ -19,7 +19,7 @@ use verbatim_recording::account::{
 };
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::extra::Extra;
-use verbatim_recording::finalize::{Recorded, exit_codes, finalize, judge_readers};
+use verbatim_recording::finalize::{Recorded, exit_codes, finalize};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Exit;
 use verbatim_recording::load::{Dumped, Folder, FramesLog, frames_logs, load_recorded, process_of};
@@ -189,7 +189,6 @@ fn finalize_logs(
         };
         outcomes.insert(id, left);
     }
-    judge_readers(&mut logs);
     let codes = exit_codes(logs.iter().map(|recorded| &recorded.log));
     let now = verbatim_process::clock::now_us();
     let logs = logs.into_iter().map(|recorded| {

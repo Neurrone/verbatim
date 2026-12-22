@@ -5,7 +5,9 @@
 
 use std::num::NonZeroU32;
 use std::path::PathBuf;
+use std::time::Instant;
 
+use verbatim_control::client::Client;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::closes::closes;
 use verbatim_recording::ids::{LogId, ReaderRole};
@@ -16,6 +18,7 @@ use verbatim_recording_db::{DATABASE, files, load};
 use verbatim_scenario_replay::whole::{Checked, check};
 use verbatim_windows_calls::api::{Call, MenuCall, ProcessCall};
 
+use super::dumps::ask;
 use super::low::launched_after;
 use super::{Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
 
@@ -55,12 +58,12 @@ const CRASHED: u32 = 0xC000_0005;
 /// Whether `log`'s process ended by itself, by its exit code, and that what its
 /// threads end with says so too: a reader ended its loops first, its root by
 /// Core's end of the pipe and every other told to; and a process that was killed
-/// or crashed ended none. None where its exit says neither: that of a reader
-/// Core did not live to read, or one that Core's crash cut in a frame. The last
-/// of what a reader left `alone` ended with may be missing, since its Core
-/// crashed, and nobody saves what a reader writes after its last look.
-fn ended_its_loops(log: &Log, alone: bool) -> Option<bool> {
+/// or crashed ended none. A reader Core did not live to read the exit of ended
+/// by itself where its log holds its last line, and none says otherwise. None
+/// too of a process ended by a code of its own.
+fn ended_its_loops(log: &Log) -> Option<bool> {
     let mut ends = closes(log);
+    let quits = |main: &[String]| main.last().is_some_and(|end| end == "Quit");
     let Ending::Finalized { exit } = log.ending else {
         panic!("{} has no end: {:?}", log.id, log.ending);
     };
@@ -71,6 +74,7 @@ fn ended_its_loops(log: &Log, alone: bool) -> Option<bool> {
             return Some(false);
         }
         Exit::Code(0) => {}
+        Exit::Unknown if ends.get(threads::MAIN).is_some_and(|main| quits(main)) => {}
         Exit::Code(_) | Exit::Unknown => return None,
     }
     if let LogId::Core { .. } = log.id {
@@ -83,14 +87,6 @@ fn ended_its_loops(log: &Log, alone: bool) -> Option<bool> {
         "Quit",
     ];
     let main = ends.remove(threads::MAIN).unwrap_or_default();
-    if alone {
-        let begins = |ends: &[String], all: &[&str]| {
-            ends.len() <= all.len() && ends.iter().zip(all).all(|(end, one)| end == one)
-        };
-        let theirs = ends.values().all(|ends| begins(ends, &["Ended"]));
-        assert!(begins(&main, &whole) && theirs, "{main:?} {ends:?}");
-        return Some(true);
-    }
     let last: Vec<_> = log
         .lines
         .iter()
@@ -112,20 +108,8 @@ fn ended_its_loops(log: &Log, alone: bool) -> Option<bool> {
 /// [`ended_its_loops`] holds it to.
 fn ended(whole: &Folder, is: fn(&LogId) -> bool) -> (usize, usize) {
     let logs = whole.logs.iter().filter(|log| is(&log.id));
-    let alone = |log: &&Log| {
-        let LogId::Reader { generation, .. } = log.id else {
-            return false;
-        };
-        let its = |id: &LogId| matches!(id, LogId::Core { generation: n, .. } if *n == generation);
-        let core = whole.logs.iter().find(|core| its(&core.id));
-        core.expect("its Core's log").ending
-            != Ending::Finalized {
-                exit: Exit::Code(0),
-            }
-    };
-    let (clean, cut): (Vec<bool>, Vec<bool>) = logs
-        .filter_map(|log| ended_its_loops(log, alone(&log)))
-        .partition(|clean| *clean);
+    let (clean, cut): (Vec<bool>, Vec<bool>) =
+        logs.filter_map(ended_its_loops).partition(|clean| *clean);
     (clean.len(), cut.len())
 }
 
@@ -239,6 +223,47 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
     }
 }
 
+/// Core is killed in a recorded run just after it took a message from each of
+/// its readers: each reader's log goes on to its last line, though no Core was
+/// left to save it, and the recording replays.
+#[test]
+fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() {
+    on_own_desktop!();
+    let names = Names::new("recorded-kill");
+    let folder = recorded(&names, None, |guardian| {
+        let core = guardian.core_started();
+        guardian.expect_once("Core is ready");
+        let core = ProcessHandle::open(core, Access::WatchAndEnd).expect("it opens");
+        let client = Client::connect_pipe_named(&names.control);
+        ask(
+            &mut client.expect("Core's control pipe"),
+            1,
+            Instant::now() + bound(),
+        );
+        core.terminate(KILLED).expect("Core ends");
+        guardian.core_started();
+        // Core's own line, in no fixed order with the guardian's of its start.
+        guardian.expect_once(" core-2 info processes [-] Core is ready");
+    });
+    let whole = loaded(&folder);
+    let cuts = whole.logs.iter().flat_map(|log| {
+        let cuts = log.lines.iter().filter_map(|line| match &line.line.kind {
+            Kind::Cut(cut) => Some(format!("{}: {cut:?}", log.id)),
+            _ => None,
+        });
+        cuts.collect::<Vec<_>>()
+    });
+    assert_eq!(cuts.collect::<Vec<_>>(), Vec::<String>::new());
+    assert_eq!(ended(&whole, is_core), (1, 1));
+    let readers = whole.logs.iter().filter(|log| is_reader(&log.id)).count();
+    assert_eq!(
+        ended(&whole, is_reader),
+        (readers, 0),
+        "each to its last line"
+    );
+    replays(&names, whole, &[1, 2]);
+}
+
 /// Every listener of a recorded run panics at its first turn, contained, then
 /// crashes, and Core replaces the first: the recording, with each crashed
 /// listener's pipe's end and exit in it, its panic the last thing its root's
@@ -288,7 +313,7 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
             ..
         } = log.id
         {
-            assert_eq!(ended_its_loops(log, false), Some(false), "{}", log.id);
+            assert_eq!(ended_its_loops(log), Some(false), "{}", log.id);
             let root = &closes(log)[threads::MAIN];
             assert_eq!(root, &["a panic caught by start fault"], "{}", log.id);
         }

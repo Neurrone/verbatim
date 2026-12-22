@@ -490,19 +490,15 @@ impl<S: Served> Shell<S> {
             Some(turns) => turns.over(&over),
             None => Carrier::<carrier::Start>::of(self.recorder).over(&over),
         };
-        // Nobody saves the rest of a reader whose Core has crashed, so its
-        // copier is woken now rather than when its next look is due.
-        if let Some(copier) = &self.copier {
-            copier.wake();
-        }
         #[cfg(test)]
         assert!(
             !verbatim_faults::hit(verbatim_faults::Fault::ReaderEndPanics, &()),
             "a reader's main thread panics in its clean end at its fault point"
         );
         if let Ending::Defect(_) = ending {
-            let _held = (held, self);
             log::finish(verbatim_recording::recorder::quit());
+            finish_copying(self.copier.as_ref());
+            let _held = (held, self);
             end_without_detach(code);
         }
         let mut threads: Vec<WorkerThread> = std::mem::take(&mut self.ended)
@@ -528,8 +524,23 @@ impl<S: Served> Shell<S> {
         }
         drop(hooks);
         log::finish(verbatim_recording::recorder::quit());
+        finish_copying(self.copier.as_ref());
         let _held = held;
         end_without_detach(code)
+    }
+}
+
+/// How long a reader waits for its copier's last look: what a stuck disk adds to
+/// its end.
+const COPIED_WITHIN: Duration = Duration::from_secs(1);
+
+/// Waits until `copier` has copied the reader's last line, since nobody may be
+/// left to save it: a reader of a Core that crashed ends after it.
+fn finish_copying(copier: Option<&Copier<View>>) {
+    if let Some(copier) = copier {
+        // Where it does not finish in time, the reader's parent saves the rest,
+        // or the log ends early and says so.
+        let _finished = copier.finish(COPIED_WITHIN);
     }
 }
 
