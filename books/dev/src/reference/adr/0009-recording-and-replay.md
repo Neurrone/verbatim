@@ -12,7 +12,7 @@ A bug found in a live run, by a scenario or by a user, should reproduce without 
 
 - **A world server**: a model of each application's state over time, answering any call from recorded snapshots by staleness rules. Rejected: it modelled, in a large crate with its own rules, what a recording of Verbatim's own run answers by the run itself. It saved a re-recording in two cases only, a read made one world input later and a key decided otherwise, and a re-recording is one live run by one command.
 - **A separate recorder that reads around events by its own policy.** Rejected: it guesses what Verbatim will ask, which ADR 0008 rejected.
-- **Answering calls by their order per thread, as a record-and-replay debugger does.** Rejected: any reordered, regrouped or dropped step forces a re-recording, so the corpus breaks on every change to Core's batches.
+- **A second schedule, in which an old recording tests a changed build that sends more, fewer or reordered messages.** Rejected (2026-12-22): it would have to predict when each message arrives and which recorded answer a changed call gets, where the point of a recording is that what happened is read from it. Such a change is recorded again, by one live run and one command.
 - **Recording above the parse, the readers' typed answers.** Rejected: a misreading in the parse could not be found at replay. Recording the raw answer below the parse re-runs the parse.
 - **A stand-in for each shell in the replay.** Rejected for a neutral half over a trait of recorded raw calls, which the replay runs as the product does, so the stand-ins cannot drift from the shells.
 - **Recording by hand at each call site.** Rejected: a forgotten site is a silent gap. One API trait per boundary, recorded by one decorator, makes an unrecorded input fail to compile.
@@ -24,11 +24,12 @@ How each works is [Recording and replay](../../explanation/design/recording.md).
 
 - **What is recorded**: every value that reaches Verbatim from outside, raw, below the parse; every hand-off between Verbatim's threads and processes, by its content once; every reducer's inputs in take order. The synthesizer's audio is not recorded. (2026-12-09)
 - **One typed raw trait per boundary**, recorded by a decorator and replayed by one implementation; only `Recorded<A>` can write an input line. (Claude, 2026-12-11)
-- **Matching** by process, kind, arguments, epoch and maker, the k-th by the k-th; a call with no answer is a miss, never a default. (Claude, 2026-12-09)
-- **One test replay that never stops early**, listing each miss; CI fails a scenario on any miss or speech difference. (Claude, 2026-12-09)
+- **Matching** within the turn: a call is answered by the first recorded call ahead in its thread's turn that is equal to it, never across the arrival of another input; a call with no answer is a miss, never a default. (Claude, 2026-12-22)
+- **One replay, in the recorded order.** It lists each miss and goes on where it can; any miss or speech difference fails the scenario. A reader's changed content in the same place is tested through to Core's speech. (Claude, 2026-12-22)
+- **A change that adds, drops or reorders messages** is recorded again, never replayed over the old recording. (2026-12-22)
 - **Any speech difference, rewording included, forces a fresh recording**, and is reported. (2026-12-09)
 - **Remote programs** are re-run from their cutting to their decoding; one the current build builds otherwise is a miss. (2026-12-09)
-- **The completeness check**: the test replay over a live run's own recording, with the same build, says exactly what the live run said. (Claude, 2026-12-09)
+- **The completeness check**: the replay over a live run's own recording, with the same build, says exactly what the live run said. (Claude, 2026-12-09)
 - **Enabling** by `--record <level>` and `--record-folder <path>` only, levels `detailed` and `video`, no size cap and no default folder; the suite runs at `video`. (2026-12-09)
 - **No thread is added** but one segment thread per process; the hook's and the audio thread's records go through rings of their own. (2026-12-09)
 - **One recording process**, `verbatim-recorder.exe`, started by the guardian only when recording is on, owns the recording and outlives the guardian until it is done; finalizing seals every log into one database. (2026-12-09)
@@ -39,7 +40,7 @@ How each works is [Recording and replay](../../explanation/design/recording.md).
 - **The trace while recording** goes into the recording's log, not its ring. (2026-12-09)
 - **No zip**: a recording is a folder until the user-facing design. (Claude, 2026-12-09)
 - **Extension hosts** record into their own subfolder, with each module's bytes. (2026-12-09)
-- **The speech side and the mixer** are not re-run until the speech reducer makes them one; a stand-in answers Core's speech with Verbatim's recorded lengths. (Claude, 2026-12-11)
+- **The speech side and the mixer** are not re-run until the speech reducer makes them one; what Core hears of its speech is taken from the recording. (Claude, 2026-12-22)
 - **No compatibility for old recordings**: a format change ships a one-way converter run once over the corpus. (2026-12-09)
 
 ## Limits

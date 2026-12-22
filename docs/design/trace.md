@@ -176,8 +176,6 @@ Sequences:
 - **A key passed while Core is stale, around a checkpoint.** The hook loads Core's busy stamp, finds Core stale and passes `x`, recording the stamp and counter in its `key` line. Core's quiet turn writes its root part. From that checkpoint, the replay takes `x`'s decision from its line. From the start checkpoint, the replay's `KeyDecider` decides it again from the recorded stamp, never from one the replay computes.
 - **A classic window after a reader's checkpoint.** A worker that kept window 0x40 as classic writes its part, which holds 0x40 with its owning thread. Its next read of 0x40 runs by calls; the replay from the reader's start, which kept 0x40 too, and a worker restored from the part, which holds it, make the same calls, which the recording holds.
 
-**Epochs.** The recorded and the replayed epoch ([the recording](../../books/dev/src/explanation/design/recording.md), "Epoch") are both counted from each process's start point, the first line of its loaded log.
-
 ### Every input, recorded where it is read
 
 | Input | How it crosses | Recorded as | Added |
@@ -193,7 +191,7 @@ Sequences:
 | Speech progress and the synthesizer | threads in Core, the host's pipe | `speech`, `synth`, the `send` of `Item::Spoke` | nothing |
 | The checkpoint decision | the recorder's count, read by the live shell | nothing: the replay never decides one | nothing |
 
-A recorded run loses no line: its writers wait for the next segment, and a loss ends the log with why ([the recording](../../books/dev/src/explanation/design/recording.md), "Where a line is written"). In a trace a process's exact replay stops at a `gap`.
+A recorded run loses no line: its writers wait for the next segment, and a loss ends the log with why ([the recording](../../books/dev/src/explanation/design/recording.md), "Where a line is written"). In a trace the replay lists a `gap` as a miss and goes on.
 
 ### Recording from a running Verbatim
 
@@ -417,8 +415,8 @@ Section 3 gives the hand-offs around start points. These are the dumps':
 - **`saved` round trips**: two references to one object share it after a restore, every drop token answers once after a restore, and a `Core` with a running job yields no `Quiet` token.
 - **The tear test**: a copy over a word source that lets the test run writer appends between individual word loads, at every position of a few-word ring, for the ring and a slot. It runs on x64 and on `ci-arm64`.
 - **The tee test**, an integration test: a real traced process's `Recorder` writes through a sink that tees into `Memory` and into a ring; the dump's loaded logs equal `Memory`'s, and wrapped, they load after the overwritten numbers and start at a checkpoint. Each check is shown failing on a ring broken on purpose.
-- **The checkpoint check**, over every recording the test replay runs: at each quiet turn, every reducer is restored from its own saved state and must go on with the same outputs. The replaced reducer is forgotten (`std::mem::forget`), a test's leak, so none of its tokens answers: an `Open`'s `stray` would fail the test, and a `Reply` would answer twice.
-- **The start-at-each-checkpoint check**, over every recording the test replay runs: for each checkpoint, the loader loads the log as if the window began there, the replay runs from its start points, and the speech after it must equal the whole replay's speech after the same point. Shown failing once on a rule broken on purpose: delivering a hand-off taken before its receiver's start point. It runs over Core's checkpoints and over the readers'. Recordings are real, so it covers only the sequences they hold.
+- **The checkpoint check**, over every recording the replay runs: at each quiet turn, every reducer is restored from its own saved state and must go on with the same outputs. The replaced reducer is forgotten (`std::mem::forget`), a test's leak, so none of its tokens answers: an `Open`'s `stray` would fail the test, and a `Reply` would answer twice.
+- **The start-at-each-checkpoint check**, over every recording the replay runs: for each checkpoint, the loader loads the log as if the window began there, the replay runs from its start points, and the speech after it must equal the whole replay's speech after the same point. Shown failing once on a rule broken on purpose: delivering a hand-off taken before its receiver's start point. It runs over Core's checkpoints and over the readers'. Recordings are real, so it covers only the sequences they hold.
 - **Integration tests over real processes**: a traced child that faults on purpose leaves a dump holding its section and Core's, which `load_dump` loads, with its panicking-input file beside it; the guardian's Core-fault test leaves a `core-*` folder beside the `.dmp`, whose panicking-input file names the request that panicked; `DumpRecorder` answers a path.
 - **End-to-end**: `dump_in_notepad`, caret keys in Notepad with `check dump`: Verbatim traced on a small debug ring so it wraps and checkpoints, and a `DumpRecorder` at its end. The dump's replay from its checkpoints must say what the live run said after them.
 
@@ -434,7 +432,7 @@ In landing order. Each step lands with its review, `cargo xtask ci` and GitHub's
 | Core's state refactor | section 2's refactor: one root, `Queue` split, `ChildFacts` gone, `OwedRecordingMessage`, the limiter's `Rc<Heard>` replaced by places | `verbatim-core-rewrite` | 13 |
 | Core's records saved | the `saved` module and its tests, `Watcher`, `Core::save` with `Quiet`, the derives, `peer_property_set!`. One commit per Core folder | `verbatim-core-rewrite`, `verbatim-protocol`, `verbatim-model` and the model crates Core's records hold | 50 |
 | Core's checkpoints written | the `checkpoint` kind, the count, `ThreadStart` in `Log`, each part's next object id, the store's reset; Core's shell's decision and root part with its shell facts; a key's `take` holding its `HookedKey`. Part size and time measured | `verbatim-recording`, `verbatim-recording-line`, `verbatim-core-shell`, `verbatim-input` | 12 |
-| Core replayed from a start point | the loader's checkpoint choice (blobs and content lines held), Core's restore with its shell facts, its part-less threads at its start point, keys from their `take` lines after a checkpoint and the stand-in's `HookedKey` compared from the start one, no departure where the sender is not replayed, epochs from the start point, the checkpoint check and the start-at-each-checkpoint check over Core | `verbatim-scenario-replay` | 9 |
+| Core replayed from a start point | the loader's checkpoint choice (blobs and content lines held), Core's restore with its shell facts, its part-less threads at its start point, keys from their `take` lines after a checkpoint and the stand-in's `HookedKey` compared from the start one, no departure where the sender is not replayed, the checkpoint check and the start-at-each-checkpoint check over Core | `verbatim-scenario-replay` | 9 |
 | The readers' checkpoints | two commits landed together: the crew's `quiet()`, the root's saved form, the derives, the caches saved in a worker's part, `Hooks::start` returning its hooks; then the reader shell's decision and its root, worker and registration parts as unstamped items. The checkpoint rate in `fast_keys_in_notepad` measured | `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`; then `verbatim-live` | 26 |
 | The readers replayed from a start point | worker and registration parts restored, `World` seeded through `hooked` and `handled`, the fallbacks of a reader's `receive` and of the items its root takes, both checks over the readers | `verbatim-scenario-replay` | 8 |
 | The common window | `load_dump_folder`, the cut and `Ending::Cut`; the replay judging what was in flight and a last turn by it | `verbatim-recording`, `verbatim-scenario-replay` | 6 |
@@ -442,7 +440,7 @@ In landing order. Each step lands with its review, `cargo xtask ci` and GitHub's
 
 About 172 files in all, of which the saved records' derives are about 45 one-line changes in Core. The ring, tracing and dumps do not depend on the state refactor and land first, since containment's two waiting parts need the dumps and the refactor touches only Core's crate; saving Core's records needs the refactor; and the readers' checkpoints and replay come after Core's replay from a start point, so Core's checkpoints and the start-point rule are proven first (Claude, 2026-12-20).
 
-Then the docs: the recording's "The trace", its limits 10 and 11 (11 then true of traced runs too), and "Epoch" counted from a start point; containment's "Decided" trigger; [ADR 0010](../../books/dev/src/reference/adr/0010-the-guardian.md)'s Core page; the control protocol's `DumpRecorder`; `docs/flaky-tests.md`'s "keeps no input ring".
+Then the docs: the recording's "The trace", its limits 10 and 11 (11 then true of traced runs too); containment's "Decided" trigger; [ADR 0010](../../books/dev/src/reference/adr/0010-the-guardian.md)'s Core page; the control protocol's `DumpRecorder`; `docs/flaky-tests.md`'s "keeps no input ring".
 
 Size: NVDA has no counterpart; it keeps a log and a minidump (`nvda/source/utils/_crashHandler.py`, `crashHandler`), not an input trace.
 
