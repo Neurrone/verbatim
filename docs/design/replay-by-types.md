@@ -133,7 +133,7 @@ Each process is judged by its own log, and the replay of a thread stops at its l
 
 - **The next line is it:** the replay goes on.
 - **The next line is another:** a miss, and that thread's replay stops there.
-- **There is no next line:** a note, and that thread's replay stops there. A dump's cut, a kill, a crash and a power loss are one case, and no reader of a log asks which it was.
+- **There is no next line:** a note, and that thread's replay stops there. A dump's cut, a kill, a crash, a power loss and a quit under a callback still running are one case, and no reader of a log asks which it was.
 
 A note fails nothing (Claude, 2026-12-22). A thread that ended its loop wrote `over`, so anything more than its log holds comes before that line and is a miss. A thread with no `over` was still at work as its process ended.
 

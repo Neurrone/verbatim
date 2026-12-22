@@ -7,6 +7,7 @@ use std::convert::Infallible;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use verbatim_control::plane::{Answer, Responder};
 use verbatim_control::protocol::ReplyPayload;
@@ -38,6 +39,10 @@ pub(super) type Records = Recording<Option<OwnCopying>, Responder>;
 #[derive(Debug)]
 pub struct OwnCopying(Own);
 
+/// How long the dump thread waits for Core's copier to look at a stop: what a
+/// stuck disk adds to the stop's answer.
+const COPIED_WITHIN: Duration = Duration::from_secs(1);
+
 /// How far [`OwnCopying`] is.
 #[derive(Debug)]
 enum Own {
@@ -48,13 +53,26 @@ enum Own {
         broken: u64,
     },
     /// It ended before Core, which has asked itself for the recording's stop.
-    Ended { _copier: Copier<View> },
+    Ended { copier: Copier<View> },
 }
 
 impl OwnCopying {
     /// Begun with Core's log, by `copier`.
     pub(super) const fn from_start(copier: Copier<View>) -> Self {
         Self(Own::Copies { copier, broken: 0 })
+    }
+
+    /// Waits, on the thread that saves, until the copier has looked, so that
+    /// Core's file is there for its rest to follow, however soon a stop comes
+    /// after its start. A copying that has ended makes none.
+    fn finish(&self) {
+        let (Own::Copies { copier, .. } | Own::Ended { copier }) = &self.0;
+        if copier.ended().is_none() && !copier.finish(COPIED_WITHIN) {
+            log::warning!(
+                Category::Recording,
+                "Core's copier gave no last look for the stop"
+            );
+        }
     }
 
     /// Why Core's recording has ended before Core, where it has and this was not
@@ -302,8 +320,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         sound_file(&path(folder), self.launcher.generation())
     }
 
-    /// The sound file is closed, and Core's own rest saved first, whose `copying`
-    /// ends there, then each reader's, those closing among them.
+    /// The sound file is closed, and Core's own rest saved first, once its copier
+    /// has looked, whose `copying` ends there, then each reader's, those closing among them.
     pub(super) fn save(&mut self, folder: &Utf16, copying: Option<OwnCopying>) {
         let saving = Arc::new(Saving {
             inbox: self.inbox.outside(),
@@ -330,6 +348,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             let (saving, folder) = (Arc::clone(&saving), Arc::clone(&folder));
             let copying = copying.take();
             self.dumps.save(traced, move |traced| {
+                if let Some(own) = &copying {
+                    own.finish();
+                }
                 let saved = traced.save_stopped(&folder);
                 drop((copying, saving));
                 saved
@@ -345,8 +366,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             && let Some(why) = copying.as_ref().and_then(|own| own.ended(self.recorder))
         {
             *copying = copying.take().map(|OwnCopying(own)| match own {
-                Own::Copies { copier, .. } | Own::Ended { _copier: copier } => {
-                    OwnCopying(Own::Ended { _copier: copier })
+                Own::Copies { copier, .. } | Own::Ended { copier } => {
+                    OwnCopying(Own::Ended { copier })
                 }
             });
             log::warning!(Category::Recording, %why, "Core's recording ended before Core");

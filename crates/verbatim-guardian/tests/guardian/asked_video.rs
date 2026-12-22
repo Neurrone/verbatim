@@ -229,8 +229,6 @@ fn a_video_has_the_sound_of_its_recording() {
     });
     assert_eq!(video, VideoOf::Running);
     asker.works(1);
-    // A stop before Core's copier has made its file leaves Core no log.
-    copied(&second, &core);
     let short = asker.stops();
     assert_eq!(of_video(&short).first(), Some(&sound.as_str()), "{short:?}");
     assert!(

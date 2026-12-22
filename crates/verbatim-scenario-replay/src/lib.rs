@@ -416,7 +416,7 @@ impl Replay {
         }
         // Core's log may lack the turn that sent it: one a dump's window lost,
         // before those it holds, or one after its end.
-        if message.is_some() || self.unmade(at) {
+        if message.is_some() || self.unmade(at) || self.before_core(turn.time) {
             self.past_core.remove(&turn.process);
         } else {
             self.past_core.insert(turn.process);
@@ -432,6 +432,15 @@ impl Replay {
             None => reader.read(read, receive.item.text().as_bytes()),
         };
         self.written(turn.process, written);
+    }
+
+    /// Whether `time` is before the first line of Core's window, where Core's log
+    /// lacks lines before it.
+    fn before_core(&self, time: u64) -> bool {
+        let mut processes = self.processes.iter();
+        let core = processes.find(|process| matches!(process.id, LogId::Core { .. }));
+        let first = core.and_then(|core| core.lines.get(core.window_start()?));
+        first.is_some_and(|first| time < first.t)
     }
 
     /// Lists the message at `at`, which its receiver takes now and its replayed

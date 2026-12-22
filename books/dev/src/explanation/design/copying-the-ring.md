@@ -58,7 +58,7 @@ Core asks the guardian, which makes the folder and starts the recording process.
 
 ## Stopping
 
-1. Core's dump thread saves Core's own rest, then every live reader's. Core's sound file, where the recording has a video, is closed meanwhile by its own writer.
+1. Core's dump thread has Core's copier look once more, for at most 1 second (`COPIED_WITHIN`), so that Core's file is there however soon the stop comes after the start. It then saves Core's own rest, then every live reader's. A reader stopped before its copier made its file has no log, and the answer names it. Core's sound file, where the recording has a video, is closed meanwhile by its own writer.
 2. When each rest is written or has failed and the sound file is closed, Core says "Recording stopped", tells each reader to stop, and sends the guardian `StopRecording`. Core's own thread waits for none of it.
 3. The guardian's dump thread saves the guardian's rest, then signals the recording process, which joins the video and seals. Core answers the client.
 

@@ -6,11 +6,13 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
-use verbatim_recording::line::{Gap, Kind, Line};
+use verbatim_recording::line::{Gap, Kind, Line, Sent};
+use verbatim_recording::load::Lacks;
 use verbatim_recording::memory::Memory;
 
-use super::lost;
+use super::{Options, Replay, Turn, lost};
 use crate::judge::Judge;
+use crate::parts::split;
 use crate::recording::Process;
 
 /// A process whose log a recorder wrote one clock read into.
@@ -145,4 +147,59 @@ fn a_message_a_readers_root_never_read_is_a_miss_unless_lines_were_lost() {
     let passed = found(&[5, 7], false);
     assert_eq!(passed.len(), 1, "{passed:?}");
     assert_eq!(found(&[5, 7], true), Vec::<String>::new());
+}
+
+/// A reader's message that Core's log does not hold is past its end where the log
+/// ends before it, and not where a window begins after it: the reader is then held
+/// to what Core holds as the replay ends.
+#[test]
+fn a_message_from_before_cores_window_is_not_past_its_end() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../verbatim-core-rewrite/src/features/editable_text/scenarios/text_box_caret")
+        .join(verbatim_recording_db::DATABASE);
+    let folder = verbatim_recording_db::load(&path).unwrap();
+    let part = split(folder).unwrap().parts.remove(0);
+    let core = part.core().clone();
+    let mut replay = Replay::new(part, Options::default()).unwrap();
+    let of_core = |process: &Rc<Process>| process.id == core.id;
+    let at_core = replay.processes.iter().position(of_core).unwrap();
+    let is_receive = |line: &Line| matches!(line.kind, Kind::Receive(_));
+    let (process, place) = replay
+        .processes
+        .iter()
+        .enumerate()
+        .filter(|(process, _)| *process != at_core)
+        .find_map(|(process, log)| Some((process, log.lines.iter().position(is_receive)?)))
+        .unwrap();
+    let line = replay.processes[process].lines[place].clone();
+    let Kind::Receive(receive) = &line.kind else {
+        unreachable!("found as one");
+    };
+    let verbatim_recording::line::Origin::Thread(thread) = line.th else {
+        panic!("a thread's line");
+    };
+    let turn = Turn {
+        time: line.t,
+        process,
+        place,
+        thread,
+    };
+    let sends = |line: &&verbatim_recording::load::Numbered| matches!(&line.line.kind, Kind::Send(Sent::Pipe(at)) if *at == receive.at);
+    let sent = core.lines.iter().find(sends).unwrap().n;
+    let mut past = |ends: bool| {
+        let mut log = core.clone();
+        if ends {
+            log.lines.retain(|line| line.n < sent);
+        } else {
+            log.lines.retain(|each| each.line.t > line.t);
+            let count = log.lines[0].n.get() - 1;
+            let first = NonZeroU64::MIN;
+            log.lacks = Some(Lacks { first, count });
+        }
+        replay.processes[at_core] = Rc::new(Process::of(log));
+        replay.receive(turn, receive);
+        replay.past_core.contains(&process)
+    };
+    assert!(past(true), "Core's log ends before the message");
+    assert!(!past(false), "Core's window begins after the message");
 }

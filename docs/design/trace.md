@@ -1,6 +1,6 @@
 # The crash trace
 
-Status: reviewed and ready to build, in [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay", in the order of "Build steps". It covers the skeleton's trace items and two parts of [containment](containment.md) that wait for its dumps: a native crash in each reader leaving its trace window, and the panicking input written beside the dump. The rulings it builds on are under "Decisions". No speech changes in any sequence.
+Status: built, in [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay", in the order of "Build steps". It covers the skeleton's trace items and two parts of [containment](containment.md) that wait for its dumps: a native crash in each reader leaving its trace window, and the panicking input written beside the dump. The rulings it builds on are under "Decisions". No speech changes in any sequence.
 
 Every claim about the code was checked with a grep on main at 97ef3b1db.
 

@@ -380,8 +380,6 @@ fn a_crash_leaves_a_recording_running_and_a_stop_begun_ends_it() {
     assert!(!account.contains(&format!("core-{third}-3")), "{account}");
     assert_eq!(asker.refused(Request::StopRecording), NOT_RECORDING);
     let again = asker.starts("again");
-    // A stop before its copier wrote its file's start has its log named as empty.
-    copied(&again, &format!("core-{third}-3"));
     asker.stops();
     of(&loaded(&again), &format!("core-{third}-3"));
     guardian.end(&names);
@@ -401,7 +399,6 @@ fn a_recording_whose_core_copies_no_more_stops_by_itself() {
     let mut ends_early =
         |asker: &mut Asker, name: &str, end: &mut dyn FnMut(&mut Asker) -> String| {
             let folder = asker.starts(name);
-            copied(&folder, &format!("core-{core}-1"));
             assert_eq!(heard(&said), "Recording enabled");
             assert_eq!(end(asker), "Recording stopped");
             let sealed = guardian.expect("the recording that ended early");
@@ -411,6 +408,8 @@ fn a_recording_whose_core_copies_no_more_stops_by_itself() {
             assert_eq!(asker.refused(Request::StopRecording), NOT_RECORDING);
         };
     ends_early(&mut asker, "overrun", &mut |asker| {
+        // One held before it made its file leaves Core no log.
+        copied(&asker.folder("overrun"), &format!("core-{core}-1"));
         let _held = Held::thread(core, "copier");
         let until = Instant::now() + bound();
         loop {
