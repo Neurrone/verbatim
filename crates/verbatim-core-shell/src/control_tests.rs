@@ -552,7 +552,7 @@ impl Devices for Noting {
             ExitSound::NotHeard => {
                 // The answer of a sound whose end does not come.
                 let (_unanswered, answer) = std::sync::mpsc::channel::<()>();
-                let left = until.saturating_duration_since(std::time::Instant::now());
+                let left = until.saturating_duration_since(crate::tests::instant());
                 let heard = answer.recv_timeout(left);
                 assert_eq!(heard, Err(std::sync::mpsc::RecvTimeoutError::Timeout));
                 crate::shell::Heard::NotHeard

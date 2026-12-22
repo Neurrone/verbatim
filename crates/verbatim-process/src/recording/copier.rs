@@ -102,6 +102,7 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
     /// Has it copy all the ring holds now, and waits until it has, its copying
     /// has ended or its thread has, or for `bound`: a reader's end, whose ring
     /// nobody may be left to save ("7. Crashes and hangs"). Whether it has.
+    #[must_use]
     pub fn finish(&self, bound: Duration) -> bool {
         let (asker, looked) = channel();
         self.ask.send(asker).is_ok() && looked.recv_timeout(bound).is_ok()
@@ -157,8 +158,8 @@ mod tests {
         assert_eq!(copier.ended(), None);
         assert!(copier.finish(Duration::from_secs(10)));
         let read = |name: String| std::fs::read(folder.join(name)).unwrap();
-        let copied = load_frames(id, &read(frames_file(id)), None).unwrap();
-        let FramesLog::Loaded { log, .. } = copied else {
+        let alone = load_frames(id, &read(frames_file(id)), None).unwrap();
+        let FramesLog::Loaded { log, .. } = alone else {
             panic!("its start is in");
         };
         assert_eq!(log.log().lines, memory.log().unwrap().lines, "no rest");
