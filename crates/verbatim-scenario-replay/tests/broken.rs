@@ -86,7 +86,6 @@ const fn of_a_reader(log: LogId) -> bool {
 
 /// A button's name read as another is said as the other.
 #[test]
-#[ignore = "needs dialog_in_notepad's recording"]
 fn a_changed_answer_is_said() {
     noticed(
         "focus/scenarios/dialog_in_notepad",
@@ -101,7 +100,6 @@ fn a_changed_answer_is_said() {
 /// The key that Core holds until its caret is read, and then sends on, is the
 /// one its call names.
 #[test]
-#[ignore = "needs notepad_caret's recording"]
 fn another_held_key_sent_on_is_noticed() {
     noticed(
         "editable_text/scenarios/notepad_caret",
@@ -139,12 +137,11 @@ fn utterance(folder: &Folder, said: &str) -> u64 {
 /// it of the end. Told of the end of one it never said instead, it drops the cut
 /// one as stale at the next focus.
 #[test]
-#[ignore = "needs dialog_in_notepad's recording"]
 fn a_cut_utterance_whose_end_is_not_told_is_noticed() {
     let name = "focus/scenarios/dialog_in_notepad";
     let cut = utterance(&recording(name), "Encoding:");
     let ended = |utterance| format!(r#"{{"Spoke":{{"Ended":{{"utterance":{utterance}}}}}}}"#);
-    noticed(name, "Drop", |_, _, text| {
+    noticed(name, r#"replayed {"Drop":"#, |_, _, text| {
         instead(text, &ended(cut), &ended(u64::MAX))
     });
 }
@@ -152,11 +149,10 @@ fn a_cut_utterance_whose_end_is_not_told_is_noticed() {
 /// A caret that is not found where it was seen to have moved leaves its key
 /// waiting, so what it moved by is not said then.
 #[test]
-#[ignore = "needs notepad_caret's recording"]
 fn a_caret_not_yet_moved_keeps_its_key_waiting() {
     noticed(
         "editable_text/scenarios/notepad_caret",
-        "utterance",
+        "\n  recorded l [",
         |log, line, text| {
             let answer = of_a_reader(log) && matches!(line.kind, Kind::Returned(_));
             let compares = answer
