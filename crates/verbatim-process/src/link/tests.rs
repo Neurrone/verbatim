@@ -617,7 +617,10 @@ fn each_frame_read_is_received_at_its_place() {
                 format!(r#"{{"at":{{"pipe":{pipe},"place":3}},"item":2}}"#)
             ),
             // The pipe's end, stamped for Core's take.
-            ("send", r#"{"hand":5}"#.to_owned()),
+            (
+                "send",
+                r#"{"hand":{"route":"core_inbox","item":5}}"#.to_owned()
+            ),
         ]
     );
 }
