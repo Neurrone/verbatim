@@ -107,7 +107,8 @@ An old recording tests a changed build only as far as the build does the same th
 - **A call with no recorded answer left in its turn**, a clock read with no line, or a key decided otherwise: a miss. A call is answered as `Missed`, never by a default. A remote program of other steps is such a call.
 - **A recorded line of a replayed turn that the replay never used**: a miss for a deed, a failed write, a take or a callback; a departure for a hand-off, a clock read or a call that only reads.
 - **A hand-off or a message with other content**: a departure, and the changed content goes on to its receiver.
-- **A hand-off or a message the recorded turn does not have, or one it has that is no longer made**: a departure, listed with whatever its receiver then lacks. The replay invents no place for an added one, so it does not reach its receiver.
+- **A hand-off or a message the recorded turn does not have, or one it has that is no longer made**: a departure. The replay invents no place for an added one, so it does not reach its receiver. Where one is no longer made, its receiver, whose log says it took it, is given the recorded content.
+- **A message its receiver passed over** on a pipe, which it takes in order: a miss, from the receiver's log alone.
 - **Lines lost in a `gap`, or a log stopped by a failure**: a miss, and the replay goes on with what it holds.
 - **Speech added, dropped, reordered or reworded**: shown beside the recorded speech, and it fails.
 

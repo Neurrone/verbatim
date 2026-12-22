@@ -202,43 +202,33 @@ The exceptions, all in that function: turns that are not run again, a last turn 
 
 ```rust
 pub trait HandOff: Serialize { fn route(&self) -> Route; }
-
-pub enum Delivery { Held, Remade, Recorded, InFlight, NeverTaken(Why), Unknowable, Broken(Why) }
-
-pub fn deliver(route: Option<Route>, sent: Seen, taken: Seen, ends: Ends) -> Delivery;
 ```
 
-`deliver` is in `crates/verbatim-scenario-replay/src/delivery.rs`, and its table, made as a part loads, in `delivery/table.rs`.
+**What a receiver takes is what its own log says it took** (Dickson, 2026-12-22). It is given the replayed sender's version where a replayed sender made one, and the recorded content otherwise. Nothing else is asked of a hand-off: one taken before the receiver's start point, still waiting as its log ends, or never taken is not asked for.
 
 - **The route is a method, not a constant,** because one type travels several: a reader's `Item` comes from a worker, the registration thread or a callback, and matches its variants exhaustively, so a new variant asks for its route. A type carried by one channel names that channel's route.
-- **The route is one fact, written on the `send` line** (Claude, 2026-12-22): the recorder writes the route the item's `HandOff::route` gives beside its content, the table of deliveries reads it from the line, and a pipe's message takes its route from the pipe's direction. `deliver` matches every `Route` with no catch-all, so a new `Route` does not compile until it is answered. A replayed hand-off on another route than its recorded `send`'s is a departure; Core's hand-offs that its replay claims by kind (speech commands and words, `Hooked`, `ProgramExited`, `Unwaited`) are not held against their route, since none is on a pipe and the route changes no other answer of `deliver`. `deliver` is given no route where the sender's log lost the `send`; nothing it answers then depends on the route.
+- **The route is one fact, written on the `send` line** (Claude, 2026-12-22): the recorder writes the route the item's `HandOff::route` gives beside its content. A replayed hand-off on another route than its recorded `send`'s is a departure; Core's hand-offs that its replay claims by kind (speech commands and words, `Hooked`, `ProgramExited`, `Unwaited`) are not held against their route.
 - **Routes:** Core's start values; Core to a reader; a reader to Core; the hook to Core; Core's inbox; speech to Core; Core, the hook and the audio pass to speech; the root to a worker; a worker to the root; the root to the registration thread, and its answers; a callback to the root.
-- **`sent` comes from the sender's own log and `taken` from the receiver's.** Each is `Run`, `Unrun` (before its thread's start point, on a thread no replay runs, or in a reader it does not run: the start points fold in here, Claude, 2026-12-22), `Lost`, `Skipped` or `Absent`. `ends` is `Closed` where Core's log holds its `send` of that child's `Exited` or `Unwaited`, else how the receiver's main thread's last turn ended.
-- **A `send` is `Lost`** where its log ends before the other end's line, as a dump's earlier copy does, or lost lines where it could lie (Claude, 2026-12-22): a pipe's sender writes its places in order, so a message's `send` could lie only in lines lost, at the ring's wrap or a `gap`, after the sender's last `send` of an earlier place; a hand-off's `send` is named by its number, lost when the log passed that number and does not hold it. A taking is `Lost` where the receiver's ring begins after the message was sent.
-- **A message is `Skipped` only where its receiver took a later place of its pipe** (Claude, 2026-12-22): a reader's root at its `receive`, Core's thread at its `take`. Core's pipe thread writes the `receive`, which is its read and not Core's take, so a message read and never taken is in flight, or never taken on a pipe Core closed.
+- **A sender that made nothing is found by its own log** (Dickson, 2026-12-22): its recorded `send` stays unused, a departure (`World::every_line_used`). The receiver's side uses that line only where the replay does not run its turn, as it does not the word of a worker that could not start.
+- **A worker or the registration thread that took what its replayed root never asked is a miss,** and is not given the recorded job: its `take` is a line the replay could not use (Claude, 2026-12-22).
+- **A message its receiver passed over is a miss** (Claude, 2026-12-22), found as a part loads, from the receiver's log alone (`passed_over`): a reader's root takes a pipe's messages at each `receive`, and Core's thread at the `take` that names its pipe thread's `receive`, each in order. One read and not taken as the log ends is still waiting. Past lost lines the next place may be any.
 - **What is matched to what:** a message by its place on its pipe; any other hand-off by its log and the number of its `send`, which its `take` names. A replayed hand-off is matched to its turn's first `send` not yet matched, a callback's inside a call to that callback's own, so content that differs is a departure of that hand-off, with no search by content (Claude, 2026-12-22). Core's commands to speech are claimed by kind and held against their recorded content, which the replay writes by the type the live shell posts, `verbatim_speech::CoreCommand` (Claude, 2026-12-22). A sound's words are claimed by kind alone: the speech side mints their utterance id and takes them from the sound theme, neither of which is in Core's state, so the replay cannot make their content again; the sound itself is played with no hand-off and writes no line (Claude, 2026-12-22).
 - **A reader's places on its pipe to Core are one count** (`SentPlaces`, in `verbatim-reader-rules-rewrite`'s shell): the link holds it, the shell's neutral half alone steps it as it sends, live and replayed, and a root part saves it. The replay holds each place against its recorded `send`, so a replay that sent one message more or fewer is found by the place of every later one, not trusted from the line (Claude, 2026-12-22).
 - **A message delivered from its recorded content is read from its `receive` line's text,** which is the body the live read gave: the recorder keeps a frame's JSON as it came, and every frame Core writes is `serde_json`'s writing of a typed message, the same bytes the replay makes of its own Core's message (`a_frame_core_writes_is_recorded_as_its_body` in `verbatim-live`). Limit: a body that is not JSON, which only a test's stand-in Core writes, is recorded in an `undecoded` form, which is not the body.
-- **The keyboard hook's posts carry no route** (Claude, 2026-12-22): they write no `send` line, the `take` names them by stamp, and `verbatim-input` stays off `verbatim-windows-calls`. They have no row in the table: with no sending line, `deliver` would answer `Recorded` for each taken in a turn the replay runs and `Held` for each before Core's start point, a function of the `take` alone, so the hook's stand-in (`keys::Hook`) gives Core each run `take`'s recorded key itself. `Item::Answered` travels as the registration thread's answer.
-- **A reader's message Core read past, and a reader's `receive` of a Core message that no line of Core's whole log holds, are misses** (Claude, 2026-12-22): every `Broken` delivery is listed once, as the part loads.
-- **`NeverTaken`** covers a pipe Core closed first and a receiver that ended with the item queued. **`InFlight`** needs a recorded `send`. **`Broken`** is a miss.
-- **A hand-off the replay makes that no line records is lacking, so it goes through `lacks`:** a departure, or excused past an `Open` turn's end. At the run's end every message still held, each way, is judged by its delivery: one the receiver took live in a turn the replay runs is a miss; one it took before its start point, whose restored state holds it, one in flight, never taken or unknowable is nothing.
-- `deliver` runs once for each recorded hand-off when the recording loads. The scheduler removes each answer as it uses it.
-- **`ends` of a hand-off between threads of one process is its main thread's** (Claude, 2026-12-22): a worker or the registration thread ends with its process, and what it never took is `NeverTaken` where the main thread's end is proved and `InFlight` where its log is open; neither is listed, so the difference changes nothing a replay reports.
+- **The keyboard hook's posts carry no route** (Claude, 2026-12-22): they write no `send` line, the `take` names them by stamp, and `verbatim-input` stays off `verbatim-windows-calls`. What Core takes of them is a function of the `take` alone, so the hook's stand-in (`keys::Hook`) gives Core each run `take`'s recorded key itself. `Item::Answered` travels as the registration thread's answer.
+- **A message with no `send` in its sender's whole log is taken all the same.** Limit: where the replayed sender makes no such message and none follows it on its pipe, nothing lists it.
+- **A hand-off the replay makes that no line records is lacking, so it goes through `lacks`:** a departure, or excused past an `Open` turn's end.
 - **Two equal hand-offs to different workers are interchangeable by place** (Claude, 2026-12-22): a root's turn matches its hand-offs in order, so a replay that gives two jobs of the same content to its workers the other way round is not seen; each worker is given the same item either way.
-
-It replaces `before_core_start`, `read_before_window`, `sent_before_core_start`, `never_read`, the departure in `received` with `senders`, `given_at`'s conditions and `match_send`'s. `unnamed_worker` stays: it decides a start.
 
 ### Loading a dump
 
 `load_dump_folder` gives one outcome for each section, and fails only if `dump.json` does not read:
 
-`Loaded(Dumped)`, `Rejected(LoadError)`, `NotCopied(why)`, `NotBegun`, `NothingBeforeCut`.
+`Loaded(Dumped)`, `Rejected(LoadError)`, `NotCopied(why)`, `NotBegun`.
 
 - A reader's bad ring does not lose Core's log. Tests assert that no section is `Rejected` or `NotCopied`.
-- `NothingBeforeCut` includes a wrapped log cut back to its start lines, whose lines alone would pass for a whole log.
 - Each kind of dump keeps its 2 newest, with no limit on their size (Dickson, 2026-12-21): `verbatim_recording::dump::KEPT`. A dump's minidump counts with it ([crash dumps](crash-dumps.md), section 6); the guardian's dumps of Core and Core's own are two kinds, counted apart.
-- `ended` in `dump.json` only decides the bound. `Ended::unwaited` (`crates/verbatim-core-shell/src/shell/dumping.rs`) passes `false`, since that child was never seen to exit.
+- `ended` in `dump.json` says whether the process had ended before its copy, for who reads the record; the replay does not read it. `Ended::unwaited` (`crates/verbatim-core-shell/src/shell/dumping.rs`) passes `false`, since that child was never seen to exit.
 
 ## The steps
 
@@ -316,10 +306,10 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 - **Deletes:** `Process.cut`, `past_cut`, `in_flight_at_cut`, `PastPanic`, `RecordedEnd`, `world/ends.rs`, `Call::deed`.
 - **Tests:**
   - **A message across the cut, on purpose** (built: `a_dump_with_messages_across_its_cut_replays`). Take a dump; have Core ask its readers once, and wait for its answer; take a second. `AwaitIdle` asks every reader, so the readers' second rings hold a message Core's first ring lacks. Then make a dump folder from Core's ring and record of the first and the readers' of the second: a dump whose thread was slow between copies. A folder the other way round tests messages to Core. It needs no product hook, no waiting for chance and no invented bytes, and it fails every time without the cut.
-  - **A stop at a chosen point.** Take a real dump and set the bound in its `dump.json` to just after a chosen line: a `panic` line on a main thread, a worker and the registration thread; the line before it; a `delivered` inside an open registration call; the listener's first hook; a job's open call. Each cut log is what a dump at that moment holds.
+  - **A stop at a chosen point.** Take a real dump and end its logs just after a chosen line: a `panic` line on a main thread, a worker and the registration thread; the line before it; a `delivered` inside an open registration call; the listener's first hook; a job's open call. Each cut log is what a process that stopped at that moment leaves.
   - **A killed reader and a crashed Core,** by the harness's existing faults. Each fails with its value forced to `Finished`.
   - An extra call before a recorded `send`, and an extra `clock` line, are listed. A ring damaged on purpose is `Rejected` and Core still loads.
-  - A cut in the middle of a turn of Core's, one as a reader takes an item, and one as an outpost takes its program, by the bound in `dump.json` (built: `cut_turns.rs` in the guardian's tests).
+  - A cut in the middle of a turn of Core's, one as a reader takes an item, and one as an outpost takes its program, each log ended there (built: `cut_turns.rs` in the guardian's tests).
 - **The rule for a turn that stops** (built for a lack; the catch around every last turn keeps it for a panic): a turn that stops at a lack or a panic is judged only on what it finished. What the stop drops, such as Core's reducer with its children's open pipes and the replies it owes, or an item a reader's root was never stepped with, is never an output and never a defect, because the live process never dropped it. What a finished step dropped is still judged, in a cut turn too. In Core, `core/finished.rs` settles what its pipes and replies tell after each step and effect, and discards the rest at a stop; a reader's shell keeps an input it did not step in `Left`.
 - **Must also cover:**
   - A program closed before a dump is taken, and the dump replayed.
@@ -329,7 +319,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 ### Routes and delivery (built)
 
 - **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-reader-rules-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-scenario-replay`. Version 19: a hand-off's `send` line names its route.
-- **Tests:** one table test of `deliver`, cell by cell; the start-at-each-checkpoint check, failing with one cell reversed; an extra last message each way is a departure; a pipe Core closed first lists nothing; a message more in one turn moves the next off its recorded place; a frame Core writes is recorded as its body; a message Core's pipe thread read and its thread never took is in flight, or never taken on a closed pipe; a `send` a wrapped ring lacks is lost only where the ring may have begun after it; a hand-off on another route departs. `compile_fail`: a `send` of a type with no route.
+- **Tests:** the start-at-each-checkpoint check, failing with something taken before a start point delivered again; a hand-off a replayed thread does not make, listed by its own line, though its root takes the recorded one; a replayed reader's changed message taken in place of the recorded one; a message Core's thread or a reader's root passed over, a miss, and one still waiting, nothing; an extra last message each way is a departure; a message more in one turn moves the next off its recorded place; a frame Core writes is recorded as its body; a hand-off on another route departs. `compile_fail`: a `send` of a type with no route.
 
 ### What must come before what
 
@@ -348,7 +338,6 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 | Callbacks nest | Core's turn: they keep `ClockApi` |
 | The turn's time stored twice | Core's turn: the line's own `t` |
 | One route per type | routes: a method |
-| `deliver` lacks closed pipes and ended receivers | routes, over the endings |
 | An unused `send` as a miss | endings: a departure |
 | Departures enforced nowhere | endings: the exact replay of a new recording |
 | Core's effects, two bodies | bodies |
@@ -370,7 +359,6 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 | One bad ring fails the dump; others silent | endings: an outcome for each section |
 | A callback inside an open registration call | endings |
 | The listener cut while setting its hooks | endings |
-| A wrapped log cut to its start lines | endings: `NothingBeforeCut` |
 | `crossed` skips wrapped rings; one direction only | endings: the two mixed folders; it skips only unbegun rings |
 | Cases with no test | endings |
 | Core's extra last message to a reader | routes |
@@ -408,9 +396,9 @@ None is left unfixed.
 | That a timer step was made | nobody: computed from that time and the due | |
 | An object's name | its first reference | every line, the replay |
 | Whether a child's pipe is broken | Core's shell, by one function | the shell's writes alone |
-| How a turn ended | `TurnEnd`, computed at load | `lacks`, `deliver`, the catch |
+| How a turn ended | `TurnEnd`, computed at load | `lacks`, the catch |
 | Whether a call acts | its `api!` line | `must_use` |
-| A hand-off's delivery | `deliver`, once | the scheduler |
+| What was received | the receiver's log | the receiver |
 
 ### Decisions outside Core's running job
 
@@ -418,12 +406,12 @@ None is left unfixed.
 | --- | --- | --- | --- |
 | Whether a timer's wake is a turn | `Turns::timer`, between steps | the due, one clock read | yes |
 | Whether something missing matters | `lacks`, offline | the turn's end and its unused lines | yes: the log is loaded |
-| How a hand-off is delivered | `deliver`, offline | both logs, start points, endings | yes |
+| What a receiver is given | the replay, at the receiver's line | the receiver's log, and what the replayed sender made | yes |
 
 ### States and mechanisms
 
 - **Speed mechanisms:** none.
-- **Added:** `Turns` with `Turn` and `Untaken`; `Carrier`; `RefId`; `TurnEnd` with `lacks`; `must_use`; `Route` with `deliver`. None is a waiting state.
+- **Added:** `Turns` with `Turn` and `Untaken`; `Carrier`; `RefId`; `TurnEnd` with `lacks`; `must_use`; `Route`. None is a waiting state.
 - **Removed:** the inferred check; turns that run on across bounds; the `due` line; `Copies` and the translations; four second bodies; `cut`, `past_cut`, `PastPanic` and `RecordedEnd`; three end checks; the scattered delivery conditions.
 - **Live cost:** a turn with a due set writes two lines fewer and reads the clock less often. No lock, wake or cross-process call is added.
 
@@ -449,11 +437,11 @@ None is left unfixed.
 
 ### Test tools
 
-The mixed dump folders give only orders that a slow dump thread gives. The moved bound gives only a cut that a dump at that moment gives. Neither can give a line torn by a real copy; the ring's tear test covers that.
+The mixed dump folders give only orders that a slow dump thread gives. Logs ended at one time give only what processes that all stopped then leave. Neither can give a line torn by a real copy; the ring's tear test covers that.
 
 ## What stays unprotected
 
-- A wrong order written inside one of the two loop functions, or a wrong cell in `deliver`, past its unit test.
+- A wrong order written inside one of the two loop functions.
 - A field skipped with a default. A check that every hand-off reads back waits until recordings exist.
 - A carrier of a listed kind made by code that is given the recorder: the types say what a carrier may write, not who holds it.
 - `Instant::now` in the two shell crates, and the raw clock inside `verbatim-live`: a lint, not a type.

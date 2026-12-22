@@ -102,10 +102,10 @@ Next action: the replay simplified, then the inputs of the shared bodies, then t
 - [x] NVDA's tooling reshaped: NVDA runs twice alone for `nvda.txt`. Built on the replay branch (Claude, 2026-12-11).
 - [x] The replay runner's tests, each check shown failing on a broken recording (`crates/verbatim-scenario-replay/tests/broken.rs`).
 - [ ] The replay simplified (Dickson, 2026-12-22). Nothing the recording holds is worked out by the replay:
+ - [x] What was received: the receiver's log decides it, and the receiver is given the replayed sender's version if there is one, and the recorded one if not. The delivery table and a dump's common window are gone, so each log replays to its own end. Built (Claude, 2026-12-22).
  - Each process is judged by its own log.
  - A thread's replay stops at its last recorded line, with a note. A note fails a recording that is to be kept for a scenario.
- - The receiver's log decides what was received. The receiver is given the replayed sender's version if there is one, and the recorded one if not.
- - The delivery table, the proofs of how a last turn ended, the excuses and a dump's common window go.
+ - The proofs of how a last turn ended and the excuses go.
  - The cases left open under "How each last turn ended, and every line used" in [one route for every input](../design/replay-by-types.md) are looked at again here, since most of them rest on what goes.
 - [ ] Inputs only through each shared body's recorded inbox and outlet: a body that the live run and the replay share takes nothing and gives nothing by another way.
 - [ ] Recording by copying the ring ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps"): lines are written only to the ring, and a background thread copies it to files (Dickson, 2026-12-22). In this order:
