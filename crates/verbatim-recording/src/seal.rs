@@ -165,7 +165,9 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
             }
             // One sent after its sender's log was cut, by a process that was not
             // recorded, or by a reader before its log began lacks its `send`.
-            // Core begins to record before it has any reader do so.
+            // Core begins to record before it has any reader do so. A `send` lost
+            // between that reader's log's beginning and the first it holds passes
+            // as one from before: only its frames' numbers tell of a lost line.
             let on_pipe = |held: &PipePlace| held.pipe == at.pipe;
             let later = sends.range(at..).next().is_some_and(|(at, _)| on_pipe(at));
             let earlier = sends

@@ -431,9 +431,10 @@ fn a_log_begun_in_mid_run_says_what_it_lacks_and_one_whose_recorder_failed_is_sh
 
 /// In a recording begun in mid-run, taking what the process posted itself before
 /// makes a checkpoint due, and so does what a thread wrote before and posts only
-/// after that checkpoint; what was written since makes none. A replay starts at
-/// the last of them alone, since only it comes after every take the file lacks
-/// the content of.
+/// after that checkpoint; what waited ahead of the process's own item makes none,
+/// however much there was, nor what was written since. A replay starts at the
+/// last of them alone, since only it comes after every take the file lacks the
+/// content of.
 #[test]
 fn a_take_from_before_a_start_in_mid_run_makes_a_checkpoint_due() {
     let (memory, section) = recorded(1 << 14);
@@ -447,13 +448,15 @@ fn a_take_from_before_a_start_in_mid_run_makes_a_checkpoint_due() {
         Checkpoints::Never => panic!("a ring's log has checkpoints"),
     };
     let late = recorder.send(Route::CoreInbox, "caught");
+    let ahead = recorder.send(Route::CoreInbox, "waits ahead");
+    let begun = recorder.begin();
     let own = recorder.send(Route::CoreInbox, "its own");
     let mut parts = Vec::new();
     let run = || {
-        recorder.copied_from_here();
+        begun.copied();
         let since = recorder.send(Route::CoreInbox, "since");
         assert!(!due(), "nothing is taken");
-        for (taken, makes) in [(own, true), (late, true), (since, false)] {
+        for (taken, makes) in [(ahead, false), (own, true), (late, true), (since, false)] {
             recorder.take(taken);
             assert_eq!(due(), makes);
             if makes {

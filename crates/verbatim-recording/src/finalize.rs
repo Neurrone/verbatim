@@ -56,8 +56,12 @@ pub fn finalize(recorded: Recorded, exit: Exit, now: u64) -> Recorded {
 /// each Core its `generation` lines start, and each reader whose launch a Core's
 /// log tells ([`launched`]) or that a root part of Core's names, as one launched
 /// before the log begins ([`children`]).
-#[must_use]
-pub fn started<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeSet<LogId> {
+///
+/// # Errors
+///
+/// A root part of a Core's does not say which readers ran, so that one with no
+/// log would go unnamed.
+pub fn started<'a>(logs: impl Iterator<Item = &'a Log>) -> Result<BTreeSet<LogId>, String> {
     let mut started = BTreeSet::from([LogId::Guardian]);
     for log in logs {
         for numbered in &log.lines {
@@ -70,14 +74,17 @@ pub fn started<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeSet<LogId> {
                 }
                 (LogId::Core { .. }, Kind::Checkpoint(part)) => {
                     if let Part::Root { state, .. } = &part.part {
-                        started.extend(children(state.text()));
+                        started.extend(children(state.text()).map_err(|why| {
+                            let (id, n) = (log.id, numbered.n);
+                            format!("the root part at line {n} of {id} names no readers: {why}")
+                        })?);
                     }
                 }
                 _ => {}
             }
         }
     }
-    started
+    Ok(started)
 }
 
 /// The reader whose launch the hand-off `text` tells the Core of `generation`
@@ -119,8 +126,11 @@ pub fn launched(generation: NonZeroU32, text: &str) -> Option<LogId> {
 /// part, `text`, names them: what of `RootState`, in
 /// `verbatim-core-shell-logic`, names their logs. A test there holds the two
 /// together.
-#[must_use]
-pub fn children(text: &str) -> Vec<LogId> {
+///
+/// # Errors
+///
+/// It does not read so.
+pub fn children(text: &str) -> Result<Vec<LogId>, serde_json::Error> {
     #[derive(serde::Deserialize)]
     struct Root {
         shell: Shell,
@@ -134,10 +144,9 @@ pub fn children(text: &str) -> Vec<LogId> {
         log: LogId,
         closed: bool,
     }
-    let root = serde_json::from_str::<Root>(text).ok();
-    let children = root.into_iter().flat_map(|root| root.shell.children);
-    let open = children.filter(|child| !child.closed);
-    open.map(|child| child.log).collect()
+    let children = serde_json::from_str::<Root>(text)?.shell.children;
+    let open = children.into_iter().filter(|child| !child.closed);
+    Ok(open.map(|child| child.log).collect())
 }
 
 /// The exit codes `logs` hold, by process id and creation time, so that a

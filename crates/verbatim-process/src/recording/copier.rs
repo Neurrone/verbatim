@@ -75,7 +75,7 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
     /// runs its reducer, between two turns: `post` sends that thread an item
     /// behind all that waits, then copying starts as [`Self::start`] has it.
     /// The item is older than the file, so taking it makes the first checkpoint
-    /// due, from which a replay can start ([`Recorder::copied_from_here`]).
+    /// due, from which a replay can start ([`Recorder::begin`]).
     ///
     /// The file is made on the copier's thread, after this returns: one that
     /// cannot be made is told by a warning and by [`Self::ended`], and the
@@ -91,9 +91,10 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
         logs: &Path,
         log: LogId,
     ) -> io::Result<Self> {
+        let begun = recorder.begin();
         post();
         let copier = Self::start(ring, logs, log)?;
-        recorder.copied_from_here();
+        begun.copied();
         Ok(copier)
     }
 

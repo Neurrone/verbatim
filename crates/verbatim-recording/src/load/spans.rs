@@ -24,6 +24,15 @@ enum Frame {
     Windows(NonZeroU64),
 }
 
+impl Frame {
+    /// Its line.
+    const fn at(self) -> NonZeroU64 {
+        match self {
+            Self::Call(at) | Self::Closed(at) | Self::Windows(at) => at,
+        }
+    }
+}
+
 /// One thread's spans so far.
 #[derive(Default)]
 struct Thread {
@@ -68,10 +77,20 @@ impl Thread {
         Ok(())
     }
 
-    /// Whether its span may be inside `frame`, whose line is at `at` and is not its
-    /// innermost: that line was `lost`, or what was lost closed what lay inside it.
-    fn may_be_inside(&self, frame: Frame, at: NonZeroU64, lost: Lost) -> bool {
-        self.before && (is_lost(lost, at) || self.inside.contains(&frame))
+    /// Whether the thread is inside `frame`, which is then its innermost. Past
+    /// lines lost it may be where another is: `frame`'s line was `lost`, or what
+    /// closed those inside it was. What began before `frame` stays open.
+    fn is_inside(&mut self, frame: Frame, lost: Lost) -> bool {
+        self.settle();
+        if self.inside.last() == Some(&frame) {
+            return true;
+        }
+        let may = self.before && (is_lost(lost, frame.at()) || self.inside.contains(&frame));
+        if may {
+            self.inside.retain(|open| open.at() < frame.at());
+            self.inside.push(frame);
+        }
+        may
     }
 
     /// Takes the callback of line `n`.
@@ -97,17 +116,13 @@ impl Thread {
 
     /// Holds that the thread is inside the call at `call`, as `what` says.
     fn inside_call(&mut self, call: NonZeroU64, what: &str, lost: Lost) -> Result<(), String> {
-        self.settle();
-        if self.inside.last() == Some(&Frame::Call(call)) {
-            return Ok(());
-        }
-        if !self.may_be_inside(Frame::Call(call), call, lost) {
-            return Err(format!(
+        if self.is_inside(Frame::Call(call), lost) {
+            Ok(())
+        } else {
+            Err(format!(
                 "{what} line {call}, which is not the call its thread is in"
-            ));
+            ))
         }
-        self.inside = vec![Frame::Call(call)];
-        Ok(())
     }
 
     /// Whether a line of `kind` may follow its `over`.
@@ -178,10 +193,7 @@ impl Thread {
                 self.inside.pop();
             }
             Kind::Ended(ended) => {
-                self.settle();
-                let (at, frame) = (ended.delivered, Frame::Windows(ended.delivered));
-                let innermost = self.inside.last() == Some(&frame);
-                if !innermost && !self.may_be_inside(frame, at, lost) {
+                if !self.is_inside(Frame::Windows(ended.delivered), lost) {
                     return Err(format!(
                         "the end of the callback at line {}, which its thread is not in",
                         ended.delivered
@@ -200,10 +212,18 @@ impl Thread {
                     Frame::Call(_) => false,
                     Frame::Closed(at) | Frame::Windows(at) => Some(*at) == panic.input,
                 });
+                // Past lines lost, that callback's may be among them: what began
+                // before it stays open.
+                let lost = panic.input.filter(|at| is_lost(lost, *at));
+                let left = left.or_else(|| {
+                    let before = |frame: &Frame| Some(frame.at()) < lost;
+                    lost.map(|_| self.inside.partition_point(before))
+                });
                 self.inside.truncate(left.unwrap_or(0));
             }
+            // Its thread's first line, so nothing of the thread's was lost.
+            Kind::Thread(_) => self.before = false,
             Kind::Process(_)
-            | Kind::Thread(_)
             | Kind::Call(_)
             | Kind::Answer(_)
             | Kind::Send(_)

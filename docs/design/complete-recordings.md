@@ -132,8 +132,7 @@ The replay and the loader say nothing where one of these is missing, since nothi
 - The `over` of a worker, the registration thread or the event thread, whose loop ends as its channel closes: without it, the recording ends there.
 - The last `ended` of a thread of Windows', with nothing after it, for the same reason.
 - On a thread the replay does not run, a clock read, and the answer of its last call where no span or loop's end follows.
-- In a log begun in mid-run, a thread's first opener after the start: what it opened then reads as begun before the log, and is not run.
-- In a log begun in mid-run, the `thread` line of a thread the replay does not run: the thread reads as begun before the log.
+- In a log begun in mid-run, the first opener after the start of a thread that began before it and has written no part since: what it opened then reads as begun before the log, and is not run.
 - An outside `send`, or a pipe's `receive`, that nobody took.
 - The `take` of the last hand-off taken of those one thread made on one route, where its step made nothing or its thread is not run. It reads as a hand-off still waiting, which is what the log of a thread that ended first holds.
 - A failed write's `unwritten`, where its step had nothing more to make and the pipe's end is next: the reader ends there alike.

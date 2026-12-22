@@ -14,7 +14,7 @@ use super::spans::{Spans, is_lost};
 use super::{Cuts, Ending, Lacks, LoadError, Log, Numbered};
 use crate::blob::Hash;
 use crate::ids::{LogId, ObjectId, ThreadNo};
-use crate::line::{Exit, Header, Kind, Line, Origin, Release, Returned, Take, Typed};
+use crate::line::{Exit, Header, Kind, Line, Origin, Part, Release, Returned, Take, Typed};
 use crate::raw::Raw;
 
 /// What one thread has said so far, for the checks.
@@ -34,6 +34,9 @@ struct Threads {
     seen: BTreeMap<ThreadNo, ThreadSeen>,
     /// The greatest number seen.
     highest: Option<ThreadNo>,
+    /// How many threads the last root part names, which are all there were; none
+    /// before one, or once lines were lost after it.
+    named: Option<u32>,
 }
 
 impl Threads {
@@ -89,10 +92,11 @@ impl Threads {
     }
 
     /// The record of `thread`, which wrote a line; after a gap, a thread
-    /// with no `thread` line is one whose `thread` line was lost.
+    /// with no `thread` line is one whose `thread` line was lost, unless a root
+    /// part since the gap does not name it.
     fn writer(&mut self, thread: ThreadNo, gapped: bool) -> Result<&mut ThreadSeen, String> {
         if !self.seen.contains_key(&thread) {
-            if !gapped {
+            if !gapped || self.named.is_some_and(|named| thread.0.get() > named) {
                 return Err(format!("thread {} writes before its thread line", thread.0));
             }
             self.highest = self.highest.max(Some(thread));
@@ -216,6 +220,7 @@ pub(super) fn check(
             }
             Kind::Gap(_) | Kind::Stopped(_) => {
                 // Lines lost before this gap, not counting its own.
+                threads.named = None;
                 let earlier = lost.len() > usize::from(matches!(line.kind, Kind::Gap(_)));
                 if !threads.may_end_or_gap(thread, earlier) {
                     return Err(rule(format!(
@@ -289,6 +294,9 @@ pub(super) fn check(
                 let known = |root: &NonZeroU64| parts.roots(*root) || lost_there(*root);
                 if checkpoint.part.root().is_some_and(|root| !known(&root)) {
                     return Err(rule("a part of a line that is no root part".to_owned()));
+                }
+                if let Part::Root { threads: named, .. } = &checkpoint.part {
+                    threads.named = u32::try_from(named.len()).ok();
                 }
                 let highest = threads.highest;
                 parts

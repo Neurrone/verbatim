@@ -3,6 +3,7 @@
 //! a recording for a scenario"): [`refusals`] names each reason it may not, and there is no other
 //! way to keep one.
 
+use std::collections::BTreeSet;
 use std::fmt::{self, Display};
 use std::path::Path;
 
@@ -216,10 +217,12 @@ fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
 /// nothing listed.
 fn unlogged(folder: &Folder) -> impl Iterator<Item = Refusal> {
     let missing = |id: &LogId| !folder.logs.iter().any(|log| log.id == *id);
-    started(folder.logs.iter())
-        .into_iter()
-        .filter(missing)
-        .map(Refusal::Unlogged)
+    let (started, why) = match started(folder.logs.iter()) {
+        Ok(started) => (started, None),
+        Err(why) => (BTreeSet::new(), Some(Refusal::Account(why))),
+    };
+    let missing = started.into_iter().filter(missing);
+    missing.map(Refusal::Unlogged).chain(why)
 }
 
 /// Where `folder`'s Cores do not replay exactly.

@@ -171,7 +171,7 @@ pub struct Skipped {
 }
 
 impl Account {
-    /// What went wrong, for a checker: each log short, empty, missing, left or refused, a seal
+    /// What went wrong, for a checker: each log short, begun in mid-run, empty, missing, left or refused, a seal
     /// that failed, a file left over and, at `video`, a join that failed or joined no sound.
     #[must_use]
     pub fn problems(&self, video: bool) -> Vec<String> {
@@ -184,11 +184,17 @@ impl Account {
             Logs::Finished { logs, seal } => {
                 for log in logs {
                     match &log.outcome {
-                        Outcome::Finalized { short: None, .. } => {}
-                        Outcome::Finalized {
-                            short: Some(why), ..
-                        } => {
-                            problems.push(format!("the recording cut {}: {why}", log.log));
+                        Outcome::Finalized { short, before, .. } => {
+                            // Every recording so far is asked for at its
+                            // processes' start.
+                            problems.extend(before.map(|before| {
+                                format!("the recording began {before} lines into {}", log.log)
+                            }));
+                            problems.extend(
+                                short
+                                    .as_ref()
+                                    .map(|why| format!("the recording cut {}: {why}", log.log)),
+                            );
                         }
                         Outcome::Empty => {
                             problems.push(format!("the recording's log of {} is empty", log.log));
@@ -273,10 +279,18 @@ mod tests {
             (
                 Outcome::Finalized {
                     short: Some("early".to_owned()),
-                    before: Some(7),
+                    before: None,
                     exit: "Unknown".to_owned(),
                 },
                 "the recording cut core-1-1: early",
+            ),
+            (
+                Outcome::Finalized {
+                    short: None,
+                    before: Some(7),
+                    exit: "Unknown".to_owned(),
+                },
+                "the recording began 7 lines into core-1-1",
             ),
             (Outcome::Empty, "the recording's log of core-1-1 is empty"),
             (

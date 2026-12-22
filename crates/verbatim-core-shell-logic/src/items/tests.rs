@@ -462,7 +462,11 @@ fn a_root_part_names_its_readers_logs_to_finalizing() {
         },
     )
     .expect("written");
-    assert_eq!(verbatim_recording::finalize::children(state.text()), [runs]);
+    let children = verbatim_recording::finalize::children;
+    assert_eq!(children(state.text()).expect("it reads"), [runs]);
+    // A form of it that finalizing does not know is told, never read as none.
+    let renamed = state.text().replace("closed", "shut");
+    children(&renamed).expect_err("it says of no child whether it is closed");
 }
 
 /// Finalizing a recording reads a launch's item by its text alone, so it knows

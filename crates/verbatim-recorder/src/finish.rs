@@ -193,7 +193,7 @@ fn finalize_logs(
     }
     let codes = exit_codes(logs.iter().map(|recorded| &recorded.log));
     let now = verbatim_process::clock::now_us();
-    for id in started(logs.iter().map(|recorded| &recorded.log)) {
+    for id in started(logs.iter().map(|recorded| &recorded.log))? {
         outcomes.entry(id).or_insert(Outcome::NotRecorded);
     }
     let logs = logs.into_iter().map(|recorded| {
@@ -201,16 +201,12 @@ fn finalize_logs(
         let exit = exit_of(id, processes.get(&id), &codes, guardian);
         let exits = format!("{exit:?}");
         let Recorded { log, short } = finalize(recorded, exit, now);
-        let before = log.lacks.map(|lacks| lacks.count);
-        let exit = exits;
-        outcomes.insert(
-            id,
-            Outcome::Finalized {
-                short,
-                before,
-                exit,
-            },
-        );
+        let outcome = Outcome::Finalized {
+            short,
+            before: log.lacks.map(|lacks| lacks.count),
+            exit: exits,
+        };
+        outcomes.insert(id, outcome);
         log
     });
     let folder = Folder {

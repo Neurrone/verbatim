@@ -469,3 +469,33 @@ fn a_close_in_a_log_begun_in_mid_run_names_a_line_it_lacks() {
         assert!(error.contains("which its thread is not in"), "{error}");
     }
 }
+
+/// Lines lost inside a callback leave its thread in it: the answer of a call whose
+/// line was lost closes that call alone, and a panic of a callback whose line was
+/// lost leaves the call it ran inside open.
+#[test]
+fn lines_lost_inside_a_callback_leave_its_thread_in_it() {
+    let lose = |memory: &Memory, kind: &str| {
+        let good = String::from_utf8(memory.bytes()).unwrap();
+        assert!(memory.load_text(&good).is_ok());
+        let mut lines: Vec<&str> = good.split_inclusive('\n').collect();
+        let key = format!("\"{kind}\":");
+        let gone = lines.iter().rposition(|line| line.contains(&key)).unwrap();
+        let gap = lines[gone].split(&key).next().unwrap();
+        let gap = format!("{gap}\"gp\":{{\"lost\":1}}}}\n");
+        lines[gone] = &gap;
+        let loaded = memory.load_text(&lines.concat());
+        assert!(loaded.is_ok(), "{loaded:?}");
+    };
+    let calls = Memory::start(READER).unwrap();
+    let _registered = heard_by(&calls, |recorder| {
+        let mut api = Recorded::new(Fake, recorder);
+        drop(api.open(&Pid::of::<2>()));
+        Ok(())
+    });
+    focused();
+    lose(&calls, "c");
+    let panicked = Memory::start(READER).unwrap();
+    let _registered = heard_by(&panicked, |recorder| panics(recorder));
+    lose(&panicked, "cb");
+}

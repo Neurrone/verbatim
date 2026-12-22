@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::num::{NonZeroU32, NonZeroU64};
+use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::thread::AccessError;
@@ -69,10 +70,10 @@ pub(super) struct Writing {
     /// once its start is in; none for a sink that keeps every line, or
     /// before.
     pub(super) checkpoints: Option<u64>,
-    /// The first line sure to be in the file of a recording begun in mid-run
-    /// ([`Log::copied_from_here`]): the take of an earlier one makes a
-    /// checkpoint due. None where none was begun so.
-    pub(super) copied_from: Option<NonZeroU64>,
+    /// The lines whose take makes a checkpoint due, since the file of a
+    /// recording begun in mid-run may lack them ([`Log::copied`]); empty where
+    /// none was begun so.
+    pub(super) uncopied: Range<NonZeroU64>,
 }
 
 /// A thread's numbering for one log.
@@ -541,29 +542,25 @@ impl Log {
     /// Writes `kind`, numbering its line; none when recording stopped,
     /// which a failure of the sink or of the line's encoding does now.
     pub(super) fn write(&self, kind: &Kind) -> Option<NonZeroU64> {
-        self.timed(kind, |_| {}).map(|(number, _)| number)
+        self.timed(kind, None).map(|(number, _)| number)
     }
 
     /// [`Self::write`], with the time the line was written at, for a
     /// thread's turn that takes it; no line when it was lost. Of a hand-off's
     /// take, it has a checkpoint due where one is ([`Log::taken`]).
     pub(super) fn write_at(&self, kind: &Kind) -> Option<(NonZeroU64, u64)> {
-        let written = |writing: &Writing| {
-            if let Kind::Take(Take::Line(taken)) = kind {
-                self.taken(writing, *taken);
-            }
+        let taken = if let Kind::Take(Take::Line(taken)) = kind {
+            Some(*taken)
+        } else {
+            None
         };
-        self.timed(kind, written)
+        self.timed(kind, taken)
             .and_then(|(number, at)| Some((number, at?)))
     }
 
-    /// Writes `kind`: its number, and its time unless it was lost; then `written`,
-    /// under the same lock.
-    fn timed(
-        &self,
-        kind: &Kind,
-        written: impl FnOnce(&Writing),
-    ) -> Option<(NonZeroU64, Option<u64>)> {
+    /// Writes `kind`: its number, and its time unless it was lost. The hand-off
+    /// that it takes is `taken`.
+    fn timed(&self, kind: &Kind, taken: Option<NonZeroU64>) -> Option<(NonZeroU64, Option<u64>)> {
         let content = kind.content();
         let mut state = self.lock();
         let State::Recording(writing) = &mut *state else {
@@ -580,7 +577,9 @@ impl Log {
         });
         match outcome {
             Ok(number) => {
-                written(writing);
+                if let Some(taken) = taken {
+                    self.taken(writing, taken);
+                }
                 Some((number, writing.written_at))
             }
             Err(why) => {

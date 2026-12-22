@@ -69,14 +69,15 @@ impl Of<'_> {
         self.process.threads[&thread].role == Role::World
     }
 
-    /// Whether it opens the first span its thread's lines hold whole, in a log begun
-    /// in mid-run: without it, what it opened is read as begun before the log.
+    /// Whether it opens the first span held whole of a thread that began before its
+    /// log did: without it, what it opened is read as begun before the log.
     fn opens_the_first(&self) -> bool {
         let th = self.numbered().line.th;
         let first = self.log.lacks.map(|lacks| lacks.first);
-        let opens = |kind: &Kind| begins(kind) || matches!(kind, Kind::Checkpoint(_));
+        let opens =
+            |kind: &Kind| begins(kind) || matches!(kind, Kind::Checkpoint(_) | Kind::Thread(_));
         first.is_some_and(|first| {
-            let own = |line: &&Numbered| line.line.th == th && line.n > first;
+            let own = |line: &&Numbered| line.line.th == th && line.n >= first;
             let mut own = self.log.lines.iter().filter(own);
             let opener = own.find(|line| opens(&line.line.kind));
             begins(self.kind()) && opener.is_some_and(|line| line.n == self.numbered().n)
@@ -127,7 +128,7 @@ type Is = fn(&Of) -> bool;
 
 /// The lines that may go unnoticed, each by why nothing depends on it
 /// (`docs/design/complete-recordings.md`, "Lines that may go unnoticed").
-const MAY_GO: [(&str, Is); 12] = [
+const MAY_GO: [(&str, Is); 11] = [
     ("a reference's copy or release", |of| {
         matches!(of.kind(), Kind::Copy(_) | Kind::Release(_))
     }),
@@ -155,12 +156,9 @@ const MAY_GO: [(&str, Is); 12] = [
         },
     ),
     (
-        "the start of a thread not replayed, in a log begun in mid-run",
-        |of| of.log.lacks.is_some() && of.not_run() && matches!(of.kind(), Kind::Thread(_)),
+        "the first opener of a thread begun before its log, in mid-run",
+        |of| of.opens_the_first(),
     ),
-    ("a thread's first opener, in a log begun in mid-run", |of| {
-        of.opens_the_first()
-    }),
     (
         "what nobody took, sent from outside a turn or read of a pipe",
         |of| {

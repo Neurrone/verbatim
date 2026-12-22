@@ -1,15 +1,14 @@
 //! Recordings that begin in mid-run (`docs/design/recording-by-copying-the-ring.md`,
 //! "5. The start"), made from one real run recorded from its start: each of its
 //! logs is written again, line by line, to a ring of its own, whose copying
-//! begins at a line in the middle, as a start there leaves its file. The starts
-//! fall in quiet turns, inside each kind of a reader's open spans and in the
-//! flood of lines that many asks make. Nothing asks a process to start in mid-run
+//! begins at a line in the middle, as a start there leaves its file. One start
+//! falls inside each kind of a reader's open spans, and none is made twice. Nothing asks a process to start in mid-run
 //! yet, so the root parts are those the run wrote as its rings filled; the ones a
 //! start makes due are tested where the recorder and the copier are.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -39,13 +38,17 @@ use super::recorded::{loaded, recorded};
 use super::removed::each_form_is_missed_after_its_start;
 use super::{GUARDIAN, Names, bound};
 
-/// The section's size, whose ring, 512 KiB of it, holds what Core writes between two
-/// of its copier's looks as it starts, and falls due a checkpoint for each half.
+/// The section's size, whose ring, 512 KiB of it, holds all that Core writes as it
+/// starts, about half of that, and falls due a checkpoint for each half.
 const COPIED_RING: &str = "1048576";
 
 /// How many times Core is asked whether it is idle: enough that each process
 /// writes a root part.
 const ASKS: usize = 550;
+
+/// How many times before its copier is waited for: the lines of two such batches,
+/// about 200 KiB each, fit its ring, so that no load makes the ring overrun it.
+const BATCH: usize = 50;
 
 /// The lines a process's log begins with, which every ring keeps.
 const FIRST: usize = 2;
@@ -60,6 +63,8 @@ struct Source<'a> {
     /// What is open on its threads just before each: which of a reader's threads
     /// are inside a call or a callback.
     open: Vec<BTreeSet<&'static str>>,
+    /// The place of its last root part a replay may start at.
+    root: Option<usize>,
 }
 
 impl<'a> Source<'a> {
@@ -79,6 +84,7 @@ impl<'a> Source<'a> {
             names: names.collect(),
             texts,
             open: open(log),
+            root: start_points(log).last().map(|last| place_of(log, *last)),
         }
     }
 
@@ -139,18 +145,11 @@ impl<'a> Source<'a> {
         assert_eq!(copy(copying, || Ok(&mut bytes), || drop(held.take())), None);
         bytes
     }
+}
 
-    /// The places its copying begins at: the first inside each set of open spans,
-    /// and some spread over all it holds.
-    fn starts(&self) -> BTreeSet<usize> {
-        let mut inside = BTreeSet::new();
-        let last = self.texts.len();
-        let spread = (last / 6).max(1);
-        let begins = |place: &usize| {
-            inside.insert(self.open[*place].clone()) || place.is_multiple_of(spread)
-        };
-        (FIRST..last).filter(begins).collect()
-    }
+/// The place of `log`'s line `n`.
+fn place_of(log: &Log, n: NonZeroU64) -> usize {
+    log.lines.partition_point(|line| line.n < n)
 }
 
 /// [`Source::open`] of `log`. A callback that writes no end is open up to the last
@@ -318,27 +317,50 @@ impl<'a> Run<'a> {
             .unwrap_or(&self.core)
     }
 
-    /// Every start: at each of Core's, and at each of a reader's that has read a
-    /// message of Core's, Core beginning just before it wrote that one.
-    fn every(&self) -> Vec<Begins> {
-        let begins = |core, reader| Begins {
-            core,
-            reader,
-            ends: None,
-        };
-        let mut every: Vec<Begins> = self
-            .core
-            .starts()
-            .into_iter()
-            .map(|core| begins(core, None))
-            .collect();
-        for reader in self.others.iter().filter(|source| is_reader(source.log)) {
-            for at in reader.starts() {
-                let told = (FIRST..at).rev().find_map(|place| self.told(reader, place));
-                every.extend(told.map(|core| begins(core, Some((reader.log.id, at)))));
+    /// The last place Core can begin at for it and each reader that holds a root part
+    /// to hold one after its start, and one such reader, begun just past its last.
+    fn last(&self) -> (usize, (LogId, usize)) {
+        let rooted = self.readers().filter_map(|reader| {
+            let root = reader.root?;
+            let told = (FIRST..root).rev().find_map(|at| self.told(reader, at))?;
+            Some((told, (reader.log.id, root + 1)))
+        });
+        let (told, past) = rooted.min().expect("a reader's root part");
+        (told.min(self.core.root.expect("Core's root part")), past)
+    }
+
+    /// One start for each set of a reader's spans that a start can be inside: the
+    /// last one from which every process replays, else the last. Core begins just
+    /// before it wrote the last message that the reader had read.
+    fn inside_each(&self) -> BTreeMap<BTreeSet<&'static str>, Begins> {
+        let last = self.last().0;
+        let mut each = BTreeMap::new();
+        for reader in self.readers() {
+            let mut told = None;
+            for at in FIRST..reader.texts.len() {
+                if let Some(core) = told {
+                    let replays = core <= last && reader.root.is_none_or(|root| at < root);
+                    let begins = Begins {
+                        core,
+                        reader: Some((reader.log.id, at)),
+                        ends: None,
+                    };
+                    let best = each
+                        .entry(reader.open[at].clone())
+                        .or_insert((false, begins));
+                    if (replays, core) >= (best.0, best.1.core) {
+                        *best = (replays, begins);
+                    }
+                }
+                told = self.told(reader, at).or(told);
             }
         }
-        every
+        let each = each.into_iter();
+        each.map(|(open, (_, begins))| (open, begins)).collect()
+    }
+
+    fn readers(&self) -> impl Iterator<Item = &Source<'a>> {
+        self.others.iter().filter(|source| is_reader(source.log))
     }
 }
 
@@ -381,13 +403,14 @@ fn replays(begins: Begins, mut folder: Folder) {
 }
 
 /// Holds that `folder` passes every check from its Core's first start point, each
-/// reader with none listed.
+/// reader with none listed, of which there is one.
 fn passes(begins: Begins, folder: Folder) {
     let core = folder.logs.iter().find(|log| is_core(log));
     let base = start_points(core.expect("Core's log")).first().copied();
     let unrun = folder.logs.iter().filter(|log| is_reader(log));
     let unrun = unrun.filter(|log| startless(log)).map(|log| log.id);
     let unrun: BTreeSet<LogId> = unrun.collect();
+    assert!(!unrun.is_empty(), "{begins:?}");
     let checked = checked(folder);
     assert_eq!(checked.base, base, "{begins:?}");
     let not_run = checked.not_run.iter().map(|each| each.reader);
@@ -423,6 +446,19 @@ fn each<T: Sync, U: Send>(all: &[T], with: impl Fn(&T) -> U + Sync) -> Vec<U> {
     })
 }
 
+/// How much of Core's ring its copier wrote to its file in `logs`.
+fn core_copied(logs: &Path) -> u64 {
+    let files = std::fs::read_dir(logs).expect("the logs' folder");
+    let mut files = files.map(|file| file.expect("a file").path());
+    let is_core = |path: &PathBuf| {
+        let name = path.file_name().and_then(|name| name.to_str());
+        name.is_some_and(|name| name.starts_with("core-") && name.ends_with(".frames"))
+    };
+    let file = files.find(is_core).expect("Core's file");
+    let file = std::fs::File::open(file).expect("it opens");
+    file.metadata().expect("its length").len()
+}
+
 /// Finalizes `files` as the recording process does, and gives the recording it
 /// seals.
 fn sealed(folder: &Path, files: Vec<(LogId, Vec<u8>)>) -> Folder {
@@ -440,10 +476,10 @@ fn sealed(folder: &Path, files: Vec<(LogId, Vec<u8>)>) -> Folder {
     load(&folder.join(DATABASE)).expect("the recording loads")
 }
 
-/// A real run recorded from its start, then again from starts all over it: each
-/// recording loads, seals, says what it lacks, and replays from its Core's first
-/// start point; one with none, and one whose processes ended soon after its start,
-/// say so. Each form of line one holds is noticed once it is gone.
+/// A real run recorded from its start, then again from starts in it: each recording
+/// loads, seals, says what it lacks, and replays from its Core's first start point;
+/// one with none, and one whose processes ended soon after its start, say so. Each
+/// form of line one holds is noticed once it is gone.
 #[test]
 fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
     on_own_desktop!();
@@ -454,66 +490,63 @@ fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
         guardian.expect_once("Core is ready");
         let client = Client::connect_pipe_named(&names.control);
         let mut client = client.expect("Core's control pipe");
-        ask(&mut client, ASKS, Instant::now() + bound() / 2);
+        let logs = names.copies().join("recording").join(LOGS);
+        let until = Instant::now() + bound();
+        for _ in 0..ASKS / BATCH {
+            ask(&mut client, BATCH, until);
+            // The next look copies the last of them at least.
+            let copied = core_copied(&logs);
+            while core_copied(&logs) == copied {
+                assert!(Instant::now() < until, "Core's copier does not go on");
+                std::thread::yield_now();
+            }
+        }
     });
     let whole = loaded(&folder);
     let run = Run::of(&whole);
-    let points = start_points(run.core.log);
-    let [.., before, last] = points.as_slice() else {
-        panic!("two root parts of Core's: {points:?}");
+    let core = |core, reader| Begins {
+        core,
+        reader,
+        ends: None,
     };
-    let place = |n: &NonZeroU64| run.core.log.lines.partition_point(|line| line.n < *n);
-    let (before, last) = (place(before), place(last));
-    let began = Instant::now();
-    let every = run.every();
-    let whole_readers = each(&every, |begins| {
+    let (last, past) = run.last();
+
+    // Inside each kind of a reader's spans.
+    let inside = run.inside_each();
+    let open: BTreeSet<&str> = inside.keys().flatten().copied().collect();
+    assert_eq!(
+        open,
+        BTreeSet::from(["callback", "registration", "root", "worker"])
+    );
+    let core_s = run.core.root.expect("Core's root part");
+    each(&inside.into_values().collect::<Vec<_>>(), |begins| {
         let folder = run.recording(*begins);
-        let readers = folder.logs.iter().filter(|log| is_reader(log));
-        let starts = readers.clone().any(|log| log.lacks.is_some())
-            && !folder
-                .logs
-                .iter()
-                .any(|log| log.id != LogId::Guardian && startless(log));
-        let launched_since = readers.clone().any(|log| log.lacks.is_none());
-        if begins.core > last {
+        if begins.core > core_s {
             holds_no_start(folder);
-        } else if begins.core > before {
-            passes(*begins, folder);
         } else {
             replays(*begins, folder);
         }
-        (starts.then_some(*begins), launched_since)
     });
-    assert!(
-        whole_readers
-            .iter()
-            .any(|(_, launched_since)| *launched_since)
-    );
-    eprintln!("{} starts in {:?}", every.len(), began.elapsed());
 
-    let latest = whole_readers.iter().filter_map(|(begins, _)| *begins);
-    let latest = latest.max_by_key(|begins| begins.core);
-    let latest = run.recording(latest.expect("one whose readers all start"));
-    each_form_is_missed_after_its_start(&latest);
+    // As late as every process may begin and still replay, and with one reader begun
+    // too late to.
+    each_form_is_missed_after_its_start(&run.recording(core(last, None)));
+    let late = core(last, Some(past));
+    passes(late, run.recording(late));
 
-    // Every process ends soon after the start: with a root part of Core's by then,
-    // and with none.
-    let crashed = |core: usize, lines: usize| Begins {
+    // Every process ends soon after the start: with a root part of Core's by then and
+    // readers launched since, and with none.
+    let crashed = |core: usize, after: usize| Begins {
         core,
         reader: None,
-        ends: Some(run.core.log.lines[core + lines].line.t),
+        ends: Some(run.core.log.lines[after].line.t),
     };
-    let (some, none) = (crashed(before - 20, 60), crashed(before + 20, 60));
-    replays(some, sealed(&folder.join("some"), run.files(some)));
-    holds_no_start(sealed(&folder.join("none"), run.files(none)));
-    let inside = every.iter().filter_map(|begins| begins.reader);
-    let inside: BTreeSet<&str> = inside
-        .flat_map(|(id, at)| run.source(id).open[at].clone())
-        .collect();
-    assert!(
-        ["callback", "registration", "worker"]
-            .iter()
-            .all(|open| inside.contains(open)),
-        "{inside:?}"
-    );
+    let first = place_of(run.core.log, start_points(run.core.log)[0]);
+    let (some, none) = (crashed(FIRST, first + 40), crashed(core_s + 1, core_s + 60));
+    let folder_of = |name| folder.join(name);
+    let ended = sealed(&folder_of("some"), run.files(some));
+    let launched_since = |log: &Log| is_reader(log) && log.lacks.is_none();
+    assert!(ended.logs.iter().any(launched_since));
+    replays(some, ended);
+    holds_no_start(sealed(&folder_of("none"), run.files(none)));
 }
