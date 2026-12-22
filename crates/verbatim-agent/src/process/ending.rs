@@ -384,6 +384,41 @@ mod tests {
         assert!(exits.iter().any(|exit| exit.pid == ping), "{exits:?}");
     }
 
+    /// A process of a launched job that Windows has forgotten, so that it cannot be
+    /// opened, still has its exit code told.
+    #[test]
+    fn a_process_windows_has_forgotten_has_the_exit_code_its_job_recorded() {
+        let _launching = crate::process::LAUNCHING
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        let image = test_child::image();
+        let exe = test_child::exe();
+        let folder = exe.parent().expect("a file's folder");
+        let line = format!("start /b {image} {}", test_child::arguments().join(" "));
+        let (pid, _) = launch(
+            "cmd",
+            &["/C".to_owned(), line],
+            Some(folder.to_str().expect("a UTF-8 path")),
+            &test_child::environment(Role::ReadsLine),
+            None,
+            None,
+            (false, false, true),
+        )
+        .expect("spawns cmd");
+        // It reads its line only once the job's record holds it open.
+        wait_for_job(pid, |job| {
+            job.running.values().any(|(_, running)| *running == image)
+        });
+        write_stdin(pid, "done\r\n").expect("writes to the child's stdin");
+        let exits = wait_until_job_empty(pid, WAIT).expect("the job empties");
+        let started = exits.iter().find(|exit| exit.image == image);
+        let started = started.expect("cmd started it").pid;
+        assert_eq!(
+            crate::process::state_of(started, None).expect("its state"),
+            ProcessState::Exited { exit_code: Some(0) }
+        );
+    }
+
     #[test]
     fn killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits() {
         let _launching = crate::process::LAUNCHING

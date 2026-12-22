@@ -267,9 +267,11 @@ fn job_has_processes(job: &OwnedHandle) -> bool {
 /// entry five minutes or more after the first launch that found its child,
 /// and everything in its job, finished).
 ///
-/// A pid that cannot be opened at all — already exited and its process
-/// object gone, or one that never named a live process — is reported as
-/// exited with no exit code, rather than an error: from a test's
+/// A pid that cannot be opened at all is one whose process object is gone or
+/// that never named a live process. Where it was in a launched child's job, its
+/// exit code is the job record's, whose own handle kept the process until it was
+/// recorded. Any other is reported as exited with no exit code, rather than an
+/// error: from a test's
 /// perspective "I can no longer see this process" and "it exited" are the
 /// same fact.
 ///
@@ -286,8 +288,16 @@ pub(crate) fn status(pid: u32) -> io::Result<ProcessState> {
             return read_exit_code(HANDLE(entry.child.as_raw_handle()));
         }
     }
-    let Some(handle) = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION) else {
-        return Ok(ProcessState::Exited { exit_code: None });
+    state_of(pid, open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION))
+}
+
+/// What `handle`, just opened of `pid` and closed here, says of it, or its
+/// job's record where Windows no longer has it ([`status`]).
+fn state_of(pid: u32, handle: Option<HANDLE>) -> io::Result<ProcessState> {
+    let Some(handle) = handle else {
+        return Ok(ProcessState::Exited {
+            exit_code: crate::jobs::exit_code(pid),
+        });
     };
     let result = read_exit_code(handle);
     close(handle);

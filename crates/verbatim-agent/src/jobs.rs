@@ -254,6 +254,19 @@ pub(crate) fn failed_exit(pid: u32) -> Option<ProcessExit> {
         .cloned()
 }
 
+/// The exit code recorded of `pid`, the last process of that id to exit in any
+/// launched child's job; `None` where none did or it could not be read.
+pub(crate) fn exit_code(pid: u32) -> Option<i32> {
+    let jobs = JOBS.lock().unwrap_or_else(PoisonError::into_inner);
+    let exits = jobs
+        .values()
+        .rev()
+        .flat_map(|record| record.exits.iter().rev());
+    exits
+        .filter(|exit| exit.pid == pid)
+        .find_map(|exit| exit.exit_code)
+}
+
 /// The processes that have exited in the job of the launched child `pid`.
 ///
 /// # Errors
