@@ -39,15 +39,6 @@ pub(crate) fn awaits_idle(text: &str) -> bool {
     )
 }
 
-/// Whether the hand-off holding `text` is one that Core's own thread may post
-/// from outside its turns.
-pub(crate) fn posted_from_outside(text: &str) -> bool {
-    matches!(
-        serde_json::from_str(text),
-        Ok(Item::ErrorLogged { .. } | Item::ReleaseHeldKeys(_) | Item::Strayed(_))
-    )
-}
-
 /// The child whose launch the hand-off holding `text` tells Core of, by its
 /// launch's generation, if it is such a hand-off.
 pub(crate) fn launched(text: &str) -> Option<(PeerGeneration, LaunchedChild)> {
@@ -99,7 +90,7 @@ impl Replaying {
                     Some(Waking::Hooked(told))
                 }
             },
-            Take::Pass { .. } | Take::Off { .. } | Take::Timer => {
+            Take::Pass { .. } | Take::Off { .. } | Take::Timer { .. } => {
                 self.wrong(format_args!("a take Core's thread never makes: {take:?}"));
                 None
             }

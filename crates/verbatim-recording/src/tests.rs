@@ -4,6 +4,7 @@ mod finalizing;
 mod loading;
 mod recording;
 mod sealing;
+mod spans;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::num::{NonZeroU32, NonZeroU64};

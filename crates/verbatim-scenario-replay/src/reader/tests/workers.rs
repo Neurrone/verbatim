@@ -37,8 +37,8 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
             lines,
         } = world_of(|memory| {
             if effects.len() > 1 {
-                let end: ToWorker<Element, FromListener> = ToWorker::end(Outcome::Done);
-                let _ = memory.recorder.send(Route::RootToWorker, end);
+                let end: ToWorker<Element, FromListener> = ToWorker::end(id, Outcome::Done);
+                let _ = memory.recorder.send(Route::RootToWorker(id.get()), end);
             }
             memory.recorder.input();
             let recorder = memory.recorder;
@@ -135,8 +135,8 @@ fn a_workers_end_is_the_one_its_root_sent() {
             thread,
             lines,
         } = world_of(|memory| {
-            let end: ToWorker<Element, FromListener> = ToWorker::end(Outcome::Done);
-            let end = memory.recorder.send(Route::RootToWorker, end);
+            let end: ToWorker<Element, FromListener> = ToWorker::end(id, Outcome::Done);
+            let end = memory.recorder.send(Route::RootToWorker(id.get()), end);
             memory.recorder.take(end);
         });
         let (mut reader, _) = Reader::start(
@@ -182,7 +182,11 @@ fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
         let Some(Effect::Job(posted, job, names)) = read.pop() else {
             panic!("the plain worker is given the read");
         };
-        (posted, ToWorker::<Element, FromListener>::job(job, names))
+        let to = posted.worker();
+        (
+            posted,
+            ToWorker::<Element, FromListener>::job(to, job, names),
+        )
     };
     let id = read().0.worker();
     let Logged {
@@ -193,7 +197,10 @@ fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
     } = world_of(|memory| {
         let recorder = memory.recorder;
         recorder.input();
-        recorder.take(recorder.send(Route::RootToWorker, serde_json::to_value(read().1).unwrap()));
+        recorder.take(recorder.send(
+            Route::RootToWorker(id.get()),
+            serde_json::to_value(read().1).unwrap(),
+        ));
         for clock in clocks {
             recorder.clock(*clock);
         }
@@ -201,7 +208,10 @@ fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
             let told: Item<Element, FromListener> = Item::Panicked(id);
             let _ = recorder.send(Route::WorkerToRoot, told);
         }
-        recorder.take(recorder.send(Route::RootToWorker, serde_json::to_value(read().1).unwrap()));
+        recorder.take(recorder.send(
+            Route::RootToWorker(id.get()),
+            serde_json::to_value(read().1).unwrap(),
+        ));
     });
     let mut bench = bench(&world);
     let start = bench.before();

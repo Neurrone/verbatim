@@ -1,13 +1,15 @@
 //! Lines a test writes with no turn and no carrier, to fill a log. Behind the
 //! `test-support` feature, which only a dev-dependency enables.
 
+use std::num::NonZeroU64;
+
 use serde::Serialize;
 
 use super::carrier::Start;
 use super::route::Route;
 use super::{Carrier, Recorder, Stamp, Stamped};
 use crate::ids::PipePlace;
-use crate::line::{Json, Kind, Unwritten};
+use crate::line::{Json, Kind, PartName, Unwritten};
 
 /// What a test hands items on by where nothing records and no turn is
 /// under way.
@@ -38,6 +40,13 @@ pub trait TestLines {
 
     /// Writes the `receive` line of the message `item`, read at `at`.
     fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T>;
+
+    /// Writes any other line, `kind`, as the calling thread's.
+    fn line(&self, kind: &Kind) -> Option<NonZeroU64>;
+
+    /// Writes a root part naming `parts`, of an empty state, whether or not one
+    /// is due, and gives its number, where it was written.
+    fn root_part(&self, parts: Vec<PartName>) -> Option<NonZeroU64>;
 
     /// Ends the log as a quit does, with its `stopped` line.
     fn quits(&self);
@@ -76,6 +85,20 @@ impl TestLines for Recorder {
     fn receive<T: Serialize>(&self, at: PipePlace, item: T) -> Stamped<T> {
         let stamp = self.write_receive(at, &mut || Json::of(&item));
         Stamped::made(stamp, item)
+    }
+
+    fn line(&self, kind: &Kind) -> Option<NonZeroU64> {
+        match self {
+            Self::Off => None,
+            Self::On(log) => log.write(kind),
+        }
+    }
+
+    fn root_part(&self, parts: Vec<PartName>) -> Option<NonZeroU64> {
+        match self {
+            Self::Off => None,
+            Self::On(log) => log.root_part(Json::of(&()).ok()?, parts),
+        }
     }
 
     fn quits(&self) {

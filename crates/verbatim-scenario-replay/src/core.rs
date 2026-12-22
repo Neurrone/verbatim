@@ -26,7 +26,7 @@ use crate::world::{Turns, World};
 use breaking::Breaking;
 use finished::Finished;
 use read_back::Waking;
-pub(crate) use read_back::{awaits_idle, launched, posted_from_outside};
+pub(crate) use read_back::{awaits_idle, launched};
 use replaying::Replaying;
 pub use started::{Started, core_start, started};
 
@@ -185,7 +185,7 @@ impl Core {
         };
         match from {
             From::Checkpoint(place) => core.restore_at(place),
-            From::Start => core.shell.hook_started(thread),
+            From::Start => {}
         }
         Ok(core)
     }
@@ -251,7 +251,9 @@ impl Core {
                 }
             }
             Some(Kind::Take(take)) if matches!(self.state, State::Unstarted) => self.start(&take),
-            Some(Kind::Take(Take::Timer)) => {
+            // A failed wait stopped its loop.
+            Some(Kind::Halt(_)) => self.ended(&Err(Stopped::Ends)),
+            Some(Kind::Take(Take::Timer { .. })) => {
                 let due = self.next_due();
                 match (due, &self.state) {
                     (Some(due), _) => self.turn(Untaken::due(due)),
@@ -271,7 +273,10 @@ impl Core {
                         .place(number.get())
                         .and_then(|sent| received.remove(&sent))
                         .map(|(_, message)| message),
-                    Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer => None,
+                    Take::Key { .. }
+                    | Take::Pass { .. }
+                    | Take::Off { .. }
+                    | Take::Timer { .. } => None,
                 };
                 self.take(&take, message);
             }
@@ -301,7 +306,7 @@ impl Core {
     fn start(&mut self, take: &Take) {
         let reducing = match take {
             Take::Line(number) => self.shell.hand(number.get()),
-            Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer => None,
+            Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer { .. } => None,
         };
         let Some(text) = reducing else {
             self.shell

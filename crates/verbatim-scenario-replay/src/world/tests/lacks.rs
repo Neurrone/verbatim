@@ -2,7 +2,7 @@
 //! does not: each note, beside the nearest case that is none.
 
 use verbatim_recording::ids::{Dir, PipeId, PipePlace, ReaderRole};
-use verbatim_recording::line::{Backtrace, Delivered, End, Exit, Line, Origin, PanicCatch, Typed};
+use verbatim_recording::line::{Backtrace, Delivered, Due, Line, Over, PanicCatch, Typed};
 use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::Waits;
 use verbatim_windows_calls::api::route::Route;
@@ -205,7 +205,7 @@ fn what_a_readers_thread_did_past_its_panic_is_not_awaited() {
             let mut api = Recorded::new(Fake::default(), recorder);
             api.send_keys(&right_arrow(true)).unwrap();
             if hands_on {
-                let _ = recorder.send(Route::CoreInbox, "item");
+                let _ = recorder.send(Route::ToSpeech, "item");
             }
         }));
         turns.0.borrow().every_line_used();
@@ -228,7 +228,7 @@ fn an_unused_take_callback_or_refusal_is_listed() {
     });
     let mut lines = log.lines.iter_mut();
     let clock = lines.find(|line| matches!(line.line.kind, Kind::Clock(_)));
-    clock.unwrap().line.kind = focused(1, 1);
+    clock.unwrap().line.kind = focused((1, 1), None);
     let (turns, judge) = over_log(log);
     ended(&turns);
     assert_eq!(
@@ -246,23 +246,24 @@ fn an_unused_take_callback_or_refusal_is_listed() {
     assert_eq!(counts(&judge), (0, 1, 0), "a refusal: {:?}", judge.borrow());
 }
 
-/// What Core's thread posts itself from outside its turns, by the log's
-/// callback, a lost thread's notice or an open pipe's drop, the replay never
-/// posts: it is not awaited, and proves nothing of a call the turn lacks. What
-/// a turn of its own posts is both.
+/// What Core's thread posts to its own inbox comes from outside its turns, as
+/// the route says, whatever it posts, and the replay never posts it: it is not
+/// awaited, and proves nothing of a call the turn lacks. What a turn of its own
+/// hands on is both.
 #[test]
 fn what_core_posts_from_outside_its_turns_is_not_awaited() {
-    for (posted, outside) in [
-        (serde_json::json!({ "ErrorLogged": { "line": null } }), true),
+    for (route, posted, outside) in [
         (
+            Route::CoreInbox,
             serde_json::json!({ "ReleaseHeldKeys": "GuiLoopEnded" }),
             true,
         ),
-        (serde_json::json!({ "Strayed": 1 }), true),
-        (serde_json::json!({ "Unwaited": 1 }), false),
+        (Route::CoreInbox, serde_json::json!({ "Unwaited": 1 }), true),
+        (Route::SoundWords, serde_json::json!("words"), true),
+        (Route::ToSpeech, serde_json::json!("words"), false),
     ] {
         let (turns, judge) = over_log(log_of(CORE, threads::CORE, |recorder| {
-            let _ = recorder.send(Route::CoreInbox, &posted);
+            let _ = recorder.send(route, &posted);
         }));
         turns.0.borrow().every_line_used();
         let awaited = usize::from(!outside);
@@ -281,8 +282,9 @@ pub(super) fn hook(n: u32) -> ObjectId {
     format!("o1.{n}").parse().unwrap()
 }
 
-/// The `delivered` line of the event `trace`, a callback of [`hook`] `n`'s.
-pub(super) fn focused(n: u32, trace: u64) -> Kind {
+/// The `delivered` line of the event `trace`, a callback of [`hook`] `n`'s
+/// inside the call at line `inside`, if it is inside one.
+pub(super) fn focused((n, trace): (u32, u64), inside: Option<NonZeroU64>) -> Kind {
     Kind::Delivered(Delivered {
         to: hook(n),
         callback: Callback::Msaa(MsaaCallback::WinEvent {
@@ -294,6 +296,7 @@ pub(super) fn focused(n: u32, trace: u64) -> Kind {
             time: 99,
         }),
         trace: NonZeroU64::new(trace).unwrap(),
+        inside,
     })
 }
 
@@ -335,12 +338,13 @@ pub(super) fn registering(of: u32, inside: &[u32], returned: bool) -> Log {
     };
     let call = at(&log, |kind| matches!(kind, Kind::Typed(_)));
     log.lines[call].line.kind = Kind::Typed(Typed(registers(of)));
+    let number = Some(log.lines[call].n);
     let answer = at(&log, |kind| matches!(kind, Kind::Returned(_)));
     let answer = log.lines.remove(answer).line;
     let clocks = log.lines.iter_mut();
     let clocks = clocks.filter(|line| matches!(line.line.kind, Kind::Clock(_)));
     for ((line, hook), trace) in clocks.zip(inside).zip(1..) {
-        line.line.kind = focused(*hook, trace);
+        line.line.kind = focused((*hook, trace), number);
     }
     // What the open made is let go where the registration's thread is not.
     let released = |line: &Numbered| matches!(line.line.kind, Kind::Release(_));
@@ -508,7 +512,7 @@ fn what_a_callback_hands_on_is_matched_inside_its_call() {
     for (inside_the_call, found) in [(true, (0, 0, 1)), (false, (1, 1, 0))] {
         let mut log = registering(1, &[1], true);
         let hand_off = log_of(CORE, threads::CORE, |recorder| {
-            let _ = recorder.send(Route::CoreInbox, "an event");
+            let _ = recorder.send(Route::CallbackToRoot, "an event");
         });
         let mut line = log.lines.last().unwrap().line.clone();
         let is_send = |line: &&Numbered| matches!(line.line.kind, Kind::Send(_));
@@ -528,7 +532,7 @@ fn what_a_callback_hands_on_is_matched_inside_its_call() {
         }
         log.lines.push(line);
         let (mut turns, judge) = over_log(log);
-        let (sink, matched) = hands_on(&turns, Route::CoreInbox);
+        let (sink, matched) = hands_on(&turns, Route::CallbackToRoot);
         turns.hooked(hook(1), sink);
         let _ = turns.answer(&registers(1));
         let by = matched.borrow();
@@ -542,45 +546,62 @@ fn what_a_callback_hands_on_is_matched_inside_its_call() {
     }
 }
 
-/// A reader's own end, in the turn after which its live main thread quit, is
-/// held against the exit code its log holds: the same one is no difference.
-/// Another is a note that fails a recording, and one with none in the log, as
-/// in a dump's, or where the live thread never quit, a note.
+/// A reader's own end is held against its main thread's `over` line: the same
+/// code is no difference, another departs, and with none, as where the process
+/// was killed, the end is a note.
 #[test]
-fn a_readers_own_end_is_held_against_its_exit_code() {
-    for (quit, exit, found) in [
-        (true, Some(3), (0, 0, 0)),
-        (true, Some(0), (0, 0, 1)),
-        (true, None, (0, 0, 1)),
-        (false, None, (0, 0, 1)),
+fn a_readers_own_end_is_held_against_its_over_line() {
+    for (over, found) in [
+        (Some(3), (0, 0, 0)),
+        (Some(0), (0, 1, 0)),
+        (None, (0, 0, 1)),
     ] {
-        let mut log = log_of(outpost(1), threads::MAIN, |recorder| {
+        let (turns, judge) = over_log(log_of(outpost(1), threads::MAIN, |recorder| {
             recorder.input();
-            if quit {
-                recorder.quits();
+            if let Some(code) = over {
+                let why = "its end".to_owned();
+                recorder.line(&Kind::Over(Over::Reader { code, why }));
             }
-        });
-        if let Some(code) = exit {
-            let last = log.lines.last().unwrap().line.clone();
-            let end = Line {
-                th: Origin::Finalizer,
-                kind: Kind::End(End {
-                    exit: Exit::Code(code),
-                }),
-                ..last
-            };
-            let end = after(&log, end);
-            log.lines.push(end);
-        }
-        let (turns, judge) = over_log(log);
+        }));
         let mut world = turns.0.borrow_mut();
         let is_take = |line: &Line| matches!(line.kind, Kind::Take(_));
         let take = world.process().lines.iter().position(is_take).unwrap();
         let thread = world.process().thread_of(take).unwrap();
         world.enter(thread, take);
         world.reader_ended(3, ("the outpost", "its defect".to_owned()));
-        assert_eq!(counts(&judge), found, "quit {quit}, exit {exit:?}");
-        let judge = judge.borrow();
-        assert!(judge.notes.iter().all(|note| note.fails() == quit));
+        assert_eq!(counts(&judge), found, "over {over:?}");
+    }
+}
+
+/// Whether the thread's due is stepped before an input is what its log says: at
+/// its `due` line, where its own has come, and never without one; a due other
+/// than the line's, and one that had come with no line, are listed.
+#[test]
+fn a_due_is_stepped_where_the_log_holds_its_line() {
+    for (recorded, replayed, steps, departs) in [
+        (Some(0), Some(0), true, 0),
+        (Some(0), Some(u64::MAX), false, 1),
+        (Some(0), None, false, 1),
+        (None, Some(0), false, 1),
+        (None, Some(u64::MAX), false, 0),
+        (None, None, false, 0),
+    ] {
+        let (mut turns, judge) = over_log(log_of(outpost(1), threads::MAIN, |recorder| {
+            recorder.input();
+            if let Some(at) = recorded {
+                recorder.line(&Kind::Due(Due { at }));
+            }
+        }));
+        let take = {
+            let world = turns.0.borrow();
+            let mut lines = world.process().lines.iter();
+            lines.position(|line| matches!(line.kind, Kind::Take(_)))
+        }
+        .unwrap();
+        let thread = turns.0.borrow().process().thread_of(take).unwrap();
+        turns.0.borrow_mut().enter(thread, take);
+        assert_eq!(turns.due(replayed), steps, "{recorded:?}, {replayed:?}");
+        turns.0.borrow().every_line_used();
+        assert_eq!(counts(&judge), (0, departs, 0), "{:?}", judge.borrow());
     }
 }

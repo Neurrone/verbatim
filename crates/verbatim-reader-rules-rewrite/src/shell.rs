@@ -27,8 +27,9 @@ use verbatim_model::TraceId;
 use verbatim_protocol::peer::end::ReaderEnd;
 use verbatim_protocol::peer::{Time, Worked};
 use verbatim_windows_calls::api::{
-    FailedWrite, Frames, Missed, Opened, Sends, Turn, Turns, Untaken,
+    FailedWrite, Frames, Halt, Missed, Opened, Over, Sends, Turn, Turns, Untaken,
 };
+use verbatim_windows_calls::json::Body;
 
 use crate::crew::WorkerId;
 use crate::job::ToWorker;
@@ -239,6 +240,8 @@ pub enum Woke<E: Debug, S: Hears<E>> {
         /// How the read stands after them.
         then: Reading,
     },
+    /// The wait failed, which only a defect of the shell's does.
+    Unwaited(io::Error),
 }
 
 /// How Core's pipe's read stands after its frames.
@@ -316,24 +319,31 @@ pub struct Defect(pub &'static str);
 /// fn waited<E: std::fmt::Debug>(
 ///     link: &mut impl Link<E, FromListener>,
 ///     message: FromListener,
+///     body: &verbatim_windows_calls::json::Body,
 ///     at: std::num::NonZeroU32,
 /// ) where
 ///     FromListener: verbatim_reader_rules_rewrite::role::Hears<E>,
 /// {
-///     let _ = link.send(message, at);
+///     let _ = link.send(message, body, at);
 /// }
 /// ```
 pub trait Link<E: Debug, S: Hears<E>> {
     /// A worker, as it reaches one.
     type Worker: Works<E, S>;
 
-    /// Writes `message` to Core, at the place `at` on its pipe, which
-    /// [`make`] counted ([`SentPlaces`]).
+    /// Writes `message`, whose frame's body is `body`, to Core, at the place
+    /// `at` on its pipe, which [`make`] counted ([`SentPlaces`]).
     ///
     /// # Errors
     ///
     /// It was not written.
-    fn send(&mut self, message: S, at: NonZeroU32, by: &impl Sends) -> Result<(), Unsent>;
+    fn send(
+        &mut self,
+        message: S,
+        body: &Body,
+        at: NonZeroU32,
+        by: &impl Sends,
+    ) -> Result<(), Unsent>;
 
     /// The places of its messages to Core, which [`make`] alone steps.
     fn places(&mut self) -> &mut SentPlaces;
@@ -374,11 +384,7 @@ pub trait Waits<E: Debug, S: Hears<E>>: Link<E, S> {
     fn between<R: Saves>(&mut self, root: &R);
 
     /// Waits for one wake, or for `until`, the root's due.
-    ///
-    /// # Errors
-    ///
-    /// The wait failed, which only a defect of the shell's does.
-    fn wait(&mut self, until: Option<Time>) -> io::Result<Woke<E, S>>;
+    fn wait(&mut self, until: Option<Time>) -> Woke<E, S>;
 }
 
 /// Why the reader ends.
@@ -503,38 +509,39 @@ pub fn begin<E: Debug, R: Root<E>, L: Link<E, R::Sent>>(
 
 /// Serves `root` until its end: its start's effects, whose lines `start`
 /// writes, then, after [`Waits::between`], a [`turn`] for each wait, its
-/// inputs opened through the turns `turns` makes of `start`, which it gives
+/// inputs opened through the turns `make_turns` makes of `start`, which it gives
 /// up; after a write that found Core's pipe closed, the read's end
 /// ([`read_to_end`]). What is left unstepped and unmade at the end is put
-/// in `left`, which the caller holds, so that a panic the caller catches
-/// around this drops none of it on this thread.
+/// in `left`, and the turns in `turns`, both of which the caller holds, so
+/// that a panic the caller catches around this drops none of it on this
+/// thread, and the caller ends the turns, with why.
 pub fn serve<E: Debug, R: Root<E> + Saves, L: Waits<E, R::Sent>, B: Sends, T: Turns>(
     root: &mut R,
     link: &mut L,
-    (start, turns): (B, impl FnOnce(B) -> Result<T, Ending>),
-    left: &mut Left<E, R::Sent>,
+    (start, make_turns): (B, impl FnOnce(B) -> Result<T, Ending>),
+    (turns, left): (&mut Option<T>, &mut Left<E, R::Sent>),
 ) -> Ending
 where
     Item<E, R::Sent>: serde::Serialize,
 {
     let made = begin(root, link, &start, left);
-    let turns = made.and_then(|()| turns(start).map_err(Stopped::Ends));
-    let stopped = match turns {
+    let turns = match make_turns(start) {
+        Ok(made) => turns.insert(made),
+        Err(ending) => return ending,
+    };
+    let stopped = match made {
         Err(stopped) => stopped,
-        Ok(mut turns) => loop {
+        Ok(()) => loop {
             link.between(root);
-            let woke = match link.wait(root.next_due()) {
-                Ok(woke) => woke,
-                Err(error) => break Stopped::Ends(Ending::Port(error)),
-            };
-            if let Err(stopped) = turn(root, link, &mut turns, woke, left) {
+            let woke = link.wait(root.next_due());
+            if let Err(stopped) = turn(root, link, turns, woke, left) {
                 break stopped;
             }
         },
     };
     match stopped {
         Stopped::Ends(ending) => ending,
-        Stopped::PipeClosed => read_to_end(link, left),
+        Stopped::PipeClosed => read_to_end(link, turns, left),
     }
 }
 
@@ -545,25 +552,26 @@ where
 /// not exited at Core's shutdown limit is ended by Core. Items posted
 /// meanwhile are kept unstepped in `left`, as at any end, and frames Core
 /// wrote before its close are dropped unstepped.
-fn read_to_end<E: Debug, S: Hears<E>, L: Waits<E, S>>(
+fn read_to_end<E: Debug, S: Hears<E>, L: Waits<E, S>, T: Turns>(
     link: &mut L,
+    turns: &mut T,
     left: &mut Left<E, S>,
 ) -> Ending {
     loop {
         match link.wait(None) {
-            Err(error) => return Ending::Port(error),
-            Ok(Woke::Own(items)) => left.items.push(items),
+            Woke::Unwaited(error) => return unwaited(error, turns),
+            Woke::Own(items) => left.items.push(items),
             // The failed writer's completion comes as a stray one, so
             // another failure is a defect of the link's.
-            Ok(Woke::Failed(_)) => {
+            Woke::Failed(_) => {
                 log::defect!(
                     Category::Processes,
                     "a write completed after the writer failed"
                 );
             }
-            Ok(Woke::Read { frames, then }) => {
+            Woke::Read { frames, then } => {
                 unstepped(frames.left());
-                if let Some(ending) = read_end(then) {
+                if let Some(ending) = read_end(then, turns) {
                     return ending;
                 }
             }
@@ -583,13 +591,31 @@ fn unstepped(count: usize) {
     }
 }
 
-/// How the read stands as an end: none while it goes on.
-fn read_end(then: Reading) -> Option<Ending> {
+/// How the read stands as an end, taken through `turns`: none while it goes
+/// on.
+fn read_end(then: Reading, turns: &mut impl Turns) -> Option<Ending> {
+    let halt = match &then {
+        Reading::Going => return None,
+        Reading::Ended(Ok(())) => Halt::PipeEnded,
+        Reading::Ended(Err(error)) => Halt::PipeFailed(error),
+        Reading::Undecoded(why) => Halt::Unframed(why),
+    };
+    if let Err(miss) = halt.open(turns) {
+        return Some(Ending::Unread(miss.into()));
+    }
     match then {
         Reading::Going => None,
         Reading::Ended(Ok(())) => Some(Ending::PipeEnded),
         Reading::Ended(Err(error)) => Some(Ending::PipeFailed(error)),
         Reading::Undecoded(error) => Some(Ending::Undecoded(error)),
+    }
+}
+
+/// The end at a wait that failed with `error`, taken through `turns`.
+fn unwaited(error: io::Error, turns: &mut impl Turns) -> Ending {
+    match Halt::Wait(&error).open(turns) {
+        Ok(()) => Ending::Port(error),
+        Err(miss) => Ending::Unread(miss.into()),
     }
 }
 
@@ -654,13 +680,15 @@ where
                     Ok(()) => {}
                     Err(Stopped::PipeClosed) => {
                         unstepped(frames.left());
-                        return Err(read_end(then).map_or(Stopped::PipeClosed, Stopped::Ends));
+                        let ended = read_end(then, turns);
+                        return Err(ended.map_or(Stopped::PipeClosed, Stopped::Ends));
                     }
                     Err(stopped) => return Err(stopped),
                 }
             }
-            read_end(then).map_or(Ok(()), |ending| Err(ending.into()))
+            read_end(then, turns).map_or(Ok(()), |ending| Err(ending.into()))
         }
+        Woke::Unwaited(error) => Err(unwaited(error, turns).into()),
     }
 }
 
@@ -704,7 +732,8 @@ fn due_first<E: Debug, R: Root<E>, L: Link<E, R::Sent>, T: Turns>(
     turn: &mut Turn<'_, T>,
     left: &mut Left<E, R::Sent>,
 ) -> Result<(), Stopped> {
-    if root.next_due().is_some_and(|due| turn.came(due.0)) {
+    let due = root.next_due().map(|due| due.0);
+    if turn.came(due).map_err(unread)? {
         step(root, link, turn, ShellInput::Due, left)?;
     }
     Ok(())
@@ -780,7 +809,10 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
     match effect {
         Effect::Send(message) => {
             let at = link.places().take();
-            match link.send(message, at, by) {
+            let sent = Body::of(&message)
+                .map_err(Unsent::Failed)
+                .and_then(|body| link.send(message, &body, at, by));
+            match sent {
                 Ok(()) => {}
                 Err(Unsent::Failed(error)) => return Err(write_failed(error)),
                 Err(Unsent::AfterEnd) => {
@@ -793,11 +825,11 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
             link.workers().hold(id, worker);
         }
         Effect::Job(posted, job, names) => {
-            let job = ToWorker::job(job, names);
+            let job = ToWorker::job(posted.worker(), job, names);
             workers::job(link, posted.worker(), job, by).map_err(defect)?;
         }
         Effect::End(worker, outcome) => {
-            workers::end(link, worker, ToWorker::end(outcome), by).map_err(defect)?;
+            workers::end(link, worker, ToWorker::end(worker, outcome), by).map_err(defect)?;
         }
         Effect::Abandon(worker) => workers::abandon(link, worker).map_err(defect)?,
         Effect::Own(asks) => link.ask(asks, by),
@@ -872,6 +904,26 @@ pub fn exit_code(ending: &Ending) -> ReaderEnd {
             ReaderEnd::Defect
         }
         Ending::Unread(_) => ReaderEnd::Defect,
+    }
+}
+
+/// What the `over` line of the main thread says of a reader that ends for
+/// `ending`, with `end`: a defect of the shell's ends the process at once,
+/// and any other end its other threads first.
+#[must_use]
+pub fn over(ending: &Ending, end: ReaderEnd) -> Over {
+    let (code, why) = (end.code(), format!("{ending:?}"));
+    match ending {
+        Ending::Defect(_) => Over::AtOnce { code, why },
+        Ending::PipeEnded
+        | Ending::PipeFailed(_)
+        | Ending::Undecoded(_)
+        | Ending::WriteFailed(_)
+        | Ending::Port(_)
+        | Ending::WorkerUnstarted(..)
+        | Ending::Root(_)
+        | Ending::Panicked(_)
+        | Ending::Unread(_) => Over::Reader { code, why },
     }
 }
 

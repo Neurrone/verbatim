@@ -275,14 +275,15 @@ fn an_id_given_after_the_part_at_or_below_its_minted_is_refused() {
 }
 
 /// Writes the part `name` on a thread of its own, as a worker or the
-/// registration thread does, after that thread gave one id; its number.
-fn named_part(recorder: &'static Recorder, name: PartName) -> NonZeroU64 {
+/// registration thread does, after that thread gave one id, for the root part
+/// `root`; its number.
+fn named_part(recorder: &'static Recorder, name: PartName, root: NonZeroU64) -> NonZeroU64 {
     std::thread::scope(|scope| {
         scope
             .spawn(|| {
                 let _opened = open(recorder);
                 let state = Json::of(&serde_json::json!({"part": 1})).unwrap();
-                recorder.part(name, state).unwrap()
+                recorder.part(name, root, state).unwrap()
             })
             .join()
             .unwrap()
@@ -303,14 +304,14 @@ fn a_root_part_is_usable_only_with_each_part_it_names_after_it() {
     let first = named_root_part(recorder, parts.clone());
     let log = memory.log().unwrap();
     assert_eq!(usable(&log, first), Err(Unusable::PartMissing(WORKER)));
-    named_part(recorder, WORKER);
+    named_part(recorder, WORKER, first);
     let log = memory.log().unwrap();
     assert_eq!(
         usable(&log, first),
         Err(Unusable::PartMissing(PartName::Registrations))
     );
     let second = named_root_part(recorder, Vec::new());
-    named_part(recorder, PartName::Registrations);
+    named_part(recorder, PartName::Registrations, first);
     let log = memory.log().unwrap();
     assert_eq!(
         usable(&log, first),
@@ -318,8 +319,15 @@ fn a_root_part_is_usable_only_with_each_part_it_names_after_it() {
     );
     assert_eq!(start_points(&log), [second]);
     let third = named_root_part(recorder, parts);
-    named_part(recorder, PartName::Registrations);
-    named_part(recorder, WORKER);
+    named_part(recorder, PartName::Registrations, third);
+    named_part(recorder, WORKER, first);
+    let log = memory.log().unwrap();
+    assert_eq!(
+        usable(&log, third),
+        Err(Unusable::PartMissing(WORKER)),
+        "the part an earlier root part named"
+    );
+    named_part(recorder, WORKER, third);
     let log = memory.log().unwrap();
     assert_eq!(start_points(&log), [second, third]);
 }
@@ -330,8 +338,8 @@ fn a_root_part_is_usable_only_with_each_part_it_names_after_it() {
 #[test]
 fn a_workers_part_past_its_minted_is_refused() {
     let memory = windowed();
-    named_root_part(memory.recorder, vec![WORKER]);
-    named_part(memory.recorder, WORKER);
+    let root = named_root_part(memory.recorder, vec![WORKER]);
+    named_part(memory.recorder, WORKER, root);
     let (header, mut lines) = written(&memory);
     assert!(memory.load_text(&text(&header, &lines)).is_ok());
     for line in &mut lines {

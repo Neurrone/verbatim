@@ -4,7 +4,7 @@
 //! the root part at the first quiet turn, holding the root's saved form and
 //! the shell's facts ([`RootPart`]) and naming the part each worker holding
 //! its lease and the registration thread write after it. It then posts each
-//! of them a `Checkpoint` item, unstamped, so that each part's line is its
+//! of them a `Checkpoint` item with the root part's number, unstamped, so that each part's line is its
 //! only trace: a worker's queued after every job sent before it, so it
 //! writes its part between jobs. An abandoned worker holds no post and gets
 //! none. The count is loaded first, a load of one atomic, so a turn with
@@ -66,13 +66,13 @@ impl<S: Served> Shell<S> {
         parts.push(PartName::Registrations);
         // A lost line starts the count again, as any failed attempt does,
         // and asks for no part; a stop is the recorder's to write.
-        if due.write(state, parts).is_none() {
+        let Some(root) = due.write(state, parts) else {
             return;
-        }
+        };
         for id in workers {
             let mut held = self.workers.iter();
             let live = held.find(|(held, _)| *held == id);
-            let posted = live.map(|(_, live)| live.jobs.checkpoint());
+            let posted = live.map(|(_, live)| live.jobs.checkpoint(root));
             if let Some(Err(unsent)) = posted {
                 // Only a worker whose thread ended unasked refuses it: its
                 // checkpoint is left not whole, which the loader tells.
@@ -84,7 +84,7 @@ impl<S: Served> Shell<S> {
                 self.unsent.push(unsent.0);
             }
         }
-        self.process.registering.checkpoint();
+        self.process.registering.checkpoint(root);
     }
 }
 

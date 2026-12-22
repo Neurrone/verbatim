@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use super::carrier::{AfterTurns, Carrier, Hands, Sends, Start};
 use super::route::{HandOff, Route};
-use super::{ClockApi, Missed, Only, Writes};
+use super::{ClockApi, Halt, Missed, Only, Over, Writes};
 use crate::ids::PipePlace;
 use crate::json::Json;
 
@@ -141,7 +141,7 @@ use sealed::Sealed;
 ///
 /// ```compile_fail,E0277
 /// use std::{convert::Infallible, io, num::NonZeroU32};
-/// use verbatim_windows_calls::api::{Only, Stamped, Turns};
+/// use verbatim_windows_calls::api::{Halt, Only, Stamped, Turns};
 /// use verbatim_windows_calls::ids::PipePlace;
 /// struct Mine;
 /// impl Turns for Mine {
@@ -160,6 +160,12 @@ use sealed::Sealed;
 ///         Ok(0)
 ///     }
 ///     fn failed(&mut self, _: &io::Error, _: Only) -> Result<(), Infallible> {
+///         Ok(())
+///     }
+///     fn due(&mut self, _: Option<u64>, _: u64, _: Only) -> Result<bool, Infallible> {
+///         Ok(false)
+///     }
+///     fn halt(&mut self, _: Halt<'_>, _: Only) -> Result<(), Infallible> {
 ///         Ok(())
 ///     }
 ///     fn clock(&mut self, _: Only) -> Result<u64, Infallible> {
@@ -191,6 +197,22 @@ pub trait Turns: Sealed {
     ///
     /// Only a replayed one, when the recording holds no such line.
     fn timer(&mut self, due: u64, only: Only) -> Result<Option<u64>, Self::Miss>;
+
+    /// Whether the thread's own timer, set for `due`, is stepped before the
+    /// input opened at `began`, whose due had come by then: a `due` line,
+    /// which the replay goes by.
+    ///
+    /// # Errors
+    ///
+    /// Only a replayed one, when the recording holds no such line.
+    fn due(&mut self, due: Option<u64>, began: u64, only: Only) -> Result<bool, Self::Miss>;
+
+    /// Takes what ends its root with no input, so it gives no time.
+    ///
+    /// # Errors
+    ///
+    /// Only a replayed one, when the recording holds no such line.
+    fn halt(&mut self, halt: Halt<'_>, only: Only) -> Result<(), Self::Miss>;
 
     /// The time of the line of the message `body`, the `place`th a reader
     /// read from Core's pipe.
@@ -272,10 +294,14 @@ impl<'t, S: Turns> Turn<'t, S> {
         Ok(self.began)
     }
 
-    /// Whether `due` had come when its input was opened.
-    #[must_use]
-    pub const fn came(&self, due: u64) -> bool {
-        due <= self.began
+    /// Whether `due`, the thread's own timer's, is stepped before the input
+    /// it opened, since it had come by then: its `due` line says so.
+    ///
+    /// # Errors
+    ///
+    /// As [`Turns::due`].
+    pub fn came(&mut self, due: Option<u64>) -> Result<bool, S::Miss> {
+        self.turns.due(due, self.began, Only(()))
     }
 
     /// Ends it, for its loop to open the next.
@@ -447,6 +473,18 @@ impl FailedWrite {
     }
 }
 
+impl Halt<'_> {
+    /// Opens it, writing its line. It gives no [`Turn`], since it ends the
+    /// root.
+    ///
+    /// # Errors
+    ///
+    /// As [`Turns::halt`].
+    pub fn open<S: Turns>(self, turns: &mut S) -> Result<(), S::Miss> {
+        turns.halt(self, Only(()))
+    }
+}
+
 /// An input opened, with its turn.
 #[derive(Debug)]
 pub enum Opened<'t, T, S> {
@@ -485,6 +523,14 @@ impl Turns for At {
 
     fn timer(&mut self, due: u64, _: Only) -> Result<Option<u64>, Self::Miss> {
         Ok((due <= self.0).then_some(self.0))
+    }
+
+    fn due(&mut self, due: Option<u64>, began: u64, _: Only) -> Result<bool, Self::Miss> {
+        Ok(due.is_some_and(|due| due <= began))
+    }
+
+    fn halt(&mut self, _: Halt<'_>, _: Only) -> Result<(), Self::Miss> {
+        Ok(())
     }
 
     fn frame(&mut self, _: NonZeroU32, _: &[u8], _: Only) -> Result<u64, Self::Miss> {
@@ -553,14 +599,22 @@ impl<A: ClockApi> LiveTurns<A> {
 }
 
 impl<A> LiveTurns<A> {
-    /// Ends the thread's turns for good, by value, so that none is open and
-    /// no input is opened after it, and gives what the thread writes by from
-    /// then on.
-    pub fn over(self) -> AfterTurns {
+    /// Ends the thread's turns for good, for `why`, its `over` line, by value,
+    /// so that none is open and no input is opened after it, and gives what the
+    /// thread writes by from then on.
+    ///
+    /// ```compile_fail,E0382
+    /// use verbatim_windows_calls::api::{ClockApi, LiveTurns, Over, Stamped, Turn};
+    /// fn after<A: ClockApi>(mut turns: LiveTurns<A>, late: Stamped<u32>) {
+    ///     let _after = turns.over(&Over::Ended);
+    ///     let _late = Turn::start(&mut turns, late);
+    /// }
+    /// ```
+    pub fn over(self, why: &Over) -> AfterTurns {
         let recorder = self.recorder;
         // Not dropped, which would let the thread open its turns again.
         std::mem::forget(self);
-        AfterTurns { recorder }
+        AfterTurns::of(recorder, why)
     }
 }
 
@@ -586,7 +640,20 @@ impl<A: ClockApi> Turns for LiveTurns<A> {
         if now < due {
             return Ok(None);
         }
-        Ok(Some(self.recorder.timer(Only(())).unwrap_or(now)))
+        Ok(Some(self.recorder.timer(due, Only(())).unwrap_or(now)))
+    }
+
+    fn due(&mut self, due: Option<u64>, began: u64, _: Only) -> Result<bool, Self::Miss> {
+        let came = due.filter(|due| *due <= began);
+        if let Some(due) = came {
+            self.recorder.due(due, Only(()));
+        }
+        Ok(came.is_some())
+    }
+
+    fn halt(&mut self, halt: Halt<'_>, _: Only) -> Result<(), Self::Miss> {
+        self.recorder.halt(halt, Only(()));
+        Ok(())
     }
 
     fn frame(&mut self, place: NonZeroU32, body: &[u8], _: Only) -> Result<u64, Self::Miss> {

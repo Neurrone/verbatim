@@ -1,5 +1,8 @@
 //! A value as the JSON text its own `Serialize` wrote: a call's answer in
-//! a recording's `returned` line, and a hand-off's item in its lines.
+//! a recording's `returned` line, and a hand-off's item in its lines; and a
+//! message to another process, as its frame's body.
+
+use std::io;
 
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -44,5 +47,42 @@ impl Json {
 impl PartialEq for Json {
     fn eq(&self, other: &Self) -> bool {
         self.text() == other.text()
+    }
+}
+
+/// The largest body of a message to another process: a terminal's output can
+/// be megabytes; anything larger is a fault.
+pub const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
+
+/// A message as the JSON its pipe's frame holds. The body that the live side
+/// and the replay share makes it, so that one that cannot be made fails
+/// alike in both, and no line need say so.
+#[derive(Clone, Debug)]
+pub struct Body(Vec<u8>);
+
+impl Body {
+    /// `message`, written by its own `Serialize`.
+    ///
+    /// # Errors
+    ///
+    /// Its `Serialize` failed, or it is larger than [`MAX_BODY_BYTES`].
+    pub fn of<M: Serialize + ?Sized>(message: &M) -> io::Result<Self> {
+        let body = serde_json::to_vec(message).map_err(io::Error::other)?;
+        if body.len() > MAX_BODY_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "a message of {} bytes is larger than the {MAX_BODY_BYTES} a frame may take",
+                    body.len()
+                ),
+            ));
+        }
+        Ok(Self(body))
+    }
+
+    /// Its bytes.
+    #[must_use]
+    pub fn bytes(&self) -> &[u8] {
+        &self.0
     }
 }

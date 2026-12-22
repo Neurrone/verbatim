@@ -489,6 +489,12 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
                         let launch = Act::Launch { generation, kind };
                         let _ = recorder.send(launch.route(), launch);
                     }
+                    let trace = "core-1:1".parse().unwrap();
+                    let sound = Act::Sound {
+                        earcon: verbatim_model::Earcon::Start,
+                        trace,
+                    };
+                    let _ = recorder.send(sound.route(), sound);
                 }
             }
             // Handed on by another thread, as the one that waits for it is.

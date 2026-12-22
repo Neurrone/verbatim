@@ -12,11 +12,8 @@
 use std::fmt::{self, Display};
 
 use verbatim_recording::ids::{LogId, PipePlace};
-use verbatim_recording::line::{Kind, Typed};
+use verbatim_recording::line::{Kind, Sent, Typed};
 use verbatim_windows_calls::api::{Asked, Call};
-
-use crate::core::posted_from_outside;
-use crate::recording::hand_of;
 
 /// What the replay found so far, each one greppable line.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -186,13 +183,12 @@ pub enum As {
 #[must_use]
 pub fn must_use(kind: &Kind) -> Option<As> {
     match kind {
-        Kind::Take(_) | Kind::Delivered(_) | Kind::Unwritten(_) => Some(As::Miss),
+        Kind::Take(_) | Kind::Halt(_) | Kind::Delivered(_) | Kind::Unwritten(_) => Some(As::Miss),
         Kind::Typed(Typed(call)) if call.acts() => Some(As::Miss),
-        // Posted on Core's own thread from outside its turns: by the log's
-        // callback, a lost thread's notice, and an open pipe's drop. The
-        // replay posts none of them, so it uses none of their lines.
-        Kind::Send(_) if hand_of(kind).is_some_and(posted_from_outside) => None,
-        Kind::Send(_) | Kind::Clock(_) | Kind::Refused(_) | Kind::Typed(_) | Kind::Call(_) => {
+        // Handed on from outside a turn, as its route says, by what no replay
+        // runs.
+        Kind::Send(Sent::Hand { route, .. }) if route.outside() => None,
+        Kind::Send(_) | Kind::Due(_) | Kind::Clock(_) | Kind::Refused(_) | Kind::Typed(_) | Kind::Call(_) => {
             Some(As::Departure)
         }
         // An answer goes with its call, and a key's record is held against
@@ -206,6 +202,8 @@ pub fn must_use(kind: &Kind) -> Option<As> {
         | Kind::Release(_)
         | Kind::Copy(_)
         | Kind::Panic(_)
+        | Kind::Ended(_)
+        | Kind::Over(_)
         | Kind::Gap(_)
         | Kind::Stopped(_)
         | Kind::Cut(_)

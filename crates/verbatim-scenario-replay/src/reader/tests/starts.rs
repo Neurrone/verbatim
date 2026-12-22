@@ -86,6 +86,8 @@ type Run = Box<dyn FnOnce() + Send>;
 struct Threads {
     recorder: &'static Recorder,
     named: BTreeMap<String, (mpsc::Sender<Run>, JoinHandle<()>)>,
+    /// The root part written last, which a part names.
+    root: Option<NonZeroU64>,
 }
 
 impl Threads {
@@ -93,6 +95,7 @@ impl Threads {
         Self {
             recorder,
             named: BTreeMap::new(),
+            root: None,
         }
     }
 
@@ -142,7 +145,7 @@ impl Threads {
             .map(|worker| PartName::Worker { worker: *worker })
             .collect();
         parts.push(PartName::Registrations);
-        self.on(MAIN, move |recorder| {
+        self.root = self.on(MAIN, move |recorder| {
             let root = serde_json::value::RawValue::from_string(root).unwrap();
             let shell = ShellFacts {
                 received: NonZeroU32::MIN,
@@ -153,8 +156,7 @@ impl Threads {
                 match Carrier::<carrier::Part>::of(recorder).due() {
                     Checkpoints::Counting(_) => recorder.clock(1),
                     Checkpoints::Due(due) => {
-                        due.write(state, parts).unwrap();
-                        return;
+                        return due.write(state, parts);
                     }
                     Checkpoints::Never => panic!("no checkpoint will be due"),
                 }
@@ -165,10 +167,11 @@ impl Threads {
     /// The thread `name` writes its part, `part`, whose saved form is
     /// `state`.
     fn part(&mut self, name: &str, part: PartName, state: String) {
+        let root = self.root.expect("its root part is written");
         self.on(name, move |recorder| {
             let state = serde_json::value::RawValue::from_string(state).unwrap();
             let lines = Carrier::<carrier::Part>::of(recorder);
-            lines.part(part, Json::of(&state).unwrap()).unwrap();
+            lines.part(part, root, Json::of(&state).unwrap()).unwrap();
         });
     }
 }
@@ -215,7 +218,7 @@ fn hooked(threads: &mut Threads) -> ObjectId {
     threads.on(EVENTS, |recorder| {
         let mut api = Recorded::new(Fake::default(), recorder);
         // What the live sink reads and hands on is the test's own to write.
-        let sink = WinEventSink::new(std::sync::Arc::default(), |_, _| {});
+        let sink = WinEventSink::new(std::sync::Arc::default(), |_, _| ());
         let hook = api
             .set_win_event_hook(0x8005, HookScope::AllProcesses, sink)
             .unwrap()
@@ -393,14 +396,14 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
     let (hung, job, late) = abandoned(&mut root, 2);
     assert_eq!(hung, WorkerId::mint(0));
     let hung_late = late;
-    let job = threads.send(MAIN, Route::RootToWorker, job);
+    let job = threads.send(MAIN, Route::RootToWorker(0), job);
     threads.take(&worker(0), job);
     called_back(&mut threads);
     let began = memory.log().unwrap().lines.last().unwrap().n;
     let (slow, job, late) = abandoned(&mut root, 3);
     assert_eq!(slow, WorkerId::mint(1));
     let slow_late = late;
-    let slow_job = threads.send(MAIN, Route::RootToWorker, job);
+    let slow_job = threads.send(MAIN, Route::RootToWorker(1), job);
 
     let saved = root.saved().unwrap().unwrap();
     threads.root_part(saved.as_str().to_owned(), &[2]);
@@ -449,11 +452,11 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
                     place: NonZeroU32::new(written).unwrap(),
                 };
                 threads.on(MAIN, move |recorder| recorder.pipe_send(at));
-            } else if let Effect::End(_, outcome) = effect {
-                let end = ToWorker::<Element, FromListener>::end(outcome);
+            } else if let Effect::End(worker, outcome) = effect {
+                let end = ToWorker::<Element, FromListener>::end(worker, outcome);
                 drop(threads.send(
                     MAIN,
-                    Route::RootToWorker,
+                    Route::RootToWorker(worker.get()),
                     serde_json::to_value(&end).unwrap(),
                 ));
             }
@@ -564,17 +567,17 @@ fn a_worker_starts_at_its_part_at_its_first_line_or_never() {
     let memory = recorder();
     let mut threads = Threads::new(memory.recorder);
     let job = || serde_json::json!({ "Job": [] });
-    let hung = threads.send(MAIN, Route::RootToWorker, job());
+    let hung = threads.send(MAIN, Route::RootToWorker(4), job());
     threads.take(&worker(4), hung);
     let took = memory.log().unwrap().lines.last().unwrap().n;
-    let named = threads.send(MAIN, Route::RootToWorker, job());
+    let named = threads.send(MAIN, Route::RootToWorker(5), job());
     threads.take(&worker(5), named);
-    let early = threads.send(MAIN, Route::RootToWorker, job());
+    let early = threads.send(MAIN, Route::RootToWorker(1), job());
     hooked(&mut threads);
     threads.root_part("{}".to_owned(), &[5]);
     let part = PartName::Worker { worker: 5 };
     threads.part(&worker(5), part, "{}".to_owned());
-    let later = threads.send(MAIN, Route::RootToWorker, job());
+    let later = threads.send(MAIN, Route::RootToWorker(6), job());
     threads.take(&worker(6), later);
     threads.part(REGISTRATIONS, PartName::Registrations, "{}".to_owned());
     threads.take(&worker(1), early);

@@ -43,6 +43,10 @@ impl Kind {
             Self::Refused(_) => "refused",
             Self::Unwritten(_) => "unwritten",
             Self::Checkpoint(_) => "checkpoint",
+            Self::Halt(_) => "halt",
+            Self::Due(_) => "due",
+            Self::Ended(_) => "ended",
+            Self::Over(_) => "over",
         }
     }
 
@@ -80,6 +84,10 @@ impl Kind {
             Self::Refused(_) => "rf",
             Self::Unwritten(_) => "uw",
             Self::Checkpoint(_) => "kp",
+            Self::Halt(_) => "ha",
+            Self::Due(_) => "du",
+            Self::Ended(_) => "ed",
+            Self::Over(_) => "ov",
         }
     }
 
@@ -120,6 +128,10 @@ impl Kind {
             Self::Refused(content) => serde_json::to_string(content),
             Self::Unwritten(content) => serde_json::to_string(content),
             Self::Checkpoint(content) => serde_json::to_string(content),
+            Self::Halt(content) => serde_json::to_string(content),
+            Self::Due(content) => serde_json::to_string(content),
+            Self::Ended(content) => serde_json::to_string(content),
+            Self::Over(content) => serde_json::to_string(content),
         }
     }
 }
@@ -186,6 +198,10 @@ pub fn key_of(name: &str) -> Option<&'static str> {
         "refused" => "rf",
         "unwritten" => "uw",
         "checkpoint" => "kp",
+        "halt" => "ha",
+        "due" => "du",
+        "ended" => "ed",
+        "over" => "ov",
         _ => return None,
     })
 }
@@ -304,6 +320,10 @@ fn read_kind<'de, A: MapAccess<'de>>(name: &str, map: &mut A) -> Result<Kind, A:
         "rf" => Kind::Refused(map.next_value()?),
         "uw" => Kind::Unwritten(map.next_value()?),
         "kp" => Kind::Checkpoint(map.next_value()?),
+        "ha" => Kind::Halt(map.next_value()?),
+        "du" => Kind::Due(map.next_value()?),
+        "ed" => Kind::Ended(map.next_value()?),
+        "ov" => Kind::Over(map.next_value()?),
         unknown => {
             return Err(de::Error::custom(format!(
                 "{unknown:?} is no line kind of format version {VERSION}"

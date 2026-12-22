@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use super::call::Call;
 use super::shape::Shape;
-use super::{Hands, Only, Sends, Stamp, Stamped, Turns};
+use super::{Halt, Hands, Only, Refusal, Sends, Stamp, Stamped, Turns};
 use super::{Ids, Objects, callback};
 use crate::blob::Hash;
 use crate::ids::PipePlace;
@@ -34,9 +34,16 @@ pub trait Source {
     /// miss, which the source lists.
     fn began(&mut self) -> Option<u64>;
 
-    /// Lists a recorded step of the thread's own timer that came before
-    /// `due`, the replayed one's.
-    fn undue(&mut self, due: u64);
+    /// Whether the thread's own timer, set for `due`, is stepped now, at the
+    /// recorded step of it, whose line holds the due it was: one that is
+    /// another is listed, and stepped only if it had come.
+    fn timer(&mut self, due: u64) -> bool;
+
+    /// Whether the thread's own timer, set for `due`, is stepped before the
+    /// input of the turn being replayed: where that turn holds its `due` line
+    /// next, which it then uses. A due that is another, and one that had come
+    /// with no line, are listed.
+    fn due(&mut self, due: Option<u64>) -> bool;
 
     /// Keeps `sink`, the sink of the hook the recording names `hook`, so
     /// that the replay delivers the hook's recorded callbacks into it.
@@ -62,6 +69,10 @@ pub trait Source {
     /// Whether the gate refuses now: true exactly where the turn holds a
     /// `refused` line before its next call, which it then uses.
     fn refused(&mut self) -> bool;
+
+    /// Why the callback just entered dropped its event with nothing read, as
+    /// its `refused` line says, which it then uses; none where it read.
+    fn dropped(&mut self) -> Option<Refusal>;
 
     /// How a reader's write to Core made now, at the place `at` its shell
     /// counted, ended: the error of a write the recording holds failing as it
@@ -99,7 +110,13 @@ impl Source for Unrecorded {
         Some(0)
     }
 
-    fn undue(&mut self, _: u64) {}
+    fn timer(&mut self, due: u64) -> bool {
+        due == 0
+    }
+
+    fn due(&mut self, due: Option<u64>) -> bool {
+        due == Some(0)
+    }
 
     fn hooked(&mut self, _: ObjectId, _: callback::WinEventSink) {}
 
@@ -115,6 +132,10 @@ impl Source for Unrecorded {
 
     fn refused(&mut self) -> bool {
         false
+    }
+
+    fn dropped(&mut self) -> Option<Refusal> {
+        None
     }
 
     fn unwritten(&mut self, _: std::num::NonZeroU32) -> Option<std::io::Error> {
@@ -265,11 +286,15 @@ impl<S: Source> Turns for ReplayedTurns<S> {
 
     fn timer(&mut self, due: u64, _: Only) -> Result<Option<u64>, Missed> {
         let began = self.0.began().ok_or(Missed(()))?;
-        if began < due {
-            self.0.undue(due);
-            return Ok(None);
-        }
-        Ok(Some(began))
+        Ok(self.0.timer(due).then_some(began))
+    }
+
+    fn due(&mut self, due: Option<u64>, _: u64, _: Only) -> Result<bool, Missed> {
+        Ok(self.0.due(due))
+    }
+
+    fn halt(&mut self, _: Halt<'_>, _: Only) -> Result<(), Missed> {
+        self.0.began().map(|_| ()).ok_or(Missed(()))
     }
 
     fn frame(&mut self, _: std::num::NonZeroU32, _: &[u8], _: Only) -> Result<u64, Missed> {

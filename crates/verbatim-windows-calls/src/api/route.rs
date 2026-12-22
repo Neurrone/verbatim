@@ -43,8 +43,13 @@ pub enum Route {
     CoreToHook,
     /// What Core, the hook and the audio pass give the speech queue.
     ToSpeech,
-    /// A reader's root's message to one of its workers.
-    RootToWorker,
+    /// The words a sound's theme gives it, which speech numbers itself and
+    /// gives its own queue on the thread that plays the sound.
+    SoundWords,
+    /// A sound Core plays, which no line takes.
+    CoreSound,
+    /// A reader's root's message to its worker of this number.
+    RootToWorker(u64),
     /// A worker's item for its root.
     WorkerToRoot,
     /// A reader's root's request of its registration thread.
@@ -53,6 +58,36 @@ pub enum Route {
     RegistrationToRoot,
     /// What a callback heard, for its reader's root.
     CallbackToRoot,
+}
+
+impl Route {
+    /// Whether an item on it is posted from outside its thread's turns, by
+    /// something only the live run meets: Windows, another thread, the log's
+    /// callback or speech. The replay makes none of these, whichever thread
+    /// posts one, and takes each from its line. Any other is a turn's or a
+    /// callback's own, which the replay makes and holds against its line.
+    #[must_use]
+    pub const fn outside(self) -> bool {
+        match self {
+            Self::CoreStart
+            | Self::HookToCore
+            | Self::CoreInbox
+            | Self::SpeechToCore
+            | Self::SoundWords => true,
+            Self::CoreToReader
+            | Self::ReaderToCore
+            | Self::CoreToLauncher
+            | Self::CoreEndsChild
+            | Self::CoreToHook
+            | Self::ToSpeech
+            | Self::CoreSound
+            | Self::RootToWorker(_)
+            | Self::WorkerToRoot
+            | Self::RootToRegistration
+            | Self::RegistrationToRoot
+            | Self::CallbackToRoot => false,
+        }
+    }
 }
 
 /// An item handed between threads, which names the route it travels: a

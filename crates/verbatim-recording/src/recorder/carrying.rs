@@ -145,12 +145,13 @@ pub trait Parts {
     #[must_use]
     fn due(&self) -> Checkpoints<'static>;
 
-    /// Writes the part `name`, holding `state`, which a root part named:
+    /// Writes the part `name`, holding `state`, which the root part numbered
+    /// `root` named:
     /// a reader's worker's or registration thread's, on that thread, at its
     /// `Checkpoint` item. Its number; none while the process does not
     /// record, once its recording stopped, or when the line was lost.
     #[must_use]
-    fn part(&self, name: PartName, state: Json) -> Option<NonZeroU64>;
+    fn part(&self, name: PartName, root: NonZeroU64, state: Json) -> Option<NonZeroU64>;
 }
 
 impl Parts for Carrier<carrier::Part> {
@@ -158,7 +159,7 @@ impl Parts for Carrier<carrier::Part> {
         self.recorder(&Own(())).checkpoint_due()
     }
 
-    fn part(&self, name: PartName, state: Json) -> Option<NonZeroU64> {
-        self.recorder(&Own(())).part(name, state)
+    fn part(&self, name: PartName, root: NonZeroU64, state: Json) -> Option<NonZeroU64> {
+        self.recorder(&Own(())).part(name, root, state)
     }
 }

@@ -9,8 +9,10 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_recording::ids::ThreadNo;
-use verbatim_recording::line::{Json, Kind, Typed};
-use verbatim_windows_calls::api::{Asked, Call, Registration, ReplayedSink, WinEventSink};
+use verbatim_recording::line::{Json, Kind, Take, Typed};
+use verbatim_windows_calls::api::{
+    Asked, Call, Over, Refusal, Registration, ReplayedSink, WinEventSink,
+};
 use verbatim_windows_calls::object::ObjectId;
 
 use crate::judge::{As, Judge, Lack, Past, Position, must_use};
@@ -186,7 +188,7 @@ impl World {
             limit: of.lines.len(),
             began: self.line(&of.lines, at).map(|line| line.t),
             clock: None,
-            last: true,
+            last: process.is_last(thread, (at, of.lines.len())),
             panicked: None,
             unwound: false,
         });
@@ -464,7 +466,7 @@ impl World {
     }
 
     /// The place of the first line after `at` that begins a turn. On
-    /// Core's thread only a `take` does: the hook's `key` records are
+    /// Core's thread only a `take` or a `halt` does: the hook's `key` records are
     /// written as Core takes them, and at its exit after its last step.
     fn limit(&self, thread: ThreadNo, lines: &[usize], at: usize) -> usize {
         let after = at.saturating_add(1);
@@ -479,7 +481,7 @@ impl World {
                     self.process
                         .lines
                         .get(**place)
-                        .is_some_and(|line| matches!(line.kind, Kind::Take(_)))
+                        .is_some_and(|line| matches!(line.kind, Kind::Take(_) | Kind::Halt(_)))
                 } else {
                     self.process.begins_turn_at(**place)
                 }
@@ -611,13 +613,23 @@ impl World {
 
     /// The replayed reader's root ended its reader in the current turn, with
     /// exit code `code`, for a reason of its own, `why`, by its kind and the
-    /// reason's text. The log tells a reader's end only by its quit and its exit
-    /// code, which finalizing a recording writes: where the live reader quit in
-    /// its main thread's last turn with the same code, the two agree, and
-    /// otherwise the log lacks the end.
+    /// reason's text. Where its main thread's `over` line follows this turn with
+    /// the same code, the two agree, and otherwise the log lacks the end.
     pub fn reader_ended(&self, code: u32, (reader, why): (&'static str, String)) {
-        let quit = self.turn.is_some_and(|turn| turn.last) && self.process.quit();
-        if quit && self.process.exit() == Some(code) {
+        let ended = |place: usize| {
+            let kind = &self.process.lines.get(place)?.kind;
+            if let Kind::Over(Over::Reader { code, .. } | Over::AtOnce { code, .. }) = kind {
+                Some(*code)
+            } else {
+                None
+            }
+        };
+        let over = self.turn.and_then(|turn| {
+            let lines = &self.process.threads.get(&turn.thread)?.lines;
+            let mut in_turn = lines.get(turn.from..turn.limit)?.iter().copied();
+            in_turn.find_map(ended)
+        });
+        if over == Some(code) {
             return;
         }
         self.lacks(Lack::ReaderEnd(reader, why));
@@ -635,9 +647,10 @@ impl World {
 }
 
 impl World {
-    /// Whether the gate refuses now: true exactly where the turn holds a
-    /// `refused` line before its next typed call, which it then uses.
-    pub fn refused(&mut self) -> bool {
+    /// Why the gate refuses now, or the callback just entered dropped its
+    /// event: the turn's `refused` line, where it holds one before its next
+    /// typed call, which it then uses.
+    pub fn refused(&mut self) -> Option<Refusal> {
         let next = self.ahead().into_iter().find(|(_, place)| {
             !self.used.contains(place)
                 && self
@@ -646,18 +659,69 @@ impl World {
                     .get(*place)
                     .is_some_and(|line| matches!(line.kind, Kind::Refused(_) | Kind::Typed(_)))
         });
-        let Some((at, place)) = next else {
-            return false;
+        let (at, place) = next?;
+        let Kind::Refused(refused) = &self.process.lines.get(place)?.kind else {
+            return None;
         };
-        if !matches!(
-            self.process.lines.get(place).map(|line| &line.kind),
-            Some(Kind::Refused(_))
-        ) {
-            return false;
-        }
+        let why = refused.why;
         self.used.insert(place);
         self.reach(at);
-        true
+        Some(why)
+    }
+
+    /// Whether the thread's timer, set for `due`, is stepped now, at its own
+    /// `take`, whose due it is held against ([`Source::timer`]).
+    ///
+    /// [`Source::timer`]: verbatim_windows_calls::api::Source::timer
+    #[must_use]
+    pub fn timer(&self, due: u64) -> bool {
+        let recorded = self.turn.and_then(|turn| {
+            let lines = &self.process.threads.get(&turn.thread)?.lines;
+            if let Kind::Take(Take::Timer { due }) = self.line(lines, turn.from)?.kind {
+                Some(due)
+            } else {
+                None
+            }
+        });
+        recorded == Some(due) || self.due_differs(Some(due), recorded)
+    }
+
+    /// Whether the thread's timer, set for `due`, is stepped before the turn's
+    /// input: where the turn's next line is its `due` line ([`Source::due`]).
+    /// Without one it is not, as the live one was not.
+    ///
+    /// [`Source::due`]: verbatim_windows_calls::api::Source::due
+    pub fn due(&mut self, due: Option<u64>) -> bool {
+        let next = self.ahead().first().copied();
+        let line = next.and_then(|(_, place)| self.process.lines.get(place));
+        let recorded = match line.map(|line| &line.kind) {
+            Some(Kind::Due(due)) => Some(due.at),
+            Some(_) | None => None,
+        };
+        let Some((recorded, (at, place))) = recorded.zip(next) else {
+            if self.has_come(due) {
+                self.due_differs(due, None);
+            }
+            return false;
+        };
+        self.used.insert(place);
+        self.reach(at);
+        due == Some(recorded) || self.due_differs(due, Some(recorded))
+    }
+
+    /// Lists that the thread's timer was set for `due` where the recording holds
+    /// `recorded`, and says whether it had come.
+    fn due_differs(&self, due: Option<u64>, recorded: Option<u64>) -> bool {
+        self.differs(format_args!(
+            "a thread's timer due otherwise: replayed {due:?}, recorded {recorded:?}"
+        ));
+        self.has_come(due)
+    }
+
+    /// Whether `due` had come as the current turn began.
+    fn has_come(&self, due: Option<u64>) -> bool {
+        let began = self.turn.and_then(|turn| turn.began);
+        due.is_some_and(|due| began.is_some_and(|began| due <= began))
     }
 
     /// A clock read made now: the turn's next `clock` line; none, listed as

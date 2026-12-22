@@ -355,7 +355,7 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
     drop(process);
     let job = memory
         .recorder
-        .send(Route::RootToWorker, serde_json::json!("job"));
+        .send(Route::RootToWorker(1), serde_json::json!("job"));
     let _ = memory.recorder.take(job);
     let created = recorded.created(&clone).unwrap();
     drop(
@@ -674,7 +674,7 @@ fn each_line_the_replay_never_used_is_listed() {
     assert_eq!(judged(|recorder| recorder.clock(1)), (0, 1));
     assert_eq!(
         judged(|recorder| {
-            let _ = recorder.send(Route::CoreInbox, "item");
+            let _ = recorder.send(Route::ToSpeech, "item");
         }),
         (0, 1)
     );
@@ -696,14 +696,14 @@ fn each_line_the_replay_never_used_is_listed() {
 /// as its content: one made on another route departs.
 #[test]
 fn a_hand_off_on_another_route_than_its_recorded_one_departs() {
-    for (route, departs) in [(Route::RootToWorker, 0), (Route::WorkerToRoot, 1)] {
+    for (route, departs) in [(Route::RootToWorker(1), 0), (Route::WorkerToRoot, 1)] {
         let memory = Memory::start(LogId::Core {
             pid: NonZeroU32::MIN,
             generation: NonZeroU32::MIN,
         })
         .unwrap();
         memory.recorder.clock(1);
-        let _ = memory.recorder.send(Route::RootToWorker, "job");
+        let _ = memory.recorder.send(Route::RootToWorker(1), "job");
         let (turns, judge) = over(&memory);
         let mut world = turns.0.borrow_mut();
         assert!(world.now().is_some());
@@ -726,7 +726,7 @@ fn an_extra_call_before_a_recorded_send_is_listed() {
         .unwrap();
         memory.recorder.clock(1);
         if sent {
-            let _ = memory.recorder.send(Route::CoreInbox, "item");
+            let _ = memory.recorder.send(Route::ToSpeech, "item");
         }
         let (turns, judge) = over(&memory);
         let world = Rc::clone(&turns.0);

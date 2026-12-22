@@ -10,7 +10,7 @@ use verbatim_recording::blob::Hash;
 use verbatim_recording::line::{Json, Kind};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
-    Asked, Call as Typed, Callback, ReplayedSink, Source, WinEventSink,
+    Asked, Call as Typed, Callback, Refusal, ReplayedSink, Source, WinEventSink,
 };
 use verbatim_windows_calls::object::ObjectId;
 
@@ -50,7 +50,9 @@ impl Turns {
             };
             let ran = crate::caught::catching(|| match sink {
                 Some(Inside::Uia(sink, callback, number)) => sink.deliver(callback, number),
-                Some(Inside::Hook(sink, callback, number)) => sink.numbered(callback, number),
+                Some(Inside::Hook(sink, callback, number)) => {
+                    sink.numbered(callback, number);
+                }
                 Some(Inside::Dropped) | None => {}
             });
             if let Err(caught) = ran {
@@ -209,10 +211,12 @@ impl Source for Turns {
         self.0.borrow().began()
     }
 
-    fn undue(&mut self, due: u64) {
-        self.0.borrow().differs(format_args!(
-            "a step of the thread's timer before the replayed one's due, {due}"
-        ));
+    fn timer(&mut self, due: u64) -> bool {
+        self.0.borrow().timer(due)
+    }
+
+    fn due(&mut self, due: Option<u64>) -> bool {
+        self.0.borrow_mut().due(due)
     }
 
     fn hooked(&mut self, hook: ObjectId, sink: WinEventSink) {
@@ -232,6 +236,10 @@ impl Source for Turns {
     }
 
     fn refused(&mut self) -> bool {
+        self.0.borrow_mut().refused().is_some()
+    }
+
+    fn dropped(&mut self) -> Option<Refusal> {
         self.0.borrow_mut().refused()
     }
 

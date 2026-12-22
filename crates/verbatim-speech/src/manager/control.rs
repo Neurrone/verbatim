@@ -54,10 +54,28 @@ pub(crate) enum QueueEvent {
     Shutdown,
 }
 
-/// Every command goes to the speech queue, whoever gives it.
+/// Every command goes to the speech queue, whoever gives it; a sound's words,
+/// whose number speech gave, are told apart, since the replay's Core, which
+/// has the sound played, does not make them.
 impl verbatim_recording::recorder::HandOff for QueueEvent {
     fn route(&self) -> verbatim_recording::recorder::route::Route {
-        verbatim_recording::recorder::route::Route::ToSpeech
+        use verbatim_recording::recorder::route::Route;
+        match self {
+            Self::Speak(id, ..) if id.caller().is_none() => Route::SoundWords,
+            Self::Speak(..)
+            | Self::ApplySetting { .. }
+            | Self::Commit
+            | Self::Revert
+            | Self::SwitchSynth { .. }
+            | Self::Settle(_)
+            | Self::SynthFinished
+            | Self::Cancel(_)
+            | Self::TogglePause
+            | Self::Drop(_)
+            | Self::Ended(..)
+            | Self::AfterQueued(_)
+            | Self::Shutdown => Route::ToSpeech,
+        }
     }
 }
 

@@ -86,8 +86,8 @@ fn ran(
     let before = clock::now_us();
     to.send(Posted::Stamped(Box::new(
         verbatim_recording::recorder::unrecorded().send(
-            verbatim_recording::recorder::route::Route::RootToWorker,
-            ToWorker::job(reads(), Names::new()),
+            verbatim_recording::recorder::route::Route::RootToWorker(1),
+            ToWorker::job(WorkerId::mint(1), reads(), Names::new()),
         ),
     )))
     .expect("the worker waits");
@@ -138,11 +138,11 @@ fn a_jobs_lines_show_the_trace_that_asked() {
         let (to, jobs) = mpsc::channel();
         let recorder = verbatim_recording::recorder::unrecorded();
         for message in [
-            ToWorker::job(reads(), Names::new()),
-            ToWorker::end(Outcome::Done),
+            ToWorker::job(WorkerId::mint(1), reads(), Names::new()),
+            ToWorker::end(WorkerId::mint(1), Outcome::Done),
         ] {
             to.send(Posted::Stamped(Box::new(
-                recorder.send(Route::RootToWorker, message),
+                recorder.send(Route::RootToWorker(1), message),
             )))
             .expect("the test holds its end");
         }
@@ -200,12 +200,12 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
     )
     .expect("a thread");
     for message in [
-        ToWorker::job(reads(), Names::new()),
-        ToWorker::job(reads(), Names::new()),
-        ToWorker::end(Outcome::Done),
+        ToWorker::job(WorkerId::mint(1), reads(), Names::new()),
+        ToWorker::job(WorkerId::mint(1), reads(), Names::new()),
+        ToWorker::end(WorkerId::mint(1), Outcome::Done),
     ] {
         to.send(Posted::Stamped(Box::new(
-            recorder.send(Route::RootToWorker, message),
+            recorder.send(Route::RootToWorker(1), message),
         )))
         .expect("the worker waits");
     }
@@ -224,7 +224,7 @@ fn a_panicking_job_is_answered_panicked_and_its_worker_awaits_its_end() {
 #[test]
 fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
     use verbatim_recording::ids::{LogId, ReaderRole};
-    use verbatim_recording::line::{Checkpoint, Kind, Part, Sent, Take};
+    use verbatim_recording::line::{Checkpoint, Kind, Part, PartName, Sent, Take};
     let memory = verbatim_recording::memory::Memory::start(LogId::Reader {
         role: ReaderRole::Listener,
         pid: std::num::NonZeroU32::MIN,
@@ -234,6 +234,9 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
     .expect("the test's recorder");
     let memory: &'static verbatim_recording::memory::Memory = Box::leak(Box::new(memory));
     let recorder = memory.recorder;
+    let root = recorder
+        .root_part(vec![PartName::Worker { worker: 5 }])
+        .expect("written");
     let (lease, leased) = Lease::new();
     let (to, jobs) = mpsc::channel();
     let thread = spawn(
@@ -246,20 +249,22 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
     )
     .expect("a thread");
     for posted in [
-        Posted::Stamped(Box::new(
-            recorder.send(Route::RootToWorker, ToWorker::job(reads(), Names::new())),
-        )),
-        Posted::Checkpoint,
-        Posted::Stamped(Box::new(
-            recorder.send(Route::RootToWorker, ToWorker::end(Outcome::Done)),
-        )),
-        Posted::Checkpoint,
+        Posted::Stamped(Box::new(recorder.send(
+            Route::RootToWorker(1),
+            ToWorker::job(WorkerId::mint(1), reads(), Names::new()),
+        ))),
+        Posted::Checkpoint(root),
+        Posted::Stamped(Box::new(recorder.send(
+            Route::RootToWorker(1),
+            ToWorker::end(WorkerId::mint(1), Outcome::Done),
+        ))),
+        Posted::Checkpoint(root),
     ] {
         to.send(posted).expect("the worker waits");
     }
     thread.join().expect("the worker ends");
     assert!(
-        to.send(Posted::Checkpoint).is_err(),
+        to.send(Posted::Checkpoint(root)).is_err(),
         "the channel holds no item past its thread's end"
     );
     drop(lease);
@@ -269,7 +274,7 @@ fn a_worker_writes_its_part_at_its_item_and_none_queued_behind_its_end() {
         .iter()
         .filter_map(|kind| {
             if let Kind::Checkpoint(Checkpoint { part, .. }) = kind {
-                Some(part)
+                part.root().is_some().then_some(part)
             } else {
                 None
             }
@@ -306,7 +311,7 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     use verbatim_reader_rules_rewrite::saved::Saved;
     use verbatim_reader_rules_rewrite::worker::Worker;
     use verbatim_recording::ids::{LogId, ReaderRole};
-    use verbatim_recording::line::{Checkpoint, Kind, Part};
+    use verbatim_recording::line::{Checkpoint, Kind, Part, PartName};
     use verbatim_recording::memory::Memory;
     use verbatim_scenario_replay::judge::Judge;
     use verbatim_scenario_replay::recording::Process;
@@ -327,6 +332,9 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
     })
     .expect("a memory recorder");
     let recorder = memory.recorder;
+    let root = recorder
+        .root_part(vec![PartName::Worker { worker: 1 }])
+        .expect("written");
     MayBlock::spawn("cached".to_owned(), move |may_block| {
         let mta = verbatim_win32::threads::Mta::join().expect("the apartment");
         let (lease, leased) = Lease::new();
@@ -334,7 +342,7 @@ fn a_cached_read_after_a_workers_part_replays_with_no_miss() {
             crate::reader::platform::worker(mta, runs, leased, recorder).expect("a platform");
         let mut worker = Worker::new(WorkerId::mint(1), platform, may_block.clone());
         drop(worker.platform.window_element(desktop, &NAME));
-        super::checkpoint(WorkerId::mint(1), Some(worker.checkpoint()), recorder);
+        super::checkpoint(WorkerId::mint(1), root, Some(worker.checkpoint()), recorder);
         drop(worker.platform.window_element(desktop, &NAME));
         crate::reader::platform::end(worker.end()).leave();
         drop(lease);

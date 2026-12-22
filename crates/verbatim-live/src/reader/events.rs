@@ -19,6 +19,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -42,7 +43,8 @@ use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, carrier};
 use verbatim_win32::calls;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{
-    EventNumbers, Hands, LiveTurns, MsaaCallback, Recorded, Turn, UiaSink, WinEventSink,
+    EventNumbers, Hands, LiveTurns, MsaaCallback, Over, Recorded, Refusal, Turn, UiaSink,
+    WinEventSink,
 };
 
 use crate::reader::platform::{Element, WinApis};
@@ -131,7 +133,7 @@ impl<D> Callbacks<D> for HandlerCallbacks<D> {
         &self.hearing.traces
     }
 
-    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Option<T> {
+    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Result<T, Refusal> {
         #[cfg(test)]
         assert!(
             !verbatim_faults::hit(verbatim_faults::Fault::UiaCallbackPanics, &self.kind),
@@ -142,13 +144,13 @@ impl<D> Callbacks<D> for HandlerCallbacks<D> {
             Err(error) => {
                 log::defect!(Category::Events, %error,
                     "a UI Automation callback's thread could not join the apartment");
-                return None;
+                return Err(Refusal::NoApartment);
             }
         };
         let mut api = Recorded::new(CallbackCalls::new(mta), self.hearing.recorder());
         let read = read(&mut api);
         api.into_api().end().leave();
-        Some(read)
+        Ok(read)
     }
 
     fn hand(&self, heard: D) {
@@ -168,7 +170,7 @@ fn sink<O: Of<Delivered<Element> = D> + Send + Sync + 'static, D: 'static>(
         kind,
     };
     UiaSink::new(hearing.numbers(), move |callback, number| {
-        callbacks::uia(&callbacks, (of, kind), callback, number);
+        callbacks::uia(&callbacks, (of, kind), callback, number)
     })
 }
 
@@ -274,15 +276,15 @@ where
 
     /// Has the thread write the registration part after everything asked
     /// before: the shell's unstamped `Checkpoint` item, which writes no
-    /// `send` or `take` line. A registrar that panicked, or whose
+    /// `send` or `take` line, for the root part `root`. A registrar that panicked, or whose
     /// registrations have ended, writes none, and its checkpoint is left
     /// not whole.
-    pub fn checkpoint(&self) {
+    pub fn checkpoint(&self, root: NonZeroU64) {
         let (id, recorder) = (self.id, self.recorder);
         let work = move |_: &MayBlock| {
             SERVED.with_borrow(|registrars| {
                 match registrars.get(&id).and_then(Serving::checkpoint) {
-                    Some(saved) => registration_part(saved, recorder),
+                    Some(saved) => registration_part(saved, root, recorder),
                     None => {
                         log::handled!(
                             Category::Events,
@@ -348,7 +350,7 @@ where
     /// (`uia-facts/a-client-processs-events-run-on-one-worker`, `removal`).
     pub fn end(self) {
         let (ended, waited) = mpsc::channel();
-        let id = self.id;
+        let (id, recorder) = (self.id, self.recorder);
         let work = move |_: &MayBlock| {
             let serving = SERVED.with_borrow_mut(|registrars| registrars.remove(&id));
             match serving.map(Serving::end) {
@@ -365,6 +367,8 @@ where
                     "a reader's registrations were ended twice on the registration thread"
                 ),
             }
+            // After its last removal, so that none is missing or extra unseen.
+            let _after = Carrier::<carrier::Start>::of(recorder).over(&Over::Ended);
             let _ = ended.send(());
         };
         match verbatim_uia::Registration::run_queued(Box::new(work)) {
@@ -406,9 +410,9 @@ impl Catch for Contained {
     }
 }
 
-/// Writes the registration part, `saved`; one that could not be saved is a
+/// Writes the registration part of the root part `root`, `saved`; one that could not be saved is a
 /// defect, logged.
-fn registration_part(saved: Result<Saved, Unsaved>, recorder: &'static Recorder) {
+fn registration_part(saved: Result<Saved, Unsaved>, root: NonZeroU64, recorder: &'static Recorder) {
     let state = saved
         .map_err(|unsaved| unsaved.to_string())
         .and_then(|saved| {
@@ -419,7 +423,7 @@ fn registration_part(saved: Result<Saved, Unsaved>, recorder: &'static Recorder)
         // tells.
         Ok(state) => {
             let part = Carrier::<carrier::Part>::of(recorder);
-            let _written = part.part(PartName::Registrations, state);
+            let _written = part.part(PartName::Registrations, root, state);
         }
         Err(why) => log::defect!(
             Category::Events,
@@ -463,6 +467,7 @@ impl Hooks {
                 // Windows' and the processes' reads alone: no API here can make
                 // a call into an application.
                 let api = Rc::new(RefCell::new(Recorded::new(System, hearing.recorder())));
+                let over = Carrier::<carrier::Start>::of(hearing.recorder()).until_dropped();
                 forbid_com();
                 let (hooks, desktop) =
                     set_hooks(&mut *api.borrow_mut(), || win_event_sink(&api, &hearing)).map_err(
@@ -471,8 +476,9 @@ impl Hooks {
                 set_tx
                     .send(desktop)
                     .map_err(|error| format!("the listener's start had ended: {error}"))?;
-                // The hooks first, then the reads their sinks share.
-                Ok((hooks, api))
+                // The hooks first, then the reads their sinks share, and then
+                // the loop is over, with nothing of it left to be removed.
+                Ok((hooks, api, over))
             },
         )?;
         // The thread sent them before it reported its start, which `spawn`
@@ -498,17 +504,17 @@ impl Callbacks<Listened<Element>> for WinEventCallbacks {
         &self.hearing.traces
     }
 
-    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Option<T> {
-        // Each event arrives from the loop, never inside another's handling
-        // or a hook's setting.
+    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Result<T, Refusal> {
+        // An event arrives from the loop, but for one that Windows delivers
+        // inside another's reads or a hook's setting.
         let Ok(mut api) = self.api.try_borrow_mut() else {
             log::defect!(
                 Category::Events,
                 "a WinEvent arrived while the hook thread's reads were in use; it is dropped"
             );
-            return None;
+            return Err(Refusal::InUse);
         };
-        Some(read(&mut api))
+        Ok(read(&mut api))
     }
 
     fn hand(&self, heard: Listened<Element>) {
@@ -557,7 +563,7 @@ fn win_event_sink(
         hearing: hearing.clone(),
     };
     WinEventSink::new(hearing.numbers(), move |callback, number| {
-        callbacks::win_event(&callbacks, callback, number);
+        callbacks::win_event(&callbacks, callback, number)
     })
 }
 

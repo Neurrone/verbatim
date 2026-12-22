@@ -37,10 +37,14 @@ fn a_sleep_ends_cores_wait_at_its_time() {
 #[test]
 fn a_sleep_after_an_abandoned_one_ends_at_its_time() {
     use crate::Waits as _;
-    let memory = Memory::start(LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
+    // Its lines are timed by the clock that the due is, as a live log's are.
+    let memory = Memory::clocked(
+        LogId::Core {
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::MIN,
+        },
+        Box::new(|| now().0),
+    )
     .expect("a memory recorder");
     let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
     shell
@@ -84,6 +88,6 @@ fn a_sleep_after_an_abandoned_one_ends_at_its_time() {
     let lines = memory.log().expect("the log loads").lines;
     let timers = lines
         .iter()
-        .filter(|line| matches!(line.line.kind, Kind::Take(Take::Timer)));
+        .filter(|line| matches!(line.line.kind, Kind::Take(Take::Timer { .. })));
     assert_eq!(timers.count(), 1, "a wake that came early writes no line");
 }

@@ -61,7 +61,7 @@ use verbatim_reader_rules_rewrite::shell::{
     self, Ending, Item, Left, Reading as PipeReading, Root, SentPlaces, Stopped, Woke,
 };
 use verbatim_recording::ids::ThreadNo;
-use verbatim_recording::line::{Delivered, Kind, Take, Unwritten};
+use verbatim_recording::line::{Delivered, Halt, Kind, Take, Unwritten};
 use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Stamped, Untaken};
 
@@ -360,6 +360,24 @@ where
         self.world.borrow_mut().enter(thread, place);
         let failed = FailedWrite::new(error);
         self.woken(Woke::Failed(failed))
+    }
+
+    /// Its main thread takes what ends its root with neither a message nor an
+    /// item, `halt`, its line at `place` on `thread`, as the live one took it.
+    fn halted(&mut self, (thread, place): (ThreadNo, usize), halt: &Halt) -> Written {
+        let then = match halt {
+            Halt::NotJson { body, .. } => return self.read(thread, place, body),
+            Halt::PipeEnded => PipeReading::Ended(Ok(())),
+            Halt::PipeFailed(error) => PipeReading::Ended(Err(error.error())),
+            Halt::Unframed(why) => PipeReading::Undecoded(why.clone()),
+            Halt::Wait(error) => {
+                self.world.borrow_mut().enter(thread, place);
+                return self.woken(Woke::Unwaited(error.error()));
+            }
+        };
+        self.world.borrow_mut().enter(thread, place);
+        let frames = Frames::read(&mut NonZeroU32::MIN.clone(), Vec::new());
+        self.woken(Woke::Read { frames, then })
     }
 
     /// Its root takes `item`, by the shell's neutral half, as its main
@@ -758,12 +776,17 @@ impl Reader {
 
     /// Its main thread's turn at its line at `place` on `thread`, whose
     /// kind is `kind`: the failure of a write in flight where the line is
-    /// its `unwritten` line, its root's own timer where it is the timer's
+    /// its `unwritten` line, its root's end where it is a `halt`, its root's own timer where it is the timer's
     /// `take`, else what the `take` there names.
     fn main(&mut self, at: (ThreadNo, usize), kind: &Kind) -> Written {
         if let Kind::Unwritten(Unwritten::Completing { error }) = kind {
             self.write_failed(at, error.error())
-        } else if matches!(kind, Kind::Take(Take::Timer)) {
+        } else if let Kind::Halt(halt) = kind {
+            match self {
+                Self::Listener(reading, _) => reading.halted(at, halt),
+                Self::Outpost(reading) => reading.halted(at, halt),
+            }
+        } else if matches!(kind, Kind::Take(Take::Timer { .. })) {
             match self {
                 Self::Listener(reading, _) => reading.timer(at),
                 Self::Outpost(reading) => reading.timer(at),

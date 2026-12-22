@@ -9,7 +9,7 @@ use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, Speech, ToChild,
 };
 use verbatim_core_shell_logic::inbox::{Read, Stop};
-use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
+use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
@@ -23,6 +23,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::{
     Hands, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
 };
+use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::to_core::{Item, Live};
@@ -126,10 +127,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     fn write(
         &mut self,
         generation: PeerGeneration,
-        message: ToChild,
+        _: ToChild,
+        body: &Body,
         by: &impl Sends,
-    ) -> Result<(), Unwritten> {
-        self.write_to(generation, &message, by)
+    ) -> Result<(), NotOpen> {
+        self.write_to(generation, body, by)
     }
 
     fn say(
@@ -251,12 +253,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
                 ?generation,
                 "a close of a child with no open pipe"
             ),
-            Defect::Unwritten(generation, Unwritten::NotOpen(NotOpen)) => verbatim_log::defect!(
+            Defect::Unwritten(generation) => verbatim_log::defect!(
                 Category::Processes,
                 ?generation,
                 "a message for a child with no open pipe"
             ),
-            Defect::Unwritten(generation, Unwritten::Unencodable(error)) => verbatim_log::defect!(
+            Defect::Unencodable(generation, error) => verbatim_log::defect!(
                 Category::Processes,
                 ?generation,
                 %error,

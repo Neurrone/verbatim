@@ -792,7 +792,10 @@ fn a_contained_worker_panic_replays_past_it() {
     );
     assert_eq!(ran.panics, 1);
     went_past(&ran, Some("a clock read"));
-    assert!(!ran.replayed.ended);
+    assert!(
+        ran.replayed.ended,
+        "by the end of Core's pipe, as the live one"
+    );
     let answered = answers(&ran.read);
     assert_eq!(answered.len(), 2, "{:?}", ran.read);
     assert!(answered[0].contains("\"Ended\""), "{:?}", ran.read);
@@ -971,7 +974,7 @@ fn a_contained_callback_panic_replays_past_it() {
 /// for, fails the replay: here the focus callback delivered inside its
 /// registration call, of a live run with no fault, panics at the replay's
 /// fault point, armed on the replaying thread alone, and its catch lists a
-/// miss and unwinds on, to the catch around its thread's last turn.
+/// miss and unwinds on, to the catch around the last turn of a killed process.
 #[cfg(feature = "faults")]
 #[test]
 fn a_panic_only_the_replay_has_fails_the_replay() {
@@ -979,8 +982,13 @@ fn a_panic_only_the_replay_has_fails_the_replay() {
         Case::Plain,
         "reader::shell::contained::a_panic_only_the_replay_has_fails_the_replay",
     );
+    let mut log = recorded.log();
+    let mut lines = log.lines.iter();
+    let over = lines.position(|line| matches!(line.line.kind, Kind::Over(_)));
+    log.lines.truncate(over.expect("a loop's end"));
     verbatim_reader_rules_rewrite::faults::arm_heard_panics();
-    let judge = recorded.replay().judge;
+    let replayed = replay_reader(log, &recorded.read);
+    let judge = replayed.expect("a reader's log").judge;
     let [miss, ..] = judge.misses.as_slice() else {
         panic!("no miss: {judge:?}");
     };

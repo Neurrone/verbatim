@@ -142,7 +142,27 @@ fn every_kind_reads_back_as_written() {
             item: json(&serde_json::json!({"ask": 1})),
         }),
         Kind::Clock(Clock { us: 99 }),
-        Kind::Refused(Refused {}),
+        Kind::Refused(Refused {
+            why: Refusal::Abandoned,
+        }),
+        Kind::Take(Take::Timer { due: 98 }),
+        Kind::Due(Due { at: 97 }),
+        Kind::Halt(Halt::PipeEnded),
+        Kind::Halt(Halt::NotJson {
+            place: NonZeroU32::MIN,
+            body: vec![0xff, 0x7b],
+        }),
+        Kind::Halt(Halt::Unframed("a frame of no length".to_owned())),
+        Kind::Ended(Ended {
+            delivered: NonZeroU64::new(3).unwrap(),
+        }),
+        Kind::Over(Over::Ended),
+        Kind::Over(Over::Reader {
+            code: 0,
+            why: "Core's pipe ended".to_owned(),
+        }),
+        Kind::Over(Over::Exit(Leaves::Quit)),
+        Kind::Over(Over::Stopped("a panic".to_owned())),
         Kind::Unwritten(Unwritten::Sending {
             at: pipe,
             error: IoFailure::of(&std::io::Error::from(std::io::ErrorKind::BrokenPipe)),
@@ -226,19 +246,25 @@ fn every_kind_reads_back_as_written() {
             created: Got::Read(5),
             code: Got::Failed { os_error: Some(6) },
         }),
-        Kind::Checkpoint(Checkpoint {
-            minted: 41,
-            part: Part::Root {
-                threads: vec![ThreadStart {
-                    name: Some("core".to_owned()),
-                    role: ThreadRole::Named("reducer".to_owned()),
-                    apartment: Apartment::Sta,
-                }],
-                parts: vec![PartName::Worker { worker: 3 }, PartName::Registrations],
-                state: json(&serde_json::json!({"core": [1, 2], "shell": {}})),
-            },
-        }),
     ];
+    reads_back(kinds);
+}
+
+/// A root part reads back as it was written.
+#[test]
+fn a_root_part_reads_back_as_written() {
+    let kinds = vec![Kind::Checkpoint(Checkpoint {
+        minted: 41,
+        part: Part::Root {
+            threads: vec![ThreadStart {
+                name: Some("core".to_owned()),
+                role: ThreadRole::Named("reducer".to_owned()),
+                apartment: Apartment::Sta,
+            }],
+            parts: vec![PartName::Worker { worker: 3 }, PartName::Registrations],
+            state: json(&serde_json::json!({"core": [1, 2], "shell": {}})),
+        },
+    })];
     reads_back(kinds);
 }
 
@@ -267,12 +293,14 @@ fn a_readers_parts_read_back_as_written() {
             minted: 2,
             part: Part::Worker {
                 worker: 3,
+                root: NonZeroU64::MIN,
                 state: json(&serde_json::json!({"slots": []})),
             },
         }),
         Kind::Checkpoint(Checkpoint {
             minted: 0,
             part: Part::Registrations {
+                root: NonZeroU64::MIN,
                 state: json(&serde_json::json!({"desktop": null})),
             },
         }),

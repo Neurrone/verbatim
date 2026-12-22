@@ -93,7 +93,7 @@ impl<A: LinkApi> LinkApi for Recorded<A> {
         let (api, recorder) = self.parts();
         let abandoned = api.abandoned()?;
         if abandoned {
-            recorder.refused(Only(()));
+            recorder.refused(super::Refusal::Abandoned, Only(()));
         }
         Ok(abandoned)
     }

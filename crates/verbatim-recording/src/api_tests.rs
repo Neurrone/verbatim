@@ -336,7 +336,7 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
     assert_eq!(kinds, ["typed", "returned", "delivered", "release"]);
     assert_eq!(
         written[2].1,
-        r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":1,"object":-4,"child":0,"thread":2,"time":3}}},"trace":1}"#
+        r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":1,"object":-4,"child":0,"thread":2,"time":3}}},"inside":null,"trace":1}"#
     );
     let text = |memory: &Memory| String::from_utf8(memory.bytes()).unwrap();
     let good = text(&memory);
@@ -431,6 +431,8 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     assert_eq!(delivered, returned + 1);
     lines.swap(returned, delivered);
     let early = lines.join("\n") + "\n";
+    // Line 3, the registration's call, is what it came inside.
+    let early = early.replace(r#""inside":null"#, r#""inside":3"#);
     let loaded = memory.load_text(&early);
     assert!(loaded.is_ok(), "{loaded:?}");
     let unknown = early.replace(r#"{"to":"o1.1""#, r#"{"to":"o1.9""#);
@@ -438,7 +440,7 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
     assert!(error.contains("a delivery to o1.9"), "{error}");
     // A log may end before the answer.
-    lines.truncate(returned + 1);
-    let stopped = memory.load_text(&(lines.join("\n") + "\n"));
+    let ends: Vec<&str> = early.split_inclusive('\n').take(returned + 1).collect();
+    let stopped = memory.load_text(&ends.concat());
     assert!(stopped.is_ok(), "{stopped:?}");
 }

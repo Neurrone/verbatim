@@ -414,7 +414,7 @@ fn a_timers_wake_before_its_due_writes_no_line() {
     let timers = || {
         let lines = memory.log().unwrap().lines.into_iter();
         lines
-            .filter(|line| matches!(line.line.kind, Kind::Take(Take::Timer)))
+            .filter(|line| matches!(line.line.kind, Kind::Take(Take::Timer { due: 50 })))
             .count()
     };
     let before = memory.log().unwrap().lines.len();

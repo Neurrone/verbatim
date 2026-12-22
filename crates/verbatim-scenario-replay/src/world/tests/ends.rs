@@ -85,13 +85,17 @@ fn a_turn_a_saved_part_follows_is_not_its_threads_last() {
             threads::worker(1),
             Part::Worker {
                 worker: 1,
+                root: NonZeroU64::MIN,
                 state: state(),
             },
         ),
         (
             outpost(1),
             threads::REGISTRATIONS.to_owned(),
-            Part::Registrations { state: state() },
+            Part::Registrations {
+                root: NonZeroU64::MIN,
+                state: state(),
+            },
         ),
     ] {
         let part = Kind::Checkpoint(Checkpoint { minted: 0, part });
@@ -250,9 +254,9 @@ fn a_callback_goes_on_past_one_delivered_inside_its_own_call() {
     let set = json(&serde_json::json!(true));
     for (line, kind) in [
         (registering, Kind::Typed(Typed(registers(1)))),
-        (outer, focused(1, 1)),
+        (outer, focused((1, 1), Some(begins))),
         (opening, opening.line.kind.clone()),
-        (inner, focused(2, 2)),
+        (inner, focused((2, 2), Some(opens))),
         (opened, answered(opened, opens, None)),
         (registered, answered(registered, begins, Some(set))),
     ] {

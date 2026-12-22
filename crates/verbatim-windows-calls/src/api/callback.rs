@@ -33,6 +33,8 @@ mod sinks;
 pub use registration::{Asked, Registration};
 pub use sinks::{EventNumbers, ReplayedSink, UiaSink, WinEventSink};
 
+use std::num::NonZeroU64;
+
 /// Which of a reader's registrations a UI Automation handler is added for,
 /// so that the replay matches each handler to the one recorded for the same
 /// registration (the amendment's "The registration plan and its routing").
@@ -297,8 +299,10 @@ impl<A: WinEventApi> WinEventApi for Recorded<A> {
         let (api, recorder) = self.parts();
         let (id, typed) = registering(recorder, || Some(Asked::WinEvent { event, process }));
         let wrapped = WinEventSink::new(sink.numbers(), move |callback, number| {
-            recorder.delivered(id, &mut || Callback::Msaa(callback), number, Only(()));
-            sink.numbered(callback, number);
+            let line = recorder.delivered(id, &mut || Callback::Msaa(callback), number, Only(()));
+            run(recorder, (line, RunBy::Verbatim), || {
+                sink.numbered(callback, number)
+            })
         });
         let made = api.set_win_event_hook(event, process, wrapped)?;
         let held = made.map(|hook| Held {
@@ -392,6 +396,41 @@ pub trait UiaEventApi: Objects {
     fn remove_focus_handler(&mut self, focus: &Self::Focus) -> Result<Result<(), i32>, Self::Miss>;
 }
 
+/// Whose loop runs a callback that is inside no call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunBy {
+    /// Verbatim's: the hook thread's, whose next callback, or its loop's end,
+    /// closes the one before.
+    Verbatim,
+    /// Windows', which says no more of its threads: the callback's `ended`
+    /// line closes it.
+    Windows,
+}
+
+/// Runs `sink` inside the callback whose `delivered` line is `line`, and writes
+/// its `refused` line if it dropped it. The callback is left as this returns
+/// or unwinds.
+fn run<H: Into<super::Heard>>(
+    recorder: &'static dyn Writes,
+    (line, on): (Option<NonZeroU64>, RunBy),
+    sink: impl FnOnce() -> H,
+) -> super::Heard {
+    /// The callback under way, left as this is dropped.
+    struct Running(&'static dyn Writes, NonZeroU64, RunBy);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let Self(recorder, line, on) = *self;
+            recorder.left(line, on, Only(()));
+        }
+    }
+    let running = line.map(|line| Running(recorder, line, on));
+    let heard = sink().into();
+    if let (Some(_), super::Heard::Dropped(why)) = (&running, heard) {
+        recorder.refused(why, Only(()));
+    }
+    heard
+}
+
 /// `sink`, wrapped so that each invocation writes its `delivered` line,
 /// naming the handler `id` and its sender by a new id, before it is handed
 /// on with the sender held under that id.
@@ -403,15 +442,17 @@ fn recorded_sink<E: 'static>(
     UiaSink::new(sink.numbers(), move |callback: UiaCallback<E>, number| {
         let (shape, sender) = callback.with_sender(());
         let sender = Held::minted(sender, recorder);
-        if let Some(sender_id) = sender.id() {
+        let line = sender.id().and_then(|sender_id| {
             recorder.delivered(
                 id,
                 &mut || Callback::Uia(shape.clone().with_sender(sender_id).0),
                 number,
                 Only(()),
-            );
-        }
-        sink.numbered(shape.with_sender(sender).0, number);
+            )
+        });
+        run(recorder, (line, RunBy::Windows), || {
+            sink.numbered(shape.with_sender(sender).0, number)
+        })
     })
 }
 

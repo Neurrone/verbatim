@@ -77,7 +77,7 @@ fn a_child_with_no_open_pipe_takes_nothing() {
         seen,
         [
             "write",
-            "Unwritten(PeerGeneration(RequestNumber(1)), NotOpen(NotOpen))",
+            "Unwritten(PeerGeneration(RequestNumber(1)))",
             "close",
             "NoOpenPipe(PeerGeneration(RequestNumber(1)))",
         ]

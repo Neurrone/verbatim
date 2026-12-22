@@ -95,12 +95,15 @@ fn whole(log: &Log, at: usize) -> Result<(), Unusable> {
     else {
         return Err(Unusable::NoRootPart);
     };
+    let root = log.lines.get(at).map(|line| line.n);
     let after = log.lines.iter().skip(at.saturating_add(1));
     let written: Vec<PartName> = after
         .map(|line| &line.line.kind)
         .take_while(|kind| !is_root_part(kind))
         .filter_map(|kind| {
-            if let Kind::Checkpoint(checkpoint) = kind {
+            if let Kind::Checkpoint(checkpoint) = kind
+                && checkpoint.part.root() == root
+            {
                 checkpoint.part.name()
             } else {
                 None

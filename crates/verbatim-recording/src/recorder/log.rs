@@ -15,7 +15,7 @@ use super::{
 };
 use crate::ids::{LogId, ThreadNo};
 use crate::line::{
-    Apartment, Gap, Kind, Origin, StopWhy, Stopped, ThreadRole, ThreadStart, assemble,
+    Apartment, Gap, Kind, Origin, StopWhy, Stopped, ThreadRole, ThreadStart, Unwritten, assemble,
 };
 
 mod checkpoint;
@@ -87,6 +87,22 @@ pub(super) struct ThreadEntry {
     /// Its last input line, the one its current turn began at; none
     /// before its first.
     input: Option<InputLine>,
+    /// Its typed calls not yet answered, the innermost last: what a callback
+    /// it runs now runs inside.
+    calls: Vec<NonZeroU64>,
+    /// The callbacks it is in, the innermost last.
+    running: Vec<Running>,
+}
+
+/// A callback a thread is in, with what the thread is in again once it
+/// returns or unwinds.
+struct Running {
+    /// The number of its `delivered` line.
+    delivered: NonZeroU64,
+    /// The thread's last input line before it.
+    input: Option<InputLine>,
+    /// How many calls the thread was in before it.
+    calls: usize,
 }
 
 thread_local! {
@@ -206,7 +222,11 @@ impl Given {
 /// at, whose place its thread's entry keeps for a panic slot.
 fn role_of(kind: &Kind) -> Role {
     match kind {
-        Kind::Take(_) | Kind::Receive(_) | Kind::Delivered(_) => Role::Input,
+        Kind::Take(_)
+        | Kind::Receive(_)
+        | Kind::Delivered(_)
+        | Kind::Halt(_)
+        | Kind::Unwritten(Unwritten::Completing { .. }) => Role::Input,
         Kind::Process(_)
         | Kind::Thread(_)
         | Kind::Call(_)
@@ -230,7 +250,10 @@ fn role_of(kind: &Kind) -> Role {
         | Kind::Returned(_)
         | Kind::Copy(_)
         | Kind::Refused(_)
-        | Kind::Unwritten(_)
+        | Kind::Unwritten(Unwritten::Sending { .. })
+        | Kind::Due(_)
+        | Kind::Ended(_)
+        | Kind::Over(_)
         | Kind::Checkpoint(_) => Role::Other,
     }
 }
@@ -336,30 +359,93 @@ impl Log {
         }
     }
 
-    /// The calling thread's last input line in this log; none before its
-    /// first, or while its thread-local values are being destroyed.
-    pub(super) fn last_input(&self) -> Option<InputLine> {
+    /// What `with` makes of the calling thread's entry for this log; none
+    /// before its first line, or while its thread-local values are being
+    /// destroyed.
+    fn entry<T>(&self, with: impl FnOnce(&mut ThreadEntry) -> T) -> Option<T> {
         THREADS
             .try_with(|threads| {
                 threads
-                    .borrow()
-                    .iter()
+                    .borrow_mut()
+                    .iter_mut()
                     .find(|entry| entry.serial == self.serial)
-                    .and_then(|entry| entry.input)
+                    .map(with)
             })
             .unwrap_or(None)
     }
 
+    /// The calling thread's last input line in this log; none before its
+    /// first.
+    pub(super) fn last_input(&self) -> Option<InputLine> {
+        self.entry(|entry| entry.input).flatten()
+    }
+
     /// Keeps `given` as the calling thread's last input line.
     fn note_input(&self, given: Given) {
-        let _ = THREADS.try_with(|threads| {
-            if let Some(entry) = threads
-                .borrow_mut()
-                .iter_mut()
-                .find(|entry| entry.serial == self.serial)
-            {
-                entry.input = Some(given.input());
+        self.entry(|entry| entry.input = Some(given.input()));
+    }
+
+    /// Writes a typed call's line, `kind`, which the calling thread is in
+    /// until [`Self::answered`], or a panic.
+    pub(super) fn calling(&self, kind: &Kind) -> Option<NonZeroU64> {
+        let call = self.write(kind)?;
+        self.entry(|entry| entry.calls.push(call));
+        Some(call)
+    }
+
+    /// The calling thread's call `call` returned.
+    pub(super) fn answered(&self, call: NonZeroU64) {
+        self.entry(|entry| {
+            if let Some(at) = entry.calls.iter().rposition(|open| *open == call) {
+                entry.calls.truncate(at);
             }
+        });
+    }
+
+    /// Writes the `delivered` line `line` makes of the call the calling thread
+    /// is in, which the callback runs inside, and has the thread in that
+    /// callback until [`Self::left`].
+    pub(super) fn entered(
+        &self,
+        line: impl FnOnce(Option<NonZeroU64>) -> Kind,
+    ) -> Option<NonZeroU64> {
+        let before =
+            self.entry(|entry| (entry.input, entry.calls.len(), entry.calls.last().copied()));
+        let (input, calls, inside) = before.unwrap_or_default();
+        let delivered = self.write(&line(inside))?;
+        self.entry(|entry| {
+            entry.running.push(Running {
+                delivered,
+                input,
+                calls,
+            });
+        });
+        Some(delivered)
+    }
+
+    /// The calling thread returned or unwound from the callback `delivered`,
+    /// and is in what it was in before it. Whether that was inside a call;
+    /// none when it was in no such callback.
+    pub(super) fn left(&self, delivered: NonZeroU64) -> Option<bool> {
+        self.entry(|entry| {
+            let at = entry
+                .running
+                .iter()
+                .rposition(|running| running.delivered == delivered)?;
+            let running = entry.running.drain(at..).next()?;
+            entry.input = running.input;
+            entry.calls.truncate(running.calls);
+            Some(running.calls > 0)
+        })
+        .flatten()
+    }
+
+    /// The calling thread panics: no call it made in its innermost callback,
+    /// or in its turn, will be answered.
+    pub(super) fn unwinding(&self) {
+        self.entry(|entry| {
+            let kept = entry.running.last().map_or(0, |running| running.calls);
+            entry.calls.truncate(kept);
         });
     }
 
@@ -399,6 +485,8 @@ impl Log {
                 number,
                 objects: 0,
                 input: None,
+                calls: Vec::new(),
+                running: Vec::new(),
             });
         });
         match pushed {

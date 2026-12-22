@@ -17,7 +17,9 @@ use std::num::NonZeroU64;
 
 use verbatim_log::{self as log, SpanKind};
 use verbatim_protocol::peer::EventKind;
-use verbatim_windows_calls::api::{ClockApi, MsaaCallback, UiaCallback, WindowsApi, Witnessed};
+use verbatim_windows_calls::api::{
+    ClockApi, Heard, MsaaCallback, Refusal, UiaCallback, WindowsApi, Witnessed,
+};
 
 use crate::event::{EventTraces, Listened};
 use crate::platform::CallbackApis;
@@ -31,6 +33,7 @@ use crate::win_event::hooked_tell;
 /// ```compile_fail,E0277
 /// use verbatim_reader_rules_rewrite::callbacks::Callbacks;
 /// use verbatim_reader_rules_rewrite::event::EventTraces;
+/// use verbatim_windows_calls::api::Refusal;
 /// struct System;
 /// struct Raw(EventTraces);
 /// impl<D> Callbacks<D> for Raw {
@@ -38,8 +41,8 @@ use crate::win_event::hooked_tell;
 ///     fn traces(&self) -> &EventTraces {
 ///         &self.0
 ///     }
-///     fn reading<T>(&self, read: impl FnOnce(&mut System) -> T) -> Option<T> {
-///         Some(read(&mut System))
+///     fn reading<T>(&self, read: impl FnOnce(&mut System) -> T) -> Result<T, Refusal> {
+///         Ok(read(&mut System))
 ///     }
 ///     fn hand(&self, _: D) {}
 /// }
@@ -51,9 +54,12 @@ pub trait Callbacks<D> {
     /// The traces its events begin.
     fn traces(&self) -> &EventTraces;
 
-    /// Runs `read` over a callback's reads; none when they cannot be had,
-    /// a defect it logged, whose event is dropped.
-    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Option<T>;
+    /// Runs `read` over a callback's reads.
+    ///
+    /// # Errors
+    ///
+    /// Why they cannot be had, a defect it logged, whose event is dropped.
+    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Result<T, Refusal>;
 
     /// Hands `heard` to the root.
     fn hand(&self, heard: D);
@@ -68,25 +74,30 @@ pub trait HookCallbacks<D>: Callbacks<D> {
 }
 
 /// An invocation of a handler of `of`'s that hears events of `kind`, its
-/// event numbered `number`.
+/// event numbered `number`, and whether it was read.
 pub fn uia<O: Of, A: CallbackApis + Witnessed>(
     callbacks: &impl Callbacks<O::Delivered<A::Element>, Api = A>,
     (of, kind): (O, EventKind),
     callback: UiaCallback<A::Element>,
     number: NonZeroU64,
-) {
+) -> Heard {
     let trace = callbacks.traces().of(number);
     log::under(SpanKind::Event, trace, || {
-        let heard = callbacks.reading(|api| registration::heard(api, of, kind, callback, trace));
-        if let Some(Some(heard)) = heard {
-            callbacks.hand(heard);
+        match callbacks.reading(|api| registration::heard(api, of, kind, callback, trace)) {
+            Ok(heard) => {
+                if let Some(heard) = heard {
+                    callbacks.hand(heard);
+                }
+                Heard::Read
+            }
+            Err(why) => Heard::Dropped(why),
         }
-    });
+    })
 }
 
 /// A `WinEvent` one of the listener's hooks heard, its event numbered
-/// `number`.
-pub fn win_event<E, C>(callbacks: &C, callback: MsaaCallback, number: NonZeroU64)
+/// `number`, and whether it was read.
+pub fn win_event<E, C>(callbacks: &C, callback: MsaaCallback, number: NonZeroU64) -> Heard
 where
     C: HookCallbacks<Listened<E>, Api: WindowsApi + ClockApi>,
 {
@@ -94,10 +105,15 @@ where
     log::under(SpanKind::Event, trace, || {
         let received = callbacks.received(callback);
         let tell = callbacks.reading(|api| hooked_tell(api, callback, trace));
-        let tell = tell.flatten();
-        received(tell.is_some());
-        if let Some(tell) = tell {
-            callbacks.hand(Listened::WinEvent(tell));
+        received(matches!(tell, Ok(Some(_))));
+        match tell {
+            Ok(tell) => {
+                if let Some(tell) = tell {
+                    callbacks.hand(Listened::WinEvent(tell));
+                }
+                Heard::Read
+            }
+            Err(why) => Heard::Dropped(why),
         }
-    });
+    })
 }

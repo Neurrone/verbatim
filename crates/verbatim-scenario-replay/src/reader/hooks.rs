@@ -15,7 +15,9 @@ use verbatim_reader_rules_rewrite::win_event::{DesktopHook, HooksFailed, set_hoo
 use verbatim_recording::ids::ThreadNo;
 use verbatim_recording::line::Delivered;
 use verbatim_recording::threads;
-use verbatim_windows_calls::api::{Callback, MsaaCallback, Replayed, ReplayedTurns, WinEventSink};
+use verbatim_windows_calls::api::{
+    Callback, MsaaCallback, Refusal, Replayed, ReplayedTurns, Source as _, WinEventSink,
+};
 
 use super::Reading;
 use crate::world::{Turns, World};
@@ -77,9 +79,14 @@ impl Callbacks<Listened<Element>> for HookHearing {
         &self.traces
     }
 
-    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Option<T> {
-        let world = self.world.upgrade()?;
-        Some(read(&mut Replayed::new(Turns(world))))
+    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Result<T, Refusal> {
+        // The world keeps the sink that holds this, so it is there.
+        let world = self.world.upgrade().ok_or(Refusal::InUse)?;
+        let mut turns = Turns(world);
+        match turns.dropped() {
+            Some(why) => Err(why),
+            None => Ok(read(&mut Replayed::new(turns))),
+        }
     }
 
     fn hand(&self, heard: Listened<Element>) {
@@ -113,7 +120,7 @@ pub(super) fn hook_sink(
     // The replay delivers each callback with its line's number
     // (`WinEventSink::numbered`), never drawing one from the count.
     WinEventSink::new(traces.numbers(), move |callback, number| {
-        callbacks::win_event(&hearing, callback, number);
+        callbacks::win_event(&hearing, callback, number)
     })
 }
 

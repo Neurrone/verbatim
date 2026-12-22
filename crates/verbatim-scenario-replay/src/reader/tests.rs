@@ -346,7 +346,7 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
         let opened = api.open(&Pid::of::<7>()).unwrap().unwrap();
         let cloned = opened.clone();
         let sent = memory.recorder.send(
-            Route::RootToWorker,
+            Route::RootToWorker(1),
             serde_json::json!({ "Job": [&cloned, "o1.2"] }),
         );
         let _ = memory.recorder.take(sent);
@@ -583,7 +583,7 @@ fn a_timers_step_the_root_never_set_is_a_departure() {
         (thread, lines[0]),
     )
     .unwrap();
-    let written = reader.main((thread, lines[0]), &Kind::Take(Take::Timer));
+    let written = reader.main((thread, lines[0]), &Kind::Take(Take::Timer { due: 1 }));
     assert!(written.is_empty() && !reader.ended(), "{written:?}");
     let judge = judge.borrow();
     assert!(

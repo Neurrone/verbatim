@@ -145,8 +145,16 @@ impl Source for Plan {
         panic!("no turn");
     }
 
-    fn undue(&mut self, due: u64) {
+    fn timer(&mut self, due: u64) -> bool {
         panic!("no timer, due at {due}");
+    }
+
+    fn due(&mut self, _: Option<u64>) -> bool {
+        false
+    }
+
+    fn dropped(&mut self) -> Option<verbatim_windows_calls::api::Refusal> {
+        None
     }
 
     fn hooked(&mut self, _: ObjectId, _: WinEventSink) {
@@ -188,7 +196,7 @@ impl Source for Plan {
 
 /// A sink for the tests, which no invocation reaches.
 fn sink() -> ReplayedSink {
-    ReplayedSink::new(|_, _| panic!("no invocation"))
+    ReplayedSink::new(|_, _| -> () { panic!("no invocation") })
 }
 
 /// The desktop's registration fetches the root with the focus's cache

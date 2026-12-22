@@ -53,13 +53,15 @@ use std::sync::{Arc, OnceLock};
 
 use crate::ids::{Dir, LogId, ObjectId, PipeId, PipePlace, RefId, ThreadNo};
 use crate::line::{
-    Apartment, Backtrace, Clock, Copied, Delivered, Header, IoFailure, Json, Kind, Panic,
-    PanicCatch, PartName, ProcessStart, Receive, Refused, Release, Returned, Sent, StopWhy, Take,
-    ThreadRole, ThreadStart, Typed, Unwritten, header_text,
+    Apartment, Backtrace, Clock, Copied, Delivered, Due, Ended, Halt, Header, IoFailure, Json,
+    Kind, Over, Panic, PanicCatch, PartName, ProcessStart, Receive, Refusal, Refused, Release,
+    Returned, Sent, StopWhy, Take, ThreadRole, ThreadStart, Typed, Unwritten, header_text,
 };
 pub use verbatim_windows_calls::api::ObjectRef;
 use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::api::{Call as ApiCall, Callback as ApiCallback, Only, Writes};
+use verbatim_windows_calls::api::{
+    self, Call as ApiCall, Callback as ApiCallback, Only, RunBy, Writes,
+};
 use verbatim_windows_calls::blob::{BlobRef, Hash};
 
 pub use carrying::{Carrier, GuardianLines, KeyLines, Observed, Parts, SpeechLines};
@@ -158,13 +160,14 @@ impl Writes for Recorder {
         let Self::On(log) = self else {
             return None;
         };
-        log.write(&Kind::Typed(Typed(call()?)))
+        log.calling(&Kind::Typed(Typed(call()?)))
     }
 
     fn returned(&self, call: NonZeroU64, answer: Result<Json, serde_json::Error>, _: Only) {
         let Self::On(log) = self else {
             return;
         };
+        log.answered(call);
         match answer {
             Ok(answer) => {
                 log.write(&Kind::Returned(Returned { call, answer }));
@@ -222,40 +225,59 @@ impl Writes for Recorder {
         self.write_take(stamp, item)
     }
 
-    fn timer(&self, _: Only) -> Option<u64> {
+    fn timer(&self, due: u64, _: Only) -> Option<u64> {
         let Self::On(log) = self else {
             return None;
         };
-        log.write_at(&Kind::Take(Take::Timer)).map(|(_, t)| t)
+        log.write_at(&Kind::Take(Take::Timer { due }))
+            .map(|(_, t)| t)
+    }
+
+    fn due(&self, due: u64, _: Only) {
+        if let Self::On(log) = self {
+            log.write(&Kind::Due(Due { at: due }));
+        }
+    }
+
+    fn halt(&self, halt: api::Halt<'_>, _: Only) {
+        if let Self::On(log) = self {
+            log.write(&Kind::Halt(match halt {
+                api::Halt::PipeEnded => Halt::PipeEnded,
+                api::Halt::PipeFailed(error) => Halt::PipeFailed(IoFailure::of(error)),
+                api::Halt::Unframed(why) => Halt::Unframed(why.to_owned()),
+                api::Halt::Wait(error) => Halt::Wait(IoFailure::of(error)),
+            }));
+        }
+    }
+
+    fn over(&self, why: &Over, _: Only) {
+        if let Self::On(log) = self
+            && !std::thread::panicking()
+        {
+            log.write(&Kind::Over(why.clone()));
+        }
     }
 
     fn frame(&self, place: NonZeroU32, body: &[u8], _: Only) -> Option<u64> {
         let Self::On(log) = self else {
             return None;
         };
-        let item = Json::parse(body).or_else(|error| {
-            Json::of(&serde_json::json!({
-                "undecoded": String::from_utf8_lossy(body),
-                "error": error.to_string(),
-            }))
-        });
-        match item {
+        let line = match Json::parse(body) {
             Ok(item) => {
                 let pipe = PipeId {
                     child: log.id,
                     dir: Dir::ToChild,
                 };
                 let at = PipePlace { pipe, place };
-                log.write_at(&Kind::Receive(Receive { at, item }))
-                    .map(|(_, t)| t)
+                Kind::Receive(Receive { at, item })
             }
-            Err(error) => {
-                log.stop(StopWhy::Failed(format!(
-                    "a pipe message cannot be written as JSON: {error}"
-                )));
-                None
-            }
-        }
+            // Why it is none is not kept: whoever reads its bytes learns it.
+            Err(_not_json) => Kind::Halt(Halt::NotJson {
+                place,
+                body: body.to_vec(),
+            }),
+        };
+        log.write_at(&line).map(|(_, t)| t)
     }
 
     fn failed(&self, error: &std::io::Error, _: Only) {
@@ -275,20 +297,33 @@ impl Writes for Recorder {
         callback: &mut dyn FnMut() -> ApiCallback,
         trace: NonZeroU64,
         _: Only,
-    ) {
+    ) -> Option<NonZeroU64> {
         let (Self::On(log), ObjectRef::Id { object: to, .. }) = (self, to) else {
-            return;
+            return None;
         };
-        log.write(&Kind::Delivered(Delivered {
-            to,
-            trace,
-            callback: callback(),
-        }));
+        log.entered(|inside| {
+            Kind::Delivered(Delivered {
+                to,
+                trace,
+                callback: callback(),
+                inside,
+            })
+        })
     }
 
-    fn refused(&self, _: Only) {
+    fn left(&self, delivered: NonZeroU64, on: RunBy, _: Only) {
+        if let Self::On(log) = self
+            && log.left(delivered) == Some(false)
+            && on == RunBy::Windows
+            && !std::thread::panicking()
+        {
+            log.write(&Kind::Ended(Ended { delivered }));
+        }
+    }
+
+    fn refused(&self, why: Refusal, _: Only) {
         if let Self::On(log) = self {
-            log.write(&Kind::Refused(Refused {}));
+            log.write(&Kind::Refused(Refused { why }));
         }
     }
 
@@ -530,9 +565,13 @@ impl Recorder {
     }
 
     /// Writes the release of the reference `held`, on whatever thread
-    /// releases it.
+    /// releases it, but nothing on one that unwinds: a second panic, inside a
+    /// drop, would end the process there, and Core's before it had sent its
+    /// unsent keys. Nothing that reads a log needs the line.
     pub(crate) fn release(&self, held: ObjectRef) {
-        if let (Self::On(log), ObjectRef::Id { object, reference }) = (self, held) {
+        if let (Self::On(log), ObjectRef::Id { object, reference }) = (self, held)
+            && !std::thread::panicking()
+        {
             log.write(&Kind::Release(Release { reference, object }));
         }
     }
@@ -680,6 +719,7 @@ impl Recorder {
         if log::holding() {
             return;
         }
+        log.unwinding();
         // Captured before the lock is taken, so no recording thread waits
         // on its symbolization (Claude, 2026-12-20).
         let backtrace = backtrace();
@@ -730,15 +770,16 @@ impl Recorder {
         }
     }
 
-    /// Writes the part `name`, holding `state`, which a root part named:
+    /// Writes the part `name`, holding `state`, which the root part numbered
+    /// `root` named:
     /// a reader's worker's or registration thread's, on that thread, at its
     /// `Checkpoint` item. Its number; none while the process does not
     /// record, once its recording stopped, or when the line was lost.
     #[must_use]
-    pub(crate) fn part(&self, name: PartName, state: Json) -> Option<NonZeroU64> {
+    pub(crate) fn part(&self, name: PartName, root: NonZeroU64, state: Json) -> Option<NonZeroU64> {
         match self {
             Self::Off => None,
-            Self::On(log) => log.named_part(name, state),
+            Self::On(log) => log.named_part(name, root, state),
         }
     }
 

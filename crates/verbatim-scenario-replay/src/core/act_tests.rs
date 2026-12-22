@@ -1,5 +1,5 @@
 //! What Core does outside its thread, held against its own lines: a launch, an
-//! end of a child and the keyboard hook's view.
+//! end of a child, the keyboard hook's view and a sound.
 
 use std::num::NonZeroU64;
 use std::rc::Rc;
@@ -7,7 +7,7 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
 use verbatim_core_shell_logic::act::Act;
 use verbatim_core_shell_logic::serve::Shell;
-use verbatim_model::{FocusTextKind, HookForeground, WindowHandle};
+use verbatim_model::{Earcon, FocusTextKind, HookForeground, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, RequestNumber, Time};
 use verbatim_recording::line::Kind;
@@ -41,11 +41,17 @@ fn view(focus_text: FocusTextKind) -> Act {
     }))
 }
 
+fn sound(earcon: Earcon) -> Act {
+    let trace = "core-1:1".parse().unwrap();
+    Act::Sound { earcon, trace }
+}
+
 /// Has `core` do `act` by its shell's shared body, as a step of its loop does.
 fn does(core: &mut Core, act: Act) {
     let effect = match act {
         Act::Launch { generation, kind } => Effect::Launch(LaunchTicket::fixture(generation), kind),
         Act::EndChild { generation, why } => Effect::EndChild(generation, why),
+        Act::Sound { earcon, trace } => Effect::Play(earcon, trace),
         Act::HookView(view) => return Shell::publish(&mut core.shell, view, &core.turns),
     };
     let applied = core
@@ -97,6 +103,7 @@ fn acts_done_as_recorded_list_nothing() {
         end(GENERATION, EndWhy::Hung),
         view(FocusTextKind::None),
         end(OTHER, EndWhy::Unwanted),
+        sound(Earcon::Start),
     ];
     assert_eq!(listed(&recorded, &recorded), (0, 0, false));
     let [first, ..] = recorded;
@@ -115,6 +122,7 @@ fn an_act_that_differs_departs() {
         ),
         (launch(ChildKind::Listener), launch(ChildKind::Outpost)),
         (view(FocusTextKind::Field), view(FocusTextKind::None)),
+        (sound(Earcon::Start), sound(Earcon::AppNotResponding)),
     ] {
         let listed = listed(&[recorded], &[done]);
         assert_eq!(listed, (0, 1, false), "{done:?}");
@@ -129,6 +137,7 @@ fn an_extra_or_a_missing_act_is_listed() {
         launch(ChildKind::Outpost),
         end(GENERATION, EndWhy::Hung),
         view(FocusTextKind::Field),
+        sound(Earcon::Start),
     ] {
         let (misses, departures, unused) = listed(&[], &[act]);
         assert_eq!((misses + departures, unused), (1, false), "{act:?}");

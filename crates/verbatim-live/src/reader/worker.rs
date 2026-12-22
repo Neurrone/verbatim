@@ -23,6 +23,7 @@
 //! the item is unstamped, so the part's line is its only trace. An item
 //! queued behind its end is dropped with its channel, unwritten.
 
+use std::num::NonZeroU64;
 use std::sync::mpsc::Receiver;
 
 use verbatim_log::{self as log, Category};
@@ -37,7 +38,8 @@ use verbatim_reader_rules_rewrite::worker::Worker;
 use verbatim_recording::line::{Json, PartName};
 use verbatim_recording::recorder::{Carrier, Parts as _, Recorder, Stamped, carrier};
 use verbatim_win32::threads::{MayBlock, Mta};
-use verbatim_windows_calls::api::{LiveTurns, Turn};
+use verbatim_windows_calls::api::carrier::AfterTurns;
+use verbatim_windows_calls::api::{LiveTurns, Over, Turn};
 
 use verbatim_process::panics::catching;
 use verbatim_reader_rules_rewrite::platform::Runs;
@@ -64,9 +66,9 @@ pub enum Posted<R: Served> {
     /// A message of the root's, boxed so that an item is a word.
     Stamped(Box<Stamped<ToWorker<R>>>),
     /// The shell's item, posted after the root's part: the worker writes
-    /// its own, between jobs. It writes no `send` or `take` line, and the
-    /// replay never makes one.
-    Checkpoint,
+    /// its own, between jobs, of the root part of this line. It writes no
+    /// `send` or `take` line, and the replay never makes one.
+    Checkpoint(NonZeroU64),
 }
 
 /// Starts worker `id`'s thread, which runs each job it is sent, with its
@@ -126,7 +128,7 @@ fn run<R: Served>(
     match crate::reader::shell::contained::start_fails(id) {
         Some(StartFails::Saying) => {
             let error = "a worker's start fails at its fault point".to_owned();
-            return unstarted(id, error, jobs, &start);
+            return never_began((id, error), jobs, unstarted, start);
         }
         Some(StartFails::Silently) => return,
         None => {}
@@ -135,20 +137,33 @@ fn run<R: Served>(
         Mta::join().and_then(|mta| crate::reader::platform::worker(mta, runs, leased, recorder));
     let platform = match platform {
         Ok(platform) => platform,
-        Err(error) => return unstarted(id, error.to_string(), jobs, &start),
+        Err(error) => return never_began((id, error.to_string()), jobs, unstarted, start),
     };
     let turns = match LiveTurns::of_thread(System, start) {
         Ok(turns) => turns,
         Err(start) => {
             let error = "the worker's turns are open already".to_owned();
-            return unstarted(id, error, jobs, &start);
+            return never_began((id, error), jobs, unstarted, start);
         }
     };
     let mut serving = Serving::new(id, Worker::new(id, platform, may_block.clone()));
-    serve(id, &mut serving, &jobs, done, (recorder, turns));
+    // The loop is over, and its line written, with every object still held.
+    let _after = serve(id, &mut serving, &jobs, done, (recorder, turns));
     // Its objects are let go here, before it leaves the apartment.
     let mta = crate::reader::platform::end(serving.end());
     mta.leave();
+}
+
+/// The end of a worker's thread that took no turn, for `error`: its one word,
+/// by `unstarted`, and its loop over.
+fn never_began<R: Served>(
+    (id, error): (WorkerId, String),
+    jobs: Receiver<Posted<R>>,
+    unstarted: impl FnOnce(WorkerId, String, Receiver<Posted<R>>, &Carrier<carrier::Start>),
+    start: Carrier<carrier::Start>,
+) {
+    unstarted(id, error, jobs, &start);
+    let _after = start.over(&Over::Ended);
 }
 
 /// The live worker's catch of a job's panic, which it logs as a defect.
@@ -179,19 +194,20 @@ impl Catch for Contained {
 }
 
 /// Has the worker take each message `jobs` sends ([`Serving::take`]), giving
-/// `done` what it tells the root, until its end or its channel's close.
+/// `done` what it tells the root, until its end or its channel's close, when
+/// its turns are over.
 fn serve<R: Served>(
     id: WorkerId,
     serving: &mut Serving<WinApis>,
     jobs: &Receiver<Posted<R>>,
     done: &impl Fn(Item<Element, R>, &InTurn<'_>),
     (recorder, mut turns): (&'static Recorder, LiveTurns<System>),
-) {
+) -> AfterTurns {
     while let Ok(posted) = jobs.recv() {
         let message = match posted {
             Posted::Stamped(message) => *message,
-            Posted::Checkpoint => {
-                checkpoint(id, serving.checkpoint(), recorder);
+            Posted::Checkpoint(root) => {
+                checkpoint(id, root, serving.checkpoint(), recorder);
                 continue;
             }
         };
@@ -204,14 +220,20 @@ fn serve<R: Served>(
                 worker = id.get(),
                 "a job was sent to a worker whose job panicked; it is let go"
             ),
-            Taken::Ended => return,
+            Taken::Ended => break,
         }
     }
+    turns.over(&Over::Ended)
 }
 
-/// Writes worker `id`'s part, `saved`, none after a panic; a part that could not be saved is a defect,
+/// Writes worker `id`'s part of the root part `root`, `saved`, none after a panic; a part that could not be saved is a defect,
 /// logged, and its checkpoint is left not whole.
-fn checkpoint(id: WorkerId, saved: Option<Result<Saved, Unsaved>>, recorder: &'static Recorder) {
+fn checkpoint(
+    id: WorkerId,
+    root: NonZeroU64,
+    saved: Option<Result<Saved, Unsaved>>,
+    recorder: &'static Recorder,
+) {
     // The shell posts an item only to a worker at a post, idle at a quiet
     // turn, and the turn that takes a panic ends the worker, so it holds no
     // post: an item after a panic is a defect.
@@ -233,7 +255,7 @@ fn checkpoint(id: WorkerId, saved: Option<Result<Saved, Unsaved>>, recorder: &'s
             let name = PartName::Worker { worker: id.get() };
             // A lost line leaves the checkpoint not whole, which the
             // loader tells.
-            let _written = Carrier::<carrier::Part>::of(recorder).part(name, state);
+            let _written = Carrier::<carrier::Part>::of(recorder).part(name, root, state);
         }
         Err(why) => {
             log::defect!(

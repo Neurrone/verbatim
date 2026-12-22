@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{MsaaCallback, UiaCallback};
+use crate::api::Heard;
 use crate::object::ObjectId;
 
 /// The numbers a reader's events are given: one count for every callback
@@ -32,32 +33,33 @@ pub struct UiaSink<E> {
     /// The count its events are numbered from.
     numbers: Arc<EventNumbers>,
     /// Where each numbered invocation goes.
-    deliver: Arc<dyn Fn(UiaCallback<E>, NonZeroU64) + Send + Sync>,
+    deliver: Arc<dyn Fn(UiaCallback<E>, NonZeroU64) -> Heard + Send + Sync>,
 }
 
 impl<E> UiaSink<E> {
     /// A sink that hands each invocation to `deliver`, numbered from
     /// `numbers`.
-    pub fn new(
+    pub fn new<H: Into<Heard>>(
         numbers: Arc<EventNumbers>,
-        deliver: impl Fn(UiaCallback<E>, NonZeroU64) + Send + Sync + 'static,
+        deliver: impl Fn(UiaCallback<E>, NonZeroU64) -> H + Send + Sync + 'static,
     ) -> Self {
         Self {
             numbers,
-            deliver: Arc::new(deliver),
+            deliver: Arc::new(move |callback, number| deliver(callback, number).into()),
         }
     }
 
     /// Delivers `callback` into it, its event numbered now: the platform's
     /// entry.
     pub fn deliver(&self, callback: UiaCallback<E>) {
-        self.numbered(callback, self.numbers.next());
+        // A wrapping sink wrote what became of it; the platform hears nothing.
+        let _ = self.numbered(callback, self.numbers.next());
     }
 
     /// Delivers `callback`, its event numbered `number` already: a wrapping
-    /// sink's entry.
-    pub fn numbered(&self, callback: UiaCallback<E>, number: NonZeroU64) {
-        (self.deliver)(callback, number);
+    /// sink's entry, told what became of it.
+    pub fn numbered(&self, callback: UiaCallback<E>, number: NonZeroU64) -> Heard {
+        (self.deliver)(callback, number)
     }
 
     /// The count its events are numbered from, which a sink wrapping it
@@ -86,17 +88,23 @@ impl<E> std::fmt::Debug for UiaSink<E> {
 /// Where a replayed UI Automation handler's invocations go: the replay's
 /// one thread, so its sink need not cross threads. Each is delivered with
 /// the number its `delivered` line holds.
-pub struct ReplayedSink(Box<dyn Fn(UiaCallback<ObjectId>, NonZeroU64)>);
+pub struct ReplayedSink(Box<dyn Fn(UiaCallback<ObjectId>, NonZeroU64) -> Heard>);
 
 impl ReplayedSink {
     /// A sink that hands each invocation to `deliver`.
-    pub fn new(deliver: impl Fn(UiaCallback<ObjectId>, NonZeroU64) + 'static) -> Self {
-        Self(Box::new(deliver))
+    pub fn new<H: Into<Heard>>(
+        deliver: impl Fn(UiaCallback<ObjectId>, NonZeroU64) -> H + 'static,
+    ) -> Self {
+        Self(Box::new(move |callback, number| {
+            deliver(callback, number).into()
+        }))
     }
 
     /// Delivers `callback`, its event numbered `number`.
     pub fn deliver(&self, callback: UiaCallback<ObjectId>, number: NonZeroU64) {
-        (self.0)(callback, number);
+        // The replay's own callbacks drop where the line says, and nothing is
+        // written of it.
+        let _ = (self.0)(callback, number);
     }
 }
 
@@ -112,32 +120,37 @@ pub struct WinEventSink {
     /// The count its events are numbered from.
     numbers: Arc<EventNumbers>,
     /// Where each numbered callback goes.
-    deliver: Box<dyn Fn(MsaaCallback, NonZeroU64)>,
+    deliver: Box<dyn Fn(MsaaCallback, NonZeroU64) -> Heard>,
 }
 
 impl WinEventSink {
     /// A sink that hands each callback to `deliver`, numbered from
     /// `numbers`.
-    pub fn new(
+    pub fn new<H: Into<Heard>>(
         numbers: Arc<EventNumbers>,
-        deliver: impl Fn(MsaaCallback, NonZeroU64) + 'static,
+        deliver: impl Fn(MsaaCallback, NonZeroU64) -> H + 'static,
     ) -> Self {
         Self {
             numbers,
-            deliver: Box::new(deliver),
+            deliver: Box::new(move |callback, number| deliver(callback, number).into()),
         }
     }
 
     /// Delivers `callback` into it, its event numbered now: the platform's
     /// entry.
     pub fn deliver(&self, callback: MsaaCallback) {
-        self.numbered(callback, self.numbers.next());
+        // A wrapping sink wrote what became of it; the platform hears nothing.
+        let _ = self.numbered(callback, self.numbers.next());
     }
 
     /// Delivers `callback`, its event numbered `number` already: a wrapping
     /// sink's entry, and the replay's, with the number its line holds.
-    pub fn numbered(&self, callback: MsaaCallback, number: NonZeroU64) {
-        (self.deliver)(callback, number);
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "the replay, which reads why an event was dropped, does not write it"
+    )]
+    pub fn numbered(&self, callback: MsaaCallback, number: NonZeroU64) -> Heard {
+        (self.deliver)(callback, number)
     }
 
     /// The count its events are numbered from, which a sink wrapping it

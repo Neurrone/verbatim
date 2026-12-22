@@ -9,6 +9,7 @@ use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::{Carrier, carrier};
+use verbatim_windows_calls::json::Body;
 
 use super::to_core::{Writer, WritingEnd};
 use super::{CoreShell, Detached, ToCore};
@@ -34,7 +35,12 @@ fn a_broken_pipe_takes_later_writes_with_no_defect() {
     let generation = PeerGeneration(verbatim_protocol::peer::fixtures::request(1));
     let defects = crate::tests::defects_logged(|| {
         for _ in 0..2 {
-            super::to_core::write(&mut writer, generation, vec![0; 8], &by());
+            super::to_core::write(
+                &mut writer,
+                generation,
+                &Body::of(&0).expect("it is JSON"),
+                &by(),
+            );
         }
     });
     assert_eq!(defects, 0);
@@ -510,7 +516,8 @@ fn a_writes_completion_ends_no_wait() {
     super::to_core::write(
         shell.table.writer(GENERATION).expect("its writer"),
         GENERATION,
-        vec![0; FRAME],
+        // The frame's length, and the text's quotes, are the rest of it.
+        &Body::of(&"0".repeat(FRAME - 6)).expect("it is JSON"),
         &by(),
     );
     let read = std::thread::spawn(move || {
@@ -618,7 +625,12 @@ fn a_message_to_a_broken_pipe_has_its_send_line() {
     drop(theirs);
     for _ in 0..3 {
         let by = Carrier::<carrier::Start>::of(memory.recorder);
-        super::to_core::write(&mut writer, GENERATION, vec![0; 8], &by);
+        super::to_core::write(
+            &mut writer,
+            GENERATION,
+            &Body::of(&0).expect("it is JSON"),
+            &by,
+        );
     }
     assert!(matches!(writer.end, WritingEnd::Broken));
     let lines = memory.log().expect("the log loads").lines;
@@ -640,10 +652,11 @@ fn a_message_to_a_broken_pipe_has_its_send_line() {
 #[test]
 fn a_message_after_its_pipes_close_has_no_send_line() {
     use verbatim_core_rewrite::ToChild;
-    use verbatim_core_shell_logic::outside::{NotOpen, Outside as _, Unwritten};
+    use verbatim_core_shell_logic::outside::{NotOpen, Outside as _};
     use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
     use verbatim_recording::ids::{Dir, LogId, PipeId, Places, ReaderRole};
     use verbatim_recording::line::{Kind, Sent};
+    use verbatim_windows_calls::json::Body;
     let one = std::num::NonZeroU32::MIN;
     let memory = verbatim_recording::memory::Memory::start(LogId::Core {
         pid: one,
@@ -675,10 +688,11 @@ fn a_message_after_its_pipes_close_has_no_send_line() {
         })
     };
     let by = Carrier::<carrier::Start>::of(memory.recorder);
-    assert_eq!(shell.write(GENERATION, ping(), &by), Ok(()));
+    let body = Body::of(&()).expect("a body");
+    assert_eq!(shell.write(GENERATION, ping(), &body, &by), Ok(()));
     assert_eq!(shell.close(GENERATION, &by), Ok(()));
-    let refused = shell.write(GENERATION, ping(), &by);
-    assert_eq!(refused, Err(Unwritten::NotOpen(NotOpen)));
+    let refused = shell.write(GENERATION, ping(), &body, &by);
+    assert_eq!(refused, Err(NotOpen));
     assert_eq!(shell.close(GENERATION, &by), Err(NotOpen));
     let lines = memory.log().expect("the log loads").lines;
     let sent = lines

@@ -63,6 +63,9 @@ fn what_the_replay_adds_to_cores_last_turn_fails_where_core_quit() {
             let (mut core, judge) = running_to(false, |recorder| {
                 recorder.input();
                 if quit {
+                    recorder.line(&Kind::Over(verbatim_recording::line::Over::Exit(
+                        verbatim_recording::line::Leaves::Quit,
+                    )));
                     recorder.quits();
                 }
             });

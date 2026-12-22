@@ -138,7 +138,10 @@ fn cuts(processes: &[Process], answered: &[u64]) -> Vec<Cut> {
                     Take::Line(sent) => core
                         .place(sent.get())
                         .and_then(|sent| hand_of(&core.lines[sent].kind)),
-                    Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer => None,
+                    Take::Key { .. }
+                    | Take::Pass { .. }
+                    | Take::Off { .. }
+                    | Take::Timer { .. } => None,
                 };
                 let item: serde_json::Value = item.map_or(serde_json::Value::Null, |item| {
                     serde_json::from_str(item).expect("an item's JSON")

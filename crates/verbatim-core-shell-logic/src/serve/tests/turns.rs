@@ -11,6 +11,8 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::memory::Memory;
 
+use verbatim_windows_calls::api::{Leaves, Over};
+
 use super::super::turn;
 use super::*;
 
@@ -107,13 +109,15 @@ fn lines(memory: &Memory) -> Vec<(&'static str, u64)> {
     lines
         .filter_map(|numbered| {
             let name = if let Kind::Take(take) = &numbered.line.kind {
-                if matches!(take, Take::Timer) {
+                if matches!(take, Take::Timer { .. }) {
                     "timer"
                 } else {
                     "take"
                 }
             } else if matches!(numbered.line.kind, Kind::Clock(_)) {
                 "clock"
+            } else if matches!(numbered.line.kind, Kind::Due(_)) {
+                "due"
             } else {
                 return None;
             };
@@ -172,13 +176,13 @@ fn woken_near_a_due(past: i64, item: Option<Input>) -> (Timed<String>, Timed<&'s
 
 /// An item that comes as the reducer's timer falls due steps `Time` once,
 /// at the time of the item's own line, then the item at a read of its own,
-/// with no line for the timer.
+/// after the timer's `due` line.
 #[test]
 fn an_item_as_the_timer_falls_due_has_one_check() {
     let (steps, lines) = woken_near_a_due(0, Some(Input::Hooked));
-    assert_eq!(steps, [("Time".to_owned(), 0), ("Hooked".to_owned(), 1)]);
-    // The read is made at 1, and its line written after it.
-    assert_eq!(lines, [("take", 0), ("clock", 2)]);
+    assert_eq!(steps, [("Time".to_owned(), 0), ("Hooked".to_owned(), 2)]);
+    // The read is made at 2, and its line written after it.
+    assert_eq!(lines, [("take", 0), ("due", 1), ("clock", 3)]);
 }
 
 /// An item just before the timer's due is stepped alone, at its line's
@@ -240,7 +244,9 @@ fn a_thread_whose_turns_are_over_opens_none_again() {
     let memory = Memory::start(LOG).unwrap();
     let opened = || LiveTurns::of_thread(Still, Carrier::of(memory.recorder));
     drop(opened().expect("the one"));
-    let after = opened().expect("the one, let go before").over();
+    let after = opened()
+        .expect("the one, let go before")
+        .over(&Over::Exit(Leaves::Quit));
     let posted = Stamped::made(Stamp::Key { seq: 7, place: 0 }, "an item");
     assert_eq!(after.take(posted), "an item");
     assert!(opened().is_err());

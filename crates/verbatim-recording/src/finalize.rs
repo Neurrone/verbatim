@@ -239,6 +239,10 @@ fn core_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
             | Kind::Delivered(_)
             | Kind::Refused(_)
             | Kind::Unwritten(_)
+            | Kind::Halt(_)
+            | Kind::Due(_)
+            | Kind::Ended(_)
+            | Kind::Over(_)
             | Kind::Checkpoint(_) => {}
         }
     }

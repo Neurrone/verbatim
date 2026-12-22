@@ -6,9 +6,11 @@ use verbatim_model::TraceId;
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
 use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
+use verbatim_windows_calls::json::Body;
 
 use crate::Windows as _;
 use crate::act::Act;
+use crate::child::Carried;
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::serve::ExitAsked;
 
@@ -48,8 +50,15 @@ fn applied<O: Outside>(
                 inline.push(Input::RefusedHung(number));
                 return Ok(());
             }
-            if let Err(why) = outside.write(generation, message, by) {
-                outside.defect(Defect::Unwritten(generation, why));
+            match Body::of(&Carried(&message)) {
+                Ok(body) => {
+                    if let Err(NotOpen) = outside.write(generation, message, &body, by) {
+                        outside.defect(Defect::Unwritten(generation));
+                    }
+                }
+                Err(error) => {
+                    outside.defect(Defect::Unencodable(generation, error.to_string()));
+                }
             }
         }
         Effect::Watch(runs) => {
@@ -89,7 +98,10 @@ fn applied<O: Outside>(
         }
         Effect::StopAllSpeech => outside.stop_speech(by),
         Effect::DropStaleSpeech(ids) => outside.drop_speech(ids, by),
-        Effect::Play(earcon, trace) => outside.play(earcon, trace, by),
+        Effect::Play(earcon, trace) => {
+            Act::Sound { earcon, trace }.told(by);
+            outside.play(earcon, trace, by);
+        }
         Effect::Answer(answer) => answer.give(),
         Effect::AnswerAfterSpeech(answer) => outside.after_speech(answer, by),
         Effect::Ready => {

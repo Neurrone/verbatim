@@ -49,17 +49,22 @@ pub enum Message<J, O> {
     bound(serialize = "E: serde::Serialize, Job<E, M>: serde::Serialize, \
                        Outcome<E, M>: serde::Serialize")
 )]
-pub struct ToWorker<E: Debug, M: Role<E>>(pub(crate) Message<Lent<E, M>, Outcome<E, M>>);
+pub struct ToWorker<E: Debug, M: Role<E>>(
+    pub(crate) Message<Lent<E, M>, Outcome<E, M>>,
+    /// The worker, which its line's route names.
+    #[serde(skip)]
+    WorkerId,
+);
 
 impl<E: Debug, M: Role<E>> ToWorker<E, M> {
-    /// `job`, with the elements `names` lent for it.
-    pub const fn job(job: Job<E, M>, names: Names<E>) -> Self {
-        Self(Message::Job(Lent(job, names)))
+    /// `job` for worker `to`, with the elements `names` lent for it.
+    pub const fn job(to: WorkerId, job: Job<E, M>, names: Names<E>) -> Self {
+        Self(Message::Job(Lent(job, names)), to)
     }
 
-    /// The end, with the outcome the root lets go of.
-    pub const fn end(outcome: Outcome<E, M>) -> Self {
-        Self(Message::End(outcome))
+    /// The end of worker `to`, with the outcome the root lets go of.
+    pub const fn end(to: WorkerId, outcome: Outcome<E, M>) -> Self {
+        Self(Message::End(outcome), to)
     }
 }
 
@@ -69,7 +74,7 @@ where
     Self: serde::Serialize,
 {
     fn route(&self) -> verbatim_windows_calls::api::route::Route {
-        verbatim_windows_calls::api::route::Route::RootToWorker
+        verbatim_windows_calls::api::route::Route::RootToWorker(self.1.get())
     }
 }
 

@@ -47,8 +47,16 @@ impl Source for Script {
         panic!("a hook's filter opens no turn");
     }
 
-    fn undue(&mut self, due: u64) {
-        panic!("a hook's filter has no timer, due at {due}");
+    fn timer(&mut self, due: u64) -> bool {
+        panic!("no timer, due at {due}");
+    }
+
+    fn due(&mut self, _: Option<u64>) -> bool {
+        false
+    }
+
+    fn dropped(&mut self) -> Option<verbatim_windows_calls::api::Refusal> {
+        None
     }
 
     fn hooked(&mut self, hook: ObjectId, _: WinEventSink) {

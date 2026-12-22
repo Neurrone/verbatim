@@ -164,7 +164,7 @@ fn the_steps_of_cores_timer_replay() {
     let lines = &loaded.core().lines;
     let dues = lines
         .iter()
-        .filter(|line| matches!(line.line.kind, Kind::Take(Take::Timer)))
+        .filter(|line| matches!(line.line.kind, Kind::Take(Take::Timer { .. })))
         .count();
     eprintln!("{dues} steps of Core's timer");
     assert!(dues >= DUES, "{dues} steps of Core's timer");

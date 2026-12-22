@@ -17,6 +17,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::{
     Hands, Injected, MenuAt, MenuPosted, Sends, ShellApi, Signalled, TestFault, Witnessed,
 };
+use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::inbox::{Parts, Read, Stop};
@@ -140,18 +141,20 @@ pub trait Outside {
     /// Starts a child of `kind`, whose launch answers with `ticket`.
     fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind);
 
-    /// Writes `message` to the child of `generation`, its `send` line by
-    /// `by`.
+    /// Writes `message`, whose frame's body is `body`, to the child of
+    /// `generation`, its `send` line by `by`.
     ///
     /// # Errors
     ///
-    /// Nothing was written, and no place of the pipe taken.
+    /// The child has no open pipe: nothing was written, and no place of the
+    /// pipe taken.
     fn write(
         &mut self,
         generation: PeerGeneration,
         message: ToChild,
+        body: &Body,
         by: &impl Sends,
-    ) -> Result<(), Unwritten>;
+    ) -> Result<(), NotOpen>;
 
     /// Ends the process of the child of `generation`, for `why`.
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy);
@@ -264,16 +267,6 @@ pub enum Told {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotOpen;
 
-/// Why a message to a child was not written.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Unwritten {
-    /// The child has no open pipe.
-    NotOpen(NotOpen),
-    /// It could not be encoded, with the error's text. The replay encodes
-    /// nothing, so it never says so.
-    Unencodable(String),
-}
-
 /// A defect of Core's that its shell finds.
 #[derive(Debug)]
 pub enum Defect {
@@ -281,8 +274,10 @@ pub enum Defect {
     NoClosingChild(PeerGeneration),
     /// A close of the pipe of a child with none open.
     NoOpenPipe(PeerGeneration),
-    /// A message to a child, not written.
-    Unwritten(PeerGeneration, Unwritten),
+    /// A message to a child with no open pipe.
+    Unwritten(PeerGeneration),
+    /// A message to a child that could not be encoded, with the error's text.
+    Unencodable(PeerGeneration, String),
     /// Blocking work of a kind the shell does not do yet, by its name.
     UnbuiltWork(&'static str),
     /// A chord the reducer pressed, which no command does yet.

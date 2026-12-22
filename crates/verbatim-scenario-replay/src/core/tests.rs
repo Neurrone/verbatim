@@ -9,7 +9,7 @@ use verbatim_windows_calls::api::route::Route;
 
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{Effect, Input, Integrity, Open, Reducer, ToChild};
-use verbatim_core_shell_logic::child::FromChild;
+use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::serve::Shell;
 use verbatim_model::{Pid, ReaderSettings};
@@ -22,6 +22,7 @@ use verbatim_recording::line::{Apartment, Kind, Sent};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Registered;
 use verbatim_recording::threads;
+use verbatim_windows_calls::json::Body;
 
 use super::read_back::Waking;
 use super::{Core, Started, State, Stopped};
@@ -155,12 +156,11 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
             trace: "core-1:1".parse().unwrap(),
         })
     };
-    core.shell
-        .write(generation, asked(std::num::NonZeroU64::MIN), &by())
-        .unwrap();
-    core.shell
-        .write(generation, asked(std::num::NonZeroU64::MAX), &by())
-        .unwrap();
+    for number in [std::num::NonZeroU64::MIN, std::num::NonZeroU64::MAX] {
+        let message = asked(number);
+        let body = Body::of(&Carried(&message)).unwrap();
+        core.shell.write(generation, message, &body, &by()).unwrap();
+    }
     let written: Vec<PipePlace> = core.written().map(|(at, _)| at).collect();
     assert_eq!(written, recorded);
     let judge = judge.borrow();

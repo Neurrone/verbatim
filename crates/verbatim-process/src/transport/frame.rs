@@ -4,8 +4,8 @@
 use std::io::{self, BufRead};
 
 /// The largest frame, its body and raw section together, its header aside:
-/// a terminal's output can be megabytes; anything larger is a fault.
-pub const MAX_FRAME_BYTES: usize = 32 * 1024 * 1024;
+/// as large as the body of one message may be.
+pub const MAX_FRAME_BYTES: usize = verbatim_windows_calls::json::MAX_BODY_BYTES;
 
 /// The buffer of an event pipe in the direction its data flows, so a focus
 /// read with its ancestors, or a reply with a line of text, completes its

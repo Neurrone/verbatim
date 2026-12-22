@@ -6,13 +6,14 @@ use verbatim_core_rewrite::{ChildKind, LaunchTicket};
 use verbatim_core_shell_logic::child::{FromChild, child_log};
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::link::{
-    Arrived, Decode, Inbox, PipeWriter, Unposted, Unsent, decode,
+    Arrived, Decode, Inbox, PipeWriter, Unposted, Unsent, decode, framed,
 };
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, Sends, Stamped, carrier};
+use verbatim_windows_calls::json::Body;
 
 use crate::Lost;
 use crate::launch::Resources;
@@ -213,24 +214,22 @@ pub(super) fn pipe_places(
     Some((place(Dir::ToChild), place(Dir::ToCore)))
 }
 
-/// Writes `frame` to a child's writer, its `send` line first, by `by`, whether or
+/// Writes `body` as a frame to a child's writer, its `send` line first, by `by`, whether or
 /// not its pipe is broken: a write's failure is a fact of the live shell
 /// alone, which no line tells and the replay needs not know. A write that
 /// fails leaves the end `Broken`, so that no message is given to a failed
 /// writer, which would take it for a defect of Core's.
-pub(super) fn write(
-    writer: &mut Writer,
-    generation: PeerGeneration,
-    frame: Vec<u8>,
-    by: &impl Sends,
-) {
+pub(super) fn write(writer: &mut Writer, generation: PeerGeneration, body: &Body, by: &impl Sends) {
     if let Some(places) = &mut writer.places {
         by.pipe_send(places.next_place());
     }
     let WritingEnd::Pipe(pipe) = &mut writer.end else {
         return;
     };
-    match pipe.send(frame) {
+    let sent = framed(body)
+        .map_err(Unsent::Failed)
+        .and_then(|frame| pipe.send(frame));
+    match sent {
         // `Ended` is logged as a defect by the writer: the table gives no
         // closed writer.
         Ok(()) | Err(Unsent::Ended) => {}

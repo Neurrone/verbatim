@@ -29,6 +29,7 @@ use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Kind, Sent, Unwritten};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::unrecorded;
+use verbatim_windows_calls::json::Body;
 
 /// Serves `root` over `shell` and the turns its thread has already made.
 fn served<R: Root<Element, Sent = FromListener> + Saves>(
@@ -36,7 +37,12 @@ fn served<R: Root<Element, Sent = FromListener> + Saves>(
     shell: &mut Shell<FromListener>,
     turns: LiveTurns<crate::System>,
 ) -> Ending {
-    serve(root, shell, (by(), |_| Ok(turns)), &mut Left::default())
+    serve(
+        root,
+        shell,
+        (by(), |_| Ok(turns)),
+        (&mut None, &mut Left::default()),
+    )
 }
 
 /// A root whose due has passed until it is stepped with `Due`, which takes
@@ -129,7 +135,7 @@ fn a_passed_due_is_stepped_before_queued_input() {
         let mut root = Overdue::default();
         let mut left = Left::default();
         while !root.stepped.contains(&"registered") {
-            let woke = shell.wait(root.next_due()).expect("a wake");
+            let woke = shell.wait(root.next_due());
             turn(&mut root, &mut shell, &mut turns, woke, &mut left).expect("a turn");
         }
         root.stepped
@@ -348,7 +354,7 @@ fn a_frame_core_writes_is_recorded_as_its_body() {
         // the frame comes by the second wake at the latest.
         let mut body = None;
         for _ in 0..2 {
-            if let Woke::Read { mut frames, .. } = shell.wait(None).expect("a wake")
+            if let Woke::Read { mut frames, .. } = shell.wait(None)
                 && let Some((read, _turn)) = frames.open(&mut turns).expect("live")
             {
                 body = Some(read);
@@ -396,7 +402,7 @@ fn a_completion_for_no_pipe_of_the_readers_ends_nothing() {
             .expect("the thread's turns");
         // The read is under way before Core writes, so that what Core writes
         // and the pipe's end come behind the stray completion.
-        let woke = shell.wait(None).expect("a wake");
+        let woke = shell.wait(None);
         let mut root = Overdue {
             stepped: vec!["due"],
         };
@@ -476,6 +482,7 @@ fn a_write_failing_in_flight_is_recorded_as_completing() {
         shell
             .send(
                 too_large_to_take(),
+                &Body::of(&too_large_to_take()).expect("it is JSON"),
                 NonZeroU32::MIN,
                 &Carrier::<carrier::Start>::of(memory.recorder),
             )
@@ -490,7 +497,7 @@ fn a_write_failing_in_flight_is_recorded_as_completing() {
         };
         let mut left = Left::default();
         let stopped = loop {
-            let woke = shell.wait(Some(bound)).expect("a wake");
+            let woke = shell.wait(Some(bound));
             assert!(!matches!(woke, Woke::Own(_)), "no failure within the bound");
             if let Err(stopped) = turn(&mut root, &mut shell, &mut turns, woke, &mut left) {
                 break stopped;
@@ -730,6 +737,7 @@ fn a_completed_write_writes_no_line() {
         shell
             .send(
                 too_large_to_take(),
+                &Body::of(&too_large_to_take()).expect("it is JSON"),
                 NonZeroU32::MIN,
                 &Carrier::<carrier::Start>::of(memory.recorder),
             )
@@ -737,7 +745,7 @@ fn a_completed_write_writes_no_line() {
         assert_eq!(shell.writer.state(), WriterState::InFlight);
         // The posted wake that starts the first read is taken before Core
         // reads, so that the pipe's end comes behind the write's completion.
-        let woke = shell.wait(None).expect("a wake");
+        let woke = shell.wait(None);
         let then = if let Woke::Read { then, .. } = &woke {
             Some(then)
         } else {
@@ -772,7 +780,8 @@ fn a_completed_write_writes_no_line() {
     })
     .join()
     .expect("the shell's thread");
-    assert_eq!(kinds, ["process", "thread", "send"]);
+    // The last is the pipe's end.
+    assert_eq!(kinds, ["process", "thread", "send", "halt"]);
 }
 
 /// A root that panics at its start, holding an element on its way to a

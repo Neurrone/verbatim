@@ -111,7 +111,11 @@ impl Log {
 
     /// [`DueCheckpoint::write`]'s writing: a failure of the sink or of the
     /// line's encoding stops recording.
-    fn root_part(&self, state: Json, parts: Vec<PartName>) -> Option<NonZeroU64> {
+    pub(in crate::recorder) fn root_part(
+        &self,
+        state: Json,
+        parts: Vec<PartName>,
+    ) -> Option<NonZeroU64> {
         let mut held = self.lock();
         let State::Recording(writing) = &mut *held else {
             return None;
@@ -137,13 +141,14 @@ impl Log {
         }
     }
 
-    /// Writes the part `name` a root part named, holding `state`, with the
+    /// Writes the part `name` the root part `root` named, holding `state`, with the
     /// calling thread's minted ids: its number; none when its recording
     /// stopped or the line was lost. A failure of the sink or of the line's
     /// encoding stops recording. The count is the root part's alone.
     pub(in crate::recorder) fn named_part(
         &self,
         name: PartName,
+        root: NonZeroU64,
         state: Json,
     ) -> Option<NonZeroU64> {
         let mut held = self.lock();
@@ -151,8 +156,12 @@ impl Log {
             return None;
         };
         let outcome = self.write_part(writing, |_| match name {
-            PartName::Worker { worker } => Part::Worker { worker, state },
-            PartName::Registrations => Part::Registrations { state },
+            PartName::Worker { worker } => Part::Worker {
+                worker,
+                root,
+                state,
+            },
+            PartName::Registrations => Part::Registrations { root, state },
         });
         match outcome {
             Ok(Given::Written(number, ..)) => Some(number),

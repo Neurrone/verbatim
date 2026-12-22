@@ -94,7 +94,7 @@ impl<T: Serialize> Untaken<T> {
 - **A reader's openers:** `frame`, for a message, and `failed`, for a write that failed as it completed, which ends its root.
 - **One `LiveTurns` for each thread is held at run time:** `LiveTurns::of_thread` gives none while the thread has one, and the value cannot leave its thread. Its fields are private, so nothing else makes one.
 - **The turn's time is its line's own `t`**, which the recorder reads under its lock (`recorder/log.rs:519`). The write returns it. With recording off, or the line lost, the clock is read. So the time has one owner and no take gains a field.
-- **`Take` gains one variant, `Timer`**, written only when the due has come. `timer` replaces the unrecorded check at `crates/verbatim-core-shell/src/shell.rs:517` and the `due` line.
+- **`Take` gains one variant, `Timer`**, with its due, written only when that has come. A due stepped before an item has a `due` line instead.
 - **`Steps::step` and the reader root's `step` and `message` take `&mut Turn`**, not a `Time`, since `Time(pub u64)` can be made anywhere (`crates/verbatim-protocol/src/peer/message.rs:24`). Each step calls `next_time` once, so each later step of a turn reads afresh and no sleep ends early.
 - **The wait returns `Untaken`**, whose content only the shared `turn` can open. It holds one item, one passed due, or a batch of keys that the loop takes one at a time.
 - **`Shell::apply` gets the step's time.** `Effect::Say`'s stamp uses it and reads no clock. The next latency figure includes the step's few microseconds; the total is unchanged.
@@ -156,7 +156,7 @@ What follows from it:
 
 - A hook the recording lacks is judged once, where it is set, and ends the replayed listener before its root's start.
 - **Every hand-off a replayed turn makes is held against that turn's own `send` lines** (Claude, 2026-12-22): a root's to its workers and registration thread by `Source::handed`, a message to a pipe by its place, and Core's to speech by its kind.
-- **A reader that ends for a reason of its own** in the replay, such as a defect it finds, agrees with a log whose reader quit in its main thread's last turn with the same exit code. Otherwise the end is lacking. An end the recording holds the word of, such as a worker that did not start, a panic or a closed pipe, is the recording's.
+- **A reader that ends for a reason of its own** in the replay, such as a defect it finds, agrees with a log whose main thread's `over` line follows that turn with the same exit code. Otherwise the end is lacking. An end the recording holds the word of, such as a worker that did not start, a panic or a closed pipe, is the recording's.
 - **Core's takes at its exit** are replayed by the body the live one runs (`items::at_exit`), which reads a closing child's exit and steps nothing. A line of theirs that this leaves unused is a departure: the live Core had not ended.
 - **Speech past the last line** is a note, and left out of the comparison. Ahead of a recorded line it is a miss, and in an earlier turn it is compared with the recording's.
 

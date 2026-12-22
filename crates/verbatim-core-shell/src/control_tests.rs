@@ -933,7 +933,7 @@ fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
     let mut turns = LiveTurns::of_thread(verbatim_live::System, before).expect("the one");
     let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     let (ended, _held) = crate::serve_to_end(reducer(), &mut shell, start);
-    let ended = ended.leaving(|asked| shell.leave(asked, turns));
+    let ended = ended.leaving(turns, |asked, after| shell.leave(asked, &after));
     assert!(matches!(ended, crate::Ended::Panicked(_)), "{ended:?}");
     let noted = noted.lock().expect("noted");
     let asked = noted.iter().filter(|what| !what.starts_with("publish"));

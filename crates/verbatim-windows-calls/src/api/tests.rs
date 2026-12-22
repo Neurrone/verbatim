@@ -245,8 +245,20 @@ impl Writes for Written {
         panic!("the API's tests take no hand-off: {stamp:?}")
     }
 
-    fn timer(&self, _: Only) -> Option<u64> {
+    fn timer(&self, _: u64, _: Only) -> Option<u64> {
         panic!("the API's tests step no timer")
+    }
+
+    fn due(&self, due: u64, _: Only) {
+        panic!("the API's tests step no timer, due at {due}")
+    }
+
+    fn halt(&self, halt: super::Halt<'_>, _: Only) {
+        panic!("the API's tests end no root: {halt:?}")
+    }
+
+    fn over(&self, why: &super::Over, _: Only) {
+        panic!("the API's tests end no loop: {why:?}")
     }
 
     fn frame(&self, _: std::num::NonZeroU32, _: &[u8], _: Only) -> Option<u64> {
@@ -265,7 +277,7 @@ impl Writes for Written {
         callback: &mut dyn FnMut() -> Callback,
         trace: std::num::NonZeroU64,
         _: Only,
-    ) {
+    ) -> Option<NonZeroU64> {
         if let ObjectRef::Id { object: to, .. } = to {
             self.push(Kind::Delivered(Delivered {
                 to,
@@ -273,9 +285,15 @@ impl Writes for Written {
                 callback: callback(),
             }));
         }
+        None
     }
 
-    fn refused(&self, _: Only) {
+    fn left(&self, delivered: NonZeroU64, _: super::RunBy, _: Only) {
+        panic!("this recorder's `delivered` lines are given no number: {delivered}")
+    }
+
+    fn refused(&self, why: super::Refusal, _: Only) {
+        assert_eq!(why, super::Refusal::Abandoned, "the gate's one");
         self.push(Kind::Refused(Refused {}));
     }
 
@@ -447,8 +465,16 @@ impl Source for Lines {
         panic!("the API's tests replay no thread's turns");
     }
 
-    fn undue(&mut self, due: u64) {
+    fn timer(&mut self, due: u64) -> bool {
         panic!("the API's tests replay no timer, due at {due}");
+    }
+
+    fn due(&mut self, due: Option<u64>) -> bool {
+        panic!("the API's tests replay no timer, due at {due:?}");
+    }
+
+    fn dropped(&mut self) -> Option<super::Refusal> {
+        panic!("the API's tests read in no callback");
     }
 
     fn hooked(&mut self, hook: ObjectId, sink: WinEventSink) {

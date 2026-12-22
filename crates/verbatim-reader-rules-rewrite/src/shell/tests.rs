@@ -9,7 +9,7 @@ use verbatim_windows_calls::api::{
     Turn, Turns, Untaken, WinEventSink,
 };
 use verbatim_windows_calls::blob::Hash;
-use verbatim_windows_calls::json::Json;
+use verbatim_windows_calls::json::{Body, Json};
 use verbatim_windows_calls::object::ObjectId;
 
 use super::workers::{Workers, Works};
@@ -44,9 +44,10 @@ struct Scripted {
 impl super::Waits<E, FromListener> for Scripted {
     fn between<R: crate::saved::Saves>(&mut self, _: &R) {}
 
-    fn wait(&mut self, _: Option<Time>) -> std::io::Result<Woke<E, FromListener>> {
+    fn wait(&mut self, _: Option<Time>) -> Woke<E, FromListener> {
         self.made.push("wait");
-        self.wakes.pop_front().expect("a wake the test scripted")
+        let woke = self.wakes.pop_front().expect("a wake the test scripted");
+        woke.unwrap_or_else(Woke::Unwaited)
     }
 }
 
@@ -70,6 +71,7 @@ impl Link<E, FromListener> for Scripted {
     fn send(
         &mut self,
         _: FromListener,
+        _: &Body,
         at: std::num::NonZeroU32,
         _: &impl Sends,
     ) -> Result<(), Unsent> {
@@ -243,7 +245,7 @@ fn woken(
 
 /// Serves `root` over `link`, every time 0.
 fn served(root: &mut Writing, link: &mut Scripted, left: &mut Left<E, FromListener>) -> Ending {
-    super::serve(root, link, (At(0).turn(), |_| Ok(At(0))), left)
+    super::serve(root, link, (At(0).turn(), |_| Ok(At(0))), (&mut None, left))
 }
 
 fn registered() -> Item<E, FromListener> {
@@ -330,7 +332,17 @@ impl Source for Unclocked {
         Some(0)
     }
 
-    fn undue(&mut self, _: u64) {}
+    fn timer(&mut self, due: u64) -> bool {
+        panic!("no timer, due at {due}");
+    }
+
+    fn due(&mut self, due: Option<u64>) -> bool {
+        due == Some(0)
+    }
+
+    fn dropped(&mut self) -> Option<verbatim_windows_calls::api::Refusal> {
+        None
+    }
 
     fn hooked(&mut self, _: ObjectId, _: WinEventSink) {}
 

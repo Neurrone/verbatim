@@ -6,13 +6,12 @@ use std::os::windows::io::OwnedHandle;
 use std::time::Instant;
 
 use verbatim_control::plane::Finished;
-use verbatim_core_rewrite::{Leaving, ToChild};
-use verbatim_core_shell_logic::child::Carried;
-use verbatim_core_shell_logic::outside::{NotOpen, Unwritten};
+use verbatim_core_rewrite::Leaving;
+use verbatim_core_shell_logic::outside::NotOpen;
 use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::{ExitRead, items};
 use verbatim_live::core_shell::door::guardian::{ExitingSignal, StampReader, StampWriter};
-use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke, encode};
+use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke};
 use verbatim_live::core_shell::door::process::{
     ExitWait, Exiting, RunState, end_without_detach, run_state,
 };
@@ -22,8 +21,9 @@ use verbatim_model::{CoreThread, Pid, TraceId};
 use verbatim_protocol::peer::end::{CoreEnd, ENDED_BY_CORE, EndWhy};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::{Hands, Sends};
+use verbatim_windows_calls::api::MenuEnded;
 use verbatim_windows_calls::api::carrier::AfterTurns;
-use verbatim_windows_calls::api::{LiveTurns, MenuEnded};
+use verbatim_windows_calls::json::Body;
 
 use super::devices::{Devices, Heard};
 use super::dumping::{Dumping, Dumps, DumpsFinished, Ended};
@@ -124,12 +124,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// ([`EXIT_LIMIT`] says how); the control plane writes what
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
-    /// quit. It takes the thread's `turns`, the last of which has closed, so
+    /// quit. It writes by `after`, what the thread's turns left once over, so
     /// nothing is stepped after it. Its lines show the farewell's trace.
-    pub(super) fn leave<A>(&mut self, asked: ExitAsked, turns: LiveTurns<A>) -> Infallible {
-        let after = turns.over();
+    pub(super) fn leave(&mut self, asked: ExitAsked, after: &AfterTurns) -> Infallible {
         log::under(log::SpanKind::Effect, Some(asked.trace), || {
-            self.left(asked, &after)
+            self.left(asked, after)
         })
     }
 
@@ -247,23 +246,20 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         }
     }
 
-    /// Writes a message to a child, its line written by `by`.
+    /// Writes a message to a child, its frame's body `body`, its line written
+    /// by `by`.
     ///
     /// # Errors
     ///
-    /// The child has no open pipe, or the message is too long for a frame.
+    /// The child has no open pipe.
     pub(super) fn write_to(
         &mut self,
         generation: PeerGeneration,
-        message: &ToChild,
+        body: &Body,
         by: &impl Sends,
-    ) -> Result<(), Unwritten> {
-        let frame =
-            encode(&Carried(message)).map_err(|error| Unwritten::Unencodable(error.to_string()))?;
-        let Some(writer) = self.table.writer(generation) else {
-            return Err(Unwritten::NotOpen(NotOpen));
-        };
-        write(writer, generation, frame, by);
+    ) -> Result<(), NotOpen> {
+        let writer = self.table.writer(generation).ok_or(NotOpen)?;
+        write(writer, generation, body, by);
         Ok(())
     }
 

@@ -39,8 +39,9 @@ use crate::rig::Shown;
 use crate::saved::Saved;
 use verbatim_protocol::peer::EventKind;
 use verbatim_windows_calls::api::{
-    Hands, Missed, Replayed, ReplayedSink, ReplayedTurns, Sends, Source, Stamp, Stamped,
+    Hands, Missed, Refusal, Replayed, ReplayedSink, ReplayedTurns, Sends, Source, Stamp, Stamped,
 };
+use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::object::ObjectId;
 
 /// An element as the replay holds it: its recording id.
@@ -247,8 +248,13 @@ impl<S: Source + Clone, M: Pair> Callbacks<M::Delivered> for Heard<S, M> {
         &self.traces
     }
 
-    fn reading<T>(&self, read: impl FnOnce(&mut Replayed<S>) -> T) -> Option<T> {
-        Some(read(&mut Replayed::new(self.answers.clone())))
+    /// Dropped where the recording's was.
+    fn reading<T>(&self, read: impl FnOnce(&mut Replayed<S>) -> T) -> Result<T, Refusal> {
+        let mut answers = self.answers.clone();
+        match answers.dropped() {
+            Some(why) => Err(why),
+            None => Ok(read(&mut Replayed::new(answers))),
+        }
     }
 
     fn hand(&self, heard: M::Delivered) {
@@ -270,7 +276,7 @@ impl<S: Source + Clone + 'static, M: Pair> Heard<S, M> {
             root: self.root.clone(),
         };
         ReplayedSink::new(move |callback, number| {
-            callbacks::uia(&callbacks, (of, kind), callback, number);
+            callbacks::uia(&callbacks, (of, kind), callback, number)
         })
     }
 }
@@ -806,7 +812,7 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
 
     /// Fails exactly where the recording holds the write failing as it was
     /// made, so the replayed reader stops where the live one did.
-    fn send(&mut self, message: M, at: NonZeroU32, _: &impl Sends) -> Result<(), Unsent> {
+    fn send(&mut self, message: M, _: &Body, at: NonZeroU32, _: &impl Sends) -> Result<(), Unsent> {
         if let Some(error) = self.answers.unwritten(at) {
             return Err(Unsent::Failed(error));
         }

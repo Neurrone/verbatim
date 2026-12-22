@@ -9,11 +9,10 @@ use std::sync::Arc;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{
-    Checkpoint, End, Exit, Kind, Line, Origin, PanicCatch, Part, Sent, StopWhy, Stopped, Take,
-    Typed, Unwritten,
+    Checkpoint, Delivered, End, Exit, Kind, Line, Origin, PanicCatch, Part, Sent, StopWhy, Stopped,
+    Take, Unwritten,
 };
 use verbatim_recording::threads;
-use verbatim_windows_calls::api::Call;
 
 use crate::parts;
 
@@ -155,7 +154,8 @@ impl Process {
     /// Whether the turn of `thread` that its line at index `at` of its lines
     /// begins, the next one's first line at index `limit`, is its last: no
     /// other turn follows it, nor a part of the thread's state, which is
-    /// written only between two turns.
+    /// written only between two turns, nor the `over` line that ends the
+    /// thread's loop. Core's thread goes on past its own.
     #[must_use]
     pub fn is_last(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> bool {
         let Some(of) = self.threads.get(&thread) else {
@@ -163,7 +163,11 @@ impl Process {
         };
         let saved = |place: &usize| {
             let kind = self.lines.get(*place).map(|line| &line.kind);
-            matches!(kind, Some(Kind::Checkpoint(_)))
+            match kind {
+                Some(Kind::Checkpoint(_)) => true,
+                Some(Kind::Over(over)) => !over.goes_on(),
+                Some(_) | None => false,
+            }
         };
         let past = of.lines.iter().skip(at.saturating_add(1));
         limit >= of.lines.len() && !past.into_iter().any(saved)
@@ -224,11 +228,8 @@ impl Process {
     /// runs inside that call's turn.
     #[must_use]
     pub fn begins_turn_at(&self, place: usize) -> bool {
-        !self.callback_ends.contains_key(&place)
-            && self
-                .lines
-                .get(place)
-                .is_some_and(|line| begins_turn(&line.kind))
+        let line = self.lines.get(place);
+        line.is_some_and(|line| begins_turn(&line.kind))
     }
 
     /// The places of `lines`, a thread's, after its line at `at` that are
@@ -281,17 +282,18 @@ impl Process {
 }
 
 /// Whether a line of this kind begins a thread's turn: a hand-off it
-/// takes, a pipe message it reads, a callback that runs on it, a key Core's
-/// thread takes from the hook's records, or a reader's write in flight that
-/// failed as it completed, which woke its main thread. A callback delivered
-/// inside a call does not ([`Process::begins_turn_at`]).
+/// takes, a pipe message it reads, what ends its root with neither, a callback
+/// that runs on it inside no call, a key Core's thread takes from the hook's
+/// records, or a reader's write in flight that failed as it completed, which
+/// woke its main thread.
 #[must_use]
 pub const fn begins_turn(kind: &Kind) -> bool {
     matches!(
         kind,
         Kind::Take(_)
             | Kind::Receive(_)
-            | Kind::Delivered(_)
+            | Kind::Halt(_)
+            | Kind::Delivered(Delivered { inside: None, .. })
             | Kind::Key(_)
             | Kind::Unwritten(Unwritten::Completing { .. })
     )
@@ -451,7 +453,7 @@ fn index(
         });
         thread.role = role(reader, thread.name.as_deref(), calls_back);
     }
-    let inside = delivered_inside(&lines, &threads, &answers);
+    let inside = delivered_inside(&lines, &process);
     let mut callback_ends = HashMap::new();
     for (call, delivered) in &inside {
         // One inside a call with no answer runs to its log's end.
@@ -472,44 +474,14 @@ fn index(
 }
 
 /// The `delivered` lines of the callbacks delivered inside each call, by
-/// the call's place: those on the call's thread between its call line and
-/// its answer, outside any call made inside it. A registration with no answer
-/// runs to its thread's last line: the thread wrote nothing after it but what
-/// Windows ran inside it. No other call with no answer has any, since only a
-/// registration's callbacks name what the replay can deliver them to.
-fn delivered_inside(
-    lines: &[Line],
-    threads: &BTreeMap<ThreadNo, Thread>,
-    answers: &HashMap<usize, usize>,
-) -> HashMap<usize, Vec<usize>> {
+/// the call's place, as each names its call.
+fn delivered_inside(lines: &[Line], process: &Process) -> HashMap<usize, Vec<usize>> {
     let mut inside: HashMap<usize, Vec<usize>> = HashMap::new();
-    for thread in threads.values() {
-        // The calls running at each line, innermost last, each with its
-        // answer's place.
-        let mut running: Vec<(usize, usize)> = Vec::new();
-        for place in thread.lines.iter().copied() {
-            while running.last().is_some_and(|(_, answer)| place >= *answer) {
-                running.pop();
-            }
-            match lines.get(place).map(|line| &line.kind) {
-                Some(Kind::Typed(_) | Kind::Call(_)) => {
-                    let registers = matches!(
-                        lines.get(place).map(|line| &line.kind),
-                        Some(Kind::Typed(Typed(Call::Registration(_))))
-                    );
-                    match answers.get(&place) {
-                        Some(answer) => running.push((place, *answer)),
-                        None if registers => running.push((place, usize::MAX)),
-                        None => {}
-                    }
-                }
-                Some(Kind::Delivered(_)) => {
-                    if let Some((call, _)) = running.last() {
-                        inside.entry(*call).or_default().push(place);
-                    }
-                }
-                Some(_) | None => {}
-            }
+    for (place, line) in lines.iter().enumerate() {
+        if let Kind::Delivered(delivered) = &line.kind
+            && let Some(call) = delivered.inside.and_then(|call| process.place(call.get()))
+        {
+            inside.entry(call).or_default().push(place);
         }
     }
     inside

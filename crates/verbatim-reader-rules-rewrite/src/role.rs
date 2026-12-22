@@ -64,7 +64,7 @@ pub trait Role<E: Debug>: Outgoing + Sized {
 
 /// What a reader's callbacks hand its root, the handlers of its
 /// registrations building it from what they heard.
-pub trait Hears<E: Debug>: Role<E> {
+pub trait Hears<E: Debug>: Role<E> + serde::Serialize {
     /// What a callback hands the root.
     type Delivered: Debug;
 }

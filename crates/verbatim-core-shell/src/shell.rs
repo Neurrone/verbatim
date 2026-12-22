@@ -202,7 +202,7 @@ pub fn run_core(
         end_without_detach(CoreEnd::Defect.code());
     }
     let (ended, reducer) = crate::serve_to_end(reducer, &mut shell, turn);
-    let ended = ended.leaving(|asked| shell.leave(asked, turns));
+    let ended = ended.leaving(turns, |asked, after| shell.leave(asked, &after));
     let mut acts = Acts::new(verbatim_live::core_shell::Shell, recorder);
     match end_core(ended, reducer, &mut acts) {}
 }

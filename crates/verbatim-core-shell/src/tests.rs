@@ -13,7 +13,7 @@ use verbatim_core_rewrite::{
 };
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking};
-use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
+use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
@@ -43,6 +43,7 @@ use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{
     Hands, LiveTurns, MenuAt, MenuPosted, Opened, Sends, Stamp, Stamped, TestFault, Turn, Untaken,
 };
+use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::harness::Acts;
@@ -250,7 +251,11 @@ pub(crate) fn started<R>(
 /// turns are over from here on.
 pub(crate) fn after_turns(recorder: &'static Recorder) -> AfterTurns {
     let turns = LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder));
-    turns.expect("the one").over()
+    turns
+        .expect("the one")
+        .over(&verbatim_windows_calls::api::Over::Exit(
+            verbatim_windows_calls::api::Leaves::Quit,
+        ))
 }
 
 /// A thing a wait brought, opened.
@@ -433,8 +438,9 @@ impl Outside for Commits {
         &mut self,
         to: PeerGeneration,
         message: ToChild,
+        _: &Body,
         _: &impl Sends,
-    ) -> Result<(), Unwritten> {
+    ) -> Result<(), NotOpen> {
         match answered_by_itself(&message) {
             Some(answer) => self.woken.push_back(Waking::Message(to, answer)),
             None => self.asked.extend(message.asks().map(|number| (to, number))),

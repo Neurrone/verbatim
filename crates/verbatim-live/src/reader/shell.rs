@@ -21,7 +21,7 @@
 //! each live worker's channel, lease and thread, and an abandoned worker's
 //! next cancel.
 
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
@@ -29,7 +29,7 @@ use std::time::Duration;
 use verbatim_log::{Category, SpanKind, under};
 use verbatim_model::TraceId;
 use verbatim_process::child::end_without_detach;
-use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, encode};
+use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, framed};
 use verbatim_process::log;
 use verbatim_process::panics::catching;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
@@ -48,6 +48,7 @@ use verbatim_reader_rules_rewrite::shell::{
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, LiveTurns, Sends, Untaken};
+use verbatim_windows_calls::json::Body;
 
 use crate::reader::Started;
 use crate::reader::begin::StartFault;
@@ -142,9 +143,9 @@ impl<S: Served> Jobs<S> {
             .map_err(Box::new)
     }
 
-    /// Posts the checkpoint item, unstamped.
-    fn checkpoint(&self) -> Result<(), Box<mpsc::SendError<Posted<S>>>> {
-        self.0.send(Posted::Checkpoint).map_err(Box::new)
+    /// Posts the checkpoint item of the root part `root`, unstamped.
+    fn checkpoint(&self, root: NonZeroU64) -> Result<(), Box<mpsc::SendError<Posted<S>>>> {
+        self.0.send(Posted::Checkpoint(root)).map_err(Box::new)
     }
 }
 
@@ -348,18 +349,20 @@ impl<S: Served> Shell<S> {
         self.fault.raise();
         let mut left = neutral::Left::default();
         let start = Carrier::<carrier::Start>::of(self.recorder);
-        let turns = |start| {
+        let make_turns = |start| {
             LiveTurns::of_thread(crate::System, start)
                 .map_err(|_start| Ending::Defect("the main thread's turns are open already"))
         };
+        let mut turns = None;
         let served = catching("a reader's main thread", || {
-            neutral::serve(&mut root, &mut self, (start, turns), &mut left)
+            let kept = (&mut turns, &mut left);
+            neutral::serve(&mut root, &mut self, (start, make_turns), kept)
         });
         // After a panic the root is not stepped again: its records are the
         // process's state, and none can be trusted after an unwind.
         let ending =
             served.unwrap_or_else(|_| Ending::from(verbatim_reader_rules_rewrite::job::Unwound));
-        self.end(&ending, hooks, (root, left))
+        self.end(&ending, turns, hooks, (root, left))
     }
 
     /// Takes a completion of the port's: the writer's, the reader's, or
@@ -464,14 +467,28 @@ impl<S: Served> Shell<S> {
     /// as they are; the hooks removed; and the process
     /// ended without detach code, which releases nothing the root holds, nor
     /// what was left unstepped and unmade, `held`. At a defect the process
-    /// ends at once, holding everything.
-    fn end<H>(mut self, ending: &Ending, hooks: Option<Hooks>, held: H) -> ! {
+    /// ends at once, holding everything. The main thread's loop is over first,
+    /// its `turns` with it, which it has made none of when a start's effect
+    /// panicked.
+    fn end<H>(
+        mut self,
+        ending: &Ending,
+        turns: Option<LiveTurns<crate::System>>,
+        hooks: Option<Hooks>,
+        held: H,
+    ) -> ! {
+        let end = neutral::exit_code(ending);
+        let code = end.code();
+        let over = neutral::over(ending, end);
+        let _after = match turns {
+            Some(turns) => turns.over(&over),
+            None => Carrier::<carrier::Start>::of(self.recorder).over(&over),
+        };
         #[cfg(test)]
         assert!(
             !verbatim_faults::hit(verbatim_faults::Fault::ReaderEndPanics, &()),
             "a reader's main thread panics in its clean end at its fault point"
         );
-        let code = neutral::exit_code(ending).code();
         if let Ending::Defect(_) = ending {
             let _held = (held, self);
             log::finish(verbatim_recording::recorder::quit());
@@ -528,8 +545,14 @@ impl<S: Served> Link<Element, S> for Shell<S> {
 
     /// Writes `send` before the write and, when the write fails as it is
     /// made, its `unwritten` line, so the replay fails the same write.
-    fn send(&mut self, message: S, place: NonZeroU32, by: &impl Sends) -> Result<(), Unsent> {
-        let frame = encode(&message).map_err(Unsent::Failed)?;
+    fn send(
+        &mut self,
+        _: S,
+        body: &Body,
+        place: NonZeroU32,
+        by: &impl Sends,
+    ) -> Result<(), Unsent> {
+        let frame = framed(body).map_err(Unsent::Failed)?;
         let at = self.to_core.map(|pipe| PipePlace { pipe, place });
         if let Some(at) = at {
             by.pipe_send(at);
@@ -631,7 +654,7 @@ impl<S: Served> Waits<Element, S> for Shell<S> {
     /// root, since a cancel changes no fact the root reads: its call's
     /// failure comes as the worker's answer. Its reading of the clock times
     /// the wait and the cancels alone: the due is judged by the turn's.
-    fn wait(&mut self, until: Option<Time>) -> std::io::Result<Woke<Element, S>> {
+    fn wait(&mut self, until: Option<Time>) -> Woke<Element, S> {
         loop {
             let now = Time(verbatim_process::clock::now_us());
             let cancel = self.cancel_due(now);
@@ -643,14 +666,15 @@ impl<S: Served> Waits<Element, S> for Shell<S> {
             let timeout = cancel
                 .or(until)
                 .map(|at| Duration::from_micros(at.0.saturating_sub(now.0)));
-            let woke = match self.port.wait(timeout)? {
-                PortWoke::Due if cancel.is_some() => None,
-                PortWoke::Due => until.map(|due| Woke::Own(Untaken::due(due.0))),
-                PortWoke::Inbox(items) => Some(Woke::Own(Untaken::items(items))),
-                PortWoke::Io(completion) => self.completed(&completion),
+            let woke = match self.port.wait(timeout) {
+                Err(error) => Some(Woke::Unwaited(error)),
+                Ok(PortWoke::Due) if cancel.is_some() => None,
+                Ok(PortWoke::Due) => until.map(|due| Woke::Own(Untaken::due(due.0))),
+                Ok(PortWoke::Inbox(items)) => Some(Woke::Own(Untaken::items(items))),
+                Ok(PortWoke::Io(completion)) => self.completed(&completion),
             };
             if let Some(woke) = woke {
-                return Ok(woke);
+                return woke;
             }
         }
     }

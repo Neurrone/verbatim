@@ -87,7 +87,7 @@ pub(crate) enum ReaderFrom {
 
 impl ReaderStart {
     /// The start at the root part at `root` in `process`'s lines, with
-    /// the parts it names, each the first of its name after it.
+    /// the parts it names, each the one of its name that names it.
     ///
     /// # Errors
     ///
@@ -107,6 +107,7 @@ impl ReaderStart {
                 .thread_of(place)
                 .ok_or_else(|| format!("the part at place {place} is on no thread"))
         };
+        let number = process.numbers.get(root).copied();
         let mut threads = BTreeMap::from([(thread(root)?, ThreadStart::At(root))]);
         let mut found = Vec::new();
         let mut process_start = root;
@@ -116,10 +117,10 @@ impl ReaderStart {
                 .iter()
                 .enumerate()
                 .skip(root.saturating_add(1))
-                .take_while(|(_, line)| !is_root_part(&line.kind))
                 .find_map(|(place, line)| {
                     if let Kind::Checkpoint(checkpoint) = &line.kind
                         && checkpoint.part.name() == Some(*name)
+                        && checkpoint.part.root().map(NonZeroU64::get) == number
                     {
                         Some((place, part_state(&checkpoint.part)?))
                     } else {
@@ -233,18 +234,7 @@ pub(crate) fn reader_from(
 /// A part's saved form, as its line holds it; none for a root part.
 fn part_state(part: &Part) -> Option<&str> {
     match part {
-        Part::Worker { state, .. } | Part::Registrations { state } => Some(state.text()),
+        Part::Worker { state, .. } | Part::Registrations { state, .. } => Some(state.text()),
         Part::Root { .. } => None,
     }
-}
-
-/// Whether a line of `kind` is a root part.
-const fn is_root_part(kind: &Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Checkpoint(Checkpoint {
-            part: Part::Root { .. },
-            ..
-        })
-    )
 }

@@ -495,6 +495,10 @@ fn write_log(
             | Kind::Delivered(_)
             | Kind::Refused(_)
             | Kind::Unwritten(_)
+            | Kind::Halt(_)
+            | Kind::Due(_)
+            | Kind::Ended(_)
+            | Kind::Over(_)
             | Kind::Checkpoint(_)) => (Some(distinct.body(tx, other.content()?)?), None),
         };
         insert_line.execute(params![

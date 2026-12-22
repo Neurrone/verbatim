@@ -41,6 +41,7 @@ mod check;
 mod dump;
 mod given;
 mod parts;
+mod spans;
 mod start;
 
 use std::collections::BTreeMap;

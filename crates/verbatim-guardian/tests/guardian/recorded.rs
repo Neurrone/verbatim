@@ -192,8 +192,8 @@ fn quit_of(core: &Log) -> Vec<String> {
     its.collect()
 }
 
-/// Core's quit is recorded in the order it is made: speech cut, the GUI asked
-/// to end, the exit sound, the GUI's end, then the takes of what its inbox
+/// Core's quit is recorded in the order it is made: speech cut, its loop over
+/// at a quit, the GUI asked to end, the exit sound, the GUI's end, then the takes of what its inbox
 /// still brings, each reader's exit with its code among them, and at last why
 /// its log stopped. The order is judged from the cut on: a timer of Core's
 /// already due as the quit is taken is stepped first, its lines between the
@@ -218,8 +218,14 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
     let [begins @ .., stopped, ended] = quit.as_slice() else {
         panic!("too few lines: {quit:?}");
     };
-    let (leaves, exits) = begins.split_at(begins.len().min(4));
-    let asked = ["send {\"Cancel\":null}", "end menu", "sound", "menu ended"];
+    let (leaves, exits) = begins.split_at(begins.len().min(5));
+    let asked = [
+        "send {\"Cancel\":null}",
+        "Over(Exit(Quit))",
+        "end menu",
+        "sound",
+        "menu ended",
+    ];
     assert_eq!(leaves, asked, "{quit:?}");
     assert!(
         exits

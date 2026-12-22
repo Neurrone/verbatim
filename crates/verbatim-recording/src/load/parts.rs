@@ -3,7 +3,7 @@
 //! against the `thread` lines the log holds, and each part's `minted`
 //! against the ids and reference numbers its thread gave before and after its line.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 
 use super::given::Given;
@@ -17,7 +17,9 @@ pub(super) struct Parts {
     threads: BTreeMap<ThreadNo, ThreadStart>,
     /// Each part's line, its thread, its `minted`, and how many ids of its
     /// thread the log had given before it.
-    parts: Vec<(NonZeroU64, ThreadNo, u32, usize)>,
+    written: Vec<(NonZeroU64, ThreadNo, u32, usize)>,
+    /// Each root part's line.
+    roots: BTreeSet<NonZeroU64>,
 }
 
 /// How many of the numbers `thread` gave at or below `minted` are in `given`.
@@ -26,6 +28,11 @@ fn at_or_below(given: &Given, thread: ThreadNo, minted: u32) -> usize {
 }
 
 impl Parts {
+    /// Whether line `n` is a root part.
+    pub(super) fn roots(&self, n: NonZeroU64) -> bool {
+        self.roots.contains(&n)
+    }
+
     /// Takes `thread`'s `thread` line.
     pub(super) fn thread(&mut self, thread: ThreadNo, start: &ThreadStart) {
         self.threads.insert(thread, start.clone());
@@ -48,6 +55,7 @@ impl Parts {
     ) -> Result<(), String> {
         if let Part::Root { threads, .. } = &checkpoint.part {
             self.table(threads, highest)?;
+            self.roots.insert(n);
         }
         let minted = checkpoint.minted;
         if let Some((past, _)) = given.by(thread).find(|(_, n)| n.get() > minted) {
@@ -56,7 +64,7 @@ impl Parts {
             ));
         }
         let before = at_or_below(given, thread, minted);
-        self.parts.push((n, thread, minted, before));
+        self.written.push((n, thread, minted, before));
         Ok(())
     }
 
@@ -92,7 +100,7 @@ impl Parts {
     /// The part's line and why: an id its thread gave after it is at or
     /// below its `minted`.
     pub(super) fn finish(&self, given: &Given) -> Result<(), (NonZeroU64, String)> {
-        for &(n, thread, minted, before) in &self.parts {
+        for &(n, thread, minted, before) in &self.written {
             if at_or_below(given, thread, minted) != before {
                 return Err((
                     n,

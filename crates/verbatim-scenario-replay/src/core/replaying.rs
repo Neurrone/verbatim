@@ -12,7 +12,7 @@ use verbatim_core_rewrite::{
 };
 use verbatim_core_shell_logic::child::child_log;
 use verbatim_core_shell_logic::inbox::{LaunchedChild, Read};
-use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told, Unwritten};
+use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::serve::{Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::table::{Closed, Settles, Table};
@@ -28,6 +28,7 @@ use verbatim_speech::CoreCommand;
 use verbatim_windows_calls::api::{
     Hands, MenuApi as _, MenuAt, MenuPosted, Missed, Replayed, Sends, ShellApi as _, TestFault,
 };
+use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -114,15 +115,6 @@ impl ToChildPipe {
 }
 
 impl Replaying {
-    /// What the live shell handed Core as it started its keyboard hook, before
-    /// Core's first turn: the hook is Windows', so its word is the
-    /// recording's.
-    pub(super) fn hook_started(&mut self, thread: ThreadNo) {
-        let mut world = self.world.borrow_mut();
-        world.from_start(thread);
-        let _ = world.claim_send(|sent| sent == "Hooked");
-    }
-
     /// Asks the menu's end and waits for it, as the live shell does at Core's
     /// exit, after its last step.
     pub(super) fn end_menu(&mut self) {
@@ -317,10 +309,7 @@ impl Outside for Replaying {
 
     /// Each watched run's exit comes as recorded, one whose watch could not
     /// be started told by Core's own thread.
-    fn watch(&mut self, _: ProcessRun, _: &impl Hands) {
-        let mut world = self.world.borrow_mut();
-        let _ = world.claim_send(|sent| !sent["ProgramExited"].is_null());
-    }
+    fn watch(&mut self, _: ProcessRun, _: &impl Hands) {}
 
     fn unwatch(&mut self, _: ProcessRun) {}
 
@@ -328,11 +317,7 @@ impl Outside for Replaying {
     /// told by Core's own thread.
     fn close(&mut self, generation: PeerGeneration, _: &impl Hands) -> Result<(), NotOpen> {
         match self.children.close(generation, |_| Some(())) {
-            Closed::Waiting | Closed::Ended => {
-                let mut world = self.world.borrow_mut();
-                let _ = world.claim_send(|sent| !sent["Unwaited"].is_null());
-                Ok(())
-            }
+            Closed::Waiting | Closed::Ended => Ok(()),
             Closed::NotOpen => Err(NotOpen),
         }
     }
@@ -349,10 +334,11 @@ impl Outside for Replaying {
         &mut self,
         generation: PeerGeneration,
         message: ToChild,
+        _: &Body,
         _: &impl Sends,
-    ) -> Result<(), Unwritten> {
+    ) -> Result<(), NotOpen> {
         let Some(ToChildPipe(places)) = self.children.writer(generation) else {
-            return Err(Unwritten::NotOpen(NotOpen));
+            return Err(NotOpen);
         };
         let at = places.next_place();
         self.world.borrow_mut().match_pipe_send(at);
@@ -393,17 +379,9 @@ impl Outside for Replaying {
         answer.give();
     }
 
-    /// A sound is no output the replay compares; one whose theme gives it
-    /// words is an utterance of the speech pipeline's own.
-    fn play(&mut self, _: Earcon, _: TraceId, _: &impl Hands) {
-        let words = |id: u64| id >= UtteranceId::PIPELINE_FIRST.0;
-        let mut world = self.world.borrow_mut();
-        let _ = world.claim_send(|sent| {
-            sent.pointer("/Speak/0")
-                .and_then(serde_json::Value::as_u64)
-                .is_some_and(words)
-        });
-    }
+    /// The sound is held against its own line, as a launch is; the words a
+    /// theme gives it are speech's own.
+    fn play(&mut self, _: Earcon, _: TraceId, _: &impl Hands) {}
 
     /// The child's exit comes as recorded.
     fn end_child(&mut self, _: PeerGeneration, _: EndWhy) {}

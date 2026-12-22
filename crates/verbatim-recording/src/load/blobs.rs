@@ -125,6 +125,10 @@ pub(super) fn named(
         | Kind::Typed(_)
         | Kind::Copy(_)
         | Kind::Delivered(_)
+        | Kind::Halt(_)
+        | Kind::Due(_)
+        | Kind::Ended(_)
+        | Kind::Over(_)
         | Kind::Checkpoint(_) => Ok(Vec::new()),
     }
 }

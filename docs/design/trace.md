@@ -11,7 +11,7 @@ Terms used here:
 - **Part**: the saved state of one thread that the replay re-runs, written by that thread as one `checkpoint` line.
 - **Checkpoint**: one root part and the parts it asks for, sharing a number. It is whole when every part it names is in the window. Core's checkpoint is its root part alone.
 - **Quiet turn**: a moment after a reducer's step at which it holds no job under way. For Core: no job running, paused or waiting, and no request owned by a running job, a record's call or a control request. For a reader: no worker's post holds a job.
-- **Turn**: a thread's lines from the line that begins its work (a `take`, a `receive`, a callback's `delivered`) to the next such line.
+- **Turn**: a thread's lines from the line that begins its work (a `take`, a `receive`, a `halt`, a `delivered` inside no call) to the next such line.
 - **Start point**: where the replay of a thread begins ("Start points and the one rule").
 - **Dump**: a folder holding raw copies of one or more processes' sections and the writer's record of how it copied them, with each panicking input beside it.
 - **Traced run**: a run without `--record`. Its processes write rings instead of logs.

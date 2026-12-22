@@ -23,6 +23,7 @@ use std::io;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use verbatim_log::json_error;
+use verbatim_windows_calls::json::Body;
 
 use crate::transport::{Parts, put_frame};
 
@@ -45,9 +46,19 @@ pub struct Undecoded(pub String);
 /// Returns the error if the message cannot be written as JSON, or is
 /// larger than a frame may be.
 pub fn encode<M: Serialize>(message: &M) -> io::Result<Vec<u8>> {
+    framed(&Body::of(message)?)
+}
+
+/// The frame of `body`, with no raw section.
+///
+/// # Errors
+///
+/// None that a [`Body`] can meet: it is no larger than a frame may be.
+pub fn framed(body: &Body) -> io::Result<Vec<u8>> {
     let mut frame = Vec::new();
-    put_frame(&mut frame, |body| {
-        serde_json::to_writer(body, message).map_err(io::Error::other)
+    put_frame(&mut frame, |buffer| {
+        buffer.extend_from_slice(body.bytes());
+        Ok(())
     })?;
     Ok(frame)
 }

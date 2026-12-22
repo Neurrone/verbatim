@@ -9,6 +9,7 @@ use verbatim_windows_calls::api::Call;
 use super::blobs::{BlobSource, Blobs, cut_at};
 use super::given::Given;
 use super::parts::Parts;
+use super::spans::Spans;
 use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten};
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{Exit, Header, Kind, Line, Origin, Release, Returned, Sent, Take, Typed};
@@ -157,6 +158,7 @@ pub(super) fn check(
     };
     let mut unstored = None;
     let mut parts = Parts::default();
+    let mut spans = Spans::default();
     let mut lines = lines.into_iter().zip(2_usize..);
     while let Some((line, place)) = lines.next() {
         let n = number_of(id, &line.kind, (&mut overwritten, &mut next, &mut lost))?;
@@ -197,6 +199,7 @@ pub(super) fn check(
         }
         // Lines lost before this one, its own gap's included.
         let gapped = !lost.is_empty();
+        (spans.line(thread, (n, &line), lost.len())).map_err(rule)?;
         match &line.kind {
             Kind::Thread(start) => {
                 threads.number(thread, gapped).map_err(rule)?;
@@ -258,10 +261,16 @@ pub(super) fn check(
                 }
             }
             Kind::Send(Sent::Pipe(_))
-            | Kind::Take(Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer)
+            | Kind::Take(
+                Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer { .. },
+            )
             | Kind::Clock(_)
             | Kind::Refused(_)
             | Kind::Unwritten(_)
+            | Kind::Halt(_)
+            | Kind::Due(_)
+            | Kind::Ended(_)
+            | Kind::Over(_)
             | Kind::Panic(_)
             | Kind::Key(_)
             | Kind::Speech(_)
@@ -272,26 +281,20 @@ pub(super) fn check(
             }
             Kind::Checkpoint(checkpoint) => {
                 threads.writer(thread, gapped).map_err(rule)?;
+                let known = |root: &NonZeroU64| parts.roots(*root) || lost_there(*root);
+                if checkpoint.part.root().is_some_and(|root| !known(&root)) {
+                    return Err(rule("a part of a line that is no root part".to_owned()));
+                }
                 let highest = threads.highest;
                 parts
                     .part((n, thread), checkpoint, &given, highest)
                     .map_err(rule)?;
             }
-            Kind::Generation(_) => {
-                if id != LogId::Guardian {
-                    return Err(rule(
-                        "a generation line, which only the guardian writes".to_owned(),
-                    ));
-                }
-                threads.writer(thread, gapped).map_err(rule)?;
-            }
             // The guardian writes the exits it learns; Core's shell reads
             // its readers' through its recorded process calls instead.
-            Kind::Exit(_) => {
+            Kind::Generation(_) | Kind::Exit(_) => {
                 if id != LogId::Guardian {
-                    return Err(rule(
-                        "an exit line, which only the guardian writes".to_owned(),
-                    ));
+                    return Err(rule(only_the_guardian(&line.kind)));
                 }
                 threads.writer(thread, gapped).map_err(rule)?;
             }
@@ -319,6 +322,11 @@ pub(super) fn check(
     })
 }
 
+/// Why `kind`, a kind that only the guardian writes, is refused.
+fn only_the_guardian(kind: &Kind) -> String {
+    format!("a {} line, which only the guardian writes", kind.name())
+}
+
 /// A line the finalizing wrote: `cut`, or `end` with its exit; any other
 /// kind is refused, since only a process writes it.
 fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
@@ -336,6 +344,10 @@ fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
         | Kind::Clock(_)
         | Kind::Refused(_)
         | Kind::Unwritten(_)
+        | Kind::Halt(_)
+        | Kind::Due(_)
+        | Kind::Ended(_)
+        | Kind::Over(_)
         | Kind::Panic(_)
         | Kind::Gap(_)
         | Kind::Stopped(_)

@@ -19,11 +19,12 @@ use verbatim_recording::recorder::unrecorded;
 use verbatim_windows_calls::api::{
     Hands, Injected, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi, Signalled, TestFault,
 };
+use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::take;
 use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, Waking};
-use crate::outside::{Defect, NotOpen, Outside, Told, Unwritten};
+use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::serve::{ExitAsked, Lost, Steps, Taken};
 use crate::start::Ignored;
 use crate::{ExitRead, RunOpened, Windows};
@@ -289,13 +290,15 @@ impl Outside for Noting {
         self.see(kind);
     }
 
-    fn write(&mut self, _: PeerGeneration, _: ToChild, _: &impl Sends) -> Result<(), Unwritten> {
+    fn write(
+        &mut self,
+        _: PeerGeneration,
+        _: ToChild,
+        _: &Body,
+        _: &impl Sends,
+    ) -> Result<(), NotOpen> {
         self.see(format_args!("write"));
-        if self.open {
-            Ok(())
-        } else {
-            Err(Unwritten::NotOpen(NotOpen))
-        }
+        if self.open { Ok(()) } else { Err(NotOpen) }
     }
 
     fn say(&mut self, id: CallerUtteranceId, _: KeySeq, _: Speech, _: Path, _: &impl Hands) {

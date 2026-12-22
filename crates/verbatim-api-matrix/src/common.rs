@@ -354,8 +354,8 @@ pub fn abandoned(
     let run = |job: Job| {
         to.send(Posted::Stamped(Box::new(
             verbatim_recording::recorder::unrecorded().send(
-                verbatim_recording::recorder::route::Route::RootToWorker,
-                ToWorker::job(job, Names::new()),
+                verbatim_recording::recorder::route::Route::RootToWorker(1),
+                ToWorker::job(WorkerId::mint(1), job, Names::new()),
             ),
         )))
         .expect("the worker waits");
@@ -377,8 +377,8 @@ pub fn abandoned(
     app.hold();
     to.send(Posted::Stamped(Box::new(
         verbatim_recording::recorder::unrecorded().send(
-            verbatim_recording::recorder::route::Route::RootToWorker,
-            ToWorker::job(job, Names::new()),
+            verbatim_recording::recorder::route::Route::RootToWorker(1),
+            ToWorker::job(WorkerId::mint(1), job, Names::new()),
         ),
     )))
     .expect("the worker waits");

@@ -18,6 +18,7 @@
 //! internally tagged, untagged or flattened enum, and a hand-off's item is
 //! kept as its JSON text ([`Json`]).
 
+mod spans;
 mod text;
 
 use std::fmt;
@@ -34,13 +35,14 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use crate::ids::{LogId, ObjectId, PipePlace, RefId, ThreadNo};
 
+pub use spans::{Due, Ended, Halt, Heard, Leaves, Over, Refusal};
 pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
 /// kind, to what a hand-off, a message or a saved part in a line may hold,
 /// or to the sealed database's tables, changes it, since a replay reads
 /// each back; a recording of another version is not read.
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,8 +202,9 @@ pub enum Kind {
     Copy(Copied),
     /// A typed callback, as its registration's sink received it.
     Delivered(Delivered),
-    /// A counted call the worker's gate refused, since its worker was
-    /// abandoned, written in place of the call.
+    /// A counted call the worker's gate refused, written in place of the
+    /// call, or an event dropped with nothing read, written after its
+    /// `delivered` line.
     Refused(Refused),
     /// A reader's write to Core that failed, written by its main thread
     /// where it learnt of the failure.
@@ -209,6 +212,14 @@ pub enum Kind {
     /// A checkpoint's part, written by the thread whose state it holds at a
     /// quiet turn (`docs/design/trace.md`, "3. Checkpoints").
     Checkpoint(Checkpoint),
+    /// What ended a thread's root with no message and no item.
+    Halt(Halt),
+    /// A thread's own timer, stepped before the input just opened.
+    Due(Due),
+    /// A callback on a thread Windows owns returned.
+    Ended(Ended),
+    /// A thread's loop is over.
+    Over(Over),
 }
 
 /// A checkpoint's part: the state of the thread that wrote it, from which
@@ -247,12 +258,16 @@ pub enum Part {
     Worker {
         /// The worker's id.
         worker: u64,
+        /// The number of the root part whose checkpoint it is of.
+        root: NonZeroU64,
         /// Its state, as its process writes it.
         state: Json,
     },
     /// A reader's registrations, written by its registration thread at its
     /// `Checkpoint` item.
     Registrations {
+        /// The number of the root part whose checkpoint it is of.
+        root: NonZeroU64,
         /// Its state, as its process writes it.
         state: Json,
     },
@@ -279,6 +294,15 @@ impl Part {
             Self::Root { .. } => None,
             Self::Worker { worker, .. } => Some(PartName::Worker { worker: *worker }),
             Self::Registrations { .. } => Some(PartName::Registrations),
+        }
+    }
+
+    /// The number of the root part that named it; none for a root part.
+    #[must_use]
+    pub const fn root(&self) -> Option<NonZeroU64> {
+        match self {
+            Self::Root { .. } => None,
+            Self::Worker { root, .. } | Self::Registrations { root, .. } => Some(*root),
         }
     }
 }
@@ -410,6 +434,9 @@ pub struct Delivered {
     pub to: ObjectId,
     /// The callback.
     pub callback: verbatim_windows_calls::api::Callback,
+    /// The number of its thread's call it ran inside, whose answer had not
+    /// come; none for one its thread's loop ran, or Windows' own.
+    pub inside: Option<NonZeroU64>,
     /// The number of the trace its event begins, which the callback took
     /// as it was entered, before this line was written: the replay gives
     /// it to the callback it delivers.
@@ -537,9 +564,11 @@ pub enum Sent {
 pub enum Take {
     /// An item stamped by the line number of its `send` or `receive`.
     Line(NonZeroU64),
-    /// The thread's own timer, its due come: Core's step of `Input::Time`
-    /// that no item brought.
-    Timer,
+    /// The thread's own timer, its due come: a step that no item brought.
+    Timer {
+        /// When it was due, in microseconds on the run's clock.
+        due: u64,
+    },
     /// An item the keyboard hook posted, which writes no line, with its
     /// content.
     Key {
@@ -591,7 +620,10 @@ pub struct Clock {
 /// turn holds one next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Refused {}
+pub struct Refused {
+    /// Why.
+    pub why: Refusal,
+}
 
 /// A panic, written in the panic hook on the panicking thread.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

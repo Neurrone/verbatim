@@ -843,8 +843,16 @@ mod tests {
             panic!("no turn");
         }
 
-        fn undue(&mut self, due: u64) {
+        fn timer(&mut self, due: u64) -> bool {
             panic!("no timer, due at {due}");
+        }
+
+        fn due(&mut self, _: Option<u64>) -> bool {
+            false
+        }
+
+        fn dropped(&mut self) -> Option<verbatim_windows_calls::api::Refusal> {
+            None
         }
 
         fn hooked(&mut self, _: ObjectId, _: WinEventSink) {

@@ -17,8 +17,10 @@ use verbatim_core_rewrite::{
 use verbatim_input::HookedKey;
 use verbatim_model::{HookForeground, TraceId};
 use verbatim_protocol::peer::Time;
+use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{
-    Hands, Injected, Opened, Sends, ShellApi, Turn, Turns, Untaken, Witnessed,
+    Halt, Hands, Injected, Leaves, LiveTurns, Opened, Over, Sends, ShellApi, Turn, Turns, Untaken,
+    Witnessed,
 };
 
 use crate::act::Act;
@@ -348,10 +350,35 @@ pub enum Ended<X> {
 }
 
 impl<X> Ended<X> {
-    /// Has `leave` carry out Core's exit, where the loop ended by one, which
-    /// ends the process; gives any other end, that of a panic in `leave` among
-    /// them, which ends Core as one in its loop does.
-    pub fn leaving(self, leave: impl FnOnce(X) -> Infallible) -> Ended<Infallible> {
+    /// Why, as the `over` line of Core's thread says it, `exits` giving how an
+    /// exit leaves.
+    fn over(&self, exits: impl FnOnce(&X) -> Leaves) -> Over {
+        match self {
+            Self::WaitFailed(_) => Over::Stopped("its wait failed".to_owned()),
+            Self::Released(Lost::Panicked { thread }) => {
+                Over::Stopped(format!("{thread} panicked"))
+            }
+            Self::Released(Lost::GuiLoopEnded) => Over::Stopped("the GUI's loop ended".to_owned()),
+            Self::Panicked(_) => Over::Stopped("it panicked".to_owned()),
+            Self::Exited(exited) => Over::Exit(exits(exited)),
+        }
+    }
+}
+
+impl Ended<ExitAsked> {
+    /// Ends the thread's `turns`, whose `over` line says why, and has `leave`
+    /// carry out Core's exit, where the loop ended by one, which ends the
+    /// process; gives any other end, that of a panic in `leave` among them,
+    /// which ends Core as one in its loop does.
+    pub fn leaving<A>(
+        self,
+        turns: LiveTurns<A>,
+        leave: impl FnOnce(ExitAsked, AfterTurns) -> Infallible,
+    ) -> Ended<Infallible> {
+        let after = turns.over(&self.over(|asked| match asked.leaving {
+            Leaving::Quit => Leaves::Quit,
+            Leaving::Replaced => Leaves::Replaced,
+        }));
         match self {
             Self::WaitFailed(error) => Ended::WaitFailed(error),
             Self::Released(lost) => Ended::Released(lost),
@@ -359,7 +386,7 @@ impl<X> Ended<X> {
             // What `leave` borrows is not used again after a panic but to end
             // the process.
             Self::Exited(asked) => {
-                match std::panic::catch_unwind(AssertUnwindSafe(|| leave(asked))) {
+                match std::panic::catch_unwind(AssertUnwindSafe(|| leave(asked, after))) {
                     Ok(never) => match never {},
                     Err(panic) => Ended::Panicked(panic),
                 }
@@ -406,7 +433,12 @@ where
         shell.between(reducer);
         let woken = match shell.wait(reducer.next_due()) {
             Ok(woken) => woken,
-            Err(error) => return Ended::WaitFailed(error),
+            Err(error) => {
+                return match Halt::Wait(&error).open(turns) {
+                    Ok(()) => Ended::WaitFailed(error),
+                    Err(miss) => Ended::Exited(S::Exited::from(miss)),
+                };
+            }
         };
         if let Err(stop) = turn(reducer, shell, turns, woken) {
             return stop.into();
@@ -457,7 +489,8 @@ where
                 steps(reducer, shell, &mut turn, vec![Input::Time]).map_err(Stop::Exited)?;
             }
             Opened::Item(item, mut turn) => {
-                if reducer.next_due().is_some_and(|due| turn.came(due.at().0)) {
+                let due = reducer.next_due().map(|due| due.at().0);
+                if turn.came(due).map_err(missed)? {
                     steps(reducer, shell, &mut turn, vec![Input::Time]).map_err(Stop::Exited)?;
                 }
                 match shell.take(item, reducer, &turn).map_err(Stop::Exited)? {

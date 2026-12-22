@@ -29,6 +29,7 @@
 
 mod call;
 pub mod carrier;
+mod ends;
 mod gate;
 mod replay;
 pub mod route;
@@ -50,7 +51,7 @@ use crate::utf16::Utf16;
 
 pub use callback::{
     Asked, Callback, EventNumbers, Handled, HookScope, MsaaCallback, Registration, ReplayedSink,
-    Route, TreeScope, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
+    Route, RunBy, TreeScope, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
 pub use msaa::{Ia2Api, MsaaApi, MsaaCall, MsaaKind};
 pub use others::{
@@ -62,6 +63,7 @@ pub use uia::{UiaApi, UiaCacheApi, UiaCacheCall, UiaCacheKind, UiaCall, UiaKind}
 
 pub use call::Call;
 pub use carrier::{Hands, Sends};
+pub use ends::{Halt, Heard, Leaves, Over, Refusal, UntilDropped};
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 #[cfg(feature = "test-support")]
 pub use replay::Unrecorded;
@@ -134,13 +136,25 @@ pub trait Writes: Debug + Sync {
         only: Only,
     ) -> Option<u64>;
 
-    /// Writes the `take` line of a thread's own timer, whose due has come,
-    /// and gives its time, as [`Writes::take`] does.
-    fn timer(&self, only: Only) -> Option<u64>;
+    /// Writes the `take` line of a thread's own timer, whose due, `due`, has
+    /// come, and gives its time, as [`Writes::take`] does.
+    fn timer(&self, due: u64, only: Only) -> Option<u64>;
+
+    /// Writes the `due` line of a thread's own timer, whose due, `due`, had
+    /// come as an input was opened and is stepped before it.
+    fn due(&self, due: u64, only: Only);
+
+    /// Writes the `halt` line of what ends a root with no input.
+    fn halt(&self, halt: Halt<'_>, only: Only);
+
+    /// Writes the `over` line of the calling thread's loop, but where the
+    /// thread is unwinding.
+    fn over(&self, why: &Over, only: Only);
 
     /// Writes the `receive` line of the message `body`, the `place`th a
     /// reader read from Core's pipe, and gives its time, as
-    /// [`Writes::take`] does. A body that is not JSON is kept as text.
+    /// [`Writes::take`] does. A body that is not JSON, which no root takes,
+    /// is kept as its bytes, in a `halt` line.
     fn frame(&self, place: NonZeroU32, body: &[u8], only: Only) -> Option<u64>;
 
     /// Writes the `unwritten` line of a reader's write to Core that failed
@@ -151,20 +165,27 @@ pub trait Writes: Debug + Sync {
     fn clock(&self, us: u64, only: Only);
 
     /// Writes a `delivered` line: the callback `callback` gives, delivered
-    /// to the registration `to`, its event numbered `number`. Writes
-    /// nothing, with `callback` not asked, when nothing is recorded or the
-    /// registration has no id.
+    /// to the registration `to`, its event numbered `number`; the line names
+    /// the thread's call that the callback runs inside, if it runs in one.
+    /// Gives the line's number. Writes nothing, with `callback` not asked, when
+    /// nothing is recorded or the registration has no id.
     fn delivered(
         &self,
         to: ObjectRef,
         callback: &mut dyn FnMut() -> Callback,
         number: std::num::NonZeroU64,
         only: Only,
-    );
+    ) -> Option<NonZeroU64>;
 
-    /// Writes a `refused` line: the gate refused a counted call, since its
-    /// worker was abandoned.
-    fn refused(&self, only: Only);
+    /// The callback whose `delivered` line is `delivered` returned, or
+    /// unwound: what its thread was in before it is what it is in again.
+    /// Writes its `ended` line where `on` says that no loop of Verbatim's runs
+    /// it, unless it ran inside a call or is unwinding.
+    fn left(&self, delivered: NonZeroU64, on: callback::RunBy, only: Only);
+
+    /// Writes a `refused` line, with why: the gate refused a counted call, or
+    /// an event was dropped with nothing read.
+    fn refused(&self, why: Refusal, only: Only);
 
     /// Stores `bytes` once in the recording's blob store, on the calling
     /// thread, and gives what it made of them: [`BlobRef::Off`] when

@@ -39,7 +39,7 @@ use serde::Serialize;
 
 use super::route::HandOff;
 use super::turn::{Stamp, Stamped, stamped};
-use super::{Only, Writes};
+use super::{Only, Over, Writes};
 use crate::ids::PipePlace;
 
 mod sealed {
@@ -209,7 +209,7 @@ impl HookStamp {
 /// }
 /// ```
 pub struct AfterTurns {
-    pub(super) recorder: &'static dyn Writes,
+    recorder: &'static dyn Writes,
 }
 
 impl fmt::Debug for AfterTurns {
@@ -219,6 +219,13 @@ impl fmt::Debug for AfterTurns {
 }
 
 impl AfterTurns {
+    /// What the calling thread writes by after its loop, which ended for
+    /// `why`: its `over` line, written here, is the only way to one.
+    pub(super) fn of(recorder: &'static dyn Writes, why: &Over) -> Self {
+        recorder.over(why, Only(()));
+        Self { recorder }
+    }
+
     /// Takes `given`, writing its `take` line.
     pub fn take<T: Serialize>(&self, given: Stamped<T>) -> T {
         given.taken(self.recorder).0
