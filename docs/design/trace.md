@@ -14,13 +14,13 @@ Terms used here:
 - **Turn**: a thread's lines from the line that begins its work (a `take`, a `receive`, a `halt`, a `delivered` inside no call) to the next such line.
 - **Start point**: where the replay of a thread begins ("Start points and the one rule").
 - **Dump**: a folder holding raw copies of one or more processes' sections and the writer's record of how it copied them, with each panicking input beside it.
-- **Traced run**: a run without `--record`. Its processes write rings instead of logs.
+- **Traced run**: a run without `--record`. Its processes write their rings and copy none of them.
 
 ## The model
 
-The trace is the recording written into a ring. In a recorded run, Core and the readers write lines through `Recorder` into segment files; in a traced run, the same lines through the same `Recorder` into a ring. The sink is chosen once, at the process's start, from one parsed value, so a line is in exactly one place. The replays read a dump's logs as they read a recording's ([the recording](../../books/dev/src/explanation/design/recording.md)).
+The trace is the recording written into a ring. Core and the readers write their lines through `Recorder` into their rings, recorded run or not; in a recorded run a background thread of each process copies its ring to a file ([recording by copying the ring](recording-by-copying-the-ring.md)), and no writer does anything for it. The replays read a dump's logs as they read a recording's ([the recording](../../books/dev/src/explanation/design/recording.md)).
 
-- `Recorder` writes lines through `Sink` and blobs through `Store` (`crates/verbatim-recording/src/recorder.rs`). The ring is a third implementation of both, beside `Segments` (`crates/verbatim-process/src/recording/segments.rs`) and the test `Memory` (`crates/verbatim-recording/src/memory.rs`).
+- `Recorder` writes lines through `Sink` and blobs through `Store` (`crates/verbatim-recording/src/recorder.rs`). The ring implements both, and so does the tests' `Memory` (`crates/verbatim-recording/src/memory.rs`).
 - One ring per process, not per reducer: a process's lines are in one order, its recorder's lock order, which the replay needs.
 - The guardian keeps no ring: its start is `Start::Unreplayed`, and nothing outlives it to read one. The synthesizer host records nothing. The recording process does not run in a traced run.
 - A dump writer parses only the panic slots, to write each panicking input beside the dump. Everything else is copied raw and parsed offline by the loader.
@@ -34,7 +34,7 @@ The trace is the recording written into a ring. In a recorded run, Core and the 
 **Layout.** Every field is 8-byte aligned and read and written only as atomic words:
 
 1. Four words: the magic and version; `start_end`; `reserved`, the absolute byte offset the writer has claimed up to; `written`, the absolute offset of the end of the last whole frame.
-2. The start region: what `Recorder::start` writes (the `header` line with Verbatim's commit, the settings blobs, the `process` line). It is never overwritten, so every dump holds the build's commit. `Recorder::start` calls a new `Sink::begun` once these are in; `Segments` and `Memory` ignore it.
+2. The start region: what `Recorder::start` writes (the `header` line with Verbatim's commit, the settings blobs, the `process` line). It is never overwritten, so every dump holds the build's commit. `Recorder::start` calls a new `Sink::begun` once these are in; `Memory` ignores it.
 3. The panic slots (section 4).
 4. The ring: the rest, addressed by absolute offset modulo its capacity, so a frame may wrap past the end.
 
@@ -99,7 +99,7 @@ A dump replays each process from a whole checkpoint in the window: each part is 
 **Who decides, and when.** The process's live shell decides, never its reducer, so the replay re-runs no checkpoint decision and makes no checkpoint item.
 
 - Between two turns, before its wait, Core's shell loads the recorder's count of bytes its sink took since the last root part, lines and blobs (`Parts::due`, by the shell's `Carrier<Part>`). At half the sink's window or more the recorder gives a `DueCheckpoint` token; the shell asks the reducer for its saved form, given only with its `Quiet` token (`Steps::saved`), and writes the root part with it (`crates/verbatim-core-shell/src/shell/checkpoint.rs`). A turn that is not quiet puts the token off and the count stays due. A failed attempt (a save or a state that could not be written, a writer with no log, a lost line) drops the token, a defect logged once, which starts the count again, so the next attempt comes half a window later: a failure retried at every turn woke the next turn by its own error sound (Claude, 2026-12-21). The count is loaded first, so a turn with none due asks the reducer nothing (Claude, 2026-12-21). The live loop alone calls the shell there (`Waits::between`); the replay runs only `begin` and `turn`. Each reader's shell does the same after its steps.
-- The count is in the bytes the sink reports it took (`Appended::Written`, `Store::put`): a ring's frames, a line's or blob's bytes padded to a word with the frame's words, about 1.3 to 1.7 times the text; a recorded run's segment's line text, its blobs going to the `blobs` folder, which counts none. So a 64 MiB ring holds its newest root part and the 32 MiB of frames before the next falls due; the margin for the wait from that turn to the first quiet one, and for the part's own line, is the other 32 MiB. After a failed attempt, the ring may hold no whole checkpoint until the next is written, and a dump taken then has none (`Dumped::NoWholeCheckpoint`), as for any window without one. The recorder owns the count: one `AtomicU64` in its `Log`, the bytes left before one is due, 0 when one is, or never (`Checkpoints`); set to half the window at the log's start, by each root part's line and by each failed attempt, set to never by a stop, and taken from by one atomic update as the sink reports, a blob's outside the lock (Claude, 2026-12-21). The window is the sink's (`Sink::window`): a ring's own bytes; a recorded run's segment, 64 MiB, so a recording's checkpoints are as far apart as a trace's (Claude, 2026-12-21); a test's buffer, which keeps every line, none.
+- The count is in the bytes the sink reports it took (`Appended::Written`, `Store::put`): a ring's frames, a line's or blob's bytes padded to a word with the frame's words, about 1.3 to 1.7 times the text; so a 64 MiB ring holds its newest root part and the 32 MiB of frames before the next falls due; the margin for the wait from that turn to the first quiet one, and for the part's own line, is the other 32 MiB. After a failed attempt, the ring may hold no whole checkpoint until the next is written, and a dump taken then has none (`Dumped::NoWholeCheckpoint`), as for any window without one. The recorder owns the count: one `AtomicU64` in its `Log`, the bytes left before one is due, 0 when one is, or never (`Checkpoints`); set to half the window at the log's start, by each root part's line and by each failed attempt, set to never by a stop, and taken from by one atomic update as the sink reports, a blob's outside the lock (Claude, 2026-12-21). The window is the sink's (`Sink::window`): a ring's own bytes, so a recording's checkpoints are as far apart as a trace's; a test's buffer, which keeps every line, none.
 - A reader's root part names the parts that follow it (`Part::Root`'s `parts`): each worker holding its lease and the registrations. Its shell then posts a `Checkpoint` item to each named worker, on the worker's channel behind every job sent before it, and to its registration thread: an unstamped control item, writing no `send` or `take` line, so the part's line is its only trace (`crates/verbatim-live/src/reader/shell/checkpoint.rs`). An item queued behind a worker's end is dropped with its channel; a registrar that panicked writes no part. A worker whose job panicked gets none, since the turn that takes its panic ends it and it holds no post. Core posts none and names none.
 - Checkpoints are written in recorded runs too, so one format serves both and a recording replays from any checkpoint. The start region is the checkpoint at the start.
 
@@ -126,7 +126,7 @@ Core's shell's facts leave out what another record owns (Claude, 2026-12-21): th
 
 The speech side has no part: the replay takes speech progress from the recorded `Spoke` items.
 
-**Blobs after a checkpoint.** No store keeps a set of the hashes it wrote, so none has one to forget at a checkpoint (`Store::put`): the ring writes a blob again at each store, after the call whose answer names it, so every blob a call names after a checkpoint is written after it; and a recording's `blobs` folder keeps every blob of the run. A blob a thread stored before a checkpoint and a hand-off names after it is harmless while its frame is in the window, since the loader takes every blob frame in the window as the store; if it has been overwritten, the loader starts that process at its next checkpoint after which every named blob is held.
+**Blobs after a checkpoint.** No store keeps a set of the hashes it wrote, so none has one to forget at a checkpoint (`Store::put`): the ring writes a blob again at each store, after the call whose answer names it, so every blob a call names after a checkpoint is written after it. A blob a thread stored before a checkpoint and a hand-off names after it is harmless while its frame is in the window, since the loader takes every blob frame in the window as the store; if it has been overwritten, the loader starts that process at its next checkpoint after which every named blob is held.
 
 ### Start points and the one rule
 
@@ -191,7 +191,7 @@ Sequences:
 | Speech progress and the synthesizer | threads in Core, the host's pipe | `speech`, `synth`, the `send` of `Item::Spoke` | nothing |
 | The checkpoint decision | the recorder's count, read by the live shell | nothing: the replay never decides one | nothing |
 
-A recorded run loses no line: its writers wait for the next segment, and a loss ends the log with why ([the recording](../../books/dev/src/explanation/design/recording.md), "Where a line is written"). In a trace the replay lists a `gap` as a miss and goes on.
+In a recorded run a lost line ends the log at its `gap` ([the recording](../../books/dev/src/explanation/design/recording.md), "Whole and short logs"). In a trace the replay lists a `gap` as a miss and goes on.
 
 ### Recording from a running Verbatim
 
@@ -211,7 +211,7 @@ The dying process writes nothing: its section outlives it and its parent copies 
 
 **Copying.** Core's shell drains the hook's ring before it sends the dump to its thread. The writer loads `written` (acquire), copies the section with relaxed word loads, up to `written` while the ring has not wrapped and whole once it has, then issues an acquire fence and loads `reserved`. It writes the raw image, up to the ring's extent while the ring has not wrapped (the header, the start region, the slots and the ring up to `max(written, reserved)`, which the loader reads as it reads a whole image) and whole once it has (Claude, 2026-12-21), and in `dump.json` what it observed for each section: the log id from its own records, `written`, `reserved`, and whether the process had ended before the copy. It then parses the copy's panic slots, typed and bounded by the copy's length, stopping at the first word it rejects.
 
-**`DumpRecorder`.** The control plane forwards it to Core's shell, not Core's reducer (`crates/verbatim-control/src/plane/serving.rs`, `crates/verbatim-core-shell/src/shell/dumping.rs`). Between steps, the shell clones an `Arc` of its own section and of each live child's, and sends them to the dump thread with the request's responder, which answers with the dump's folder or the error once the dump is written; its drop answers `ABANDONED`. In a recorded run the reply is the recording's folder and nothing is copied ([the control protocol](../../books/dev/src/reference/control-protocol.md)).
+**`DumpRecorder`.** The control plane forwards it to Core's shell, not Core's reducer (`crates/verbatim-control/src/plane/serving.rs`, `crates/verbatim-core-shell/src/shell/dumping.rs`). Between steps, the shell clones an `Arc` of its own section and of each live child's, and sends them to the dump thread with the request's responder, which answers with the dump's folder or the error once the dump is written; its drop answers `ABANDONED`. A recorded run's dump is the same ([the control protocol](../../books/dev/src/reference/control-protocol.md)).
 
 **Core's section at its end.** The guardian's `CoreLink` owns Core's section, and `drop(link)` runs at Core's exit and in `end_core` (`crates/verbatim-guardian/src/run/generations.rs`), before `generation_gone`. So the link gives up its section before each `drop(link)`, and the generation's end carries it, beside the `Dump` if any, to `generation_gone`, which hands it to the dump thread. A reader's message to Core is in Core's log as its `receive` line, so Core's replay needs no reader's ring.
 
@@ -222,7 +222,7 @@ The dying process writes nothing: its section outlives it and its parent copies 
 **Files.** The guardian derives the one dumps folder (`options.dumps`, or `VERBATIM_GUARDIAN_TEST_DUMPS` in a debug build, `crates/verbatim-guardian/src/main.rs`) and passes it to Core on its command line.
 
 - Core's shell writes `trace-<UTC time>-<pid>-<n>-<reason>\`, beside the `.dmp` of a child that crashed or that Core ended hung; the guardian writes `core-<UTC time>-<pid>-<n>-<reason>\` beside its `.dmp`. `n` is the dump thread's count of its dumps, so two of one writer never share a name, however close in time (two of Core's shell's in one millisecond collided; Claude, 2026-12-21). The guardian's reason is its minidump's, or with none how Core exited, `fast-fail` among them. Each holds `dump.json` and one `<log id>.ring` per section.
-- Each folder is written as `.part` and renamed whole with `segment::rename_new` (`crates/verbatim-win32/src/segment.rs`).
+- Each folder is written as `.part` and renamed whole with `rename::rename_new` (`crates/verbatim-win32/src/rename.rs`).
 - Each writer keeps its own 2 newest dumps, with no limit on their size (Dickson, 2026-12-21): the guardian's names begin `core-`, Core's shell's `trace-`. A dump's minidump, folder and panicking-input files share its name, count as one and are deleted together. Each writer deletes the `.part` entries of its kind.
 
 **The panicking input.** Saved beside the dump, written at dump time (Decisions). This is containment's last open item.
@@ -245,7 +245,7 @@ As built:
 - `load_dump` gives `Dumped::FromStart` for an unwrapped window, `Dumped::FromCheckpoint` with the newest usable root part for a wrapped one, and `Dumped::NoWholeCheckpoint` where none is usable. The replay starts Core where its caller says (`Options::core_from`), and each reader whose window wrapped at its newest usable root part (`ReadersFrom`), as the loader does; a wrapped reader with none is not run, a miss.
 - A reader whose section was not copied, does not load, or holds no line though Core took a message from it is not run either, a miss named with its reason (`dump::NotRun`), and the rest of the dump replays: Core takes that reader's messages from its own `receive` lines. Only Core's own section being unusable refuses the dump, so that a crash of Core's replays whatever became of an unrelated outpost's section (Claude, 2026-12-22).
 - A reader whose section holds no line and that Core took nothing from, and one Core took a message from that the dump does not list, are named and fail nothing (`dump::PassedOver`): the first may have been starting as the dump was made, and the second may have ended before it, or the dump is the guardian's, which lists no reader (Claude, 2026-12-22).
-- A window keeps a line naming a blob its ring overwrote (`Cuts::Kept`), where a log read from its segments ends before it; `usable` then refuses every root part at or before that line.
+- A window keeps a line naming a blob its ring overwrote (`Cuts::Kept`), where a whole recorded log is refused for it; `usable` then refuses every root part at or before that line.
 - A root part's thread table must match every `thread` line the log holds and number at least as many threads as the log does, and each part's `minted` must cover every id its thread gave before it and none it gave after. A part that fails refuses the whole log, since its process's numbering is then not what the log says.
 - The speech a replay is held to is what Core's log says it said in the turns the replay runs, so a replay from a root part is not held to what was said before it (Claude, 2026-12-22; the first dump of a run that spoke failed so).
 - A sealed recording is whole, so its loader starts each process at its start; the checks below start Core and each reader at their root parts.
@@ -262,7 +262,7 @@ Both run over real dumps in `crates/verbatim-guardian/tests/guardian/checkpoints
 ## 6. Cost
 
 - **Memory**: 64 MiB of commit per traced process (Core, the listener and each outpost), resident as it fills; with ten outposts, about 768 MiB. A `check dump` run's sections are 768 KiB each.
-- **Per line, on the writing thread**: the line's JSON encoding, which a traced run now does for every call and hand-off; the recorder's lock; the ring's lock, contended only by a blob; a copy of the line in word stores and two atomic stores. No system call, no wake-up.
+- **Per line, on the writing thread** ([measured](../../books/dev/src/reference/performance/core.md)): the line's JSON encoding, done for every call and hand-off; the recorder's lock; the ring's lock, contended only by a blob; a copy of the line in word stores and two atomic stores. No system call, no wake-up.
 - **Per step, in each shell**: one call for the `Quiet` token, and at a quiet turn one relaxed load of the count.
 - **Per checkpoint**, about once per 32 MiB written: the root's encoding on its own thread; in a reader, one item to each worker and to the registration thread.
 - **Per dump**: a background thread copying each section's used words at below-normal priority, or at the exiting thread's once the process's exit begins: below normal, a dump took over 9 seconds with every processor busy (Claude, 2026-12-22). Its files are not flushed to the disk: a dump written survives any process's end, Verbatim's own included, and only a crash of Windows itself before its cache reaches the disk loses it (Claude, 2026-12-22). The log's line of each dump gives the time it spent copying and writing.
@@ -289,7 +289,7 @@ Measured with the build, every ring on: the append's time per line at p50, p99 a
 
 | Fact | Owner and one writer | Readers |
 | --- | --- | --- |
-| A process's lines | its recorder, into one sink chosen at start: segments when recorded, its ring when traced, nothing at `Off` | the loader, offline |
+| A process's lines | its recorder, into its ring, or nothing at `Off` | the loader, offline |
 | A ring's `reserved`, `written`, `start_end` and frame sequence | the ring writer, under its lock | dump writers, as numbers they note |
 | A section's size | the section; each side reads it from its view | the writer, every reader, the loader from the image |
 | Bytes since the last checkpoint | the recorder's `Log` | the live shell, after a step at a quiet turn |
@@ -420,7 +420,7 @@ In landing order. Each step lands with its review, `cargo xtask ci` and GitHub's
 
 | Step | What it builds | Crates | Files, about |
 | --- | --- | --- | --- |
-| The ring | the ring, the panic slots and `load_dump` over the start region and an unwrapped window (a wrapped one is reported as having no whole checkpoint until Core is replayed from a start point): `Sink::append` with number, input flag and offset; `Sink::begun`; the ring's `append_last` and `abandon`; the slots' parse; `Panic::input`; version 7. Unit and tear tests | `verbatim-recording`, `verbatim-recording-line`, `verbatim-process` (`Segments` on the new `Sink`) | 14 |
+| The ring | the ring, the panic slots and `load_dump` over the start region and an unwrapped window (a wrapped one is reported as having no whole checkpoint until Core is replayed from a start point): `Sink::append` with number, input flag and offset; `Sink::begun`; the ring's `abandon`; the slots' parse; `Panic::input`; version 7. Unit and tear tests | `verbatim-recording`, `verbatim-recording-line` | 14 |
 | Every process traced | two commits landed together: the section module, the Core page on it, `Traced`, the ring's start and the dumps folder argument; then Core's section per `CoreLink`, a section per child, the child's start. The tee test; section 6's ring measurements | `verbatim-win32`, `verbatim-process`; then `verbatim-guardian`, `verbatim-core-shell`, `verbatim-live` | 20 |
 | Dumps | the one dump function with the panicking-input files; the dump thread, its triggers, the drain before it, pruning; `DumpRecorder` forwarded; the guardian's section carried to `generation_gone` and its `core-*` folder. The integration tests. Containment's two waiting parts follow it: a native crash in each reader leaving its trace window, and the panicking input written beside the dump | `verbatim-process`, `verbatim-core-shell`, `verbatim-control`, `verbatim-guardian` | 14 |
 | Core's state refactor | section 2's refactor: one root, `Queue` split, `ChildFacts` gone, `OwedRecordingMessage`, the limiter's `Rc<Heard>` replaced by places | `verbatim-core-rewrite` | 13 |
@@ -452,7 +452,7 @@ Dickson's rulings:
 - The panicking input is saved beside the dump, though it may hold user text (2026-12-15), and written at dump time (2026-12-20).
 - The ring's lock-free reads (a seqlock) and the panic slots are the one named exception to CLAUDE.md's "no hand-written concurrency" (2026-12-20).
 - `DumpRecorder`'s dumps are written on the one dump thread in Core's process, as an ended child's are (2026-12-21).
-- `DumpRecorder`'s reply names the dump's folder, or the recording's folder in a recorded run; the reply's shape is unchanged (control protocol, 2026-12-20).
+- `DumpRecorder` always makes an ordinary dump and its reply names the dump's folder, recording or not; the reply's shape is unchanged (control protocol, 2026-12-22).
 - Recording from a running Verbatim is built later in the skeleton's "Recording and replay", on these checkpoints (2026-12-20).
 
 Claude's (2026-12-20), recorded in their homes when built:

@@ -225,10 +225,9 @@ logs `host request` and `host audio` with each trace id.
   `, location unread: why`, and `, off screen` for one that is. A trailing
   line notes when the tree is incomplete: the walk reached its budget of
   nodes, a node it had read already, or its depth limit of 64 levels.
-- `dump-recorder` asks Core to write its trace of inputs to disk and print
-  the path; it is refused until the roadmap's "The trace"
-  ([logging and tools](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/logging-tools.md))
-  rebuilds it.
+- `dump-recorder` asks Core to dump its trace and its readers' into a new
+  folder of the dumps folder, and prints that folder's path. It does so
+  while a recording is made too.
 - `quit` asks Verbatim to exit cleanly through the control plane, prints
   "quitting", and waits for the connection's end, which comes once
   Verbatim has written everything it sent before the quit.

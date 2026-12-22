@@ -16,3 +16,11 @@ A caret key pressed while the focus has text is held by the hook until its turn 
 ## The audio pass
 
 Each pass of the mixer's audio thread must fit one 10 ms device period. Its worst case, the largest format the mixer accepts with the speech source full, is measured in release by `the_audio_pass_fits_a_device_period_at_its_worst` (`crates/verbatim-audio/src/mixer/measure.rs`), which pins the budget.
+
+## A line of a process's log
+
+Core and every reader write a line for each call, hand-off and message, into their own ring, recording or not ([recording and replay](../../explanation/design/recording.md), "Where a line is written"). Release builds, 2026-12-22.
+
+- **A line costs the thread that writes it the same whether or not the run records**: at the median 0.37 us for a short line and 0.81 us for a hand-off of a reader's message, over 8 runs of `cargo test --release` on a product-sized ring. At the 99th percentile it is 1 and 2 us.
+- **The copier's own thread** costs a process that records its share of a processor. For a console window retitled about 2,400 times a second, recording raises the listener's processor time for each title from 106 to 118 us, and Core's from 69 to 73, at the median of 6 runs of 12 s. A page that changes 300 controls as fast as Edge allows has the listener write up to 24 MiB a second, for which its copier takes at most 8 per cent of one processor.
+- **A line's writer waits only for another writer of the same process**: at most 3.8 ms in 45 s of that page, and 0.2 ms in the retitled console.

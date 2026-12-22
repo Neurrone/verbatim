@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. The decisions on where a recorded line is written, and on starting a recording while Verbatim runs, are not built yet: [their design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording-by-copying-the-ring.md) has the build steps, and [Recording and replay](../../explanation/design/recording.md) describes today's code. This record holds the decisions behind Verbatim's recording of its own runs and the replay over it, which [ADR 0008](0008-verification-without-recordings-of-nvda.md) chose as the fast check.
+Accepted. The decisions on starting and stopping a recording while Verbatim runs are not built yet: [their design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording-by-copying-the-ring.md) has the build steps. This record holds the decisions behind Verbatim's recording of its own runs and the replay over it, which [ADR 0008](0008-verification-without-recordings-of-nvda.md) chose as the fast check.
 
 ## The problem
 
@@ -41,6 +41,9 @@ How each works is [Recording and replay](../../explanation/design/recording.md).
 - **The synthesizer host records nothing**; Core's speech side records the link from its own side. (Claude, 2026-12-10)
 - **The trace while recording** stays in the ring, and a background thread copies the ring to files. So each line is written once by its own thread, a recording starts by starting to copy, and the parent process saves what was not yet copied when a process ends. (2026-12-22)
 - **No thread on the event or speech path ever waits for the copier or a disk.** A ring full of lines not yet copied ends the recording in that process, visibly, so a recording still never hides a gap. (2026-12-22)
+- **The copier wakes itself ten times a second** while its process records, an exception to the rule on timed wakes: a wake by a writer took up to 12.4 ms on the writer's thread. (2026-12-22)
+- **A reader that ends while it records waits up to 1 second for its copier's last look**, once its work is over, since nobody is left to save the ring of a crashed Core's reader. (2026-12-22)
+- **`DumpRecorder` always makes an ordinary dump**, recording or not, since every process always has its ring. (2026-12-22)
 - **No zip**: a recording is a folder until the user-facing design. (Claude, 2026-12-09)
 - **Extension hosts** record into their own subfolder, with each module's bytes. (2026-12-09)
 - **The speech side and the mixer** are not re-run until the speech reducer makes them one; what Core hears of its speech is taken from the recording. (Claude, 2026-12-22)
