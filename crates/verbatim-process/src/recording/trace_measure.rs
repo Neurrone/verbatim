@@ -1,12 +1,13 @@
 //! The ring's costs that need no desktop (`docs/design/trace.md`, "6.
 //! Cost"): a line's append on the writing thread, a section's copy, and the
-//! memory a wrapped ring keeps resident, over a product-sized section.
+//! memory a wrapped ring keeps resident, over a product-sized section; and a
+//! line's while the ring is copied to a file.
 //! Run in a release build, alone:
 //!
 //! `cargo test --release -p verbatim-process --lib measure_a_rings_costs -- --ignored --nocapture`
 
 use std::num::{NonZeroU32, NonZeroU64};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::testing::TestLines as _;
 
@@ -15,11 +16,13 @@ use verbatim_recording::line::{
     Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
 };
 use verbatim_recording::recorder::Recorder;
-use verbatim_recording::ring::{SLOT_BYTES, SLOTS, copy, ring};
+use verbatim_recording::ring::{RingReader, SLOT_BYTES, SLOTS, copy, ring};
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
+use verbatim_test_temp::TempFolder;
 use verbatim_win32::section::Section;
 
+use super::copier::Copier;
 use super::trace::RING_BYTES;
 
 /// A hand-off's content of about the size of a reader's message.
@@ -114,19 +117,19 @@ fn report(what: &str, times: &mut [u64], cycles: &[u64], per_us: u64) {
     );
 }
 
-#[test]
-#[ignore = "a measurement, run by hand in a release build"]
-fn measure_a_rings_costs() {
-    let lines = 1_500_000_usize;
-    // The times, every page written before the first reading of the working
-    // set, so that the figure counts the ring's pages alone.
-    let mut times = vec![u64::MAX; lines];
-    let before = working_set();
-    let section = Section::new(RING_BYTES).unwrap();
-    let view = section.map().unwrap();
+/// The message each measured hand-off holds.
+const MESSAGE: Message = Message {
+    name: "Untitled - Notepad",
+    role: 50_032,
+    states: [1_048_576, 0, 7, 3],
+    value: "the quick brown fox jumps over the lazy dog",
+};
+
+/// A recorder over the ring in `section`.
+fn recorder_over(section: &Section) -> Recorder {
     let (sink, store) = ring(section.map().unwrap(), SLOT_BYTES).unwrap();
     let clock = std::sync::atomic::AtomicU64::new(1);
-    let recorder = Recorder::start(
+    Recorder::start(
         Box::new(sink),
         Box::new(store),
         LogId::Core {
@@ -160,13 +163,64 @@ fn measure_a_rings_costs() {
         },
         Box::new(move || clock.fetch_add(1, std::sync::atomic::Ordering::Relaxed)),
     )
-    .unwrap();
-    let message = Message {
-        name: "Untitled - Notepad",
-        role: 50_032,
-        states: [1_048_576, 0, 7, 3],
-        value: "the quick brown fox jumps over the lazy dog",
-    };
+    .unwrap()
+}
+
+/// The median time of a line, short and of a [`Message`], in batches of 32
+/// about as far apart as a flood's, without a copier and with the product's.
+#[test]
+#[ignore = "a measurement, run by hand in a release build"]
+fn measure_a_line_while_it_is_copied() {
+    const BOUND: Duration = Duration::from_secs(10);
+    let folder = TempFolder::new("measure-copied");
+    for copied in [false, true] {
+        let section = Section::new(RING_BYTES).unwrap();
+        let recorder = recorder_over(&section);
+        let copier = copied.then(|| {
+            let view = RingReader::of(section.map().unwrap()).unwrap();
+            Copier::start(view, folder.path(), LogId::Guardian).unwrap()
+        });
+        // The ring is written before any time is taken, in steps its copier
+        // keeps up with.
+        for step in 0..900_000 {
+            recorder.clock(step);
+            if step % 90_000 == 0 {
+                assert!(copier.as_ref().is_none_or(|copier| copier.finish(BOUND)));
+            }
+        }
+        let mut times = [Vec::new(), Vec::new()];
+        for batch in 0..6_000 {
+            let paced = Instant::now();
+            while paced.elapsed() < Duration::from_micros(640) {}
+            let started = Instant::now();
+            for step in 0..32 {
+                if batch % 2 == 0 {
+                    recorder.clock(step);
+                } else {
+                    let _stamped = recorder.send(Route::CoreInbox, &MESSAGE);
+                }
+            }
+            times[batch % 2].push(u64::try_from(started.elapsed().as_nanos()).unwrap() / 32);
+        }
+        for (what, times) in ["short", "message"].into_iter().zip(&mut times) {
+            times.sort_unstable();
+            println!("copied {copied}, {what}: {} ns", percentile(times, 50));
+        }
+        assert!(copier.is_none_or(|copier| copier.ended().is_none()));
+    }
+}
+
+#[test]
+#[ignore = "a measurement, run by hand in a release build"]
+fn measure_a_rings_costs() {
+    let lines = 1_500_000_usize;
+    // The times, every page written before the first reading of the working
+    // set, so that the figure counts the ring's pages alone.
+    let mut times = vec![u64::MAX; lines];
+    let before = working_set();
+    let section = Section::new(RING_BYTES).unwrap();
+    let view = section.map().unwrap();
+    let recorder = recorder_over(&section);
     // The ring's capacity: the section less its start region, which ends
     // at the byte `start_end`, the header's second word, names, and its
     // panic slots.
@@ -183,7 +237,7 @@ fn measure_a_rings_costs() {
         if step % 2 == 0 {
             recorder.clock(u64::try_from(step).unwrap());
         } else {
-            let _stamped = recorder.send(Route::CoreInbox, &message);
+            let _stamped = recorder.send(Route::CoreInbox, &MESSAGE);
         }
         *time = u64::try_from(started.elapsed().as_nanos()).unwrap();
         cycles[step] = thread_cycles() - cycles_before;

@@ -145,9 +145,10 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
 /// it the logs' folder new.
 fn take(folder: &Path) -> std::io::Result<()> {
     match std::fs::create_dir(folder) {
-        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => Err(error),
-        Ok(()) | Err(_) => std::fs::create_dir(folder.join(LOGS)),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        made => made?,
     }
+    std::fs::create_dir(folder.join(LOGS))
 }
 
 impl GuardianRecording {
