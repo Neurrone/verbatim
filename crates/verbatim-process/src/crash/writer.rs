@@ -176,15 +176,17 @@ fn spawn() -> io::Result<(Sender<Sent>, JoinHandle<()>)> {
                     log_written(&written);
                     told(written);
                 }
-                Job::Rest(log, save) => {
-                    if let Err(error) = save() {
-                        log::warning!(
-                            Category::Recording,
-                            %log, %error,
-                            "the rest of a process's log was not saved; it was not recorded, or its log ends early"
-                        );
-                    }
-                }
+                Job::Rest(log, save) => match save() {
+                    Ok(()) => log::info!(
+                        Category::Recording,
+                        %log, "the rest of a process's log was saved"
+                    ),
+                    Err(error) => log::warning!(
+                        Category::Recording,
+                        %log, %error,
+                        "the rest of a process's log was not saved; it was not recorded, or its log ends early"
+                    ),
+                },
             }
             drop(untold);
         }

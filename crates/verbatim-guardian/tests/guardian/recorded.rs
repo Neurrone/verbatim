@@ -138,6 +138,19 @@ fn begins_with_its_main_thread(log: &Log) {
     assert!(rest.iter().any(other), "no other thread records");
 }
 
+/// The logs of `whole` that end early, each with why.
+fn cuts(whole: &Folder) -> Vec<String> {
+    let lines = whole.logs.iter().flat_map(|log| {
+        let id = log.id;
+        log.lines.iter().map(move |line| (id, &line.line.kind))
+    });
+    let cuts = lines.filter_map(|(id, kind)| match kind {
+        Kind::Cut(cut) => Some(format!("{id}: {}", cut.why)),
+        _ => None,
+    });
+    cuts.collect()
+}
+
 /// Every generation `whole` holds passes every check, and they are
 /// `generations`, in order, each with no departure, however its Core and its
 /// readers ended; the replay writes no dump.
@@ -180,6 +193,9 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
         let killed = listener.expect("it opens").terminate(KILLED);
         killed.expect("the listener ends");
         guardian.expect("decision=Exited(");
+        // Core alone holds a killed reader's ring, and saves its last lines on
+        // its dump thread: a Core that crashes before it has loses them.
+        guardian.expect_once("the rest of a process's log was saved");
         inject(&names, InjectedFault::Crash);
         let ended = guardian.expect("Core exited abnormally");
         assert!(ended.contains("Crashed(3221225477)"), "{ended}");
@@ -199,6 +215,7 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
     assert!(bytes.starts_with(b"MDMP"), "it is no minidump");
     assert_eq!(names.dumps(), Vec::<String>::new());
 
+    assert_eq!(cuts(&whole), Vec::<String>::new());
     assert_eq!(ended(&whole, is_core), (1, 1));
     let (clean, killed) = ended(&whole, is_reader);
     assert!(clean > 0, "the second Core's readers");
@@ -246,14 +263,7 @@ fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() 
         guardian.expect_once(" core-2 info processes [-] Core is ready");
     });
     let whole = loaded(&folder);
-    let cuts = whole.logs.iter().flat_map(|log| {
-        let cuts = log.lines.iter().filter_map(|line| match &line.line.kind {
-            Kind::Cut(cut) => Some(format!("{}: {cut:?}", log.id)),
-            _ => None,
-        });
-        cuts.collect::<Vec<_>>()
-    });
-    assert_eq!(cuts.collect::<Vec<_>>(), Vec::<String>::new());
+    assert_eq!(cuts(&whole), Vec::<String>::new());
     assert_eq!(ended(&whole, is_core), (1, 1));
     let readers = whole.logs.iter().filter(|log| is_reader(&log.id)).count();
     assert_eq!(
