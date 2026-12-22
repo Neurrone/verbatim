@@ -196,7 +196,7 @@ pub trait HandOff: Serialize { fn route(&self) -> Route; }
 
 `load_dump_folder` gives one outcome for each section, and fails only if `dump.json` does not read:
 
-`Loaded(Dumped)`, `Rejected(LoadError)`, `NotCopied(why)`, `NotBegun`.
+`Loaded(Log)`, `Rejected(LoadError)`, `NotCopied(why)`, `NotBegun`.
 
 - A reader's bad ring does not lose Core's log. Tests assert that no section is `Rejected` or `NotCopied`.
 - Each kind of dump keeps its 2 newest, with no limit on their size (Dickson, 2026-12-21): `verbatim_recording::dump::KEPT`. A dump's minidump counts with it ([crash dumps](crash-dumps.md), section 6); the guardian's dumps of Core and Core's own are two kinds, counted apart.

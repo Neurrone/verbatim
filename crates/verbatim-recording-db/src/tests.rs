@@ -12,7 +12,7 @@ use verbatim_recording::files::Disk;
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, Json, Pass};
-use verbatim_recording::load::{Ending, Folder, LoadError};
+use verbatim_recording::load::{Ending, Folder, Lacks, LoadError};
 use verbatim_recording::markers::{Did, MARKERS, Marker, MarkerFault, MarkersError};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _};
@@ -325,6 +325,37 @@ fn a_broken_row_fails_the_load() {
         load(&folder.path().join("missing.sqlite")),
         Err(LoadDbError::Database(_))
     ));
+}
+
+/// A log that begins in its process's mid-run is sealed with what it lacks and
+/// reads back with it; without its row, or with one that is no count, the load
+/// fails, since the lines' numbers alone may not say what is gone.
+#[test]
+fn a_log_begun_in_mid_run_keeps_what_it_lacks() {
+    let folder = TempFolder::new("recording-db-lacks");
+    let memory = Memory::start(core(9)).unwrap();
+    memory.recorder.clock(1);
+    memory.recorder.quits();
+    let mut log = memory.log().unwrap();
+    let first = NonZeroU64::new(3).unwrap();
+    log.lacks = Some(Lacks { first, count: 5 });
+    for line in log.lines.iter_mut().filter(|line| line.n >= first) {
+        line.n = line.n.saturating_add(5);
+    }
+    let whole = verbatim_recording::finalize::Recorded { log, short: None };
+    let log = finalize(whole, Exit::Code(0), 9).log;
+    let logs = Folder { logs: vec![log] };
+    let path = seal_folder(folder.path(), &logs).unwrap();
+    assert_eq!(load(&path).unwrap(), logs);
+    let db = Connection::open(&path).unwrap();
+    for (sql, why) in [
+        ("UPDATE lacks SET count = -1", "no line's number and count"),
+        ("DELETE FROM lacks", "the loader numbers it 3"),
+    ] {
+        assert_eq!(db.execute(sql, []).unwrap(), 1, "{sql}");
+        let refused = load(&path).unwrap_err().to_string();
+        assert!(refused.contains(why), "{refused}");
+    }
 }
 
 /// A call's arguments are split from its content by its kind, and only

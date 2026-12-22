@@ -31,8 +31,8 @@ pub enum SealError {
     SentTwice(PipePlace),
     /// A pipe message was received at one place twice.
     ReceivedTwice(PipePlace),
-    /// A message was received with no `send` line in its sender's log, which
-    /// holds a later one or is not cut.
+    /// A message was received with no `send` line in its sender's log, which was
+    /// neither cut before it nor, a reader's, begun after it.
     Unsent {
         /// The receiver.
         log: LogId,
@@ -163,13 +163,21 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
                 waits.insert((index, place), send);
                 continue;
             }
-            // One sent after its sender's log was cut, or by a process that was
-            // not recorded, lacks its `send`.
-            let later = sends.range(at..).next().map(|(later, _)| later.pipe);
+            // One sent after its sender's log was cut, by a process that was not
+            // recorded, or by a reader before its log began lacks its `send`.
+            // Core begins to record before it has any reader do so.
+            let on_pipe = |held: &PipePlace| held.pipe == at.pipe;
+            let later = sends.range(at..).next().is_some_and(|(at, _)| on_pipe(at));
+            let earlier = sends
+                .range(..at)
+                .next_back()
+                .is_some_and(|(at, _)| on_pipe(at));
             let cut =
                 |log: &Log| (log.lines.iter()).any(|line| matches!(line.line.kind, Kind::Cut(_)));
             let sender = (folder.logs.iter()).find(|other| is_end(other.id, at, true));
-            if sender.is_some_and(|sender| later == Some(at.pipe) || !cut(sender)) {
+            let before =
+                |sender: &Log| at.pipe.dir == Dir::ToCore && sender.lacks.is_some() && !earlier;
+            if sender.is_some_and(|sender| !before(sender) && (later || !cut(sender))) {
                 return Err(SealError::Unsent {
                     log: log.id,
                     n: numbered.n,

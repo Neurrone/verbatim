@@ -409,6 +409,7 @@ impl Recorder {
                 written_at: None,
                 threads: Vec::new(),
                 checkpoints: None,
+                copied_from: None,
             }),
         );
         match log.first_lines(&process, (&thread, starting)) {
@@ -636,6 +637,18 @@ impl Recorder {
                 )));
                 None
             }
+        }
+    }
+
+    /// Has the file of a recording begun in mid-run, whose copying of this log's
+    /// ring has just begun, hold every line from the next one on. The take of a
+    /// line written before makes a checkpoint due, since no replay can start
+    /// before a take whose content the file lacks: one for what this process
+    /// posts itself before its copying begins, and at most one more for each
+    /// thread that has written such a line and not yet posted it.
+    pub fn copied_from_here(&self) {
+        if let Self::On(log) = self {
+            log.copied_from_here();
         }
     }
 

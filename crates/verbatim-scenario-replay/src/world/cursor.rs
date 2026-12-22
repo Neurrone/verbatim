@@ -132,6 +132,15 @@ impl Cursor {
         true
     }
 
+    /// Goes on past its thread's last turn, and past any part written after it.
+    pub(super) fn go_on(&mut self) {
+        while let Some((_, line)) = self.ahead()
+            && matches!(line.kind, Kind::Checkpoint(_))
+        {
+            self.at = self.at.saturating_add(1);
+        }
+    }
+
     /// Passes over the next line where it is one that no replayed code makes,
     /// or that closes the span: a part, its callback's `ended`, or its panic.
     fn closed(&mut self) -> bool {

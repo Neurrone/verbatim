@@ -48,9 +48,9 @@ use crate::line::{Exit, Header, HeaderLine, Kind, Line, VERSION};
 use crate::markers::MARKERS;
 
 use check::check;
-pub use dump::{Dumped, Overwritten, Section, load_dump, load_dump_folder};
+pub use dump::{Section, load_dump, load_dump_folder};
 pub use frames::{FramesLog, frames_logs, load_frames, load_recorded, process_of};
-pub use start::{Unusable, start_points, usable};
+pub use start::{Unusable, start_points, startless, usable};
 
 /// One process's log, loaded.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +59,9 @@ pub struct Log {
     pub id: LogId,
     /// Its header.
     pub header: Header,
+    /// What it lacks after its process's first lines; none where it holds
+    /// every line from its process's start.
+    pub lacks: Option<Lacks>,
     /// Its lines in order, each with its number.
     pub lines: Vec<Numbered>,
     /// How it ended.
@@ -66,6 +69,19 @@ pub struct Log {
     /// The blobs its lines name, each read from its store once and found
     /// good, by hash.
     pub blobs: BTreeMap<Hash, Arc<[u8]>>,
+}
+
+/// What a log lacks between its process's first lines, which every ring keeps
+/// ([`crate::ring`]), and the rest it holds: what a dumped ring had
+/// overwritten, or what was written before a recording began in mid-run. They
+/// count as lost, as after a `gap`, though no line stands for them: a `gap`
+/// line takes a number, and every number here is a line's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lacks {
+    /// The number after the last of the first lines.
+    pub first: NonZeroU64,
+    /// How many lines: 0 where only blobs are lacking.
+    pub count: u64,
 }
 
 /// A line with its number in its process's log.
@@ -95,7 +111,10 @@ pub enum Ending {
 /// whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Cuts {
-    /// It is refused: a sealed recording's.
+    /// It is refused: a sealed recording's, but for one before the first root
+    /// part of a log that lacks lines, whose blob they may have named or come
+    /// after: a blob is written just before its line, and no checkpoint comes
+    /// between.
     Refused,
     /// The line is kept, and no replay starts at or before it
     /// ([`usable`]): a ring's window, whose blob frames the ring may have
@@ -269,7 +288,7 @@ pub fn load_log(id: LogId, text: &[u8], store: &BTreeMap<Hash, Vec<u8>>) -> Resu
             })
         })
         .collect::<Result<_, _>>()?;
-    check(id, header, lines, store, Cuts::Kept, None)
+    check(id, header, None, lines, (store, Cuts::Kept))
 }
 
 /// A recording's logs, in the order of their ids.
@@ -280,8 +299,8 @@ pub struct Folder {
 }
 
 /// Loads `id`'s log from a sealed recording: its `lines` in order, each
-/// numbered by the loader as a log's are, under the recording's `header`,
-/// their blobs read from `store`, which must hold every blob a line names
+/// numbered by the loader as a log's are, under the recording's `header`, after
+/// what it `lacks`, their blobs read from `store`, which must hold every blob a line names
 /// whole.
 ///
 /// # Errors
@@ -292,10 +311,11 @@ pub struct Folder {
 pub fn load_sealed_log(
     id: LogId,
     header: Header,
+    lacks: Option<Lacks>,
     lines: Vec<Line>,
     store: &BTreeMap<Hash, Vec<u8>>,
 ) -> Result<Log, LoadError> {
-    let log = check(id, header, lines, store, Cuts::Refused, None)?;
+    let log = check(id, header, lacks, lines, (store, Cuts::Refused))?;
     let whole = |line: &Numbered| !matches!(line.line.kind, Kind::Gap(_) | Kind::Cut(_));
     let quits = |line: &Numbered| matches!(line.line.kind, Kind::Stopped(_));
     let why = match log.ending {

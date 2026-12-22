@@ -9,7 +9,7 @@ use std::sync::atomic::AtomicU64;
 
 use super::{CORE, section};
 use crate::line::Kind;
-use crate::load::{Dumped, Log, Numbered, load_dump};
+use crate::load::{Log, Numbered, load_dump};
 use crate::memory::Memory;
 use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Store, hash_of};
@@ -35,19 +35,12 @@ const START: u64 = 2;
 type Seen = std::collections::BTreeSet<&'static str>;
 
 /// The loaded log, and the numbers counted overwritten below the window
-/// as their first and count, from `dumped`.
-fn loaded(dumped: Dumped) -> (Log, bool, Option<(u64, u64)>) {
-    match dumped {
-        Dumped::FromStart(log) => (log, false, None),
-        Dumped::NoWholeCheckpoint { log, overwritten }
-        | Dumped::FromCheckpoint {
-            log, overwritten, ..
-        } => (
-            log,
-            true,
-            overwritten.map(|skipped| (skipped.first.get(), skipped.count.get())),
-        ),
-    }
+/// as their first and count, from `log`: none where only blobs were.
+fn loaded(log: Log) -> (Log, bool, Option<(u64, u64)>) {
+    let lacks = log.lacks;
+    let hole = lacks.filter(|lacks| lacks.count > 0);
+    let hole = hole.map(|lacks| (lacks.first.get(), lacks.count));
+    (log, lacks.is_some(), hole)
 }
 
 /// Writes `steps` steps: a clock line each, a blob before the first and every fifth after it, and

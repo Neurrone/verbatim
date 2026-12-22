@@ -14,7 +14,10 @@ use verbatim_windows_calls::api::{
 
 use super::*;
 use crate::api_tests::Fake;
-use crate::line::{Backtrace, CoreStop, Due, Ended, Halt, Over, PanicCatch, StopWhy, Take};
+use crate::line::{
+    Backtrace, CoreStop, Due, End, Ended, Exit, Halt, Over, PanicCatch, StopWhy, Take,
+};
+use crate::load::{Lacks, Numbered, load_sealed_log};
 use crate::memory::Memory;
 use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Carrier, Waits, carrier};
@@ -425,4 +428,44 @@ fn the_loader_holds_a_callback_to_its_span() {
     assert_ne!(elsewhere, good);
     let error = format!("{:?}", memory.load_text(&elsewhere).unwrap_err());
     assert!(error.contains("not the call its thread is in"), "{error}");
+}
+
+/// A callback's `ended` line in a log that lacks its `delivered`, as one begun in
+/// mid-run may, is the close of a span begun before the log; one that names a line
+/// the log does not lack, and that its thread is not in, is refused there too.
+#[test]
+fn a_close_in_a_log_begun_in_mid_run_names_a_line_it_lacks() {
+    let memory = Memory::start(READER).unwrap();
+    let _registered = heard_by(&memory, |_| Ok(()));
+    focused();
+    let good = String::from_utf8(memory.bytes()).unwrap();
+    let mut log = memory.load_text(&good).unwrap();
+    let is_ended = |line: &Numbered| matches!(line.line.kind, Kind::Ended(_));
+    let ended = log.lines.iter().position(is_ended).unwrap();
+    let mut end = log.lines[ended].clone();
+    end.line.th = Origin::Finalizer;
+    end.line.kind = Kind::End(End {
+        exit: Exit::Unknown,
+    });
+    log.lines.truncate(ended + 1);
+    log.lines.push(end);
+    let load = |delivered: NonZeroU64| {
+        let mut lines: Vec<Line> = log.lines.iter().map(|line| line.line.clone()).collect();
+        lines[ended].kind = Kind::Ended(Ended { delivered });
+        // It holds its process's first two lines, then from the `ended` on.
+        lines.drain(2..ended);
+        let lacks = Some(Lacks {
+            first: NonZeroU64::new(3).unwrap(),
+            count: log.lines[ended].n.get() - 3,
+        });
+        load_sealed_log(READER, log.header.clone(), lacks, lines, &empty())
+    };
+    let Kind::Ended(Ended { delivered }) = log.lines[ended].line.kind else {
+        panic!("its `ended` line");
+    };
+    load(delivered).unwrap();
+    for held in [NonZeroU64::MIN, NonZeroU64::MAX] {
+        let error = format!("{:?}", load(held).unwrap_err());
+        assert!(error.contains("which its thread is not in"), "{error}");
+    }
 }

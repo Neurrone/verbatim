@@ -3,7 +3,7 @@
 //! held whole.
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
 use verbatim_test_temp::TempFolder;
@@ -11,9 +11,10 @@ use verbatim_test_temp::TempFolder;
 use crate::blob::{BlobRef, Hash};
 use crate::files::Disk;
 use crate::ids::LogId;
-use crate::load::{LoadError, load_log, load_sealed_log};
+use crate::load::{Lacks, LoadError, load_log, load_sealed_log};
 use crate::memory::{Memory, MemoryStore};
 use crate::recorder::hash_of;
+use crate::recorder::testing::TestLines as _;
 use crate::start::FileRead;
 use crate::utf16::Utf16;
 use verbatim_windows_calls::api::{FilesApi, Recorded};
@@ -109,7 +110,8 @@ fn a_failed_store_stops_recording_and_names_nothing() {
 
 /// A line naming a blob that the store lacks, or whose bytes do not hash to
 /// its name, is kept in a ring's log, which then holds no such blob, and
-/// refused in a sealed one.
+/// refused in a sealed one, but for one before the first root part of a log that
+/// begins in mid-run.
 #[test]
 fn a_line_naming_a_blob_not_held_whole_is_kept_or_refused() {
     let folder = TempFolder::new("blob-rule");
@@ -118,20 +120,30 @@ fn a_line_naming_a_blob_not_held_whole_is_kept_or_refused() {
     let hash = hash_of(b"abc");
     let bytes = memory.bytes();
     let id = core(3);
-    let sealed = |store: &BTreeMap<Hash, Vec<u8>>| {
-        let log = load_log(id, &bytes, store).unwrap();
+    let sealed = |bytes: &[u8], lacks, store: &BTreeMap<Hash, Vec<u8>>| {
+        let log = load_log(id, bytes, store).unwrap();
         let log = crate::finalize::Recorded { log, short: None };
         let log = crate::finalize::finalize(log, crate::line::Exit::Unknown, u64::MAX).log;
         let lines = log.lines.into_iter().map(|line| line.line).collect();
-        load_sealed_log(id, log.header, lines, store)
+        load_sealed_log(id, log.header, lacks, lines, store)
     };
     let whole = memory.store().blobs();
-    assert_eq!(sealed(&whole).unwrap().blobs.len(), 1);
+    assert_eq!(sealed(&bytes, None, &whole).unwrap().blobs.len(), 1);
     for store in [BTreeMap::new(), [(hash, b"abd".to_vec())].into()] {
         let log = load_log(id, &bytes, &store).unwrap();
         assert_eq!((log.lines.len(), log.blobs.len()), (4, 0));
         assert!(
-            matches!(sealed(&store), Err(LoadError::Rule { why, .. }) if why.contains("does not hold whole"))
+            matches!(sealed(&bytes, None, &store), Err(LoadError::Rule { why, .. }) if why.contains("does not hold whole"))
         );
     }
+    let lacks = Some(Lacks {
+        first: NonZeroU64::new(3).unwrap(),
+        count: 0,
+    });
+    let nothing = BTreeMap::new();
+    assert!(sealed(&bytes, lacks, &nothing).is_ok());
+    memory.recorder.root_part(Vec::new()).unwrap();
+    assert!(sealed(&memory.bytes(), lacks, &nothing).is_ok());
+    let _read = read(&memory, folder.path(), "b.wav", b"abc");
+    assert!(sealed(&memory.bytes(), lacks, &nothing).is_err());
 }

@@ -17,7 +17,7 @@ use crate::line::{
     Apartment, Backtrace, Clock, Header, Kind, PanicCatch, ProcessStart, Profile, ThreadRole,
     ThreadStart, VERSION, VideoStart, Windows,
 };
-use crate::load::{Dumped, LoadError, Log, load_dump};
+use crate::load::{LoadError, Log, load_dump};
 use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Recorder, Sink, Store, Waits};
 use crate::start::{CoreStart, FileRead, Start};
@@ -97,7 +97,7 @@ fn started(
 }
 
 /// The section's dump loaded.
-fn dumped(section: &[AtomicU64]) -> Result<Dumped, LoadError> {
+fn dumped(section: &[AtomicU64]) -> Result<Log, LoadError> {
     load_dump(CORE, &copy(section).bytes())
 }
 
@@ -159,9 +159,8 @@ fn a_ring_loads_as_the_log_its_recorder_wrote() {
     recorder.clock(5);
     assert_eq!(recorder.take(stamped), 7);
     recorder.input();
-    let Dumped::FromStart(log) = dumped(&section).unwrap() else {
-        panic!("an unwrapped ring replays from its start");
-    };
+    let log = dumped(&section).unwrap();
+    assert_eq!(log.lacks, None, "an unwrapped ring replays from its start");
     assert_eq!(log.header, header());
     let kinds: Vec<&str> = log.lines.iter().map(|line| line.line.kind.name()).collect();
     assert_eq!(
@@ -223,22 +222,16 @@ fn a_wrapped_ring_loads_its_window_after_the_overwritten_numbers() {
         for us in 1..=lines {
             recorder.clock(us);
         }
-        let (log, overwritten) = match dumped(&section).unwrap() {
-            Dumped::FromStart(log) => (log, None),
-            Dumped::NoWholeCheckpoint { log, overwritten }
-            | Dumped::FromCheckpoint {
-                log, overwritten, ..
-            } => (log, overwritten),
-        };
+        let log = dumped(&section).unwrap();
         let kinds = after_start(&log);
-        if let Some(overwritten) = overwritten {
-            assert_eq!(overwritten.first.get(), 3, "after the start region");
+        if let Some(lacks) = log.lacks {
+            assert_eq!(lacks.first.get(), 3, "after the start region");
             assert_eq!(
                 kinds[0].0,
-                3 + overwritten.count.get(),
+                3 + lacks.count,
                 "the window's first line follows the numbers counted"
             );
-            counted.push(overwritten.count.get());
+            counted.push(lacks.count);
         } else {
             assert_eq!(kinds.len(), usize::try_from(lines).unwrap());
         }
@@ -279,11 +272,8 @@ fn a_window_without_a_clones_copy_names_its_object() {
     }
     api.created(&clone).unwrap().unwrap();
     drop(clone);
-    let (Dumped::NoWholeCheckpoint { log, .. } | Dumped::FromCheckpoint { log, .. }) =
-        dumped(&section).unwrap()
-    else {
-        panic!("a wrapped ring");
-    };
+    let log = dumped(&section).unwrap();
+    assert!(log.lacks.is_some(), "a wrapped ring");
     let object = process.id().unwrap();
     let mut named = Vec::new();
     for (_, kind) in after_start(&log) {
@@ -325,11 +315,7 @@ fn a_wrapped_window_may_begin_at_the_recorders_own_gap() {
         if !window.from_start && first.is_some_and(|text| text.windows(4).any(|w| w == b"\"gp\"")) {
             began_at_a_gap += 1;
         }
-        let log = match load_dump(CORE, &copied.bytes()).unwrap() {
-            Dumped::FromStart(log)
-            | Dumped::NoWholeCheckpoint { log, .. }
-            | Dumped::FromCheckpoint { log, .. } => log,
-        };
+        let log = load_dump(CORE, &copied.bytes()).unwrap();
         let mut last = None;
         for (n, kind) in after_start(&log) {
             if let Kind::Clock(Clock { us }) = kind {
@@ -352,9 +338,8 @@ fn a_line_longer_than_the_ring_is_lost_as_a_gap() {
     let (recorder, section) = traced(640, 64);
     let stamped = recorder.send(Route::CoreInbox, "x".repeat(8192));
     recorder.take(stamped);
-    let Dumped::FromStart(log) = dumped(&section).unwrap() else {
-        panic!("no frame was overwritten");
-    };
+    let log = dumped(&section).unwrap();
+    assert_eq!(log.lacks, None, "no frame was overwritten");
     let kinds: Vec<(u64, &str)> = log
         .lines
         .iter()
@@ -378,16 +363,12 @@ fn a_writer_stopped_after_reserving_hides_the_bytes_it_claimed() {
     // A frame claimed past `written`, its `written` never stored: the
     // bytes it claimed overwrote the oldest frames but the newest two.
     copy.image[RESERVED] = written + layout(&copy).capacity_bytes() - 2 * one - 8;
-    let Dumped::NoWholeCheckpoint { log, overwritten } =
-        load_dump(CORE, &bytes(&copy.image)).unwrap()
-    else {
-        panic!("the claimed bytes overwrote the oldest frames");
-    };
+    let log = load_dump(CORE, &bytes(&copy.image)).unwrap();
     let numbers: Vec<u64> = after_start(&log).iter().map(|(n, _)| *n).collect();
     assert_eq!(numbers, [6, 7], "the newest two lines");
-    let overwritten = overwritten.unwrap();
+    let lacks = log.lacks.unwrap();
     assert_eq!(
-        (overwritten.first.get(), overwritten.count.get()),
+        (lacks.first.get(), lacks.count),
         (3, 3),
         "lines 3 to 5 overwritten"
     );
@@ -471,9 +452,8 @@ fn a_panic_line_names_its_threads_last_input_and_its_slot_holds_it() {
     recorder.take(stamped);
     recorder.clock(9);
     panic(&recorder);
-    let Dumped::FromStart(log) = dumped(&section).unwrap() else {
-        panic!("no frame was overwritten");
-    };
+    let log = dumped(&section).unwrap();
+    assert_eq!(log.lacks, None, "no frame was overwritten");
     let panics: Vec<(u64, Option<NonZeroU64>)> = log
         .lines
         .iter()

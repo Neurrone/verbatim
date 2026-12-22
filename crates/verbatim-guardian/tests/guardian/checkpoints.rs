@@ -279,7 +279,12 @@ fn a_dump_with_two_readers_sections_unusable_replays_the_rest() {
     spoil(&folder, damaged, true);
     spoil(&folder, uncopied, false);
     let checked = check_dump(&folder).expect("Core's section alone refuses a dump");
-    let not_run: BTreeSet<LogId> = checked.not_run.iter().map(|each| each.reader).collect();
+    let not_run: BTreeSet<LogId> = checked
+        .checked
+        .not_run
+        .iter()
+        .map(|each| each.reader)
+        .collect();
     assert_eq!(not_run, BTreeSet::from(spoiled));
     let listed = checked.checked.outcome.expect("the rest replays");
     assert_eq!(listed.departures, Vec::<String>::new());

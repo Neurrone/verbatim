@@ -203,6 +203,16 @@ fn write(
             "INSERT INTO log (id, name) VALUES (?1, ?2)",
             params![number, log.id.to_string()],
         )?;
+        if let Some(lacks) = log.lacks {
+            tx.execute(
+                "INSERT INTO lacks (log, first, count) VALUES (?1, ?2, ?3)",
+                params![
+                    number,
+                    int(lacks.first.get(), "a line's number")?,
+                    int(lacks.count, "a count of lines")?
+                ],
+            )?;
+        }
         write_log(&tx, &mut distinct, number, log, places)?;
     }
     let mut blobs: BTreeMap<String, &[u8]> = BTreeMap::new();

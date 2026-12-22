@@ -433,6 +433,38 @@ fn an_item_of_the_shells_own_steps_only_what_the_reducer_is_told() {
     assert_eq!(seen, ["unwatch 7"]);
 }
 
+/// Finalizing a recording reads the readers that ran as it began from the state
+/// of Core's root part, but for one that Core had closed.
+#[test]
+fn a_root_part_names_its_readers_logs_to_finalizing() {
+    use crate::checkpoint::{ChildFacts, ShellFacts, root_state};
+    use verbatim_recording::ids::{LogId, ReaderRole};
+
+    let one = std::num::NonZeroU32::MIN;
+    let child = |pid, closed| ChildFacts {
+        generation: generation(),
+        log: LogId::Reader {
+            role: ReaderRole::Outpost,
+            pid: std::num::NonZeroU32::new(pid).expect("not zero"),
+            generation: one,
+            peer: generation().0.0,
+        },
+        next: one,
+        closed,
+    };
+    let (open, closed) = (child(7, false), child(8, true));
+    let runs = open.log;
+    let state = root_state(
+        &verbatim_core_rewrite::Saved::from_text(r#"{"core":1}"#.to_owned()),
+        ShellFacts {
+            children: vec![open, closed],
+            ignored: &crate::start::Ignored::<u32>::none(),
+        },
+    )
+    .expect("written");
+    assert_eq!(verbatim_recording::finalize::children(state.text()), [runs]);
+}
+
 /// Finalizing a recording reads a launch's item by its text alone, so it knows
 /// each reader Core launched: the item is written as it reads it.
 #[test]

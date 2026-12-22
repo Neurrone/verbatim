@@ -51,5 +51,5 @@ fn finalizing_adds_a_logs_end_and_where_it_is_short_why() {
     );
     assert_eq!(kinds(&log)[2..], [(3, "clock"), (4, "cut"), (5, "end")]);
     let lines = log.lines.into_iter().map(|line| line.line).collect();
-    load_sealed_log(core, log.header, lines, &empty()).unwrap();
+    load_sealed_log(core, log.header, None, lines, &empty()).unwrap();
 }

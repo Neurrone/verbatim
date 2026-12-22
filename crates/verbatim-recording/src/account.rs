@@ -67,9 +67,15 @@ pub enum Outcome {
     Finalized {
         /// Why it ends before its process did; none for a whole one.
         short: Option<String>,
+        /// How many lines its process wrote before its recording began in
+        /// mid-run; none where it was recorded from its start.
+        before: Option<u64>,
         /// Its process's exit.
         exit: String,
     },
+    /// It holds no line of its own: its process, whose recording began in
+    /// mid-run, wrote none after, so how many it wrote before is not known.
+    Empty,
     /// It has none: its process, which another log or a file of its names, could
     /// not begin it, or ended before its start was written.
     NotRecorded,
@@ -165,7 +171,7 @@ pub struct Skipped {
 }
 
 impl Account {
-    /// What went wrong, for a checker: each log short, missing, left or refused, a seal
+    /// What went wrong, for a checker: each log short, empty, missing, left or refused, a seal
     /// that failed, a file left over and, at `video`, a join that failed or joined no sound.
     #[must_use]
     pub fn problems(&self, video: bool) -> Vec<String> {
@@ -183,6 +189,9 @@ impl Account {
                             short: Some(why), ..
                         } => {
                             problems.push(format!("the recording cut {}: {why}", log.log));
+                        }
+                        Outcome::Empty => {
+                            problems.push(format!("the recording's log of {} is empty", log.log));
                         }
                         Outcome::NotRecorded => {
                             problems.push(format!("the recording holds no log of {}", log.log));
@@ -248,6 +257,7 @@ mod tests {
         let clean = account(
             Outcome::Finalized {
                 short: None,
+                before: None,
                 exit: "Code(0)".to_owned(),
             },
             Seal::Sealed(Sealed::Clean("x".to_owned())),
@@ -263,10 +273,12 @@ mod tests {
             (
                 Outcome::Finalized {
                     short: Some("early".to_owned()),
+                    before: Some(7),
                     exit: "Unknown".to_owned(),
                 },
                 "the recording cut core-1-1: early",
             ),
+            (Outcome::Empty, "the recording's log of core-1-1 is empty"),
             (
                 Outcome::NotRecorded,
                 "the recording holds no log of core-1-1",

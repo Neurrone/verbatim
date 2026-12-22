@@ -376,7 +376,7 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
         panic!("its log: {recorded:?}");
     };
     // The process may stay long enough for its copier to copy its last line.
-    let last = log.log().lines.last().expect("a line");
+    let last = log.lines.last().expect("a line");
     let quit = matches!(last.line.kind, Kind::Stopped(_));
     assert_eq!(short.is_none(), quit, "{short:?}: {last:?}");
 }

@@ -10,8 +10,8 @@ use super::blobs::Blobs;
 use super::given::Given;
 use super::parts::Parts;
 use super::queues::Queues;
-use super::spans::Spans;
-use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten};
+use super::spans::{Spans, is_lost};
+use super::{Cuts, Ending, Lacks, LoadError, Log, Numbered};
 use crate::blob::Hash;
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{Exit, Header, Kind, Line, Origin, Release, Returned, Take, Typed};
@@ -101,28 +101,28 @@ impl Threads {
     }
 }
 
-/// Skips a dump's `overwritten` numbers where they begin, at `next`, and
-/// counts them lost; none when they run past the last number.
+/// Skips the numbers of the lines a log `lacks` where they begin, at `next`,
+/// and counts them lost; none when they run past the last number.
 fn skip(
-    overwritten: &mut Option<Overwritten>,
+    lacks: &mut Option<Lacks>,
     next: &mut NonZeroU64,
     lost: &mut Vec<(NonZeroU64, NonZeroU64)>,
 ) -> Option<()> {
-    if let Some(skipped) = overwritten.take_if(|skipped| skipped.first == *next) {
-        *next = next.checked_add(skipped.count.get())?;
+    if let Some(skipped) = lacks.take_if(|skipped| skipped.first == *next) {
+        *next = next.checked_add(skipped.count)?;
         lost.push((skipped.first, *next));
     }
     Some(())
 }
 
-/// The number of a line of `kind` in `id`'s log, the next after a dump's
-/// `overwritten` numbers and the lines its own `gap` counts, which go in
+/// The number of a line of `kind` in `id`'s log, the next after those
+/// of the lines it `lacks` and the lines its own `gap` counts, which go in
 /// `lost`; `next` moves past it.
 fn number_of(
     id: LogId,
     kind: &Kind,
-    (overwritten, next, lost): (
-        &mut Option<Overwritten>,
+    (lacks, next, lost): (
+        &mut Option<Lacks>,
         &mut NonZeroU64,
         &mut Vec<(NonZeroU64, NonZeroU64)>,
     ),
@@ -132,7 +132,7 @@ fn number_of(
         n: at,
         why: "the line is numbered past the last number".to_owned(),
     };
-    skip(overwritten, next, lost).ok_or_else(|| past(*next))?;
+    skip(lacks, next, lost).ok_or_else(|| past(*next))?;
     if let Kind::Gap(gap) = kind {
         let first = *next;
         *next = next
@@ -146,15 +146,14 @@ fn number_of(
 }
 
 /// Numbers `lines` as `id`'s process numbered them, and holds them to the
-/// format's rules; a dump's window's `overwritten` numbers are
-/// skipped where they begin, and counted lost as a `gap`'s are.
+/// format's rules; the numbers of the lines it `lacks` are skipped where they
+/// begin, and counted lost as a `gap`'s are.
 pub(super) fn check(
     id: LogId,
     header: Header,
+    lacks: Option<Lacks>,
     lines: Vec<Line>,
-    store: &BTreeMap<Hash, Vec<u8>>,
-    cuts: Cuts,
-    mut overwritten: Option<Overwritten>,
+    (store, cuts): (&BTreeMap<Hash, Vec<u8>>, Cuts),
 ) -> Result<Log, LoadError> {
     let mut numbered = Vec::with_capacity(lines.len());
     let mut threads = Threads::default();
@@ -165,6 +164,7 @@ pub(super) fn check(
     let mut ended: Option<Exit> = None;
     let mut stopped = false;
     let mut next = NonZeroU64::MIN;
+    let mut skipped = lacks;
     let mut blobs = Blobs {
         store,
         good: BTreeMap::new(),
@@ -172,9 +172,9 @@ pub(super) fn check(
     let mut parts = Parts::default();
     let mut spans = Spans::default();
     for line in lines {
-        let n = number_of(id, &line.kind, (&mut overwritten, &mut next, &mut lost))?;
+        let n = number_of(id, &line.kind, (&mut skipped, &mut next, &mut lost))?;
         let rule = |why: String| LoadError::Rule { log: id, n, why };
-        let lost_there = |at: NonZeroU64| lost.iter().any(|&(from, to)| from <= at && at < to);
+        let lost_there = |at: NonZeroU64| is_lost(&lost, at);
         if line.p != id {
             return Err(rule(format!("a line of {} in {id}'s log", line.p)));
         }
@@ -182,7 +182,8 @@ pub(super) fn check(
             return Err(rule("a line after the log's end".to_owned()));
         }
         // A line kept: `usable` finds it from the log's blobs.
-        if let (Some(hash), Cuts::Refused) = (blobs.first_bad(&line.kind, &typed, &rule)?, cuts) {
+        let kept = cuts == Cuts::Kept || lacks.is_some() && !parts.any_root();
+        if let (Some(hash), false) = (blobs.first_bad(&line.kind, &typed, &rule)?, kept) {
             return Err(rule(format!(
                 "the line names the blob {hash}, which its store does not hold whole"
             )));
@@ -206,7 +207,7 @@ pub(super) fn check(
         }
         // Lines lost before this one, its own gap's included.
         let gapped = !lost.is_empty();
-        (spans.line(thread, (n, &line), lost.len())).map_err(rule)?;
+        (spans.line(thread, (n, &line), &lost)).map_err(rule)?;
         queues.line((n, thread), &line.kind, lost.len());
         match &line.kind {
             Kind::Thread(start) => {
@@ -316,6 +317,7 @@ pub(super) fn check(
     Ok(Log {
         id,
         header,
+        lacks,
         lines: numbered,
         ending,
         blobs: blobs.good,

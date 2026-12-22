@@ -171,9 +171,12 @@ fn replays(names: &Names, whole: Folder, generations: &[u32]) {
         let Checked {
             generation,
             readers,
+            base,
+            not_run,
             outcome,
         } = part;
         assert!(readers > 0, "Core {generation} had readers");
+        assert_eq!((base, not_run), (None, Vec::new()), "Core {generation}");
         let listed = outcome.unwrap_or_else(|failed| panic!("Core {generation}: {failed}"));
         let notes = listed.notes.iter().map(ToString::to_string);
         eprintln!("Core {generation}: {:#?}", notes.collect::<Vec<_>>());

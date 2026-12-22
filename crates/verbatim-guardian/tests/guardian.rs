@@ -69,6 +69,10 @@ mod recorded;
 #[path = "guardian/removed.rs"]
 mod removed;
 
+/// Recordings of a run that begin in the middle of it.
+#[path = "guardian/mid_run.rs"]
+mod mid_run;
+
 /// Whether a recorded run is kept as its scenario's recording.
 #[path = "guardian/kept.rs"]
 mod kept;

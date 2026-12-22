@@ -166,7 +166,7 @@ fn recorder_over(section: &Section) -> Recorder {
     .unwrap()
 }
 
-/// The median time of a line, short and of a [`Message`], in batches of 32
+/// The median time of a line, short, of a [`Message`] and a take, in batches of 32
 /// about as far apart as a flood's, without a copier and with the product's.
 #[test]
 #[ignore = "a measurement, run by hand in a release build"]
@@ -188,21 +188,27 @@ fn measure_a_line_while_it_is_copied() {
                 assert!(copier.as_ref().is_none_or(|copier| copier.finish(BOUND)));
             }
         }
-        let mut times = [Vec::new(), Vec::new()];
-        for batch in 0..6_000 {
+        let mut times = [Vec::new(), Vec::new(), Vec::new()];
+        for batch in 0..9_000 {
             let paced = Instant::now();
             while paced.elapsed() < Duration::from_micros(640) {}
+            let taken = if batch % 3 == 2 { 32 } else { 0 };
+            let sent: Vec<_> = (0..taken)
+                .map(|step| recorder.send(Route::CoreInbox, step))
+                .collect();
             let started = Instant::now();
-            for step in 0..32 {
-                if batch % 2 == 0 {
-                    recorder.clock(step);
-                } else {
+            match batch % 3 {
+                0 => (0..32).for_each(|step| recorder.clock(step)),
+                1 => (0..32).for_each(|_| {
                     let _stamped = recorder.send(Route::CoreInbox, &MESSAGE);
-                }
+                }),
+                _ => sent.into_iter().for_each(|sent| {
+                    let _taken = recorder.take(sent);
+                }),
             }
-            times[batch % 2].push(u64::try_from(started.elapsed().as_nanos()).unwrap() / 32);
+            times[batch % 3].push(u64::try_from(started.elapsed().as_nanos()).unwrap() / 32);
         }
-        for (what, times) in ["short", "message"].into_iter().zip(&mut times) {
+        for (what, times) in ["short", "message", "take"].into_iter().zip(&mut times) {
             times.sort_unstable();
             println!("copied {copied}, {what}: {} ns", percentile(times, 50));
         }

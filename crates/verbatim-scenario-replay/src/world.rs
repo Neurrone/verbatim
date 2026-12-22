@@ -166,7 +166,7 @@ impl World {
             thread,
             from: usize::MAX,
         });
-        self.cursor(thread).is_some()
+        self.cursor(thread).map(Cursor::go_on).is_some()
     }
 
     /// The current turn's work is what its thread's catch contains, which tells

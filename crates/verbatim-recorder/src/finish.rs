@@ -22,7 +22,7 @@ use verbatim_recording::extra::Extra;
 use verbatim_recording::finalize::{Recorded, exit_codes, finalize, started};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Exit;
-use verbatim_recording::load::{Dumped, Folder, FramesLog, frames_logs, load_recorded, process_of};
+use verbatim_recording::load::{Folder, FramesLog, frames_logs, load_recorded, process_of};
 use verbatim_recording_db::{FolderState, SealedFolder, Unsealed};
 use verbatim_win32::token::Token;
 
@@ -174,13 +174,15 @@ fn finalize_logs(
     let mut logs: Vec<Recorded> = Vec::new();
     for (id, process, state) in states {
         let left = match state {
-            ProcessState::Ended => match read_log(&folder, id) {
-                Ok(log) => {
+            ProcessState::Ended => match load_recorded(&folder, id) {
+                Ok(FramesLog::Loaded { log, short }) => {
                     processes.insert(id, process);
-                    logs.push(log);
+                    logs.push(Recorded { log: *log, short });
                     continue;
                 }
-                Err(why) => Outcome::Refused(why),
+                Ok(FramesLog::Empty) => Outcome::Empty,
+                Ok(FramesLog::NotRecorded) => Outcome::NotRecorded,
+                Err(why) => Outcome::Refused(why.to_string()),
             },
             ProcessState::Running(_) => {
                 Outcome::Left("its process still ran at the deadline".to_owned())
@@ -199,7 +201,16 @@ fn finalize_logs(
         let exit = exit_of(id, processes.get(&id), &codes, guardian);
         let exits = format!("{exit:?}");
         let Recorded { log, short } = finalize(recorded, exit, now);
-        outcomes.insert(id, Outcome::Finalized { short, exit: exits });
+        let before = log.lacks.map(|lacks| lacks.count);
+        let exit = exits;
+        outcomes.insert(
+            id,
+            Outcome::Finalized {
+                short,
+                before,
+                exit,
+            },
+        );
         log
     });
     let folder = Folder {
@@ -217,17 +228,6 @@ fn finalize_logs(
             })
             .collect(),
     })
-}
-
-/// `id`'s log in `logs`, which every recorded process begins at its start.
-fn read_log(logs: &Path, id: LogId) -> Result<Recorded, String> {
-    if let FramesLog::Loaded { log, short } =
-        load_recorded(logs, id).map_err(|error| error.to_string())?
-        && let Dumped::FromStart(log) = *log
-    {
-        return Ok(Recorded { log, short });
-    }
-    Err("its files hold no log from its process's start".to_owned())
 }
 
 /// Finishes `folder`: joins the video of one not sealed with `join`, then
@@ -467,6 +467,18 @@ mod tests {
     /// copied by the product's copier and its rest saved where `rest`. It says
     /// that it launched outpost 9, which has no log.
     fn copied(folder: &TempFolder, generation: u32, created: u64, rest: bool) -> LogId {
+        copied_after(folder, generation, created, rest, (0, true))
+    }
+
+    /// [`copied`], its copying begun after `before` lines, and with none written
+    /// after it unless it `launches`.
+    fn copied_after(
+        folder: &TempFolder,
+        generation: u32,
+        created: u64,
+        rest: bool,
+        (before, launches): (u64, bool),
+    ) -> LogId {
         let pid = NonZeroU32::new(std::process::id()).unwrap();
         let id = LogId::Core {
             pid,
@@ -508,12 +520,17 @@ mod tests {
         )
         .unwrap();
         let reader = || RingReader::of(Arc::clone(&words)).unwrap();
+        for us in 0..before {
+            recorder.clock(us);
+        }
         let copying = Arc::new(Copying::from_newest(reader()));
         let mut held = Some(Arc::clone(&copying));
-        recorder.send(
-            Route::CoreInbox,
-            serde_json::json!({"Launched": [5, {"pid": 9, "kind": "Outpost"}]}),
-        );
+        if launches {
+            recorder.send(
+                Route::CoreInbox,
+                serde_json::json!({"Launched": [5, {"pid": 9, "kind": "Outpost"}]}),
+            );
+        }
         let make = || std::fs::File::create_new(logs(folder).join(frames_file(id)));
         assert_eq!(copy(copying, make, || drop(held.take())), None);
         if rest {
@@ -761,6 +778,28 @@ mod tests {
             })
         });
         assert_eq!(cuts.collect::<Vec<_>>(), [false, true], "{account}");
+    }
+
+    /// A process recorded in mid-run is sealed with how many lines it wrote
+    /// before, which the account gives too; one that wrote nothing after is empty,
+    /// and fails nothing.
+    #[test]
+    fn a_log_begun_in_mid_run_says_what_it_lacks_and_an_empty_one_fails_nothing() {
+        let folder = TempFolder::new("finalize-mid-run");
+        let before = created().saturating_sub(1);
+        copied_after(&folder, 1, before, true, (4, true));
+        copied_after(&folder, 2, before, true, (4, false));
+        assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        let account = account(&folder);
+        assert!(account.contains(r#""short":null,"before":4,"#), "{account}");
+        assert!(account.contains(r#""outcome":"empty""#), "{account}");
+        let database = folder.path().join(verbatim_recording_db::DATABASE);
+        let sealed = verbatim_recording_db::load(&database).unwrap();
+        let lacks = sealed
+            .logs
+            .iter()
+            .map(|log| log.lacks.map(|lacks| (lacks.first.get(), lacks.count)));
+        assert_eq!(lacks.collect::<Vec<_>>(), [Some((3, 4))]);
     }
 
     /// A second finalizer of a folder, as a second recording process or the

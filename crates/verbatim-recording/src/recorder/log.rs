@@ -12,8 +12,8 @@ use verbatim_windows_calls::blob::BlobRef;
 use super::{Appended, ClockFn, InputLine, NumberedLine, Placed, Role, Sink, Store, Window, put};
 use crate::ids::{LogId, ThreadNo};
 use crate::line::{
-    Apartment, Delivered, Gap, Kind, Origin, StopWhy, Stopped, ThreadRole, ThreadStart, Unwritten,
-    assemble,
+    Apartment, Delivered, Gap, Kind, Origin, StopWhy, Stopped, Take, ThreadRole, ThreadStart,
+    Unwritten, assemble,
 };
 
 mod checkpoint;
@@ -69,6 +69,10 @@ pub(super) struct Writing {
     /// once its start is in; none for a sink that keeps every line, or
     /// before.
     pub(super) checkpoints: Option<u64>,
+    /// The first line sure to be in the file of a recording begun in mid-run
+    /// ([`Log::copied_from_here`]): the take of an earlier one makes a
+    /// checkpoint due. None where none was begun so.
+    pub(super) copied_from: Option<NonZeroU64>,
 }
 
 /// A thread's numbering for one log.
@@ -537,18 +541,29 @@ impl Log {
     /// Writes `kind`, numbering its line; none when recording stopped,
     /// which a failure of the sink or of the line's encoding does now.
     pub(super) fn write(&self, kind: &Kind) -> Option<NonZeroU64> {
-        self.timed(kind).map(|(number, _)| number)
+        self.timed(kind, |_| {}).map(|(number, _)| number)
     }
 
     /// [`Self::write`], with the time the line was written at, for a
-    /// thread's turn that takes it; no line when it was lost.
+    /// thread's turn that takes it; no line when it was lost. Of a hand-off's
+    /// take, it has a checkpoint due where one is ([`Log::taken`]).
     pub(super) fn write_at(&self, kind: &Kind) -> Option<(NonZeroU64, u64)> {
-        self.timed(kind)
+        let written = |writing: &Writing| {
+            if let Kind::Take(Take::Line(taken)) = kind {
+                self.taken(writing, *taken);
+            }
+        };
+        self.timed(kind, written)
             .and_then(|(number, at)| Some((number, at?)))
     }
 
-    /// Writes `kind`: its number, and its time unless it was lost.
-    fn timed(&self, kind: &Kind) -> Option<(NonZeroU64, Option<u64>)> {
+    /// Writes `kind`: its number, and its time unless it was lost; then `written`,
+    /// under the same lock.
+    fn timed(
+        &self,
+        kind: &Kind,
+        written: impl FnOnce(&Writing),
+    ) -> Option<(NonZeroU64, Option<u64>)> {
         let content = kind.content();
         let mut state = self.lock();
         let State::Recording(writing) = &mut *state else {
@@ -564,7 +579,10 @@ impl Log {
             )
         });
         match outcome {
-            Ok(number) => Some((number, writing.written_at)),
+            Ok(number) => {
+                written(writing);
+                Some((number, writing.written_at))
+            }
             Err(why) => {
                 self.halt(&mut state, why);
                 None

@@ -233,9 +233,12 @@ fn replayed(folder: &Folder) -> Vec<Refusal> {
         let Checked {
             generation,
             outcome,
+            not_run,
             ..
         } = part;
         let core = generation.get();
+        let unrun = not_run.iter().map(ToString::to_string);
+        refused.extend(unrun.map(|why| Refusal::Differs(core, why)));
         match outcome {
             Ok(Listed { departures, .. }) => refused.extend(
                 departures

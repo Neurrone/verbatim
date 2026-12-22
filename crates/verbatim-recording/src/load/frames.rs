@@ -12,7 +12,7 @@ use std::io;
 use std::num::NonZeroU32;
 use std::path::Path;
 
-use super::dump::{Dumped, Gaps, load_window, start_lines};
+use super::dump::{Gaps, load_window, start_lines};
 use super::{LoadError, Log};
 use crate::copying::{Stored, frames_file, rest_file, start_of, stored};
 use crate::ids::LogId;
@@ -24,8 +24,8 @@ use crate::ring::{FrameWindow, run};
 pub enum FramesLog {
     /// Its log.
     Loaded {
-        /// The log, by whether it replays.
-        log: Box<Dumped>,
+        /// The log.
+        log: Box<Log>,
         /// None where it is whole: its frames run unbroken to the `stopped`
         /// line of a quit, or to the end its rest gives. Otherwise why it ends
         /// early, in words.
@@ -134,7 +134,7 @@ fn log_of(id: LogId, read: Read) -> Result<FramesLog, LoadError> {
     }
     let (log, held, before) = load_window(id, window, Gaps::EndTheLog)?;
     let at = past(at, held.saturating_mul(8));
-    let short = match (stopped(log.log()), ring_end) {
+    let short = match (stopped(&log), ring_end) {
         (Some(StopWhy::Quit), _) => None,
         (Some(StopWhy::Failed(why)), _) => Some(format!("its recorder failed: {why}")),
         (None, Some(end)) if at >= end => None,

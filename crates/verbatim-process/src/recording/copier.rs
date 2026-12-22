@@ -27,6 +27,7 @@ use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::copying::{Copying, Ended, copy, frames_file};
 use verbatim_recording::ids::LogId;
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::ring::RingReader;
 
 /// How long the copier waits after a look: what a process that dies with
@@ -68,6 +69,32 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
     /// The thread could not be started.
     pub fn start(ring: RingReader<W>, logs: &Path, log: LogId) -> io::Result<Self> {
         Self::start_copying(ring, logs, log).map(|(copier, _thread)| copier)
+    }
+
+    /// Starts a recording of a process in mid-run, called on the thread that
+    /// runs its reducer, between two turns: `post` sends that thread an item
+    /// behind all that waits, then copying starts as [`Self::start`] has it.
+    /// The item is older than the file, so taking it makes the first checkpoint
+    /// due, from which a replay can start ([`Recorder::copied_from_here`]).
+    ///
+    /// The file is made on the copier's thread, after this returns: one that
+    /// cannot be made is told by a warning and by [`Self::ended`], and the
+    /// recording's account names the process as not recorded.
+    ///
+    /// # Errors
+    ///
+    /// The thread could not be started; the item then makes nothing due.
+    pub fn start_in_mid_run(
+        recorder: &Recorder,
+        post: impl FnOnce(),
+        ring: RingReader<W>,
+        logs: &Path,
+        log: LogId,
+    ) -> io::Result<Self> {
+        post();
+        let copier = Self::start(ring, logs, log)?;
+        recorder.copied_from_here();
+        Ok(copier)
     }
 
     /// [`Self::start`], with the thread's handle, which a test joins. The
@@ -135,9 +162,12 @@ mod tests {
     use std::num::NonZeroU32;
 
     use verbatim_recording::copying::{rest_file, save_rest};
-    use verbatim_recording::load::{FramesLog, load_frames};
+    use verbatim_recording::line::Json;
+    use verbatim_recording::load::{FramesLog, load_frames, start_points};
     use verbatim_recording::memory::Memory;
+    use verbatim_recording::recorder::route::Route;
     use verbatim_recording::recorder::testing::TestLines as _;
+    use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, carrier};
     use verbatim_recording::ring::{SLOT_BYTES, ring};
     use verbatim_test_temp::TempFolder;
     use verbatim_win32::section::Section;
@@ -170,7 +200,7 @@ mod tests {
         let FramesLog::Loaded { log, .. } = alone else {
             panic!("its start is in");
         };
-        assert_eq!(log.log().lines, memory.log().unwrap().lines, "no rest");
+        assert_eq!(log.lines, memory.log().unwrap().lines, "no rest");
         for us in 1000..2000 {
             memory.recorder.clock(us);
         }
@@ -182,7 +212,45 @@ mod tests {
             panic!("its start is in");
         };
         assert_eq!(short, None);
-        assert_eq!(log.log().lines, memory.log().unwrap().lines);
+        assert_eq!(log.lines, memory.log().unwrap().lines);
+    }
+
+    /// A process started into a recording in mid-run posts itself an item first,
+    /// so that taking it makes a checkpoint due, and its file begins at one a
+    /// replay may start at. One whose file cannot be made says so by its copying's
+    /// end alone.
+    #[test]
+    fn a_start_in_mid_run_makes_a_checkpoint_due_once_its_item_is_taken() {
+        let id = LogId::Guardian;
+        let folder = TempFolder::new("copier-mid-run");
+        let section = Section::new(2 << 20).unwrap();
+        let (sink, store) = ring(section.map().unwrap(), SLOT_BYTES).unwrap();
+        let recorder = Memory::teeing(id, Box::new(sink), Box::new(store))
+            .unwrap()
+            .recorder;
+        recorder.clock(1);
+        let start = |post: &mut dyn FnMut()| {
+            let ring = RingReader::of(section.map().unwrap()).unwrap();
+            Copier::start_in_mid_run(recorder, post, ring, &folder, id).unwrap()
+        };
+        let mut item = None;
+        let copier = start(&mut || item = Some(recorder.send(Route::CoreInbox, ())));
+        recorder.take(item.unwrap());
+        let Checkpoints::Due(due) = Carrier::<carrier::Part>::of(recorder).due() else {
+            panic!("a checkpoint is due");
+        };
+        let part = due.write(Json::of(&()).unwrap(), Vec::new()).unwrap();
+        assert!(copier.finish(Duration::from_secs(10)));
+        let file = std::fs::read(folder.join(frames_file(id))).unwrap();
+        let FramesLog::Loaded { log, .. } = load_frames(id, &file, None).unwrap() else {
+            panic!("its start is in");
+        };
+        assert_eq!(log.lacks.map(|lacks| lacks.count), Some(2));
+        assert_eq!(start_points(&log), [part]);
+
+        let second = start(&mut || ());
+        assert!(!second.finish(Duration::MAX));
+        assert!(matches!(second.ended(), Some(Ended::File(_))));
     }
 
     /// A reader whose copying ended, here as its file could not be made, does

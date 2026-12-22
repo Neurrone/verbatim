@@ -10,6 +10,7 @@ use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{
     Checkpoint, Delivered, Kind, Line, Origin, Part, Sent, Take, Unwritten,
 };
+use verbatim_recording::load::Lacks;
 use verbatim_recording::threads;
 
 use crate::parts;
@@ -74,6 +75,8 @@ pub struct Process {
     pub blobs: BTreeMap<Hash, Arc<[u8]>>,
     /// The performance counter's frequency, as its header gives it.
     pub frequency: NonZeroU64,
+    /// What the log lacks after its process's first lines.
+    lacks: Option<Lacks>,
 }
 
 impl Process {
@@ -93,31 +96,20 @@ impl Process {
     #[must_use]
     pub fn of(log: verbatim_recording::load::Log) -> Self {
         let mut process = index(
-            (log.id, log.header.frequency),
+            (log.id, log.header.frequency, log.lacks),
             log.lines.into_iter().map(|n| (n.n.get(), n.line)),
         );
         process.blobs = log.blobs;
         process
     }
 
-    /// The place of a dump's window's first line: the first line numbered
-    /// past numbers its own `gap` does not count, as the loader numbers it
-    /// after the numbers the ring overwrote. None for a whole log.
+    /// The place of the first line after what the log lacks, where it does not
+    /// hold every line from its process's start: a dump's window, or a
+    /// recording begun in mid-run.
     #[must_use]
     pub fn window_start(&self) -> Option<usize> {
-        let mut last = 0_u64;
-        for (place, (line, number)) in self.lines.iter().zip(&self.numbers).enumerate() {
-            let gapped = if let Kind::Gap(gap) = &line.kind {
-                gap.lost.get()
-            } else {
-                0
-            };
-            if *number > last.saturating_add(1).saturating_add(gapped) {
-                return Some(place);
-            }
-            last = *number;
-        }
-        None
+        let first = self.lacks?.first.get();
+        Some(self.numbers.partition_point(|number| *number < first))
     }
 
     /// The place of the line numbered `number`.
@@ -266,7 +258,7 @@ impl Recording {
 
 /// Indexes one log's lines.
 fn index(
-    (id, frequency): (LogId, NonZeroU64),
+    (id, frequency, lacks): (LogId, NonZeroU64, Option<Lacks>),
     numbered: impl Iterator<Item = (u64, Line)>,
 ) -> Process {
     let mut lines = Vec::new();
@@ -291,6 +283,7 @@ fn index(
         dropped: HashMap::new(),
         blobs: BTreeMap::new(),
         frequency,
+        lacks,
     };
     for (place, line) in lines.iter().enumerate() {
         if let Kind::Panic(panic) = &line.kind

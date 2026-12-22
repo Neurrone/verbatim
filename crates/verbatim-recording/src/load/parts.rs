@@ -33,6 +33,11 @@ impl Parts {
         self.roots.contains(&n)
     }
 
+    /// Whether the log held a root part so far.
+    pub(super) fn any_root(&self) -> bool {
+        !self.roots.is_empty()
+    }
+
     /// Takes `thread`'s `thread` line.
     pub(super) fn thread(&mut self, thread: ThreadNo, start: &ThreadStart) {
         self.threads.insert(thread, start.clone());

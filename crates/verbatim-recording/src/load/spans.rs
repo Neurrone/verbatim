@@ -68,8 +68,19 @@ impl Thread {
         Ok(())
     }
 
+    /// Whether its span may be inside `frame`, whose line is at `at` and is not its
+    /// innermost: that line was `lost`, or what was lost closed what lay inside it.
+    fn may_be_inside(&self, frame: Frame, at: NonZeroU64, lost: Lost) -> bool {
+        self.before && (is_lost(lost, at) || self.inside.contains(&frame))
+    }
+
     /// Takes the callback of line `n`.
-    fn delivered(&mut self, n: NonZeroU64, delivered: &Delivered) -> Result<(), String> {
+    fn delivered(
+        &mut self,
+        n: NonZeroU64,
+        delivered: &Delivered,
+        lost: Lost,
+    ) -> Result<(), String> {
         let Some(call) = delivered.inside else {
             self.open()?;
             self.inside.push(if delivered.is_ended() {
@@ -79,18 +90,18 @@ impl Thread {
             });
             return Ok(());
         };
-        self.inside_call(call, "a callback inside")?;
+        self.inside_call(call, "a callback inside", lost)?;
         self.inside.push(Frame::Closed(n));
         Ok(())
     }
 
     /// Holds that the thread is inside the call at `call`, as `what` says.
-    fn inside_call(&mut self, call: NonZeroU64, what: &str) -> Result<(), String> {
+    fn inside_call(&mut self, call: NonZeroU64, what: &str, lost: Lost) -> Result<(), String> {
         self.settle();
         if self.inside.last() == Some(&Frame::Call(call)) {
             return Ok(());
         }
-        if !self.before {
+        if !self.may_be_inside(Frame::Call(call), call, lost) {
             return Err(format!(
                 "{what} line {call}, which is not the call its thread is in"
             ));
@@ -136,7 +147,7 @@ impl Thread {
     }
 
     /// Takes line `n`, `line`.
-    fn line(&mut self, n: NonZeroU64, line: &Line) -> Result<(), String> {
+    fn line(&mut self, n: NonZeroU64, line: &Line, lost: Lost) -> Result<(), String> {
         let kind = &line.kind;
         if let Some(over) = &self.over
             && !Self::after(over, kind)
@@ -151,7 +162,7 @@ impl Thread {
             | Kind::Receive(_)
             | Kind::Halt(_)
             | Kind::Unwritten(Unwritten::Completing { .. }) => self.open()?,
-            Kind::Delivered(delivered) => self.delivered(n, delivered)?,
+            Kind::Delivered(delivered) => self.delivered(n, delivered, lost)?,
             Kind::Typed(_) => {
                 if let Some(Frame::Call(open)) = self.inside.last()
                     && !self.before
@@ -163,18 +174,20 @@ impl Thread {
                 self.inside.push(Frame::Call(n));
             }
             Kind::Returned(returned) => {
-                self.inside_call(returned.call, "an answer to")?;
+                self.inside_call(returned.call, "an answer to", lost)?;
                 self.inside.pop();
             }
             Kind::Ended(ended) => {
                 self.settle();
-                let innermost = self.inside.pop();
-                if innermost != Some(Frame::Windows(ended.delivered)) && !self.before {
+                let (at, frame) = (ended.delivered, Frame::Windows(ended.delivered));
+                let innermost = self.inside.last() == Some(&frame);
+                if !innermost && !self.may_be_inside(frame, at, lost) {
                     return Err(format!(
                         "the end of the callback at line {}, which its thread is not in",
                         ended.delivered
                     ));
                 }
+                self.inside.pop();
             }
             Kind::Over(over) => {
                 self.outside("its loop's end")?;
@@ -217,6 +230,15 @@ impl Thread {
     }
 }
 
+/// The numbers of the lines lost so far, each stretch's first and the one past its
+/// last.
+type Lost<'a> = &'a [(NonZeroU64, NonZeroU64)];
+
+/// Whether line `at` is one of those `lost`.
+pub(super) fn is_lost(lost: Lost, at: NonZeroU64) -> bool {
+    lost.iter().any(|&(from, to)| from <= at && at < to)
+}
+
 /// Every thread's spans in a log.
 #[derive(Default)]
 pub(super) struct Spans {
@@ -226,8 +248,7 @@ pub(super) struct Spans {
 }
 
 impl Spans {
-    /// Takes line `n` of `thread`, `line`, before which `losses` stretches of
-    /// lines were lost.
+    /// Takes line `n` of `thread`, `line`, before which those `lost` were.
     ///
     /// # Errors
     ///
@@ -236,18 +257,18 @@ impl Spans {
         &mut self,
         thread: ThreadNo,
         (n, line): (NonZeroU64, &Line),
-        losses: usize,
+        lost: Lost,
     ) -> Result<(), String> {
-        if losses > self.losses {
-            self.losses = losses;
+        if lost.len() > self.losses {
+            self.losses = lost.len();
             for seen in self.threads.values_mut() {
                 seen.before = true;
             }
         }
         let own = self.threads.entry(thread).or_insert_with(|| Thread {
-            before: losses > 0,
+            before: !lost.is_empty(),
             ..Thread::default()
         });
-        own.line(n, line)
+        own.line(n, line, lost)
     }
 }

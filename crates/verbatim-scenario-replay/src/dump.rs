@@ -24,7 +24,7 @@ use std::path::Path;
 
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Take};
-use verbatim_recording::load::{Dumped, Folder, Log, Section, load_dump_folder, start_points};
+use verbatim_recording::load::{Folder, Log, Section, load_dump_folder, start_points, startless};
 
 use crate::parts::{Part, split};
 
@@ -60,7 +60,8 @@ pub struct NotRun {
 /// Why the replay does not run a reader of a dump.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WhyNotRun {
-    /// Its ring wrapped with no whole checkpoint in its window.
+    /// Its log lacks its process's start, its ring having wrapped or its
+    /// recording having begun in mid-run, and holds no whole checkpoint.
     NoWholeCheckpoint,
     /// Its section was not copied, for the reason the dump's writer gave.
     NotCopied(String),
@@ -112,7 +113,7 @@ impl fmt::Display for NotRun {
         write!(f, "{} was not run: ", self.reader)?;
         match &self.why {
             WhyNotRun::NoWholeCheckpoint => {
-                f.write_str("its ring wrapped with no whole checkpoint in its window")
+                f.write_str("its log lacks its start and holds no whole checkpoint")
             }
             WhyNotRun::NotCopied(why) => write!(f, "its section was not copied: {why}"),
             WhyNotRun::Rejected(why) => write!(f, "its ring does not load: {why}"),
@@ -188,8 +189,8 @@ pub fn load(folder: &Path) -> Result<Dump, String> {
     let mut left_out = |reader, why| not_run.push(NotRun { reader, why });
     for (id, section) in sections {
         let core = matches!(id, LogId::Core { .. });
-        let dumped = match section {
-            Section::Loaded(dumped) => *dumped,
+        let log = match section {
+            Section::Loaded(log) => *log,
             Section::NotBegun => {
                 not_begun.push(id);
                 continue;
@@ -207,23 +208,25 @@ pub fn load(folder: &Path) -> Result<Dump, String> {
                 continue;
             }
         };
-        match dumped {
-            Dumped::FromStart(log) => logs.push(log),
-            Dumped::FromCheckpoint { log, start, .. } => {
-                if core {
-                    core_from = Some(start);
-                } else {
-                    wrapped.push((id, start));
-                }
-                logs.push(log);
-            }
-            Dumped::NoWholeCheckpoint { .. } if core => {
+        if startless(&log) {
+            if core {
                 return Err(
                     "Core's ring wrapped with no root part a replay may start at".to_owned(),
                 );
             }
-            Dumped::NoWholeCheckpoint { .. } => left_out(id, WhyNotRun::NoWholeCheckpoint),
+            left_out(id, WhyNotRun::NoWholeCheckpoint);
+            continue;
         }
+        if log.lacks.is_some()
+            && let Some(&start) = start_points(&log).last()
+        {
+            if core {
+                core_from = Some(start);
+            } else {
+                wrapped.push((id, start));
+            }
+        }
+        logs.push(log);
     }
     logs.sort_by_key(|log| log.id);
     let split = split(Folder { logs }).map_err(|error| error.to_string())?;

@@ -6,14 +6,14 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, ThreadNo};
 use verbatim_recording::line::{Line, Origin, assemble, key_of};
-use verbatim_recording::load::{Folder, LoadError, load_sealed_log, sealed_header};
+use verbatim_recording::load::{Folder, Lacks, LoadError, load_sealed_log, sealed_header};
 use verbatim_recording::markers::{Marker, PlacedMarker};
 use verbatim_recording::video::{Video, VideoLine};
 
@@ -176,7 +176,9 @@ pub fn load(path: &Path) -> Result<Folder, LoadDbError> {
             numbers.push(row.n);
             lines.push(line_of(id, &row)?);
         }
-        let log = load_sealed_log(id, header.clone(), lines, &blobs).map_err(LoadDbError::Load)?;
+        let lacks = lacks_of(&db, number, id)?;
+        let log =
+            load_sealed_log(id, header.clone(), lacks, lines, &blobs).map_err(LoadDbError::Load)?;
         // The loader numbers the lines as their log did; a row that names
         // another number was not sealed from this log.
         for (numbered, n) in log.lines.iter().zip(&numbers) {
@@ -192,6 +194,25 @@ pub fn load(path: &Path) -> Result<Folder, LoadDbError> {
     }
     logs.sort_by_key(|log| log.id);
     Ok(Folder { logs })
+}
+
+/// What the log numbered `number`, `id`'s, lacks; none where it has no row.
+fn lacks_of(db: &Connection, number: i64, id: LogId) -> Result<Option<Lacks>, LoadDbError> {
+    let mut query = db.prepare("SELECT first, count FROM lacks WHERE log = ?1")?;
+    let mut rows = query.query([number])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let (first, count): (i64, i64) = (row.get(0)?, row.get(1)?);
+    let first = u64::try_from(first).ok().and_then(NonZeroU64::new);
+    match (first, u64::try_from(count)) {
+        (Some(first), Ok(count)) => Ok(Some(Lacks { first, count })),
+        _ => Err(LoadDbError::Row {
+            table: "lacks",
+            row: id.to_string(),
+            why: "no line's number and count".to_owned(),
+        }),
+    }
 }
 
 /// The line one row holds, parsed by the line types.

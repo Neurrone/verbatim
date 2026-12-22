@@ -18,7 +18,7 @@ use verbatim_recording::load::{Ending, Folder, Log, Numbered, load_sealed_log, s
 use verbatim_scenario_replay::parts::{Part, split};
 use verbatim_scenario_replay::recording::{Process, Role};
 use verbatim_scenario_replay::report::{Verdict, verdict};
-use verbatim_scenario_replay::{Options, replay_with};
+use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
 /// A line of a log, by its place, for [`MAY_GO`].
 struct Of<'a> {
@@ -69,6 +69,20 @@ impl Of<'_> {
         self.process.threads[&thread].role == Role::World
     }
 
+    /// Whether it opens the first span its thread's lines hold whole, in a log begun
+    /// in mid-run: without it, what it opened is read as begun before the log.
+    fn opens_the_first(&self) -> bool {
+        let th = self.numbered().line.th;
+        let first = self.log.lacks.map(|lacks| lacks.first);
+        let opens = |kind: &Kind| begins(kind) || matches!(kind, Kind::Checkpoint(_));
+        first.is_some_and(|first| {
+            let own = |line: &&Numbered| line.line.th == th && line.n > first;
+            let mut own = self.log.lines.iter().filter(own);
+            let opener = own.find(|line| opens(&line.line.kind));
+            begins(self.kind()) && opener.is_some_and(|line| line.n == self.numbered().n)
+        })
+    }
+
     /// Whether it takes the last hand-off taken of those its sender made on one
     /// route: what follows it, if anything, waits still.
     fn last_taken(&self) -> bool {
@@ -113,7 +127,7 @@ type Is = fn(&Of) -> bool;
 
 /// The lines that may go unnoticed, each by why nothing depends on it
 /// (`docs/design/complete-recordings.md`, "Lines that may go unnoticed").
-const MAY_GO: [(&str, Is); 10] = [
+const MAY_GO: [(&str, Is); 12] = [
     ("a reference's copy or release", |of| {
         matches!(of.kind(), Kind::Copy(_) | Kind::Release(_))
     }),
@@ -140,6 +154,13 @@ const MAY_GO: [(&str, Is); 10] = [
             of.not_run() && (reads || matches!(of.kind(), Kind::Returned(_)) && last())
         },
     ),
+    (
+        "the start of a thread not replayed, in a log begun in mid-run",
+        |of| of.log.lacks.is_some() && of.not_run() && matches!(of.kind(), Kind::Thread(_)),
+    ),
+    ("a thread's first opener, in a log begun in mid-run", |of| {
+        of.opens_the_first()
+    }),
     (
         "what nobody took, sent from outside a turn or read of a pipe",
         |of| {
@@ -237,6 +258,7 @@ fn replayed(whole: Folder, core_from: Option<NonZeroU64>) -> Result<Listed, Stri
     for part in split.parts {
         let options = Options {
             core_from,
+            readers_from: ReadersFrom::Oldest,
             ..Options::default()
         };
         let replayed = replay_with(part, options).map_err(|error| error.to_string())?;
@@ -265,7 +287,7 @@ impl Run<'_> {
         let blobs = log.blobs.iter();
         let blobs: BTreeMap<_, _> = blobs.map(|(hash, bytes)| (*hash, bytes.to_vec())).collect();
         let lines = without(log, place);
-        let Ok(log) = load_sealed_log(log.id, log.header.clone(), lines, &blobs) else {
+        let Ok(log) = load_sealed_log(log.id, log.header.clone(), log.lacks, lines, &blobs) else {
             return true;
         };
         // A part that its root part names is needed where a replay starts there,
@@ -424,4 +446,38 @@ pub fn each_form_is_missed(part: &Part, core_from: Option<NonZeroU64>) {
     }
     eprintln!("{:?}", forms.keys().collect::<Vec<_>>());
     hold(&whole, core_from, &forms.into_values().collect::<Vec<_>>());
+}
+
+/// One line of each form that the recording `whole`, begun in mid-run, holds
+/// after its processes' first start points is noticed once it is gone.
+///
+/// # Panics
+///
+/// At those that are not, or where a log has no start.
+pub fn each_form_is_missed_after_its_start(whole: &Folder) {
+    let mut forms = BTreeMap::new();
+    let mut core_from = None;
+    for (at, log) in whole.logs.iter().enumerate() {
+        if log.id == LogId::Guardian {
+            continue;
+        }
+        let first = log.lacks.map(|_| start_points(log)[0]);
+        if matches!(log.id, LogId::Core { .. }) {
+            core_from = first;
+        }
+        // Its other threads' parts follow its root's, up to the next root's.
+        let root = first.map_or(0, |first| log.lines.partition_point(|line| line.n < first));
+        let part = |line: &Numbered| match &line.line.kind {
+            Kind::Checkpoint(checkpoint) => Some(matches!(checkpoint.part, Saved::Root { .. })),
+            _ => None,
+        };
+        let after = log.lines.iter().enumerate().skip(root + 1);
+        let own = after.take_while(|(_, line)| part(line) != Some(true));
+        let last = own.filter(|(_, line)| part(line).is_some()).last();
+        let from = last.map_or(root, |(place, _)| place);
+        for (place, line) in log.lines.iter().enumerate().skip(from) {
+            forms.entry(form(&line.line)).or_insert((at, place));
+        }
+    }
+    hold(whole, core_from, &forms.into_values().collect::<Vec<_>>());
 }

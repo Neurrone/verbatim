@@ -35,7 +35,7 @@ use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, SlotRecord, ri
 use verbatim_recording::files::Disk;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Apartment, Backtrace, Kind, PanicCatch};
-use verbatim_recording::load::{Dumped, Log, Numbered, load_dump, load_log};
+use verbatim_recording::load::{Log, Numbered, load_dump, load_log, start_points};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Waits, hash_of};
 use verbatim_recording::ring::{Held, Input, SLOT_BYTES, Slot, copy, parse_slots, ring};
@@ -190,7 +190,7 @@ fn child_writes_a_traced_log() {
 
 /// What the child wrote: its memory's log, and the dump of its section,
 /// copied once it ended, loaded; with the panic slots' copy.
-fn traced(steps: u64) -> (Log, Dumped, Vec<Slot>) {
+fn traced(steps: u64) -> (Log, Log, Vec<Slot>) {
     let folder = TempFolder::new("traced");
     let mut blobs: BTreeMap<Hash, Vec<u8>> = BTreeMap::new();
     for (name, len) in FILES {
@@ -241,10 +241,8 @@ fn assert_the_panics_input_held(written: &Log, slots: &[Slot]) {
 
 #[test]
 fn an_unwrapped_trace_loads_as_the_log_its_process_wrote() {
-    let (written, dumped, slots) = traced(400);
-    let Dumped::FromStart(log) = dumped else {
-        panic!("an unwrapped ring replays from its start");
-    };
+    let (written, log, slots) = traced(400);
+    assert_eq!(log.lacks, None, "an unwrapped ring holds its start");
     assert_eq!(log.header, written.header);
     assert_eq!(log.lines, written.lines, "every line, in its order");
     assert_eq!(log.blobs, written.blobs, "every blob");
@@ -254,13 +252,11 @@ fn an_unwrapped_trace_loads_as_the_log_its_process_wrote() {
 
 #[test]
 fn a_wrapped_trace_loads_its_window_after_the_overwritten_numbers() {
-    let (written, dumped, slots) = traced(20_000);
-    let Dumped::NoWholeCheckpoint { log, overwritten } = dumped else {
-        panic!("a wrapped ring has no checkpoint before its window");
-    };
-    let overwritten = overwritten.expect("lines were overwritten");
-    assert_eq!(overwritten.first.get(), START + 1, "after the start region");
-    let hole_end = START + overwritten.count.get();
+    let (written, log, slots) = traced(20_000);
+    assert_eq!(start_points(&log), [], "no checkpoint");
+    let lacks = log.lacks.expect("lines were overwritten");
+    assert_eq!(lacks.first.get(), START + 1, "after the start region");
+    let hole_end = START + lacks.count;
     let expected: Vec<Numbered> = written
         .lines
         .iter()
@@ -340,9 +336,8 @@ fn a_dump_holds_an_ended_child_s_ring_and_its_panicking_input_beside_it() {
     let memory = std::fs::read(&out).unwrap();
     let memory = load_log(LOG, &memory, &blobs).unwrap();
     let image = std::fs::read(path.join(ring_file(LOG))).unwrap();
-    let Dumped::FromStart(log) = load_dump(LOG, &image).unwrap() else {
-        panic!("an unwrapped ring replays from its start");
-    };
+    let log = load_dump(LOG, &image).unwrap();
+    assert_eq!(log.lacks, None, "an unwrapped ring holds its start");
     assert_eq!(
         log.lines, memory.lines,
         "the ring's file is the child's log"
@@ -442,9 +437,8 @@ fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
         "named by the reader's own line, its pid the launch's"
     );
     let copied = copy(ring.section().map().unwrap().words());
-    let Dumped::FromStart(log) = load_dump(LOG, &copied.bytes()).unwrap() else {
-        panic!("a ring with its start lines alone replays from its start");
-    };
+    let log = load_dump(LOG, &copied.bytes()).unwrap();
+    assert_eq!(log.lacks, None, "the start lines alone");
     let kinds: Vec<&Kind> = log.lines.iter().map(|line| &line.line.kind).collect();
     let [Kind::Process(process), Kind::Thread(thread)] = kinds.as_slice() else {
         panic!("the start lines: {kinds:?}");
@@ -515,10 +509,8 @@ fn a_clean_end_after_an_overrun_leaves_a_log_cut_at_the_hole() {
     let FramesLog::Loaded { log, short } = load_recorded(&logs, LOG).unwrap() else {
         panic!("its log");
     };
-    let Dumped::FromStart(log) = *log else {
-        panic!("it begins at the process's start");
-    };
-    let Recorded { log, short } = finalize(Recorded { log, short }, Exit::Code(0), 1);
+    assert_eq!(log.lacks, None, "it begins at the process's start");
+    let Recorded { log, short } = finalize(Recorded { log: *log, short }, Exit::Code(0), 1);
     let why = short.expect("it is not whole");
     assert!(
         why.contains("nothing holds what its ring had after"),

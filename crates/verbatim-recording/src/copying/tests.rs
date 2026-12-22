@@ -18,11 +18,11 @@ use super::{
     Copying, Ended, PIECE, copy, copy_pieces, frames_file, look, rest_file, save_rest, start_of,
     stored,
 };
-use crate::load::{Dumped, FramesLog, Numbered, load_frames, process_of};
+use crate::load::{FramesLog, Log, Numbered, load_frames, process_of, start_points};
 use crate::memory::Memory;
-use crate::recorder::Role;
 use crate::recorder::route::Route;
 use crate::recorder::testing::TestLines as _;
+use crate::recorder::{Carrier, Checkpoints, Parts as _, Role, carrier};
 use crate::ring::tests::tearing::{Tearing, begun, write};
 use crate::ring::tests::{CORE, section};
 use crate::ring::{BETWEEN_STORES, RingReader, ring};
@@ -83,11 +83,11 @@ fn copied(section: &Section, writes: Vec<Box<dyn FnOnce() + '_>>) -> Vec<u8> {
 /// `file` and `rest` loaded: the log's lines, and why it is short.
 fn loaded(file: &[u8], rest: Option<&[u8]>) -> (Vec<Numbered>, Option<String>) {
     let (log, short) = dumped(file, rest);
-    (log.log().lines.clone(), short)
+    (log.lines, short)
 }
 
 /// `file` and `rest` loaded: the log, and why it is short.
-fn dumped(file: &[u8], rest: Option<&[u8]>) -> (Dumped, Option<String>) {
+fn dumped(file: &[u8], rest: Option<&[u8]>) -> (Log, Option<String>) {
     match load_frames(CORE, file, rest).unwrap() {
         FramesLog::Loaded { log, short } => (*log, short),
         other @ (FramesLog::Empty | FramesLog::NotRecorded) => panic!("{other:?}"),
@@ -404,10 +404,8 @@ fn a_log_begun_in_mid_run_says_what_it_lacks_and_one_whose_recorder_failed_is_sh
     }
 
     let lacks = |file: &[u8]| {
-        let (Dumped::NoWholeCheckpoint { log, overwritten }, short) = dumped(file, None) else {
-            panic!("it holds no checkpoint");
-        };
-        let lacks = overwritten.map(|lacks| (lacks.first.get(), lacks.count.get()));
+        let (log, short) = dumped(file, None);
+        let lacks = log.lacks.map(|lacks| (lacks.first.get(), lacks.count));
         (log.lines, lacks, short.unwrap())
     };
     let file = copied(&section, vec![Box::new(|| recorder.clock(5))]);
@@ -429,6 +427,44 @@ fn a_log_begun_in_mid_run_says_what_it_lacks_and_one_whose_recorder_failed_is_sh
     let fails = || drop(recorder.send(Route::CoreInbox, unwritable));
     let (_, short) = loaded(&copied(&section, vec![Box::new(fails)]), None);
     assert!(short.unwrap().starts_with("its recorder failed"));
+}
+
+/// In a recording begun in mid-run, taking what the process posted itself before
+/// makes a checkpoint due, and so does what a thread wrote before and posts only
+/// after that checkpoint; what was written since makes none. A replay starts at
+/// the last of them alone, since only it comes after every take the file lacks
+/// the content of.
+#[test]
+fn a_take_from_before_a_start_in_mid_run_makes_a_checkpoint_due() {
+    let (memory, section) = recorded(1 << 14);
+    let recorder = memory.recorder;
+    let due = || match Carrier::<carrier::Part>::of(recorder).due() {
+        Checkpoints::Due(due) => {
+            due.later();
+            true
+        }
+        Checkpoints::Counting(_) => false,
+        Checkpoints::Never => panic!("a ring's log has checkpoints"),
+    };
+    let late = recorder.send(Route::CoreInbox, "caught");
+    let own = recorder.send(Route::CoreInbox, "its own");
+    let mut parts = Vec::new();
+    let run = || {
+        recorder.copied_from_here();
+        let since = recorder.send(Route::CoreInbox, "since");
+        assert!(!due(), "nothing is taken");
+        for (taken, makes) in [(own, true), (late, true), (since, false)] {
+            recorder.take(taken);
+            assert_eq!(due(), makes);
+            if makes {
+                parts.push(recorder.root_part(Vec::new()).unwrap());
+            }
+        }
+        recorder.quits();
+    };
+    let (log, short) = dumped(&copied(&section, vec![Box::new(run)]), None);
+    assert_eq!(short, None);
+    assert_eq!(start_points(&log), parts[1..]);
 }
 
 /// A file that cannot be made, or written, ends the copying with why, which

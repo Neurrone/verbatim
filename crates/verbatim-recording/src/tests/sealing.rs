@@ -1,6 +1,6 @@
 //! Sealing a recording: the order its logs' lines take, and what it refuses.
 
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 
 use super::{
     core_id, empty, header, json, line, log_text, log_text_with, opening, outpost_id, pipe,
@@ -8,7 +8,7 @@ use super::{
 use crate::finalize::{Recorded, finalize};
 use crate::ids::{Dir, LogId};
 use crate::line::{Cut, Exit, Kind, Line, Receive, Sent, StopWhy, Stopped, VideoStart};
-use crate::load::{Folder, load_log};
+use crate::load::{Folder, Lacks, load_log};
 use crate::seal::{SealError, seal};
 
 /// Core's and an outpost's logs, where the outpost receives Core's message
@@ -126,6 +126,48 @@ fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last(
             "outpost-31-1-1, line 3: a message received at {AT} that its sender's log never sent"
         )
     );
+}
+
+/// A reader's message sent before its log begins in mid-run is accepted, whether
+/// the log holds a later one or none; one between two it holds is refused, and so
+/// is Core's, which begins to record before any reader does.
+#[test]
+fn sealing_accepts_a_reader_s_message_from_before_its_log_alone() {
+    let lacks = Some(Lacks {
+        first: NonZeroU64::new(3).unwrap(),
+        count: 1,
+    });
+    let place = |n| pipe(outpost_id(31), Dir::ToCore, n);
+    // The places of the messages the outpost's log sends, Core receiving the second.
+    let sealed = |sent: &[u32], begins: Option<Lacks>| {
+        let mut folder = exchange(100, 90);
+        let received = folder.logs[0].lines.last_mut().unwrap();
+        let Kind::Receive(receive) = &mut received.line.kind else {
+            panic!("the pong received");
+        };
+        receive.at = place(2);
+        let lines = &mut folder.logs[1].lines;
+        let send = lines.pop().unwrap();
+        for &n in sent {
+            let mut send = send.clone();
+            send.line.kind = Kind::Send(Sent::Pipe(place(n)));
+            lines.push(send);
+        }
+        folder.logs[1].lacks = begins;
+        seal(&folder, VideoStart::None).map(drop)
+    };
+    for sent in [&[][..], &[3]] {
+        sealed(sent, lacks).unwrap();
+        assert!(matches!(sealed(sent, None), Err(SealError::Unsent { .. })));
+    }
+    assert!(matches!(
+        sealed(&[1, 3], lacks),
+        Err(SealError::Unsent { .. })
+    ));
+    let mut core_s = exchange(100, 90);
+    core_s.logs[0].lines.remove(2);
+    core_s.logs[0].lacks = lacks;
+    assert!(refusal(&core_s).contains("never sent"));
 }
 
 /// The pipe place of the outpost's first message from Core, as a refusal

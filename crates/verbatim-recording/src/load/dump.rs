@@ -13,53 +13,11 @@ use std::num::NonZeroU64;
 use std::path::Path;
 
 use super::check::check;
-use super::start::start_points;
-use super::{Cuts, LoadError, Log, header_of};
+use super::{Cuts, Lacks, LoadError, Log, header_of};
 use crate::dump::{CopyRecord, DUMP_FILE, DumpRecord, SectionRecord, ring_file};
 use crate::ids::LogId;
 use crate::line::{Header, Kind, Line};
 use crate::ring::{Frame, FrameKind, FrameWindow, parse, unbegun};
-
-/// A dump's log, by whether it replays.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Dumped {
-    /// The window reaches the ring's first frame, so the log holds every
-    /// line since the process's start and replays from it.
-    FromStart(Log),
-    /// Frames were overwritten below the window, and the log replays from
-    /// its newest root part a replay may start at ([`super::usable`]).
-    FromCheckpoint {
-        /// The log: its start region's lines, then the window's, each
-        /// with its own number.
-        log: Log,
-        /// The line numbers overwritten between them.
-        overwritten: Option<Overwritten>,
-        /// The root part's number.
-        start: NonZeroU64,
-    },
-    /// Frames were overwritten below the window, and no root part in it
-    /// is one a replay may start at.
-    NoWholeCheckpoint {
-        /// The log: its start region's lines, then the window's, each
-        /// with its own number.
-        log: Log,
-        /// The line numbers overwritten between them; none where only
-        /// blobs were.
-        overwritten: Option<Overwritten>,
-    },
-}
-
-impl Dumped {
-    /// The log.
-    #[must_use]
-    pub const fn log(&self) -> &Log {
-        match self {
-            Self::FromStart(log)
-            | Self::FromCheckpoint { log, .. }
-            | Self::NoWholeCheckpoint { log, .. } => log,
-        }
-    }
-}
 
 /// What a `gap` line in the ring, or a frame whose text is no line, does to
 /// its log.
@@ -77,26 +35,13 @@ pub(super) enum Gaps {
 #[derive(Debug)]
 pub enum Section {
     /// Its log.
-    Loaded(Box<Dumped>),
+    Loaded(Box<Log>),
     /// Its ring's file does not read, or its image does not load.
     Rejected(LoadError),
     /// It was not copied, and why.
     NotCopied(String),
     /// Its process had not begun its ring.
     NotBegun,
-}
-
-/// Line numbers a ring overwrote below its window, which a dump's log
-/// counts lost, as after a `gap`, though no line of its own stands for
-/// them: every number between the start region's and the window's lines
-/// belongs to a line, so a `gap` line, which takes a number, would take a
-/// kept line's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Overwritten {
-    /// The first: the one after the start region's last line.
-    pub first: NonZeroU64,
-    /// How many.
-    pub count: NonZeroU64,
 }
 
 /// Loads the dump in `folder`: what came of each section, in the order
@@ -146,7 +91,7 @@ fn load_section(id: LogId, image: &[u8]) -> Result<Section, LoadError> {
 /// line other than the window's last before it, a line is not a
 /// recording's line, a line's number is not the one the loader gives it,
 /// or a line breaks one of the format's rules.
-pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
+pub fn load_dump(id: LogId, image: &[u8]) -> Result<Log, LoadError> {
     let image_error = |why: String| LoadError::Image { log: id, why };
     let (words, []) = image.as_chunks::<8>() else {
         return Err(image_error(format!(
@@ -156,7 +101,7 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
     };
     let words: Vec<u64> = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
     let window = parse(&words).map_err(image_error)?;
-    load_window(id, window, Gaps::Kept).map(|(dumped, ..)| dumped)
+    load_window(id, window, Gaps::Kept).map(|(log, ..)| log)
 }
 
 /// Loads `id`'s log from the frames of `window`, each dropped once read, since a
@@ -170,7 +115,7 @@ pub(super) fn load_window(
     id: LogId,
     window: FrameWindow,
     gaps: Gaps,
-) -> Result<(Dumped, usize, Option<String>), LoadError> {
+) -> Result<(Log, usize, Option<String>), LoadError> {
     let image_error = |why: String| LoadError::Image { log: id, why };
     let mut ended = None;
     let mut store = BTreeMap::new();
@@ -225,7 +170,7 @@ pub(super) fn load_window(
         }
         held = held.saturating_add(frame.words);
     }
-    let overwritten = if window.from_start {
+    let lacks = if window.from_start {
         None
     } else {
         let count = before.unwrap_or(last).checked_sub(last).ok_or_else(|| {
@@ -233,14 +178,10 @@ pub(super) fn load_window(
                 "the window begins before the start region's line {last}"
             ))
         })?;
-        NonZeroU64::new(count).and_then(|count| {
-            Some(Overwritten {
-                first: NonZeroU64::new(last.checked_add(1)?)?,
-                count,
-            })
-        })
+        let first = NonZeroU64::MIN.saturating_add(last);
+        Some(Lacks { first, count })
     };
-    let log = check(id, header, lines, &store, Cuts::Kept, overwritten)?;
+    let log = check(id, header, lacks, lines, (&store, Cuts::Kept))?;
     for (numbered, expected) in log.lines.iter().zip(expected) {
         if expected != numbered.n {
             return Err(LoadError::Rule {
@@ -250,18 +191,7 @@ pub(super) fn load_window(
             });
         }
     }
-    if window.from_start {
-        return Ok((Dumped::FromStart(log), held, ended));
-    }
-    let dumped = match start_points(&log).last() {
-        Some(&start) => Dumped::FromCheckpoint {
-            log,
-            overwritten,
-            start,
-        },
-        None => Dumped::NoWholeCheckpoint { log, overwritten },
-    };
-    Ok((dumped, held, ended))
+    Ok((log, held, ended))
 }
 
 /// The start region's header and numbered lines, its blobs put in

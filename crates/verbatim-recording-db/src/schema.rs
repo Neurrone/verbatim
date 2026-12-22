@@ -5,7 +5,9 @@
 //! an index. A `line` row's `thread` is null for a line the finalizing
 //! wrote, which no thread did; its `body` is null for a call, whose
 //! content is its `call` row's shape, and for an answer, which its call's
-//! row holds. A `marker` row is a line of the runner's `markers.jsonl`, its
+//! row holds. A `lacks` row is of a log that begins in its process's mid-run:
+//! how many lines come before it, after the process's first, and the number of
+//! the first of them. A `marker` row is a line of the runner's `markers.jsonl`, its
 //! `t` the line's counter placed on the lines' own scale. A `file` row is a
 //! file that lies beside the database: its
 //! `process` names the log of the process it is of and is null for the
@@ -15,6 +17,11 @@
 pub(crate) const SCHEMA: &str = "
 CREATE TABLE header (json TEXT NOT NULL);
 CREATE TABLE log (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE lacks (
+    log INTEGER PRIMARY KEY REFERENCES log (id),
+    first INTEGER NOT NULL,
+    count INTEGER NOT NULL
+);
 CREATE TABLE kind (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE shape (
     id INTEGER PRIMARY KEY,

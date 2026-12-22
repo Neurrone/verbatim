@@ -98,6 +98,24 @@ impl Log {
             });
     }
 
+    /// Has each line from the next one on in a file whose copying began before
+    /// this, so that the take of one written earlier makes a checkpoint due.
+    pub(in crate::recorder) fn copied_from_here(&self) {
+        let mut held = self.lock();
+        if let State::Recording(writing) = &mut *held {
+            writing.copied_from = Some(writing.next);
+        }
+    }
+
+    /// Under the lock that wrote the take of line `n`: has a checkpoint due where
+    /// that line may be older than the file, since no replay can start before
+    /// its take.
+    pub(super) fn taken(&self, writing: &Writing, n: NonZeroU64) {
+        if writing.copied_from.is_some_and(|from| n < from) {
+            self.count(u64::MAX);
+        }
+    }
+
     /// Where its checkpoints are, from one load.
     pub(in crate::recorder) fn checkpoint_due(&self) -> Checkpoints<'_> {
         match self.left.load(Ordering::Relaxed) {

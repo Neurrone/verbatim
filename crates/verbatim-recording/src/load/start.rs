@@ -130,6 +130,13 @@ pub fn start_points(log: &Log) -> Vec<NonZeroU64> {
         .collect()
 }
 
+/// Whether no replay of `log` can start: it lacks its process's start, and
+/// holds no root part one may start at.
+#[must_use]
+pub fn startless(log: &Log) -> bool {
+    log.lacks.is_some() && start_points(log).is_empty()
+}
+
 /// The numbers of `log`'s lines that name a blob its blobs lack, in
 /// order: only `process` and `returned` lines name any, a `returned`
 /// line's read as its call's answer type. An answer that does not read

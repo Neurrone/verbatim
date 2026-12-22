@@ -8,11 +8,11 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
-use verbatim_recording::load::Folder;
+use verbatim_recording::load::{Folder, Log, start_points, startless};
 
 use crate::checks::{Base, Restores, from};
 use crate::core::Spoken;
-use crate::dump::{NotRun, PassedOver};
+use crate::dump::{NotRun, PassedOver, WhyNotRun};
 use crate::judge::{Judge, Note};
 use crate::parts::{Part, Unsplit, split};
 use crate::report::{Verdict, verdict};
@@ -23,8 +23,14 @@ use crate::{Replayed, replay_with};
 pub struct Checked {
     /// The generation of its Core.
     pub generation: NonZeroU32,
-    /// How many readers of its the recording holds.
+    /// How many readers of its the recording holds, those not run among them.
     pub readers: usize,
+    /// The root part of Core's the checks started at, where its log lacks its
+    /// start; none for Core's start.
+    pub base: Option<NonZeroU64>,
+    /// Each reader the replay does not run: a miss each, which whoever
+    /// reads this must fail on beside the outcome.
+    pub not_run: Vec<NotRun>,
     /// What it listed, which fails nothing.
     ///
     /// # Errors
@@ -51,14 +57,8 @@ pub struct Listed {
 pub struct DumpChecked {
     /// Its one generation, checked over the readers the replay runs.
     pub checked: Checked,
-    /// Each reader the replay does not run: a miss each, which whoever
-    /// reads this must fail on beside `checked`'s outcome.
-    pub not_run: Vec<NotRun>,
     /// Each reader it lacks that is no miss, to name.
     pub passed_over: Vec<PassedOver>,
-    /// The root part of Core's the checks started at, where its ring
-    /// wrapped; none for Core's start.
-    pub base: Option<NonZeroU64>,
 }
 
 impl DumpChecked {
@@ -73,7 +73,7 @@ impl DumpChecked {
         };
         [
             (
-                self.base.is_none(),
+                self.checked.base.is_none(),
                 "Core's ring did not wrap, so the replay started at Core's start, at none of its checkpoints",
             ),
             (
@@ -91,22 +91,51 @@ impl DumpChecked {
     }
 }
 
-/// Checks each generation the recording `folder` holds, in order; one whose
-/// readers have no Core's log fails with the miss that names it.
+/// Checks each generation the recording `folder` holds, in order, a Core and
+/// each reader whose log begins in mid-run from its oldest root part a replay
+/// may start at. One whose readers have no Core's log fails with the miss that
+/// names it, and so does one whose Core has no such part; a reader with none is
+/// left out and listed.
 ///
 /// # Errors
 ///
 /// When the recording holds no Core, or two of one generation.
 pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
-    let split = split(folder)?;
-    let parts = split.parts.iter().map(|part| Checked {
-        generation: part.generation(),
-        readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
-        outcome: check_part(part, None),
+    let of_reader = |log: &Log| crate::is_reader(log.id);
+    let (unrun, logs) =
+        (folder.logs.into_iter()).partition::<Vec<Log>, _>(|log| of_reader(log) && startless(log));
+    let split = split(Folder { logs })?;
+    let parts = split.parts.iter().map(|part| {
+        let generation = part.generation();
+        let of_this = |log: &&Log| log.id.generation() == Some(generation);
+        let not_run = unrun.iter().filter(of_this).map(|log| NotRun {
+            reader: log.id,
+            why: WhyNotRun::NoWholeCheckpoint,
+        });
+        let not_run: Vec<NotRun> = not_run.collect();
+        let core = part.core();
+        let base = core.lacks.and_then(|_| start_points(core).first().copied());
+        Checked {
+            generation,
+            readers: (part.logs().filter(|log| of_reader(log)).count())
+                .saturating_add(not_run.len()),
+            base,
+            not_run,
+            outcome: if startless(core) {
+                Err(format!(
+                    "{} lacks its start and holds no whole checkpoint a replay may start at",
+                    core.id
+                ))
+            } else {
+                check_part(part, base)
+            },
+        }
     });
     let coreless = split.coreless.iter().map(|coreless| Checked {
         generation: coreless.generation,
         readers: coreless.readers.len(),
+        base: None,
+        not_run: Vec::new(),
         outcome: Err(coreless.to_string()),
     });
     let mut checked: Vec<Checked> = parts.chain(coreless).collect();
@@ -131,11 +160,11 @@ pub fn check_dump(folder: &Path) -> Result<DumpChecked, String> {
         checked: Checked {
             generation: part.generation(),
             readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
+            base,
             outcome: check_part(part, base),
+            not_run: dump.not_run,
         },
-        not_run: dump.not_run,
         passed_over: dump.passed_over,
-        base,
     })
 }
 
@@ -216,6 +245,8 @@ mod tests {
             checked: Checked {
                 generation: NonZeroU32::MIN,
                 readers: 2,
+                base: base.and_then(NonZeroU64::new),
+                not_run: Vec::new(),
                 outcome: Ok(Listed {
                     departures: Vec::new(),
                     notes: Vec::new(),
@@ -223,9 +254,7 @@ mod tests {
                     restores: Restores { core, readers: 1 },
                 }),
             },
-            not_run: Vec::new(),
             passed_over: Vec::new(),
-            base: base.and_then(NonZeroU64::new),
         }
     }
 

@@ -75,7 +75,7 @@ fn replay_of(folder: &Folder, text: &str, added: &[Vec<u8>]) -> Result<Replayed,
     }
     let logs = by_log
         .into_iter()
-        .map(|(id, lines)| load_sealed_log(id, header.clone(), lines, &blobs))
+        .map(|(id, lines)| load_sealed_log(id, header.clone(), None, lines, &blobs))
         .collect::<Result<_, _>>()
         .map_err(|error| error.to_string())?;
     replay(part_of(Folder { logs })).map_err(|error| error.to_string())

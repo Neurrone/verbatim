@@ -71,12 +71,12 @@ impl Dump {
     }
 
     /// Its sections, all loaded.
-    fn load(&self) -> Vec<(LogId, Dumped)> {
+    fn load(&self) -> Vec<(LogId, Log)> {
         let sections = self.outcomes().into_iter().map(|(id, section)| {
-            let Section::Loaded(dumped) = section else {
+            let Section::Loaded(log) = section else {
                 panic!("{id}: {section:?}");
             };
-            (id, *dumped)
+            (id, *log)
         });
         sections.collect()
     }
@@ -106,10 +106,8 @@ fn messages(log: &Log) -> Vec<(&'static str, u32)> {
 }
 
 /// The log of an unwrapped section.
-fn whole(dumped: &Dumped) -> &Log {
-    let Dumped::FromStart(log) = dumped else {
-        panic!("an unwrapped ring: {dumped:?}");
-    };
+fn whole(log: &Log) -> &Log {
+    assert_eq!(log.lacks, None, "an unwrapped ring");
     log
 }
 
@@ -180,7 +178,7 @@ fn a_section_that_does_not_load_loses_no_other() {
     );
     assert!(matches!(&uncopied.1, Section::NotCopied(why) if why == "no room"));
     assert!(
-        matches!(&core.1, Section::Loaded(log) if matches!(**log, Dumped::FromStart(_))),
+        matches!(&core.1, Section::Loaded(log) if log.lacks.is_none()),
         "{core:?}"
     );
 }

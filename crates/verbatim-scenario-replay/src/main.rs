@@ -37,6 +37,7 @@
 )]
 
 use std::fs;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::thread;
@@ -266,7 +267,10 @@ fn replayed(recording: &Recorded, exact: bool) -> bool {
         if headed {
             println!("{}", heading(&part));
         }
-        passed &= printed(&name, part.outcome, exact);
+        for reader in &part.not_run {
+            println!("FAILED {name}: {reader}");
+        }
+        passed &= printed(&name, part.outcome, exact) && part.not_run.is_empty();
     }
     passed
 }
@@ -291,10 +295,7 @@ enum Asks {
 fn dump_replayed(name: &str, folder: &Path, asks: Asks) -> bool {
     match whole::check_dump(folder) {
         Ok(dump) => {
-            let from = dump.base.map_or_else(
-                || "Core's start".to_owned(),
-                |base| format!("Core's root part at line {base}"),
-            );
+            let from = from(dump.checked.base);
             let Checked {
                 generation,
                 readers,
@@ -327,7 +328,12 @@ fn dump_replayed(name: &str, folder: &Path, asks: Asks) -> bool {
 /// What fails the dump `dump` beside its checks' outcome: each reader not
 /// run, whatever the rest did, and what `asks` asks that it does not show.
 fn failures(dump: &DumpChecked, asks: Asks) -> Vec<String> {
-    let mut failures: Vec<String> = dump.not_run.iter().map(ToString::to_string).collect();
+    let mut failures: Vec<String> = dump
+        .checked
+        .not_run
+        .iter()
+        .map(ToString::to_string)
+        .collect();
     match asks {
         Asks::Passed | Asks::Exact => {}
         Asks::Shown => failures.extend(dump.unshown().into_iter().map(str::to_owned)),
@@ -371,9 +377,21 @@ fn heading(part: &Checked) -> String {
     let Checked {
         generation,
         readers,
+        base,
         ..
     } = part;
-    format!("Core {generation}, with {readers} readers:")
+    format!(
+        "Core {generation}, with {readers} readers, from {}:",
+        from(*base)
+    )
+}
+
+/// Where Core's replay from `base` begins, in words.
+fn from(base: Option<NonZeroU64>) -> String {
+    base.map_or_else(
+        || "Core's start".to_owned(),
+        |base| format!("Core's root part at line {base}"),
+    )
 }
 
 /// The scenarios awaiting a recording in the current format, one name a
@@ -628,6 +646,8 @@ mod tests {
             checked: Checked {
                 generation: NonZeroU32::MIN,
                 readers: 2,
+                base: NonZeroU64::new(90),
+                not_run: Vec::new(),
                 outcome: Ok(Listed {
                     departures: Vec::new(),
                     notes: Vec::new(),
@@ -638,16 +658,14 @@ mod tests {
                     },
                 }),
             },
-            not_run: Vec::new(),
             passed_over: vec![PassedOver {
                 reader,
                 why: WhyPassedOver::NotListed,
             }],
-            base: NonZeroU64::new(90),
         };
         let failures = super::failures;
         assert_eq!(failures(&dump, super::Asks::Shown), Vec::<String>::new());
-        dump.not_run = vec![NotRun {
+        dump.checked.not_run = vec![NotRun {
             reader,
             why: WhyNotRun::NotCopied("access denied".to_owned()),
         }];
@@ -655,8 +673,8 @@ mod tests {
         for asks in [super::Asks::Passed, super::Asks::Shown] {
             assert_eq!(failures(&dump, asks), [not_run.as_str()], "{asks:?}");
         }
-        dump.not_run.clear();
-        dump.base = None;
+        dump.checked.not_run.clear();
+        dump.checked.base = None;
         assert_eq!(failures(&dump, super::Asks::Passed), Vec::<String>::new());
         let shown = failures(&dump, super::Asks::Shown);
         assert!(shown[0].contains("did not wrap"), "{shown:?}");

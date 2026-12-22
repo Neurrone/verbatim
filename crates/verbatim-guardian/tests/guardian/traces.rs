@@ -17,7 +17,7 @@ use verbatim_recording::dump::{
 };
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
-use verbatim_recording::load::{Dumped, Log, load_dump};
+use verbatim_recording::load::{Log, load_dump};
 use verbatim_recording::ring::unbegun;
 use verbatim_recording::start::Start;
 use verbatim_recording::threads;
@@ -70,11 +70,7 @@ fn record(folder: &Path) -> DumpRecord {
 /// Loads `log`'s ring from `folder`.
 fn load(folder: &Path, log: LogId) -> Log {
     let image = std::fs::read(folder.join(ring_file(log))).expect("the ring's image");
-    match load_dump(log, &image).expect("the ring loads") {
-        Dumped::FromStart(log)
-        | Dumped::NoWholeCheckpoint { log, .. }
-        | Dumped::FromCheckpoint { log, .. } => log,
-    }
+    load_dump(log, &image).expect("the ring loads")
 }
 
 /// Loads `log`'s ring from `folder` and checks its start lines: its
