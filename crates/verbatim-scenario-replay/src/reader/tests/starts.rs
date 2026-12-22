@@ -17,10 +17,10 @@ use verbatim_windows_calls::api::route::Route;
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet, Subject};
-use verbatim_protocol::peer::fixtures::{TRACE, request};
+use verbatim_protocol::peer::fixtures::{TRACE, request, window};
 use verbatim_protocol::peer::{
-    Addressed, Ask, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, ListenerAsk,
-    PlainWindow, Time, ToListener, Worked,
+    Addressed, Ask, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, Id, Keeper,
+    ListenerAsk, PlainWindow, Time, ToListener, Worked,
 };
 use verbatim_reader_rules_rewrite::bench::Element;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -392,6 +392,11 @@ fn replayed(log: Log) -> Replay {
 /// they made after the last part, and the root takes them. With the number
 /// of the callback's `delivered` line, the last before worker 1's job.
 fn around_a_checkpoint() -> (Log, NonZeroU64) {
+    around_a_checkpoint_where(serde_json::json!([]))
+}
+
+/// The same, the plain worker keeping `held` as it wrote its part.
+fn around_a_checkpoint_where(held: serde_json::Value) -> (Log, NonZeroU64) {
     let memory = recorder();
     let mut threads = Threads::new(memory.recorder);
     let hook = DesktopHook {
@@ -420,11 +425,10 @@ fn around_a_checkpoint() -> (Log, NonZeroU64) {
     let empty = world_of(|_| {});
     let platform = bench(&empty.world).platform();
     let plain = Worker::new(WorkerId::mint(2), platform, ReplayMayBlock);
-    threads.part(
-        &worker(2),
-        PartName::Worker { worker: 2 },
-        plain.checkpoint().unwrap().as_str().to_owned(),
-    );
+    let part = plain.checkpoint().unwrap();
+    let mut part: serde_json::Value = serde_json::from_str(part.as_str()).unwrap();
+    part["arena"]["held"] = held;
+    threads.part(&worker(2), PartName::Worker { worker: 2 }, part.to_string());
     let registrar = Registrar::<Replayed<Turns>>::default();
     threads.part(
         REGISTRATIONS,
@@ -502,6 +506,27 @@ fn delivered_once(log: Log) {
 fn hand_offs_of_turns_not_re_run_are_delivered_from_recorded_content() {
     let (log, _) = around_a_checkpoint();
     delivered_once(log);
+}
+
+/// An object a worker keeps that its root, quiet, does not is listed once, at the
+/// first turn that leaves the root so, though the root is quiet after each of its
+/// three.
+#[test]
+fn an_object_a_worker_keeps_and_its_root_does_not_is_a_miss() {
+    let kept = Id::mint(Keeper::Worker(WorkerId::mint(2)), 0);
+    let object = serde_json::json!({ "Object": { "Plain": window(10) } });
+    let (log, _) = around_a_checkpoint_where(serde_json::json!([[kept, object]]));
+    let process = Process::of(log.clone());
+    let main = &process.threads[&process.named(MAIN).unwrap()];
+    let took = |place: &&usize| matches!(process.lines[**place].kind, Kind::Take(_));
+    let first = process.numbers[*main.lines.iter().find(took).unwrap()];
+    let judge = replayed(log).judge;
+    let leak = format!("at line {first}, worker 2 still keeps {kept:?}");
+    assert!(
+        matches!(judge.misses.as_slice(), [miss] if miss.contains(&leak)),
+        "{leak}: {:?}",
+        judge.misses
+    );
 }
 
 /// A reader restored at a checkpoint holds the workers its root had

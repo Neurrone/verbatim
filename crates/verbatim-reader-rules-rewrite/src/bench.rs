@@ -9,14 +9,14 @@
 )]
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::convert::Infallible;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::recording::ToReader;
-use verbatim_protocol::peer::{FromListener, FromOutpost};
+use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
 
 use crate::callbacks::{self, Callbacks};
 use crate::crew::WorkerId;
@@ -316,6 +316,16 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     #[must_use]
     pub fn runs_worker(&self, id: WorkerId) -> bool {
         self.serving.contains_key(&id)
+    }
+
+    /// The id of each object that a worker keeps, with the worker, of those that
+    /// took all they were sent.
+    pub fn kept(&self) -> impl Iterator<Item = (WorkerId, Id)> {
+        let posted = self.posted.borrow();
+        let waited: BTreeSet<WorkerId> = posted.iter().map(|(worker, _)| *worker).collect();
+        let serving = self.serving.iter();
+        let took = serving.filter(move |(worker, _)| !waited.contains(worker));
+        took.flat_map(|(worker, serving)| serving.ids().map(|id| (*worker, id)))
     }
 
     /// Holds `worker` as worker `id`, for its main thread and as its thread.

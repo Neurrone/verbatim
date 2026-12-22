@@ -24,7 +24,9 @@ use verbatim_reader_rules_rewrite::event::EventTraces;
 use verbatim_reader_rules_rewrite::platform::{CallbackApis, ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::reader::Dump;
 use verbatim_reader_rules_rewrite::role::{Hears, Role};
-use verbatim_reader_rules_rewrite::saved::{self, NotQuiet, Saved, Saves, Unrestorable};
+use verbatim_reader_rules_rewrite::saved::{
+    self, NotQuiet, Quiets, Saved, Saves as _, Unrestorable,
+};
 use verbatim_reader_rules_rewrite::shell::{Item, Root, SentPlaces};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, PartName};
@@ -37,7 +39,7 @@ use crate::starts::ReaderStart;
 use crate::world::{Turns, World};
 
 /// A reader's root restored from a saved form over a replay's world.
-pub trait Restores: Saves + Sized {
+pub trait Restores: Quiets + Sized {
     /// The root `saved` holds, over `world`.
     ///
     /// # Errors

@@ -12,7 +12,7 @@ use std::fmt::Debug;
 
 use serde::de::IgnoredAny;
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_protocol::peer::{Time, Worked};
+use verbatim_protocol::peer::{Id, Time, Worked};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -212,6 +212,11 @@ impl<P: Apis> Serving<P> {
                 Ok(Taken::Told(Item::Completed(id, outcome, figures)))
             }
         }
+    }
+
+    /// The id of each object it keeps.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = Id> {
+        self.worker.ids()
     }
 
     /// Ends the worker, as [`Worker::end`] does.

@@ -34,6 +34,7 @@
 //! any catch, and fails the replay.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
@@ -43,7 +44,9 @@ use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Origin;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::{FromListener, FromOutpost, HeldView, ToAssignedOutpost, ToListener};
+use verbatim_protocol::peer::{
+    FromListener, FromOutpost, HeldView, Id, ToAssignedOutpost, ToListener,
+};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Handed, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::EventTraces;
@@ -183,6 +186,8 @@ pub struct Reading<R: Root<Element, Sent: Pair>> {
     restores: Option<usize>,
     /// How many items its root took from their recorded content.
     recorded: usize,
+    /// The objects of its workers' found leaked, each listed once.
+    leaked: BTreeSet<Id>,
 }
 
 impl<R> Reading<R>
@@ -212,6 +217,7 @@ where
             life: Life::Runs,
             restores: restores.then_some(0),
             recorded: 0,
+            leaked: BTreeSet::new(),
         }
     }
 
@@ -257,6 +263,7 @@ where
         self.ran(ran.unwrap_or_else(|Unwound| Err(unwound.into())));
         let written = self.written();
         if self.life == Life::Runs {
+            self.workers_leak();
             self.restore_quiet();
         }
         written
@@ -372,6 +379,26 @@ where
         };
         for leak in leaks::after_a_message(&told, &self.root.dump()) {
             world.wrong_here(leak);
+        }
+    }
+
+    /// Lists, where its root is quiet, what its workers keep that the root does
+    /// not ([`leaks::of_workers`]): not of one abandoned, whose job still runs,
+    /// nor of one whose replay is over at a miss, which it follows from.
+    fn workers_leak(&mut self) {
+        let world = self.world.borrow();
+        if self.root.quiet().is_err() || world.root_stopped() {
+            return;
+        }
+        let abandoned = self.root.abandoned();
+        let trusted = |worker: WorkerId| {
+            !abandoned.contains(&worker) && !world.stopped(ReaderThread::Worker(worker.get()))
+        };
+        let kept = self.bench.kept().filter(|(worker, _)| trusted(*worker));
+        for (id, leak) in leaks::of_workers(kept, &self.root.dump()) {
+            if self.leaked.insert(id) {
+                world.wrong_here(leak);
+            }
         }
     }
 

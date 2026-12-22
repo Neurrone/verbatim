@@ -1,7 +1,9 @@
 //! The leak check: told what Core holds, a reader keeps those objects and no
-//! others (ADR 0007, "The invariants the whole-run checks hold"). An object a
-//! reader keeps for nobody is never released in the application it is of, and
-//! one it let go of while Core holds it answers nothing Core asks of it.
+//! others (ADR 0007, "The invariants the whole-run checks hold"), in its table of
+//! the ids Core may hold and with its workers, which hold the objects
+//! themselves. An object a reader keeps for nobody is never released in the
+//! application it is of, and one it let go of while Core holds it answers nothing
+//! Core asks of it.
 //!
 //! Every replay makes it, at each point where the two sides can be compared
 //! from what the recording holds. Each failure is a miss that names the object,
@@ -15,15 +17,20 @@
 //!   recording that was stopped: the reader keeps every
 //!   object that Core's records hold. What else it keeps, Core's next message
 //!   would release.
+//! - After each turn of the reader's root that leaves it quiet, with no job given
+//!   or waiting: a worker keeps no object that the root's table does not.
 //!
 //! Limits: a record of Core's that holds an object for ever is not found, since
 //! only the record says that it is still needed. The end is not compared for a
 //! reader of which Core took a message that its log does not hold, whose objects
-//! the replayed reader never had.
+//! the replayed reader never had, nor for one that ran on past the end of Core's
+//! log, told since of what Core let go. An object the table has and no worker does
+//! is not listed, since a paused walk, taken up again, is one.
 
 use std::collections::BTreeSet;
 
 use verbatim_protocol::peer::{HeldView, Id};
+use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::reader::Dump;
 
 /// What a reader that took Core's word of what it holds, `told`, and is now as
@@ -46,6 +53,25 @@ pub(crate) fn at_the_end(held: &BTreeSet<Id>, reader: &Dump) -> Vec<String> {
     lacked(held, &kept(reader))
 }
 
+/// Each of `held`, what the workers of a quiet reader keep, that the reader's table
+/// has not, or has as lost, as `reader` says.
+pub(crate) fn of_workers(
+    held: impl Iterator<Item = (WorkerId, Id)>,
+    reader: &Dump,
+) -> Vec<(Id, String)> {
+    let live = reader.ids.iter().filter(|(_, lost)| !lost);
+    let live: BTreeSet<Id> = live.map(|(id, _)| *id).collect();
+    held.filter(|(_, id)| !live.contains(id))
+        .map(|(worker, id)| {
+            let worker = worker.get();
+            let leak = format!(
+                "worker {worker} still keeps {id:?}, which its reader does not: nothing will release it"
+            );
+            (id, leak)
+        })
+        .collect()
+}
+
 /// The objects a reader keeps, or kept until its application lost them.
 fn kept(reader: &Dump) -> BTreeSet<Id> {
     reader.ids.iter().map(|(id, _)| *id).collect()
@@ -64,9 +90,10 @@ mod tests {
 
     use verbatim_protocol::peer::batch::Vitals;
     use verbatim_protocol::peer::{Handled, HeldView, Id, Keeper, Position};
+    use verbatim_reader_rules_rewrite::crew::WorkerId;
     use verbatim_reader_rules_rewrite::reader::Dump;
 
-    use super::{after_a_message, at_the_end};
+    use super::{after_a_message, at_the_end, of_workers};
 
     fn id(number: u64) -> Id {
         Id::mint(Keeper::Root, number)
@@ -130,6 +157,22 @@ mod tests {
         assert_eq!(
             at_the_end(&core.ids, &reader(&[1, 2, 3], None)),
             Vec::<String>::new()
+        );
+    }
+
+    /// An object a worker keeps that its reader's table lacks, or lost, is a leak,
+    /// named with the worker.
+    #[test]
+    fn an_object_a_worker_keeps_and_its_reader_does_not_leaks() {
+        let worker = WorkerId::mint(6);
+        let held = [1, 2, 3].map(|number| (worker, id(number)));
+        let leaks = of_workers(held.into_iter(), &reader(&[1, 3, 4], None));
+        let leaked: Vec<Id> = leaks.iter().map(|(id, _)| *id).collect();
+        assert_eq!(leaked, [id(2), id(3)]);
+        let (_, leak) = &leaks[0];
+        assert!(
+            leak.contains(&format!("worker 6 still keeps {:?}", id(2))),
+            "{leak}"
         );
     }
 }

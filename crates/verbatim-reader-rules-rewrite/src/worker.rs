@@ -248,6 +248,11 @@ impl<P: Apis> Worker<P> {
         platform
     }
 
+    /// The id of each object it keeps.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = Id> {
+        self.arena.ids()
+    }
+
     /// How many objects it keeps.
     #[must_use]
     pub fn kept(&self) -> usize {

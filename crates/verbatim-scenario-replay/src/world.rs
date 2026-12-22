@@ -189,12 +189,19 @@ impl World {
     /// what its other threads never got of it follows.
     #[must_use]
     pub fn root_stopped(&self) -> bool {
-        let root = |thread: &ThreadNo| {
+        self.stopped(ReaderThread::Root)
+    }
+
+    /// Whether the replay of the reader's thread `which` is over, as
+    /// [`Self::root_stopped`] says of its root's.
+    #[must_use]
+    pub fn stopped(&self, which: ReaderThread) -> bool {
+        let is = |thread: &ThreadNo| {
             let of = self.process.threads.get(thread);
-            of.is_some_and(|of| of.role == Role::Reader(ReaderThread::Root))
+            of.is_some_and(|of| of.role == Role::Reader(which))
         };
         let mut cursors = self.cursors.iter();
-        cursors.any(|(thread, cursor)| cursor.stopped() && root(thread))
+        cursors.any(|(thread, cursor)| cursor.stopped() && is(thread))
     }
 
     /// Ends the current turn's thread's replay at `what`, a miss, listed unless

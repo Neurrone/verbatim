@@ -469,6 +469,11 @@ impl<P: Apis> Arena<P> {
         }
     }
 
+    /// The id of each object it keeps.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = Id> {
+        self.held.keys().copied()
+    }
+
     /// How many objects it keeps.
     #[must_use]
     pub fn len(&self) -> usize {
