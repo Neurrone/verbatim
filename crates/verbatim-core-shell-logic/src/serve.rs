@@ -146,7 +146,7 @@ impl Steps for Reducer {
 ///     ) -> Result<(), ()> {
 ///         Ok(())
 ///     }
-///     fn take<D: Steps>(&mut self, (): (), _: &D, _: &impl Hands) -> Result<Taken, ()> {
+///     fn take<D: Steps>(&mut self, (): (), _: &D, _: &impl Sends) -> Result<Taken, ()> {
 ///         Ok(Taken::Inputs(Vec::new()))
 ///     }
 /// }
@@ -196,7 +196,7 @@ pub trait Shell: sealed::Sealed {
         &mut self,
         woken: Self::Woken,
         reducer: &D,
-        by: &impl Hands,
+        by: &impl Sends,
     ) -> Result<Taken, Self::Exited>;
 }
 
@@ -233,7 +233,7 @@ impl<O: Outside> Shell for O {
         &mut self,
         woken: Waking<O::Parts>,
         reducer: &D,
-        by: &impl Hands,
+        by: &impl Sends,
     ) -> Result<Taken, O::Exited> {
         items::take(self, woken, reducer, by)
     }

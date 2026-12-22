@@ -82,6 +82,10 @@ impl Serialize for Carried<'_> {
             ToChild::Listener(message) => message.serialize(serializer),
             ToChild::Unassigned(message) => message.serialize(serializer),
             ToChild::Assigned(message) => message.serialize(serializer),
+            // Its pair's variant of the same name, in each of the three.
+            ToChild::Recording(message) => {
+                serializer.serialize_newtype_variant("ToReader", 0, "Recording", message)
+            }
         }
     }
 }

@@ -19,6 +19,7 @@ mod state;
 use serde::{Deserialize, Serialize};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::end::ChildEnd;
+use verbatim_protocol::peer::recording::{ShortLog, VideoOf};
 use verbatim_protocol::peer::{ProcessRun, Time};
 
 pub use dump::{DumpEnd, DumpedNode, DumpedProperties, Location, TreeDump, TreeNotDumped};
@@ -73,7 +74,9 @@ pub use state::{
 /// answered [`ReplyPayload::TreeNotDumped`] when it has no tree. A dumped
 /// cell gives its row and column.
 /// Version 9 adds [`Request::InjectFault`], which a release build refuses.
-pub const PROTOCOL_VERSION: u32 = 9;
+/// Version 10 adds [`Request::StartRecording`] and
+/// [`Request::StopRecording`], and dumps a recorded run as any other.
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// A property's read as a report carries it: its value, none, or why the
 /// application's call failed, so that a failed read shows apart from an
@@ -149,10 +152,26 @@ pub enum Request {
     /// Asks Verbatim to write a dump of its trace: the newest lines of
     /// Core's and every live reader's ring. Answered with
     /// [`ReplyPayload::DumpRecorder`] once the dump is written, naming its
-    /// folder, or at once naming the recording's folder in a recorded run,
-    /// where nothing is copied; with [`Frame::Error`] saying why when it
+    /// folder, while a recording runs too; with [`Frame::Error`] saying why when it
     /// cannot be written, or when no process is traced.
     DumpRecorder,
+    /// Starts recording every process of Verbatim's into `folder`. Answered
+    /// with [`ReplyPayload::RecordingStarted`] once Core records and every
+    /// running reader has been told; with [`Frame::Error`] saying why where a
+    /// recording runs, starts or stops already, or none can start.
+    StartRecording {
+        /// Its folder: an absolute path, absent or empty.
+        folder: String,
+        /// Whether to record a video of the screen and Verbatim's audio, which
+        /// is refused for now.
+        video: bool,
+    },
+    /// Stops the recording that runs, however it began, and seals it. Answered
+    /// with [`ReplyPayload::RecordingStopped`] once it is sealed, which takes as
+    /// long as its length asks; with [`Frame::Error`] where none runs, or where
+    /// it could not be sealed, saying why and what to do. The recording has
+    /// ended either way.
+    StopRecording,
     /// Asks Verbatim to exit cleanly. It has no reply: its one answer is
     /// the end of every connection as the process exits, after every frame
     /// sent before it, and the exit code says how it went.
@@ -357,11 +376,25 @@ pub enum ReplyPayload {
     /// Answer to [`Request::DumpTree`] that has no tree, and why.
     TreeNotDumped(TreeNotDumped),
     /// Answer to [`Request::DumpRecorder`]: the folder the dump was
-    /// written to, in Verbatim's dumps folder, or the recording's folder in
-    /// a recorded run.
+    /// written to, in Verbatim's dumps folder.
     DumpRecorder {
-        /// Absolute path of the dump's folder, or of the recording's.
+        /// Absolute path of the dump's folder.
         path: String,
+    },
+    /// Answer to [`Request::StartRecording`].
+    RecordingStarted {
+        /// The recording's folder.
+        folder: String,
+        /// What came of its video.
+        video: VideoOf,
+    },
+    /// Answer to [`Request::StopRecording`].
+    RecordingStopped {
+        /// Absolute path of the sealed recording.
+        path: String,
+        /// Each log of it that ends early, was not recorded or cannot be
+        /// replayed.
+        short: Vec<ShortLog>,
     },
     /// Answer to [`Request::AwaitIdle`]: Core is idle.
     Idle,

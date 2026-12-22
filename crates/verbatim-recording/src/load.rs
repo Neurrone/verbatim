@@ -141,12 +141,15 @@ pub enum Named {
     Video,
 }
 
+/// The sealed recording's name in its folder.
+pub const DATABASE: &str = "recording.sqlite";
+
 /// Each named file, with its name.
 const NAMED_ENTRIES: [(&str, Named); 6] = [
     (MARKERS, Named::Markers),
     ("recorder.jsonl", Named::Account),
     ("recorder.jsonl.part", Named::Token),
-    ("recording.sqlite", Named::Database),
+    (DATABASE, Named::Database),
     ("recording.sqlite.part", Named::DatabasePart),
     ("video.jsonl", Named::Video),
 ];

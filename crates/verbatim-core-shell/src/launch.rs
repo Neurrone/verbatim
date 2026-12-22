@@ -18,14 +18,15 @@ use verbatim_live::core_shell::door::launch::{
 };
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
 use verbatim_live::core_shell::door::launch::{
-    GenerationRecording, Recording, SectionValue, trace,
+    GenerationRecording, Recorded, Recording, SectionValue, trace,
 };
 use verbatim_live::core_shell::door::launch::{ListenerLine, OutpostLine};
 use verbatim_live::core_shell::door::launch::{OutpostOptions, Pipes};
 use verbatim_live::core_shell::door::run::ProcessName;
 use verbatim_log::{self as log, Category};
-use verbatim_model::{Pid, ReaderGeneration};
+use verbatim_model::{Message, Pid, ReaderGeneration};
 use verbatim_recording::ids::ReaderRole;
+use verbatim_windows_calls::utf16::Utf16;
 
 use crate::shell::{Item, OutsideInbox};
 use verbatim_core_shell_logic::inbox::LaunchedChild;
@@ -42,15 +43,19 @@ pub struct Resources {
     child: Box<Kept>,
     /// Which pair its messages are of.
     kind: ChildKind,
+    /// The folder of the recording it was launched to record into, if any.
+    recording: Option<Utf16>,
 }
 
 /// A launch's resources in its hand-off, as the replay reads them: the
-/// child's process id and its kind; the handles are no content.
+/// child's process id, its kind and what it was launched to record into; the
+/// handles are no content.
 impl serde::Serialize for Resources {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         LaunchedChild {
             pid: self.child.pid,
             kind: self.kind,
+            recording: self.recording.clone(),
         }
         .serialize(serializer)
     }
@@ -71,14 +76,22 @@ impl Resources {
             messages,
             child: Box::new(child),
             kind,
+            recording: None,
         }
     }
 
     /// Its parts, taken by Core's thread: the commands' end, the messages'
-    /// end, the child and its kind.
+    /// end, the child, its kind and what it was launched to record into.
     #[must_use]
-    pub fn into_parts(self) -> (OwnedHandle, OwnedHandle, Kept, ChildKind) {
-        (self.commands, self.messages, *self.child, self.kind)
+    pub fn into_parts(self) -> (OwnedHandle, OwnedHandle, Kept, ChildKind, Option<Utf16>) {
+        let Self {
+            commands,
+            messages,
+            child,
+            kind,
+            recording,
+        } = self;
+        (commands, messages, *child, kind, recording)
     }
 }
 
@@ -99,9 +112,6 @@ pub struct Launcher {
     ignored: Vec<Pid>,
     /// This Core's generation, which each reader's line holds.
     generation: NonZeroU32,
-    /// Whether this generation records, from which each reader's own
-    /// recording is made.
-    recording: GenerationRecording,
 }
 
 impl Launcher {
@@ -112,7 +122,6 @@ impl Launcher {
         (options, windows_crash_dumps): (OutpostOptions, bool),
         ignored: Vec<Pid>,
         generation: NonZeroU32,
-        recording: GenerationRecording,
     ) -> Self {
         Self {
             listener: folder.join("verbatim-listener-rewrite.exe"),
@@ -121,25 +130,6 @@ impl Launcher {
             windows_crash_dumps,
             ignored,
             generation,
-            recording,
-        }
-    }
-
-    /// What Core says of its recording at its start, from the level it was
-    /// handed; nothing when the
-    /// run is not recorded.
-    #[must_use]
-    pub fn announcement(&self) -> Option<verbatim_model::Message> {
-        use verbatim_live::core_shell::door::launch::Recorded;
-        use verbatim_model::Message;
-        match &self.recording {
-            GenerationRecording::DoesNotRecord => None,
-            GenerationRecording::Records { recorded, .. } => Some(match recorded {
-                Recorded::Detailed => Message::RecordingEnabled,
-                Recorded::Video => Message::RecordingVideoEnabled,
-                Recorded::VideoFailed => Message::RecordingVideoFailed,
-                Recorded::RecorderFailed => Message::RecordingFailed,
-            }),
         }
     }
 
@@ -149,8 +139,14 @@ impl Launcher {
     }
 
     /// Launches a child of `kind` on a thread of its own, which answers
-    /// on `inbox` with `ticket`.
-    pub fn launch(&self, ticket: LaunchTicket, kind: ChildKind, inbox: OutsideInbox) {
+    /// on `inbox` with `ticket`: to record into `recording`, if any.
+    pub fn launch(
+        &self,
+        ticket: LaunchTicket,
+        kind: ChildKind,
+        recording: Option<Utf16>,
+        inbox: OutsideInbox,
+    ) {
         let generation = ticket.generation();
         let reply = Reply {
             answer: Some((inbox, ticket)),
@@ -163,7 +159,6 @@ impl Launcher {
             ChildKind::Listener => ReaderRole::Listener,
             ChildKind::Outpost => ReaderRole::Outpost,
         };
-        let recording = self.recording.clone();
         let (exe, line, log_name) = match kind {
             ChildKind::Listener => {
                 let line = ListenerLine {
@@ -194,7 +189,7 @@ impl Launcher {
             .name(format!("verbatim-launch-{}", generation.0.0))
             .spawn(move || {
                 let reader = (kind, role, readers);
-                match start(&exe, (&*line, &recording), &log_name, reader) {
+                match start(&exe, (&*line, recording), &log_name, reader) {
                 Ok(resources) => reply.launched(resources),
                 Err(error) => {
                     log::warning!(Category::Processes, ?generation, exe = %exe.display(), %error,
@@ -213,18 +208,33 @@ impl Launcher {
     }
 }
 
+/// What Core says of its recording at its start, from the level it was handed;
+/// nothing when it does not record.
+#[must_use]
+pub fn announcement(recording: &GenerationRecording) -> Option<Message> {
+    match recording {
+        GenerationRecording::DoesNotRecord => None,
+        GenerationRecording::Records { recorded, .. } => Some(match recorded {
+            Recorded::Detailed => Message::RecordingEnabled,
+            Recorded::Video => Message::RecordingVideoEnabled,
+            Recorded::VideoFailed => Message::RecordingVideoFailed,
+            Recorded::RecorderFailed => Message::RecordingFailed,
+        }),
+    }
+}
+
 /// A reader's command line, given its pipes, its crash link's argument and its
 /// recording.
 type Line = dyn Fn(Pipes, Option<&str>, &Recording<SectionValue>) -> OsString + Send;
 
 /// Makes the child's pipes, its crash link and its section, whose ring it
-/// copies to the recording's folder where the generation records, and starts it
+/// copies to the recording's folder where there is one, and starts it
 /// in a job of its own. A section that cannot be made
 /// leaves the child neither traced nor recorded (`docs/design/trace.md`, "Failures"), and a link
 /// that cannot be made leaves it unlinked, each with a warning.
 fn start(
     exe: &std::path::Path,
-    (line, generation_records): (&Line, &GenerationRecording),
+    (line, records): (&Line, Option<Utf16>),
     log_name: &ProcessName,
     (kind, role, generation): (ChildKind, ReaderRole, ReaderGeneration),
 ) -> std::io::Result<Resources> {
@@ -232,7 +242,8 @@ fn start(
     let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let section = trace::section();
     let value = section.as_ref().map(SectionValue::of);
-    let recording = Recording::of(value, generation_records);
+    let folder = records.as_ref().and_then(Utf16::path);
+    let recording = Recording::of(value, folder.as_deref());
     let crash = CrashLink::new()
         .map_err(|error| {
             log::warning!(
@@ -269,6 +280,7 @@ fn start(
         messages,
         child: Box::new(child),
         kind,
+        recording: records,
     })
 }
 

@@ -61,6 +61,9 @@ pub enum Route {
     RegistrationToRoot,
     /// What a callback heard, for its reader's root.
     CallbackToRoot,
+    /// What a reader's root posts itself as its copying begins in mid-run, which
+    /// only a live one does.
+    ReaderRecording,
 }
 
 impl Route {
@@ -77,7 +80,8 @@ impl Route {
             | Self::CoreInbox
             | Self::SpeechToCore
             | Self::SoundWords
-            | Self::UnstartedWorker => true,
+            | Self::UnstartedWorker
+            | Self::ReaderRecording => true,
             Self::CoreToReader
             | Self::ReaderToCore
             | Self::CoreToLauncher

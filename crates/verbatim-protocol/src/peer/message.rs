@@ -12,6 +12,7 @@ use super::batch::{Batch, ListenerBatch, Results, Vitals};
 use super::ids::{Id, NamesIds, SeenRef, names_no_ids};
 use super::position::Position;
 use super::program::{ProcessKey, ProcessRun};
+use super::recording::ToReader;
 use super::reference::{Addressed, CoreRef, ReaderRef, UiaNode};
 use super::tell::{ListenerTell, ReaderOutpostTell};
 use verbatim_model::TraceId;
@@ -253,6 +254,8 @@ pub enum ToListener {
     /// run's id if the record is that run, with its workers, what they keep
     /// and the requests waiting on them, each answered `NotThere`.
     Exited(ProcessRun),
+    /// To start or stop recording.
+    Recording(ToReader),
 }
 
 /// What Core asks the listener.
@@ -310,6 +313,8 @@ pub enum ToUnassignedOutpost {
     /// How far Core has stepped its messages, once it has stepped its whole
     /// window. It holds no ids, so it is told none.
     Handled(Handled),
+    /// To start or stop recording.
+    Recording(ToReader),
 }
 
 /// What Core writes an outpost with its program.
@@ -321,6 +326,8 @@ pub enum ToAssignedOutpost {
     Cancel(Cancel),
     /// The held view alone, once Core has stepped a reader's whole window.
     HeldView(HeldView),
+    /// To start or stop recording.
+    Recording(ToReader),
 }
 
 /// What Core asks an outpost with its program.

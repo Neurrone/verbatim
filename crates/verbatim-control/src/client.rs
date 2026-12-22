@@ -610,6 +610,8 @@ mod tests {
                     | Request::Latency { .. }
                     | Request::DumpTree { .. }
                     | Request::DumpRecorder
+                    | Request::StartRecording { .. }
+                    | Request::StopRecording
                     | Request::AwaitIdle { .. }
                     | Request::DumpFocus
                     | Request::DumpQueue => ReplyPayload::Ok,

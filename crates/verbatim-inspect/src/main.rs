@@ -39,6 +39,7 @@ mod report;
 mod timestamp;
 
 use std::io;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -49,6 +50,7 @@ use verbatim_control::protocol::{
     StatusInfo,
 };
 use verbatim_model::Tenths;
+use verbatim_protocol::peer::recording::ShortLog;
 use verbatim_protocol::peer::{Backwards, ProcessKey, ServedBy, Time};
 
 /// Developer inspection CLI over Verbatim's control plane.
@@ -115,8 +117,21 @@ enum Command {
         locations: bool,
     },
     /// Ask Verbatim to write its trace of inputs to disk and print the path
-    /// it wrote to; refused until the trace is rebuilt.
+    /// it wrote to.
     DumpRecorder,
+    /// Start recording every process of Verbatim's, and print the recording's
+    /// folder.
+    StartRecording {
+        /// Its folder, absent or empty.
+        folder: PathBuf,
+        /// Also record a video of the screen and Verbatim's audio, which
+        /// Verbatim refuses for now.
+        #[arg(long)]
+        video: bool,
+    },
+    /// Stop the recording that runs, and print the path of the sealed
+    /// recording, then each log of it that is not whole, with why.
+    StopRecording,
     /// Ask Verbatim to exit cleanly.
     Quit,
 }
@@ -159,6 +174,8 @@ fn run(command: Command, connect: Option<&str>) -> io::Result<()> {
         Command::Queue => queue(&mut client),
         Command::DumpTree { locations } => dump_tree(&mut client, locations),
         Command::DumpRecorder => dump_recorder(&mut client),
+        Command::StartRecording { folder, video } => start_recording(&mut client, &folder, video),
+        Command::StopRecording => stop_recording(&mut client),
         Command::Quit => quit(&mut client),
     }
 }
@@ -489,6 +506,45 @@ fn dump_recorder(client: &mut Client) -> io::Result<()> {
         )));
     };
     println!("{path}");
+    Ok(())
+}
+
+fn start_recording(client: &mut Client, folder: &Path, video: bool) -> io::Result<()> {
+    // Verbatim's own working folder is another.
+    let folder = std::path::absolute(folder)?;
+    let folder = folder
+        .to_str()
+        .ok_or_else(|| io::Error::other("the folder's name is not Unicode"))?
+        .to_owned();
+    let frame = ok_or_error(client.request(Request::StartRecording { folder, video })?)?;
+    let Frame::Reply {
+        payload: ReplyPayload::RecordingStarted { folder, .. },
+        ..
+    } = frame
+    else {
+        return Err(io::Error::other(format!(
+            "unexpected reply to StartRecording: {frame:?}"
+        )));
+    };
+    println!("{folder}");
+    Ok(())
+}
+
+fn stop_recording(client: &mut Client) -> io::Result<()> {
+    let frame = ok_or_error(client.request(Request::StopRecording)?)?;
+    let Frame::Reply {
+        payload: ReplyPayload::RecordingStopped { path, short },
+        ..
+    } = frame
+    else {
+        return Err(io::Error::other(format!(
+            "unexpected reply to StopRecording: {frame:?}"
+        )));
+    };
+    println!("{path}");
+    for ShortLog { log, why } in short {
+        println!("{log}: {why}");
+    }
     Ok(())
 }
 

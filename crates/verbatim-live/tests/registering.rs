@@ -129,7 +129,8 @@ fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_threa
                 | Item::Panicked(_)
                 | Item::Unstarted(..)
                 | Item::RegistrationPanicked
-                | Item::Delivered(_)) => panic!("no registration item panics here: {other:?}"),
+                | Item::Delivered(_)
+                | Item::RecordingBegun) => panic!("no registration item panics here: {other:?}"),
             })
             .expect("the registration thread");
         let (lease, leased) = verbatim_live::Lease::new();

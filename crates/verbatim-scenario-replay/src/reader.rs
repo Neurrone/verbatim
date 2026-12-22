@@ -92,7 +92,9 @@ impl ToCore for FromListener {
 
     fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>> {
         match message {
-            ToChild::Listener(_) => Some(serde_json::to_vec(&Carried(message))),
+            ToChild::Listener(_) | ToChild::Recording(_) => {
+                Some(serde_json::to_vec(&Carried(message)))
+            }
             ToChild::Unassigned(_) | ToChild::Assigned(_) => None,
         }
     }
@@ -103,7 +105,7 @@ impl ToCore for FromOutpost {
 
     fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>> {
         match message {
-            ToChild::Unassigned(_) | ToChild::Assigned(_) => {
+            ToChild::Unassigned(_) | ToChild::Assigned(_) | ToChild::Recording(_) => {
                 Some(serde_json::to_vec(&Carried(message)))
             }
             ToChild::Listener(_) => None,

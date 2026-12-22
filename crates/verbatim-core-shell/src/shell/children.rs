@@ -15,6 +15,7 @@ use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke};
 use verbatim_live::core_shell::door::process::{
     ExitWait, Exiting, RunState, end_without_detach, run_state,
 };
+use verbatim_live::core_shell::door::recording;
 use verbatim_live::core_shell::door::run::{counter, frequency};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{CoreThread, Pid, TraceId};
@@ -24,9 +25,10 @@ use verbatim_recording::recorder::{Hands, Sends};
 use verbatim_windows_calls::api::MenuEnded;
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::json::Body;
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::devices::{Devices, Heard};
-use super::dumping::{Dumping, Dumps, DumpsFinished, Ended};
+use super::dumping::{Dumping, DumpsFinished, DumpsTo, Ended};
 use super::to_core::{Exit, Item, ToCore, Writer, WritingEnd, decode_of, pipe_places, write};
 use super::{CoreShell, EXIT_LIMIT, PLANE_FINISH};
 use crate::launch::Resources;
@@ -42,6 +44,8 @@ use verbatim_live::core_shell::door::launch::Kept;
 pub struct Watched {
     pub(super) stamp: StampWriter,
     exiting: ExitTold,
+    /// The pipe Core asks it for a recording on, until the shell takes it.
+    pub(super) requests: Option<recording::CoreEnd>,
     turn: Option<TraceId>,
 }
 
@@ -55,12 +59,18 @@ enum ExitTold {
 }
 
 impl Watched {
-    /// The guardian's: its stamp and its exiting event.
+    /// The guardian's: its stamp, its exiting event and the pipe of Core's
+    /// requests.
     #[must_use]
-    pub const fn by_guardian(stamp: StampWriter, exiting: ExitingSignal) -> Self {
+    pub const fn by_guardian(
+        stamp: StampWriter,
+        exiting: ExitingSignal,
+        requests: recording::CoreEnd,
+    ) -> Self {
         Self {
             stamp,
             exiting: ExitTold::Guardian(exiting),
+            requests: Some(requests),
             turn: None,
         }
     }
@@ -99,6 +109,7 @@ impl Watched {
             Self {
                 stamp,
                 exiting: ExitTold::Unwatched,
+                requests: None,
                 turn: None,
             },
             reader,
@@ -150,7 +161,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let deadline = Instant::now() + EXIT_LIMIT;
         self.wind_down(leaving, trace, deadline, after);
         // No step follows, so none is asked of what stays here.
-        let dumps = std::mem::replace(&mut self.dumps, Dumping::new(Dumps::untraced()));
+        let dumps = std::mem::replace(&mut self.dumps, Dumping::new(DumpsTo::Untraced));
         let dumped = dumps.finish(deadline);
         match self.plane.finish(PLANE_FINISH) {
             Finished::Done => {}
@@ -374,7 +385,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     }
 
     /// Holds a launched child's resources, has the I/O thread read its
-    /// pipe, and gives its process: if its writing end could not join
+    /// pipe, and gives its process and what it was launched to record into: if its writing end could not join
     /// Core's port, Core's inbox is told its pipe ended
     /// ([`Item::Unjoined`]).
     pub(super) fn hold(
@@ -382,8 +393,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         generation: PeerGeneration,
         resources: Resources,
         by: &impl Hands,
-    ) -> Pid {
-        let (commands, messages, child, kind) = resources.into_parts();
+    ) -> (Pid, Option<Utf16>) {
+        let (commands, messages, child, kind, recording) = resources.into_parts();
         let pid = child.pid;
         let (to_child, to_core) = pipe_places(self.recorder, kind, pid, generation).unzip();
         let end = match self.port.port().associate(commands) {
@@ -406,7 +417,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             drop::<OwnedHandle>(messages);
             // Refused only as the process ends.
             drop(self.inbox.send(Item::Unjoined(generation), by));
-            return pid;
+            return (pid, recording);
         }
         if self
             .io
@@ -420,7 +431,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         {
             log::defect!(Category::Processes, ?generation, "the I/O thread has gone");
         }
-        pid
+        (pid, recording)
     }
 
     /// Watches `run` for its exit, posted as [`Item::ProgramExited`]: at
@@ -520,6 +531,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         self.dumps.child_ended(
             read,
             ended,
+            self.recording.folder().and_then(Utf16::path),
             || table.each(Some(generation), |child: &Kept| child.ring.clone()),
             || devices.drain_keys(),
         );

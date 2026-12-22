@@ -85,9 +85,17 @@ pub enum Forwarded {
     InjectFault(CoreFault),
     /// [`Request::DumpRecorder`]: answered with
     /// [`ReplyPayload::DumpRecorder`](crate::protocol::ReplyPayload::DumpRecorder)
-    /// once Core's shell has written the dump, or with the recording's
-    /// folder in a recorded run.
+    /// once Core's shell has written the dump.
     DumpRecorder(Responder),
+    /// [`Request::StartRecording`], without a video.
+    StartRecording {
+        /// The recording's folder.
+        folder: String,
+        /// Its answer.
+        reply: Responder,
+    },
+    /// [`Request::StopRecording`].
+    StopRecording(Responder),
     /// [`Request::OpenMenu`]: answered with [`ReplyPayload::Ok`](crate::protocol::ReplyPayload::Ok) once the
     /// menu is asked to open, as a click on the tray icon opens it.
     OpenMenu(Responder),

@@ -25,6 +25,7 @@ use serde::de::DeserializeOwned;
 use verbatim_log::{self as log, Category};
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{Time, Worked};
 use verbatim_windows_calls::api::{
     FailedWrite, Frames, Halt, Missed, Opened, Over, Sends, Turn, Turns, Untaken,
@@ -204,6 +205,10 @@ pub enum Item<E: Debug, S: Hears<E>> {
     Answered(S::Answer),
     /// What a callback heard.
     Delivered(S::Delivered),
+    /// The reader's copying began in this run: posted by its main thread to
+    /// itself behind all that waits, and taking it makes the first checkpoint
+    /// due.
+    RecordingBegun,
 }
 
 /// Each kind of item by the thread that hands it on.
@@ -221,6 +226,7 @@ where
                 verbatim_windows_calls::api::route::Route::RegistrationToRoot
             }
             Self::Delivered(_) => verbatim_windows_calls::api::route::Route::CallbackToRoot,
+            Self::RecordingBegun => verbatim_windows_calls::api::route::Route::ReaderRecording,
         }
     }
 }
@@ -367,6 +373,10 @@ pub trait Link<E: Debug, S: Hears<E>> {
 
     /// Has the registration thread release `elements`.
     fn release(&mut self, elements: Vec<UnopenedElement<E>>, by: &impl Sends);
+
+    /// Starts or stops copying the reader's log into a recording. A start
+    /// posts [`Item::RecordingBegun`] by `by`.
+    fn record(&mut self, message: ToReader, by: &impl Sends);
 
     /// Logs something the root dropped, of `trace`.
     fn logged(&mut self, trace: Option<TraceId>, what: &'static str);
@@ -620,10 +630,10 @@ fn unwaited(error: io::Error, turns: &mut impl Turns) -> Ending {
     }
 }
 
-/// What the item `item` gives the root; or the reader's end, for one after
-/// which the root is not stepped again.
-fn input_of<E: Debug, S: Hears<E>>(item: Item<E, S>) -> Result<ShellInput<E, S>, Ending> {
-    Ok(match item {
+/// What the item `item` gives the root, if anything; or the reader's end, for
+/// one after which the root is not stepped again.
+fn input_of<E: Debug, S: Hears<E>>(item: Item<E, S>) -> Result<Option<ShellInput<E, S>>, Ending> {
+    Ok(Some(match item {
         Item::Completed(worker, outcome, figures) => {
             ShellInput::Completed(worker, Box::new(outcome), figures)
         }
@@ -632,7 +642,8 @@ fn input_of<E: Debug, S: Hears<E>>(item: Item<E, S>) -> Result<ShellInput<E, S>,
         Item::RegistrationPanicked => return Err(Ending::Panicked(PanickedOn::Registration)),
         Item::Answered(answer) => ShellInput::Answered(answer),
         Item::Delivered(delivered) => ShellInput::Delivered(delivered),
-    })
+        Item::RecordingBegun => return Ok(None),
+    }))
 }
 
 /// Takes and steps what one wait brought, one input at a time: each is
@@ -709,7 +720,9 @@ where
         None => return Ok(false),
         Some(Opened::Timer(mut turn)) => step(root, link, &mut turn, ShellInput::Due, left)?,
         Some(Opened::Item(item, mut turn)) => {
-            let input = input_of(item)?;
+            let Some(input) = input_of(item)? else {
+                return Ok(true);
+            };
             if let Err(stopped) = due_first(root, link, &mut turn, left) {
                 left.input = Some(input);
                 return Err(stopped);
@@ -835,6 +848,7 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
         Effect::Abandon(worker) => workers::abandon(link, worker).map_err(defect)?,
         Effect::Own(asks) => link.ask(asks, by),
         Effect::ReleaseOnRegistration(elements) => link.release(elements, by),
+        Effect::Recording(message) => link.record(message, by),
         Effect::Log(trace, what) => link.logged(trace, what),
         Effect::Defect(trace, what) => link.defect(trace, what),
     }

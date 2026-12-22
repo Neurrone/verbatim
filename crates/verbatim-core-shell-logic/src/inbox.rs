@@ -10,7 +10,9 @@ use serde::{Deserialize, Serialize};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber, SpeechProgress};
 use verbatim_input::FromHook;
 use verbatim_model::TraceId;
+use verbatim_protocol::peer::recording::FromGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, UndecodedFrame};
+use verbatim_windows_calls::utf16::Utf16;
 
 use crate::child::FromChild;
 
@@ -95,6 +97,13 @@ pub enum Item<P: Parts> {
     /// The menu's Exit was chosen, posted from the GUI's thread: Verbatim
     /// quits.
     Quit,
+    /// The guardian answered a request of Core's about a recording, or cannot.
+    Guardian(FromGuardian),
+    /// Each rest a recording's stop saves is written or has failed.
+    RestsSaved,
+    /// Core's copying began in this run: posted by Core's thread to itself
+    /// behind all that waits, and taking it makes the first checkpoint due.
+    RecordingBegun,
     /// An error was logged on some thread of Core's process, for which the
     /// reducer plays the error sound, as NVDA plays it for a logged error.
     ErrorLogged {
@@ -121,18 +130,23 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
             | Self::Stop(_)
             | Self::ReleaseHeldKeys(_)
             | Self::Quit
+            | Self::Guardian(_)
+            | Self::RestsSaved
+            | Self::RecordingBegun
             | Self::ErrorLogged { .. } => verbatim_windows_calls::api::route::Route::CoreInbox,
         }
     }
 }
 
 /// A launched child as its item's line holds it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchedChild {
     /// The child's process id.
     pub pid: verbatim_model::Pid,
     /// What kind of child it is.
     pub kind: ChildKind,
+    /// The folder of the recording it was launched to record into, if any.
+    pub recording: Option<Utf16>,
 }
 
 /// Which of the guardian's stop events was set.
@@ -178,6 +192,16 @@ pub enum Control<R> {
     /// starts a dump of every section it holds, whose thread answers
     /// (`docs/design/trace.md`, "4. Dumps").
     DumpRecorder(#[serde(skip)] R),
+    /// `StartRecording`, taken without stepping.
+    StartRecording {
+        /// The recording's folder.
+        folder: String,
+        /// Its answer.
+        #[serde(skip)]
+        reply: R,
+    },
+    /// `StopRecording`, taken without stepping.
+    StopRecording(#[serde(skip)] R),
     /// A debug build's `InjectFault` of a fault Core raises, acted in the
     /// turn that takes it, never stepped: its recorded `fault` call, whose
     /// line is written before the act, follows its hand-off line.

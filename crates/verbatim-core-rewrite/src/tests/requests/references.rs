@@ -459,7 +459,10 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
     let held = effects.filter_map(|effect| match effect {
         Effect::Send(sending) => match sending.message() {
             ToChild::Assigned(ToAssignedOutpost::Ask(ask)) => Some(ask.held.ids.len()),
-            ToChild::Assigned(_) | ToChild::Listener(_) | ToChild::Unassigned(_) => None,
+            ToChild::Assigned(_)
+            | ToChild::Listener(_)
+            | ToChild::Unassigned(_)
+            | ToChild::Recording(_) => None,
         },
         Effect::Watch(_)
         | Effect::ClosePipe(_)

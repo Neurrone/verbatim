@@ -13,6 +13,7 @@ use verbatim_model::{
     CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId,
 };
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
+use verbatim_protocol::peer::recording::{FromGuardian, ToGuardian};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::{
     Hands, Injected, MenuAt, MenuPosted, Sends, ShellApi, Signalled, TestFault, Witnessed,
@@ -20,7 +21,10 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
+#[cfg(doc)]
+use crate::inbox::Item;
 use crate::inbox::{Parts, Read, Stop};
+use crate::recording::{Answered, Recording};
 use crate::serve::ExitAsked;
 use crate::serve::{Lost, Steps};
 use crate::start::Ignored;
@@ -46,6 +50,9 @@ pub trait Outside {
 
     /// Its acts on its process, on the keyboard and on its harness.
     type Acts: ShellApi<Miss = Self::Miss> + Witnessed;
+
+    /// Core's copying of its own log, whose default is none.
+    type Copying: Default;
 
     /// How Core's loop ends here ([`crate::serve::Shell::Exited`]). A miss
     /// is one such end, so no body goes on past one, and Core's exit another.
@@ -106,13 +113,14 @@ pub trait Outside {
     fn stray(&self) -> impl Fn(PeerGeneration) + Send + Sync + 'static;
 
     /// Holds what a launch of `generation` started, and gives its process.
+    /// With it, the folder of the recording it was launched to record into.
     /// Whatever the holding posts to Core's inbox, `by` writes.
     fn adopt(
         &mut self,
         generation: PeerGeneration,
         launched: <Self::Parts as Parts>::Launched,
         by: &impl Hands,
-    ) -> Pid;
+    ) -> (Pid, Option<Utf16>);
 
     /// The process of the closing child of `generation` whose exit has not
     /// been taken; its handle is held until [`Outside::ended`]. None when
@@ -206,6 +214,28 @@ pub trait Outside {
     /// Starts the dump a `DumpRecorder` asks for, which answers its `reply`.
     fn dump(&mut self, reply: <Self::Parts as Parts>::Reply);
 
+    /// Whether Core records.
+    fn recording(&mut self) -> &mut Recording<Self::Copying, <Self::Parts as Parts>::Reply>;
+
+    /// The readers whose pipes are open, in the order of their generations.
+    fn open_readers(&self) -> Vec<PeerGeneration>;
+
+    /// Asks the guardian, whose answer comes as [`Item::Guardian`], whatever
+    /// fails.
+    fn ask_guardian(&mut self, request: ToGuardian);
+
+    /// Begins copying Core's own log into the recording in `folder`: `by`
+    /// posts [`Item::RecordingBegun`] first.
+    fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> Self::Copying;
+
+    /// Saves, away from Core's thread, the rest of Core's log, then of each
+    /// reader's, ending each; [`Item::RestsSaved`] comes then, whatever
+    /// fails.
+    fn save_rests(&mut self, folder: &Utf16);
+
+    /// Answers a request about a recording.
+    fn recording_told(&mut self, reply: <Self::Parts as Parts>::Reply, answer: Answered);
+
     /// Acts `fault` on Core's process.
     ///
     /// # Errors
@@ -280,6 +310,10 @@ pub enum Defect {
     Unencodable(PeerGeneration, String),
     /// Blocking work of a kind the shell does not do yet, by its name.
     UnbuiltWork(&'static str),
+    /// An answer of the guardian's that Core asked nothing for.
+    UnaskedAnswer(FromGuardian),
+    /// Rests saved for no stop.
+    UnaskedRests,
     /// A chord the reducer pressed, which no command does yet.
     PressedChord,
 }

@@ -174,6 +174,10 @@ impl Rig {
                 ToUnassignedOutpost::Assign(_) | ToUnassignedOutpost::Ping { .. },
             )
             | ToChild::Assigned(ToAssignedOutpost::Ask(_)) => Ok(()),
+            ToChild::Listener(ToListener::Recording(_))
+            | ToChild::Unassigned(ToUnassignedOutpost::Recording(_))
+            | ToChild::Assigned(ToAssignedOutpost::Recording(_))
+            | ToChild::Recording(_) => panic!("no step of Core's sends one"),
         };
         read.expect("the protocol's rules are kept");
         Some(match message {
@@ -226,6 +230,11 @@ impl Rig {
             ToChild::Listener(ToListener::Exited(run)) => {
                 format!("exited {peer} {}", run.pid.get())
             }
+            // Refused above.
+            ToChild::Listener(ToListener::Recording(_))
+            | ToChild::Unassigned(ToUnassignedOutpost::Recording(_))
+            | ToChild::Assigned(ToAssignedOutpost::Recording(_))
+            | ToChild::Recording(_) => return None,
         })
     }
 

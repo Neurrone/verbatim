@@ -38,6 +38,9 @@ pub struct Reducing {
     /// The words the recording's level is announced with, owed to the
     /// first focus, or none when the generation records nothing.
     pub announcement: Option<Message>,
+    /// The folder this generation records into from its start, if it records,
+    /// for the shell alone.
+    pub recording: Option<Utf16>,
 }
 
 /// Handed to Core's thread by the thread that starts it.
@@ -64,6 +67,7 @@ impl Reducing {
             own,
             own_integrity,
             announcement,
+            recording: _,
         } = self;
         let now = Time(turn.next_time()?);
         let mut reducer = Reducer::new(now, &settings, own, generation, own_integrity);

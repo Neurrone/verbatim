@@ -12,15 +12,13 @@ use verbatim_model::{Origin, Pid};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
 use verbatim_process::log::ProcessName;
-use verbatim_process::recording::copier::Copier;
-use verbatim_process::recording::start::{Build, Starting};
+use verbatim_process::recording::start::{Build, Own, Starting};
 use verbatim_process::report_error;
 use verbatim_process::start_fault::{self, Taker};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_recording::line::Apartment;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
-use verbatim_win32::section::View;
 
 use super::shell::{start_failed, start_log};
 use crate::Live;
@@ -36,8 +34,8 @@ pub struct Started {
     pub(crate) pipes: (OwnedHandle, OwnedHandle),
     /// The process's recorder.
     pub(crate) recorder: &'static Recorder,
-    /// The copier of its ring, where it records.
-    pub(crate) copier: Option<Copier<View>>,
+    /// What it keeps of its ring, where it is traced.
+    pub(crate) own: Option<Own>,
     /// What the reader's traces begin with.
     pub(crate) origin: Origin,
     /// A test's start fault.
@@ -56,7 +54,7 @@ impl Started {
         Self {
             pipes,
             recorder: verbatim_recording::recorder::unrecorded(),
-            copier: None,
+            own: None,
             origin,
             fault: StartFault::None,
         }
@@ -293,7 +291,7 @@ where
     let started = Started {
         pipes,
         recorder,
-        copier: own.and_then(|own| own.copier),
+        own,
         origin,
         fault,
     };

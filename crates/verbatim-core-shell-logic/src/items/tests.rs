@@ -13,6 +13,7 @@ use verbatim_model::{
     CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId, WindowHandle,
 };
 use verbatim_protocol::peer::end::EndWhy;
+use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::unrecorded;
@@ -25,6 +26,7 @@ use verbatim_windows_calls::utf16::Utf16;
 use super::take;
 use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, Waking};
 use crate::outside::{Defect, NotOpen, Outside, Told};
+use crate::recording::{Answered, Recording};
 use crate::serve::{ExitAsked, Lost, Steps, Taken};
 use crate::start::Ignored;
 use crate::{ExitRead, RunOpened, Windows};
@@ -49,6 +51,7 @@ pub(crate) struct Noting {
     pub(crate) hung: bool,
     pub(crate) open: bool,
     pub(crate) ready: Option<Utf16>,
+    pub(crate) recording: Recording<(), ()>,
     ignored: Ignored<()>,
     seen: Seen,
     windows: Codes,
@@ -115,6 +118,7 @@ impl Noting {
             hung: false,
             open: true,
             ready: None,
+            recording: Recording::Off,
             ignored: Ignored::none(),
             windows: Codes {
                 code,
@@ -164,7 +168,7 @@ const RUN: ProcessRun = ProcessRun {
     created: 1,
 };
 
-fn generation() -> PeerGeneration {
+pub(crate) fn generation() -> PeerGeneration {
     PeerGeneration(verbatim_protocol::peer::fixtures::request(1))
 }
 
@@ -211,6 +215,7 @@ impl Outside for Noting {
     type Windows = Codes;
     type Process = ();
     type Acts = Recorded<Acts>;
+    type Copying = ();
     type Exited = ExitAsked;
 
     fn stepped(&mut self) {
@@ -260,8 +265,13 @@ impl Outside for Noting {
         |_| {}
     }
 
-    fn adopt(&mut self, _: PeerGeneration, launched: LaunchedChild, _: &impl Hands) -> Pid {
-        launched.pid
+    fn adopt(
+        &mut self,
+        _: PeerGeneration,
+        launched: LaunchedChild,
+        _: &impl Hands,
+    ) -> (Pid, Option<Utf16>) {
+        (launched.pid, launched.recording)
     }
 
     fn exiting(&self, _: PeerGeneration) -> Option<Pid> {
@@ -293,11 +303,16 @@ impl Outside for Noting {
     fn write(
         &mut self,
         _: PeerGeneration,
-        _: ToChild,
+        message: ToChild,
         _: &Body,
         _: &impl Sends,
     ) -> Result<(), NotOpen> {
-        self.see(format_args!("write"));
+        match message {
+            ToChild::Recording(told) => self.see(format_args!("tell {told:?}")),
+            ToChild::Listener(_) | ToChild::Unassigned(_) | ToChild::Assigned(_) => {
+                self.see(format_args!("write"));
+            }
+        }
         if self.open { Ok(()) } else { Err(NotOpen) }
     }
 
@@ -348,6 +363,30 @@ impl Outside for Noting {
     }
 
     fn dump(&mut self, (): ()) {}
+
+    fn recording(&mut self) -> &mut Recording<(), ()> {
+        &mut self.recording
+    }
+
+    fn open_readers(&self) -> Vec<PeerGeneration> {
+        vec![generation()]
+    }
+
+    fn ask_guardian(&mut self, request: ToGuardian) {
+        self.see(request);
+    }
+
+    fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) {
+        self.see(format_args!("begin copying"));
+    }
+
+    fn save_rests(&mut self, _: &Utf16) {
+        self.see(format_args!("save rests"));
+    }
+
+    fn recording_told(&mut self, (): (), answer: Answered) {
+        self.see(answer);
+    }
 
     fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
         self.see(fault);
@@ -457,6 +496,7 @@ fn a_root_part_names_its_readers_logs_to_finalizing() {
     let state = root_state(
         &verbatim_core_rewrite::Saved::from_text(r#"{"core":1}"#.to_owned()),
         ShellFacts {
+            recording: Recording::Off,
             children: vec![open, closed],
             ignored: &crate::start::Ignored::<u32>::none(),
         },
@@ -483,8 +523,14 @@ fn a_launch_names_its_readers_log_to_finalizing() {
     ] {
         let peer = generation();
         let pid = Pid::of::<9>();
-        let item =
-            Item::<Noted>::Launched(LaunchTicket::fixture(peer), LaunchedChild { pid, kind });
+        let item = Item::<Noted>::Launched(
+            LaunchTicket::fixture(peer),
+            LaunchedChild {
+                pid,
+                kind,
+                recording: None,
+            },
+        );
         let text = serde_json::to_string(&item).expect("its text");
         let id = LogId::Reader {
             role,

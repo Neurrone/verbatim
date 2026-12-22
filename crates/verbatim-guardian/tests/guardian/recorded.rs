@@ -147,7 +147,7 @@ fn begins_with_its_main_thread(log: &Log) {
 }
 
 /// The logs of `whole` that end early, each with why.
-fn cuts(whole: &Folder) -> Vec<String> {
+pub fn cuts(whole: &Folder) -> Vec<String> {
     let lines = whole.logs.iter().flat_map(|log| {
         let id = log.id;
         log.lines.iter().map(move |line| (id, &line.line.kind))

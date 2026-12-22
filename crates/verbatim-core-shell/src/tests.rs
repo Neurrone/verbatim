@@ -14,6 +14,7 @@ use verbatim_core_rewrite::{
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
+use verbatim_core_shell_logic::recording::{Answered, Recording};
 use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
@@ -33,6 +34,7 @@ use verbatim_protocol::peer::message::{
     ListenerAsk, ListenerResult, OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener,
     ToUnassignedOutpost,
 };
+use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     FromListener, ListenerTell, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
@@ -304,6 +306,7 @@ struct Commits {
     windows: Unfronted,
     ignored: Ignored<()>,
     acts: Acts,
+    recording: Recording<(), ()>,
     /// What Core is next woken with, in order.
     woken: VecDeque<Waking<Rigged>>,
     /// Each request sent that no reader answers by itself, with its
@@ -364,6 +367,7 @@ impl Outside for Commits {
     type Windows = Unfronted;
     type Process = ();
     type Acts = Acts;
+    type Copying = ();
     type Exited = ExitAsked;
 
     fn stepped(&mut self) {}
@@ -408,8 +412,13 @@ impl Outside for Commits {
         |_| {}
     }
 
-    fn adopt(&mut self, _: PeerGeneration, launched: LaunchedChild, _: &impl Hands) -> Pid {
-        launched.pid
+    fn adopt(
+        &mut self,
+        _: PeerGeneration,
+        launched: LaunchedChild,
+        _: &impl Hands,
+    ) -> (Pid, Option<Utf16>) {
+        (launched.pid, launched.recording)
     }
 
     fn exiting(&self, _: PeerGeneration) -> Option<Pid> {
@@ -428,7 +437,14 @@ impl Outside for Commits {
 
     fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind) {
         let pid = Pid::of::<1000>();
-        let launched = Item::Launched(ticket, LaunchedChild { pid, kind });
+        let launched = Item::Launched(
+            ticket,
+            LaunchedChild {
+                pid,
+                kind,
+                recording: None,
+            },
+        );
         self.woken.push_back(Waking::Item(launched));
     }
 
@@ -478,6 +494,24 @@ impl Outside for Commits {
 
     fn dump(&mut self, (): ()) {}
 
+    fn recording(&mut self) -> &mut Recording<(), ()> {
+        &mut self.recording
+    }
+
+    fn open_readers(&self) -> Vec<PeerGeneration> {
+        Vec::new()
+    }
+
+    fn ask_guardian(&mut self, request: ToGuardian) {
+        panic!("no recording is asked for: {request:?}")
+    }
+
+    fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) {}
+
+    fn save_rests(&mut self, _: &Utf16) {}
+
+    fn recording_told(&mut self, (): (), _: Answered) {}
+
     fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
         panic!("no fault is asked for: {fault:?}")
     }
@@ -509,7 +543,10 @@ fn answered_by_itself(message: &ToChild) -> Option<FromChild> {
         ToChild::Unassigned(ToUnassignedOutpost::Ping { number, .. }) => {
             Some(outpost(*number, OutpostResult::Pong(pong)))
         }
-        ToChild::Listener(_) | ToChild::Unassigned(_) | ToChild::Assigned(_) => None,
+        ToChild::Listener(_)
+        | ToChild::Unassigned(_)
+        | ToChild::Assigned(_)
+        | ToChild::Recording(_) => None,
     }
 }
 
@@ -558,6 +595,7 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         windows: Unfronted,
         ignored: Ignored::none(),
         acts: Acts::new(verbatim_live::core_shell::Shell, unrecorded()),
+        recording: Recording::Off,
         woken: VecDeque::new(),
         asked: Vec::new(),
     };

@@ -17,39 +17,44 @@
 //! client sees its connection close.
 
 use std::convert::Infallible;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvError, Sender, channel};
 use std::time::Instant;
 
 use verbatim_control::plane::{Answer, Responder};
 use verbatim_control::protocol::ReplyPayload;
 use verbatim_core_shell_logic::ExitRead;
+use verbatim_core_shell_logic::recording::Recording;
 use verbatim_live::core_shell::door::dump::{
-    Asked, Coming, Copier, CrashWatch, Destination, Dump, DumpWriter, Kind, Minidump, Named,
-    Stacks, ToCopy, Traced, WriterEnd,
+    Asked, Coming, CrashWatch, Destination, Dump, DumpWriter, Kind, Minidump, Named, Stacks,
+    ToCopy, Traced, WriterEnd,
 };
 use verbatim_live::core_shell::door::launch::{Kept, Own};
 use verbatim_live::core_shell::door::run::own_priority;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::{ChildEnd, FAST_FAIL, ReaderEnd, UNWANTED_BY_CORE};
 use verbatim_recording::extra::{CrashDump, DumpReason, DumpedProcess};
+use verbatim_windows_calls::utf16::Utf16;
 
+use super::recording::Records;
 use crate::harness::Fault;
 
-/// Where Core's dumps go, as its line and its recording say.
+/// Where Core's dumps go, as its line says, and whether it records from its
+/// start.
 #[derive(Debug)]
-pub struct Dumps(DumpsTo);
+pub struct Dumps {
+    pub(super) to: DumpsTo,
+    pub(super) recording: Records,
+}
 
 /// Where Core's dumps go.
 #[derive(Debug)]
-enum DumpsTo {
+pub(super) enum DumpsTo {
     /// To `dumps`, the dumps folder.
     To {
         dumps: PathBuf,
-        /// The recording's folder, in a recorded run.
-        recording: Option<PathBuf>,
-        /// What Core keeps of its own ring, where it began.
-        own: Option<Own>,
+        /// Core's own trace, where it began.
+        own: Option<Traced>,
     },
     /// A shell tested alone: no dump is written, and `DumpRecorder` is
     /// answered that nothing is traced.
@@ -61,18 +66,21 @@ impl Dumps {
     /// `recording`, the recording's folder in a recorded run, with `own`, what
     /// Core keeps of its own ring where it began.
     #[must_use]
-    pub const fn of(dumps: PathBuf, recording: Option<PathBuf>, own: Option<Own>) -> Self {
-        Self(DumpsTo::To {
-            dumps,
-            recording,
-            own,
-        })
+    pub fn of(dumps: PathBuf, recording: Option<&Path>, own: Option<Own>) -> Self {
+        let (own, copier) = own.map(|Own { traced, copier }| (traced, copier)).unzip();
+        Self {
+            to: DumpsTo::To { dumps, own },
+            recording: Recording::launched(recording.and_then(Utf16::of_path), copier.flatten()),
+        }
     }
 
     /// A shell's tested alone, which writes no dump.
     #[must_use]
-    pub const fn untraced() -> Self {
-        Self(DumpsTo::Untraced)
+    pub fn untraced() -> Self {
+        Self {
+            to: DumpsTo::Untraced,
+            recording: Recording::Off,
+        }
     }
 }
 
@@ -174,9 +182,9 @@ pub(super) struct Dumping {
 
 impl Dumping {
     /// `dumps`, none written yet.
-    pub(super) fn new(dumps: Dumps) -> Self {
+    pub(super) fn new(dumps: DumpsTo) -> Self {
         Self {
-            dumps: dumps.0,
+            dumps,
             writer: DumpWriter::default(),
             hold: Hold::None,
         }
@@ -229,14 +237,15 @@ impl Dumping {
     /// Dumps what a child left at its exit, its code read as `read`, when the
     /// exit is dumped ([`reason`]): its minidump, where its snapshot was asked
     /// for, and in a traced run its section, Core's and `live`, every live
-    /// child's, the hook's ring drained by `drain` first. A recorded run's
-    /// logs are its trace, so its dump is the minidump alone, and what the
+    /// child's, the hook's ring drained by `drain` first. While Core records into
+    /// `recording`, the logs are the trace, so its dump is the minidump alone, and what the
     /// recording lacks of the child's ring is saved first, however it ended: not
     /// for one that may still write, whose log would pass for whole.
     pub(super) fn child_ended(
         &mut self,
         read: ExitRead,
         ended: Ended,
+        recording: Option<PathBuf>,
         live: impl FnOnce() -> Vec<Traced>,
         drain: impl FnOnce(),
     ) {
@@ -245,14 +254,9 @@ impl Dumping {
             ring,
             watch,
         } = ended;
-        let recording = match &self.dumps {
-            DumpsTo::To { recording, .. } => recording.clone(),
-            DumpsTo::Untraced => None,
-        };
         if let (Some(folder), Some(ring)) = (&recording, ring.as_ref().filter(|ring| ring.ended)) {
-            let (traced, folder) = (ring.traced.clone(), folder.clone());
-            self.writer
-                .save_rest(traced.log(), move || traced.save_rest(&folder));
+            let folder = folder.clone();
+            self.save(ring.traced.clone(), move |traced| traced.save_rest(&folder));
         }
         let coming = watch.and_then(CrashWatch::close);
         let Some(reason) = reason(read, coming.as_ref().map(Coming::asked)) else {
@@ -289,12 +293,10 @@ impl Dumping {
         minidump: Option<Minidump>,
         sections: impl Iterator<Item = ToCopy>,
     ) -> Option<Dump> {
-        let DumpsTo::To { dumps, own, .. } = &self.dumps else {
+        let DumpsTo::To { dumps, own } = &self.dumps else {
             return None;
         };
-        let sections = copies(own.as_ref().map(|own| own.traced.clone()))
-            .chain(sections)
-            .collect();
+        let sections = copies(own.clone()).chain(sections).collect();
         let dump = Dump::of(
             &Destination::Dumps(dumps.clone()),
             named(reason),
@@ -308,15 +310,21 @@ impl Dumping {
         dump
     }
 
-    /// Looks whether Core's own recording has ended before Core, as when its
-    /// file's disk is full or stands still, and says so once: a few loads.
-    pub(super) fn look(&mut self) {
-        if let DumpsTo::To { own: Some(own), .. } = &mut self.dumps
-            && let Some(why) = own.copier.as_ref().and_then(Copier::ended)
-        {
-            log::warning!(Category::Recording, %why, "Core's recording ended before Core");
-            own.copier = None;
+    /// Core's own trace, where it began.
+    pub(super) const fn own(&self) -> Option<&Traced> {
+        match &self.dumps {
+            DumpsTo::To { own, .. } => own.as_ref(),
+            DumpsTo::Untraced => None,
         }
+    }
+
+    /// Has the dump thread save a rest of `traced` with `save`.
+    pub(super) fn save(
+        &mut self,
+        traced: Traced,
+        save: impl FnOnce(&Traced) -> std::io::Result<()> + Send + 'static,
+    ) {
+        (self.writer).save_rest(traced.log(), move || save(&traced));
     }
 
     /// At Core's exit: waits until `deadline` for the dumps sent, so that

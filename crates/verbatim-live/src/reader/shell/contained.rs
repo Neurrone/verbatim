@@ -493,7 +493,7 @@ fn child(case: Case, folder: &Path) -> ! {
         Started {
             pipes: (commands, messages),
             recorder,
-            copier: None,
+            own: None,
             origin: TRACE.origin(),
             fault: crate::reader::begin::StartFault::None,
         },

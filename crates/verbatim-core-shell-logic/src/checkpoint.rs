@@ -20,6 +20,7 @@ use verbatim_protocol::peer::PeerGeneration;
 
 use verbatim_recording_line::ids::LogId;
 
+use crate::recording::Recording;
 use crate::start::Ignored;
 
 /// Core's root part's state, as its line holds it: `P` is a held process,
@@ -37,6 +38,8 @@ pub struct RootState<'a, P> {
 pub struct ShellFacts<'a, P> {
     /// Each launched child the shell holds the resources of, by generation.
     pub children: Vec<ChildFacts>,
+    /// Whether it records.
+    pub recording: Recording<(), ()>,
     /// The processes Core ignores, held from Core's start.
     pub ignored: &'a Ignored<P>,
 }
@@ -59,6 +62,8 @@ pub struct RootRead<'a, P> {
 pub struct ShellRead<P> {
     /// Each launched child the shell holds the resources of.
     pub children: Vec<ChildFacts>,
+    /// Whether it records.
+    pub recording: Recording<(), ()>,
     /// The processes Core ignores.
     pub ignored: Ignored<P>,
 }

@@ -537,18 +537,18 @@ impl GuardianRecording {
             Recorded::RecorderFailed => {
                 match asker {
                     Asker::Launch => self.state = State::On(recording),
-                    Asker::Core(asked) => {
+                    Asker::Core(start) => {
                         recording.withdraw();
                         let why = "the recording process ended, or was not ready within its limit";
-                        asked.answer(Started::Refused(why.to_owned()));
+                        start.answer(Started::Refused(why.to_owned()));
                     }
                 }
                 return true;
             }
         };
         self.state = State::On(recording);
-        if let Asker::Core(asked) = asker {
-            asked.answer(Started::Ready(video));
+        if let Asker::Core(start) = asker {
+            start.answer(Started::Ready(video));
         }
         true
     }

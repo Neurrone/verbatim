@@ -148,6 +148,7 @@ impl Listening {
                 | Did::Ended(_)
                 | Did::Abandoned(_)
                 | Did::ReleasesOnRegistration(_)
+                | Did::Recording(_)
                 | Did::Logged(_)
                 | Did::Defect(_) => {}
             }

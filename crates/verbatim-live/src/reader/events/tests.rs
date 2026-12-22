@@ -221,7 +221,8 @@ fn a_registration_items_panic_tells_the_main_thread_and_only_releases_follow() {
                 | Item::Panicked(_)
                 | Item::Unstarted(..)
                 | Item::Answered(_)
-                | Item::Delivered(_)) => {
+                | Item::Delivered(_)
+                | Item::RecordingBegun) => {
                     let _ = answer.send(item);
                 }
             },

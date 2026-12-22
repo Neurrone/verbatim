@@ -109,7 +109,6 @@ pub(super) fn launcher(folder: &std::path::Path) -> Launcher {
         (OutpostOptions::default(), false),
         Vec::new(),
         std::num::NonZeroU32::MIN,
-        verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,
     )
 }
 

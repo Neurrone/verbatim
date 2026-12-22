@@ -7,12 +7,13 @@ use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving};
 use verbatim_input::FromHook;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
-use verbatim_windows_calls::api::{Hands, MenuAt};
+use verbatim_windows_calls::api::{MenuAt, Sends};
 
 use crate::Windows as _;
 use crate::effects;
 use crate::inbox::{Control, Item, Parts, Stop, Waking};
 use crate::outside::{Defect, Outside, Told};
+use crate::recording;
 use crate::serve::{Steps, Taken};
 
 /// How long Core waits at its exit, from the exit's start: for the exit
@@ -33,7 +34,7 @@ pub fn take<O: Outside, D: Steps>(
     outside: &mut O,
     woken: Waking<O::Parts>,
     reducer: &D,
-    by: &impl Hands,
+    by: &impl Sends,
 ) -> Result<Taken, O::Exited> {
     let inputs = match woken {
         Waking::Message(generation, message) => vec![message.input(generation)],
@@ -56,12 +57,14 @@ fn item_taken<O: Outside, D: Steps>(
     outside: &mut O,
     item: Item<O::Parts>,
     reducer: &D,
-    by: &impl Hands,
+    by: &impl Sends,
 ) -> Result<Taken, O::Exited> {
     let inputs = match item {
         Item::Launched(ticket, launched) => {
             let open = outside.ticket(ticket)?.launched(outside.stray());
-            let pid = outside.adopt(open.generation(), launched, by);
+            let generation = open.generation();
+            let (pid, recording) = outside.adopt(generation, launched, by);
+            recording::reader_started(outside, generation, recording.as_ref(), by);
             vec![Input::Launched(open, pid)]
         }
         Item::LaunchFailed(ticket) => vec![Input::LaunchFailed(outside.ticket(ticket)?)],
@@ -101,6 +104,16 @@ fn item_taken<O: Outside, D: Steps>(
             outside.tell(Told::ExitChosen);
             quit(outside, Leaving::Quit)
         }
+        Item::Guardian(answer) => {
+            recording::guardian_answered(outside, answer, by);
+            Vec::new()
+        }
+        Item::RestsSaved => {
+            recording::rests_saved(outside, by);
+            Vec::new()
+        }
+        // Its taking is what makes Core's first checkpoint due.
+        Item::RecordingBegun => Vec::new(),
         Item::ErrorLogged { line } => vec![Input::ErrorLogged(line)],
         Item::ReleaseHeldKeys(lost) => return Ok(Taken::Release(outside.lost(lost)?)),
     };
@@ -185,6 +198,14 @@ fn controlled<O: Outside, D: Steps>(
         }
         Control::DumpRecorder(reply) => {
             outside.dump(reply);
+            Vec::new()
+        }
+        Control::StartRecording { folder, reply } => {
+            recording::start(outside, folder, reply);
+            Vec::new()
+        }
+        Control::StopRecording(reply) => {
+            recording::stop(outside, reply);
             Vec::new()
         }
         // Raised in this turn, Core's stamp busy: a hang is judged from

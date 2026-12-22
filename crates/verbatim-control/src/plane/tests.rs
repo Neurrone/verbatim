@@ -2,6 +2,8 @@
 //! for Core that hands each forwarded request to the test to answer or
 //! drop.
 
+mod recording;
+
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::sync::atomic::{AtomicU32, Ordering};

@@ -49,8 +49,7 @@ use std::path::Path;
 
 use verbatim_recording::video::Video;
 
-/// The sealed recording's name in its folder.
-pub const DATABASE: &str = "recording.sqlite";
+pub use verbatim_recording::load::DATABASE;
 
 /// The name a database is written under until it is whole.
 pub const DATABASE_PART: &str = "recording.sqlite.part";

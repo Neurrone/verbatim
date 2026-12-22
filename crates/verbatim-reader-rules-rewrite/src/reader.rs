@@ -5,6 +5,7 @@ use std::fmt::Debug;
 
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::batch::{Results, Vitals};
+use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{
     CancelReason, HeldView, Id, NamesIds, Outcome as Ending, ReaderRef, RequestNumber, Spent, Token,
 };
@@ -40,6 +41,8 @@ pub enum Effect<E: Debug, M: Role<E>> {
     /// and no worker of their application can take: it may block, and is
     /// never abandoned.
     ReleaseOnRegistration(Vec<UnopenedElement<E>>),
+    /// Start or stop recording, as Core says.
+    Recording(ToReader),
     /// Log something that was dropped, with the trace it was of.
     Log(Option<TraceId>, &'static str),
     /// Log a defect: something only a bug in the reader brings about, which
@@ -281,6 +284,7 @@ mod tests {
                 | Effect::Job(..)
                 | Effect::Own(_)
                 | Effect::ReleaseOnRegistration(_)
+                | Effect::Recording(_)
                 | Effect::Log(..)) => format!("{other:?}"),
             })
             .collect()

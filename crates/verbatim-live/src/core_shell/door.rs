@@ -33,6 +33,7 @@ pub mod link {
     };
     pub use verbatim_process::overlapped::Completion;
     pub use verbatim_process::port_queue::{PortQueue, Poster, port_queue};
+    pub use verbatim_process::transport::{PortReader, Reading};
 }
 
 /// The launch of a reader: its pipes, its line and its job.
@@ -59,6 +60,12 @@ pub mod dump {
     pub use verbatim_process::recording::copier::Copier;
     pub use verbatim_process::recording::dump::{Destination, Dump, Kind, Named, ToCopy};
     pub use verbatim_process::recording::trace::Traced;
+    pub use verbatim_win32::section::View;
+}
+
+/// Core's end of the pipe it asks its guardian for a recording on.
+pub mod recording {
+    pub use verbatim_process::guardian::requests::CoreEnd;
 }
 
 /// A process's end and the waits on it, Core's own integrity level,

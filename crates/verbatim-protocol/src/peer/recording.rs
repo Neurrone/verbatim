@@ -1,11 +1,12 @@
-//! The messages between the guardian and one Core, on their private pipe:
-//! Core's two requests, to start and to stop a recording while Verbatim runs,
-//! and the guardian's one answer to each
+//! The messages about a recording started and stopped while Verbatim runs:
+//! Core's two requests of its guardian, on their private pipe, the guardian's
+//! one answer to each, and what Core tells each reader
 //! (`docs/design/recording-by-copying-the-ring.md`, "8. The messages").
 
 use std::ffi::OsStr;
 
 use serde::{Deserialize, Serialize};
+use verbatim_windows_calls::utf16::Utf16;
 
 /// How much a recording holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +50,17 @@ pub enum ToGuardian {
         folder: String,
     },
     /// Ends the recording, every other log's rest being saved, and seals it.
+    StopRecording,
+}
+
+/// What Core tells a reader, on the reader's own pipe, whichever kind it is. A
+/// reader launched during a recording has its folder on its command line
+/// instead. Neither is answered: at a stop Core saves the reader's log itself.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToReader {
+    /// Record into this folder.
+    StartRecording(Utf16),
+    /// Record no more.
     StopRecording,
 }
 

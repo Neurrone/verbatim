@@ -267,13 +267,13 @@ pub enum Recording<S> {
 }
 
 impl<S> Recording<S> {
-    /// Into the ring in `section`, or nowhere without one, copied where
-    /// `generation` records.
+    /// Into the ring in `section`, or nowhere without one, copied into the
+    /// recording in `folder` where there is one.
     #[must_use]
-    pub fn of(section: Option<S>, generation: &GenerationRecording) -> Self {
+    pub fn of(section: Option<S>, folder: Option<&Path>) -> Self {
         section.map_or(Self::Off, |section| Self::Traced {
             section,
-            folder: generation.folder().map(Path::to_owned),
+            folder: folder.map(Path::to_owned),
         })
     }
 }
@@ -418,7 +418,7 @@ impl CoreRecording<InheritedSection> {
     /// Core's own lines go.
     #[must_use]
     pub fn split(self) -> (GenerationRecording, Recording<InheritedSection>) {
-        let own = Recording::of(self.section, &self.generation);
+        let own = Recording::of(self.section, self.generation.folder());
         (self.generation, own)
     }
 }

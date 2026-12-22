@@ -180,7 +180,6 @@ fn launcher(folder: &Path) -> Launcher {
         (OutpostOptions::default(), false),
         Vec::new(),
         std::num::NonZeroU32::MIN,
-        verbatim_process::recording::args::GenerationRecording::DoesNotRecord,
     )
 }
 

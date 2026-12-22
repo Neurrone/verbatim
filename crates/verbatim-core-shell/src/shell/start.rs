@@ -4,7 +4,7 @@ use verbatim_core_rewrite::Integrity;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::MenuHandle;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
-use verbatim_model::ReaderSettings;
+use verbatim_model::{Message, ReaderSettings};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, Stamped, carrier};
 
@@ -51,7 +51,7 @@ pub struct Start {
 impl Start {
     /// What Core's run takes: the `[reader]` settings, what each launch is
     /// given, the processes Verbatim ignores, Core's own process and its
-    /// integrity level, what the
+    /// integrity level, what it says of its recording at its start, what the
     /// keyboard hook starts with and whether it is installed, what speech
     /// starts with, the event set at readiness, the
     /// handle on the GUI, Core's side of its guardian's link, the control
@@ -65,7 +65,7 @@ impl Start {
         settings: ReaderSettings,
         launcher: Launcher,
         ignored: IgnoredProcesses,
-        own: (ProcessRun, Integrity),
+        (own, own_integrity, announcement): (ProcessRun, Integrity, Option<Message>),
         ((keys, keyboard), speech, ready, menu): (
             (KeysStart, Keyboard),
             SpeechStart,
@@ -74,13 +74,13 @@ impl Start {
         ),
         (link, pipe, fault, dumps): (GuardianLink, String, Fault, super::Dumps),
     ) -> Self {
-        let (own, own_integrity) = own;
         let before = Carrier::of(recorder);
         let reducing = before.send(Reducing {
             settings,
             own,
             own_integrity,
-            announcement: launcher.announcement(),
+            announcement,
+            recording: dumps.recording.folder().cloned(),
         });
         Self {
             reducing,

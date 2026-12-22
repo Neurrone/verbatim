@@ -131,7 +131,7 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
         state,
         serde_json::json!({
             "core": {"objects": [], "core": 1},
-            "shell": {"children": [], "ignored": {"held": []}},
+            "shell": {"children": [], "recording": "Off", "ignored": {"held": []}},
         })
     );
     shell.checkpoint(&quiet);
@@ -367,6 +367,7 @@ fn a_root_part_names_each_childs_log_writing_or_broken() {
     let state = verbatim_core_shell_logic::checkpoint::root_state(
         &saved,
         verbatim_core_shell_logic::checkpoint::ShellFacts {
+            recording: verbatim_core_shell_logic::recording::Recording::Off,
             children,
             ignored: &shell.ignored,
         },

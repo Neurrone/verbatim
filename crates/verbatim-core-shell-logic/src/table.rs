@@ -226,6 +226,14 @@ impl<W: Settles, C, X> Table<W, C, X> {
         })
     }
 
+    /// The generations whose pipes are open, in order.
+    #[must_use]
+    pub fn open(&self) -> Vec<PeerGeneration> {
+        self.writers()
+            .filter_map(|(generation, _, closed)| (!closed).then_some(generation))
+            .collect()
+    }
+
     /// Whether the generation is held.
     #[must_use]
     pub fn holds(&self, generation: PeerGeneration) -> bool {

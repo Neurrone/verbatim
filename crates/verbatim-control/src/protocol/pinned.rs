@@ -138,6 +138,11 @@ fn every_request_is_pinned() {
             Request::DumpTree { locations: true } => r#"{"DumpTree":{"locations":true}}"#,
         ],
         Request::DumpRecorder => [Request::DumpRecorder => r#""DumpRecorder""#],
+        Request::StartRecording { .. } => [
+            Request::StartRecording { folder: r"C:\r".into(), video: false }
+                => r#"{"StartRecording":{"folder":"C:\\r","video":false}}"#,
+        ],
+        Request::StopRecording => [Request::StopRecording => r#""StopRecording""#],
         Request::Quit => [Request::Quit => r#""Quit""#],
         Request::AwaitIdle { .. } => [
             Request::AwaitIdle { after_input: Some(3), timeout_us: 1_500_000 }
@@ -261,6 +266,16 @@ fn properties_json(location: &str) -> String {
     )
 }
 
+fn recording_stopped() -> ReplyPayload {
+    ReplyPayload::RecordingStopped {
+        path: r"C:\r".into(),
+        short: vec![ShortLog {
+            log: "core-7.1".into(),
+            why: "no".into(),
+        }],
+    }
+}
+
 #[test]
 fn every_reply_is_pinned() {
     let rect = Rect {
@@ -357,6 +372,16 @@ fn every_reply_is_pinned() {
         ReplyPayload::DumpRecorder { .. } => [
             ReplyPayload::DumpRecorder { path: r"C:\dumps\1.jsonl".into() }
                 => r#"{"DumpRecorder":{"path":"C:\\dumps\\1.jsonl"}}"#,
+        ],
+        ReplyPayload::RecordingStarted { .. } => [
+            ReplyPayload::RecordingStarted {
+                folder: r"C:\r".into(),
+                video: VideoOf::NotAsked,
+            } => r#"{"RecordingStarted":{"folder":"C:\\r","video":"NotAsked"}}"#,
+        ],
+        ReplyPayload::RecordingStopped { .. } => [
+            recording_stopped()
+                => r#"{"RecordingStopped":{"path":"C:\\r","short":[{"log":"core-7.1","why":"no"}]}}"#,
         ],
         ReplyPayload::Idle => [ReplyPayload::Idle => r#""Idle""#],
         ReplyPayload::NotIdle(_) => [

@@ -17,9 +17,11 @@ use std::sync::Arc;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::copying::{LOGS, Rest, save_rest};
 use verbatim_recording::ids::LogId;
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::ring::RingReader;
-use verbatim_win32::section::Section;
+use verbatim_win32::section::{Section, View};
 
+use super::copier::Copier;
 use crate::arguments::quote;
 
 /// A process's section: its ring, its start region and its panic slots
@@ -184,13 +186,48 @@ impl Traced {
     }
 
     /// Saves what the recording in `folder` lacks of the ring
-    /// ([`save_rest`]).
+    /// ([`save_rest`]), its process having ended.
     ///
     /// # Errors
     ///
     /// The section cannot be mapped or holds no ring, or as [`save_rest`].
     pub fn save_rest(&self, folder: &Path) -> io::Result<()> {
-        let ring = RingReader::of(self.section().map()?).map_err(io::Error::other)?;
-        save_rest(&ring, &folder.join(LOGS), self.log(), Rest::Ended)
+        save_rest(&self.ring()?, &folder.join(LOGS), self.log(), Rest::Ended)
+    }
+
+    /// The same, its recording stopped, which ends its log there.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::save_rest`].
+    pub fn save_stopped(&self, folder: &Path) -> io::Result<()> {
+        save_rest(&self.ring()?, &folder.join(LOGS), self.log(), Rest::Stopped)
+    }
+
+    /// Starts copying this process's own ring into the recording in `folder`, in
+    /// mid-run ([`Copier::start_in_mid_run`]), `post` posting the item. Where it
+    /// cannot, a warning says so, and the recording's account names the log.
+    #[must_use]
+    pub fn start_in_mid_run(
+        &self,
+        recorder: &Recorder,
+        folder: &Path,
+        post: impl FnOnce(),
+    ) -> Option<Copier<View>> {
+        let start =
+            |ring| Copier::start_in_mid_run(recorder, post, ring, &folder.join(LOGS), self.log());
+        self.ring()
+            .and_then(start)
+            .map_err(|error| {
+                log::warning!(
+                    Category::Recording,
+                    %error, "this process's copier cannot start; it is not recorded"
+                );
+            })
+            .ok()
+    }
+
+    fn ring(&self) -> io::Result<RingReader<View>> {
+        RingReader::of(self.section().map()?).map_err(io::Error::other)
     }
 }

@@ -10,6 +10,7 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{Reducer, ToChild};
 use verbatim_core_shell_logic::Composing;
 use verbatim_core_shell_logic::child::FromChild;
+use verbatim_core_shell_logic::recording::Recording;
 use verbatim_core_shell_logic::serve::Lost;
 use verbatim_core_shell_logic::start::{Ignored, Reducing};
 use verbatim_core_shell_logic::{items, serve};
@@ -175,6 +176,7 @@ impl Core {
                 view: None,
                 at: 0,
                 ignored,
+                recording: Recording::Off,
                 outbox: Vec::new(),
                 spoken: Vec::new(),
                 decisions: Vec::new(),
@@ -333,6 +335,7 @@ impl Core {
             self.shell.wrong("Core's log names no generation");
             return;
         };
+        self.shell.recording = Recording::launched(reducing.recording.clone(), ());
         // The start's own line gives its first time.
         let given = self.turns.given(reducing);
         let started = Turn::start(&mut self.turns, given);

@@ -35,7 +35,7 @@ pub(crate) fn dumping(folder: &TempFolder) -> Dumping {
         traced: Traced::new(log, Section::new(64 * 1024).expect("a section")),
         copier: None,
     };
-    Dumping::new(Dumps::of(folder.to_path_buf(), None, Some(own)))
+    Dumping::new(Dumps::of(folder.to_path_buf(), None, Some(own)).to)
 }
 
 /// What an unlinked, untraced child leaves.
@@ -150,6 +150,7 @@ fn two_dumps_started_in_one_turn_are_both_written() {
         dumps.child_ended(
             ExitRead::Code(EndWhy::Hung.code()),
             nothing_left(),
+            None,
             Vec::new,
             || {},
         );
@@ -172,6 +173,7 @@ fn a_dump_being_written_at_the_exit_is_waited_for() {
     dumps.child_ended(
         ExitRead::Code(EndWhy::Hung.code()),
         nothing_left(),
+        None,
         Vec::new,
         || {},
     );
@@ -193,6 +195,7 @@ fn a_dumped_end_drains_the_hooks_ring() {
     dumps.child_ended(
         ExitRead::Code(ReaderEnd::PipeClosed.code()),
         nothing_left(),
+        None,
         Vec::new,
         || drained += 1,
     );
@@ -200,6 +203,7 @@ fn a_dumped_end_drains_the_hooks_ring() {
     dumps.child_ended(
         ExitRead::Code(EndWhy::Hung.code()),
         nothing_left(),
+        None,
         Vec::new,
         || {
             drained += 1;
@@ -212,10 +216,11 @@ fn a_dumped_end_drains_the_hooks_ring() {
 /// A shell tested alone writes no dump, and drains nothing.
 #[test]
 fn an_untraced_shell_writes_no_dump() {
-    let mut dumps = Dumping::new(Dumps::untraced());
+    let mut dumps = Dumping::new(Dumps::untraced().to);
     dumps.child_ended(
         ExitRead::Code(EndWhy::Hung.code()),
         nothing_left(),
+        None,
         Vec::new,
         || {
             panic!("nothing is drained");
@@ -245,7 +250,7 @@ fn a_child_s_rest_is_saved_only_once_it_has_ended() {
         let copier = Copier::start(copying, &logs, id).expect("a copier");
         assert!(copier.finish(BOUND));
         let recording = Some(folder.to_path_buf());
-        let mut dumps = Dumping::new(Dumps::of(folder.join("dumps"), recording, None));
+        let mut dumps = Dumping::new(Dumps::of(folder.join("dumps"), None, None).to);
         let left = Ended {
             ring: Some(ToCopy {
                 traced: Traced::new(id, section),
@@ -254,7 +259,7 @@ fn a_child_s_rest_is_saved_only_once_it_has_ended() {
             ..nothing_left()
         };
         let clean = ExitRead::Code(ReaderEnd::PipeClosed.code());
-        dumps.child_ended(clean, left, Vec::new, || {});
+        dumps.child_ended(clean, left, recording, Vec::new, || {});
         let _ = dumps.finish(crate::tests::instant() + BOUND);
         assert_eq!(logs.join(rest_file(id, Rest::Ended)).exists(), ended);
     }

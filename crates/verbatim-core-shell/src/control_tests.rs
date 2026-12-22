@@ -111,7 +111,6 @@ fn start_with<D: Devices>(
         (OutpostOptions::default(), false),
         Vec::new(),
         std::num::NonZeroU32::MIN,
-        verbatim_live::core_shell::door::launch::GenerationRecording::DoesNotRecord,
     );
     let control = (
         pipe,
@@ -871,6 +870,9 @@ const fn in_a_run(item: &Item) -> bool {
         | Item::Control(_)
         | Item::Stop(_)
         | Item::Quit
+        | Item::Guardian(_)
+        | Item::RestsSaved
+        | Item::RecordingBegun
         | Item::ErrorLogged { .. } => false,
     }
 }
@@ -897,6 +899,11 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::Stop(Stop::Replaced),
         Item::Control(crate::control::Control::Quit),
         Item::Quit,
+        Item::Guardian(
+            verbatim_protocol::peer::recording::Started::Refused("why".to_owned()).into(),
+        ),
+        Item::RestsSaved,
+        Item::RecordingBegun,
         Item::ErrorLogged {
             line: Some("listener-1.1:7".parse().expect("a trace id")),
         },

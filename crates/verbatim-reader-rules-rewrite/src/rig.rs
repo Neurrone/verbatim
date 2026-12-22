@@ -17,6 +17,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::fmt::Debug;
 
 use verbatim_protocol::peer::fixtures::text;
+use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
 
 use crate::arena::Names;
@@ -222,6 +223,8 @@ pub enum Did<M> {
     Unregisters(u64),
     /// This many elements were given to the registration thread to release.
     ReleasesOnRegistration(usize),
+    /// Recording was started or stopped.
+    Recording(ToReader),
     /// This was logged.
     Logged(&'static str),
     /// This defect was logged.
@@ -392,6 +395,7 @@ impl<M: Shown<Element>> Desk<M> {
                 }
                 Did::ReleasesOnRegistration(count)
             }
+            Effect::Recording(message) => Did::Recording(message),
             Effect::Log(_, what) => Did::Logged(what),
             Effect::Defect(_, what) => Did::Defect(what),
         }

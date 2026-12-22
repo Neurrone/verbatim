@@ -10,15 +10,18 @@ use verbatim_core_rewrite::{
 };
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
+use verbatim_core_shell_logic::recording::Answered;
 use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
+use verbatim_live::core_shell::door::dump::{Copier, View};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_log::{Category, SpanKind};
 use verbatim_model::{
     CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId,
 };
 use verbatim_protocol::peer::end::EndWhy;
+use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::{
     Hands, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
@@ -26,6 +29,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
+use super::recording::Records;
 use super::to_core::{Item, Live};
 use super::{CoreShell, Devices, sending};
 use crate::harness::Acts;
@@ -40,6 +44,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     type Windows = W;
     type Process = <Recorded<verbatim_live::System> as Objects>::Process;
     type Acts = Acts;
+    type Copying = Option<Copier<View>>;
     type Exited = ExitAsked;
 
     fn stepped(&mut self) {}
@@ -96,7 +101,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         }
     }
 
-    fn adopt(&mut self, generation: PeerGeneration, launched: Resources, by: &impl Hands) -> Pid {
+    fn adopt(
+        &mut self,
+        generation: PeerGeneration,
+        launched: Resources,
+        by: &impl Hands,
+    ) -> (Pid, Option<Utf16>) {
         self.hold(generation, launched, by)
     }
 
@@ -121,7 +131,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     }
 
     fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind) {
-        self.launcher.launch(ticket, kind, self.inbox.outside());
+        let recording = self.recording.folder().cloned();
+        (self.launcher).launch(ticket, kind, recording, self.inbox.outside());
     }
 
     fn write(
@@ -194,6 +205,30 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         let live = self.table.each(None, |child: &Kept| child.ring.clone());
         let devices = &mut self.devices;
         self.dumps.asked(reply, live, || devices.drain_keys());
+    }
+
+    fn recording(&mut self) -> &mut Records {
+        &mut self.recording
+    }
+
+    fn open_readers(&self) -> Vec<PeerGeneration> {
+        self.table.open()
+    }
+
+    fn ask_guardian(&mut self, request: ToGuardian) {
+        self.ask(&request);
+    }
+
+    fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> Option<Copier<View>> {
+        self.begin(folder, by)
+    }
+
+    fn save_rests(&mut self, folder: &Utf16) {
+        self.save(folder);
+    }
+
+    fn recording_told(&mut self, reply: Responder, answer: Answered) {
+        super::recording::answer(reply, answer);
     }
 
     fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
@@ -269,6 +304,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
                 work,
                 "Core's shell does no such blocking work yet"
             ),
+            Defect::UnaskedAnswer(answer) => verbatim_log::defect!(
+                Category::Recording,
+                ?answer,
+                "the guardian answered what Core did not ask"
+            ),
+            Defect::UnaskedRests => {
+                verbatim_log::defect!(Category::Recording, "rests were saved for no stop");
+            }
             Defect::PressedChord => verbatim_log::defect!(
                 Category::Processes,
                 "Core pressed a chord, which no command does yet"

@@ -42,7 +42,7 @@ use verbatim_core_rewrite::Integrity;
 use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
-use verbatim_core_shell::launch::Launcher;
+use verbatim_core_shell::launch::{Launcher, announcement};
 use verbatim_core_shell::shell::{Dumps, Item, Start, Unstarted, run_core};
 use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
@@ -128,8 +128,7 @@ fn main() -> ExitCode {
     let name = log::ProcessName::core(arguments.generation);
     let own = CoreLog(arguments.generation);
     let (filter, (recorder, ring)) = start_log(name, logs, chosen, (own, arguments.own, &read));
-    let recording = arguments.recording.folder().map(Path::to_owned);
-    let dumps = Dumps::of(arguments.dumps.clone(), recording, ring);
+    let dumps = Dumps::of(arguments.dumps.clone(), arguments.recording.folder(), ring);
     verbatim_log::info!(
         Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
@@ -170,7 +169,6 @@ fn main() -> ExitCode {
         (options, settings.windows_crash_dumps),
         ignored.pids(),
         arguments.generation,
-        arguments.recording.clone(),
     );
     let keys = match KeysStart::new(&settings) {
         Ok(keys) => keys,
@@ -216,7 +214,7 @@ fn main() -> ExitCode {
         settings.reader,
         launcher,
         ignored,
-        (own, own_integrity),
+        (own, own_integrity, announcement(&arguments.recording)),
         ((keys, keyboard), speech, ready, menu),
         (link, pipe.clone(), fault, dumps),
     );

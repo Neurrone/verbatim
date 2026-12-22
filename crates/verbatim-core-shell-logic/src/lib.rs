@@ -18,6 +18,7 @@
 //! - `inbox` items are one type for the form Core writes and the form the replay reads, generic over `Parts`: the shell fills them with live parts, the replay with what a line holds of them.
 //! - `child` names what crosses a child's pipe and the child's log, once for both sides.
 //! - `items` is the one body that turns what Core's thread takes into inputs, and `effects` the one that applies what the reducer gives. What they reach is `outside::Outside`, which has no default method: the live shell implements it over Windows, the replay over a recording. A call the recording lacks ends the replayed Core there.
+//! - `recording` is whether Core records, one value for the live shell and the replay, and what each request, answer and saved rest about it comes to.
 //! - `serve::Shell`, which the loop runs, is sealed and has one implementation, over `Outside`, so neither side can take an item or apply an effect by rules of its own.
 //! - `serve` steps `Input::Time` at the start and, for each wait, when the reducer's due has passed; after each step it hands the reducer's view for the keyboard hook to the shell, which publishes one the hook does not have, then applies the step's effects in order, so a key sent or released by an effect is decided by the view of the step that made it. An effect's inline result is stepped after the whole list.
 //! - `table` is each launched child's lifecycle, its pipe open, closed or its exit taken, kept by one type live and replayed, so that an exit is taken only of a closing child on both sides.
@@ -45,6 +46,7 @@ pub mod effects;
 pub mod inbox;
 pub mod items;
 pub mod outside;
+pub mod recording;
 pub mod serve;
 pub mod start;
 pub mod table;

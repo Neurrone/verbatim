@@ -40,8 +40,9 @@ for any other version.
   does not keep. A tree dump that has no tree has a reply of its own.
   `Frame::Error` answers a fault of the protocol or of the plane, a request
   Core dropped unanswered (`ABANDONED`), `OpenMenu` once Verbatim's menu has
-  ended, and a `DumpRecorder` whose dump could not be written, or that
-  has no traced process to dump.
+  ended, a `DumpRecorder` whose dump could not be written, or that
+  has no traced process to dump, and a recording's start or stop that is
+  refused.
 - **`DumpTree`.** The reply, `TreeDump`, holds the root node and how the walk
   ended (`DumpEnd`): whole, paused at its budget and let go, or stopped at a
   node it had read or one too deep. Each `DumpedNode` is `Uia`, `Msaa` or
@@ -53,6 +54,19 @@ for any other version.
   Nodes carry no reader's id, which would name nothing a client can use. A
   dump with no tree is answered `TreeNotDumped`: no focus, no program to
   ask, or the walk not read (`NotRead`).
+- **`StartRecording` and `StopRecording`.** One recording runs at a time. A
+  start names an absolute folder, absent or empty, and is answered with
+  `RecordingStarted` once Core records and every running reader has been told.
+  It is refused, with why, while another recording runs, starts or stops,
+  where the folder cannot be used or the recording process does not start, and
+  where it asks for `video`, which is not built. A stop is answered with
+  `RecordingStopped` once the recording is sealed, however long that takes:
+  its database's path, and each log that ends early, was not recorded or
+  cannot be replayed, with why. It is refused while no recording runs. A stop
+  whose recording was not sealed is an error that says what to do; the
+  recording has ended all the same.
+  [Recording by copying the ring](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording-by-copying-the-ring.md)
+  has the rest.
 - **`AwaitIdle`.** Idle is the reducer's
   (the `verbatim-core-rewrite` crate's harness). The
   answer follows every utterance Core queued before it, so on a speech

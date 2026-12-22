@@ -54,7 +54,7 @@ fn shell(memory: &'static Memory) -> Shell<FromListener> {
         Started {
             pipes: (commands, messages),
             recorder: memory.recorder,
-            copier: None,
+            own: None,
             origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
             fault: crate::reader::begin::StartFault::None,
         },

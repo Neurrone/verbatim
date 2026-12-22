@@ -258,6 +258,9 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 self.pong(number);
             }
             &ToUnassignedOutpost::Handled(handled) => self.reader.held(&unheld(handled)),
+            ToUnassignedOutpost::Recording(message) => {
+                self.reader.effect(Effect::Recording(message.clone()));
+            }
         }
         Ok(self.finish())
     }
@@ -350,6 +353,9 @@ impl<E: Clone + Debug, R> Outpost<E, R> {
                 self.reader.held(&cancel.held);
             }
             ToAssignedOutpost::HeldView(held) => self.reader.held(&held),
+            ToAssignedOutpost::Recording(message) => {
+                self.reader.effect(Effect::Recording(message));
+            }
         }
     }
 

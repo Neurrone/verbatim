@@ -20,6 +20,7 @@ use verbatim_model::TraceId;
 use verbatim_protocol::peer::batch::Results;
 use verbatim_protocol::peer::batch::{Batch, Done, ListenerBatch, Op, StepOutcome};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
+use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{
     Addressed, Answer, Ask, Cancel, CancelReason, FromListener, FromOutpost, Handled, HeldView, Id,
     ListenerAsk, ListenerResult, Outcome as Ending, OutpostAsk, OutpostResult, Position,
@@ -699,6 +700,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
             | Did::Registers(_)
             | Did::Unregisters(_)
             | Did::ReleasesOnRegistration(_)
+            | Did::Recording(_)
             | Did::Logged(_)
             | Did::Defect(_)) => panic!("an effect other than a message: {did:?}"),
         });
@@ -722,6 +724,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
                 | Did::Registers(_)
                 | Did::Unregisters(_)
                 | Did::ReleasesOnRegistration(_)
+                | Did::Recording(_)
                 | Did::Logged(_)
                 | Did::Defect(_)) => rest.push(did),
             }
@@ -771,6 +774,7 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
                 | Did::Registers(_)
                 | Did::Unregisters(_)
                 | Did::ReleasesOnRegistration(_)
+                | Did::Recording(_)
                 | Did::Logged(_)
                 | Did::Defect(_)) => rest.push(did),
             }
@@ -857,6 +861,12 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
         self.did
             .borrow_mut()
             .push(Did::ReleasesOnRegistration(count));
+    }
+
+    /// A replayed reader copies nothing, and takes the item its start posted from
+    /// its line.
+    fn record(&mut self, message: ToReader, _: &impl Sends) {
+        self.did.borrow_mut().push(Did::Recording(message));
     }
 
     fn logged(&mut self, _: Option<TraceId>, what: &'static str) {

@@ -293,6 +293,9 @@ impl<E: Clone + Debug> Listener<E> {
                 self.reader.held(&cancel.held);
             }
             ToListener::HeldView(held) => self.reader.held(&held),
+            ToListener::Recording(message) => {
+                self.reader.effect(Effect::Recording(message));
+            }
             // Only the run that exited: a later run of its id stays.
             ToListener::Exited(run) => {
                 let held = self.apps.get(&run.pid).map(|app| app.key);

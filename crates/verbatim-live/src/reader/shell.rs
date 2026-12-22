@@ -32,11 +32,12 @@ use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, framed};
 use verbatim_process::log;
 use verbatim_process::panics::catching;
-use verbatim_process::recording::copier::Copier;
+use verbatim_process::recording::start::Own;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{PortReader, Reading as PortReading};
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::end::ReaderEnd;
+use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{FromListener, FromOutpost};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::{Runs, UnopenedElement};
@@ -47,7 +48,6 @@ use verbatim_reader_rules_rewrite::shell::{
     self as neutral, Ending, Item, Link, PanickedOn, Reading, Root, SentPlaces, Unsent, Waits, Woke,
 };
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
-use verbatim_win32::section::View;
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, LiveTurns, Sends, Untaken};
 use verbatim_windows_calls::json::Body;
@@ -279,8 +279,9 @@ struct Shell<S: Served> {
     unsent: Vec<Posted<S>>,
     /// The process's recorder, handed out by its start.
     recorder: &'static Recorder,
-    /// The copier of its ring, where it records.
-    copier: Option<Copier<View>>,
+    /// What it keeps of its ring, where it is traced: its copier among it, while
+    /// it records.
+    own: Option<Own>,
     /// The main thread's membership of the apartment, held for its life.
     _mta: Mta,
     runs: Runs,
@@ -293,7 +294,7 @@ impl<S: Served> Shell<S> {
         let Started {
             pipes: (commands, messages),
             recorder,
-            copier,
+            own,
             origin,
             fault,
         } = started;
@@ -336,7 +337,7 @@ impl<S: Served> Shell<S> {
             ended: Vec::new(),
             unsent: Vec::new(),
             recorder,
-            copier,
+            own,
             process: Process {
                 hearing,
                 registering,
@@ -497,7 +498,7 @@ impl<S: Served> Shell<S> {
         );
         if let Ending::Defect(_) = ending {
             log::finish(verbatim_recording::recorder::quit());
-            finish_copying(self.copier.as_ref());
+            finish_copying(self.own.as_ref());
             let _held = (held, self);
             end_without_detach(code);
         }
@@ -524,7 +525,7 @@ impl<S: Served> Shell<S> {
         }
         drop(hooks);
         log::finish(verbatim_recording::recorder::quit());
-        finish_copying(self.copier.as_ref());
+        finish_copying(self.own.as_ref());
         let _held = held;
         end_without_detach(code)
     }
@@ -534,10 +535,10 @@ impl<S: Served> Shell<S> {
 /// its end.
 const COPIED_WITHIN: Duration = Duration::from_secs(1);
 
-/// Waits until `copier` has copied the reader's last line, since nobody may be
+/// Waits until the copier in `own` has copied the reader's last line, since nobody may be
 /// left to save it: a reader of a Core that crashed ends after it.
-fn finish_copying(copier: Option<&Copier<View>>) {
-    if let Some(copier) = copier {
+fn finish_copying(own: Option<&Own>) {
+    if let Some(copier) = own.and_then(|own| own.copier.as_ref()) {
         // Where it does not finish in time, the reader's parent saves the rest,
         // or the log ends early and says so.
         let _finished = copier.finish(COPIED_WITHIN);
@@ -650,6 +651,21 @@ impl<S: Served> Link<Element, S> for Shell<S> {
 
     fn release(&mut self, elements: Vec<UnopenedElement<Element>>, by: &impl Sends) {
         self.process.registering.ask(Asked::release(elements), by);
+    }
+
+    /// A copier dropped stops at its next look. A reader that is not traced can
+    /// record nothing, and the recording's account says so.
+    fn record(&mut self, message: ToReader, by: &impl Sends) {
+        let Some(own) = &mut self.own else {
+            return;
+        };
+        own.copier = match message {
+            ToReader::StartRecording(folder) => folder.path().and_then(|folder| {
+                let post = || drop(self.process.inbox.send(Item::RecordingBegun, by));
+                (own.traced).start_in_mid_run(self.recorder, &folder, post)
+            }),
+            ToReader::StopRecording => None,
+        };
     }
 
     fn logged(&mut self, trace: Option<TraceId>, what: &'static str) {

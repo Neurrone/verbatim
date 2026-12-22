@@ -28,6 +28,7 @@ mod devices;
 mod dumping;
 mod outside;
 mod overrun;
+mod recording;
 mod sending;
 mod start;
 mod to_core;
@@ -122,6 +123,10 @@ pub struct CoreShell<W, D> {
     recorder: &'static Recorder,
     /// Its dumps, and the thread writing them.
     dumps: dumping::Dumping,
+    /// Whether it records.
+    recording: recording::Records,
+    /// The pipe it asks its guardian for a recording on.
+    guardian: recording::Guardian,
 }
 
 impl<W, D> std::fmt::Debug for CoreShell<W, D> {
@@ -167,11 +172,8 @@ pub fn run_core(
         dumps,
     } = start;
     fault.hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
-    // Core's end of the pipe it asks for a recording on, held while Core runs.
-    // Nothing asks yet: that is step 6 of
-    // `docs/design/recording-by-copying-the-ring.md`.
-    let (stamp, started, exiting, stops, _requests) = link.into_parts();
-    let watched = Watched::by_guardian(stamp, exiting);
+    let (stamp, started, exiting, stops, requests) = link.into_parts();
+    let watched = Watched::by_guardian(stamp, exiting, requests);
     let core_thread = watched.reader();
     let control = (pipe.as_str(), ready, keyboard);
     let mut shell = CoreShell::start(
@@ -289,7 +291,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         ignored: IgnoredProcesses,
         windows: W,
         (pipe, ready, keyboard): (&str, ReadyEvent, Keyboard),
-        (watched, fault, dumps): (Watched, Fault, Dumps),
+        (mut watched, fault, dumps): (Watched, Fault, Dumps),
         recorder: &'static Recorder,
         attach: impl FnOnce(&mut RootPort<ToCore>, (&CoreInbox, &PlaneInbox)) -> std::io::Result<D>,
     ) -> Result<Self, Unstarted> {
@@ -299,7 +301,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let plane = ControlPlane::start_on(pipe, keyboard, forward_to(inbox.outside()))
             .map_err(Unstarted::ControlPipe)?;
         let frames = plane.inbox();
+        let guardian = recording::Guardian::on(watched.requests.take(), &mut port)?;
         let devices = attach(&mut port, (&inbox, &frames))?;
+        let Dumps { to, recording } = dumps;
         Ok(Self {
             port: Waiting::new(port)?,
             inbox,
@@ -318,7 +322,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             fault,
             acts: Acts::new(verbatim_live::core_shell::Shell, recorder),
             recorder,
-            dumps: dumping::Dumping::new(dumps).holding(fault),
+            dumps: dumping::Dumping::new(to).holding(fault),
+            recording,
+            guardian,
         })
     }
 
@@ -338,8 +344,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         self.table.holds(generation)
     }
 
-    /// Takes a write's completion.
+    /// Takes a write's completion, or one of the guardian's pipe.
     fn complete(&mut self, completion: &Completion) {
+        if self.guardian.complete(completion, self.port.port()) {
+            return;
+        }
         let owner = self.table.owner(|writer: &Writer| match &writer.end {
             WritingEnd::Pipe(pipe) => pipe.owns(completion),
             WritingEnd::Broken => false,
@@ -370,7 +379,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
         // The exits taken were stepped, so their processes close.
         self.stepped_exits.clear();
         self.checkpoint(reducer);
-        self.dumps.look();
+        self.look();
     }
 
     /// A write's completion is settled here, since it changes nothing the

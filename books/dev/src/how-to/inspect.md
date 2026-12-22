@@ -228,6 +228,13 @@ logs `host request` and `host audio` with each trace id.
 - `dump-recorder` asks Core to dump its trace and its readers' into a new
   folder of the dumps folder, and prints that folder's path. It does so
   while a recording is made too.
+- `start-recording FOLDER` records every process of Verbatim's into the
+  folder, absent or empty, from now on, and prints its path once each process
+  that runs has been told. `--video` is refused until recording a video this
+  way is built.
+- `stop-recording` ends the recording, waits until it is sealed, and prints
+  the path of its database, then a line for each log that is not whole or that
+  no replay can start in, with why.
 - `quit` asks Verbatim to exit cleanly through the control plane, prints
   "quitting", and waits for the connection's end, which comes once
   Verbatim has written everything it sent before the quit.

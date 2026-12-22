@@ -67,6 +67,7 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
             own,
             own_integrity: verbatim_core_rewrite::Integrity::Level(0x2000),
             announcement: None,
+            recording: None,
         },
     );
     std::thread::spawn(move || {

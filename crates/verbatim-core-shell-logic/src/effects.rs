@@ -1,7 +1,7 @@
 //! What each effect Core's reducer gives does: the one body, which the live
 //! shell and the replay both run over their [`Outside`].
 
-use verbatim_core_rewrite::{Effect, Input};
+use verbatim_core_rewrite::{Effect, Input, ToChild};
 use verbatim_model::TraceId;
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
@@ -33,6 +33,23 @@ pub fn apply<O: Outside>(
     })
 }
 
+/// Writes `message` to the child of `generation`.
+pub(crate) fn write<O: Outside>(
+    outside: &mut O,
+    generation: PeerGeneration,
+    message: ToChild,
+    by: &impl Sends,
+) {
+    match Body::of(&Carried(&message)) {
+        Ok(body) => {
+            if let Err(NotOpen) = outside.write(generation, message, &body, by) {
+                outside.defect(Defect::Unwritten(generation));
+            }
+        }
+        Err(error) => outside.defect(Defect::Unencodable(generation, error.to_string())),
+    }
+}
+
 /// [`apply`], in the trace of `effect`.
 fn applied<O: Outside>(
     outside: &mut O,
@@ -50,16 +67,7 @@ fn applied<O: Outside>(
                 inline.push(Input::RefusedHung(number));
                 return Ok(());
             }
-            match Body::of(&Carried(&message)) {
-                Ok(body) => {
-                    if let Err(NotOpen) = outside.write(generation, message, &body, by) {
-                        outside.defect(Defect::Unwritten(generation));
-                    }
-                }
-                Err(error) => {
-                    outside.defect(Defect::Unencodable(generation, error.to_string()));
-                }
-            }
+            write(outside, generation, message, by);
         }
         Effect::Watch(runs) => {
             for run in runs.iter() {

@@ -13,6 +13,7 @@ use verbatim_core_rewrite::{
 use verbatim_core_shell_logic::child::child_log;
 use verbatim_core_shell_logic::inbox::{LaunchedChild, Read};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
+use verbatim_core_shell_logic::recording::{Answered, Recording};
 use verbatim_core_shell_logic::serve::{Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::table::{Closed, Settles, Table};
@@ -21,6 +22,7 @@ use verbatim_model::{
     CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId,
 };
 use verbatim_protocol::peer::end::EndWhy;
+use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::Kind;
@@ -60,6 +62,8 @@ pub(super) struct Replaying {
     /// The processes Core ignores, which it never opens, held from the
     /// recording as its main thread held them.
     pub(super) ignored: Ignored<ObjectId>,
+    /// Whether Core records.
+    pub(super) recording: Recording<(), ()>,
     /// The harness's ready event, which Core sets at readiness, and its
     /// shell's acts, its keys sent among them, each checked against Core's
     /// log where the shell makes it.
@@ -193,6 +197,7 @@ impl Outside for Replaying {
     type Windows = Composing<Replayed<Turns>>;
     type Process = ObjectId;
     type Acts = Replayed<Turns>;
+    type Copying = ();
     type Exited = Stopped;
 
     fn stepped(&mut self) {
@@ -255,8 +260,12 @@ impl Outside for Replaying {
         generation: PeerGeneration,
         launched: LaunchedChild,
         _: &impl Hands,
-    ) -> Pid {
-        let LaunchedChild { pid, kind } = launched;
+    ) -> (Pid, Option<Utf16>) {
+        let LaunchedChild {
+            pid,
+            kind,
+            recording,
+        } = launched;
         match self.log.generation() {
             Some(core) => {
                 let log = child_log(core, kind, pid, generation);
@@ -264,7 +273,7 @@ impl Outside for Replaying {
             }
             None => self.wrong("Core's log names no generation"),
         }
-        pid
+        (pid, recording)
     }
 
     fn exiting(&self, generation: PeerGeneration) -> Option<Pid> {
@@ -372,6 +381,27 @@ impl Outside for Replaying {
 
     /// The live shell's dump thread's work.
     fn dump(&mut self, (): ()) {}
+
+    fn recording(&mut self) -> &mut Recording<(), ()> {
+        &mut self.recording
+    }
+
+    fn open_readers(&self) -> Vec<PeerGeneration> {
+        self.children.open()
+    }
+
+    /// The guardian's answer comes as recorded.
+    fn ask_guardian(&mut self, _: ToGuardian) {}
+
+    /// A replayed Core copies nothing, and the item its start posted comes as
+    /// recorded.
+    fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) {}
+
+    /// Their end comes as recorded.
+    fn save_rests(&mut self, _: &Utf16) {}
+
+    /// The control plane's answer, which nothing compares.
+    fn recording_told(&mut self, (): (), _: Answered) {}
 
     /// A fault that ended Core is a call it never left, which stops its turn
     /// there as any other does.

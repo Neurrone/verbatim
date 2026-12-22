@@ -113,6 +113,10 @@ impl Link<E, FromListener> for Scripted {
         self.made.push("release");
     }
 
+    fn record(&mut self, _: verbatim_protocol::peer::recording::ToReader, _: &impl Sends) {
+        self.made.push("record");
+    }
+
     fn logged(&mut self, _: Option<verbatim_model::TraceId>, _: &'static str) {
         self.made.push("logged");
     }
