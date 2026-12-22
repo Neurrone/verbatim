@@ -139,6 +139,14 @@ impl View {
     }
 }
 
+impl std::ops::Deref for View {
+    type Target = [AtomicU64];
+
+    fn deref(&self) -> &[AtomicU64] {
+        self.words()
+    }
+}
+
 impl AsRef<[AtomicU64]> for View {
     fn as_ref(&self) -> &[AtomicU64] {
         self.words()

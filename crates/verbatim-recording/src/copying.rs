@@ -10,38 +10,36 @@
 //! overwrote bytes not yet read ends the copying ([`Ended::Overrun`]); the
 //! loader finds the break in the frames' numbers.
 //!
-//! - A frames file is four words (a mark, the start region's bytes, the place
-//!   in the ring copying began at, and zero) and the start region, in one
-//!   write, then the ring's bytes in order. A piece may end inside a frame.
-//! - A rest file is two words (a mark and the place of its first byte), then
-//!   the ring's bytes to the newest frame there was. Its end says where the
-//!   ring ended, so it is written as a part and renamed once it is whole.
+//! Both files begin with the same three words (a mark, the start region's bytes
+//! and the place in the ring of the first of its bytes held), then the start
+//! region, then the ring's bytes in order.
+//! - A frames file's three words and start region are one write. A piece may
+//!   end inside a frame.
+//! - A rest file holds no start region, and the ring's bytes to the newest frame
+//!   there was. Its end says where the ring ended, so it is written as a part and
+//!   renamed once it is whole.
 
 use std::fs::{self, File};
 use std::io::{self, Read as _, Write};
+use std::ops::Deref;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::{fmt, mem};
 
 use crate::ids::LogId;
-use crate::ring::{Position, RingReader, WordSource};
+use crate::ring::{RingReader, WordSource};
 
 /// The folder of a recording that holds its frames and rest files.
 pub const LOGS: &str = "logs";
 
-/// A frames file's mark: `VbFrames`.
-const FRAMES_MARK: u64 = 0x5662_4672_616D_6573;
-
-/// A rest file's mark: `VbRest` and the format's number, 1.
-const REST_MARK: u64 = 0x5662_5265_7374_0001;
-
-/// The bytes of a rest file before the ring's.
-const REST_BYTES: usize = 2 * mem::size_of::<u64>();
+/// Both files' mark: `VbFrames`.
+const MARK: u64 = 0x5662_4672_616D_6573;
 
 /// The most bytes read from the ring at once and written in one write. A rest
 /// begins this far before its file's end, since only the last write's length
 /// can run ahead of its data.
-const PIECE: u64 = 1 << 20;
+const PIECE: usize = 1 << 20;
 
 /// The frames file of `log`.
 #[must_use]
@@ -55,73 +53,73 @@ pub fn rest_file(log: LogId) -> String {
     format!("{log}.rest")
 }
 
-/// The `N` words `file` begins with, once they are written: none in a file
-/// that is too short or whose mark is still zero.
-///
-/// # Errors
-///
-/// The first word is another mark.
-fn head<const N: usize>(file: &[u8], mark: u64) -> Result<Option<[u64; N]>, String> {
-    let (words, _) = file.as_chunks::<8>();
-    let Some(words) = words.first_chunk::<N>() else {
-        return Ok(None);
-    };
-    let words = words.map(u64::from_le_bytes);
-    match words.first() {
-        Some(&first) if first == mark => Ok(Some(words)),
-        None | Some(0) => Ok(None),
-        Some(other) => Err(format!("{other:#018x} is not its file's mark")),
-    }
+/// A file that holds the start region `start` and the ring's bytes `ring`, whose
+/// first is at the place `at`.
+fn file_of(start: &[u8], at: u64, ring: &[u8]) -> Vec<u8> {
+    let size = u64::try_from(start.len()).unwrap_or(u64::MAX);
+    let head = [MARK, size, at].map(u64::to_le_bytes);
+    [head.as_flattened(), start, ring].concat()
 }
 
-/// `words`, little-endian, then `bytes`.
-fn file_of(words: &[u64], bytes: &[u8]) -> Vec<u8> {
-    let words = words.iter().flat_map(|word| word.to_le_bytes());
-    words.chain(bytes.iter().copied()).collect()
-}
-
-/// What a frames file begins with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct FramesHead {
+/// The words a file begins with.
+struct Head {
     /// The start region's bytes.
     start: u64,
-    /// The place in the ring copying began at.
-    pub(crate) began: u64,
+    /// The place in the ring of the first of its bytes held.
+    at: u64,
 }
 
-impl FramesHead {
+impl Head {
     /// Its bytes in the file.
-    const BYTES: usize = 4 * mem::size_of::<u64>();
+    const BYTES: usize = 3 * mem::size_of::<u64>();
 
-    /// The head `file` begins with, none before it was written.
-    pub(crate) fn of(file: &[u8]) -> Result<Option<Self>, String> {
-        let words = head::<4>(file, FRAMES_MARK)?;
-        Ok(words.map(|[_, start, began, _]| Self { start, began }))
+    /// The head `file` begins with, none before it was written: in a file that
+    /// is too short or whose mark is still zero.
+    ///
+    /// # Errors
+    ///
+    /// The first word is another mark.
+    fn of(file: &[u8]) -> Result<Option<Self>, String> {
+        let (words, _) = file.as_chunks::<8>();
+        match words.first_chunk().map(|head| head.map(u64::from_le_bytes)) {
+            Some([MARK, start, at]) => Ok(Some(Self { start, at })),
+            None | Some([0, ..]) => Ok(None),
+            Some([other, ..]) => Err(format!("{other:#018x} is not its file's mark")),
+        }
     }
 
     /// Where the ring's bytes begin in the file.
-    fn ring_at(self) -> u64 {
+    fn ring_at(&self) -> u64 {
         u64::try_from(Self::BYTES)
             .unwrap_or(u64::MAX)
             .saturating_add(self.start)
     }
-
-    /// `file`'s start region and its bytes of the ring; none in a file that
-    /// ends before them.
-    pub(crate) fn split(self, file: &[u8]) -> Option<(&[u8], &[u8])> {
-        let (start, ring) = file.split_at_checked(usize::try_from(self.ring_at()).ok()?)?;
-        Some((start.get(Self::BYTES..)?, ring))
-    }
 }
 
-/// A rest file's place and bytes, none before it was written.
+/// What a frames or a rest file holds.
+pub(crate) struct Stored<'a> {
+    /// The start region; empty in a rest.
+    pub(crate) start: &'a [u8],
+    /// The place in the ring of the first of its bytes held.
+    pub(crate) at: u64,
+    /// The ring's bytes from there.
+    pub(crate) ring: &'a [u8],
+}
+
+/// What `file` holds; none in one that ends before the ring's bytes.
 ///
 /// # Errors
 ///
-/// The first word is another mark.
-pub(crate) fn rest_of(file: &[u8]) -> Result<Option<(u64, &[u8])>, String> {
-    let words = head::<2>(file, REST_MARK)?;
-    Ok(words.and_then(|[_, at]| Some((at, file.get(REST_BYTES..)?))))
+/// It is another's file.
+pub(crate) fn stored(file: &[u8]) -> Result<Option<Stored<'_>>, String> {
+    Ok(Head::of(file)?.and_then(|head| {
+        let (before, ring) = file.split_at_checked(usize::try_from(head.ring_at()).ok()?)?;
+        Some(Stored {
+            start: before.get(Head::BYTES..)?,
+            at: head.at,
+            ring,
+        })
+    }))
 }
 
 /// Why a process's copying ended while the process ran on.
@@ -152,17 +150,20 @@ impl fmt::Display for Ended {
 
 /// A process's copying of its ring, which the process owns: how far it is, and
 /// why it ended. Its copier holds it weakly, and ends once it is dropped.
-pub struct Copying<W, S: ?Sized = [std::sync::atomic::AtomicU64]> {
-    ring: RingReader<W, S>,
-    position: Position,
+pub struct Copying<W> {
+    ring: RingReader<W>,
+    /// How far its copier, which alone moves it, has safely read the ring. It
+    /// orders nothing: a look that sees it late takes the copier to be further
+    /// behind than it is.
+    position: AtomicU64,
     ended: OnceLock<Ended>,
 }
 
-impl<W: AsRef<S>, S: WordSource + ?Sized> Copying<W, S> {
+impl<W: Deref<Target: WordSource>> Copying<W> {
     /// The copying of `ring` from its newest frame on.
-    pub fn from_newest(ring: RingReader<W, S>) -> Self {
+    pub fn from_newest(ring: RingReader<W>) -> Self {
         Self {
-            position: Position::new(ring.newest()),
+            position: AtomicU64::new(ring.newest()),
             ring,
             ended: OnceLock::new(),
         }
@@ -177,7 +178,7 @@ impl<W: AsRef<S>, S: WordSource + ?Sized> Copying<W, S> {
         if let Some(ended) = self.ended.get() {
             return Some(ended.clone());
         }
-        let read = self.position.get();
+        let read = self.position.load(Ordering::Relaxed);
         let overwritten = self.ring.overwritten();
         (overwritten > read).then_some(Ended::Overrun { read, overwritten })
     }
@@ -201,8 +202,8 @@ impl From<io::Error> for Stop {
 /// `wait` between them, until its process drops `copying`, or until it ends,
 /// giving why: what a copier's thread runs. It holds `copying` only while it
 /// reads the ring, never while it writes.
-pub fn copy<W: AsRef<S>, S: WordSource + ?Sized, F: Write>(
-    copying: Arc<Copying<W, S>>,
+pub fn copy<W: Deref<Target: WordSource>, F: Write>(
+    copying: Arc<Copying<W>>,
     make: impl FnOnce() -> io::Result<F>,
     wait: impl FnMut(),
 ) -> Option<Ended> {
@@ -210,15 +211,14 @@ pub fn copy<W: AsRef<S>, S: WordSource + ?Sized, F: Write>(
 }
 
 /// [`copy`], in pieces of at most `piece` bytes.
-fn copy_pieces<W: AsRef<S>, S: WordSource + ?Sized, F: Write>(
-    copying: Arc<Copying<W, S>>,
+fn copy_pieces<W: Deref<Target: WordSource>, F: Write>(
+    copying: Arc<Copying<W>>,
     make: impl FnOnce() -> io::Result<F>,
     mut wait: impl FnMut(),
-    piece: u64,
+    piece: usize,
 ) -> Option<Ended> {
-    let start = copying.ring.start_region();
-    let size = u64::try_from(start.len()).unwrap_or(u64::MAX);
-    let start = file_of(&[FRAMES_MARK, size, copying.position.get(), 0], &start);
+    let began = copying.position.load(Ordering::Relaxed);
+    let start = file_of(&copying.ring.start_region(), began, &[]);
     let held = Arc::downgrade(&copying);
     drop(copying);
     let run = || -> Result<(), Stop> {
@@ -241,41 +241,34 @@ fn copy_pieces<W: AsRef<S>, S: WordSource + ?Sized, F: Write>(
     }
 }
 
-/// One look: copies up to the newest frame there is as it begins.
-fn look<W: AsRef<S>, S: WordSource + ?Sized>(
-    copying: &Weak<Copying<W, S>>,
+/// One look: copies up to the newest frame there is as it begins, stepping over
+/// the pieces up to there, so that it ends whatever its reads give.
+fn look<W: Deref<Target: WordSource>>(
+    copying: &Weak<Copying<W>>,
     file: &mut impl Write,
-    piece: u64,
+    piece: usize,
 ) -> Result<(), Stop> {
-    let mut newest = None;
-    loop {
-        let held = copying.upgrade().ok_or(Stop::Dropped)?;
-        let from = held.position.get();
-        if from >= *newest.get_or_insert_with(|| held.ring.newest()) {
-            return Ok(());
-        }
-        let read = held.ring.read(from, piece);
+    let held = || copying.upgrade().ok_or(Stop::Dropped);
+    let (from, newest) = {
+        let held = held()?;
+        (held.position.load(Ordering::Relaxed), held.ring.newest())
+    };
+    for from in (from..newest).step_by(piece) {
+        let held = held()?;
+        let most = u64::try_from(piece).unwrap_or(u64::MAX);
+        let to = newest.min(from.saturating_add(most));
+        let read = held.ring.read(from, to.saturating_sub(from));
         if read.at > from {
             return Err(Stop::Ended(Ended::Overrun {
                 read: from,
                 overwritten: read.at,
             }));
         }
-        let len = u64::try_from(read.bytes.len()).unwrap_or(u64::MAX);
-        held.position.set(from.saturating_add(len));
+        held.position.store(to, Ordering::Relaxed);
         drop(held);
         file.write_all(&read.bytes)?;
     }
-}
-
-/// What came of saving a rest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Rest {
-    /// It was saved.
-    Saved,
-    /// The process has no frames file, or was ended before its start was
-    /// written: it was not recorded.
-    NotRecorded,
+    Ok(())
 }
 
 /// Saves the part of `ring` that `log`'s frames file in `logs` lacks, after
@@ -284,35 +277,30 @@ pub enum Rest {
 ///
 /// # Errors
 ///
-/// The frames file could not be read or is none, or the rest could not be
-/// written.
-pub fn save_rest<W: AsRef<S>, S: WordSource + ?Sized>(
-    ring: &RingReader<W, S>,
+/// The frames file could not be read, is none or lacks its start, as when the
+/// process was not recorded, or the rest could not be written.
+pub fn save_rest<W: Deref<Target: WordSource>>(
+    ring: &RingReader<W>,
     logs: &Path,
     log: LogId,
-) -> io::Result<Rest> {
-    let file = match File::open(logs.join(frames_file(log))) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Rest::NotRecorded),
-        opened => opened?,
-    };
+) -> io::Result<()> {
+    let file = File::open(logs.join(frames_file(log)))?;
     let len = file.metadata()?.len();
     let mut head = Vec::new();
-    file.take(u64::try_from(FramesHead::BYTES).unwrap_or(u64::MAX))
+    file.take(u64::try_from(Head::BYTES).unwrap_or(u64::MAX))
         .read_to_end(&mut head)?;
-    let copied = FramesHead::of(&head)
+    let (began, copied) = Head::of(&head)
         .map_err(io::Error::other)?
-        .and_then(|head| Some((head.began, len.checked_sub(head.ring_at())?)));
-    let Some((began, copied)) = copied else {
-        return Ok(Rest::NotRecorded);
-    };
+        .and_then(|head| Some((head.at, len.checked_sub(head.ring_at())?)))
+        .ok_or_else(|| io::Error::other("the frames file lacks its start"))?;
     // Whole words: a write cut short may end inside one.
     let end = began.saturating_add(copied.saturating_sub(copied % 8));
-    let rest = ring.read(began.max(end.saturating_sub(PIECE)), u64::MAX);
+    let before = end.saturating_sub(u64::try_from(PIECE).unwrap_or(u64::MAX));
+    let rest = ring.read(began.max(before), u64::MAX);
     let path = logs.join(rest_file(log));
     let part = path.with_extension("rest.part");
-    fs::write(&part, file_of(&[REST_MARK, rest.at], &rest.bytes))?;
-    fs::rename(&part, &path)?;
-    Ok(Rest::Saved)
+    fs::write(&part, file_of(&[], rest.at, &rest.bytes))?;
+    fs::rename(&part, &path)
 }
 
 #[cfg(test)]

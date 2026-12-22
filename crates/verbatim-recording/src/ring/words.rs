@@ -22,8 +22,7 @@
 //! A [`RingReader`] reads a range of the frames' bytes by the same rule:
 //! `written` (acquire), the range's words up to it (relaxed), an acquire
 //! fence, then `reserved`, and gives only the bytes above `reserved` less
-//! the capacity. How far a copier has read with it is a [`Position`], a word
-//! outside the ring that no writer loads.
+//! the capacity.
 //!
 //! A `loom` model checks these orderings: the frame's (a copy that loaded
 //! `written` holds the frame whole; one that loaded a frame's word loads
@@ -37,6 +36,7 @@
 //! `loom`. `cargo xtask ci` does not run it.
 
 use std::marker::PhantomData;
+use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering, fence};
 
 use super::layout::{HEADER_WORDS, Layout, MIN_RING_WORDS, RESERVED, START_END, WRITTEN};
@@ -354,49 +354,42 @@ fn read<S: WordSource + ?Sized>(source: &S, layout: &Layout, from: u64, most: u6
 /// A begun ring's bytes, read while its writer runs, by its copier or by its
 /// process's parent. It is made from the ring's words alone, so it can
 /// reach neither the ring's lock nor the recorder's.
-pub struct RingReader<W, S: ?Sized = [AtomicU64]> {
+pub struct RingReader<W> {
     words: W,
     layout: Layout,
-    source: PhantomData<fn(&S)>,
 }
 
-impl<W: AsRef<S>, S: WordSource + ?Sized> RingReader<W, S> {
+impl<W: Deref<Target: WordSource>> RingReader<W> {
     /// The reader of the ring in the section `words`.
     ///
     /// # Errors
     ///
     /// The section holds no ring, or one not begun or abandoned.
     pub fn of(words: W) -> Result<Self, String> {
-        let source = words.as_ref();
-        let start_end = source.load(START_END, Ordering::Acquire);
-        let magic = source.load(0, Ordering::Relaxed);
-        let layout = Layout::of(magic, start_end, source.word_count())?;
-        Ok(Self {
-            words,
-            layout,
-            source: PhantomData,
-        })
+        let start_end = words.load(START_END, Ordering::Acquire);
+        let magic = words.load(0, Ordering::Relaxed);
+        let layout = Layout::of(magic, start_end, words.word_count())?;
+        Ok(Self { words, layout })
     }
 
     /// The start region's bytes, which no writer overwrites.
     #[must_use]
     pub fn start_region(&self) -> Vec<u8> {
-        let source = self.words.as_ref();
         (HEADER_WORDS..self.layout.slots)
-            .flat_map(|index| source.load(index, Ordering::Relaxed).to_le_bytes())
+            .flat_map(|index| self.words.load(index, Ordering::Relaxed).to_le_bytes())
             .collect()
     }
 
     /// The place of the newest whole frame's end.
     #[must_use]
     pub fn newest(&self) -> u64 {
-        self.words.as_ref().load(WRITTEN, Ordering::Acquire)
+        self.words.load(WRITTEN, Ordering::Acquire)
     }
 
     /// The place below which the ring's bytes may have been overwritten.
     #[must_use]
     pub fn overwritten(&self) -> u64 {
-        let reserved = self.words.as_ref().load(RESERVED, Ordering::Relaxed);
+        let reserved = self.words.load(RESERVED, Ordering::Relaxed);
         self.layout.overwritten(reserved)
     }
 
@@ -404,29 +397,7 @@ impl<W: AsRef<S>, S: WordSource + ?Sized> RingReader<W, S> {
     /// newest whole frame, at most `most` bytes.
     #[must_use]
     pub fn read(&self, from: u64, most: u64) -> Piece {
-        read(self.words.as_ref(), &self.layout, from, most)
-    }
-}
-
-/// How far a copier has safely read its ring: one word, which the copier
-/// alone moves and its process looks at. It orders nothing: a look that sees
-/// it late takes the copier to be further behind than it is.
-pub(crate) struct Position(AtomicU64);
-
-impl Position {
-    /// At `place`.
-    pub(crate) const fn new(place: u64) -> Self {
-        Self(AtomicU64::new(place))
-    }
-
-    /// Where it is.
-    pub(crate) fn get(&self) -> u64 {
-        self.0.load(Ordering::Relaxed)
-    }
-
-    /// Moves it to `place`.
-    pub(crate) fn set(&self, place: u64) {
-        self.0.store(place, Ordering::Relaxed);
+        read(&*self.words, &self.layout, from, most)
     }
 }
 

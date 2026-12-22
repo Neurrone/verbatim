@@ -73,13 +73,12 @@ pub(super) enum Gaps {
     EndTheLog,
 }
 
-/// What a log ends before.
-#[derive(Debug)]
-pub(super) enum Before {
-    /// The `gap` line numbered so.
-    Gap(NonZeroU64),
-    /// The text numbered so, which is no line, with why.
-    NoLine(NonZeroU64, LoadError),
+/// Where a log ends before its window's last frame.
+pub(super) struct Before {
+    /// How many of the window's frames come before that.
+    pub(super) held: usize,
+    /// What the next one is.
+    pub(super) why: String,
 }
 
 /// What came of one section of a dump.
@@ -168,8 +167,8 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
     load_window(id, &window, Gaps::Kept).map(|(dumped, _)| dumped)
 }
 
-/// Loads `id`'s log from the frames of `window`, and says what it ends
-/// before, where `gaps` has something end it.
+/// Loads `id`'s log from the frames of `window`, and says where it ends early,
+/// where `gaps` has something end it.
 ///
 /// # Errors
 ///
@@ -189,7 +188,7 @@ pub(super) fn load_window(
     // the lines its `gap` counts, a blob's the one it names.
     let mut before: Option<u64> = None;
     let mut ring: Vec<(NonZeroU64, Line)> = Vec::new();
-    for frame in &window.ring {
+    for (held, frame) in window.ring.iter().enumerate() {
         let newest = ring.last().map(|(n, _)| n.get());
         match &frame.kind {
             FrameKind::Blob { hash, after } => {
@@ -206,25 +205,24 @@ pub(super) fn load_window(
                 if newest.is_some_and(|newest| newest >= n.get()) || n.get() <= last {
                     return Err(image_error(format!("line {n} comes after a later line")));
                 }
-                let line = match (line(id, &frame.bytes, *n), gaps) {
-                    (Ok(line), _) => line,
-                    (Err(why), Gaps::Kept) => return Err(why),
-                    (Err(why), Gaps::EndTheLog) => {
-                        ended = Some(Before::NoLine(*n, why));
-                        break;
-                    }
-                };
-                let counted = if let Kind::Gap(gap) = &line.kind {
-                    if gaps == Gaps::EndTheLog {
-                        ended = Some(Before::Gap(*n));
-                        break;
-                    }
-                    gap.lost.get()
-                } else {
-                    0
+                let line = line(id, &frame.bytes, *n);
+                let counted = match line.as_ref().map(|line| &line.kind) {
+                    Ok(Kind::Gap(gap)) => gap.lost.get(),
+                    _ => 0,
                 };
                 before.get_or_insert(n.get().saturating_sub(1).saturating_sub(counted));
-                ring.push((*n, line));
+                let why = match (&line, gaps) {
+                    (Err(why), Gaps::EndTheLog) => Some(why.to_string()),
+                    (Ok(_), Gaps::EndTheLog) if counted > 0 => {
+                        Some(format!("line {n} says that lines before it were lost"))
+                    }
+                    _ => None,
+                };
+                if let Some(why) = why {
+                    ended = Some(Before { held, why });
+                    break;
+                }
+                ring.push((*n, line?));
             }
             FrameKind::Header => {
                 return Err(image_error("a header in the ring".to_owned()));

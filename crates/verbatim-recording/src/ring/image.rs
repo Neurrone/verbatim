@@ -40,6 +40,8 @@ pub(crate) struct Frame {
     pub(crate) kind: FrameKind,
     /// Its bytes: a line's text, newline included, or a blob's bytes.
     pub(crate) bytes: Vec<u8>,
+    /// The words it takes in the ring.
+    pub(crate) words: usize,
 }
 
 /// What a ring's image holds.
@@ -93,8 +95,6 @@ pub(crate) fn parse(image: &[u64]) -> Result<Window, String> {
 pub(crate) struct Run {
     /// The frames, whole and each numbered after the one before.
     pub(crate) frames: Vec<Frame>,
-    /// The words they take.
-    pub(crate) words: usize,
     /// Why what follows them is no next frame; none at the words' end.
     pub(crate) broken: Option<String>,
 }
@@ -113,8 +113,8 @@ pub(crate) fn run(words: &[u64], mut next: Option<u64>) -> Run {
                 .ok()
                 .and_then(|index| rest.get(index).copied())
         };
-        let (frame, count) = match frame(&read, word(rest.len()), None) {
-            Ok(read) => read,
+        let frame = match frame(&read, word(rest.len()), None) {
+            Ok(frame) => frame,
             Err(why) => break Some(why),
         };
         if let Some(next) = next
@@ -123,14 +123,10 @@ pub(crate) fn run(words: &[u64], mut next: Option<u64>) -> Run {
             break Some(format!("frame {} comes where {next} is next", frame.seq));
         }
         next = frame.seq.checked_add(1);
-        at = at.saturating_add(count);
+        at = at.saturating_add(frame.words);
         frames.push(frame);
     };
-    Run {
-        frames,
-        words: at,
-        broken,
-    }
+    Run { frames, broken }
 }
 
 /// The start region's frames, which fill it exactly, numbered from 0.
@@ -171,7 +167,7 @@ fn window(
             break;
         }
         let read = |k: u64| at_word((first / 8).saturating_add(k));
-        let (frame, _) = frame(&read, word(count), Some(len))?;
+        let frame = frame(&read, word(count), Some(len))?;
         if let Some(newer) = frames.last()
             && frame.seq.checked_add(1) != Some(newer.seq)
         {
@@ -191,14 +187,10 @@ fn window(
     Ok((frames, from_start))
 }
 
-/// The frame whose words `read` gives from its first, within `room` words,
-/// and its words; `end`, its length as its last word holds it, where the
+/// The frame whose words `read` gives from its first, within `room` words;
+/// `end`, its length as its last word holds it, where the
 /// frame was found from its end.
-fn frame(
-    read: &impl Fn(u64) -> Option<u64>,
-    room: u64,
-    end: Option<u64>,
-) -> Result<(Frame, usize), String> {
+fn frame(read: &impl Fn(u64) -> Option<u64>, room: u64, end: Option<u64>) -> Result<Frame, String> {
     let short = || "a frame runs past its region".to_owned();
     let head: Vec<u64> = (0..word(FRAME_HEAD))
         .map(read)
@@ -227,18 +219,23 @@ fn frame(
         size,
     )
     .ok_or_else(|| format!("frame {seq}'s padding is not zero"))?;
-    let kind = match (kind, NonZeroU64::new(number)) {
-        (KIND_HEADER, None) => FrameKind::Header,
-        (KIND_LINE, Some(n)) => FrameKind::Line(n),
-        (KIND_BLOB, _) => return blob(seq, number, bytes).map(|frame| (frame, count)),
+    let (kind, bytes) = match (kind, NonZeroU64::new(number)) {
+        (KIND_HEADER, None) => (FrameKind::Header, bytes),
+        (KIND_LINE, Some(n)) => (FrameKind::Line(n), bytes),
+        (KIND_BLOB, _) => blob(seq, number, bytes)?,
         _ => return Err(format!("frame {seq} has kind {kind} and number {number}")),
     };
-    Ok((Frame { seq, kind, bytes }, count))
+    Ok(Frame {
+        seq,
+        kind,
+        bytes,
+        words: count,
+    })
 }
 
-/// A blob frame's hash and bytes, after line `after`, refused unless the
+/// A blob frame's kind and bytes, after line `after`, refused unless the
 /// bytes hash to it.
-fn blob(seq: u64, after: u64, mut bytes: Vec<u8>) -> Result<Frame, String> {
+fn blob(seq: u64, after: u64, mut bytes: Vec<u8>) -> Result<(FrameKind, Vec<u8>), String> {
     if bytes.len() < 32 {
         return Err(format!("blob frame {seq} holds no hash"));
     }
@@ -250,11 +247,7 @@ fn blob(seq: u64, after: u64, mut bytes: Vec<u8>) -> Result<Frame, String> {
     if hash_of(&rest) != hash {
         return Err(format!("blob frame {seq}'s bytes do not hash to {hash}"));
     }
-    Ok(Frame {
-        seq,
-        kind: FrameKind::Blob { hash, after },
-        bytes: rest,
-    })
+    Ok((FrameKind::Blob { hash, after }, rest))
 }
 
 /// A copy's panic slots, in order, up to the first slot holding a word no
