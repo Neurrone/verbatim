@@ -131,11 +131,11 @@ The replay and the loader say nothing where one of these is missing, since nothi
 - Speech's, audio's and the guardian's own lines, which no replay runs.
 - The `over` of a worker, the registration thread or the event thread, whose loop ends as its channel closes: without it, the recording ends there.
 - The last `ended` of a thread of Windows', with nothing after it, for the same reason.
-- On a thread the replay does not run, a clock read and the last answer.
+- On a thread the replay does not run, a clock read, and the answer of its last call where no span or loop's end follows.
 - An outside `send`, or a pipe's `receive`, that nobody took.
-- The `take` of the last hand-off taken of those one thread made on one route, where its step made nothing. It reads as a hand-off still waiting, which is what the log of a thread that ended first holds.
+- The `take` of the last hand-off taken of those one thread made on one route, where its step made nothing or its thread is not run. It reads as a hand-off still waiting, which is what the log of a thread that ended first holds.
 - A failed write's `unwritten`, where its step had nothing more to make and the pipe's end is next: the reader ends there alike.
-- Why a process's recording stopped, where its exit code is not known to be 0.
+- That a process quit, where its exit code is not known to be 0. A recording that stopped for a failure is not of these.
 - A `panic` with nothing after it, in a process that then crashed: the recording ends there with it or without it.
 
 ## What stays unknowable
@@ -148,6 +148,11 @@ The replay and the loader say nothing where one of these is missing, since nothi
 - What the control plane was answered, which is not recorded: no user hears it and no step reads it.
 
 **Limits.** A thread the replay does not run, such as Core's launcher, its pipe threads and speech's, is held only to the loader's rules and to its acts. A run under a start fault that ends Core as it leaves, `core:crash-at-exit` or `core:fast-fail-at-exit`, does not replay: the fault's call is a line the replay never makes, a miss.
+
+The loader refuses two sound logs, both rare, naming the line (Claude, 2026-12-22):
+
+- One in which Windows refused a post to speech's queue and took a later one, which only a system out of memory does: the refused item's `send` is never taken. [The speech reducer](speech-reducer.md) ends it, since its inbox keeps an item whose wake was refused.
+- A sealed one whose process another program ended with exit code 0, which says that it quit.
 
 **Accepted cost.** A build that stops making a read is a miss, after which that thread's replay stops, until the scenario is recorded again. A build that adds, moves or changes a call is one already.
 

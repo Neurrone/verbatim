@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
-    End, Exit, Kind, Line, Origin, Over, Part as Saved, Sent, Take, Unwritten,
+    End, Exit, Kind, Line, Origin, Over, Part as Saved, Sent, StopWhy, Take, Unwritten,
 };
 use verbatim_recording::load::{Ending, Folder, Log, Numbered, load_sealed_log, start_points};
 use verbatim_scenario_replay::parts::{Part, split};
@@ -36,14 +36,29 @@ impl Of<'_> {
         &self.log.lines.as_slice()[self.place]
     }
 
+    /// Its thread's later lines, but for objects' references.
+    fn later(&self) -> impl Iterator<Item = &Kind> {
+        let th = self.numbered().line.th;
+        let after = self.log.lines[self.place + 1..].iter();
+        after
+            .filter(move |line| line.line.th == th)
+            .map(|line| &line.line.kind)
+            .filter(|kind| !matches!(kind, Kind::Release(_) | Kind::Copy(_)))
+    }
+
     /// Its thread's next line, with anything but objects' references.
     fn next(&self) -> Option<&Kind> {
-        let th = self.numbered().line.th;
-        let mut after = self.log.lines[self.place + 1..].iter();
-        let next = after.find(|line| {
-            line.line.th == th && !matches!(line.line.kind, Kind::Release(_) | Kind::Copy(_))
+        self.later().next()
+    }
+
+    /// Whether its step made nothing: its thread's next line, but for those
+    /// that are no step's, begins another span or ends the thread's loop or log.
+    fn made_nothing(&self) -> bool {
+        let mut later = self.later().filter(|kind| {
+            let outside = matches!(kind, Kind::Send(Sent::Hand { route, .. }) if route.outside());
+            !outside && !matches!(kind, Kind::Key(_) | Kind::Checkpoint(_))
         });
-        next.map(|line| &line.line.kind)
+        later.next().is_none_or(begins)
     }
 
     /// Whether the replay runs nothing on its thread.
@@ -77,6 +92,22 @@ impl Of<'_> {
     }
 }
 
+/// Whether a line of `kind` begins a span, or ends its thread's loop or log.
+const fn begins(kind: &Kind) -> bool {
+    match kind {
+        Kind::Delivered(delivered) => delivered.inside.is_none(),
+        _ => matches!(
+            kind,
+            Kind::Take(_)
+                | Kind::Receive(_)
+                | Kind::Halt(_)
+                | Kind::Unwritten(Unwritten::Completing { .. })
+                | Kind::Over(_)
+                | Kind::Stopped(_)
+        ),
+    }
+}
+
 /// Whether a line is one of an entry's of [`MAY_GO`].
 type Is = fn(&Of) -> bool;
 
@@ -101,8 +132,13 @@ const MAY_GO: [(&str, Is); 10] = [
         matches!(of.kind(), Kind::Ended(_)) && of.next().is_none()
     }),
     (
-        "a reading or a call's answer on a thread not replayed",
-        |of| of.not_run() && matches!(of.kind(), Kind::Clock(_) | Kind::Returned(_)),
+        "a reading, or the last call's answer, on a thread not replayed",
+        |of| {
+            let holds_it = |kind| begins(kind) || matches!(kind, Kind::Typed(_));
+            let last = || !of.later().any(holds_it);
+            let reads = matches!(of.kind(), Kind::Clock(_));
+            of.not_run() && (reads || matches!(of.kind(), Kind::Returned(_)) && last())
+        },
     ),
     (
         "what nobody took, sent from outside a turn or read of a pipe",
@@ -119,7 +155,7 @@ const MAY_GO: [(&str, Is); 10] = [
     ),
     (
         "its sender's last hand-off taken, whose step made nothing",
-        |of| of.last_taken(),
+        |of| of.last_taken() && (of.not_run() || of.made_nothing()),
     ),
     ("a failed write, whose step made nothing more", |of| {
         matches!(of.kind(), Kind::Unwritten(Unwritten::Sending { .. }))
@@ -131,7 +167,8 @@ const MAY_GO: [(&str, Is); 10] = [
             let clean = Ending::Finalized {
                 exit: Exit::Code(0),
             };
-            matches!(of.kind(), Kind::Stopped(_)) && of.log.ending != clean
+            let quits = matches!(of.kind(), Kind::Stopped(stopped) if stopped.why == StopWhy::Quit);
+            quits && of.log.ending != clean
         },
     ),
     (
@@ -267,10 +304,14 @@ impl Run<'_> {
     }
 }
 
+/// The fewest lines a run is tried by, so that one hardly recorded does not
+/// pass: the smallest of those here gives 33.
+const FEWEST: usize = 20;
+
 /// Holds that each of `places` in `whole`, replayed from `core_from`, is
-/// noticed once it is gone, but for [`MAY_GO`]'s; and that of each of those
-/// that any is of, one goes unnoticed.
+/// noticed once it is gone, but for [`MAY_GO`]'s.
 fn hold(whole: &Folder, core_from: Option<NonZeroU64>, places: &[(usize, usize)]) {
+    assert!(places.len() >= FEWEST, "only {} lines", places.len());
     let begins = Instant::now();
     let sound = replayed(whole.clone(), core_from).expect("the run replays");
     assert_eq!(sound.departures, Vec::<String>::new());
@@ -319,8 +360,11 @@ fn hold(whole: &Folder, core_from: Option<NonZeroU64>, places: &[(usize, usize)]
 ///
 /// # Panics
 ///
-/// At those that are not.
+/// At those that are not, or where the run holds no Core's log or no reader's.
 pub fn each_line_is_missed(whole: &Folder) {
+    let core = |log: &Log| matches!(log.id, LogId::Core { .. });
+    let reader = |log: &Log| matches!(log.id, LogId::Reader { .. });
+    assert!(whole.logs.iter().any(core) && whole.logs.iter().any(reader));
     let logs = whole.logs.iter().enumerate();
     let places = logs.flat_map(|(at, log)| (0..log.lines.len()).map(move |place| (at, place)));
     hold(whole, None, &places.collect::<Vec<_>>());

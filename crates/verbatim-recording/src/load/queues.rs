@@ -1,8 +1,12 @@
 //! What a log's lines have handed on between threads. Every channel of
-//! Verbatim's keeps its sender's order and loses nothing, so a hand-off taken
-//! behind an earlier one that no line takes means that a `take` is missing.
-//! What is still waiting at the log's end was never taken: its receiver ended
-//! first.
+//! Verbatim's keeps its sender's order and loses nothing it took, so a hand-off
+//! taken behind an earlier one that no line takes means that a `take` is
+//! missing. What is still waiting at the log's end was never taken: its receiver
+//! ended first.
+//!
+//! Limit: speech's queue refuses a post where Windows is out of memory, which
+//! leaves its `send` untaken (`Hands::refused`). Where a later one is taken, the
+//! sound log is refused here too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
