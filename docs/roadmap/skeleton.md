@@ -93,7 +93,7 @@ The next action is under "Recording and replay". The replay's two items that blo
 
 ### Recording and replay
 
-Next action: the six build steps of [recording by copying the ring](../design/recording-by-copying-the-ring.md), in the order of the items below. Then what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
+Next action: the remaining steps of [recording by copying the ring](../design/recording-by-copying-the-ring.md), in the order of the items below. Then what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.
@@ -111,7 +111,7 @@ Next action: the six build steps of [recording by copying the ring](../design/re
  - [x] The cursor, the only way from the replay's answers to a line.
  - [x] The removal test, which takes each line out of a real run.
 - [ ] Recording by copying the ring ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps"): lines are written only to the ring, and a background thread copies it to files (Dickson, 2026-12-22). In this order:
- - [ ] The copier, its file, the rest a parent saves, and the loader for both, used by tests only.
+ - [x] The copier, its file, the rest a parent saves, and the loader for both, used by tests only. Built: dc81beb85.
  - [ ] The measurements of what the copier leaves uncopied, with that step's copier in a release build.
  - [ ] Every `--record` run uses it, and the segment files go.
  - [ ] A recording that begins mid-run, on the spans of complete recordings.
