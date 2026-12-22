@@ -74,7 +74,7 @@ fn an_exit_is_a_code_or_unknown_and_nothing_else() {
     }
 }
 
-/// Every kind, written and read back equal.
+/// Every other kind, written and read back equal.
 #[test]
 fn every_kind_reads_back_as_written() {
     let pipe = PipePlace {
@@ -145,42 +145,6 @@ fn every_kind_reads_back_as_written() {
             item: json(&serde_json::json!({"ask": 1})),
         }),
         Kind::Clock(Clock { us: 99 }),
-        Kind::Refused(Refused {
-            why: Refusal::Abandoned,
-        }),
-        Kind::Refused(Refused {
-            why: Refusal::InUse,
-        }),
-        Kind::Refused(Refused {
-            why: Refusal::NoApartment,
-        }),
-        Kind::Take(Take::Timer { due: 98 }),
-        Kind::Due(Due { at: 97 }),
-        Kind::Halt(Halt::PipeEnded),
-        Kind::Halt(Halt::PipeFailed(IoFailure::of(
-            &std::io::Error::from_raw_os_error(6),
-        ))),
-        Kind::Halt(Halt::Wait(IoFailure::of(
-            &std::io::Error::from_raw_os_error(6),
-        ))),
-        Kind::Halt(Halt::NotJson {
-            place: NonZeroU32::MIN,
-            body: vec![0xff, 0x7b],
-        }),
-        Kind::Halt(Halt::Unframed("a frame of no length".to_owned())),
-        Kind::Ended(Ended {
-            delivered: NonZeroU64::new(3).unwrap(),
-        }),
-        Kind::Over(Over::Ended),
-        Kind::Over(Over::Reader {
-            code: 0,
-            why: "Core's pipe ended".to_owned(),
-        }),
-        Kind::Over(Over::Exit),
-        Kind::Over(Over::Stopped(CoreStop::WaitFailed)),
-        Kind::Over(Over::Stopped(CoreStop::ThreadLost)),
-        Kind::Over(Over::Stopped(CoreStop::GuiEnded)),
-        Kind::Over(Over::Stopped(CoreStop::Panicked)),
         Kind::Unwritten(Unwritten::Sending {
             at: pipe,
             error: IoFailure::of(&std::io::Error::from(std::io::ErrorKind::BrokenPipe)),
@@ -266,6 +230,50 @@ fn every_kind_reads_back_as_written() {
         }),
     ];
     reads_back(kinds);
+}
+
+/// Each kind that opens or closes a span, or is a due or a refusal, written and
+/// read back equal.
+#[test]
+fn what_bounds_a_span_reads_back_as_written() {
+    reads_back(vec![
+        Kind::Refused(Refused {
+            why: Refusal::Abandoned,
+        }),
+        Kind::Refused(Refused {
+            why: Refusal::InUse,
+        }),
+        Kind::Refused(Refused {
+            why: Refusal::NoApartment,
+        }),
+        Kind::Take(Take::Timer { due: 98 }),
+        Kind::Due(Due { at: 97 }),
+        Kind::Halt(Halt::PipeEnded),
+        Kind::Halt(Halt::PipeFailed(IoFailure::of(
+            &std::io::Error::from_raw_os_error(6),
+        ))),
+        Kind::Halt(Halt::Wait(IoFailure::of(
+            &std::io::Error::from_raw_os_error(6),
+        ))),
+        Kind::Halt(Halt::NotJson {
+            place: NonZeroU32::MIN,
+            body: vec![0xff, 0x7b],
+        }),
+        Kind::Halt(Halt::Unframed("a frame of no length".to_owned())),
+        Kind::Ended(Ended {
+            delivered: NonZeroU64::new(3).unwrap(),
+        }),
+        Kind::Over(Over::Ended),
+        Kind::Over(Over::Reader {
+            code: 0,
+            why: "Core's pipe ended".to_owned(),
+        }),
+        Kind::Over(Over::Exit),
+        Kind::Over(Over::Stopped(CoreStop::WaitFailed)),
+        Kind::Over(Over::Stopped(CoreStop::ThreadLost)),
+        Kind::Over(Over::Stopped(CoreStop::GuiEnded)),
+        Kind::Over(Over::Stopped(CoreStop::Panicked)),
+    ]);
 }
 
 /// A root part reads back as it was written.
