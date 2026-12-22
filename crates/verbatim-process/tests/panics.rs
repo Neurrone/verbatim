@@ -260,7 +260,7 @@ impl Sink for Stderr {
 struct NoStore;
 
 impl Store for NoStore {
-    fn put(&self, _: verbatim_recording::blob::Hash, _: &str, _: &[u8]) -> Result<u64, String> {
+    fn put(&self, _: verbatim_recording::blob::Hash, _: &[u8]) -> Result<u64, String> {
         Ok(0)
     }
 }

@@ -31,7 +31,6 @@ fn writing() -> Writing {
         lost: 0,
         written_at: None,
         threads: Vec::new(),
-        stores: 1,
         checkpoints: None,
     }
 }

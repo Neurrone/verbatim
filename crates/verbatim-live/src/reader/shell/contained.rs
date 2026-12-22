@@ -268,7 +268,7 @@ impl Sink for ToFile {
 struct Blobs(PathBuf);
 
 impl Store for Blobs {
-    fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<u64, String> {
+    fn put(&self, hash: Hash, bytes: &[u8]) -> Result<u64, String> {
         std::fs::write(self.0.join(hash.to_string()), bytes)
             .map(|()| 0)
             .map_err(|error| error.to_string())

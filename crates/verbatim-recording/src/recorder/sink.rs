@@ -41,11 +41,9 @@ pub enum Window {
 /// Where a log's blobs go: a process's ring, or a test's map. It is called on the writing thread with no
 /// recorder's lock held, so a store blocks no other thread.
 pub trait Store: Send + Sync {
-    /// Keeps `bytes` under `hash`, unless the store holds that name
-    /// already, written first under `part`, a name no other writer uses,
-    /// so that the name `hash` appears only over whole bytes. A ring
-    /// writes the bytes again each time, after the call whose answer
-    /// names them, so that a window holding that call holds them too.
+    /// Keeps `bytes` under `hash`. A ring writes the bytes again each time,
+    /// after the call whose answer names them, so that a window holding that
+    /// call holds them too.
     ///
     /// A ring keeps no set of the hashes it wrote, so it forgets none at a
     /// checkpoint: every blob named after one is held wherever the loader
@@ -53,13 +51,12 @@ pub trait Store: Send + Sync {
     ///
     /// # Errors
     ///
-    /// Why the bytes could not be kept: a full disk, access denied, or a
-    /// blob longer than a ring.
+    /// Why the bytes could not be kept: a blob longer than a ring.
     ///
     /// Kept, the bytes its log's sink took for them, which a checkpoint's
     /// count takes: a ring's frame, 0 for a store outside the sink, a
     /// test's.
-    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<u64, String>;
+    fn put(&self, hash: Hash, bytes: &[u8]) -> Result<u64, String>;
 }
 
 /// A line offered to a [`Sink`].

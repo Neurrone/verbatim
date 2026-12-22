@@ -72,11 +72,11 @@ pub fn hash_of(bytes: &[u8]) -> Hash {
     Hash::new(sha2::Sha256::digest(bytes).into())
 }
 
-/// Stores `bytes` of `log`'s in `store`, its `n`th store, and gives its
-/// hash with the bytes the log's sink took for it ([`Store::put`]).
-fn put(store: &dyn Store, log: LogId, n: u64, bytes: &[u8]) -> Result<(Hash, u64), String> {
+/// Stores `bytes` in `store`, and gives its hash with the bytes the log's
+/// sink took for it ([`Store::put`]).
+fn put(store: &dyn Store, bytes: &[u8]) -> Result<(Hash, u64), String> {
     let hash = hash_of(bytes);
-    let took = store.put(hash, &format!("{hash}.{log}.{n}.part"), bytes)?;
+    let took = store.put(hash, bytes)?;
     Ok((hash, took))
 }
 
@@ -361,7 +361,7 @@ impl Recorder {
             start,
         } = process;
         // Stored before the log's start is in, which no checkpoint counts.
-        let stored = start.try_map(|bytes| put(&*store, id, 0, &bytes).map(|(hash, _)| hash));
+        let stored = start.try_map(|bytes| put(&*store, &bytes).map(|(hash, _)| hash));
         // Every line is encoded before the sink is written, so that only
         // the sink's own failure or the thread's end can stop the start
         // once it has written.
@@ -408,7 +408,6 @@ impl Recorder {
                 lost: 0,
                 written_at: None,
                 threads: Vec::new(),
-                stores: 1,
                 checkpoints: None,
             }),
         );

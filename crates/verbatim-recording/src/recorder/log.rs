@@ -65,9 +65,6 @@ pub(super) struct Writing {
     /// Each numbered thread's `thread` line, the thread numbered `n` at
     /// `n - 1`, which a root part holds.
     pub(super) threads: Vec<ThreadStart>,
-    /// The next store's number, which names its part file; the start's
-    /// one blob, Core's settings, is stored as 0.
-    pub(super) stores: u64,
     /// The bytes between two checkpoints, half its sink's window, read
     /// once its start is in; none for a sink that keeps every line, or
     /// before.
@@ -656,16 +653,10 @@ impl Log {
     /// that reads whether the log still records: [`BlobRef::Off`] once it
     /// stopped, or when the store fails, which stops it.
     pub(super) fn store(&self, bytes: &[u8]) -> BlobRef {
-        // Numbered under the lock, which is let go before the store.
-        let n = match &mut *self.lock() {
-            State::Recording(writing) => {
-                let n = writing.stores;
-                writing.stores = n.saturating_add(1);
-                n
-            }
-            State::Stopped(_) => return BlobRef::Off,
-        };
-        match put(&*self.store, self.id, n, bytes) {
+        if let State::Stopped(_) = &*self.lock() {
+            return BlobRef::Off;
+        }
+        match put(&*self.store, bytes) {
             Ok((hash, took)) => {
                 // Counted outside the lock: the count is one atomic.
                 self.count(took);

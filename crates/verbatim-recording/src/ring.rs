@@ -346,7 +346,7 @@ impl<W: AsRef<[AtomicU64]> + Send> Sink for RingSink<W> {
 }
 
 impl<W: AsRef<[AtomicU64]> + Send> Store for RingStore<W> {
-    fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<u64, String> {
+    fn put(&self, hash: Hash, bytes: &[u8]) -> Result<u64, String> {
         let digest = hash.digest();
         let mut payload = [0_u64; 4];
         for (word, from) in payload.iter_mut().zip(packed(&digest)) {

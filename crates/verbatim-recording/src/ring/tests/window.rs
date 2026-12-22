@@ -22,8 +22,8 @@ use crate::ring::{FrameKind, RingStore, copy, parse, ring};
 struct Shared(Arc<RingStore<Arc<[AtomicU64]>>>);
 
 impl Store for Shared {
-    fn put(&self, hash: crate::blob::Hash, part: &str, bytes: &[u8]) -> Result<u64, String> {
-        self.0.put(hash, part, bytes)
+    fn put(&self, hash: crate::blob::Hash, bytes: &[u8]) -> Result<u64, String> {
+        self.0.put(hash, bytes)
     }
 }
 
@@ -57,7 +57,7 @@ fn write(memory: &Memory, store: &Shared, layout: Layout, steps: u64, big: bool)
     for step in 1..=steps {
         if step % 5 == 1 {
             let bytes = step.to_le_bytes().repeat(3);
-            store.put(hash_of(&bytes), "blob", &bytes).unwrap();
+            store.put(hash_of(&bytes), &bytes).unwrap();
         }
         if step % 7 == 0 {
             memory.recorder.lost(NonZeroU64::MIN);
@@ -66,7 +66,7 @@ fn write(memory: &Memory, store: &Shared, layout: Layout, steps: u64, big: bool)
     }
     if big {
         let bytes = vec![7_u8; (layout.capacity - 5) * 8 - 32];
-        store.put(hash_of(&bytes), "big", &bytes).unwrap();
+        store.put(hash_of(&bytes), &bytes).unwrap();
     }
 }
 
@@ -183,7 +183,7 @@ fn a_blob_frame_naming_another_line_is_refused() {
         } else {
             b"blob".to_vec()
         };
-        store.put(hash_of(&bytes), "blob", &bytes).unwrap();
+        store.put(hash_of(&bytes), &bytes).unwrap();
         let mut image = copy(&*section).image;
         assert!(load_dump(CORE, &super::bytes(&image)).is_ok(), "{reason}");
         // The newest frame, the blob's: its number word, third of its head.

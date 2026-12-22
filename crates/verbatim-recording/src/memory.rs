@@ -59,7 +59,7 @@ impl MemoryStore {
 
 impl Store for MemoryStore {
     /// Kept outside its log's buffer, which took none of its bytes.
-    fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<u64, String> {
+    fn put(&self, hash: Hash, bytes: &[u8]) -> Result<u64, String> {
         if self.fails {
             return Err("the test's store refuses every store".to_owned());
         }
@@ -140,9 +140,9 @@ struct TeeStore {
 #[cfg(any(test, feature = "test-support"))]
 impl Store for TeeStore {
     /// The ring's bytes: the memory store's are outside the sink.
-    fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<u64, String> {
-        self.memory.put(hash, part, bytes)?;
-        self.ring.put(hash, part, bytes)
+    fn put(&self, hash: Hash, bytes: &[u8]) -> Result<u64, String> {
+        self.memory.put(hash, bytes)?;
+        self.ring.put(hash, bytes)
     }
 }
 

@@ -153,19 +153,6 @@ pub enum Fault {
     /// turn and outside its catch, as a defect in the end does
     /// (`verbatim-live`'s shell). Subject: none, a `()`.
     ReaderEndPanics,
-    /// A point that holds: a log's segment thread, as it is about to make a
-    /// segment, waits until the test lets it go ([`hold`]), as a slow disk
-    /// would keep it (`verbatim-process`'s `segments`). Subject: the log's
-    /// id, a `verbatim_recording::ids::LogId`.
-    SegmentThreadHeld,
-    /// A log's segment thread panics as it is about to make a segment, as a
-    /// defect there does (`verbatim-process`'s `segments`). Subject: as
-    /// [`Fault::SegmentThreadHeld`]'s.
-    SegmentThreadPanics,
-    /// An observation point: a writer begins to wait for its log's next
-    /// segment (`verbatim-process`'s `segments`). Subject: as
-    /// [`Fault::SegmentThreadHeld`]'s.
-    WriterWaits,
 }
 
 /// Whether a subject is the one a test names: false for a subject of
@@ -181,10 +168,6 @@ struct Armed {
     left: usize,
     /// How many times it has fired.
     fired: usize,
-    /// Whether the test let go the threads it holds ([`hold`]).
-    released: bool,
-    /// How many threads it holds now.
-    holding: usize,
 }
 
 /// The armed points.
@@ -225,8 +208,6 @@ pub fn arm<S: Any>(
         selects: Box::new(move |subject| subject.downcast_ref::<S>().is_some_and(&selects)),
         left: times,
         fired: 0,
-        released: false,
-        holding: 0,
     });
     Guard { id, fault, times }
 }
@@ -270,38 +251,6 @@ pub fn reach<S: Any>(fault: Fault, subject: &S) {
     }
     if fired {
         FIRED.notify_all();
-    }
-}
-
-/// A point that holds the calling thread: when `fault` is armed with a
-/// selector that picks `subject` and has firings left, it fires, then waits
-/// until the test lets it go with [`Guard::release`] or drops the guard;
-/// otherwise it returns at once. The table's lock is let go while it
-/// waits, so other points fire meanwhile.
-pub fn hold<S: Any>(fault: Fault, subject: &S) {
-    let mut table = table();
-    let Some(armed) = table
-        .armed
-        .iter_mut()
-        .find(|armed| armed.fault == fault && armed.left > 0 && (armed.selects)(subject))
-    else {
-        return;
-    };
-    armed.left = armed.left.saturating_sub(1);
-    armed.fired = armed.fired.saturating_add(1);
-    armed.holding = armed.holding.saturating_add(1);
-    let id = armed.id;
-    FIRED.notify_all();
-    let mut table = FIRED
-        .wait_while(table, |table| {
-            table
-                .armed
-                .iter()
-                .any(|armed| armed.id == id && !armed.released)
-        })
-        .unwrap_or_else(PoisonError::into_inner);
-    if let Some(armed) = table.armed.iter_mut().find(|armed| armed.id == id) {
-        armed.holding = armed.holding.saturating_sub(1);
     }
 }
 
@@ -355,28 +304,6 @@ impl Guard {
             .iter()
             .find(|armed| armed.id == self.id)
             .is_some_and(|armed| armed.fired == self.times)
-    }
-}
-
-impl Guard {
-    /// How many threads the point holds now ([`hold`]).
-    #[must_use]
-    pub fn holding(&self) -> usize {
-        table()
-            .armed
-            .iter()
-            .find(|armed| armed.id == self.id)
-            .map_or(0, |armed| armed.holding)
-    }
-
-    /// Lets go every thread the point holds and every one it holds later
-    /// ([`hold`]).
-    pub fn release(&self) {
-        let mut table = table();
-        if let Some(armed) = table.armed.iter_mut().find(|armed| armed.id == self.id) {
-            armed.released = true;
-        }
-        FIRED.notify_all();
     }
 }
 
@@ -438,27 +365,6 @@ mod tests {
         reach(Fault::WindowMessageSent, &SENT);
         reach(Fault::WindowMessageSent, &SENT);
         assert_eq!(guard.fired(), 2);
-    }
-
-    #[test]
-    fn a_holding_point_holds_until_released_and_others_fire_meanwhile() {
-        let held = arm(Fault::SegmentThreadHeld, |subject: &u8| *subject == 1, 1);
-        let other = arm(Fault::WriterWaits, |subject: &u8| *subject == 1, 1);
-        let (done, finished) = std::sync::mpsc::channel();
-        let thread = std::thread::spawn(move || {
-            hold(Fault::SegmentThreadHeld, &1_u8);
-            done.send(()).unwrap();
-        });
-        assert!(held.wait_fired(Duration::from_secs(5)));
-        assert_eq!(held.holding(), 1, "let go before its release");
-        reach(Fault::WriterWaits, &1_u8);
-        assert!(other.wait_fired(Duration::ZERO));
-        held.release();
-        finished.recv_timeout(Duration::from_secs(5)).unwrap();
-        thread.join().unwrap();
-        assert_eq!(held.holding(), 0);
-        hold(Fault::SegmentThreadHeld, &1_u8);
-        assert_eq!(held.fired(), 1, "a second hold past its times held nothing");
     }
 
     #[test]
