@@ -95,11 +95,7 @@ fn recorder(sink: Segments, header: &Header, id: LogId) -> Result<Recorder, Stri
     )
 }
 
-/// The bytes of a line that fills segments through the recorder: four lines
-/// fill a quarter of a segment, so a few more than sixteen need the next.
-const LINE: usize = 4 << 20;
-
-/// How many lines [`write`] writes: past the first segment.
+/// How many lines [`write`] writes: past a first segment [`fill`] filled.
 const LINES: usize = 20;
 
 /// The bytes of a line written after [`fill`], of which [`LINES`] are more
@@ -161,12 +157,12 @@ fn write(recorder: &Recorder, bytes: usize) -> Option<StopWhy> {
     recorder.stopped()
 }
 
-/// The longest any wait of these tests is given; the longest takes about two
-/// seconds when it works, the writing of a first segment in a debug build.
+/// The longest any wait of these tests is given; each takes a fraction of a
+/// second when it works, since [`fill`] fills the first segment.
 const LIMIT: Duration = Duration::from_secs(5);
 
-/// How long a child may take before it is taken as hung: it takes about two
-/// seconds, most of it writing a segment's worth of lines in a debug build.
+/// How long a child may take before it is taken as hung: it takes a fraction
+/// of a second.
 const HUNG: Duration = Duration::from_secs(9);
 
 /// A writer that finds no segment ready waits for the held segment thread,
@@ -297,9 +293,10 @@ fn a_segment_not_made_ends_the_log_with_why() {
         b"taken",
     )
     .unwrap();
-    let (sink, thread) = new_sink(folder.path(), core());
+    let (mut sink, thread) = new_sink(folder.path(), core());
+    fill(&mut sink);
     let recorder = recorder(sink, &header("x".to_owned()), core()).unwrap();
-    match write(&recorder, LINE) {
+    match write(&recorder, SHORT_LINE) {
         Some(StopWhy::Failed(why)) => assert!(why.contains("could not be made"), "{why}"),
         other => panic!("the log went on: {other:?}"),
     }
@@ -435,14 +432,15 @@ fn waiting_writer<T>(folder: &Path, then: impl FnOnce(&Guard) -> T) -> Option<St
     crate::panics::install(crate::panics::Policy::Core { release: released });
     let held = arm(Fault::SegmentThreadHeld, |id: &LogId| *id == core(), 1);
     let waits = arm(Fault::WriterWaits, |id: &LogId| *id == core(), 1);
-    let (sink, _thread) = new_sink(folder, core());
+    let (mut sink, _thread) = new_sink(folder, core());
+    fill(&mut sink);
     let recorder = recorder(sink, &header("x".to_owned()), core()).unwrap();
     let Ok(recorder) = verbatim_recording::recorder::install(recorder) else {
         panic!("a recorder was installed before");
     };
     let _ = INSTALLED.set(recorder);
     let (stopped, stop) = mpsc::channel();
-    std::thread::spawn(move || stopped.send(write(recorder, LINE)).unwrap());
+    std::thread::spawn(move || stopped.send(write(recorder, SHORT_LINE)).unwrap());
     assert!(waits.wait_fired(LIMIT), "the writer never waited");
     let _kept = then(&held);
     stop.recv_timeout(LIMIT).unwrap()
