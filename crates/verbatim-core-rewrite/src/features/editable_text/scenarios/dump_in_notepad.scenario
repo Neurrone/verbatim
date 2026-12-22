@@ -1,8 +1,11 @@
 # Caret keys in Notepad, Verbatim traced on small rings rather than recorded,
 # then dumped through its control plane's DumpRecorder: the dump, which
 # wraps Core's ring, replays from Core's checkpoints and says what the run
-# said after them (docs/design/trace.md, "5. Load and replay"). The speech
-# is that of the caret keys; NVDA has no trace to dump.
+# said after them (docs/design/trace.md, "5. Load and replay"). NVDA has no
+# trace to dump, so it is not run here; the speech is still NVDA's, by its
+# source: the arrows, Control+Home and Control+End speak the caret's line,
+# and Control+Right Arrow its word (nvda/source/editableText.py, the class's
+# `__gestures` and `_caretScriptPostMovedHelper`).
 reference none Verbatim's own dump of its trace, which NVDA has no counterpart of (docs/design/trace.md)
 local-only it needs Windows 11 Notepad, which GitHub's Windows Server runner lacks (books/dev/src/reference/testing.md, One target, one code path)
 fixture notepad text=five-lines.txt
