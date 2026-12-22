@@ -109,7 +109,8 @@ crates/verbatim-process/src/transport/sender.rs 1
 # root's main thread through a channel, as the live ones are: the messages
 # sent and not taken, and the list of what the root did, each held by the
 # bench and by every worker's channel.
-# What the handlers' sinks heard is the bench's too, which each sink names.
+# What its threads and callbacks handed its root, until the root takes it, is
+# the bench's too, one list that each sink names.
 crates/verbatim-reader-rules-rewrite/src/bench.rs 5
 # reason: a test's fault point, armed on its own thread alone, so a live
 # child running the same binary and the tests beside it never hit it.
@@ -171,10 +172,8 @@ crates/verbatim-scenario-replay/src/lib.rs 2
 # places its turns: the one process's answers, held once, reached from both.
 # A job's catch borrows the same for its one job.
 crates/verbatim-scenario-replay/src/reader.rs 1
-# reason: what a replayed hook's sink heard, handed from the sink, which the
-# world keeps and the delivery calls, to the root that the delivery then
-# steps: the hand-off itself, emptied at each delivery.
-# The sink names the world, weakly, and that list, and adds no state.
+# reason: a replayed hook's sink, which the world keeps, names the world,
+# weakly, to read its answers there, and adds no state.
 crates/verbatim-scenario-replay/src/reader/hooks.rs 1
 # reason: the one list of misses and departures, which every process's
 # answers add to as the replay runs; it is read once, at the end. And

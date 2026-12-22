@@ -146,7 +146,7 @@ What a note means (`Note::fails`; Claude, 2026-12-22):
 
 Callbacks and panics have positions too:
 
-- **A callback inside a call** ends at the next callback inside it or at the call's answer. At its log's end it ends as any last turn does. What it heard is matched only at its turn's end, so once it ran its lines are behind the thread's position.
+- **A callback inside a call** ends at the next callback inside it or at the call's answer. At its log's end it ends as any last turn does. What it heard is matched among its own lines as it runs, before that call returns, so once it ran nothing of it lies ahead of the thread's position.
 - **A call with no answer** ends the thread's turn. The callbacks recorded inside a registration are delivered first, and the call is judged after them.
 - **A registration's call line holds the id of the hook or handler it registers** (Claude, 2026-12-22), minted before the call, and its answer says only whether it was made. The replay keeps the sink under that id before it answers the call (`Source::registering`), as Windows holds it, so a callback of a registration that never returned reaches it, inside the call or on another thread, and no id is learned from a callback.
 - **A turn that panicked** ends at its `panic` line, whether or not it is the last. The live panic may have been in code only the live process runs, so the replay may go past it. This stays by hand: until the replay has unwound, only lines before the panic are ahead, and afterwards only lines after it. On a reader's main thread only a caught panic is a turn's (`PanicCatch::Caught`), since one outside its catch is its clean end's.

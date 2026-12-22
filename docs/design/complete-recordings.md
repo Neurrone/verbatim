@@ -61,7 +61,7 @@ Values that only look valid:
 20. A frame that is not JSON, replayed from another form: its bytes are kept.
 21. Whether a worker with no part had been left: the root's saved state.
 22. The part a root part means, the first of its name after it: `Part::Worker` and `Part::Registrations` name their root part by its line number.
-23. A thread's role, worked out from its holding a `delivered` line: the `thread` line says it, or the opener.
+23. A thread's role, worked out from its holding a `delivered` line: the `thread` line says it, or the opener; for a thread whose `thread` line the log does not hold, the first root part's table of threads, which repeats that line.
 
 Failures that have no line become openers: how a reader's pipe ended, a frame that did not decode, and a failed wait. `Act::Sound` holds the sound, and `Route::RootToWorker` the worker's number. A message that does not encode needs no line, since encoding moves into the shared body.
 
@@ -99,7 +99,7 @@ Start points, abandoned workers, a line after a part, a callback that panicked i
 - One open turn for each thread: the borrow of `Turns`.
 - No input after `over`: the end takes `Turns` by value.
 - Core's `over` before its takes at exit and its `stopped` line: Core's exit leaves its loop as a value, so its turn has closed before `leave` begins. `leave` takes the `Turns`, and what it writes by comes only from them.
-- What a callback heard is handed on before the call it runs inside returns, live and replayed: both write or match the `send` in the callback's own `hand`.
+- What a callback heard is handed on before the call it runs inside returns, live and replayed: both write or match the `send` in the callback's own `hand`. A hook's callback inside one of the hook thread's own calls hands on nothing live: that thread's one API is in use, so the event is dropped with a defect, which only step 2's `refused` line will tell the replay.
 - Nothing is written while a thread unwinds: a drop checks for it, since a second panic inside the recorder would abort Core before its unsent keys are sent. The `panic` line is the close.
 - A panic caught inside `Serving::take` leaves the turn alive, so its later drop does not say that it ended cleanly: only `over` says so.
 

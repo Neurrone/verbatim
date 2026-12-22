@@ -6,8 +6,8 @@
 //!
 //! - On Core's thread, which runs under `catching`, the hook runs the
 //!   crash handshake and returns, so the panic unwinds to `serve_to_end`'s
-//!   catch, which hands [`crate::Ended::Panicked`] with the reducer to
-//!   Core's end.
+//!   catch or, as Core leaves, to that of `Ended::leaving`. Either gives
+//!   [`crate::Ended::Panicked`], which goes with the reducer to Core's end.
 //! - On a thread that does not catch, the hook runs the handshake, then
 //!   [`release_panicked`]: the thread posts `ReleaseHeldKeys` to Core's
 //!   inbox and parks for good ([`release`]); Core's loop takes it between
