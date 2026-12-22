@@ -62,15 +62,13 @@ mod tests {
     use std::fs;
 
     use verbatim_recording::files::Disk;
+    use verbatim_test_temp::TempFolder;
 
     use super::{Locale, load};
 
     /// A folder of the test's own, with German strings for one message.
-    fn folder(name: &str) -> std::path::PathBuf {
-        let folder = std::env::temp_dir().join(format!(
-            "verbatim-core-shell-locale-{name}-{}",
-            std::process::id()
-        ));
+    fn folder(name: &str) -> TempFolder {
+        let folder = TempFolder::new(&format!("core-shell-locale-{name}"));
         let german = folder.join("locale").join("de");
         fs::create_dir_all(&german).expect("the test's folder is made");
         fs::write(
@@ -92,7 +90,6 @@ mod tests {
             Locale::Loaded
         );
         assert_eq!(loader.get("message-no-caret"), "Keine Einfügemarke");
-        let _ = fs::remove_dir_all(folder);
     }
 
     /// No setting, a setting that is not a tag, and a folder that does not
@@ -102,14 +99,13 @@ mod tests {
         let folder = folder("stays");
         let missing = folder.join("nowhere");
         for (locale, at, outcome) in [
-            (None, &folder, Locale::Unset),
-            (Some("not a tag!"), &folder, Locale::NotATag),
-            (Some("de"), &missing, Locale::NotLoaded),
+            (None, folder.path(), Locale::Unset),
+            (Some("not a tag!"), folder.path(), Locale::NotATag),
+            (Some("de"), missing.as_path(), Locale::NotLoaded),
         ] {
             let loader = verbatim_i18n::new_loader();
             assert_eq!(load(&loader, &mut Disk, at, locale), outcome);
             assert_eq!(loader.get("message-no-caret"), "No caret");
         }
-        let _ = fs::remove_dir_all(folder);
     }
 }

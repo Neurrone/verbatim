@@ -540,10 +540,7 @@ mod tests {
 
     #[test]
     fn a_folder_is_checked_without_being_made() {
-        let base =
-            std::env::temp_dir().join(format!("verbatim-record-check-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        std::fs::create_dir_all(&base).unwrap();
+        let base = verbatim_test_temp::TempFolder::new("record-check");
         let missing = base.join("new");
         check_folder(&missing).unwrap();
         assert!(!missing.exists());
@@ -558,7 +555,6 @@ mod tests {
             check_folder(&missing),
             Err(FolderRefused::NotEmpty(_))
         ));
-        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

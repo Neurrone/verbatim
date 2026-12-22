@@ -11,7 +11,7 @@
 //!
 //! Tier: tool. A dev-dependency of tests, and a dependency of the test tools `verbatim-e2e` and `xtask`. It runs in the test's own process and threads.
 //!
-//! The folder is removed when the value is dropped, and a failure to remove it fails the test unless the test is already failing, when the folder stays. Code that returns its errors rather than failing a test uses `TempFolder::create` and `TempFolder::remove`, which return theirs.
+//! The folder is removed when the value is dropped, and a failure to remove it fails the test unless the test is already failing, when the folder stays and its path is printed. A test whose processes write in the folder declares it before them, so that they have ended when it is removed. Code that returns its errors rather than failing a test uses `TempFolder::create` and `TempFolder::remove`, which return theirs.
 
 // A test-only crate, which may panic as test code does.
 #![allow(
@@ -40,7 +40,8 @@ static NEXT: AtomicU32 = AtomicU32::new(0);
 
 /// A folder of one test's own, created empty and removed when it is dropped.
 /// A failure to remove it panics, failing the test, unless the thread is
-/// already panicking, when the folder is left for inspection.
+/// already panicking, when the folder is left for inspection and its path
+/// printed.
 #[derive(Debug)]
 pub struct TempFolder(PathBuf);
 
@@ -123,7 +124,9 @@ impl AsRef<Path> for TempFolder {
 
 impl Drop for TempFolder {
     fn drop(&mut self) {
-        if !std::thread::panicking() {
+        if std::thread::panicking() {
+            eprintln!("the failed test's folder is kept: {}", self.0.display());
+        } else {
             fs::remove_dir_all(&self.0)
                 .unwrap_or_else(|error| panic!("remove {}: {error}", self.0.display()));
         }
