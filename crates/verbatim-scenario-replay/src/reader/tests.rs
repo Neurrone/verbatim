@@ -446,6 +446,7 @@ fn received_at(world: &Rc<RefCell<World>>) -> usize {
     received.unwrap()
 }
 
+mod halts;
 mod registration;
 mod starts;
 mod workers;

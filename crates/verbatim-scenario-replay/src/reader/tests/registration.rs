@@ -522,6 +522,5 @@ fn replay_hook(log: verbatim_recording::load::Log) -> Judge {
     let hook = api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
     assert!(hook.unwrap().is_some());
     world.borrow().every_line_used();
-    let judge = judge.borrow().clone();
-    judge
+    judge.take()
 }

@@ -139,9 +139,9 @@ Each lands alone, with main green and no interim code. Sizes are estimates witho
 1. **Core's exit and the callbacks' hand-offs.** Built. No format change.
    - Core's exit leaves the loop as a value, live as in the replay, and `leave` takes the `Turns`. A replayed callback matches its `send` inside the callback, and its root takes the item by that line's number.
    - Tests: Core's lines at its quit, in a recorded run; a panic as Core leaves; a callback's hand-off judged before the call it ran inside goes on.
-2. **The format, all its changes together.** The lines above, the loader's check of the spans, and the lines' places in the database. The replay reads the facts it needs in place of inferences 12, 14, 22 and 23, and a nested callback's call in place of its position.
-   - Files: `verbatim-recording-line`; `turn.rs`, `callback.rs`, `carrier.rs` and `route.rs`; `verbatim-recording`; `verbatim-recording-db`; the shells. About 700 added, 200 removed.
-   - Tests: the close that a turn, a caught panic, a nested callback and a quit during a callback each leave; `compile_fail` for an input after `over`. The cost of a line and a flood in the listener are measured before and after.
+2. **The format, all its changes together.** Built, as recording format 22. The lines above, the loader's check of the spans, and the lines' places in the database. The replay reads the facts it needs in place of inferences 12, 14, 22 and 23, and a nested callback's call in place of its position.
+   - Files: `verbatim-recording-line`; `turn.rs`, `callback.rs`, `carrier.rs` and `route.rs`; `verbatim-recording`; `verbatim-recording-db`; the shells. About 1,650 added, 510 removed, their comments among them.
+   - Tests: what each thread's log ends with in real runs, at a quit, a killed reader, a crash of Core's, a contained panic then a crash, and a panic on Core's thread and beside it; each `halt`, live then replayed; the close that a caught panic and a nested callback each leave; `compile_fail` for an input after `over`.
 3. **The cursor.** Files: `verbatim-scenario-replay`, its `world.rs`, `recording.rs`, `judge.rs` and `caught.rs`. About 250 added, 450 removed.
    - Tests: a case for each inference, seen first to pass on the old reading; real logs cut at each line.
 4. **The removal test,** about 150 lines, all test. It takes every line, one at a time, out of a small real run, and one of each form out of a scenario's recording, as if it had never been written. Each must be refused, be a miss or a departure, or end the recording. At most 5 seconds.

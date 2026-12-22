@@ -748,6 +748,8 @@ fn a_panic_on_cores_thread_is_restarted_and_dumped() {
     );
     let folders = traces::assert_newest_core_traces(&names, "crash", true);
     traces::assert_the_panicking_request(&names, &folders);
+    let ends = ["a panic caught by Core's thread", "Stopped(Panicked)"];
+    traces::assert_core_ends(&folders, &ends);
 }
 
 /// A panic on another thread of Core's asks Core's thread to end, which
@@ -760,7 +762,8 @@ fn a_panic_on_another_thread_is_restarted_and_dumped() {
         "Ended(Panicked)",
     );
     assert_eq!(names.dmps().len(), KEPT, "{:?}", names.dumps());
-    traces::assert_newest_core_traces(&names, "crash", true);
+    let folders = traces::assert_newest_core_traces(&names, "crash", true);
+    traces::assert_core_ends(&folders, &["Stopped(ThreadLost)"]);
 }
 
 /// A native exception ends Core with its own code, after the snapshot.

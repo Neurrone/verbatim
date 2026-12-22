@@ -4,9 +4,12 @@
 use verbatim_core_rewrite::{Clipboard, Effect, Input, LaunchTicket, Reducer, ToChild, probe};
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
-use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
+use verbatim_protocol::peer::message::{
+    Cancel, CancelReason, Handled, HeldView, ToListener, ToUnassignedOutpost,
+};
 use verbatim_protocol::peer::{PeerGeneration, Time};
 use verbatim_recording::recorder::testing::by;
+use verbatim_windows_calls::json::MAX_BODY_BYTES;
 
 use super::apply;
 use crate::ExitRead;
@@ -41,6 +44,35 @@ fn ping() -> Vec<Effect> {
     open.send(&mut effects, ping, Some(WindowHandle::of::<7>()));
     effects.push(Effect::ClosePipe(open));
     effects
+}
+
+/// A message that does not encode, being longer than a frame may be, is a
+/// defect and is never written, so it takes no place on the pipe.
+#[test]
+fn a_message_that_does_not_encode_is_not_written() {
+    let (inline, seen) = applied(&mut noting(), too_long_for_a_frame());
+    assert!(inline.is_empty(), "{inline:?}");
+    let [unencodable] = seen.as_slice() else {
+        panic!("{seen:?}");
+    };
+    assert!(unencodable.contains("Unencodable"), "{unencodable}");
+}
+
+/// A cancel of more requests than a frame has room to name.
+fn too_long_for_a_frame() -> Effect {
+    let each = (request(u64::MAX), CancelReason::ForegroundStop);
+    let named = serde_json::to_vec(&each).expect("JSON").len();
+    let cancel = ToChild::Listener(ToListener::Cancel(Cancel {
+        cancelled: vec![each; MAX_BODY_BYTES / named],
+        held: HeldView {
+            handled: Handled::NoneYet,
+            ids: std::collections::BTreeSet::new(),
+        },
+    }));
+    let open = LaunchTicket::fixture(PeerGeneration(request(1))).launched(|_| {});
+    let mut effects = Vec::new();
+    open.send(&mut effects, cancel, None);
+    effects.swap_remove(0)
 }
 
 /// A request is written unless its window is hung, and the refusal is an

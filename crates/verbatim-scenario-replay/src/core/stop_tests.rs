@@ -162,6 +162,28 @@ fn a_lost_threads_word_ends_core() {
     }
 }
 
+/// A failed wait, Core's last input, ends the replayed Core as it ended the
+/// live one, with nothing listed.
+#[test]
+fn a_failed_wait_ends_core() {
+    use verbatim_recording::line::{CoreStop, Halt, IoFailure, Over};
+    let (mut core, judge) = running_to(false, |recorder| {
+        let error = std::io::Error::from_raw_os_error(6);
+        recorder.line(&Kind::Halt(Halt::Wait(IoFailure::of(&error))));
+        recorder.line(&Kind::Over(Over::Stopped(CoreStop::WaitFailed)));
+    });
+    core.shell.publish(None);
+    let halt = {
+        let world = core.world().borrow();
+        let mut lines = world.process().lines.iter();
+        lines.position(|line| matches!(line.kind, Kind::Halt(_)))
+    };
+    core.woken(halt.unwrap(), &mut BTreeMap::new());
+    assert!(matches!(core.state, State::Exited), "{:?}", core.state);
+    core.world().borrow().every_line_used();
+    assert_eq!(*judge.borrow(), Judge::default());
+}
+
 /// Core's end sends its unsent keys after its own panic too, each held against
 /// what the live one sent there: other keys are listed, and so are those it
 /// never sent, and what it sends where the live one sent nothing is a note.

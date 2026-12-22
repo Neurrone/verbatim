@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::arguments::GENERATION;
+use verbatim_recording::closes::closes;
 use verbatim_recording::dump::{
     CopyRecord, DUMP_FILE, DumpRecord, INPUT_INFIX, KEPT, PART, ring_file,
 };
@@ -19,6 +20,7 @@ use verbatim_recording::line::Kind;
 use verbatim_recording::load::{Dumped, Log, load_dump};
 use verbatim_recording::ring::unbegun;
 use verbatim_recording::start::Start;
+use verbatim_recording::threads;
 use verbatim_recording::utf16::Utf16;
 use windows::Win32::System::Threading::THREAD_PRIORITY_HIGHEST;
 
@@ -187,6 +189,14 @@ pub(super) fn assert_newest_core_traces(
         assert!(name.ends_with(&format!("-{n}-{reason}")), "{name}");
     }
     folders
+}
+
+/// What Core's thread ends with in each Core's dump in `folders`: `ends`.
+pub(super) fn assert_core_ends(folders: &[PathBuf], ends: &[&str]) {
+    for folder in folders {
+        let log = load(folder, record(folder).sections[0].log);
+        assert_eq!(closes(&log)[threads::CORE], ends, "{}", log.id);
+    }
 }
 
 /// A panic on Core's thread at `InjectFault`: each Core's dump has a

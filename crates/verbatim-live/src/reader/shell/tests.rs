@@ -433,19 +433,70 @@ fn a_completion_for_no_pipe_of_the_readers_ends_nothing() {
     assert_eq!(stepped, ["due", "message"]);
 }
 
-/// A focus tell whose cached name is 200,000 characters: a frame the pipe,
-/// which holds none, cannot take until Core reads, so its write waits in
-/// flight, as `verbatim-process`'s writer tests make one.
-fn too_large_to_take() -> FromListener {
+/// A focus tell whose cached name is `length` characters.
+fn named(length: usize) -> FromListener {
     use verbatim_model::property::{PropertyId, PropertyValue};
     use verbatim_protocol::peer::{Cached, ListenerTell, PropertyRead, PropertyReads};
     let mut tell = verbatim_protocol::peer::fixtures::focus(3);
     tell.cached = Cached::new(PropertyReads(vec![PropertyRead {
         id: PropertyId::Name,
-        value: Ok(Some(PropertyValue::Text("x".repeat(200_000)))),
+        value: Ok(Some(PropertyValue::Text("x".repeat(length)))),
     }]))
     .expect("a name's text");
     FromListener::Event(Box::new(ListenerTell::UiaFocus(tell)))
+}
+
+/// A focus tell of 200,000 characters: a frame the pipe, which holds none,
+/// cannot take until Core reads, so its write waits in flight, as
+/// `verbatim-process`'s writer tests make one.
+fn too_large_to_take() -> FromListener {
+    named(200_000)
+}
+
+/// A message that does not encode, being longer than a frame may be, ends the
+/// reader as a failed write does, and has no line, nor what its step made after
+/// it. The replay's (`verbatim-scenario-replay`'s reader tests) ends so too.
+#[test]
+fn a_message_that_does_not_encode_ends_the_reader_unwritten() {
+    use verbatim_protocol::peer::WorkerId;
+    use verbatim_reader_rules_rewrite::shell::make;
+    std::thread::spawn(|| {
+        let listener = LogId::Reader {
+            role: ReaderRole::Listener,
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+            peer: NonZeroU64::MIN,
+        };
+        let memory = Memory::start(listener).expect("a recorder");
+        let (_core_writes, commands) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let (_core_reads, messages) = pipe(Flow::Inbound, 0, End::Overlapped).expect("a pipe");
+        let mut shell = Shell::<FromListener>::new(
+            Started {
+                pipes: (commands, messages),
+                recorder: memory.recorder,
+                origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
+                fault: crate::reader::begin::StartFault::None,
+            },
+            Runs::Listener,
+        )
+        .expect("a shell");
+        let before = memory.log().expect("the log loads").lines.len();
+        let effects = vec![
+            Effect::Send(named(verbatim_windows_calls::json::MAX_BODY_BYTES)),
+            Effect::Start(WorkerId::mint(1)),
+        ];
+        let by = Carrier::<carrier::Start>::of(memory.recorder);
+        let made = make(&mut shell, effects, &by, &mut Left::default());
+        let Err(Stopped::Ends(Ending::WriteFailed(error))) = made else {
+            panic!("{made:?}");
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(shell.writer.state(), WriterState::Idle);
+        let log = memory.log().expect("the log loads");
+        assert_eq!(log.lines.len(), before, "{:?}", log.lines);
+    })
+    .join()
+    .expect("the shell's thread");
 }
 
 /// A write in flight when Core closes its pipe, which Windows fails as it

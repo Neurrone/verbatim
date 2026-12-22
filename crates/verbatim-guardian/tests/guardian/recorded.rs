@@ -7,13 +7,16 @@ use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 use verbatim_process::guardian::job::{Access, ProcessHandle};
-use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Kind, Sent, Take, Typed};
-use verbatim_recording::load::{Folder, Log};
+use verbatim_recording::closes::closes;
+use verbatim_recording::ids::{LogId, ReaderRole};
+use verbatim_recording::line::{Exit, Kind, Sent, Take, Typed};
+use verbatim_recording::load::{Ending, Folder, Log};
+use verbatim_recording::threads;
 use verbatim_recording_db::{DATABASE, files, load};
 use verbatim_scenario_replay::whole::{Checked, check};
 use verbatim_windows_calls::api::{Call, MenuCall, ProcessCall};
 
+use super::low::launched_after;
 use super::{Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
 
 /// The folder of a run recorded as Verbatim runs, its harness given `fault`,
@@ -43,6 +46,69 @@ fn loaded(folder: &std::path::Path) -> Folder {
     })
 }
 
+/// The exit code a test ends a reader with, which no reader ends with itself.
+const KILLED: u32 = 0xDEAD;
+
+/// The exit code of an access violation.
+const CRASHED: u32 = 0xC000_0005;
+
+/// Whether `log`'s process ended by itself, by its exit code, and that what its
+/// threads end with says so too: a reader ended its loops first, its root by
+/// Core's end of the pipe and every other told to; and a process that was killed
+/// or crashed ended none. None where its exit says neither: that of a reader
+/// Core did not live to read, or one that Core's crash cut in a frame.
+fn ended_its_loops(log: &Log) -> Option<bool> {
+    let mut ends = closes(log);
+    let Ending::Finalized { exit } = log.ending else {
+        panic!("{} has no end: {:?}", log.id, log.ending);
+    };
+    match exit {
+        Exit::Code(KILLED | CRASHED) => {
+            let ended = |end: &String| !end.starts_with("a panic");
+            assert!(!ends.values().flatten().any(ended), "{}: {ends:?}", log.id);
+            return Some(false);
+        }
+        Exit::Code(0) => {}
+        Exit::Code(_) | Exit::Unknown => return None,
+    }
+    if let LogId::Core { .. } = log.id {
+        assert_eq!(ends[threads::CORE], ["Exit", "Quit"]);
+        return Some(true);
+    }
+    assert_eq!(
+        ends.remove(threads::MAIN).expect("its root's thread"),
+        [
+            "PipeEnded",
+            r#"Reader { code: 0, why: "PipeEnded" }"#,
+            "Quit"
+        ]
+    );
+    assert!(
+        ends.contains_key(threads::REGISTRATIONS) && ends.values().all(|end| end == &["Ended"]),
+        "{}: {ends:?}",
+        log.id
+    );
+    Some(true)
+}
+
+/// How many of the logs of `whole` that `is` names are of a process that ended
+/// by itself, and how many of one that was killed or crashed, each ending as
+/// [`ended_its_loops`] holds it to.
+fn ended(whole: &Folder, is: fn(&LogId) -> bool) -> (usize, usize) {
+    let logs = whole.logs.iter().filter(|log| is(&log.id));
+    let (clean, cut): (Vec<bool>, Vec<bool>) =
+        logs.filter_map(ended_its_loops).partition(|clean| *clean);
+    (clean.len(), cut.len())
+}
+
+const fn is_core(id: &LogId) -> bool {
+    matches!(id, LogId::Core { .. })
+}
+
+const fn is_reader(id: &LogId) -> bool {
+    matches!(id, LogId::Reader { .. })
+}
+
 /// Every generation `whole` holds passes every check, and they are
 /// `generations`, in order, each with no departure, however its Core and its
 /// readers ended; the replay writes no dump.
@@ -66,7 +132,8 @@ fn replays(names: &Names, whole: Folder, generations: &[u32]) {
     assert_eq!(names.dumps(), dumps);
 }
 
-/// Core crashes in a recorded run and is restarted, and Verbatim quits: the
+/// Core's first listener is killed in a recorded run, then Core crashes and is
+/// restarted, and Verbatim quits: what each thread's log ends with says so, the
 /// recording process seals the folder with the crash's minidump beside the
 /// database, whole and listed there, and none in the dumps folder; and the
 /// recording replays as a whole, the Core that crashed and the next each by
@@ -79,6 +146,11 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
     let folder = recorded(&names, None, |guardian| {
         core = guardian.core_started();
         guardian.expect_once("Core is ready");
+        let listener = launched_after(guardian, "verbatim-listener-rewrite.exe", 0);
+        let listener = ProcessHandle::open(listener, Access::WatchAndEnd);
+        let killed = listener.expect("it opens").terminate(KILLED);
+        killed.expect("the listener ends");
+        guardian.expect("decision=Exited(");
         inject(&names, InjectedFault::Crash);
         let ended = guardian.expect("Core exited abnormally");
         assert!(ended.contains("Crashed(3221225477)"), "{ended}");
@@ -87,6 +159,7 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
         guardian.expect_once(" core-2 info processes [-] Core is ready");
     });
 
+    let whole = loaded(&folder);
     let files = files(&folder.join(DATABASE)).expect("the recording lists its files");
     eprintln!("{files}");
     let dump = format!("crash-core-{core}-1-crash.dmp");
@@ -97,7 +170,10 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
     assert!(bytes.starts_with(b"MDMP"), "it is no minidump");
     assert_eq!(names.dumps(), Vec::<String>::new());
 
-    let whole = loaded(&folder);
+    assert_eq!(ended(&whole, is_core), (1, 1));
+    let (clean, killed) = ended(&whole, is_reader);
+    assert!(clean > 0, "the second Core's readers");
+    assert_eq!(killed, 1, "the first Core's listener");
     let mut swapped = whole.clone();
     replays(&names, whole, &[1, 2]);
     for log in &mut swapped.logs {
@@ -117,9 +193,10 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
     }
 }
 
-/// Every listener of a recorded run crashes at its first turn, and Core
-/// replaces the first: the recording, with each crashed listener's pipe's end
-/// and exit in it, replays as a whole.
+/// Every listener of a recorded run panics at its first turn, contained, then
+/// crashes, and Core replaces the first: the recording, with each crashed
+/// listener's pipe's end and exit in it, its panic the last thing its root's
+/// log says, replays as a whole.
 #[test]
 fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
     on_own_desktop!();
@@ -131,7 +208,7 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
     for older in older {
         std::fs::create_dir_all(names.dumps.join(older)).expect("an older dump");
     }
-    let folder = recorded(&names, Some("listener:crash"), |guardian| {
+    let folder = recorded(&names, Some("listener:caught-panic-crash"), |guardian| {
         guardian.core_started();
         for _ in 0..2 {
             guardian.expect("decision=Ended(Listener");
@@ -141,6 +218,7 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
         // part of this test.
         guardian.expect_count("a minidump was written", 2);
     });
+    let whole = loaded(&folder);
     let files = files(&folder.join(DATABASE)).expect("the recording lists its files");
     let dumps: Vec<&str> = files.listed.iter().map(|(file, _)| &*file.name).collect();
     assert!(dumps.len() >= 2, "{dumps:?}");
@@ -156,7 +234,20 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
     let mut kept = names.dumps();
     kept.sort();
     assert_eq!(kept, older);
-    replays(&names, loaded(&folder), &[1]);
+    let (_, crashed) = ended(&whole, is_reader);
+    assert!(crashed >= 2, "{crashed} listeners crashed");
+    for log in &whole.logs {
+        if let LogId::Reader {
+            role: ReaderRole::Listener,
+            ..
+        } = log.id
+        {
+            assert_eq!(ended_its_loops(log), Some(false), "{}", log.id);
+            let root = &closes(log)[threads::MAIN];
+            assert_eq!(root, &["a panic caught by start fault"], "{}", log.id);
+        }
+    }
+    replays(&names, whole, &[1]);
 }
 
 /// What `core`, Core's log, holds from its thread's take of the quit: each of
@@ -193,11 +284,11 @@ fn quit_of(core: &Log) -> Vec<String> {
 }
 
 /// Core's quit is recorded in the order it is made: speech cut, its loop over
-/// at a quit, the GUI asked to end, the exit sound, the GUI's end, then the takes of what its inbox
-/// still brings, each reader's exit with its code among them, and at last why
-/// its log stopped. The order is judged from the cut on: a timer of Core's
-/// already due as the quit is taken is stepped first, its lines between the
-/// take and the cut.
+/// at an exit, the GUI asked to end, the exit sound, the GUI's end, then the
+/// takes of what its inbox still brings, each reader's exit with its code among them, and at last why
+/// its log stopped. The order is judged from the quit's cut on, the last there
+/// is: a timer of Core's already due as the quit is taken is stepped first, its
+/// lines between the take and that cut, a cut and speech of its own among them.
 #[test]
 fn core_leaves_in_order_and_records_each_readers_exit() {
     on_own_desktop!();
@@ -207,13 +298,19 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
         guardian.expect_once("Core is ready");
     });
     let whole = loaded(&folder);
-    let logs = |is: fn(&LogId) -> bool| whole.logs.iter().filter(move |log| is(&log.id));
-    let readers = logs(|id| matches!(id, LogId::Reader { .. })).count();
-    let core = logs(|id| matches!(id, LogId::Core { .. })).next();
+    assert_eq!(ended(&whole, is_core), (1, 0));
+    let (readers, cut) = ended(&whole, is_reader);
+    let known = whole.logs.iter().filter(|log| is_reader(&log.id)).count();
+    assert_eq!(
+        (readers, cut),
+        (known, 0),
+        "a quit ends every reader's loops"
+    );
+    let core = whole.logs.iter().find(|log| is_core(&log.id));
     let mut quit = quit_of(core.expect("Core's log"));
     let cut = quit
         .iter()
-        .position(|line| line == "send {\"Cancel\":null}");
+        .rposition(|line| line == "send {\"Cancel\":null}");
     quit.drain(..cut.unwrap_or_else(|| panic!("speech is not cut: {quit:?}")));
     let [begins @ .., stopped, ended] = quit.as_slice() else {
         panic!("too few lines: {quit:?}");
@@ -221,7 +318,7 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
     let (leaves, exits) = begins.split_at(begins.len().min(5));
     let asked = [
         "send {\"Cancel\":null}",
-        "Over(Exit(Quit))",
+        "Over(Exit)",
         "end menu",
         "sound",
         "menu ended",

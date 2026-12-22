@@ -5,7 +5,8 @@
 //! ([`recorder`]), a process's ring for its trace ([`ring`]), a dump's
 //! names, record and pruning ([`dump`]), the files that stay beside a
 //! recording's database ([`extra`]), the loader
-//! ([`load`]), finalizing a log once its process ended ([`finalize`]),
+//! ([`load`]), what a loaded log's threads ended with, for tests of real
+//! runs ([`closes`]), finalizing a log once its process ended ([`finalize`]),
 //! sealing a recording's logs into one file ([`seal`]), the scenario
 //! runner's markers ([`markers`]), and the video's own file ([`video`]).
 //!
@@ -20,7 +21,7 @@
 //! - Lines are numbered in their process's log from 1; every line, written or lost, takes the next number. What a loss does is its sink's `recorder::Losses`: a ring counts lost lines in a `gap` line, and a recording's segments, which hold every line, end the log as `Failed` with why, their writers waiting for the next segment rather than losing a line.
 //! - An item crossing between threads is a `Stamped<T>` (`verbatim-windows-calls`), made as its `send` or `receive` line is written, by a thread's `Turn` or by a `recorder::Carrier` of the closed list in that crate's `api::carrier`; the recorder's own writes are private, so nothing else writes a hand-off, an input or an observation. A test writes one through `recorder::testing`, behind `test-support`. With recording off the stamp is `Stamp::Off`, and a recording receiver that takes an item stamped `Off` writes its content, so no item is taken unrecorded.
 //! - Raw values keep the type they came as; a float is its IEEE 754 bits; a string from outside is `Utf16`, whose unpaired surrogates a buffered value would refuse, so no kind's content is decoded through one. A hand-off's item is the JSON text its own `Serialize` wrote (`line::Json`), never a `serde_json::Value`.
-//! - The loader owns the rules for what a log, a store file and a folder may hold: a store file is good when it exists and its bytes hash to its name; a torn line is accepted only as the last line before the trailing segments that hold no content. It refuses once, so a replay sees only loaded types.
+//! - The loader owns the rules for what a log, a store file and a folder may hold: a store file is good when it exists and its bytes hash to its name; a torn line is accepted only as the last line before the trailing segments that hold no content; and each thread's lines keep to its spans, an input, its calls and their callbacks, and its loop's end (`load/spans.rs`, `docs/design/complete-recordings.md`). A thread whose loop has no `over` line loads, since a process may end at any line; a `due` or `refused` line out of its place is the replay's to list. It refuses once, so a replay sees only loaded types.
 //! - A recorder hands its sink each line with its number and whether it is an input line, and keeps the place of the thread's last input line in the thread's entry, so a `panic` line names it and a ring copies it into a panic slot. A ring's frames carry the recorder's numbers, so `load::load_dump` checks its own numbering against them. `ring::words` is the crate's one module of hand-written concurrency, the ring's seqlock and panic slots (Dickson, 2026-12-20); nothing else touches a ring's words.
 //! - `finalize::finalize` is idempotent. `seal::seal` orders lines of different processes by the pipes' edges first, so a `receive` is written only after its `send`, then by time, with the process's id breaking a tie.
 //! - Limits: calls `verbatim-ia2` and `verbatim-win32` make below the Windows platform's own methods are not written, each method being one `call` with the facts it read; and the extension kinds (`guest`, `import`, `limit`, `guest_end`) come with the extensions phase's hosts.
@@ -46,6 +47,7 @@
 
 pub mod account;
 pub use verbatim_windows_calls::blob;
+pub mod closes;
 pub mod dump;
 pub mod extra;
 pub mod files;

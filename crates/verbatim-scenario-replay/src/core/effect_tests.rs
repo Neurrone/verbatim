@@ -7,10 +7,13 @@ use verbatim_core_rewrite::{
 };
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_protocol::peer::Time;
-use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
+use verbatim_protocol::peer::message::{
+    Cancel, CancelReason, Handled, HeldView, ToListener, ToUnassignedOutpost,
+};
 use verbatim_recording::line::Kind;
 use verbatim_recording::recorder::testing::{TestLines as _, by};
 use verbatim_windows_calls::api::route::Route;
+use verbatim_windows_calls::json::MAX_BODY_BYTES;
 
 use super::stop_tests::{GENERATION, running, running_to};
 use super::{Core, State, Stopped};
@@ -107,6 +110,40 @@ fn a_message() -> Effect {
     };
     open.send(&mut sends, ToChild::Unassigned(ping), None);
     sends.pop().unwrap()
+}
+
+/// A message to a child that does not encode takes no place on its pipe, as
+/// live, where it had no `send` line, and is the defect live Core logged.
+#[test]
+fn a_message_that_does_not_encode_takes_no_place() {
+    let (mut core, judge) = running(|recorder| {
+        recorder.send(Route::CoreInbox, "the one line of its thread");
+    });
+    let (applied, inline) = apply(&mut core, too_long_for_a_frame());
+    assert!(applied.is_ok() && inline.is_empty(), "{applied:?}");
+    assert_eq!(core.written().count(), 0);
+    let misses = &judge.borrow().misses;
+    assert!(
+        matches!(misses.as_slice(), [miss] if miss.contains("Unencodable")),
+        "{misses:?}"
+    );
+}
+
+/// A cancel of more requests than a frame has room to name.
+fn too_long_for_a_frame() -> Effect {
+    let each = (GENERATION.0, CancelReason::ForegroundStop);
+    let named = serde_json::to_vec(&each).expect("JSON").len();
+    let cancel = ToChild::Listener(ToListener::Cancel(Cancel {
+        cancelled: vec![each; MAX_BODY_BYTES / named],
+        held: HeldView {
+            handled: Handled::NoneYet,
+            ids: std::collections::BTreeSet::new(),
+        },
+    }));
+    let open = LaunchTicket::fixture(GENERATION).launched(|_| {});
+    let mut effects = Vec::new();
+    open.send(&mut effects, cancel, None);
+    effects.swap_remove(0)
 }
 
 /// The speech of a job that says a word.

@@ -803,11 +803,9 @@ fn a_contained_worker_panic_replays_past_it() {
     assert_eq!(ran.code, Some(ReaderEnd::PipeClosed.code()));
 }
 
-/// A worker ends as its channel closes, at its reader's clean end: Core's
-/// close ends the reader, whose wait for each worker's thread is over, and
-/// no line says it. No `send` holds an end, each worker's last input is its
-/// last job, and the replay, which runs no end either, misses and departs
-/// nothing.
+/// A worker ends as its channel closes, at its reader's clean end, which
+/// Core's close begins: its `over` line alone says it. No `send` holds an end,
+/// and the replay, which runs none either, misses and departs nothing.
 #[test]
 fn a_worker_ends_as_its_channel_closes_live_and_replayed() {
     let recorded = record(
@@ -829,7 +827,9 @@ fn a_worker_ends_as_its_channel_closes_live_and_replayed() {
     });
     let [jobs, ends] = sent.fold([0, 0], |[jobs, ends], [job, end]| [jobs + job, ends + end]);
     assert!(jobs >= 1, "a worker ran the read");
-    assert_eq!(ends, 0, "no line says a worker's end");
+    assert_eq!(ends, 0, "no item says a worker's end");
+    let over = verbatim_recording::closes::closes(&log);
+    assert_eq!(over[&verbatim_recording::threads::worker(0)], ["Ended"]);
     let replayed = recorded.replay();
     let judge = &replayed.judge;
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);

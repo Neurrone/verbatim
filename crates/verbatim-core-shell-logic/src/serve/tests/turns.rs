@@ -237,6 +237,34 @@ fn a_key_after_a_panic_has_no_take() {
     assert_eq!(taken, [0]);
 }
 
+/// A failed wait is Core's thread's last input, a `halt` line with Windows'
+/// failure, and then its loop is over, for that reason.
+#[test]
+fn a_failed_wait_is_cores_last_input() {
+    use verbatim_recording::line::Halt;
+    use verbatim_windows_calls::api::CoreStop;
+    let memory = Memory::start(LOG).unwrap();
+    let mut turns = LiveTurns::of_thread(Still, Carrier::of(memory.recorder)).expect("the one");
+    let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
+    let (ended, _) = serve_to_end(a_reducer(), &mut Recording::default(), start);
+    let Ended::WaitFailed(error) = ended else {
+        panic!("{ended:?}");
+    };
+    let ended: Ended<super::super::ExitAsked> = Ended::WaitFailed(error);
+    let ended = ended.leaving(turns, |_, _| panic!("no exit was asked"));
+    assert!(matches!(ended, Ended::WaitFailed(_)), "{ended:?}");
+    let log = memory.log().unwrap();
+    let [.., halt, over] = log.lines.as_slice() else {
+        panic!("too few lines: {log:?}");
+    };
+    let Kind::Halt(Halt::Wait(error)) = &halt.line.kind else {
+        panic!("{halt:?}");
+    };
+    assert_eq!(error.text, "the test's end");
+    let why = Over::Stopped(CoreStop::WaitFailed);
+    assert_eq!(over.line.kind, Kind::Over(why));
+}
+
 /// A thread whose turns are over still writes what it takes, and opens no turn
 /// again; one whose turns were only let go may.
 #[test]
