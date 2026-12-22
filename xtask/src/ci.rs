@@ -350,7 +350,7 @@ fn print_failure(details: &[String], log: &Path, whole: &str) {
 /// `logs`, and returns why the step failed; goes on after a failure. Each
 /// step prints one line, its name, passed or failed and its time, and a
 /// failed one also what its log names ([`failures::summary`]) and the
-/// log's path. Returns the name of each step that failed.
+/// log's path; the scenarios' replay, passed, also how long each took. Returns the name of each step that failed.
 pub(super) fn run_steps(
     command_name: &str,
     logs: &Path,
@@ -386,7 +386,12 @@ pub(super) fn run_steps(
         let result = run(cargo_args, &log);
         let took = started.elapsed().as_secs_f64();
         match result {
-            Ok(()) => println!("passed ({took:.1} s)"),
+            Ok(()) => {
+                println!("passed ({took:.1} s)");
+                for line in replay_times(&log) {
+                    println!("  {line}");
+                }
+            }
             Err(error) => {
                 println!("failed ({took:.1} s): {error}");
                 let whole = std::fs::read(&log).map_or_else(
@@ -399,6 +404,17 @@ pub(super) fn run_steps(
         }
     }
     failed
+}
+
+/// The lines of a passed step's `log` that say how long the replay of a scenario's
+/// recording took, and may take: only the scenarios' replay writes any.
+fn replay_times(log: &Path) -> Vec<String> {
+    let whole = std::fs::read_to_string(log).unwrap_or_default();
+    let lines = whole.lines();
+    lines
+        .filter(|line| line.starts_with("replay time: "))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Runs cargo with `cargo_args`, its output and errors both written to
@@ -707,6 +723,20 @@ mod tests {
                 text
             );
         }
+    }
+
+    /// Of a passed step's log, only how long each replay took is shown.
+    #[test]
+    fn a_passed_replays_times_are_shown() {
+        let temp = verbatim_test_temp::TempFolder::new("xtask-replay-times");
+        let log = temp.path().join("scenario-replay.log");
+        let time = "replay time: menu: 900 ms of 30000 ms";
+        std::fs::write(&log, format!("menu: same speech\n{time}\n")).expect("write the log");
+        assert_eq!(replay_times(&log), [time]);
+        assert_eq!(
+            replay_times(&temp.path().join("none")),
+            Vec::<String>::new()
+        );
     }
 
     /// A log's name is its step's, lower case, with one `-` for each run of

@@ -42,7 +42,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use verbatim_recording::load::Folder;
 use verbatim_scenario::files::{self, Found};
@@ -202,11 +202,13 @@ fn named<'a>(found: &'a [Found], name: &str) -> Result<&'a Found, String> {
 }
 
 /// Replays the recordings `names` names, or every scenario's, each under
-/// `watch`; whether all passed.
+/// `watch`; whether all passed. Of every scenario's, says how long each took,
+/// which `cargo xtask ci` shows.
 fn replay_all(found: &[Found], mut names: Vec<String>, watch: &Watch) -> Result<bool, String> {
     // The completeness check's: a departure fails too.
     let exact = names.iter().any(|name| name == "--exact");
     names.retain(|name| name != "--exact");
+    let every = names.is_empty();
     let chosen = chosen(found, &names)?;
     for (name, why) in &chosen.awaiting {
         println!("{name}: awaiting its recording: {why}");
@@ -214,6 +216,7 @@ fn replay_all(found: &[Found], mut names: Vec<String>, watch: &Watch) -> Result<
     let mut passed = true;
     for recording in chosen.replay {
         watch.begins(&recording.name());
+        let began = Instant::now();
         if let Recorded::Opened(path) = &recording
             && !is_dump(path)
         {
@@ -224,6 +227,14 @@ fn replay_all(found: &[Found], mut names: Vec<String>, watch: &Watch) -> Result<
             if let Some(again) = recording.again() {
                 println!("{again}");
             }
+        }
+        if every {
+            println!(
+                "replay time: {}: {} ms of {} ms",
+                recording.name(),
+                began.elapsed().as_millis(),
+                LIMIT.as_millis()
+            );
         }
     }
     Ok(passed)
