@@ -1,16 +1,14 @@
 # Recording by copying the ring
 
-Status: reviewed, and nothing of it is built. [Recording and replay](../../books/dev/src/explanation/design/recording.md) describes today's code, in which a recorded process writes to segment files. The build steps are under "Measurements, then build steps", in the order of [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay". Code is cited as it stands at ee2d06fcf. Every choice is (Claude, 2026-12-22) unless it is listed under "Decided by Dickson" or named there as his.
+Status: nothing of it is built. [Recording and replay](../../books/dev/src/explanation/design/recording.md) describes today's code, in which a recorded process writes to segment files. The build steps, in section 11, are in the order of [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay". Code is cited as it stands at 5b55894cc, whose recording format is 22. Every other choice is (Claude, 2026-12-22) unless it is listed under "Decided by Dickson" or named there as his.
 
 ## Summary
 
-- **Every recording is made one way, whether it starts with Verbatim or later.** Writing each line to both the ring and a file would lose less only where a process dies with nobody left to save its ring.
-- Every process writes only to its ring. While a recording runs, one background thread in each process, the copier, appends the ring's bytes to one file.
-- **No thread ever waits for the copier or the disk.** If the ring is about to overwrite something not yet copied, the recording ends in that process at that point, and the writer goes on at once. The log ends at the last line copied, so up to a ring's length of lines before the overrun is lost too, as well as all after it. In Core this ends the whole recording, and Verbatim says "Recording stopped".
-- When a process ends, however it ends, its parent saves the part of the ring that the file lacks, normally very little. A stop does the same for every running process, so **no reader ever answers**, and a hung or crashing one delays nothing.
-- A log that ends early, and a process that was not recorded, are always named in the stop's answer.
-- In lines it is about even: 1,520 removed and 1,410 added, by estimate. Between processes it is clearly smaller: no process changes medium, and nobody is waited for one by one.
-- What it costs: a disk that stands still long enough for a ring to fill ends the recording, where waiting would have saved it. The remedy is a larger ring. When a process dies with nobody left to save its rest, what its copier had not yet written is lost.
+- Every process writes only to its ring. While it records, whether from its start or later, one background thread, the copier, appends the ring's bytes to one file.
+- **No writer does anything for the copier.** A line is written by the same code, recording or not. The copier looks by itself every 100 ms and takes no lock that a writer takes, so neither it nor the disk can delay one. A stuck disk can delay a process's end (section 7).
+- If the ring overwrites something not yet copied, the recording ends in that process. The log ends at the last byte copied, so up to a ring's length of lines before that moment is lost, and all after it. The remedy is a larger ring. In Core this ends the whole recording, and Verbatim says so at Core's next turn.
+- However a process ends, its parent saves the part of the ring that the file lacks, normally the last 100 ms. A stop does the same for every running process, so **no reader ever answers**, and a hung or crashing one delays nothing.
+- The stop's answer names each log that ends early and each process not recorded.
 
 ## Terms
 
@@ -19,45 +17,45 @@ Status: reviewed, and nothing of it is built. [Recording and replay](../../books
 - **Start region**: the first lines of a process, kept apart in the ring and never overwritten.
 - **Place in the ring**: a count of bytes since the ring began, which never goes back. **Place on a pipe**: a message's number on that pipe.
 - **Copier**: the new background thread. It exists only while its process records.
-- **Position**: how far the copier has got. Everything before it is in the file.
+- **Look**: one round of the copier, which copies up to the newest frame there was as the look began.
+- **Position**: how far the copier has safely read the ring.
 - **Rest**: the ring's bytes from the file's end to the newest frame, saved by the parent.
 - **Checkpoint**: a process's saved state in its log, from which a replay can start. It is written only at a quiet turn, when no job is under way.
 
 ## 1. One way for every recording
 
-A process started with `--record` begins its ring as always and starts its copier once its first lines are in and before any other thread exists, so its file holds everything from the first line. The same code starts a recording later. The command line says two separate things: which ring to use, and optionally which folder to copy to. The guardian, which has no ring today, gets one of 1 MiB and the same copier. Nobody else reads it, so it is plain memory, not a shared section.
+A process started with `--record` begins its ring as always and starts its copier once its first lines are in and before any other thread exists, so its file holds everything from the first line. The same code starts a recording later. The command line names the ring to use and, separately, a folder to copy to. The guardian, which has no ring today, gets 1 MiB of plain memory and the same copier. Its ring is just under half of that, since the panic slots take 512 KiB.
 
-**What is deleted.** Line counts are estimates where a file goes in part.
-- `verbatim-process/src/recording/segments.rs`, whole: 497 lines.
-- `verbatim-process/src/recording/store.rs`, whole: 125 lines, the folder of blobs. Blobs are in the ring, so they are copied with everything else.
+**What is deleted**, in lines, estimated where a file goes in part.
+- `verbatim-process/src/recording/segments.rs`, whole: 530.
+- `verbatim-process/src/recording/store.rs`, whole: 125. Blobs are in the ring.
 - `verbatim-win32/src/segment.rs`, about 270 of 308, tests included. Only `rename_new` stays.
 - `verbatim-recording/src/finalize.rs`, about 330 of 450. `exit_codes` and its two helpers stay.
-- `verbatim-recording/src/load.rs`, about 180: `content`, `all_zero`, `split`, `line_start`, `segment_files`, `store_names`, `holds_nothing`, and the rules for a log cut at a missing blob, with most of `cut_at` in `load/blobs.rs`.
+- `verbatim-recording/src/load.rs`, about 180: what reads segments and the blob folder, and the rules for a log cut at a missing blob, with most of `cut_at` in `load/blobs.rs`.
 - `verbatim-process/src/recording/start.rs`: `start_recorded` and `start_over`.
 - `verbatim-guardian/src/recording.rs`: `take`, replaced by making one new folder.
-- In the recorder, the room kept for last lines (`append_last`, `STOPPED_ROOM`) and the choice between counting a loss and ending the log (`Losses`).
-- In Core's `dumping.rs`, the branch of `asked` that answers a recorded run with the recording's folder.
-- Tests: `segments_tests.rs`, 544 lines, `tests/finalizing.rs`, 135, and those of the blob folder.
+- In the recorder, the room kept for last lines (`append_last`, `STOPPED_ROOM`), and `Losses`.
+- In Core's `shell/dumping.rs`, the branch of `asked` that answers a recorded run with the recording's folder.
+- Tests: `segments_tests.rs`, 647 lines, `tests/finalizing.rs`, 135, and those of the blob folder.
 
-**`DumpRecorder` always writes an ordinary dump**, recording or not, since every process has its ring. It is never refused for a start or a stop under way, since no process changes where it writes. A crash's minidump still goes beside the recording.
+**`DumpRecorder` always writes an ordinary dump**, recording or not, since every process has its ring and never changes where it writes. A crash's minidump still goes beside the recording.
 
-**What stays of the rule that a recording's writer waits.** Kept: a dropped key or sound record is counted by the recorder; the keyboard hook wakes Core when its record ring is half full; `dropped_before` is gone from the format. Removed: its segments, in which a writer waits for the disk, with their backlog and tests, `Losses`, and the special case in the panic hook (`fail_on_panic`), which exists only for that wait. Until step 2 a recorded run can wait for the disk.
+**What stays of the rule that a recording's writer waits.** Kept: a dropped key or sound record is counted by the recorder; the keyboard hook wakes Core when its record ring is half full; `dropped_before` is gone from the format. Removed: the segments with their backlog, and the panic hook's special case for that wait (`fail_on_panic`). Until step 2 a recorded run can wait for the disk.
 
 ## 2. The files
 
 The recording's folder holds a folder `logs`, with `<log>.frames` for each process and `<log>.rest` where a parent saved one.
-- **A frames file** starts with four words (a mark, the start region's size, the place in the ring copying began at, and zero) and the start region, in one write. The ring's bytes follow in order. The copier need not understand what it copies, so a piece may end inside a frame.
-- **A rest file** starts with a mark and the place of its first byte, then the bytes. It is written even when no byte is left, because its end says where the ring ended.
-- What a person reads, the sealed database and `recording print`, does not change.
+- **A frames file** starts with four words (a mark, the start region's size, the place copying began at, and zero) and the start region, in one write. The ring's bytes follow in order. A piece may end inside a frame.
+- **A rest file** starts with a mark and the place of its first byte, then the bytes. It is written even when empty, because its end says where the ring ended.
 
-**Saving a rest.** One function, on the parent's dump thread. It works out the file's end from its length, copies the ring from there to the newest whole frame, and then reads how far the writer has got, as a dump does (`copy` in `ring/words.rs`). Bytes overwritten meanwhile are left off the front. If the file, its length read again, does not reach what is left, nothing is saved. With no frames file, or one shorter than its start region, the process was not recorded and nothing is saved.
+**Saving a rest.** One function, on the parent's dump thread. It takes the file's end from its length and begins 1 MiB before that, since a length can run ahead of the data. It reads the ring from there to the newest whole frame with the copier's checked read (section 3), which leaves off what was overwritten meanwhile. With no frames file, or one shorter than its start region, the process was not recorded.
 
 **One loader.**
-1. Lay the rest over the file at the rest's own place. Both copy one stream, so it does not matter whether the file grew meanwhile.
-2. Read forward by each frame's length into the list of frames that `load/dump.rs` makes from a dump. A torn last frame is dropped. A malformed frame, or a `gap` line, ends the log there.
+1. Lay the rest over the file at the rest's own place. Both copy one stream. A gap between file and rest ends the log there.
+2. Read forward by each frame's length into the list of frames that `load/dump.rs` makes from a dump. A torn last frame is dropped. A malformed frame, one whose number does not follow the last, or a `gap` line, ends the log there.
 3. Line numbers missing between the start region and the first frame count as overwritten, as in a dump.
 
-**When a log is whole.** Only if it ends in the `stopped` line of a quit, or reaches the ring's end as its rest gives it. A `stopped` line that says the recorder failed does not count. Any other log is named in the stop's answer as ending early, and `--keep` refuses it, but for an old reader's whose Core crashed (section 7). A process with no frames file, or killed before its start was written, is named as not recorded. It counts as empty and never fails the seal.
+**When a log is whole.** Only if its frames run unbroken, by the ring's own numbers, from the first to the `stopped` line of a quit or to the end its rest gives. A file's length proves nothing. A `stopped` line that says the recorder failed does not count. Any other log is named in the stop's answer as ending early, and `--keep` refuses it, except as section 7 says. A process with no frames file, or killed before its start was written, is named as not recorded. It counts as empty and never fails the seal.
 
 **Finalizing and sealing.** Finalizing changes no log. The recording process reads `logs`, adds the ends of the processes that have ended, writes the database, and only then deletes `logs`. If it dies half way it can run again. Four rules change, because processes begin and end recording at slightly different moments:
 - The database's reader keeps where a log really begins, instead of assuming its process's start.
@@ -72,76 +70,83 @@ The recording's folder holds a folder `logs`, with `<log>.frames` for each proce
 
 ## 3. When the ring would overrun the copier
 
-- **The rule.** A writer whose frame would overwrite bytes at or after the position turns copying off, with the reason, and writes its frame at once. It does this under the ring's lock, which it holds for the frame anyway, so numbering, the frame's head and `reserved` stay as they are today. Copying never goes on past the missing piece. The log ends where its file does, which can be up to a ring's length before the overrun.
-- **Other ends.** The copier turns copying off itself when its file cannot be made or a write fails, as on a full disk. A disk that never answers ends in the rule above, once the ring is full.
-- **How the copier reads.** It takes from the ring's lock the position and the newest frame's end, and lets go. It copies at most 1 MiB into its buffer with no lock held, takes the lock again, and checks that copying is still on for its own recording. If so the buffer is sound: only a writer that first turned copying off can have overwritten those bytes, and only the copier moves the position. If not, the buffer is dropped. It writes the file with no lock held, then moves the position under the lock.
-- **How Core's own end is told.** Core looks between turns, only while recording, whether its own copying has ended. If so it posts itself an item, says "Recording stopped" at once, and stops the whole recording as a request would.
-- **How a reader's is told.** Its copier logs the reason, and the stop's answer names it if its log is short. Core is not told at once.
-- **A panic.** A panic's line is written as today, on the hook's thread too, since nothing in the ring waits. If the copier itself panics, the standing rulings on panics hold ([containment](containment.md)): Core ends, or that reader. The parent saves the rest, starts a new process, and the recording goes on.
-- **The keyboard hook and the audio thread** write no lines. Each pushes into a ring of records of its own, which Core empties. If one overflows, the log has a `gap` line, and so ends there.
+- **How it reads.** One checked read of a range, in `ring/words.rs` beside `copy`, which the parent's rest uses too. It loads `written` (acquire), the newest whole frame's end, then at most 1 MiB of words from the position towards it (relaxed), then issues an acquire fence and loads `reserved`. A writer stores `reserved`, then a release fence, before it overwrites anything. So only bytes more than the ring's capacity, as its layout gives it, behind `reserved` may have been overwritten, and the read gives the rest. If that is the whole piece, the position moves, and the piece is written to the file.
+- **An overrun** is `reserved` more than that capacity past the position. The copier then drops the piece and ends, as it does when its file cannot be made or a write fails. The missing bytes never come back, so no writer has to say anything, and the loader finds the break in the frames' numbers.
+- **How Core's own end is told.** Core looks between turns, only while recording, with a few atomic loads: has its copier given a reason for ending, or is there an overrun, which it sees even while the copier is stuck in a write? If so Core posts itself an item, says "Recording stopped", and stops the whole recording as a request would. An idle Core does so only at its next turn. Between the copier's check and its move of the position the look can be early, and stop a good recording whose ring was nearly full. Accepted.
+- **How a reader's is told.** Its copier logs the reason, and the stop's answer names its log.
+- **What the copier logs** is a warning or below: an error in Core posts an item to its inbox, and that item's line takes the recorder's lock.
+- **If its thread cannot be started**, a start by request fails in Core, which says so. A reader, or a process started with `--record`, logs a warning, runs on, and is named as not recorded.
+- **If the copier panics**, the standing rulings hold ([containment](containment.md)): Core ends, or that reader. The parent saves the rest, starts a new process, and the recording goes on.
+- **The keyboard hook and the audio thread** push into rings of their own, which Core empties. If one overflows, the log ends at its `gap` line.
 
-**What could hold up a hot thread, checked in the code.**
-- *The ring's lock.* The copier holds it for a few words, three times for each piece, with no file call and no copy. A thread that loses the processor while holding it delays a writer until it runs again. The code sets no figure for that, but it is so today for every thread that writes lines. Normal priority keeps it as rare as for those.
-- *Waking and starting the copier.* A wake is one system call, made only when it is asleep, and is measured before the first step. At a start, Core's thread sets the ring's state and starts a thread. The copier itself makes the file and its buffer.
-- *The checkpoint at a start.* Core's or the reader's own thread writes it to the ring at a quiet turn, with no disk. A key can wait behind it, as behind each checkpoint today, so its time is measured.
-- *Core's answer to an end.* One look for each turn. Rests are saved on the dump thread, below normal priority, which reads the ring with no lock (`copy`). If the disk still stands, only the stop's answer is late. The guardian makes the folder and starts the recording process on its own thread. A stalled disk delays its judging of Core, never Core, whose writes to its pipe do not block.
-- *Memory.* Under a severe shortage Windows may page a ring out, recording or not, as today.
+**Why these means.** They add no word to the ring and no new ordering, in the one module excepted from the rule against hand-written concurrency (Dickson, 2026-12-20). The position is one relaxed atomic outside the ring. Not chosen: the ring's lock held for a few loads, since a copier that lost the processor while holding it kept a writer waiting for 30 ms; and a crate's queue such as `rtrb`, since every line is written twice and a writer must handle a full queue.
 
-## 4. When the copier wakes
+**What a writer can still wait for**, recording or not, and never the copier:
+- *The recorder's lock and the ring's lock*, each held by another writing thread for one line or one large text. If that thread loses the processor meanwhile, the wait lasts until it runs again, which has no fixed bound.
+- *The disk*, for a page of the ring that Windows paged out when memory was short.
 
-- **Asleep**: everything is copied. The first new frame wakes it, and nothing else does.
-- **Writing**: it copies until nothing is left. Nobody wakes it, since it looks again before it sleeps. New frames gather by themselves while it writes.
-- **What that costs.** An idle process has no wakes. A busy one has few, since its copier seldom sleeps. A quiet one has up to one for each burst of lines, which is measured before the first step. The copier runs at normal priority: below it, a busy machine could starve it until the ring fills, or leave it holding the lock.
+**What a hot thread does only because a recording runs.** Under the two locks, only a start's extra checkpoints; in Core, also the look above, with no lock.
+- *At a start*, Core's or the reader's own thread starts the copier's, which makes its own file and buffer. At a quiet turn it writes a checkpoint, rarely more (section 5). A key can wait behind each, as behind every checkpoint today: Core's took at most 0.39 ms in ordinary use and 3.3 ms in a flood, part of it under the recorder's lock.
+- *Off the hot threads*: the dump thread saves rests, with no lock. The guardian makes the folder and starts the recording process on its own thread. A stalled disk then delays its judging of Core, never Core.
+
+## 4. When the copier looks
+
+- **Every 100 ms**, counted from the end of its last look, by parking its thread for that long. The process's state owns the position and the reason; the copier holds them weakly, and ends at the look that finds them gone.
+- **One wake**, as a reader begins to end (section 7).
+- **Why 100 ms.** It is what a crash loses with nobody left to save the ring, a tenth of the second that is allowed.
+- **Ten wakes a second** in each recording process, only while a recording runs, even where nothing was written, as an exception to CLAUDE.md's rule that a loop never times a wake it will not act on (Dickson, 2026-12-22). A wake by a writer instead took up to 12.4 ms.
+- **Normal priority**: below it, a busy machine could starve the copier until the ring fills.
 
 ## 5. The start
 
-**Copying begins at the newest frame**, between the turn that took the request and the next, and a checkpoint is made due at once. An idle process writes it immediately, since the request woke it. A process that is never quiet is recorded in full, but cannot be replayed until its first quiet turn. If a stop comes sooner, the stop's answer says that this log does not replay. Dickson chose this over an old checkpoint already in the ring, which would keep minutes from before the request, passwords included. For the past there is the dump. No file ever holds a line of the ring from before copying began, except the start region, which every log needs.
-- **One trap, closed.** Core's reading thread may record a message just before copying begins, and Core take it just after the fresh checkpoint. The message's content is then not in the recording, and that checkpoint is unusable (`UnheldContent` in `load/start.rs`). The rule: when a thread takes something recorded before copying began, a new checkpoint becomes due. Each old item can be taken once, so this ends by itself.
-- **A line that names a blob from before the start** can only come before the first checkpoint, since a blob is written just before the answer naming it and no job is under way at a checkpoint. It is kept, and no replay starts there.
+**Copying begins at the newest frame.** The thread that took the request reads `written` between two turns, starts the copier with it, and posts itself an item behind all that waits. A checkpoint becomes due when it takes that item. An idle process writes it immediately. A process is recorded in full before its first quiet turn, but replays only from there; the answer to a stop that comes sooner says so. No file ever holds a line of the ring from before copying began, except the start region, which every log needs.
+- **Items from before the start.** If something recorded before the start is taken after the checkpoint, the recording lacks its content, and no replay can start there (`UnheldContent` in `load/start.rs`). What waited in the inbox is taken before the item. Another thread may still be between writing its line and posting it. So a take compares its item's line with the first line sure to be in the file, before the recorder's lock, and an older one makes a checkpoint due again. That is one checkpoint for a start, and at most one more for each such thread.
+- **Turns from before the start.** Everything on a thread up to its last close whose opener is not held, and on to its next opener, is one span that began before the log, as in [Complete recordings](complete-recordings.md), "Spans", and no replay starts inside it. A dump is read by the same rule, which the loader holds (`load/spans.rs`).
+- **A line that names a blob from before the start** can only come before the first checkpoint, since a blob is written just before the answer naming it and no job is under way at a checkpoint. No replay starts there.
 
 ## 6. The end
 
 **A stop**, whatever each reader is doing:
 1. Core takes the request. Its dump thread saves the rest of Core and of every live reader into `logs`, after any rest or dump already waiting there.
-2. When they are written, Core turns its own copying off, says "Recording stopped", tells each reader to stop, and sends the guardian `StopRecording`. If its copying had already ended, it has said so.
+2. When they are written, Core ends its own copier, says "Recording stopped", tells each reader to stop, and sends the guardian `StopRecording`. If its copying ended before, it has said so.
 3. The guardian's dump thread, after any earlier Core's rest, saves the guardian's own rest with the same function, then signals the recording process, which seals. Core answers the client with the path.
 
 What this means for a reader that is:
-- **Idle or busy**: its copier may go on appending while the rest is read or sealed. The loader lays one over the other, and lines past the rest are kept if they reached the file.
-- **Hung**: its copier is a thread of its own, so its file is written while it hangs, and its rest is as good as any other. When it wakes, it reads the stop. Until then its copier writes to a file already deleted. Tested on an NTFS disk (2026-12-22): the file and folder go at once, the writer keeps writing without error, and a file made later in that folder is refused.
-- **Starting**: when it reports in, Core compares what it was launched with against now, and tells it to stop, or to record in the opposite case.
-- **Crashing**: it is dead, and its rest is saved as in section 7.
+- **Idle or busy**: its copier may go on appending while the rest is read or sealed. Lines past the rest are kept if they reached the file.
+- **Hung**: its rest is as good as any other. Until it wakes and reads the stop, its copier writes to a deleted file: on NTFS the file and folder go at once, writing goes on without error, and a file made later there is refused (tested 2026-12-22).
+- **Starting**: when it reports in, Core compares what it was launched with against now, and tells it to stop or to record.
 
 ## 7. Crashes and hangs
 
 **The rule.** After any end of a child, clean or not, its parent saves its rest. Core does it for a reader, the guardian for Core. The way it ended decides only whether there is a minidump, as today.
 
-**At a quit.** Core plays its exit sound first. Only then does it wait for its readers and for what its dump thread still writes, within the 2 seconds it already has (`EXIT_LIMIT`). The guardian saves Core's rest and then its own on its dump thread, and waits at most 1 second for them, normally milliseconds. That delays no speech and no restart after a crash. It can delay only a launch that replaces a running Verbatim, while the disk stands still. Without it every recorded run would lose its end.
+**At a quit.** Core plays its exit sound first. Only then does it wait for its readers and for what its dump thread still writes, within the 2 seconds it already has (`EXIT_LIMIT`). The guardian saves Core's rest and then its own on its dump thread, and waits at most 1 second for them. That can delay only a launch that replaces a running Verbatim.
 
-**A reader does not wait at its quit**, since at no point in it is it free of others. Its `end` (`verbatim-live/src/reader/shell.rs`) ends its workers, handlers and hooks and then finishes its log. No application waits for it after that, but two others still do:
-- The guardian starts the next Core only when the dead one's readers have exited (`GenerationWait::clean`, then `generation_gone` and `start_core`). A reader's wait would delay the return of speech after a crash.
-- Core runs a reader it still wants again only after the old one's exit (`exited`, `drop_exited`, then `peer_ended` in Core's reducer).
+**A reader does not wait at its quit.** Its `end` (`verbatim-live/src/reader/shell.rs`) writes its root's `over` line, ends its workers, handlers and hooks, each thread writing its own `over`, and then finishes its log. Two others wait for its exit: the guardian before it starts the next Core (`GenerationWait`), and Core before it runs that reader again.
 
-**A recording in which Core crashed** replays as a whole (Dickson, 2026-12-21). When Core has died nobody holds an old reader's ring, so if that reader's copier has not finished, its log ends early. Sealing and `--keep` count such a log as whole if it holds the `send` of every message its Core's log received from it, since nothing it sent later reached anyone (Claude, 2026-12-22). The reader still waits for nothing at its quit, for the reasons above. Messages from before its log began, which section 2 accepts, are not counted.
+**A recording in which Core crashed** replays as a whole (Dickson, 2026-12-21). But then nobody holds an old reader's ring, and what its copier has not written is lost, about 100 ms of lines on a disk that answers. So a reader wakes its copier in its `end`, as soon as its root's `over` line is written, and goes on without waiting. Everything Core received was in the ring before that, and the copier has the time in which the reader ends its workers and handlers. Sealing and `--keep` count such a log, though it ends early, as whole if it holds the `send` of every message its Core's log received from it, since nothing sent later reached anyone. Otherwise it is named. Messages from before its log began, which section 2 accepts, are not counted.
 
-What that rule cannot see, a limit of it (Claude, 2026-12-22):
-- **What the reader did after its last message Core received.** A call that acted on an application, such as a selection Core had asked for, may have been made and its line lost: the application changed, and no log says by whom. The next Core and its readers record what they read of the application, so their own replay is not affected.
-- **How the reader itself ended.** Its panic after that message, or a crash or hang whose rest the dead Core had not yet saved, leaves no line.
-- **Why its copying ended.** A full disk or an overrun before Core crashed leaves the same log as a copier that did not finish, and up to a ring's length of its lines may be missing.
-- **A Core's log that itself ends early.** It lacks the last messages it received, so it proves nothing of its readers' logs. The recording is refused all the same, since that Core's log is not whole.
+What that rule cannot see:
+- **What the reader did after its last message Core received.** A call that changed an application, such as a selection, may have been made and its line lost.
+- **How the reader's threads ended**, whose `over` lines come after the wake, or why its copying did: a full disk or an overrun leaves the same log as a copier that did not finish.
+- **A Core's log that itself ends early** proves nothing of its readers' logs. The recording is refused.
 
 The rule says only that the log is whole. Its threads may still stop in the middle of a turn, and the replay notes a thread that stops at its last recorded line, which fails nothing.
 
+**A stuck disk delays speech after a crash**, which Dickson accepted (2026-12-22). Windows ends a process only once its pending I/O is done or cancelled ([`TerminateProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess)), and a write waiting for a disk may be neither. So a Core or reader that dies while its copier's write is stuck stays until the disk answers.
+- *When Core is stuck*, the next one starts after about 6 s: 2 to exit after its crash (`CRASH_EXIT_BOUND`), 2 once ended (`TERMINATED_BOUND`), and 2 once its job is ended. For that, `GenerationWait` gains one rule: a Core that outlives its 2 s has its job ended at once, instead of being waited for with its readers for 21 s more (`SHUTDOWN_LIMIT`). Its readers then end without cleaning up, as they do after the 21 s.
+- *When only a reader is stuck*, 23 s: the 21 for its generation and 2 once that is ended. If Core lives, it runs that reader again at most 23.5 s after closing it, and the rest of speech goes on.
+- *Today* a write to the log file by a process's log thread has the same exposure, and so has a reader's minidump that Core is writing. The guardian writes Core's own after the next Core's start. Recording makes this likelier.
+- *Shorter:* cancelling the write from the ending process adds nothing, since Windows already asks for that. For a stuck reader only files written by a longer-lived process would help, against the decision that each process copies its own ring.
+
 **The cases.**
-- **Before a process has begun to copy**: it was not recorded. Nothing is saved but its minidump.
-- **Core dies**: the guardian waits out its readers, which see their pipe close and end, their copiers still writing until then. It then reads Core's pipe to its end (section 8), starts the next Core, which records from its start if the recording is still on, and saves the dead Core's rest.
-- **A reader ends in any way when Core is already dead**: nobody holds its ring. Unless its copier had finished, it loses its last lines, and is named as ending early unless the rule above counts its log as whole.
-- **The guardian dies**: Windows ends Core and the readers with it. Each loses what was not copied, and the recording process seals the rest. Windows shutting down is the same: the guardian ends itself (`session_ended`), and its job ends the others.
-- **The recording process dies**: copying goes on, and `--finalize` works afterwards. If Windows itself crashes, about the last second is lost, as documented today.
+- **Core dies**: the guardian waits out its readers, which see their pipe close and end. It then reads Core's pipe to its end (section 8), starts the next Core, which records from its start if the recording is still on, and saves the dead Core's rest.
+- **The guardian dies**: Windows ends Core and the readers with it. Each loses what was not copied, about 100 ms of lines and the piece being written, or more if the disk stands still, and the recording process seals the rest. Windows shutting down is the same: the guardian ends itself (`session_ended`), and its job ends the others.
+- **The recording process dies**: copying goes on, and `--finalize` works afterwards. If Windows itself crashes, what it had not yet put on the disk is lost too.
 
 ## 8. The messages
 
-**A client and Core**: the control protocol, version 10, approved by Dickson (2026-12-22). Today's is version 9. Core's shell answers each request through its `Responder`, and neither steps the reducer, as `DumpRecorder` does not. A client of the same user can already start Verbatim with `--record-folder`, so the requests cross no new trust boundary.
+**A client and Core**: the control protocol, version 10, approved by Dickson (2026-12-22). Today's is version 9. Core's shell answers each request through its `Responder`, and neither steps the reducer, as `DumpRecorder` does not.
 - **`StartRecording { level: RecordingLevel, folder: String }`**, where `RecordingLevel` is `Detailed` or `Video`. `folder` is absolute, and absent or empty, by the check `--record-folder` has.
   - Answer: `ReplyPayload::RecordingStarted { folder: String, video: VideoOf }`, once Core records and every running reader has been told. `VideoOf` is `NotAsked`, `Running` or `Failed`.
   - Refused by `Frame::Error { message }`, which names why: in any state but off; when the folder is not taken; when the recording process does not start or is not ready in its limit; or when Core has no ring or its recorder has failed. A reader that cannot record refuses nothing, since the start waits for no reader: it is named as not recorded at the stop.
@@ -151,7 +156,7 @@ The rule says only that the log is whole. Its threads may still stop in the midd
 - **`DumpRecorder`**, its form unchanged, always makes an ordinary dump and answers with its folder.
 
 **Core and the guardian.** A new private pipe, one for each Core, whose far end only Core holds.
-- Core sends `StartRecording`, with the level and the folder. Without it nobody makes the folder or starts the recording process, and a restarted Core would not record.
+- Core sends `StartRecording`, with the level and the folder. Without it nobody makes the folder or starts the recording process.
 - The guardian answers `RecordingStarted`: ready, with whether the video runs, or refused with the reason. Without it Core could record before the video runs, or wait for ever on a start that cannot be made.
 - Core sends `StopRecording`. Without it nothing is sealed until Verbatim quits.
 - The guardian answers `RecordingStopped`: sealed, or not, with the exit code. Without it the client would open a file still being written.
@@ -164,79 +169,86 @@ The rule says only that the log is whole. Its threads may still stop in the midd
 
 **The guardian and the recording process** share one more inherited event, `stop`, beside today's `ready` and `video_running`.
 
-**What the replay needs.** The start's messages come before copying begins, so they are not in the recording. Core's saved state gains one fact: whether it records, and where. The replay needs it for one decision, telling a reader that was starting. Core's inbox gains three kinds of item: the guardian's answer, rests saved, and copying ended.
+**What the replay needs.** The start's messages come before copying begins, so they are not in the recording. Core's saved state gains one fact: whether it records, and where. The replay needs it for one decision, telling a reader that was starting. Core's inbox gains four kinds of item: the guardian's answer, rests saved, copying ended, and the start's own.
 
 ## 9. States and limits
 
 - In Core, five: off, starting, on, saving, sealing. No list of processes, and no limit of its own.
-- In each ring, two: not copying, and copying for one numbered recording, with the copier's two postures.
+- In each ring, none. In each process, one: whether it has a copier. An old copier still stuck in a write shares nothing with a new one.
 - In the guardian, four: off, preparing, on, sealing.
-- Limits, one: 1 second at the guardian's quit. No writer has one, since none waits.
 - Special cases, two: a reader that was starting, and an item from before the start.
 
 ## 10. The tables REVIEW.md asks for
 
-**Speech changed.** NVDA has no recording of itself, so 0 of its lines. None of it is said for a request refused by the state, whose client has the answer.
-- A start by request, once Core records: "Recording enabled", "Recording with screen and audio capture enabled", or "Screen and audio capture failed; recording without video". These are the existing messages, said as an ordinary utterance that a key cuts.
+**Speech changed.** NVDA has no recording of itself, so 0 of its lines. Nothing is said for a request refused by the state.
+- A start by request, once Core records: "Recording enabled", "Recording with screen and audio capture enabled", or "Screen and audio capture failed; recording without video". These exist, and are said as an ordinary utterance that a key cuts.
 - A start that fails: "Recording failed to start", existing.
 - A stop, or the end of Core's own copying: "Recording stopped", a new message, `recording-stopped`.
 - A Core restarted while recording: as today, the level's message with the first focus.
 
 **Facts: owner, writers, readers.**
-- What is copied: the ring's writing state in each process; its copier, or a writer that would overrun it; writers and the copier, under the ring's lock.
-- How far a file reaches: the file's own length, which the position never passes; the copier; the parent's save and the loader.
+- Whether a process copies: its own state, by the value it owns; Core's thread, the reader's or the guardian's; the copier.
+- How far the ring is written: `written` and `reserved`; the writers; the copier, Core's look and the parent. How far it was safely read: the position; the copier; Core's look.
+- Why copying ended: one value set once; the copier; Core's look and the log.
+- How far a file reaches: the file's own length; the copier; the parent's save and the loader.
 - Where a log begins: its frames file's first words; the copier once; the parent's save and the loader.
 - Where a log should end: its `stopped` line or its rest; the process or its parent; the loader.
 - Whether this Core records: Core's `Recording`; Core's thread; launches and the sound tap.
-- Whether the next Core records: the guardian's state; the guardian; a Core at its launch. Core's fact and the guardian's are two: what Core's children do now, and what the next Core will do.
+- Whether the next Core records: the guardian's state; the guardian; a Core at its launch. Core's own fact is another: what its children do now.
 - What a reader was launched with: its launch; the launch thread; Core, from the `Launched` item.
 
 **Decisions outside Core's job: who, on what, and does it see it in order.**
-- Turn copying off: the writer, from the position, or the copier, from its own error, both under the ring's lock. Yes.
-- What the rest is: the parent, from the file's length and the ring, checked again after the copy. Yes.
+- End copying: the copier, from `reserved` after its read, or from its own error. Yes.
+- What the rest is: the parent, from the file's length and the checked read. The loader judges what it proves. Yes.
 - Does the next Core record: the guardian, after the dead Core's last message. Yes.
 - Is a reader told: Core, from its state and the `Launched` item, in one inbox. Yes.
-- **Mechanisms.** The copier, the rest and the guardian's pipe. None is there to save wakes. One invalid value no type can remove: a file that its ring has left behind. The parent's save finds it.
+- **Mechanisms.** The copier, the rest, the guardian's pipe, and the wake as a reader ends. None is there for speed. One invalid value no type can remove: a file that its ring has left behind, which the loader finds.
 
 **Order, and what keeps it.**
-- The position moves only after the bytes are in the file: one function.
-- Copying is off before a byte not yet copied is overwritten: one function, under one hold of the ring's lock.
-- Core begins copying before it writes any reader's `StartRecording`: Core's state, since only "on" sends it. The `Unsent` rule relies on this.
+- A piece reaches the file only after the check that it was not overwritten: one function gives the checked piece, the only thing the file's writer takes.
+- No writer waits for the copier: the copier is made from the ring's words alone, so it holds neither lock. That removes the locks it could capture, not those a call it makes takes, so it logs no error, and a test runs a look with both held.
+- Core reads where its copying begins before it writes any reader's `StartRecording`: Core's state, since only "on" sends it. The `Unsent` rule relies on this.
 - Rests before anyone is told to stop: Core's state, since only the item "rests saved" leads there.
 - An earlier Core's rest before the recording process is told: one dump thread, whose last job signals it.
 - The dead Core's last message before the next Core: one place, where its generation is gone.
 - A client's request is answered once: its responder, whose drop answers.
-- **Threads and lifetimes.** The ring's lock: any writer and the copier. The file: the copier alone, open to others for reading and deletion, closed as copying ends. The rests: the dump threads. No thread waits for the copier. The ring: its parent, until its rest and any dump are written. The guardian's pipe: one Core.
-- **Failures and test tools.** File not made, write failed, disk full or ring overrun: copying off, with the reason. A folder already deleted: the same, logged below error, since a reader that hung through a stop meets it. Folder or recording process: `RecordingStarted`, refused. A frame the guardian cannot read: it closes the pipe, and Core refuses starts. A rest not written: the stop goes on, and its answer names the log. A copier over a test's slow or failing file produces only delays a real disk can, but not a real disk's own pattern.
+- **Threads and lifetimes.** The ring's lock: writers alone. The file: the copier alone, open to others for reading and deletion, closed as copying ends. The rests: the dump threads. The ring: its parent, until its rest and any dump are written. The guardian's pipe: one Core.
+- **Failures and test tools.** File not made, write failed, disk full or ring overrun: the copier ends, with the reason. A folder already deleted: the same, logged below error, since a reader that hung through a stop meets it. Folder or recording process: `RecordingStarted`, refused. A frame the guardian cannot read: it closes the pipe, and Core refuses starts. A rest not written: the stop goes on, and its answer names the log. A test's slow or failing file produces only delays a real disk can.
 
 **Attempts to break it, with the outcome.**
-- *A start, then a flood of 100 MiB in the listener.* The writers run at full speed. If the copier falls a whole ring behind, the recording ends in the listener there, and its log is named. Core's own goes on. Holds.
-- *A rest is read while that process's copier appends, or a hung reader's copier writes after it.* The file only grows, by bytes the rest also has or by later ones. If a flood overwrites bytes the parent was reading, the copier had already put them in the file, so the rest starts later and still meets it. Holds.
-- *The disk stands still, and Core's ring fills.* Core turns copying off, says so, and speech goes on. The rests wait for the disk on the dump thread. The second look at the file's length finds the hole, so nothing is saved for Core, and its log is named. Holds.
-- *A writer overruns while a piece is being read.* The check under the lock finds copying off and drops the buffer. If the piece was already being written, it was sound, and the file ends after it. Holds.
-- *A copier stuck in a write to an old folder returns during the next recording.* Its number is not the ring's, so it ends without moving the new position. Holds.
-- *A start and a stop at once, with a hung reader.* It has no file, and is named as not recorded. When it wakes, its file is refused, and the stop follows. Holds.
-- *Core crashes between the rests and the stop.* The guardian finds no `StopRecording`, so the recording goes on, and its later rest of Core replaces the first. The old readers' files may go on past their rests. One that ends before its copier finished is taken as whole up to its rest, though its last lines, from after the stop was asked for, are missing. Accepted.
-- *Core's file cannot be made after readers were told.* Core stops the recording. Its own log is named as not recorded, and the readers' logs still seal.
-- *A key pressed as the start is taken.* If Core took it before, it is not in the recording, and Core's checkpoint holds its effect. If after, it is recorded whole. Holds.
+- *A rest is read while that process's copier appends, or a hung reader's copier writes after it.* The file only grows, by bytes the rest also has or by later ones. If a flood overwrites bytes the parent was reading, the rest starts later, and the frames' numbers show whether the file reaches it. Holds.
+- *The disk stands still, and Core's ring fills.* Core's look finds it, Core says so, and speech goes on. The frames' numbers show the hole, and Core's log is named. Holds.
+- *The copier loses the processor at any point, for any time.* It holds nothing, so every writer goes on. If they pass it by a ring's length, its check drops the piece. Holds.
+- *A copier stuck in a write to an old folder returns during the next recording.* It has its own file and position, finds its owner gone, and ends. Holds.
+- *The guardian dies, and the logs end up to 100 ms apart.* A message received may lack its `send`, but above the last place in the sender's log, which `Unsent` accepts. Holds.
+- *Core crashes between the rests and the stop.* The guardian finds no `StopRecording`, so the recording goes on, and its later rest of Core replaces the first. An old reader's lines after its rest may be missing. Accepted.
+- *A key pressed as the start is taken.* It is in Core's checkpoint, or recorded whole. Holds.
 
 ## 11. Measurements, then build steps
 
-**Before the first step**, in a throwaway build:
-- Wakes and processor time of the copier: idle, typing, and a terminal flood. This design makes no attempt to save wakes, and one is added only if a budget is missed.
-- The cost of a line with the comparison, not recording. Stop if the median rises by more than 2 per cent, or anything wakes.
-- A real flood in a terminal: how many MiB a second each process writes, and the most ever uncopied, with the disk held to 10 MiB a second and with it stopped for 10 seconds. **If more than 32 MiB, half the ring, is ever uncopied, the ring is made larger**, to twice what was seen. With the disk stopped, that is a flood above 3.2 MiB a second. The listener was once measured at 283 KiB a second, which fills a ring in almost 4 minutes.
-- How large and slow a checkpoint is, since one is now written at each start. Stop if Core's takes more than 10 ms. Also Core's turns and key times during the flood, recording and not, with the disk stopped. Stop if they differ by more than the runs do among themselves.
+**The limits**, from release builds (2026-12-22).
+- *A held arrow key in File Explorer, with the disk stopped for 10 s, stays within the ring.* The listener writes 3.0 MiB a second, so about 30 of its 64 MiB are uncopied at the end.
+- *A flood with a disk that answers leaves less than 8 MiB uncopied.* It is a page changing 300 controls as fast as Edge allows, or a console window retitled at every line: 19 and 26 MiB in their busiest second. A copier woken at once left at most 2.1 MiB, so 5 to 6 are expected.
+- *Not promised: a flood with the disk stopped.* It fills a ring in 2.5 to 3.5 s, and the recording ends visibly. A real disk can stand still that long: Windows gives one that stops answering about a minute.
 
-**The steps.** Each lands alone and leaves main working. Lines are estimates without tests.
-1. **The copier, its file, the rest, and the loader for both.** Used by tests only. 360 added. Unit tests: an overrun, after which the writer has gone on and the file has nothing past the hole; a file whose write never returns, with no writer held up; both postures; a hole; a piece ending inside a frame that is then overwritten; an overrun while a piece is read; a rest read while the file grows. Shown failing by moving the position before the write, and by leaving out the check after the read.
-2. **Every `--record` run uses it.** The guardian's ring, a rest after every end, whole and short logs with `--keep`'s refusal, the empty log, `Unsent` by place, and `DumpRecorder`'s ordinary dump; section 1's list goes. 320 added, 1,520 removed. Process tests: Core, a reader and the guardian each killed while recording, and a clean end after an overrun. Shown failing by not saving the rest. Three lines of ADR 0009 are rewritten: the trace while recording, the segment thread, and the option of a ring with a second copy on disk, which it rejected because every input is written twice. So is the roadmap's item that a writer waits for room. A new format version; no recording is kept, so no converter.
-3. **A recording that begins mid-run.** The fresh checkpoint, the item from before the start, where a log begins, and a process named as not recorded. 140 added. The test uses the logs of Core and the listener in the dump that `verbatim-guardian/tests/guardian/traces.rs` makes of a real run as it runs. It writes their lines again through a recorder, starting to copy before each line in turn. Shown failing without the second checkpoint.
+**How each is held.**
+- *No writer waits*, shown without a clock by three unit tests.
+  - A write of the copier's after its first returns only at the test's end. Meanwhile the writers write three ring lengths, and Core's look finds the overrun. The file then holds exactly what came before the hole.
+  - The tear test's word source (`ring/tests/tearing.rs`) runs a writer, by one frame, a lap and more, before each load of a look.
+  - `BETWEEN_STORES` runs a whole look after each store of a line written through a `Recorder`, so with both locks held.
+- *The other two* depend on the disk and the machine, so they are measured. A measuring build prints each process's rate and the most its copier found uncopied.
+
+**Before step 2**, with step 1's copier in a release build: one run each of the Edge page, the retitled console and the held arrow key. Stop at 8 MiB uncopied, or half the guardian's ring.
+
+**The steps.** Each lands alone and leaves main working. Lines are estimates without tests: 1,380 added and 1,550 removed.
+1. **The copier, its file, the rest, and the loader for both.** Used by tests only. 310 added. Unit tests: those above; a `loom` case of a piece read while a frame laps it, run by hand in this step; a piece ending inside a frame that is then overwritten; a rest read while the file grows; a file whose length runs ahead of its data. Shown failing by leaving out the check after the read, and by loading `reserved` before the words.
+2. **Every `--record` run uses it.** The guardian's ring, a rest after every end, whole and short logs with `--keep`'s refusal, the empty log, `Unsent` by place, `DumpRecorder`'s ordinary dump, Core's look, the wake as a reader ends, and the guardian's rule of section 7; section 1's list goes. 330 added. Process tests: Core, a reader and the guardian each killed while recording, and a clean end after an overrun. Shown failing by not saving the rest. One ends a process while its copier's write is blocked on a pipe nobody reads: it exits at once, so nothing of ours waits for the copier. That write can be cancelled and a stuck disk's perhaps not, so section 7's bounds are held by the scripted tests of `GenerationWait`. Core is also killed 20 times just after a reader's message. All 20 recordings must be whole, else the step stops. The alternative is then that the guardian also holds each reader's ring and saves its rest. Three lines of ADR 0009 are rewritten (the trace while recording, the segment thread, and the rejected ring with a second copy on disk), and the roadmap's item that a writer waits for room. A new format version, 23, with no converter, since no recording is kept.
+3. **A recording that begins mid-run.** The fresh checkpoint, the item from before the start, where a log begins, and a process named as not recorded. 150 added. The test uses the logs of Core and the listener in the dump that `verbatim-guardian/tests/guardian/traces.rs` makes of a real run as it runs. It writes them again, starting to copy before each line in turn. Shown failing without a take's comparison, whose cost is measured with `trace_measure.rs`, not recording: stop if a line's median rises by more than 2 per cent.
 4. **The guardian's pipe and its states.** 250 added, with the dead Core's pipe read to its end. Process tests: Core killed during a start, during a stop, and just after writing `StopRecording`.
-5. **The sound tap given to a running audio thread and taken back.** 100 added. The audio thread takes and gives back its tap through a one-place ring each way, woken by the mixer's `Waker`, since an idle one waits for ever, and the delivery thread drops it. The shell allocates the tap's rings when a device format is known, else they are allocated in `opened`, as today. A tap ends when its writer thread has closed the file.
+5. **The sound tap given to a running audio thread and taken back.** 100 added. The audio thread takes and gives back its tap through a one-place ring each way, woken by the mixer's `Waker`, and the delivery thread drops it. The shell allocates the tap's rings when a device format is known, else `opened` does, as today. A tap ends when its writer thread has closed the file.
 6. **Core's states, the readers' two messages, the control requests and the speech.** 240 added. Process tests, and one end-to-end scenario that starts, stops and replays. Shown failing by not telling a reader that was starting.
 
-The replay's simplification lands before step 3, which relies on each log being judged alone. The six scenarios come after all of it.
+Step 3 uses the spans of [Complete recordings](complete-recordings.md), which recording format 22 holds. The six scenarios come last.
 
 ## Decided by Dickson, 2026-12-22
 
@@ -247,5 +259,7 @@ The replay's simplification lands before step 3, which relies on each log being 
 - **Core sends readers the two messages, with no answer**, and the control protocol says that the start is answered once Core records and every running reader has been told.
 - **About the last second may be lost** when a process dies with nobody left to save its ring.
 - **Recording can never stall Core, speech or anything on the hot path**, so no writer waits for room. This replaces, for recordings, the rule of 2026-12-19 that a writer waits. A recording still never holds a gap: it ends visibly instead.
+- **The copier may wake ten times a second** while a recording runs, an exception to CLAUDE.md's rule on timed wakes.
+- **A Core that outlives its 2 s after a crash has its job ended at once**, and the delay of speech left where a crash and a stuck disk meet during a recording is accepted.
 - **`DumpRecorder` always makes an ordinary dump** and answers with its folder, during a recording too.
 - **The answer to a stop lists the logs that are short, not recorded or cannot be replayed**, each with its reason, in one more field of `RecordingStopped`.
