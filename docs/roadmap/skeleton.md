@@ -31,7 +31,7 @@ Each step comes before what is built on it, and everything that changes what a r
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the rest of containment, with `InjectFault` before its tests; containment's two parts that wait for the crash trace's dumps are built with it in step 8. The hook's changes are done: Core's hook view, published after every step (7994c040f).
 8. Recording and replay: the crash trace, which changes what a recording holds, with containment's two parts that wait for its dumps; then the replay of held keys, cut speech and caret waits; then the scenarios recorded, and their replay in CI.
 
-Next action (Claude, 2026-12-22): the steps of [recording from a running Verbatim](../design/recording-from-a-running-verbatim.md) that are not built, in its order, from "Waits in place of losses", with the replay of held keys, cut speech and caret waits, before the scenarios are recorded. The replay's two items that blocked every listener replay, a callback delivered inside its registration call and the trace number taken outside the recorder's lock, are built (2026-12-20). Twelve scenarios await a recording in `crates/verbatim-scenario-replay/awaiting-recording.txt`.
+Next action (Claude, 2026-12-22): the steps of [recording from a running Verbatim](../design/recording-from-a-running-verbatim.md) that are not built, in its order, from "Blobs with their line", with the replay of held keys, cut speech and caret waits, before the scenarios are recorded. The replay's two items that blocked every listener replay, a callback delivered inside its registration call and the trace number taken outside the recorder's lock, are built (2026-12-20). Twelve scenarios await a recording in `crates/verbatim-scenario-replay/awaiting-recording.txt`.
 9. The settings owner's saver thread, and the rest in the sections' order.
 
 ## The work
@@ -93,7 +93,7 @@ Next action (Claude, 2026-12-22): the steps of [recording from a running Verbati
 
 ### Recording and replay
 
-Next action (Claude, 2026-12-22): the steps of [recording from a running Verbatim](../design/recording-from-a-running-verbatim.md) that are not built, in its order, from "Waits in place of losses", with the replay of held keys, cut speech and caret waits, before the scenarios are recorded.
+Next action (Claude, 2026-12-22): the steps of [recording from a running Verbatim](../design/recording-from-a-running-verbatim.md) that are not built, in its order, from "Blobs with their line", with the replay of held keys, cut speech and caret waits, before the scenarios are recorded.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.
@@ -147,7 +147,7 @@ Next action (Claude, 2026-12-22): the steps of [recording from a running Verbati
   - [x] A worker's job and a registration item, one body each.
   - [x] How each last turn ended, and every line used. Built: its last part, the exact replay of a new recording, is the keep check of "Keeping a recording".
   - [x] Routes and delivery.
- - [x] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the design](../design/trace.md), "5. Load and replay"). Built (Claude, 2026-12-22): `dump_in_notepad`'s `check dump`.
+ - [x] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the design](../design/trace.md), "5. Load and replay"). Built: 3388763ab through 56deebe5e, `dump_in_notepad`'s `check dump`.
 - [x] The test corpus kept current by a one-way converter per format change. Built: 179fbdf45.
 
 ### Core and the slice
