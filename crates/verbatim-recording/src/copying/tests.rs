@@ -5,7 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::io;
+use std::io::{self, Read, Seek};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 use std::sync::atomic::AtomicU64;
@@ -15,8 +15,7 @@ use std::sync::{Arc, Mutex};
 use verbatim_test_temp::TempFolder;
 
 use super::{
-    Copying, Ended, PIECE, Rest, copy, copy_pieces, frames_file, look, rest_file, save_rest,
-    start_of, stored,
+    Copying, Ended, PIECE, Rest, copy, copy_pieces, frames_file, look, rest_file, save_rest, stored,
 };
 use crate::load::{FramesLog, Log, Numbered, load_frames, load_recorded, process_of, start_points};
 use crate::memory::Memory;
@@ -78,6 +77,32 @@ fn copied(section: &Section, writes: Vec<Box<dyn FnOnce() + '_>>) -> Vec<u8> {
     };
     assert_eq!(copy(copying, || Ok(file.clone()), wait), None);
     file.bytes()
+}
+
+/// The place in the ring of the first of its bytes that `file` holds, and those
+/// bytes.
+fn ring_of(file: &[u8]) -> (u64, &[u8]) {
+    let held = stored(io::Cursor::new(file)).unwrap().unwrap().unwrap();
+    let from = usize::try_from(held.from).unwrap();
+    assert_eq!(usize::try_from(held.held).unwrap(), file.len() - from);
+    (held.at, &file[from..])
+}
+
+/// A file that counts the bytes read of it.
+struct Counted<F>(F, usize);
+
+impl<F: Read> Read for Counted<F> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self.0.read(buffer)?;
+        self.1 += read;
+        Ok(read)
+    }
+}
+
+impl<F: Seek> Seek for Counted<F> {
+    fn seek(&mut self, to: io::SeekFrom) -> io::Result<u64> {
+        self.0.seek(to)
+    }
 }
 
 /// `file` and `rest` loaded: the log's lines, and why it is short.
@@ -178,8 +203,7 @@ fn a_write_that_does_not_return_delays_no_writer_and_ends_the_log_at_the_overrun
     let (log, short) = loaded(&bytes, Some(&rest));
     assert_eq!(log, before);
     assert!(short.is_some());
-    let held = stored(&rest).unwrap().unwrap();
-    assert_eq!((held.at, held.ring), (copying.ring.newest(), &[][..]));
+    assert_eq!(ring_of(&rest), (copying.ring.newest(), &[][..]));
 }
 
 /// A writer run before each load a copier makes, by a frame, a lap and more, in
@@ -231,9 +255,8 @@ fn a_look_torn_at_any_load_writes_only_what_the_ring_held() {
             let file = Kept::default();
             let ended = copy_pieces(copying, || Ok(file.clone()), wait, 40);
             let file = file.bytes();
-            let held = stored(&file).unwrap().unwrap();
-            let ring_bytes = held.ring;
-            let from = usize::try_from(held.at).unwrap();
+            let (at_place, ring_bytes) = ring_of(&file);
+            let from = usize::try_from(at_place).unwrap();
             let end = from + ring_bytes.len();
             let what = format!("{before} and {during} torn at load {at}");
             assert_eq!(ring_bytes, &whole[from..end], "{what}");
@@ -261,9 +284,10 @@ fn a_look_torn_at_any_load_writes_only_what_the_ring_held() {
 
 /// Whether `held`, the ring's bytes from its first frame, ends inside a frame.
 fn ends_inside_a_frame(held: &[u8]) -> bool {
-    let (words, _) = held.as_chunks::<8>();
-    let words: Vec<u64> = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
-    crate::ring::run(&words, None).broken.is_some()
+    let length = u64::try_from(held.len()).unwrap();
+    let mut frames = crate::ring::Frames::new(held, length, None);
+    frames.by_ref().for_each(|frame| drop(frame.unwrap()));
+    frames.broken.is_some()
 }
 
 /// A whole look after each store of each line a recorder writes, over many laps of the ring, with
@@ -330,9 +354,10 @@ fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
     let killed = lines(1);
     let rest = saved(&file).unwrap();
     assert_eq!(loaded(&file, Some(&rest)), (killed.clone(), None));
-    let start = file.len() - stored(&file).unwrap().unwrap().ring.len();
-    let read = start_of(&folder.join(frames_file(CORE))).unwrap();
-    assert!(read == file[..start], "the start alone is read");
+    let start = file.len() - ring_of(&file).1.len();
+    let mut counted = Counted(io::Cursor::new(&file), 0);
+    assert!(stored(&mut counted).unwrap().unwrap().is_some());
+    assert_eq!(counted.1, start, "the start alone is read");
     assert!(process_of(&folder, CORE).unwrap().is_some());
     let (log, short) = loaded(&file, None);
     // One whose bytes Windows had not written as it crashed is none.

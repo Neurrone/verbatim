@@ -20,7 +20,7 @@
 //!   renamed once it is whole.
 
 use std::fs::{self, File};
-use std::io::{self, Read as _, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Deref;
 use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak};
@@ -124,43 +124,46 @@ impl Head {
     }
 }
 
-/// The bytes of the frames file at `path` before its ring's.
-pub(crate) fn start_of(path: &Path) -> io::Result<Vec<u8>> {
-    let mut file = File::open(path)?;
-    let mut bytes = Vec::new();
-    (&mut file)
-        .take(u64::try_from(Head::BYTES).unwrap_or(u64::MAX))
-        .read_to_end(&mut bytes)?;
-    if let Ok(Some(head)) = Head::of(&bytes) {
-        file.take(head.start).read_to_end(&mut bytes)?;
-    }
-    Ok(bytes)
-}
-
-/// What a frames or a rest file holds.
-pub(crate) struct Stored<'a> {
+/// A frames or a rest file, opened, the ring's bytes in it not yet read.
+pub(crate) struct Stored<F> {
     /// The start region; empty in a rest.
-    pub(crate) start: &'a [u8],
+    pub(crate) start: Vec<u8>,
     /// The place in the ring of the first of its bytes held.
     pub(crate) at: u64,
-    /// The ring's bytes from there.
-    pub(crate) ring: &'a [u8],
+    /// How many of the ring's bytes it holds.
+    pub(crate) held: u64,
+    /// Where they begin in the file.
+    pub(crate) from: u64,
+    /// The file.
+    pub(crate) file: F,
 }
 
 /// What `file` holds; none in one that ends before the ring's bytes.
 ///
 /// # Errors
 ///
-/// It is another's file.
-pub(crate) fn stored(file: &[u8]) -> Result<Option<Stored<'_>>, String> {
-    Ok(Head::of(file)?.and_then(|head| {
-        let (before, ring) = file.split_at_checked(usize::try_from(head.ring_at()).ok()?)?;
-        Some(Stored {
-            start: before.get(Head::BYTES..)?,
-            at: head.at,
-            ring,
-        })
-    }))
+/// It cannot be read, or, as the inner one, it is another's file.
+pub(crate) fn stored<F: Read + Seek>(mut file: F) -> io::Result<Result<Option<Stored<F>>, String>> {
+    let mut head = Vec::new();
+    (&mut file)
+        .take(u64::try_from(Head::BYTES).unwrap_or(u64::MAX))
+        .read_to_end(&mut head)?;
+    let head = match Head::of(&head) {
+        Ok(Some(head)) => head,
+        Ok(None) => return Ok(Ok(None)),
+        Err(why) => return Ok(Err(why)),
+    };
+    let mut start = Vec::new();
+    (&mut file).take(head.start).read_to_end(&mut start)?;
+    let from = head.ring_at();
+    let held = file.seek(SeekFrom::End(0))?.checked_sub(from);
+    Ok(Ok(held.map(|held| Stored {
+        start,
+        at: head.at,
+        held,
+        from,
+        file,
+    })))
 }
 
 /// Why a process's copying ended while the process ran on.

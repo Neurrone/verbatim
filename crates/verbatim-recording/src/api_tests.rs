@@ -228,7 +228,7 @@ fn an_exit_code_read_after_a_clones_release_is_found() {
     drop(process);
     let log = memory.log().unwrap();
     assert_eq!(
-        crate::finalize::exit_codes(std::iter::once(&log)),
+        *crate::finalize::Told::of(std::iter::once(&log)).exit_codes(),
         std::collections::BTreeMap::from([((NonZeroU32::MIN, 7), 259)])
     );
 }
@@ -277,7 +277,7 @@ fn exit_codes_are_read_from_cores_calls_and_the_guardians_lines() {
     });
     let logs = [core.log().unwrap(), guardian.log().unwrap()];
     assert_eq!(
-        crate::finalize::exit_codes(logs.iter()),
+        *crate::finalize::Told::of(logs.iter()).exit_codes(),
         [
             ((NonZeroU32::new(1).unwrap(), 7), 259),
             ((NonZeroU32::new(9).unwrap(), 3), 1)

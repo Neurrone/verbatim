@@ -1,9 +1,10 @@
-//! The recorder's logs read back by the loader, finalized and sealed.
+//! The recorder's logs read back by the loader and finalized, and what they may
+//! say of each other.
 
 mod finalizing;
 mod loading;
+mod pairs;
 mod recording;
-mod sealing;
 mod spans;
 
 use std::collections::{BTreeMap, VecDeque};

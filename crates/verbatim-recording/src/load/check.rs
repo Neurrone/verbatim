@@ -180,7 +180,7 @@ pub(super) fn check(
         let rule = |why: String| LoadError::Rule { log: id, n, why };
         let lost_there = |at: NonZeroU64| is_lost(&lost, at);
         if line.p != id {
-            return Err(rule(format!("a line of {} in {id}'s log", line.p)));
+            return Err(rule(foreign(id, line.p)));
         }
         if ended.is_some() {
             return Err(rule("a line after the log's end".to_owned()));
@@ -330,6 +330,11 @@ pub(super) fn check(
         ending,
         blobs: blobs.good,
     })
+}
+
+/// Why a line of the process `p` is refused in `id`'s log.
+pub(super) fn foreign(id: LogId, p: LogId) -> String {
+    format!("a line of {p} in {id}'s log")
 }
 
 /// Why `kind`, a kind that only the guardian writes, is refused.

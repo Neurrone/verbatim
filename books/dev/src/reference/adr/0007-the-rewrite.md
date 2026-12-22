@@ -278,7 +278,7 @@ Scenarios:
   - Speech is compared from the first step of the scenario's body, which is marked in the recording.
   - A step ends on the application's state plus the screen reader going quiet, and the end is saved as a marker.
 - Common setups are named fixtures. Startup speech is asserted once, by a dedicated startup and exit scenario.
-- Every scenario runs live on every push. Recordings and scenarios are kept short to keep that affordable.
+- Every scenario is replayed on every push and run live on Dickson's machine (Dickson, 2026-12-23). Recordings and scenarios are kept short to keep that affordable.
 - Local end-to-end runs are made only for changes to the shells, the hook, audio, the GUI, timing, threads and event subscriptions.
 - mockapp's tests that drive Core are removed area by area, once that area's recordings pass and the matrix covers its calls.
 - WASAPI is tested on this machine with loopback capture, and there is one local audible scenario family.

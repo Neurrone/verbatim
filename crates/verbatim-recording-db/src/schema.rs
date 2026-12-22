@@ -2,7 +2,7 @@
 //!
 //! A distinct table carries no unique index: the writer finds each
 //! distinct value by its own map, so no value is stored a second time in
-//! an index. A `line` row's `thread` is null for a line the finalizing
+//! an index; it empties the map as it fills, so a value may have several rows. A `line` row's `thread` is null for a line the finalizing
 //! wrote, which no thread did; its `body` is null for a call, whose
 //! content is its `call` row's shape, and for an answer, which its call's
 //! row holds. A `lacks` row is of a log that begins in its process's mid-run:
@@ -37,8 +37,7 @@ CREATE TABLE line (
     t INTEGER NOT NULL,
     kind INTEGER NOT NULL REFERENCES kind (id),
     body INTEGER REFERENCES body (id),
-    inputs INTEGER REFERENCES body (id),
-    place INTEGER NOT NULL
+    inputs INTEGER REFERENCES body (id)
 );
 CREATE TABLE call (
     log INTEGER NOT NULL REFERENCES log (id),
@@ -68,18 +67,16 @@ CREATE TABLE blob (hash TEXT NOT NULL, bytes BLOB NOT NULL);
 /// rows are written, which is faster than keeping them while writing.
 pub(crate) const INDEXES: &str = "
 CREATE INDEX line_by_log ON line (log, n);
-CREATE INDEX line_by_place ON line (place);
 CREATE INDEX call_by_log ON call (log, n);
 CREATE INDEX call_by_answer ON call (log, answer_n);
 ";
 
-/// The view `lines`: each line whole, in the merged order. A call's row
+/// The view `lines`: each line whole, by time, a line of an earlier log first where two are equal. A call's row
 /// holds its kind, its arguments and its answer; an answer's row names the
 /// call it answers.
 pub(crate) const VIEW: &str = "
 CREATE VIEW lines AS
 SELECT
-    line.place AS place,
     log.name AS process,
     line.n AS n,
     line.thread AS thread,
@@ -100,5 +97,5 @@ LEFT JOIN shape ON shape.id = call.shape
 LEFT JOIN kind AS called ON called.id = shape.kind
 LEFT JOIN answer ON answer.id = call.answer
 LEFT JOIN call AS answered ON answered.log = line.log AND answered.answer_n = line.n
-ORDER BY line.place;
+ORDER BY line.t, line.log, line.n;
 ";

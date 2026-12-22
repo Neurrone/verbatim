@@ -7,7 +7,7 @@ use std::fmt::{self, Display};
 use std::path::Path;
 
 use verbatim_recording::account::Account;
-use verbatim_recording::finalize::started;
+use verbatim_recording::finalize::Told;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Profile, StopWhy};
 use verbatim_recording::load::{Ending, Folder};
@@ -216,8 +216,9 @@ fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
 /// nothing listed.
 fn unlogged(folder: &Folder) -> impl Iterator<Item = Refusal> {
     let missing = |id: &LogId| !folder.logs.iter().any(|log| log.id == *id);
-    let missing = started(folder.logs.iter()).into_iter().filter(missing);
-    missing.map(Refusal::Unlogged)
+    let told = Told::of(folder.logs.iter());
+    let missing: Vec<LogId> = told.started().filter(missing).collect();
+    missing.into_iter().map(Refusal::Unlogged)
 }
 
 /// Where `folder`'s Cores do not replay exactly.

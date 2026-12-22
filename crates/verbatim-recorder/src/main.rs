@@ -9,12 +9,14 @@
 //! Tier: Windows-specific. The recording process runs outside every job of the guardian's, so that it outlives the guardian, with the guardian's process, the `ready` and `video_running` events and `stop` as inherited handles; its threads are the main thread and the video's frame thread. Its code is safe but for taking the inherited handles at the start of `main`. Start reading at `record.rs` (the run under a guardian) and `finish.rs`.
 //!
 //! - It takes the folder's token, `recorder.jsonl.part`, opened with no sharing; one path serves every end: stop the video, finalize the logs, within 5 s of the processes' ends, or at a stop without waiting for them, join the video, seal the folder, whose database lists the video, and write its account into the token and rename it `recorder.jsonl`. Its finishing has no bound. A folder it did not finish holds everything still, and `--finalize` takes the same path; one sealed already, which `verbatim_recording_db::FolderState` tells before any log is read, has only the files its database holds deleted.
-//! - Each log is read on its own, so one that cannot be read is named in the account as refused and leaves the others to be finalized.
+//! - Each log is read on its own, once, and written into the database as it is read, so no line of a recording is held, and one that cannot be read is named in the account as refused and leaves the others to be finalized.
 //! - Each video slot is due at its number's time from the start, so a late frame delays no later one.
 //! - ffmpeg runs in a kill-on-close job of its own. `recorder.jsonl` is one `verbatim_recording::account::Account`, which the end-to-end harness reads through the same type.
 
 #![deny(unsafe_code)]
 
+#[cfg(test)]
+mod allocated;
 mod ffmpeg;
 mod finish;
 mod join;

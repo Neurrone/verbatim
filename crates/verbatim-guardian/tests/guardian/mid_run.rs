@@ -19,13 +19,13 @@ use verbatim_recording::blob::Hash;
 use verbatim_recording::copying::{Copying, LOGS, copy, frames_file};
 use verbatim_recording::finalize::{Recorded, finalize};
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ThreadNo};
-use verbatim_recording::line::{Exit, Kind, Origin, Sent, VideoStart, header_text};
+use verbatim_recording::line::{Exit, Kind, Origin, Sent, header_text};
 use verbatim_recording::load::{
     Ending, Folder, FramesLog, Log, load_frames, load_sealed_log, start_points, startless,
 };
+use verbatim_recording::pairs::check_pairs;
 use verbatim_recording::recorder::{NumberedLine, Offered, Role as Told, Sink as _, Store as _};
 use verbatim_recording::ring::{RingReader, SLOT_BYTES, SLOTS, ring};
-use verbatim_recording::seal::seal;
 use verbatim_recording_db::{DATABASE, load};
 use verbatim_scenario_replay::parts::{Part, split};
 use verbatim_scenario_replay::recording::{Process, ReaderThread, Role};
@@ -274,7 +274,7 @@ impl<'a> Run<'a> {
         files
     }
 
-    /// The recording begun at `begins`, loaded, finalized and sealed, each log
+    /// The recording begun at `begins`, loaded and finalized, each log
     /// saying how many lines it lacks.
     fn recording(&self, begins: Begins) -> Folder {
         let mut folder = Folder { logs: Vec::new() };
@@ -305,7 +305,7 @@ impl<'a> Run<'a> {
             folder.logs.push(log);
         }
         folder.logs.sort_by_key(|log| log.id);
-        seal(&folder, VideoStart::None).unwrap_or_else(|why| panic!("{begins:?}: {why}"));
+        check_pairs(&folder).unwrap_or_else(|why| panic!("{begins:?}: {why}"));
         folder
     }
 

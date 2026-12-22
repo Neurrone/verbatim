@@ -1,15 +1,14 @@
-//! Sealing a recording: the order its logs' lines take, and what it refuses.
+//! What the logs of a recording may say of each other: the messages between its
+//! processes that do not pair.
 
 use std::num::{NonZeroU32, NonZeroU64};
 
-use super::{
-    core_id, empty, header, json, line, log_text, log_text_with, opening, outpost_id, pipe,
-};
+use super::{core_id, empty, json, line, log_text, opening, outpost_id, pipe};
 use crate::finalize::{Recorded, finalize};
 use crate::ids::{Dir, LogId};
-use crate::line::{Cut, Exit, Kind, Line, Receive, Sent, StopWhy, Stopped, VideoStart};
+use crate::line::{Cut, Exit, Kind, Line, Receive, Sent, StopWhy, Stopped};
 use crate::load::{Ending, Folder, Lacks, load_log};
-use crate::seal::{SealError, seal};
+use crate::pairs::{PairError, check_pairs};
 
 /// Core's and an outpost's logs, where the outpost receives Core's message
 /// at an earlier time than Core sent it, and answers.
@@ -69,40 +68,11 @@ fn exchange(core_send_t: u64, outpost_receive_t: u64) -> Folder {
     folder_of(&[(core_id(30), &core_lines), (outpost_id(31), &outpost_lines)])
 }
 
-#[test]
-fn sealing_orders_by_the_pipes_before_the_clock() {
-    let folder = exchange(100, 90);
-    let sealed = seal(&folder, VideoStart::None).unwrap();
-    let order: Vec<(String, &str)> = sealed
-        .order
-        .iter()
-        .map(|&(log, at)| {
-            let line = &folder.logs[log].lines[at].line;
-            (line.p.to_string(), line.kind.name())
-        })
-        .collect();
-    let names: Vec<(&str, &str)> = order.iter().map(|(p, kind)| (p.as_str(), *kind)).collect();
-    assert_eq!(
-        names,
-        [
-            ("core-30-1", "process"),
-            ("core-30-1", "thread"),
-            ("outpost-31-1-1", "process"),
-            ("outpost-31-1-1", "thread"),
-            ("core-30-1", "send"),
-            ("outpost-31-1-1", "receive"),
-            ("outpost-31-1-1", "send"),
-            ("core-30-1", "receive"),
-        ]
-    );
-    assert_eq!(sealed.unfinalized.len(), 2);
-}
-
 /// A message received whose sender's log lacks its `send` is refused where
 /// that log holds a later one or is not cut, and accepted where it was cut or,
 /// Core's, stopped before it, or where the sender was not recorded.
 #[test]
-fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last() {
+fn pairs_refuse_a_send_missing_before_another_and_accept_one_after_the_last() {
     let mut folder = exchange(100, 90);
     let sent = |line: &crate::load::Numbered| matches!(line.line.kind, Kind::Send(_));
     let at = folder.logs[0].lines.iter().position(sent).unwrap();
@@ -115,15 +85,15 @@ fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last(
     assert_eq!(refusal(&folder), later, "no line says that it was cut");
     let ended = folder.logs[0].ending;
     folder.logs[0].ending = Ending::Finalized { exit: Exit::RanOn };
-    seal(&folder, VideoStart::None).unwrap();
+    check_pairs(&folder).unwrap();
     folder.logs[0].ending = ended;
     let last = folder.logs[0].lines.last_mut().unwrap();
     last.line.kind = Kind::Cut(Cut {
         why: "its rest was not saved".to_owned(),
     });
-    seal(&folder, VideoStart::None).unwrap();
+    check_pairs(&folder).unwrap();
     folder.logs.remove(0);
-    seal(&folder, VideoStart::None).unwrap();
+    check_pairs(&folder).unwrap();
     assert_eq!(
         later,
         format!(
@@ -137,7 +107,7 @@ fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last(
 /// is Core's, which begins to record before any reader does. A reader's after its
 /// log stopped is refused, since its rest is saved after Core's.
 #[test]
-fn sealing_accepts_a_reader_s_message_from_before_its_log_alone() {
+fn pairs_accept_a_reader_s_message_from_before_its_log_alone() {
     let lacks = Some(Lacks {
         first: NonZeroU64::new(3).unwrap(),
         count: 1,
@@ -159,15 +129,15 @@ fn sealing_accepts_a_reader_s_message_from_before_its_log_alone() {
             lines.push(send);
         }
         folder.logs[1].lacks = begins;
-        seal(&folder, VideoStart::None).map(drop)
+        check_pairs(&folder)
     };
     for sent in [&[][..], &[3]] {
         sealed(sent, lacks).unwrap();
-        assert!(matches!(sealed(sent, None), Err(SealError::Unsent { .. })));
+        assert!(matches!(sealed(sent, None), Err(PairError::Unsent { .. })));
     }
     assert!(matches!(
         sealed(&[1, 3], lacks),
-        Err(SealError::Unsent { .. })
+        Err(PairError::Unsent { .. })
     ));
     let mut stopped = exchange(100, 90);
     stopped.logs[1].lines.pop();
@@ -183,15 +153,13 @@ fn sealing_accepts_a_reader_s_message_from_before_its_log_alone() {
 /// names it.
 const AT: &str = "PipePlace { pipe: PipeId { child: Reader { role: Outpost, pid: 31, generation: 1, peer: 1 }, dir: ToChild }, place: 1 }";
 
-/// Why sealing `folder` was refused, as the log tells it.
+/// Why `folder` was refused, as whoever loads it is told.
 fn refusal(folder: &Folder) -> String {
-    seal(folder, VideoStart::None)
-        .expect_err("a refusal")
-        .to_string()
+    check_pairs(folder).expect_err("a refusal").to_string()
 }
 
 #[test]
-fn sealing_accepts_a_message_whose_sender_stopped_for_a_failure() {
+fn pairs_accept_a_message_whose_sender_stopped_for_a_failure() {
     let (mut core_lines, outpost_lines) = exchange_lines(100, 90);
     // Core stopped recording before its send, and sent the message on.
     core_lines[2] = line(
@@ -211,7 +179,7 @@ fn sealing_accepts_a_message_whose_sender_stopped_for_a_failure() {
     folder
         .logs
         .insert(0, finalize(recorded, Exit::Unknown, 101).log);
-    seal(&folder, VideoStart::None).unwrap();
+    check_pairs(&folder).unwrap();
 
     // A sender that quit sent nothing after its `stopped` line.
     core_lines[2] = line(
@@ -222,13 +190,13 @@ fn sealing_accepts_a_message_whose_sender_stopped_for_a_failure() {
     );
     let folder = folder_of(&[(core_id(30), &core_lines), (outpost_id(31), &outpost_lines)]);
     assert!(matches!(
-        seal(&folder, VideoStart::None),
-        Err(SealError::Unsent { .. })
+        check_pairs(&folder),
+        Err(PairError::Unsent { .. })
     ));
 }
 
 #[test]
-fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
+fn pipes_that_do_not_pair_are_refused() {
     let core = core_id(30);
     let outpost = outpost_id(31);
     let (core_lines, outpost_lines) = exchange_lines(100, 90);
@@ -279,36 +247,6 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
         refusal(&folder),
         "outpost-32-1-1, line 3: a pipe's line written by neither of its ends"
     );
-
-    // Core receives the answer before it sends the question.
-    let mut early = opening(core);
-    early.push(core_lines[3].clone());
-    early.push(core_lines[2].clone());
-    let folder = folder_of(&[(core, &early), (outpost, &outpost_lines)]);
-    assert_eq!(
-        refusal(&folder),
-        "the pipes' edges contradict the logs' own orders"
-    );
-
-    // A log made under another header.
-    let mut other = header();
-    other.commit = "def".to_owned();
-    let text = log_text_with(&other, &outpost_lines);
-    let folder = Folder {
-        logs: vec![
-            folder_of(&[(core, &core_lines)]).logs.remove(0),
-            load_log(outpost, text.as_bytes(), &empty()).unwrap(),
-        ],
-    };
-    assert_eq!(
-        refusal(&folder),
-        "outpost-31-1-1's header differs from the recording's"
-    );
-
-    assert_eq!(
-        refusal(&Folder { logs: Vec::new() }),
-        "the recording holds no log"
-    );
 }
 
 /// A reader that ran as a recording began in mid-run is named by the message Core
@@ -317,6 +255,7 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
 fn a_reader_core_wrote_to_was_started() {
     let mut folder = exchange(100, 90);
     folder.logs.retain(|log| log.id == core_id(30));
-    let started = crate::finalize::started(folder.logs.iter());
+    let told = crate::finalize::Told::of(folder.logs.iter());
+    let started: Vec<LogId> = told.started().collect();
     assert!(started.contains(&outpost_id(31)), "{started:?}");
 }

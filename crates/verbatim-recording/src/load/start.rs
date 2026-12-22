@@ -18,9 +18,11 @@ use std::num::NonZeroU64;
 
 use verbatim_windows_calls::api::Call;
 
-use super::Log;
 use super::blobs::named;
-use crate::line::{Checkpoint, Kind, Part, PartName, Take, Typed};
+use super::spans::is_lost;
+use super::{Log, Numbered, Piece};
+use crate::blob::Hash;
+use crate::line::{Kind, Part, PartName, Take, Typed};
 
 /// Why a replay may not start at a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,108 +64,117 @@ impl fmt::Display for Unusable {
 ///
 /// [`Unusable`], with why.
 pub fn usable(log: &Log, n: NonZeroU64) -> Result<(), Unusable> {
-    let at = log
-        .lines
-        .iter()
-        .position(|line| line.n == n && is_root_part(&line.line.kind))
-        .ok_or(Unusable::NoRootPart)?;
-    whole(log, at)?;
-    if let Some(unheld) = unheld(log).find(|unheld| *unheld >= n) {
-        return Err(Unusable::Unheld(unheld));
-    }
-    let held: BTreeSet<NonZeroU64> = log.lines.iter().map(|line| line.n).collect();
-    for line in log.lines.iter().skip(at) {
-        if let Kind::Take(Take::Line(stamp)) = &line.line.kind
-            && !held.contains(stamp)
-        {
-            return Err(Unusable::UnheldContent {
-                take: line.n,
-                stamp: *stamp,
-            });
-        }
-    }
-    Ok(())
-}
-
-/// Whether the checkpoint of the root part at `at` in `log`'s lines is
-/// whole: each part it names written after it, before the next root part.
-fn whole(log: &Log, at: usize) -> Result<(), Unusable> {
-    let Some(Kind::Checkpoint(Checkpoint {
-        part: Part::Root { parts, .. },
-        ..
-    })) = log.lines.get(at).map(|line| &line.line.kind)
-    else {
-        return Err(Unusable::NoRootPart);
-    };
-    let root = log.lines.get(at).map(|line| line.n);
-    let after = log.lines.iter().skip(at.saturating_add(1));
-    let written: Vec<PartName> = after
-        .map(|line| &line.line.kind)
-        .take_while(|kind| !is_root_part(kind))
-        .filter_map(|kind| {
-            if let Kind::Checkpoint(checkpoint) = kind
-                && checkpoint.part.root() == root
-            {
-                checkpoint.part.name()
-            } else {
-                None
-            }
-        })
-        .collect();
-    match parts.iter().find(|name| !written.contains(name)) {
-        Some(missing) => Err(Unusable::PartMissing(*missing)),
-        None => Ok(()),
-    }
+    Starts::of(log).usable(n)
 }
 
 /// The numbers of `log`'s root parts a replay may start at, in order
 /// ([`usable`]).
 #[must_use]
 pub fn start_points(log: &Log) -> Vec<NonZeroU64> {
-    points(log).collect()
-}
-
-/// [`start_points`], each found as it is asked for.
-fn points(log: &Log) -> impl Iterator<Item = NonZeroU64> + '_ {
-    let parts = log
-        .lines
-        .iter()
-        .filter(|line| is_root_part(&line.line.kind));
-    parts.map(|line| line.n).filter(|n| usable(log, *n).is_ok())
+    Starts::of(log).points().collect()
 }
 
 /// Whether no replay of `log` can start: it lacks its process's start, and
 /// holds no root part one may start at.
 #[must_use]
 pub fn startless(log: &Log) -> bool {
-    log.lacks.is_some() && points(log).next().is_none()
+    log.lacks.is_some() && Starts::of(log).points().next().is_none()
 }
 
-/// The numbers of `log`'s lines that name a blob its blobs lack, in
-/// order: only `process` and `returned` lines name any, a `returned`
-/// line's read as its call's answer type. An answer that does not read
-/// as its type names a blob not held, though the loader refuses one.
-fn unheld(log: &Log) -> impl Iterator<Item = NonZeroU64> + '_ {
-    let mut typed: BTreeMap<NonZeroU64, Call> = BTreeMap::new();
-    log.lines.iter().filter_map(move |line| {
-        if let Kind::Typed(Typed(call)) = &line.line.kind {
-            typed.insert(line.n, call.clone());
+/// What a log's pieces say of where a replay may start, taken as they are read.
+#[derive(Default)]
+pub(super) struct Starts {
+    /// Each root part, with the parts it names that are not written yet, before
+    /// the next one.
+    roots: Vec<(NonZeroU64, Vec<PartName>)>,
+    /// Each line that no replay may start at or before, with why.
+    bars: Vec<(NonZeroU64, Unusable)>,
+    /// The blobs held.
+    held: BTreeSet<Hash>,
+    /// The calls not yet answered, whose answers may name blobs.
+    typed: BTreeMap<NonZeroU64, Call>,
+    /// The number of the last line, and those between two lines, each
+    /// stretch's first and the one past its last.
+    last: Option<NonZeroU64>,
+    missing: Vec<(NonZeroU64, NonZeroU64)>,
+}
+
+impl Starts {
+    /// What `log` says.
+    fn of(log: &Log) -> Self {
+        let mut starts = Self {
+            held: log.blobs.keys().copied().collect(),
+            ..Self::default()
+        };
+        for line in &log.lines {
+            starts.line(line);
         }
-        let lacks = !named(&line.line.kind, &typed)
-            .is_ok_and(|hashes| hashes.iter().all(|hash| log.blobs.contains_key(hash)));
-        lacks.then_some(line.n)
-    })
-}
+        starts
+    }
 
-/// Whether a line of `kind` is a root part.
-const fn is_root_part(kind: &Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Checkpoint(Checkpoint {
-            part: Part::Root { .. },
-            ..
-        })
-    )
+    /// Takes the log's next piece.
+    pub(super) fn piece(&mut self, piece: &Piece) {
+        match piece {
+            Piece::Blob(hash, _) => drop(self.held.insert(*hash)),
+            Piece::Line(line) => self.line(line),
+        }
+    }
+
+    /// Takes the log's next line.
+    fn line(&mut self, Numbered { n, line }: &Numbered) {
+        let n = *n;
+        let next = (self.last).map_or(NonZeroU64::MIN, |last| last.saturating_add(1));
+        if n > next {
+            self.missing.push((next, n));
+        }
+        self.last = Some(n);
+        if let Kind::Typed(Typed(call)) = &line.kind {
+            self.typed.insert(n, call.clone());
+        }
+        // An answer that does not read as its call's type names a blob not
+        // held, though the loader refuses one.
+        let held = named(&line.kind, &self.typed)
+            .is_ok_and(|hashes| hashes.iter().all(|hash| self.held.contains(hash)));
+        if !held {
+            self.bars.push((n, Unusable::Unheld(n)));
+        }
+        match &line.kind {
+            Kind::Returned(returned) => drop(self.typed.remove(&returned.call)),
+            Kind::Checkpoint(checkpoint) => {
+                if let Part::Root { parts, .. } = &checkpoint.part {
+                    self.roots.push((n, parts.clone()));
+                } else if let Some((root, unwritten)) = self.roots.last_mut()
+                    && checkpoint.part.root() == Some(*root)
+                {
+                    let written = checkpoint.part.name();
+                    unwritten.retain(|part| Some(*part) != written);
+                }
+            }
+            Kind::Take(Take::Line(stamp)) if is_lost(&self.missing, *stamp) => {
+                let stamp = *stamp;
+                self.bars
+                    .push((n, Unusable::UnheldContent { take: n, stamp }));
+            }
+            _ => {}
+        }
+    }
+
+    /// [`usable`].
+    fn usable(&self, n: NonZeroU64) -> Result<(), Unusable> {
+        let root = self.roots.iter().find(|(root, _)| *root == n);
+        let (_, unwritten) = root.ok_or(Unusable::NoRootPart)?;
+        if let Some(missing) = unwritten.first() {
+            return Err(Unusable::PartMissing(*missing));
+        }
+        let bar = self.bars.iter().find(|(at, _)| *at >= n);
+        bar.map_or(Ok(()), |(_, why)| Err(*why))
+    }
+
+    /// The root parts a replay may start at, each found as it is asked for.
+    pub(super) fn points(&self) -> impl Iterator<Item = NonZeroU64> {
+        let roots = self.roots.iter().map(|(root, _)| *root);
+        roots.filter(|n| self.usable(*n).is_ok())
+    }
 }
 
 #[cfg(test)]

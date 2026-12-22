@@ -44,12 +44,12 @@ use crate::blob::Hash;
 use crate::copying::LOGS;
 use crate::extra::Extra;
 use crate::ids::LogId;
-use crate::line::{Exit, Header, HeaderLine, Kind, Line, VERSION};
+use crate::line::{Exit, Header, HeaderLine, Kind, Line, StopWhy, VERSION};
 use crate::markers::MARKERS;
 
 use check::check;
 pub use dump::{Section, load_dump, load_dump_folder};
-pub use frames::{FramesLog, frames_logs, load_frames, load_recorded, process_of};
+pub use frames::{FramesLog, frames_logs, load_frames, load_recorded, process_of, read_recorded};
 pub use start::{Unusable, start_points, startless, usable};
 
 /// One process's log, loaded.
@@ -91,6 +91,31 @@ pub struct Numbered {
     pub n: NonZeroU64,
     /// The line.
     pub line: Line,
+}
+
+/// A piece of a log read forward ([`read_recorded`]), a blob before the first
+/// line that names it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Piece {
+    /// A blob, whose bytes hash to its name.
+    Blob(Hash, Vec<u8>),
+    /// A line, with the number its process gave it.
+    Line(Numbered),
+}
+
+/// What a log read forward is besides its pieces.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Read {
+    /// Its header.
+    pub header: Header,
+    /// What it lacks after its process's first lines, as [`Log::lacks`].
+    pub lacks: Option<Lacks>,
+    /// Its last line's number.
+    pub last: NonZeroU64,
+    /// Why its recorder stopped, where its last line says so.
+    pub stopped: Option<StopWhy>,
+    /// Whether no replay of it can start ([`startless`]).
+    pub startless: bool,
 }
 
 /// How a log ended.

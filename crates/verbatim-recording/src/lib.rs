@@ -8,10 +8,10 @@
 //! recording's database ([`extra`]), the loader
 //! ([`load`]), what a loaded log's threads ended with, for tests of real
 //! runs ([`closes`]), finalizing the logs once their processes ended ([`finalize`]),
-//! sealing a recording's logs into one file ([`seal`]), the scenario
+//! what they may say of each other ([`pairs`]), the scenario
 //! runner's markers ([`markers`]), and the video's own file ([`video`]).
 //!
-//! Tier: vocabulary, of original code; it builds on every host. Start reading at `Recorder`, then `load`, `finalize` and `seal`.
+//! Tier: vocabulary, of original code; it builds on every host. Start reading at `Recorder`, then `load`, `finalize` and `pairs`.
 //!
 //! - Every process of a recorded run writes its own log through its one recorder, which its start installs (`recorder::install`) and hands to every writer as a `&'static Recorder`; no writer reads a process-wide recorder, and only `recorder::quit`, at a deliberate end, reads the installed one. What does not record is handed `recorder::unrecorded()`, which writes nothing.
 //! - A recorder's life is recording, then stopped, never left. Every stop writes a `stopped` line with why, into the ring, which no disk stops.
@@ -22,7 +22,8 @@
 //! - A recorder hands its sink each line with its number and whether it is an input line, and keeps the place of the thread's last input line in the thread's entry, so a `panic` line names it and a ring copies it into a panic slot. A ring's frames carry the recorder's numbers, so `load::load_dump` checks its own numbering against them. `ring::words` is the crate's one module of hand-written concurrency, the ring's seqlock and panic slots (Dickson, 2026-12-20); nothing else touches a ring's words.
 //! - A ring is copied to files by `copying`, which is how every process of a recorded run records: a copier reads it through a `ring::RingReader`, which can reach no lock a writer takes, so no writer waits for it; and `load::load_frames` takes a log so copied for whole only where its frames run unbroken by the ring's own numbers to a quit's `stopped` line or to the end its parent's rest gives, never by a file's length.
 //! - Where a log begins is one value, `load::Log::lacks`: a log that lacks its process's start, a wrapped ring's or one whose copying began in mid-run, says which lines it lacks. A replay of it starts only at a root part of `load::start_points`, and `load::startless` says that it holds none. A take of a line from before the copying began makes a checkpoint due (`Recorder::begin`).
-//! - Finalizing changes no file. A process that `finalize::started` finds named by another's log and that has none is not recorded, which the account says, as it does of a log that ends early. `seal::seal` orders lines of different processes by the pipes' edges first, so a `receive` is written only after its `send`, then by time, with the process's id breaking a tie.
+//! - A log is read in one way, its frames forward and one at a time, each blob and line given on as it is read: `load::read_recorded` gives them to the seal, which keeps none, and the loaders hold them and then check them. So a log's frames, header and process are checked as it is read, and the rules for its lines, and `pairs::check_pairs` for the messages between processes, wherever a recording is loaded.
+//! - Finalizing changes no file. A process that `finalize::Told` finds named by another's log and that has none is not recorded, which the account says, as it does of a log that ends early.
 //! - Limits: calls `verbatim-ia2` and `verbatim-win32` make below the Windows platform's own methods are not written, each method being one `call` with the facts it read; and the extension kinds (`guest`, `import`, `limit`, `guest_end`) come with the extensions phase's hosts.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -59,11 +60,11 @@ pub use verbatim_recording_line::threads;
 pub mod load;
 pub mod markers;
 pub mod memory;
+pub mod pairs;
 pub use verbatim_windows_calls::raw;
 pub use verbatim_windows_calls::start;
 pub mod recorder;
 pub mod ring;
-pub mod seal;
 pub use verbatim_windows_calls::utf16;
 pub mod video;
 

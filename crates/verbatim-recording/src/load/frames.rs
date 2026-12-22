@@ -6,26 +6,27 @@
 //! the bytes end inside a frame, and before a `gap` line or a text that is no
 //! line.
 
-use std::collections::BTreeMap;
-use std::fs;
-use std::io;
+use std::collections::{BTreeMap, VecDeque};
+use std::fs::{self, File};
+use std::io::{self, BufReader, Seek, SeekFrom};
 use std::num::NonZeroU32;
 use std::path::Path;
+use std::sync::Arc;
 
-use super::dump::{Gaps, load_window, start_lines};
-use super::{LoadError, Log};
-use crate::copying::{RESTS, Rest, Stored, frames_file, rest_file, start_of, stored};
+use super::dump::{Gaps, Held, read_window, start_lines};
+use super::{LoadError, Log, Piece, Read};
+use crate::copying::{RESTS, Rest, Stored, frames_file, rest_file, stored};
 use crate::ids::LogId;
-use crate::line::{Kind, StopWhy, Stopped};
-use crate::ring::{FrameWindow, run};
+use crate::line::{Kind, StopWhy};
+use crate::ring::{Frames, run};
 
-/// What came of a process's frames file.
+/// What came of a process's frames file, its log given as an `L`.
 #[derive(Clone, Debug, PartialEq)]
-pub enum FramesLog {
+pub enum FramesLog<L = Box<Log>> {
     /// Its log.
     Loaded {
         /// The log.
-        log: Box<Log>,
+        log: L,
         /// None where it is whole: its frames run unbroken to the `stopped`
         /// line of a quit, or to the end its rest gives. Otherwise why it ends
         /// early, in words.
@@ -38,31 +39,126 @@ pub enum FramesLog {
     NotRecorded,
 }
 
-/// `bytes` as words, without a last one cut short.
-fn words(bytes: &[u8]) -> Vec<u64> {
-    let (words, _) = bytes.as_chunks::<8>();
-    words.iter().map(|word| u64::from_le_bytes(*word)).collect()
-}
+/// Stretches of files read as one stream, one after another: each a file, the
+/// place to read on from and how many bytes are left.
+struct Laid<F>(VecDeque<(F, u64, u64)>);
 
-/// The place `bytes` after `at`.
-fn past(at: u64, bytes: usize) -> u64 {
-    at.saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX))
+impl<F: io::Read + Seek> io::Read for Laid<F> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        self.0.retain(|(.., left)| *left > 0);
+        let Some((file, at, left)) = self.0.front_mut() else {
+            return Ok(0);
+        };
+        let most = usize::try_from(*left).unwrap_or(usize::MAX);
+        let most = most.min(buffer.len());
+        // The file may be another stretch's too.
+        file.seek(SeekFrom::Start(*at))?;
+        let read = file.read(buffer.get_mut(..most).unwrap_or_default())?;
+        let took = u64::try_from(read).unwrap_or(u64::MAX);
+        *at = at.saturating_add(took);
+        *left = left.saturating_sub(took);
+        Ok(read)
+    }
 }
 
 /// The ring's bytes `file` holds, with `rest`'s laid over them at their own
 /// place; as they are where the rest begins past their end, and none where it
 /// begins before them. A stop's ends them.
-fn laid(file: &Stored<'_>, rest: &Stored<'_>, end: Rest) -> Option<Vec<u8>> {
-    let from = usize::try_from(rest.at.checked_sub(file.at)?).ok()?;
-    let Some((before, _)) = file.ring.split_at_checked(from) else {
-        return Some(file.ring.to_vec());
+fn laid<F: Clone>(file: Stored<F>, rest: Option<(Rest, Stored<F>)>) -> Option<Laid<F>> {
+    let whole = (file.file.clone(), file.from, file.held);
+    let Some((end, rest)) = rest else {
+        return Some(Laid([whole].into()));
     };
+    let before = rest.at.checked_sub(file.at)?;
+    if before > file.held {
+        return Some(Laid([whole].into()));
+    }
+    let past = before.saturating_add(rest.held);
     // Its copier may have gone on after the rest was read.
     let after = match end {
-        Rest::Ended => file.ring.get(from.checked_add(rest.ring.len())?..),
-        Rest::Stopped => None,
+        Rest::Ended => file.held.saturating_sub(past),
+        Rest::Stopped => 0,
     };
-    Some([before, rest.ring, after.unwrap_or_default()].concat())
+    let stretches = [
+        (file.file.clone(), file.from, before),
+        (rest.file, rest.from, rest.held),
+        (file.file, file.from.saturating_add(past), after),
+    ];
+    Some(Laid(stretches.into()))
+}
+
+/// How much of a file is read at once.
+const BUFFER: usize = 1 << 16;
+
+/// Reads `id`'s log from its frames file, `file`, and its rest, where its parent
+/// saved one, at the end it gives: each blob and line is given to `take` as it is
+/// read, and none is kept.
+fn read<F: io::Read + Seek + Clone>(
+    id: LogId,
+    (path, file, rest): (&Path, F, Option<(Rest, F)>),
+    take: impl FnMut(Piece),
+) -> Result<(FramesLog<Read>, Option<Rest>), LoadError> {
+    let image = |why: String| LoadError::Image { log: id, why };
+    let io = |error| LoadError::Io {
+        path: path.to_owned(),
+        error,
+    };
+    let Some(file) = stored(file).map_err(io)?.map_err(image)? else {
+        return Ok((FramesLog::NotRecorded, None));
+    };
+    let (start, None) = run(&file.start) else {
+        return Ok((FramesLog::NotRecorded, None));
+    };
+    let rest = match rest {
+        // One whose bytes did not reach the disk before Windows crashed is none.
+        Some((end, rest)) => (stored(rest).map_err(io)?.ok().flatten()).map(|rest| (end, rest)),
+        None => None,
+    };
+    let end = rest.as_ref().map(|(end, _)| *end);
+    let written = (rest.as_ref()).map(|(_, rest)| rest.at.saturating_add(rest.held));
+    let (at, from_start) = (file.at, file.at == 0);
+    let ring =
+        laid(file, rest).ok_or_else(|| image("its rest begins before its file does".to_owned()))?;
+    let length = (ring.0.iter()).fold(0_u64, |sum, (.., left)| sum.saturating_add(*left));
+    let ring = BufReader::with_capacity(BUFFER, ring);
+    let mut frames = Frames::new(ring, length, from_start.then_some(0));
+    let mut ring = (frames.by_ref()).map(|frame| frame.map_err(io)).peekable();
+    if !from_start && ring.peek().is_none() {
+        return Ok((FramesLog::Empty, end));
+    }
+    let window = (start.as_slice(), ring, from_start);
+    let (log, held, ended) = read_window(id, window, Gaps::EndTheLog, take)?;
+    let held = u64::try_from(held).unwrap_or(u64::MAX);
+    let at = at.saturating_add(held.saturating_mul(8));
+    let short = match (&log.stopped, written) {
+        (Some(StopWhy::Quit), _) => None,
+        (Some(StopWhy::Failed(why)), _) => Some(format!("its recorder failed: {why}")),
+        (None, Some(written)) if at >= written => None,
+        (None, _) => {
+            let why = ended.or(frames.broken);
+            let why = why.unwrap_or_else(|| "nothing holds what its ring had after".to_owned());
+            Some(format!("it ends at {at}: {why}"))
+        }
+    };
+    Ok((FramesLog::Loaded { log, short }, end))
+}
+
+/// The whole log that `read` reads, its lines held to the format's rules.
+fn whole<E>(
+    id: LogId,
+    read: impl FnOnce(&mut dyn FnMut(Piece)) -> Result<(FramesLog<Read>, E), LoadError>,
+) -> Result<(FramesLog, E), LoadError> {
+    let mut held = Held::default();
+    let (log, end) = read(&mut |piece| held.take(piece))?;
+    let log = match log {
+        FramesLog::Loaded { log, short } => FramesLog::Loaded {
+            log: Box::new(held.log(id, log)?),
+            short,
+        },
+        FramesLog::Empty => FramesLog::Empty,
+        FramesLog::NotRecorded => FramesLog::NotRecorded,
+    };
+    Ok((log, end))
 }
 
 /// Loads `id`'s log from its frames file's bytes, `file`, and those of its
@@ -78,88 +174,47 @@ pub fn load_frames(
     file: &[u8],
     rest: Option<(Rest, &[u8])>,
 ) -> Result<FramesLog, LoadError> {
-    match read_frames(id, file, rest)? {
-        Some(read) => log_of(id, read),
-        None => Ok(FramesLog::NotRecorded),
-    }
+    let rest = rest.map(|(end, rest)| (end, io::Cursor::new(rest)));
+    let files = (Path::new(""), io::Cursor::new(file), rest);
+    Ok(whole(id, |take| read(id, files, take))?.0)
 }
 
-/// A process's frames, read from its files, which hold as much again.
-struct Read {
-    window: FrameWindow,
-    /// The place of the first of the ring's bytes held.
-    at: u64,
-    /// Why the frames end, where they are broken.
-    broken: Option<String>,
-    /// The end its parent saved its rest at, and the place its ring was then
-    /// written to.
-    end: Option<(Rest, u64)>,
-}
-
-/// The frames of `file` and `rest`; none where the start was not written.
-fn read_frames(
+/// Reads `id`'s log from its files in the folder `logs`, with the end whose rest
+/// it was read to: a stop's, or else its process's. Each blob and line is given to
+/// `take` as it is read, held to no rule but that the process is its own. One
+/// with no frames file was not recorded.
+///
+/// # Errors
+///
+/// A file cannot be read or is another's, the rest begins before the frames file
+/// does, or a line is another process's.
+pub fn read_recorded(
+    logs: &Path,
     id: LogId,
-    file: &[u8],
-    rest: Option<(Rest, &[u8])>,
-) -> Result<Option<Read>, LoadError> {
-    let image = |why: String| LoadError::Image { log: id, why };
-    let Some(file) = stored(file).map_err(image)? else {
-        return Ok(None);
+    take: impl FnMut(Piece),
+) -> Result<(FramesLog<Read>, Option<Rest>), LoadError> {
+    let path = logs.join(frames_file(id));
+    let Some(file) = opened(&path)? else {
+        return Ok((FramesLog::NotRecorded, None));
     };
-    let start = run(&words(file.start), Some(0));
-    if start.broken.is_some() {
-        return Ok(None);
+    let mut rest = None;
+    // A process that ran on past a stop may have ended before it was sealed.
+    for end in [Rest::Stopped, Rest::Ended] {
+        if rest.is_none() {
+            rest = opened(&logs.join(rest_file(id, end)))?.map(|file| (end, file));
+        }
     }
-    // One whose bytes did not reach the disk before Windows crashed is none.
-    let rest = rest.and_then(|(end, rest)| Some((end, stored(rest).ok().flatten()?)));
-    let stream = match &rest {
-        None => words(file.ring),
-        Some((end, rest)) => words(
-            &laid(&file, rest, *end)
-                .ok_or_else(|| image("its rest begins before its file does".to_owned()))?,
-        ),
-    };
-    let from_start = file.at == 0;
-    let ring = run(&stream, from_start.then_some(0));
-    Ok(Some(Read {
-        window: FrameWindow {
-            start: start.frames,
-            ring: ring.frames,
-            from_start,
-        },
-        at: file.at,
-        broken: ring.broken,
-        end: rest.map(|(end, rest)| (end, past(rest.at, rest.ring.len()))),
-    }))
+    read(id, (&path, file, rest), take)
 }
 
-/// The log `read`'s frames hold.
-fn log_of(id: LogId, read: Read) -> Result<FramesLog, LoadError> {
-    let Read {
-        window,
-        at,
-        broken,
-        end,
-    } = read;
-    if !window.from_start && window.ring.is_empty() {
-        return Ok(FramesLog::Empty);
-    }
-    let (log, held, before) = load_window(id, window, Gaps::EndTheLog)?;
-    let at = past(at, held.saturating_mul(8));
-    let short = match (stopped(&log), end) {
-        (Some(StopWhy::Quit), _) => None,
-        (Some(StopWhy::Failed(why)), _) => Some(format!("its recorder failed: {why}")),
-        (None, Some((_, end))) if at >= end => None,
-        (None, _) => {
-            let why = before.or(broken);
-            let why = why.unwrap_or_else(|| "nothing holds what its ring had after".to_owned());
-            Some(format!("it ends at {at}: {why}"))
-        }
-    };
-    Ok(FramesLog::Loaded {
-        log: Box::new(log),
-        short,
-    })
+/// Loads `id`'s whole log from its files in the folder `logs`, as
+/// [`read_recorded`] reads it.
+///
+/// # Errors
+///
+/// As [`read_recorded`], or a line breaks one of the format's rules.
+pub fn load_recorded(logs: &Path, id: LogId) -> Result<(FramesLog, Option<Rest>), LoadError> {
+    whole(id, |take| read_recorded(logs, id, take))
 }
 
 /// The logs whose frames files the folder `logs` holds, in the order of
@@ -193,41 +248,16 @@ pub fn frames_logs(logs: &Path) -> Result<Vec<LogId>, LoadError> {
     Ok(found)
 }
 
-/// The bytes of the file named `name` in `logs`; none where there is none.
-fn bytes_of(logs: &Path, name: &str) -> Result<Option<Vec<u8>>, LoadError> {
-    let path = logs.join(name);
-    match fs::read(&path) {
-        Ok(bytes) => Ok(Some(bytes)),
+/// The file at `path`; none where there is none.
+fn opened(path: &Path) -> Result<Option<Arc<File>>, LoadError> {
+    match File::open(path) {
+        Ok(file) => Ok(Some(Arc::new(file))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(LoadError::Io { path, error }),
+        Err(error) => Err(LoadError::Io {
+            path: path.to_owned(),
+            error,
+        }),
     }
-}
-
-/// Loads `id`'s log from its files in the folder `logs`, with the end whose rest
-/// it was read to: a stop's, or else its process's. One with no frames file was
-/// not recorded.
-///
-/// # Errors
-///
-/// A file cannot be read, or as [`load_frames`].
-pub fn load_recorded(logs: &Path, id: LogId) -> Result<(FramesLog, Option<Rest>), LoadError> {
-    let Some(file) = bytes_of(logs, &frames_file(id))? else {
-        return Ok((FramesLog::NotRecorded, None));
-    };
-    let mut rest = None;
-    // A process that ran on past a stop may have ended before it was sealed.
-    for end in [Rest::Stopped, Rest::Ended] {
-        if rest.is_none() {
-            rest = bytes_of(logs, &rest_file(id, end))?.map(|bytes| (end, bytes));
-        }
-    }
-    let rest = rest.as_ref().map(|(end, bytes)| (*end, bytes.as_slice()));
-    let read = read_frames(id, &file, rest)?;
-    let end = read.as_ref().and_then(|read| read.end);
-    // Its lines take several times its size.
-    drop(file);
-    let log = read.map_or(Ok(FramesLog::NotRecorded), |read| log_of(id, read))?;
-    Ok((log, end.map(|(end, _)| end)))
 }
 
 /// The process that writes `id`'s log in `logs`, its id and creation time;
@@ -239,32 +269,19 @@ pub fn load_recorded(logs: &Path, id: LogId) -> Result<(FramesLog, Option<Rest>)
 /// not a log's.
 pub fn process_of(logs: &Path, id: LogId) -> Result<Option<(NonZeroU32, u64)>, LoadError> {
     let path = logs.join(frames_file(id));
-    let bytes = match start_of(&path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(LoadError::Io { path, error }),
-    };
-    let start = stored(&bytes).map_err(|why| LoadError::Image { log: id, why })?;
-    let Some(start) = start.map(|file| run(&words(file.start), Some(0))) else {
+    let Some(file) = opened(&path)? else {
         return Ok(None);
     };
-    if start.broken.is_some() {
+    let start = stored(file).map_err(|error| LoadError::Io { path, error })?;
+    let start = start.map_err(|why| LoadError::Image { log: id, why })?;
+    let Some((start, None)) = start.map(|file| run(&file.start)) else {
         return Ok(None);
-    }
-    let (_, lines) = start_lines(id, &start.frames, &mut BTreeMap::new())?;
-    Ok(lines.first().and_then(|(_, line)| {
-        let Kind::Process(process) = &line.kind else {
+    };
+    let (_, lines) = start_lines(id, &start, &mut BTreeMap::new())?;
+    Ok(lines.first().and_then(|line| {
+        let Kind::Process(process) = &line.line.kind else {
             return None;
         };
         Some((process.pid, process.created))
     }))
-}
-
-/// Why `log`'s recorder stopped, where its last line says so.
-fn stopped(log: &Log) -> Option<&StopWhy> {
-    if let Kind::Stopped(Stopped { why }) = &log.lines.last()?.line.kind {
-        Some(why)
-    } else {
-        None
-    }
 }

@@ -1,6 +1,8 @@
 //! Sealing a folder written by the recorder's own writer into its
 //! database, and reading it back into the logs it was sealed from.
 
+mod order;
+
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use verbatim_recording::recorder::route::Route;
@@ -10,13 +12,12 @@ use rusqlite::Connection;
 use verbatim_recording::copying::{LOGS, frames_file};
 use verbatim_recording::files::Disk;
 use verbatim_recording::finalize::finalize;
-use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Exit, Json, Pass};
-use verbatim_recording::load::{Ending, Folder, Lacks, LoadError};
+use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
+use verbatim_recording::line::{Exit, Json, Kind, Pass, Sent};
+use verbatim_recording::load::{Folder, Lacks, LoadError, Piece};
 use verbatim_recording::markers::{Did, MARKERS, Marker, MarkerFault, MarkersError};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _};
-use verbatim_recording::seal::SealError;
 use verbatim_recording::utf16::Utf16;
 use verbatim_recording::video::{VideoEnd, VideoLine, line_text};
 use verbatim_test_temp::TempFolder;
@@ -24,8 +25,8 @@ use verbatim_windows_calls::api::{FilesApi, Recorded};
 
 use crate::write::args_of;
 use crate::{
-    DATABASE, DATABASE_PART, FolderState, LoadDbError, SealFolderError, files, load, print_files,
-    video_of,
+    DATABASE, DATABASE_PART, FolderState, LoadDbError, SealFolderError, SealedFolder, Unsealed,
+    files, load, print_files, video_of,
 };
 
 /// Seals `folder`, whose logs are `logs`, unless it is, and deletes what its database holds: the
@@ -34,13 +35,37 @@ fn seal_folder(folder: &Path, logs: &Folder) -> Result<PathBuf, SealFolderError>
     let io = |(path, error)| SealFolderError::Io { path, error };
     let state = FolderState::of(folder).map_err(|error| io((folder.to_owned(), error)))?;
     let sealed = match state {
-        FolderState::Unsealed(folder) => folder.seal(logs)?,
+        FolderState::Unsealed(folder) => seal(folder, logs, usize::MAX)?,
         FolderState::Sealed(folder) => folder,
     };
     match sealed.delete_sealed().into_iter().next() {
         None => Ok(sealed.database()),
         Some(left) => Err(io(left)),
     }
+}
+
+/// Seals `folder`, given the pieces of `logs`, holding at most `most` of the values
+/// it wrote.
+fn seal(folder: Unsealed, logs: &Folder, most: usize) -> Result<SealedFolder, SealFolderError> {
+    let mut sealing = folder.begin_holding(most)?;
+    for log in &logs.logs {
+        for (hash, bytes) in &log.blobs {
+            sealing.piece(&Piece::Blob(*hash, bytes.to_vec()))?;
+        }
+        for line in &log.lines {
+            sealing.piece(&Piece::Line(line.clone()))?;
+        }
+        sealing.log(log.id, &log.header, log.lacks)?;
+    }
+    folder.seal(sealing)
+}
+
+/// `folder`, which is not sealed.
+fn unsealed(folder: &Path) -> Unsealed {
+    let FolderState::Unsealed(folder) = FolderState::of(folder).unwrap() else {
+        panic!("it is sealed");
+    };
+    folder
 }
 
 fn core(pid: u32) -> LogId {
@@ -236,8 +261,6 @@ fn the_runners_markers_are_sealed_and_printed_at_their_times() {
             .collect::<Vec<_>>()
     );
     // Each marker comes before the first line that is no earlier than it.
-    // The lines' own order is not wholly by time, as finalizing's last line
-    // shows, so only the lines beside each marker are compared.
     let at = |index: usize| printed[index]["t"].as_i64().unwrap();
     let place = |n: usize| {
         printed
@@ -262,8 +285,10 @@ fn the_runners_markers_are_sealed_and_printed_at_their_times() {
     );
 }
 
-/// A folder with an unfinalized log, or with a marker that does not parse
-/// or has no place on the run's clock, is not sealed, and keeps its files.
+/// A folder with no log, an unfinalized one, one whose header is not the first's, a
+/// line that cannot be written, or a marker that does not parse
+/// or has no place on the run's clock, is not sealed, and keeps its files with no
+/// database beside them.
 #[test]
 fn a_folder_that_cannot_be_sealed_keeps_its_files() {
     let folder = TempFolder::new("recording-db-unsealed");
@@ -286,12 +311,33 @@ fn a_folder_that_cannot_be_sealed_keeps_its_files() {
     ));
     assert!(folder.path().join(MARKERS).exists());
     std::fs::remove_file(folder.path().join(MARKERS)).unwrap();
-    logs.logs[0].ending = Ending::Unfinalized;
+    let end = logs.logs[0].lines.pop().unwrap();
     assert!(matches!(
         seal_folder(folder.path(), &logs),
         Err(SealFolderError::Unfinalized(open)) if open == [core(2)]
     ));
+    logs.logs[0].lines.push(end);
+    let mut other = logs.logs[0].clone();
+    other.header.commit = "def".to_owned();
+    logs.logs.push(other);
+    assert!(matches!(
+        seal_folder(folder.path(), &logs),
+        Err(SealFolderError::Headers(log)) if log == core(2)
+    ));
+    // A write that fails when lines are in already.
+    logs.logs.pop();
+    logs.logs[0].lines.last_mut().unwrap().line.t = u64::MAX;
+    assert!(matches!(
+        seal_folder(folder.path(), &logs),
+        Err(SealFolderError::Range { .. })
+    ));
+    logs.logs.clear();
+    assert!(matches!(
+        seal_folder(folder.path(), &logs),
+        Err(SealFolderError::Empty)
+    ));
     assert!(!folder.path().join(DATABASE).exists());
+    assert!(!folder.path().join(DATABASE_PART).exists());
     assert!(folder.path().join(LOGS).join("core-2-1.frames").exists());
 }
 
@@ -372,23 +418,54 @@ fn a_calls_arguments_follow_its_kind() {
     assert_eq!(args(r#"["uia name",1]"#), None);
 }
 
-/// Each line takes its place in the merged order; an order that names a
-/// line no log has, or leaves one out, is a defect the seal refuses.
+/// A value that comes again after the seal let go of those it had written is
+/// stored again, and reads back.
 #[test]
-fn an_order_that_misplaces_a_line_is_refused() {
-    use crate::write::places_of;
-    assert_eq!(
-        places_of(&[2, 1], &[(0, 0), (1, 0), (0, 1)]).unwrap(),
-        [vec![0, 2], vec![1]]
-    );
-    assert!(matches!(
-        places_of(&[2, 1], &[(0, 0), (1, 0), (0, 2)]),
-        Err(SealFolderError::Order)
-    ));
-    assert!(matches!(
-        places_of(&[2, 1], &[(0, 0), (1, 0)]),
-        Err(SealFolderError::Order)
-    ));
+fn a_value_stored_twice_reads_back() {
+    let folder = TempFolder::new("recording-db-again");
+    let logs = recorded_folder(folder.path(), 14);
+    // Room for one short value at a time.
+    let sealed = seal(unsealed(folder.path()), &logs, 100).unwrap();
+    let db = Connection::open(sealed.database()).unwrap();
+    let again = |table: &str, of: &str| -> i64 {
+        let sql = format!("SELECT COUNT(*) - COUNT(DISTINCT {of}) FROM {table}");
+        db.query_row(&sql, [], |row| row.get(0)).unwrap()
+    };
+    assert!(again("kind", "name") > 0);
+    assert_eq!(again("answer", "json"), 1);
+    assert_eq!(load(&sealed.database()).unwrap(), logs);
+}
+
+/// A recording whose processes' messages do not pair is sealed and printed whole,
+/// and whoever loads it is told why it is refused.
+#[test]
+fn a_message_that_does_not_pair_is_refused_as_the_recording_is_loaded() {
+    let folder = TempFolder::new("recording-db-pairs");
+    let mut logs = recorded_folder(folder.path(), 15);
+    let is_clock = |kind: &Kind| matches!(kind, Kind::Clock(_));
+    let lines = &mut logs.logs[0].lines;
+    let clock = lines.iter_mut().find(|line| is_clock(&line.line.kind));
+    // A reader's message, which Core did not send.
+    clock.unwrap().line.kind = Kind::Send(Sent::Pipe(PipePlace {
+        pipe: PipeId {
+            child: LogId::Reader {
+                role: ReaderRole::Outpost,
+                pid: NonZeroU32::new(7).unwrap(),
+                generation: NonZeroU32::MIN,
+                peer: NonZeroU64::MIN,
+            },
+            dir: Dir::ToCore,
+        },
+        place: NonZeroU32::MIN,
+    }));
+    let count = lines.len();
+    let path = seal_folder(folder.path(), &logs).unwrap();
+    assert!(!folder.path().join(LOGS).exists());
+    assert_eq!(printed(&path).len(), count);
+    let refused = load(&path).unwrap_err();
+    assert!(matches!(refused, LoadDbError::Pairs(_)), "{refused:?}");
+    let why = "a pipe's line written by neither of its ends";
+    assert!(refused.to_string().contains(why), "{refused}");
 }
 
 /// A video whose last line a crash cut is sealed with the cut's length,
@@ -464,8 +541,7 @@ fn a_misnamed_blob_or_log_fails_the_load() {
     assert!(log.starts_with("log, row nobody-1: "), "{log}");
 }
 
-/// The view of the lines is printed one JSON object a line, in the merged
-/// order, a line for each of the view's rows, with every column named.
+/// The view of the lines is printed one JSON object a line, by time, a line for each of the view's rows, with every column named.
 #[test]
 fn the_lines_view_prints_a_json_object_a_line() {
     let folder = TempFolder::new("recording-db-print");
@@ -477,14 +553,10 @@ fn the_lines_view_prints_a_json_object_a_line() {
         .query_row("SELECT COUNT(*) FROM lines", [], |row| row.get(0))
         .unwrap();
     assert_eq!(i64::try_from(printed.len()).unwrap(), rows);
-    let places: Vec<i64> = printed
-        .iter()
-        .map(|line| line["place"].as_i64().unwrap())
-        .collect();
-    assert_eq!(places, (0..rows).collect::<Vec<_>>());
+    let times = printed.iter().map(|line| line["t"].as_i64().unwrap());
+    assert!(times.is_sorted(), "{printed:?}");
     let columns = [
-        "place", "process", "n", "thread", "t", "kind", "call", "content", "inputs", "answer",
-        "answers",
+        "process", "n", "thread", "t", "kind", "call", "content", "inputs", "answer", "answers",
     ];
     for line in &printed {
         let mut keys: Vec<&str> = line
@@ -521,13 +593,13 @@ fn a_refused_seal_says_why() {
         "not finalized, so not sealed: core-3-1 core-4-1"
     );
     assert_eq!(
-        SealFolderError::Order.to_string(),
-        "the sealed order does not place each line of the folder once, a defect"
+        SealFolderError::Headers(core(3)).to_string(),
+        "core-3-1's header differs from the recording's"
     );
     let path = Path::new("C:\\run\\notes.txt");
     let refusals = [
         SealFolderError::Load(LoadError::Stray(path.to_owned())),
-        SealFolderError::Seal(SealError::Empty),
+        SealFolderError::Empty,
         SealFolderError::Database(rusqlite::Error::QueryReturnedNoRows),
         SealFolderError::Shape {
             log: core(5),

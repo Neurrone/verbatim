@@ -15,6 +15,7 @@ use verbatim_recording::ids::{LogId, ThreadNo};
 use verbatim_recording::line::{Line, Origin, assemble, key_of};
 use verbatim_recording::load::{Folder, Lacks, LoadError, load_sealed_log, sealed_header};
 use verbatim_recording::markers::{Marker, PlacedMarker};
+use verbatim_recording::pairs::{PairError, check_pairs};
 use verbatim_recording::video::{Video, VideoLine};
 
 /// Why a sealed database could not be read.
@@ -24,6 +25,8 @@ pub enum LoadDbError {
     Database(rusqlite::Error),
     /// Its header, or a log built from its rows, broke the loader's rules.
     Load(LoadError),
+    /// The messages between its processes do not pair.
+    Pairs(PairError),
     /// A row does not parse.
     Row {
         /// Its table.
@@ -49,6 +52,7 @@ impl fmt::Display for LoadDbError {
         match self {
             Self::Database(error) => write!(f, "the database: {error}"),
             Self::Load(error) => error.fmt(f),
+            Self::Pairs(error) => error.fmt(f),
             Self::Row { table, row, why } => write!(f, "{table}, row {row}: {why}"),
             Self::Folder { path, error } => write!(f, "{}: {error}", path.display()),
             Self::Out(error) => write!(f, "writing the lines: {error}"),
@@ -106,8 +110,8 @@ ORDER BY line.n
 ///
 /// # Errors
 ///
-/// The database cannot be read, a row does not parse, or a log breaks one
-/// of the loader's rules.
+/// The database cannot be read, a row does not parse, a log breaks one
+/// of the loader's rules, or the messages between the processes do not pair.
 pub fn load(path: &Path) -> Result<Folder, LoadDbError> {
     let db = open(path)?;
     let headers: Vec<String> = db
@@ -193,7 +197,9 @@ pub fn load(path: &Path) -> Result<Folder, LoadDbError> {
         logs.push(log);
     }
     logs.sort_by_key(|log| log.id);
-    Ok(Folder { logs })
+    let folder = Folder { logs };
+    check_pairs(&folder).map_err(LoadDbError::Pairs)?;
+    Ok(folder)
 }
 
 /// What the log numbered `number`, `id`'s, lacks; none where it has no row.
@@ -361,14 +367,14 @@ fn print_marker(placed: &PlacedMarker, out: &mut dyn Write) -> Result<(), LoadDb
         why: error.to_string(),
     })?;
     let line = format!(
-        "{{\"place\":null,\"process\":null,\"n\":null,\"thread\":null,\"t\":{},\"kind\":\"marker\",\"call\":null,\"content\":{content},\"inputs\":null,\"answer\":null,\"answers\":null}}\n",
+        "{{\"process\":null,\"n\":null,\"thread\":null,\"t\":{},\"kind\":\"marker\",\"call\":null,\"content\":{content},\"inputs\":null,\"answer\":null,\"answers\":null}}\n",
         placed.t
     );
     out.write_all(line.as_bytes()).map_err(LoadDbError::Out)
 }
 
 /// Writes the view `lines` of the sealed recording at `path` into `out`,
-/// one JSON object a line, in the merged order, for jq, with the runner's
+/// one JSON object a line, by time, for jq, with the runner's
 /// markers among them by time: each before the first line that is no
 /// earlier than it, with a line's columns and the kind `marker`.
 ///
@@ -378,7 +384,7 @@ fn print_marker(placed: &PlacedMarker, out: &mut dyn Write) -> Result<(), LoadDb
 pub fn print_lines(path: &Path, out: &mut dyn Write) -> Result<(), LoadDbError> {
     let db = open(path)?;
     let mut query = db.prepare(
-        "SELECT place, process, n, thread, t, kind, call, content, inputs, answer, answers \
+        "SELECT process, n, thread, t, kind, call, content, inputs, answer, answers \
          FROM lines",
     )?;
     let mut rows = query.query([])?;
@@ -396,25 +402,24 @@ pub fn print_lines(path: &Path, out: &mut dyn Write) -> Result<(), LoadDbError> 
     let json = |value: Option<String>| value.unwrap_or_else(|| "null".to_owned());
     let number = |value: Option<i64>| value.map_or_else(|| "null".to_owned(), |n| n.to_string());
     while let Some(row) = rows.next()? {
-        let t: i64 = row.get(4)?;
+        let t: i64 = row.get(3)?;
         while let Some(marker) =
             markers.next_if(|marker| i64::try_from(marker.t).is_ok_and(|at| at <= t))
         {
             print_marker(&marker, out)?;
         }
         let line = format!(
-            "{{\"place\":{},\"process\":{},\"n\":{},\"thread\":{},\"t\":{},\"kind\":{},\"call\":{},\"content\":{},\"inputs\":{},\"answer\":{},\"answers\":{}}}\n",
-            row.get::<_, i64>(0)?,
-            text(row.get(1)?)?,
-            row.get::<_, i64>(2)?,
-            number(row.get(3)?),
+            "{{\"process\":{},\"n\":{},\"thread\":{},\"t\":{},\"kind\":{},\"call\":{},\"content\":{},\"inputs\":{},\"answer\":{},\"answers\":{}}}\n",
+            text(row.get(0)?)?,
+            row.get::<_, i64>(1)?,
+            number(row.get(2)?),
             t,
+            text(row.get(4)?)?,
             text(row.get(5)?)?,
-            text(row.get(6)?)?,
+            json(row.get(6)?),
             json(row.get(7)?),
             json(row.get(8)?),
-            json(row.get(9)?),
-            number(row.get(10)?),
+            number(row.get(9)?),
         );
         out.write_all(line.as_bytes()).map_err(LoadDbError::Out)?;
     }

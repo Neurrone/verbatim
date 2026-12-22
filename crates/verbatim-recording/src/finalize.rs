@@ -1,7 +1,8 @@
 //! Finalizing a recording's logs once their processes ended: the last lines of
 //! each, a `cut` where it is short and an `end` with its process's exit code
-//! ([`finalize`]). They are added to the loaded log alone, and no file is
-//! changed, so a finalizing that ended half way runs again.
+//! ([`last_lines`]), and what the logs tell of each other's processes, which it
+//! takes ([`Told`]). No log's file is changed, so a finalizing that ended half way
+//! runs again.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -33,58 +34,162 @@ pub struct Recorded {
 #[must_use]
 pub fn finalize(recorded: Recorded, exit: Exit, now: u64) -> Recorded {
     let Recorded { mut log, short } = recorded;
-    let quits = |line: &Numbered| matches!(line.line.kind, Kind::Stopped(_));
-    let quit = Kind::Stopped(Stopped { why: StopWhy::Quit });
-    let exit = match exit {
-        Exit::RanOn if log.lines.iter().any(|line| line.line.kind == quit) => Exit::Unknown,
-        exit @ (Exit::Code(_) | Exit::Unknown | Exit::RanOn) => exit,
-    };
-    let short = short.or_else(|| {
-        (exit == Exit::Code(0) && !log.lines.iter().any(quits))
-            .then(|| "its process ended with code 0, and no line says that it quit".to_owned())
+    let last = log.lines.last();
+    let n = last.map_or(NonZeroU64::MIN, |last| last.n);
+    let stopped = last.and_then(|last| match &last.line.kind {
+        Kind::Stopped(Stopped { why }) => Some(why),
+        _ => None,
     });
-    let cut = short.clone().map(|why| Kind::Cut(Cut { why }));
-    for kind in cut.into_iter().chain([Kind::End(End { exit })]) {
-        let last = log.lines.last().map_or(NonZeroU64::MIN, |line| line.n);
-        log.lines.push(Numbered {
-            n: last.saturating_add(1),
-            line: Line {
-                p: log.id,
-                th: Origin::Finalizer,
-                t: now,
-                kind,
-            },
-        });
-    }
+    let (lines, exit, short) = last_lines((log.id, n, stopped), short, exit, now);
+    log.lines.extend(lines);
     log.ending = Ending::Finalized { exit };
     Recorded { log, short }
 }
 
-/// Every process `logs` say was started, by the log it writes: the guardian,
-/// each Core its `generation` lines start, and each reader whose launch a Core's
-/// log tells ([`launched`]) or that Core wrote a message to. A start in mid-run
-/// tells each reader that runs that it records, a line of Core's whether or not
-/// the reader's pipe takes it, so one that ended before it recorded is named too.
+/// The lines [`finalize`] adds to the log `id`, whose last line is numbered `last`
+/// and says why it `stopped`, where it does, with its exit and why it is short.
 #[must_use]
-pub fn started<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeSet<LogId> {
-    let mut started = BTreeSet::from([LogId::Guardian]);
-    for log in logs {
-        for numbered in &log.lines {
-            match (log.id, &numbered.line.kind) {
-                (LogId::Guardian, &Kind::Generation(GenerationLine::Start { n, pid, .. })) => {
-                    started.insert(LogId::Core { pid, generation: n });
-                }
-                (LogId::Core { generation, .. }, Kind::Send(Sent::Hand { item, .. })) => {
-                    started.extend(launched(generation, item.text()));
-                }
-                (LogId::Core { .. }, Kind::Send(Sent::Pipe(at))) => {
-                    started.insert(at.pipe.child);
-                }
-                _ => {}
+pub fn last_lines(
+    (id, last, stopped): (LogId, NonZeroU64, Option<&StopWhy>),
+    short: Option<String>,
+    exit: Exit,
+    now: u64,
+) -> (Vec<Numbered>, Exit, Option<String>) {
+    let exit = match exit {
+        Exit::RanOn if stopped == Some(&StopWhy::Quit) => Exit::Unknown,
+        exit @ (Exit::Code(_) | Exit::Unknown | Exit::RanOn) => exit,
+    };
+    let short = short.or_else(|| {
+        (exit == Exit::Code(0) && stopped.is_none())
+            .then(|| "its process ended with code 0, and no line says that it quit".to_owned())
+    });
+    let cut = short.clone().map(|why| Kind::Cut(Cut { why }));
+    let mut n = last;
+    let lines = cut
+        .into_iter()
+        .chain([Kind::End(End { exit })])
+        .map(|kind| {
+            n = n.saturating_add(1);
+            let line = Line {
+                p: id,
+                th: Origin::Finalizer,
+                t: now,
+                kind,
+            };
+            Numbered { n, line }
+        });
+    (lines.collect(), exit, short)
+}
+
+/// What a recording's logs tell of its processes, taken a line at a time: those
+/// that were started, and the exit codes they hold.
+#[derive(Debug, Default)]
+pub struct Told {
+    started: BTreeSet<LogId>,
+    codes: BTreeMap<(NonZeroU32, u64), u32>,
+    /// Each Core's process calls not yet answered, by their lines' numbers.
+    calls: BTreeMap<(LogId, NonZeroU64), ProcessCall>,
+    /// Each process a Core opened: its id, and its creation time once read.
+    opened: BTreeMap<(LogId, ObjectId), (NonZeroU32, Option<u64>)>,
+}
+
+impl Told {
+    /// What `logs` tell.
+    #[must_use]
+    pub fn of<'a>(logs: impl Iterator<Item = &'a Log>) -> Self {
+        let mut told = Self::default();
+        logs.flat_map(|log| &log.lines)
+            .for_each(|line| told.line(line));
+        told
+    }
+
+    /// Every process the logs say was started, by the log it writes: the guardian,
+    /// each Core its `generation` lines start, and each reader whose launch a Core's
+    /// log tells ([`launched`]) or that Core wrote a message to. A start in mid-run
+    /// tells each reader that runs that it records, a line of Core's whether or not
+    /// the reader's pipe takes it, so one that ended before it recorded is named too.
+    pub fn started(&self) -> impl Iterator<Item = LogId> {
+        [LogId::Guardian]
+            .into_iter()
+            .chain(self.started.iter().copied())
+    }
+
+    /// The exit codes the logs hold, by process id and creation time, so that a
+    /// reused id is never taken for another process: the guardian's `exit`
+    /// lines for Core and the processes left at a generation's end, and Core's
+    /// own reads of its readers' exits, each the `open` of a process by its id
+    /// followed by the `created` and `exit_code` calls on the process it
+    /// opened. A code or creation
+    /// time whose read failed is no code: that process's end stays unknown.
+    #[must_use]
+    pub const fn exit_codes(&self) -> &BTreeMap<(NonZeroU32, u64), u32> {
+        &self.codes
+    }
+
+    /// Takes the next line of a log.
+    pub fn line(&mut self, Numbered { n, line }: &Numbered) {
+        match (line.p, &line.kind) {
+            (LogId::Guardian, &Kind::Generation(GenerationLine::Start { n, pid, .. })) => {
+                self.started.insert(LogId::Core { pid, generation: n });
             }
+            (
+                LogId::Guardian,
+                &Kind::Exit(ExitLine {
+                    pid,
+                    created: Got::Read(created),
+                    code: Got::Read(code),
+                }),
+            ) => {
+                self.codes.insert((pid, created), code);
+            }
+            (LogId::Core { generation, .. }, Kind::Send(Sent::Hand { item, .. })) => {
+                self.started.extend(launched(generation, item.text()));
+            }
+            (LogId::Core { .. }, Kind::Send(Sent::Pipe(at))) => {
+                self.started.insert(at.pipe.child);
+            }
+            (LogId::Core { .. }, Kind::Typed(Typed(Call::Process(call)))) => {
+                self.calls.insert((line.p, *n), call.clone());
+            }
+            (LogId::Core { .. }, Kind::Returned(Returned { call, answer })) => {
+                if let Some(call) = self.calls.remove(&(line.p, *call)) {
+                    self.answered(line.p, &call, answer.text());
+                }
+            }
+            _ => {}
         }
     }
-    started
+
+    /// Takes the answer `text` to the process call `call` of `core`.
+    fn answered(&mut self, core: LogId, call: &ProcessCall, text: &str) {
+        match call {
+            ProcessCall::Open { pid } => {
+                if let Ok(Ok(process)) = serde_json::from_str::<Result<ObjectId, i32>>(text) {
+                    let pid = NonZeroU32::from(*pid);
+                    self.opened.insert((core, process), (pid, None));
+                }
+            }
+            ProcessCall::Created { process } => {
+                if let (Some((_, created)), Ok(Ok(at))) = (
+                    self.opened.get_mut(&(core, *process)),
+                    serde_json::from_str::<Result<u64, i32>>(text),
+                ) {
+                    *created = Some(at);
+                }
+            }
+            ProcessCall::ExitCode { process } => {
+                if let (Some(&(pid, Some(created))), Ok(Ok(code))) = (
+                    self.opened.get(&(core, *process)),
+                    serde_json::from_str::<Result<u32, i32>>(text),
+                ) {
+                    self.codes.insert((pid, created), code);
+                }
+            }
+            ProcessCall::Image { .. }
+            | ProcessCall::HasExited { .. }
+            | ProcessCall::Integrity { .. } => {}
+        }
+    }
 }
 
 /// The reader whose launch the hand-off `text` tells the Core of `generation`
@@ -120,118 +225,4 @@ pub fn launched(generation: NonZeroU32, text: &str) -> Option<LogId> {
         generation,
         peer,
     })
-}
-
-/// The exit codes `logs` hold, by process id and creation time, so that a
-/// reused id is never taken for another process: the guardian's `exit`
-/// lines for Core and the processes left at a generation's end, and Core's
-/// own reads of its readers' exits, each the `open` of a process by its id
-/// followed by the `created` and `exit_code` calls on the process it
-/// opened. A code or creation
-/// time whose read failed is no code: that process's end stays unknown.
-#[must_use]
-pub fn exit_codes<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeMap<(NonZeroU32, u64), u32> {
-    let mut codes = BTreeMap::new();
-    for log in logs {
-        match log.id {
-            LogId::Guardian => guardian_exits(log, &mut codes),
-            LogId::Core { .. } => core_exits(log, &mut codes),
-            LogId::Reader { .. } => {}
-        }
-    }
-    codes
-}
-
-/// The guardian's `exit` lines whose id, creation time and code were read.
-fn guardian_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
-    for numbered in &log.lines {
-        if let Kind::Exit(ExitLine {
-            pid,
-            created: Got::Read(created),
-            code: Got::Read(code),
-        }) = numbered.line.kind
-        {
-            codes.insert((pid, created), code);
-        }
-    }
-}
-
-/// Core's process calls, followed by the process each `open` answered:
-/// its id from the `open`, its creation time and its exit code from the
-/// calls made on it, each answer found by its call's line number.
-fn core_exits(log: &Log, codes: &mut BTreeMap<(NonZeroU32, u64), u32>) {
-    let mut calls: BTreeMap<NonZeroU64, &ProcessCall> = BTreeMap::new();
-    // Each opened process: its id, and its creation time once read.
-    let mut opened: BTreeMap<ObjectId, (NonZeroU32, Option<u64>)> = BTreeMap::new();
-    for numbered in &log.lines {
-        match &numbered.line.kind {
-            Kind::Typed(Typed(Call::Process(call))) => {
-                calls.insert(numbered.n, call);
-            }
-            Kind::Returned(Returned { call, answer }) => {
-                let Some(call) = calls.remove(call) else {
-                    continue;
-                };
-                let text = answer.text();
-                match call {
-                    ProcessCall::Open { pid } => {
-                        if let Ok(Ok(process)) = serde_json::from_str::<Result<ObjectId, i32>>(text)
-                        {
-                            opened.insert(process, (NonZeroU32::from(*pid), None));
-                        }
-                    }
-                    ProcessCall::Created { process } => {
-                        if let (Some((_, created)), Ok(Ok(at))) = (
-                            opened.get_mut(process),
-                            serde_json::from_str::<Result<u64, i32>>(text),
-                        ) {
-                            *created = Some(at);
-                        }
-                    }
-                    ProcessCall::ExitCode { process } => {
-                        if let (Some(&(pid, Some(created))), Ok(Ok(code))) = (
-                            opened.get(process),
-                            serde_json::from_str::<Result<u32, i32>>(text),
-                        ) {
-                            codes.insert((pid, created), code);
-                        }
-                    }
-                    ProcessCall::Image { .. }
-                    | ProcessCall::HasExited { .. }
-                    | ProcessCall::Integrity { .. } => {}
-                }
-            }
-            Kind::Typed(_)
-            | Kind::Process(_)
-            | Kind::Thread(_)
-            | Kind::Call(_)
-            | Kind::Answer(_)
-            | Kind::Send(_)
-            | Kind::Take(_)
-            | Kind::Receive(_)
-            | Kind::Clock(_)
-            | Kind::Panic(_)
-            | Kind::Gap(_)
-            | Kind::Stopped(_)
-            | Kind::Cut(_)
-            | Kind::End(_)
-            | Kind::Key(_)
-            | Kind::Speech(_)
-            | Kind::Synth(_)
-            | Kind::Device(_)
-            | Kind::Pass(_)
-            | Kind::Generation(_)
-            | Kind::Exit(_)
-            | Kind::Copy(_)
-            | Kind::Release(_)
-            | Kind::Delivered(_)
-            | Kind::Refused(_)
-            | Kind::Unwritten(_)
-            | Kind::Halt(_)
-            | Kind::Due(_)
-            | Kind::Ended(_)
-            | Kind::Over(_)
-            | Kind::Checkpoint(_) => {}
-        }
-    }
 }

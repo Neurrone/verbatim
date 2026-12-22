@@ -23,7 +23,7 @@ The recording's folder holds a folder `logs`, with `<log>.frames` for each proce
 - **The loader** lays the rest over the file and reads forward by each frame's length. A torn last frame is dropped. A gap between file and rest, a malformed frame, a number that does not follow the last, or a `gap` line ends the log there.
 - **A log is whole** only if its frames run unbroken, by the ring's own numbers, to a quit's `stopped` line or to the end its rest gives. A file's length proves nothing.
 
-**Sealing a log that begins or ends in mid-run.** Processes begin and end recording at slightly different moments, so sealing accepts exactly these irregularities, and any other is an error:
+**Loading a log that begins or ends in mid-run.** Processes begin and end recording at slightly different moments, so the loader of a sealed recording accepts exactly these irregularities, and refuses the recording for any other:
 
 - The database's table `lacks` says where a log begins: the first line it lacks and how many. It is written out, not worked out, since a row that went missing would look like lines never copied.
 - A message received but never sent is accepted where its place on the pipe is above the last one in a sender's log that was cut, or in Core's that ended at a stop; where it went from a reader to Core before the reader's log began; and where the sender has no log at all, which is named as not recorded.
@@ -48,7 +48,7 @@ What this cannot catch is a `send` lost at the very end of a cut log, or between
 
 ## Starting
 
-Core asks the guardian, which makes the folder and starts the recording process. Once that is ready, Core begins its own copying, then its sound file if the video runs, then tells each reader, and answers the client. Core reads where its copying begins before it tells any reader, and sealing relies on that order.
+Core asks the guardian, which makes the folder and starts the recording process. Once that is ready, Core begins its own copying, then its sound file if the video runs, then tells each reader, and answers the client. Core reads where its copying begins before it tells any reader, and the loader relies on that order.
 
 - **Copying begins at the newest frame.** The process posts itself an item behind all that waits, and taking it makes a checkpoint due, which an idle process writes at once. The log is recorded in full before that, but replays only from there; a stop that comes sooner says so.
 - **An item from before the start** that is taken after the checkpoint would have no content in the recording. So a take of an item older than the file's first line makes one more checkpoint due.

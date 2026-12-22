@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use rusqlite::{Transaction, params};
+use rusqlite::{Connection, params};
 use verbatim_recording::extra::{CrashDump, Extra};
 use verbatim_recording::load::{Entry, LoadError, Named};
 
@@ -71,9 +71,9 @@ pub(crate) fn found(folder: &Path) -> Result<Vec<ListedFile>, SealFolderError> {
 }
 
 /// Writes `files` into the table.
-pub(crate) fn write(tx: &Transaction<'_>, files: &[ListedFile]) -> Result<(), SealFolderError> {
+pub(crate) fn write(db: &Connection, files: &[ListedFile]) -> Result<(), SealFolderError> {
     for file in files {
-        tx.execute(
+        db.execute(
             "INSERT INTO file (name, kind, process, t, bytes) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 file.name,

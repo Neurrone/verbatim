@@ -12,12 +12,14 @@ use std::fs;
 use std::num::NonZeroU64;
 use std::path::Path;
 
-use super::check::check;
-use super::{Cuts, Lacks, LoadError, Log, header_of};
+use super::check::{check, foreign};
+use super::start::Starts;
+use super::{Cuts, Lacks, LoadError, Log, Numbered, Piece, Read, header_of};
+use crate::blob::Hash;
 use crate::dump::{CopyRecord, DUMP_FILE, DumpRecord, SectionRecord, ring_file};
 use crate::ids::LogId;
-use crate::line::{Header, Kind, Line};
-use crate::ring::{Frame, FrameKind, FrameWindow, parse, unbegun};
+use crate::line::{Header, Kind, Line, Stopped};
+use crate::ring::{Frame, FrameKind, parse, unbegun};
 
 /// What a `gap` line in the ring, or a frame whose text is no line, does to
 /// its log.
@@ -101,47 +103,120 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Log, LoadError> {
     };
     let words: Vec<u64> = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
     let window = parse(&words).map_err(image_error)?;
-    load_window(id, window, Gaps::Kept).map(|(log, ..)| log)
+    let ring = window.ring.into_iter().map(Ok);
+    let mut held = Held::default();
+    let window = (window.start.as_slice(), ring, window.from_start);
+    let (read, ..) = read_window(id, window, Gaps::Kept, |piece| held.take(piece))?;
+    held.log(id, read)
 }
 
-/// Loads `id`'s log from the frames of `window`, each dropped once read, since a
-/// long recording's are hundreds of MiB: the log, how many words of the ring's
-/// frames it holds, and why it ends early, where `gaps` has something end it.
+/// The pieces of a log, held to load it whole.
+#[derive(Default)]
+pub(super) struct Held {
+    store: BTreeMap<Hash, Vec<u8>>,
+    lines: Vec<Line>,
+    /// The lines' numbers.
+    framed: Vec<NonZeroU64>,
+}
+
+impl Held {
+    /// Takes the next piece.
+    pub(super) fn take(&mut self, piece: Piece) {
+        match piece {
+            Piece::Blob(hash, bytes) => drop(self.store.insert(hash, bytes)),
+            Piece::Line(Numbered { n, line }) => {
+                self.framed.push(n);
+                self.lines.push(line);
+            }
+        }
+    }
+
+    /// `id`'s log, which `read` tells of, its lines held to the format's rules.
+    pub(super) fn log(self, id: LogId, read: Read) -> Result<Log, LoadError> {
+        let store = (&self.store, Cuts::Kept);
+        let log = check(id, read.header, read.lacks, self.lines, store)?;
+        for (numbered, framed) in log.lines.iter().zip(self.framed) {
+            if framed != numbered.n {
+                return Err(LoadError::Rule {
+                    log: id,
+                    n: numbered.n,
+                    why: format!("the ring numbered this line {framed}"),
+                });
+            }
+        }
+        Ok(log)
+    }
+}
+
+/// Reads `id`'s log from its frames, those of its `start` region and then of its
+/// `ring`, from the ring's first or not as `from_start` says, and gives `take`
+/// each blob and line as it is read: what the log is besides, how many words
+/// of the ring's frames it holds, and why it ends early, where `gaps` has
+/// something end it.
 ///
 /// # Errors
 ///
-/// As [`load_dump`], from its frames on.
-pub(super) fn load_window(
+/// As [`load_dump`], from its frames on, but for the format's rules.
+pub(super) fn read_window(
     id: LogId,
-    window: FrameWindow,
+    (start, ring, from_start): (
+        &[Frame],
+        impl Iterator<Item = Result<Frame, LoadError>>,
+        bool,
+    ),
     gaps: Gaps,
-) -> Result<(Log, usize, Option<String>), LoadError> {
+    mut take: impl FnMut(Piece),
+) -> Result<(Read, usize, Option<String>), LoadError> {
     let image_error = |why: String| LoadError::Image { log: id, why };
     let mut ended = None;
     let mut store = BTreeMap::new();
-    let (header, start) = start_lines(id, &window.start, &mut store)?;
-    let (mut expected, mut lines): (Vec<_>, Vec<_>) = start.into_iter().unzip();
-    let last = expected.last().map_or(0, |n: &NonZeroU64| n.get());
+    let mut starts = (!from_start).then(Starts::default);
+    let (header, lines) = start_lines(id, start, &mut store)?;
+    let last = lines.last().map_or(NonZeroU64::MIN, |line| line.n);
+    let mut read = Read {
+        header,
+        lacks: None,
+        last,
+        stopped: None,
+        startless: false,
+    };
+    let mut give = |read: &mut Read, piece: Piece| {
+        if let Some(starts) = &mut starts {
+            starts.piece(&piece);
+        }
+        if let Piece::Line(line) = &piece {
+            read.last = line.n;
+            read.stopped = match &line.line.kind {
+                Kind::Stopped(Stopped { why }) => Some(why.clone()),
+                _ => None,
+            };
+        }
+        take(piece);
+    };
+    let blobs = store.into_iter();
+    blobs.for_each(|(hash, bytes)| give(&mut read, Piece::Blob(hash, bytes)));
+    let lines = lines.into_iter();
+    lines.for_each(|line| give(&mut read, Piece::Line(line)));
     let mut held = 0_usize;
     // The number of the last line written before the window's first
     // frame, which the frame says: a line's is the one before its own and
     // the lines its `gap` counts, a blob's the one it names.
     let mut before: Option<u64> = None;
-    for frame in window.ring {
-        let newest = expected.last().map(|n| n.get()).filter(|n| *n > last);
+    for frame in ring {
+        let frame = frame?;
+        let newest = Some(read.last).filter(|newest| *newest > last);
         match frame.kind {
             FrameKind::Blob { hash, after } => {
-                if newest.is_some_and(|newest| newest != after) {
+                if let Some(newest) = newest.filter(|newest| newest.get() != after) {
                     return Err(image_error(format!(
-                        "a blob frame after line {after} follows line {}",
-                        newest.unwrap_or(0)
+                        "a blob frame after line {after} follows line {newest}"
                     )));
                 }
                 before.get_or_insert(after);
-                store.insert(hash, frame.bytes);
+                give(&mut read, Piece::Blob(hash, frame.bytes));
             }
             FrameKind::Line(n) => {
-                if newest.is_some_and(|newest| newest >= n.get()) || n.get() <= last {
+                if n <= read.last {
                     return Err(image_error(format!("line {n} comes after a later line")));
                 }
                 let line = line(id, &frame.bytes, n);
@@ -161,8 +236,7 @@ pub(super) fn load_window(
                     ended = Some(why);
                     break;
                 }
-                expected.push(n);
-                lines.push(line?);
+                give(&mut read, Piece::Line(own(id, n, line?)?));
             }
             FrameKind::Header => {
                 return Err(image_error("a header in the ring".to_owned()));
@@ -170,28 +244,27 @@ pub(super) fn load_window(
         }
         held = held.saturating_add(frame.words);
     }
-    let lacks = if window.from_start {
-        None
-    } else {
-        let count = before.unwrap_or(last).checked_sub(last).ok_or_else(|| {
+    if let Some(starts) = starts {
+        let count = before.unwrap_or(last.get()).checked_sub(last.get());
+        let count = count.ok_or_else(|| {
             image_error(format!(
                 "the window begins before the start region's line {last}"
             ))
         })?;
-        let first = NonZeroU64::MIN.saturating_add(last);
-        Some(Lacks { first, count })
-    };
-    let log = check(id, header, lacks, lines, (&store, Cuts::Kept))?;
-    for (numbered, expected) in log.lines.iter().zip(expected) {
-        if expected != numbered.n {
-            return Err(LoadError::Rule {
-                log: id,
-                n: numbered.n,
-                why: format!("the ring numbered this line {expected}"),
-            });
-        }
+        let first = last.saturating_add(1);
+        read.lacks = Some(Lacks { first, count });
+        read.startless = starts.points().next().is_none();
     }
-    Ok((log, held, ended))
+    Ok((read, held, ended))
+}
+
+/// Line `n` of `id`'s log, refused where it is another process's.
+fn own(id: LogId, n: NonZeroU64, line: Line) -> Result<Numbered, LoadError> {
+    if line.p == id {
+        return Ok(Numbered { n, line });
+    }
+    let why = foreign(id, line.p);
+    Err(LoadError::Rule { log: id, n, why })
 }
 
 /// The start region's header and numbered lines, its blobs put in
@@ -199,14 +272,14 @@ pub(super) fn load_window(
 pub(super) fn start_lines(
     id: LogId,
     frames: &[Frame],
-    store: &mut BTreeMap<crate::blob::Hash, Vec<u8>>,
-) -> Result<(Header, Vec<(NonZeroU64, Line)>), LoadError> {
+    store: &mut BTreeMap<Hash, Vec<u8>>,
+) -> Result<(Header, Vec<Numbered>), LoadError> {
     let image_error = |why: &str| LoadError::Image {
         log: id,
         why: why.to_owned(),
     };
     let mut header = None;
-    let mut lines: Vec<(NonZeroU64, Line)> = Vec::new();
+    let mut lines: Vec<Numbered> = Vec::new();
     for frame in frames {
         match (&frame.kind, &header) {
             (FrameKind::Blob { hash, .. }, _) => {
@@ -228,7 +301,7 @@ pub(super) fn start_lines(
                         "the start region's lines are not numbered from 1",
                     ));
                 }
-                lines.push((*n, line(id, &frame.bytes, *n)?));
+                lines.push(own(id, *n, line(id, &frame.bytes, *n)?)?);
             }
         }
     }

@@ -2,6 +2,7 @@
 //! start region, the window of whole frames its copy holds, and its panic
 //! slots, each typed and bounded by the image's length.
 
+use std::io::{self, Read};
 use std::num::NonZeroU64;
 
 use super::layout::{
@@ -91,42 +92,95 @@ pub(crate) fn parse(image: &[u64]) -> Result<Window, String> {
     })
 }
 
-/// Frames read forward, one after another.
-pub(crate) struct Run {
-    /// The frames, whole and each numbered after the one before.
-    pub(crate) frames: Vec<Frame>,
-    /// Why what follows them is no next frame; none at the words' end.
+/// Frames read forward from a ring's bytes, one after another, each given as it
+/// is read.
+pub(crate) struct Frames<R> {
+    bytes: R,
+    /// How many whole words of them are not read yet.
+    left: u64,
+    /// The number the next frame has, where that is known.
+    number: Option<u64>,
+    /// Why what follows the last frame is no next frame; none at the bytes'
+    /// end, and before it is known.
     pub(crate) broken: Option<String>,
 }
 
-/// The frames `words` begin with, the first numbered `next` where that is
-/// known.
-pub(crate) fn run(words: &[u64], mut next: Option<u64>) -> Run {
-    let mut frames = Vec::new();
-    let mut at = 0_usize;
-    let broken = loop {
-        let Some(rest) = words.get(at..).filter(|rest| !rest.is_empty()) else {
-            break None;
-        };
-        let read = |k: u64| {
-            usize::try_from(k)
-                .ok()
-                .and_then(|index| rest.get(index).copied())
-        };
-        let frame = match frame(&read, word(rest.len()), None) {
-            Ok(frame) => frame,
-            Err(why) => break Some(why),
-        };
-        if let Some(next) = next
-            && frame.seq != next
-        {
-            break Some(format!("frame {} comes where {next} is next", frame.seq));
+impl<R: Read> Frames<R> {
+    /// The frames that the `len` bytes `bytes` gives begin with, the first
+    /// numbered `number` where that is known.
+    pub(crate) const fn new(bytes: R, len: u64, number: Option<u64>) -> Self {
+        Self {
+            bytes,
+            left: len / 8,
+            number,
+            broken: None,
         }
-        next = frame.seq.checked_add(1);
-        at = at.saturating_add(frame.words);
-        frames.push(frame);
-    };
-    Run { frames, broken }
+    }
+
+    /// Reads on until `held` is `words` long.
+    fn fill(&mut self, held: &mut Vec<u8>, words: usize) -> io::Result<()> {
+        let from = held.len();
+        held.resize(from.max(words.saturating_mul(8)), 0);
+        (self.bytes).read_exact(held.get_mut(from..).unwrap_or_default())
+    }
+
+    /// Reads the next frame, within `room` words, or why what is there is none.
+    fn frame(&mut self, room: u64) -> io::Result<Result<Frame, String>> {
+        let within = |words: &usize| word(*words) <= room;
+        let mut held = Vec::new();
+        self.fill(&mut held, Some(FRAME_HEAD).filter(within).unwrap_or(0))?;
+        // One too long for what is left is refused before it is read.
+        let len = held.as_chunks::<8>().0.last().copied();
+        let len = len.and_then(|len| usize::try_from(u64::from_le_bytes(len)).ok());
+        let whole = len.and_then(frame_words).filter(within);
+        self.fill(&mut held, whole.unwrap_or(0))?;
+        let (words, _) = held.as_chunks::<8>();
+        let read = |k: u64| {
+            let word = words.get(usize::try_from(k).ok()?)?;
+            Some(u64::from_le_bytes(*word))
+        };
+        Ok(
+            frame(&read, room, None).and_then(|frame| match self.number {
+                Some(next) if frame.seq != next => {
+                    Err(format!("frame {} comes where {next} is next", frame.seq))
+                }
+                _ => Ok(frame),
+            }),
+        )
+    }
+}
+
+impl<R: Read> Iterator for Frames<R> {
+    type Item = io::Result<Frame>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        // Nothing follows what is no frame.
+        let room = std::mem::take(&mut self.left);
+        if room == 0 {
+            return None;
+        }
+        match self.frame(room) {
+            Ok(Ok(frame)) => {
+                self.number = frame.seq.checked_add(1);
+                self.left = room.saturating_sub(word(frame.words));
+                Some(Ok(frame))
+            }
+            Ok(Err(why)) => {
+                self.broken = Some(why);
+                None
+            }
+            Err(error) => Some(Err(error)),
+        }
+    }
+}
+
+/// The frames `bytes`, a region's, begin with, numbered from 0, and why what
+/// follows them is no next frame.
+pub(crate) fn run(bytes: &[u8]) -> (Vec<Frame>, Option<String>) {
+    let mut frames = Frames::new(bytes, word(bytes.len()), Some(0));
+    // Bytes in memory read without fail.
+    let read = frames.by_ref().map_while(Result::ok).collect();
+    (read, frames.broken)
 }
 
 /// The start region's frames, which fill it exactly, numbered from 0.
@@ -134,10 +188,10 @@ fn start_region(image: &[u64], layout: &Layout) -> Result<Vec<Frame>, String> {
     let region = image
         .get(HEADER_WORDS..layout.slots)
         .ok_or("the image ends inside its start region")?;
-    let run = run(region, Some(0));
-    match run.broken {
-        None => Ok(run.frames),
-        Some(why) => Err(format!("the start region: {why}")),
+    let region: Vec<u8> = region.iter().flat_map(|word| word.to_le_bytes()).collect();
+    match run(&region) {
+        (frames, None) => Ok(frames),
+        (_, Some(why)) => Err(format!("the start region: {why}")),
     }
 }
 

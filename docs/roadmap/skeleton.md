@@ -257,7 +257,7 @@ Next action: the section's open items. One that changes what a recording holds r
 - [ ] NVDA's reference runs batched serially with Verbatim not running.
 - [ ] Failures grouped by where speech first differs.
 - [ ] Each moved scenario checked for timing races, fixed by waiting for evidence.
-- [ ] Every scenario live on every push; 10 of the 12 are local-only today.
+- [ ] Every scenario replayed on every push and run live on Dickson's machine (Dickson, 2026-12-23).
 - [ ] `e2e-plan` walking feature folders; the replay on Linux runs in the `ci-linux` job.
 - [x] The effects that are Windows calls run by one function the shell and the replay both call, removing the replay's second copy of the shell's rules (`serve::Shell::apply`, `Ready`, `ShowMenu`).
 - [ ] The checks print one greppable line per failure.

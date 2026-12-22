@@ -4,9 +4,10 @@
 //! [`Folder`] the live loader gives.
 //!
 //! The database is normalized: a call, an answer and a payload that repeat
-//! are each stored once, in a table of distinct values, and each row that
+//! are stored in a table of distinct values, once unless the writer had let go of
+//! them, and each row that
 //! uses one names it. The view `lines` joins them back, a line whole in
-//! each row, in the merged order of section 3.12.
+//! each row, by time.
 //!
 //! Only [`Unsealed::seal`] writes a database, in the recording process's
 //! finish or the finalize command; nothing writes one while Verbatim runs.
@@ -14,7 +15,9 @@
 //! Tier: vocabulary, of original code, depending on `rusqlite` with SQLite compiled in. Only the recording process and the tools that read a sealed recording link it, so Core, the readers and the guardian carry no SQLite. Start reading at `FolderState`, `Unsealed::seal` and `load`.
 //!
 //! - Whether a folder is sealed is one value, `FolderState`, read from whether it holds `recording.sqlite`: only its `Unsealed` is finalized, joined and sealed, and only its `SealedFolder` has the files its database holds deleted, so a folder whose deletion ended midway is never read as logs with a hole.
-//! - `Unsealed::seal` seals only a folder whose logs are all finalized. The runner's `markers.jsonl`, where a scenario made the recording, goes into the table `marker`, each marker placed on the run's clock by the header; a line of it that does not parse or cannot be placed refuses the seal. It writes `recording.sqlite.part` in one transaction, closes the connection and renames it; a seal that fails keeps every file. `SealedFolder::delete_sealed` then deletes the `logs` folder, `markers.jsonl` and `video.jsonl`, and answers what it could not.
+//! - A folder is sealed as its logs are read: `Unsealed::begin` makes `recording.sqlite.part`, a `Sealing` writes each piece of a log given to it and holds no line, and `Unsealed::seal` finishes it, only where every log has its `end`. It holds the values it wrote, to store each once, up to a bound.
+//! - A log's frames, process and header are checked as it is sealed; the rules of its lines and the pairing of messages between processes (`verbatim_recording::pairs`) are `load`'s, which refuses a recording that breaks one though it was sealed.
+//! - The runner's `markers.jsonl`, where a scenario made the recording, goes into the table `marker`, each marker placed on the run's clock by the header; a line of it that does not parse or cannot be placed refuses the seal. The part file is one transaction, closed and renamed; a seal that fails deletes it and keeps every file. `SealedFolder::delete_sealed` then deletes the `logs` folder, `markers.jsonl` and `video.jsonl`, and answers what it could not.
 //! - The table `lacks` holds, for each log that does not begin at its process's start, the first line it lacks and how many, so that a row gone from the lines is never taken for a line never copied.
 //! - The files that stay beside the database, crash dumps and the video's (`verbatim_recording::extra`), are listed in its table `file` with what each is, whose, when it was made and its size, as the folder held them at the seal; so whatever makes one ends before the seal. `print_files` says which are missing, changed or not listed, and which files the database holds are left over. `load` never reads the table, so a database shared alone loads.
 //! - `print_lines` writes the runner's markers among the lines by time; the view `lines` holds the logs' lines alone.
@@ -43,7 +46,7 @@ mod write;
 pub use files::{Beside, Files, ListedFile, files, print_files};
 pub use read::{LoadDbError, load, markers, print_lines};
 pub use state::{FolderState, SealedFolder, Unsealed};
-pub use write::SealFolderError;
+pub use write::{SealFolderError, Sealing};
 
 use std::path::Path;
 

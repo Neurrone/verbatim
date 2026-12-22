@@ -1,6 +1,6 @@
-//! Sealing: a folder's
-//! finalized logs, its runner's markers, its video's lines and its blobs
-//! written into one database, `recording.sqlite`.
+//! Sealing: a folder's logs, written a piece at a time as they are read, then its
+//! runner's markers, its video's lines and the list of its extra files, all into
+//! one database, `recording.sqlite`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -8,16 +8,16 @@ use std::fs;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, Params, params};
 use serde::Serialize;
+use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Header, Kind, Origin, Pass, VideoStart, header_text};
-use verbatim_recording::load::{Folder, LoadError};
+use verbatim_recording::load::{Lacks, LoadError, Numbered, Piece};
 use verbatim_recording::markers::{MARKERS, MarkersError, PlacedMarker, load_markers};
-use verbatim_recording::seal::{SealError, Sealed, seal};
 use verbatim_recording::video::{Video, line_text};
 
-use crate::files::{self, ListedFile};
+use crate::files;
 use crate::schema::{INDEXES, SCHEMA, VIEW};
 use crate::state::{SealedFolder, Unsealed};
 use crate::{DATABASE, DATABASE_PART, VideoReadError};
@@ -29,8 +29,10 @@ pub enum SealFolderError {
     Load(LoadError),
     /// These logs are not finalized, so their processes may still write.
     Unfinalized(Vec<LogId>),
-    /// The logs could not be merged into one order.
-    Seal(SealError),
+    /// The folder holds no log.
+    Empty,
+    /// This log's header differs from the first log's.
+    Headers(LogId),
     /// The folder's `video.jsonl` could not be read.
     Video(VideoReadError),
     /// A line of the runner's `markers.jsonl` does not parse, or has no
@@ -47,9 +49,6 @@ pub enum SealFolderError {
         /// Its number.
         n: NonZeroU64,
     },
-    /// The merged order names a line the folder lacks, or leaves one out:
-    /// a defect of the seal's order.
-    Order,
     /// A number does not fit SQLite's integers.
     Range {
         /// What it numbers.
@@ -75,7 +74,8 @@ impl fmt::Display for SealFolderError {
                 }
                 Ok(())
             }
-            Self::Seal(error) => error.fmt(f),
+            Self::Empty => f.write_str("the recording holds no log"),
+            Self::Headers(log) => write!(f, "{log}'s header differs from the recording's"),
             Self::Video(error) => error.fmt(f),
             Self::Markers(error) => error.fmt(f),
             Self::Database(error) => write!(f, "the database: {error}"),
@@ -86,9 +86,6 @@ impl fmt::Display for SealFolderError {
                     "{log}, line {n}: a call that does not begin with its kind"
                 )
             }
-            Self::Order => f.write_str(
-                "the sealed order does not place each line of the folder once, a defect",
-            ),
             Self::Range { what } => write!(f, "{what} does not fit SQLite's integers"),
             Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
         }
@@ -114,54 +111,337 @@ pub(crate) fn int(value: u64, what: &'static str) -> Result<i64, SealFolderError
     i64::try_from(value).map_err(|_out_of_range| SealFolderError::Range { what })
 }
 
-/// A count or index as SQLite's integer.
-fn index(value: usize, what: &'static str) -> Result<i64, SealFolderError> {
-    i64::try_from(value).map_err(|_out_of_range| SealFolderError::Range { what })
-}
+/// The most a seal holds of the values it has written, to store each once: their
+/// text, with [`ENTRY`] for each.
+const HELD: usize = 64 << 20;
+
+/// About what the map and the heap take for a value besides its text.
+const ENTRY: usize = 96;
 
 impl Unsealed {
-    /// Seals the folder, whose logs are `loaded`, all finalized, into its
-    /// `recording.sqlite`, which lists the extra files that stay beside it,
-    /// written whole under `recording.sqlite.part` and renamed. The files
+    /// Begins the folder's database, `recording.sqlite.part`, in place of any that a
+    /// crashed seal left.
+    ///
+    /// # Errors
+    ///
+    /// It cannot be made.
+    pub fn begin(&self) -> Result<Sealing, SealFolderError> {
+        self.begin_holding(HELD)
+    }
+
+    /// [`Unsealed::begin`], holding at most `most` of the values written.
+    pub(crate) fn begin_holding(&self, most: usize) -> Result<Sealing, SealFolderError> {
+        let part = Part(self.path().join(DATABASE_PART));
+        part.remove().map_err(|error| SealFolderError::Io {
+            path: part.0.clone(),
+            error,
+        })?;
+        let db = Connection::open(&part.0)?;
+        db.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;")?;
+        db.execute_batch(SCHEMA)?;
+        db.execute_batch("BEGIN")?;
+        Ok(Sealing {
+            db,
+            part,
+            header: None,
+            logs: BTreeMap::new(),
+            open: BTreeSet::new(),
+            calls: BTreeMap::new(),
+            blobs: BTreeSet::new(),
+            distinct: Distinct {
+                ids: BTreeMap::new(),
+                held: 0,
+                most,
+            },
+        })
+    }
+
+    /// Seals the folder, whose logs `sealing` was given whole, into its
+    /// `recording.sqlite`, which lists the extra files that stay beside it: the
+    /// part file, committed and renamed. The files
     /// the database holds are then deleted by
     /// [`SealedFolder::delete_sealed`].
     ///
     /// # Errors
     ///
-    /// The folder holds what no recording does, a log is not finalized, the logs cannot
-    /// be merged, the runner's markers cannot be read or placed, or the
+    /// The folder holds what no recording does, or no log, a log has no `end`,
+    /// the runner's markers cannot be read or placed, or the
     /// database cannot be written or renamed. Every file is then kept as it
-    /// was.
-    pub fn seal(self, loaded: &Folder) -> Result<SealedFolder, SealFolderError> {
+    /// was, and the part file is deleted.
+    pub fn seal(self, sealing: Sealing) -> Result<SealedFolder, SealFolderError> {
         let folder = self.path();
-        let io = |path: &Path, error| SealFolderError::Io {
-            path: path.to_owned(),
-            error,
-        };
+        let Sealing {
+            part,
+            db,
+            header,
+            open,
+            calls,
+            ..
+        } = sealing;
+        let header = header.ok_or(SealFolderError::Empty)?;
+        if !open.is_empty() {
+            return Err(SealFolderError::Unfinalized(open.into_iter().collect()));
+        }
+        for ((log, n), shape) in calls {
+            insert(&db, CALL, params![log, n, shape, None::<i64>, None::<i64>])?;
+        }
         let video = self.video().map_err(SealFolderError::Video)?;
         let start = match video.as_ref().and_then(Video::start) {
             Some(at) => VideoStart::At(at),
             None => VideoStart::None,
         };
-        let sealed = seal(loaded, start).map_err(SealFolderError::Seal)?;
-        if !sealed.unfinalized.is_empty() {
-            return Err(SealFolderError::Unfinalized(sealed.unfinalized));
+        let header = Header {
+            video: start,
+            ..header
+        };
+        db.execute(
+            "INSERT INTO header (json) VALUES (?1)",
+            params![header_text(&header)?.trim_end()],
+        )?;
+        write_markers(&db, &markers_of(folder, &header)?)?;
+        if let Some(video) = &video {
+            write_video(&db, video)?;
         }
-        let markers = markers_of(folder, &sealed.header)?;
-        let part = folder.join(DATABASE_PART);
-        // A seal that crashed leaves only this file.
-        match fs::remove_file(&part) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(io(&part, error)),
-        }
-        // A write that fails leaves the part file, which the next seal
-        // deletes, as it does a crashed seal's.
-        let extra = files::found(folder)?;
-        write(&part, loaded, &sealed, &markers, video.as_ref(), &extra)?;
+        files::write(&db, &files::found(folder)?)?;
+        db.execute_batch(INDEXES)?;
+        db.execute_batch(VIEW)?;
+        db.execute_batch("COMMIT")?;
+        // Windows renames no file that is open.
+        db.close()
+            .map_err(|(_, error)| SealFolderError::Database(error))?;
         let path = folder.join(DATABASE);
-        fs::rename(&part, &path).map_err(|error| io(&path, error))?;
+        fs::rename(&part.0, &path).map_err(|error| SealFolderError::Io {
+            path: path.clone(),
+            error,
+        })?;
         Ok(SealedFolder::new(folder.to_owned()))
+    }
+}
+
+/// The database's file until it is whole, deleted where it never is.
+struct Part(PathBuf);
+
+impl Part {
+    /// Deletes it, where there is one.
+    fn remove(&self) -> std::io::Result<()> {
+        match fs::remove_file(&self.0) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            Ok(()) | Err(_) => Ok(()),
+        }
+    }
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        // One that stays is deleted by the next seal.
+        let _ = self.remove();
+    }
+}
+
+/// A folder's database as its logs are written into it, in one transaction, with
+/// no journal ([`Unsealed::begin`]). It holds no line.
+pub struct Sealing {
+    // Closed before its file is deleted.
+    db: Connection,
+    part: Part,
+    /// The logs' one header, once one is read.
+    header: Option<Header>,
+    /// Each log's row.
+    logs: BTreeMap<LogId, i64>,
+    /// The logs with no `end` line yet.
+    open: BTreeSet<LogId>,
+    /// The shape of each call not yet answered, by its log's row and its number: its
+    /// row holds its answer.
+    calls: BTreeMap<(i64, i64), i64>,
+    /// The blobs written.
+    blobs: BTreeSet<Hash>,
+    distinct: Distinct,
+}
+
+/// A `call` row.
+const CALL: &str = "INSERT INTO call (log, n, shape, answer_n, answer) VALUES (?1, ?2, ?3, ?4, ?5)";
+
+/// Runs `sql`, prepared once, and gives its row's id.
+fn insert(db: &Connection, sql: &str, row: impl Params) -> Result<i64, SealFolderError> {
+    db.prepare_cached(sql)?.execute(row)?;
+    Ok(db.last_insert_rowid())
+}
+
+impl Sealing {
+    /// Writes the next piece of a log.
+    ///
+    /// # Errors
+    ///
+    /// The database cannot be written, or a line's content cannot be written as its rows.
+    pub fn piece(&mut self, piece: &Piece) -> Result<(), SealFolderError> {
+        match piece {
+            Piece::Blob(hash, bytes) => {
+                if self.blobs.insert(*hash) {
+                    let row = params![hash.to_string(), bytes];
+                    insert(
+                        &self.db,
+                        "INSERT INTO blob (hash, bytes) VALUES (?1, ?2)",
+                        row,
+                    )?;
+                }
+                Ok(())
+            }
+            Piece::Line(line) => self.line(line),
+        }
+    }
+
+    /// Writes what the log `id` is besides its lines, some of which are written.
+    ///
+    /// # Errors
+    ///
+    /// Its header is not the first log's, or the database cannot be written.
+    pub fn log(
+        &mut self,
+        id: LogId,
+        header: &Header,
+        lacks: Option<Lacks>,
+    ) -> Result<(), SealFolderError> {
+        if self.header.get_or_insert_with(|| header.clone()) != header {
+            return Err(SealFolderError::Headers(id));
+        }
+        if let Some(lacks) = lacks {
+            let row = params![
+                self.row(id)?,
+                int(lacks.first.get(), "a line's number")?,
+                int(lacks.count, "a count of lines")?
+            ];
+            insert(
+                &self.db,
+                "INSERT INTO lacks (log, first, count) VALUES (?1, ?2, ?3)",
+                row,
+            )?;
+        }
+        Ok(())
+    }
+
+    /// The row of the log `id`, written the first time.
+    fn row(&mut self, id: LogId) -> Result<i64, SealFolderError> {
+        if let Some(row) = self.logs.get(&id) {
+            return Ok(*row);
+        }
+        let name = params![id.to_string()];
+        let row = insert(&self.db, "INSERT INTO log (name) VALUES (?1)", name)?;
+        self.logs.insert(id, row);
+        self.open.insert(id);
+        Ok(row)
+    }
+
+    /// Writes a line into its process's log.
+    ///
+    /// # Errors
+    ///
+    /// As [`Sealing::piece`].
+    pub fn line(&mut self, numbered: &Numbered) -> Result<(), SealFolderError> {
+        let line = &numbered.line;
+        let log = self.row(line.p)?;
+        let n = int(numbered.n.get(), "a line's number")?;
+        let thread = match line.th {
+            Origin::Thread(thread) => Some(i64::from(thread.0.get())),
+            Origin::Finalizer => None,
+        };
+        let (db, distinct) = (&self.db, &mut self.distinct);
+        let kind = distinct.id(db, Table::Kind, line.kind.name().to_owned())?;
+        let (body, inputs) = match &line.kind {
+            Kind::Typed(typed) => {
+                let call_kind = typed.0.kind();
+                let args =
+                    args_of(&line.kind.content()?, &call_kind)?.ok_or(SealFolderError::Shape {
+                        log: line.p,
+                        n: numbered.n,
+                    })?;
+                let call_kind = distinct.id(db, Table::Kind, call_kind)?;
+                let shape = distinct.id(db, Table::Shape { kind: call_kind }, args)?;
+                self.calls.insert((log, n), shape);
+                (None, None)
+            }
+            Kind::Returned(returned) => {
+                let call = int(returned.call.get(), "a line's number")?;
+                if let Some(shape) = self.calls.remove(&(log, call)) {
+                    let answer = returned.answer.text().to_owned();
+                    let answer = distinct.id(db, Table::Answer, answer)?;
+                    insert(db, CALL, params![log, call, shape, n, answer])?;
+                    (None, None)
+                } else {
+                    // Its call was not recorded.
+                    let content = line.kind.content()?;
+                    (Some(distinct.id(db, Table::Body, content)?), None)
+                }
+            }
+            Kind::Pass(Pass {
+                n: pass,
+                at,
+                padding,
+                frames,
+                hash,
+                underrun,
+                inputs,
+            }) => {
+                let rest = serde_json::to_string(&PassRest {
+                    n: *pass,
+                    at: *at,
+                    padding: *padding,
+                    frames: *frames,
+                    hash: *hash,
+                    underrun: *underrun,
+                })?;
+                (
+                    Some(distinct.id(db, Table::Body, rest)?),
+                    Some(distinct.id(db, Table::Body, inputs.text().to_owned())?),
+                )
+            }
+            other @ (Kind::Process(_)
+            | Kind::Thread(_)
+            | Kind::Call(_)
+            | Kind::Answer(_)
+            | Kind::Release(_)
+            | Kind::Send(_)
+            | Kind::Take(_)
+            | Kind::Receive(_)
+            | Kind::Clock(_)
+            | Kind::Panic(_)
+            | Kind::Gap(_)
+            | Kind::Stopped(_)
+            | Kind::Cut(_)
+            | Kind::End(_)
+            | Kind::Key(_)
+            | Kind::Speech(_)
+            | Kind::Synth(_)
+            | Kind::Device(_)
+            | Kind::Generation(_)
+            | Kind::Exit(_)
+            | Kind::Copy(_)
+            | Kind::Delivered(_)
+            | Kind::Refused(_)
+            | Kind::Unwritten(_)
+            | Kind::Halt(_)
+            | Kind::Due(_)
+            | Kind::Ended(_)
+            | Kind::Over(_)
+            | Kind::Checkpoint(_)) => (Some(distinct.id(db, Table::Body, other.content()?)?), None),
+        };
+        insert(
+            db,
+            "INSERT INTO line (log, n, thread, t, kind, body, inputs) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                log,
+                n,
+                thread,
+                int(line.t, "a line's time")?,
+                kind,
+                body,
+                inputs
+            ],
+        )?;
+        if let Kind::End(_) = &line.kind {
+            self.open.remove(&line.p);
+        }
+        Ok(())
     }
 }
 
@@ -176,59 +456,10 @@ fn markers_of(folder: &Path, header: &Header) -> Result<Vec<PlacedMarker>, SealF
     }
 }
 
-/// Writes the database at `part` in one transaction, with no journal, and
-/// closes it, since Windows renames no file that is open.
-fn write(
-    part: &Path,
-    folder: &Folder,
-    sealed: &Sealed,
-    markers: &[PlacedMarker],
-    video: Option<&Video>,
-    extra: &[ListedFile],
-) -> Result<(), SealFolderError> {
-    let mut db = Connection::open(part)?;
-    db.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;")?;
-    db.execute_batch(SCHEMA)?;
-    let tx = db.transaction()?;
-    let header = header_text(&sealed.header)?;
-    tx.execute(
-        "INSERT INTO header (json) VALUES (?1)",
-        params![header.trim_end()],
-    )?;
-    let lengths: Vec<usize> = folder.logs.iter().map(|log| log.lines.len()).collect();
-    let places = places_of(&lengths, &sealed.order)?;
-    let mut distinct = Distinct::default();
-    for ((number, log), places) in (1_i64..).zip(&folder.logs).zip(&places) {
-        tx.execute(
-            "INSERT INTO log (id, name) VALUES (?1, ?2)",
-            params![number, log.id.to_string()],
-        )?;
-        if let Some(lacks) = log.lacks {
-            tx.execute(
-                "INSERT INTO lacks (log, first, count) VALUES (?1, ?2, ?3)",
-                params![
-                    number,
-                    int(lacks.first.get(), "a line's number")?,
-                    int(lacks.count, "a count of lines")?
-                ],
-            )?;
-        }
-        write_log(&tx, &mut distinct, number, log, places)?;
-    }
-    let mut blobs: BTreeMap<String, &[u8]> = BTreeMap::new();
-    for log in &folder.logs {
-        for (hash, bytes) in &log.blobs {
-            blobs.insert(hash.to_string(), bytes);
-        }
-    }
-    for (hash, bytes) in blobs {
-        tx.execute(
-            "INSERT INTO blob (hash, bytes) VALUES (?1, ?2)",
-            params![hash, bytes],
-        )?;
-    }
+/// Writes the runner's markers.
+fn write_markers(db: &Connection, markers: &[PlacedMarker]) -> Result<(), SealFolderError> {
     for (place, placed) in (1_i64..).zip(markers) {
-        tx.execute(
+        db.execute(
             "INSERT INTO marker (place, t, json) VALUES (?1, ?2, ?3)",
             params![
                 place,
@@ -237,102 +468,77 @@ fn write(
             ],
         )?;
     }
-    if let Some(video) = video {
-        for (place, line) in (1_i64..).zip(&video.lines) {
-            tx.execute(
-                "INSERT INTO video (place, json) VALUES (?1, ?2)",
-                params![place, line_text(line)?.trim_end()],
-            )?;
-        }
-        if let Some(torn) = video.torn {
-            tx.execute(
-                "INSERT INTO video_cut (bytes) VALUES (?1)",
-                params![int(torn.get(), "a torn video line's length")?],
-            )?;
-        }
+    Ok(())
+}
+
+/// Writes the video's lines.
+fn write_video(db: &Connection, video: &Video) -> Result<(), SealFolderError> {
+    for (place, line) in (1_i64..).zip(&video.lines) {
+        db.execute(
+            "INSERT INTO video (place, json) VALUES (?1, ?2)",
+            params![place, line_text(line)?.trim_end()],
+        )?;
     }
-    files::write(&tx, extra)?;
-    tx.execute_batch(INDEXES)?;
-    tx.execute_batch(VIEW)?;
-    tx.commit()?;
-    db.close()
-        .map_err(|(_, error)| SealFolderError::Database(error))
+    if let Some(torn) = video.torn {
+        db.execute(
+            "INSERT INTO video_cut (bytes) VALUES (?1)",
+            params![int(torn.get(), "a torn video line's length")?],
+        )?;
+    }
+    Ok(())
+}
+
+/// A table of distinct values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Table {
+    /// Kinds of a line or a call, by name.
+    Kind,
+    /// Calls, by their kind's row and their arguments.
+    Shape {
+        /// The kind's row.
+        kind: i64,
+    },
+    /// Answers.
+    Answer,
+    /// Payloads.
+    Body,
 }
 
 /// The distinct values written so far, each with its row's id: the
-/// writer's map, so the tables need no unique index.
-#[derive(Default)]
+/// writer's map, so the tables need no unique index. It is emptied once it holds
+/// `most`, and a value that comes again is then stored again.
 struct Distinct {
-    /// Kinds of a line or a call, by name.
-    kinds: BTreeMap<String, i64>,
-    /// Calls, by their kind's id and their arguments.
-    shapes: BTreeMap<(i64, String), i64>,
-    /// Answers.
-    answers: BTreeMap<String, i64>,
-    /// Payloads.
-    bodies: BTreeMap<String, i64>,
+    ids: BTreeMap<(Table, String), i64>,
+    /// How much it holds, as [`HELD`] counts it.
+    held: usize,
+    most: usize,
 }
 
 impl Distinct {
     /// The id of `value` in `table`, inserting it the first time.
-    fn id(
-        tx: &Transaction<'_>,
-        map: &mut BTreeMap<String, i64>,
-        insert: &str,
-        value: String,
-    ) -> Result<i64, SealFolderError> {
-        if let Some(&id) = map.get(&value) {
+    fn id(&mut self, db: &Connection, table: Table, value: String) -> Result<i64, SealFolderError> {
+        let key = (table, value);
+        if let Some(&id) = self.ids.get(&key) {
             return Ok(id);
         }
-        let id = index(map.len(), "a distinct value's id")?.saturating_add(1);
-        tx.execute(insert, params![id, value])?;
-        map.insert(value, id);
-        Ok(id)
-    }
-
-    fn kind(&mut self, tx: &Transaction<'_>, name: &str) -> Result<i64, SealFolderError> {
-        Self::id(
-            tx,
-            &mut self.kinds,
-            "INSERT INTO kind (id, name) VALUES (?1, ?2)",
-            name.to_owned(),
-        )
-    }
-
-    fn body(&mut self, tx: &Transaction<'_>, json: String) -> Result<i64, SealFolderError> {
-        Self::id(
-            tx,
-            &mut self.bodies,
-            "INSERT INTO body (id, json) VALUES (?1, ?2)",
-            json,
-        )
-    }
-
-    fn answer(&mut self, tx: &Transaction<'_>, json: String) -> Result<i64, SealFolderError> {
-        Self::id(
-            tx,
-            &mut self.answers,
-            "INSERT INTO answer (id, json) VALUES (?1, ?2)",
-            json,
-        )
-    }
-
-    fn shape(
-        &mut self,
-        tx: &Transaction<'_>,
-        kind: i64,
-        args: String,
-    ) -> Result<i64, SealFolderError> {
-        let key = (kind, args);
-        if let Some(&id) = self.shapes.get(&key) {
-            return Ok(id);
+        let value = &key.1;
+        let id = match table {
+            Table::Kind => insert(db, "INSERT INTO kind (name) VALUES (?1)", params![value]),
+            Table::Shape { kind } => insert(
+                db,
+                "INSERT INTO shape (kind, args) VALUES (?1, ?2)",
+                params![kind, value],
+            ),
+            Table::Answer => insert(db, "INSERT INTO answer (json) VALUES (?1)", params![value]),
+            Table::Body => insert(db, "INSERT INTO body (json) VALUES (?1)", params![value]),
+        }?;
+        let size = value.len().saturating_add(ENTRY);
+        if self.held.saturating_add(size) > self.most {
+            self.ids.clear();
+            self.held = 0;
         }
-        let id = index(self.shapes.len(), "a call's id")?.saturating_add(1);
-        tx.execute(
-            "INSERT INTO shape (id, kind, args) VALUES (?1, ?2, ?3)",
-            params![id, kind, &key.1],
-        )?;
-        self.shapes.insert(key, id);
+        self.held = self.held.saturating_add(size);
+        self.ids.insert(key, id);
         Ok(id)
     }
 }
@@ -365,161 +571,4 @@ pub(crate) fn args_of(content: &str, kind: &str) -> Result<Option<String>, serde
     } else {
         rest.strip_prefix(',').map(|args| format!("[{args}]"))
     })
-}
-
-/// Each line's place in the merged `order`, by log and by line, for logs
-/// of `lengths` lines each.
-///
-/// # Errors
-///
-/// [`SealFolderError::Order`] when the order names a line no log has, or
-/// leaves one out.
-pub(crate) fn places_of(
-    lengths: &[usize],
-    order: &[(usize, usize)],
-) -> Result<Vec<Vec<i64>>, SealFolderError> {
-    let mut placed: Vec<Vec<Option<i64>>> =
-        lengths.iter().map(|length| vec![None; *length]).collect();
-    for (place, &(log, at)) in order.iter().enumerate() {
-        let slot = placed
-            .get_mut(log)
-            .and_then(|lines| lines.get_mut(at))
-            .ok_or(SealFolderError::Order)?;
-        *slot = Some(index(place, "a line's place")?);
-    }
-    placed
-        .into_iter()
-        .map(|lines| lines.into_iter().collect::<Option<Vec<i64>>>())
-        .collect::<Option<_>>()
-        .ok_or(SealFolderError::Order)
-}
-
-/// Writes `log`'s lines, its calls and their answers.
-fn write_log(
-    tx: &Transaction<'_>,
-    distinct: &mut Distinct,
-    number: i64,
-    log: &verbatim_recording::load::Log,
-    places: &[i64],
-) -> Result<(), SealFolderError> {
-    // Each answer whose call's line is in this log, by the call's number:
-    // its call's row holds it, so its own line holds no body.
-    let calls: BTreeSet<NonZeroU64> = log
-        .lines
-        .iter()
-        .filter(|numbered| matches!(numbered.line.kind, Kind::Typed(_)))
-        .map(|numbered| numbered.n)
-        .collect();
-    let mut answers: BTreeMap<NonZeroU64, (NonZeroU64, String)> = BTreeMap::new();
-    for numbered in &log.lines {
-        if let Kind::Returned(returned) = &numbered.line.kind
-            && calls.contains(&returned.call)
-        {
-            answers.insert(
-                returned.call,
-                (numbered.n, returned.answer.text().to_owned()),
-            );
-        }
-    }
-    let mut insert_line = tx.prepare(
-        "INSERT INTO line (log, n, thread, t, kind, body, inputs, place) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-    )?;
-    let mut insert_call = tx.prepare(
-        "INSERT INTO call (log, n, shape, answer_n, answer) VALUES (?1, ?2, ?3, ?4, ?5)",
-    )?;
-    for (numbered, &place) in log.lines.iter().zip(places) {
-        let line = &numbered.line;
-        let n = int(numbered.n.get(), "a line's number")?;
-        let thread = match line.th {
-            Origin::Thread(thread) => Some(i64::from(thread.0.get())),
-            Origin::Finalizer => None,
-        };
-        let kind = distinct.kind(tx, line.kind.name())?;
-        let (body, inputs) = match &line.kind {
-            Kind::Typed(typed) => {
-                let call_kind = typed.0.kind();
-                let args =
-                    args_of(&line.kind.content()?, &call_kind)?.ok_or(SealFolderError::Shape {
-                        log: log.id,
-                        n: numbered.n,
-                    })?;
-                let call_kind = distinct.kind(tx, &call_kind)?;
-                let shape = distinct.shape(tx, call_kind, args)?;
-                let (answer_n, answer) = match answers.remove(&numbered.n) {
-                    Some((answer_n, json)) => (
-                        Some(int(answer_n.get(), "a line's number")?),
-                        Some(distinct.answer(tx, json)?),
-                    ),
-                    None => (None, None),
-                };
-                insert_call.execute(params![number, n, shape, answer_n, answer])?;
-                (None, None)
-            }
-            Kind::Returned(returned) if calls.contains(&returned.call) => (None, None),
-            Kind::Pass(Pass {
-                n: pass,
-                at,
-                padding,
-                frames,
-                hash,
-                underrun,
-                inputs,
-            }) => {
-                let rest = serde_json::to_string(&PassRest {
-                    n: *pass,
-                    at: *at,
-                    padding: *padding,
-                    frames: *frames,
-                    hash: *hash,
-                    underrun: *underrun,
-                })?;
-                (
-                    Some(distinct.body(tx, rest)?),
-                    Some(distinct.body(tx, inputs.text().to_owned())?),
-                )
-            }
-            other @ (Kind::Process(_)
-            | Kind::Thread(_)
-            | Kind::Call(_)
-            | Kind::Answer(_)
-            | Kind::Release(_)
-            | Kind::Send(_)
-            | Kind::Take(_)
-            | Kind::Receive(_)
-            | Kind::Clock(_)
-            | Kind::Panic(_)
-            | Kind::Gap(_)
-            | Kind::Stopped(_)
-            | Kind::Cut(_)
-            | Kind::End(_)
-            | Kind::Key(_)
-            | Kind::Speech(_)
-            | Kind::Synth(_)
-            | Kind::Device(_)
-            | Kind::Generation(_)
-            | Kind::Exit(_)
-            | Kind::Returned(_)
-            | Kind::Copy(_)
-            | Kind::Delivered(_)
-            | Kind::Refused(_)
-            | Kind::Unwritten(_)
-            | Kind::Halt(_)
-            | Kind::Due(_)
-            | Kind::Ended(_)
-            | Kind::Over(_)
-            | Kind::Checkpoint(_)) => (Some(distinct.body(tx, other.content()?)?), None),
-        };
-        insert_line.execute(params![
-            number,
-            n,
-            thread,
-            int(line.t, "a line's time")?,
-            kind,
-            body,
-            inputs,
-            place
-        ])?;
-    }
-    Ok(())
 }
