@@ -17,12 +17,16 @@ No speech changes. NVDA has nothing like this, so there is no size to compare.
 
 A thread's log is a sequence of spans. A span is its opener, its steps in order, and its close.
 
-- **An opener** is a `take`, a `receive`, a `delivered`, a failed write, wait or decode, or the `thread` line, for what a thread does before its first input.
+- **An opener** is a `take`, a `receive`, a `delivered` that runs inside no call, an `unwritten` of a write that failed as it completed, a `halt`, or the `thread` line, for what a thread does before its first input. A `halt` is what ends a root with no message and no item: how its pipe ended, bytes that are no frame, a frame that is not JSON, with its bytes, or a wait that failed.
 - **A turn is closed by the thread's next opener.** `Turn` borrows its thread's `Turns` mutably, so a second cannot open while one is open. No line is written for it.
-- **`over` closes the last turn and ends the loop,** with the reason: a clean end, the pipe's end, a defect by its text, an exit and its kind, or a panic. Every loop Verbatim owns writes it: Core's, a reader's root, each worker, the registration thread and the event thread. What follows it is the thread's end, such as Core's takes at its exit or the registrations' removal.
-- **`ended` closes a callback on a thread that Windows owns,** which has no loop and no next opener to rely on.
-- **A callback inside a call** is a span inside that call's. Its `delivered` line names the input line it runs inside, so nesting is read. The next callback of the same input, or the call's answer, closes it. The sink puts the thread's current input back as the callback returns.
-- **A panic** closes its span by the `panic` line, which names its catch. Where the panic was inside the recorder's lock, no `panic` line can be written, and the line the catch writes is the close. What follows either is the catch's span.
+- **`over` closes the last turn and ends the loop,** with the reason: a clean end, a reader's end by its exit code and why, Core's exit and its kind, or why Core's loop stopped. Every loop Verbatim owns writes it: Core's, a reader's root, each worker, the registration thread and the event thread.
+- **The registration thread and the event thread write `over` after their last removal,** so a removal that is missing or extra lies inside a closed span. Nothing but `release`, `copy`, `panic` and what is posted from outside a turn may follow an `over` on a reader's thread.
+- **On Core's thread, `stopped` closes what follows `over`:** what it takes, hands on and calls as it leaves, or the keys it sends as it ends. So a missing or extra line there fails too. An end with no `stopped` line, as after a panic, is where the recording ends, since the process ended there.
+- **`ended` closes a callback on a thread that Windows owns,** which has no loop and no next opener to rely on. It names its `delivered` line. A callback on the event thread, whose loop is Verbatim's, writes none, so a flood of events adds no line.
+- **A callback inside a call** is a span inside that call's. Its `delivered` line names the call it runs inside by its line, so nesting is read. It names the call and not the input, since the event thread sets its hooks before its first input, where an input's number could not tell a callback inside a call from one of its loop's. The next callback inside the same call, or the call's answer, closes it. The recorder puts the thread's current input back as the callback returns or unwinds.
+- **An event that nothing read** is a `delivered` line followed by `refused`, which says why: the hook thread's one API was in use, as it is inside `SetWinEventHook` or another callback's read, or the callback's thread could not join the apartment. The replay then does nothing for that event.
+- **A panic** closes its span by the `panic` line, which names its catch. What follows is the catch's span. On a Windows thread the `panic` line is the callback's close and no `ended` follows: the catch outside the sink only drops the event, and the next opener ends its span.
+- **Where the panic was inside the recorder's lock,** no `panic` line can be written, and the line the catch writes is the close: a worker's or the registration thread's `send` of its panic, or a loop's `over`. A callback's catch writes none, so a later callback on that thread has the log refused: the recorder itself has a defect, which is not to be hidden.
 - **A span that began before the log** is a kind of its own. It is allowed only at a thread's first held line, or after lost lines: a wrapped ring, a recording started in mid-run, a `gap`. From there it holds everything on the thread up to its last unmatched close, an answer whose call is not held or an `ended` whose `delivered` is not, brackets that match inside it among them. It then goes on to the thread's next opener that runs inside nothing, since a turn has no close of its own. No replay starts inside it, and a dump keeps the same rule.
 - **A span with no close** is where the recording ends.
 
@@ -33,7 +37,7 @@ About where a turn ends:
 1. That every thread had finished because the process quit: `over`, or its absence, for each thread.
 2. A turn's end, by another rule on Core's thread: the next opener, by one rule. Core's `key` lines are no openers.
 3. That a turn is its thread's last: `over`, or the log's end.
-4. A callback's end inside a call: the input line that `delivered` names.
+4. A callback's end inside a call: the call that `delivered` names.
 5. The side of a panic a line is on: the `panic` line and its catch.
 6. A panic with no `panic` line, found by its catch's item: the catch's own line, which says that it caught one.
 7. The registration thread's clean end, found by its first unused call: its `over`.
@@ -44,8 +48,8 @@ About which line answers:
 9. A call, by equality among the turn's unused ones: the thread's next line, equal in kind and arguments.
 10. A clock read, by the next `clock` line past others: the thread's next line.
 11. A hand-off, by route or by content: the thread's next line, on the same route. Other content there is a departure.
-12. A `send` from outside a turn, by its content: `outside` on the line. It is derived from the item's route or type, never claimed by the code that sends it. It covers what Core's thread posts for something that only Windows or speech knows.
-13. The gate's refusal and a failed write, by what is absent: the next line. `refused` says why.
+12. A `send` from outside a turn, by its content: the route on its line, which its item's type names, never the code that sends it. A route is a turn's or it is from outside (`Route::outside`), so no second mark is written. Every post to Core's inbox is from outside, the ones that Core's thread makes for something that only Windows knows among them, and the words a sound's theme gives it, which speech numbers, have a route of their own.
+13. The gate's refusal, a dropped callback and a failed write, by what is absent: the next line. `refused` says why.
 
 About time and order:
 
@@ -61,9 +65,9 @@ Values that only look valid:
 20. A frame that is not JSON, replayed from another form: its bytes are kept.
 21. Whether a worker with no part had been left: the root's saved state.
 22. The part a root part means, the first of its name after it: `Part::Worker` and `Part::Registrations` name their root part by its line number.
-23. A thread's role, worked out from its holding a `delivered` line: the `thread` line says it, or the opener; for a thread whose `thread` line the log does not hold, the first root part's table of threads, which repeats that line.
+23. A thread's role, worked out from its holding a `delivered` line: the name on its `thread` line, one of `verbatim_recording::threads` for each thread the replay runs again, the event thread among them; for a thread whose `thread` line the log does not hold, the first root part's table of threads, which repeats that line. A thread with no such name is Windows' own, and its opener, `delivered`, says that it calls back. A role beside the name would hold one fact twice.
 
-Failures that have no line become openers: how a reader's pipe ended, a frame that did not decode, and a failed wait. `Act::Sound` holds the sound, and `Route::RootToWorker` the worker's number. A message that does not encode needs no line, since encoding moves into the shared body.
+Failures that have no line become openers, in the `halt` line. How a child's pipe ended for Core needs none: Core's inbox is told only that it ended, whatever the error, and no step reads more. `Act::Sound` holds the sound, and `Route::RootToWorker` the worker's number. A message that does not encode needs no line, since encoding moves into the shared body.
 
 ## The types
 
@@ -81,11 +85,11 @@ Start points, abandoned workers, a line after a part, a callback that panicked i
 
 - That a loop ended, and why: the thread, by `over`.
 - That a callback on Windows' thread ended: its sink, by `ended`.
-- What a callback runs inside: its sink, in `delivered`.
+- What a callback runs inside: the recorder, which wrote the call's line, in `delivered`.
 - Whether a panic was caught, and where: the panic hook's line, or the catch's.
 - A due's value: the shell's loop, in `due` or the timer's `take`.
-- Whether a `send` is an input: the item's route or type.
-- A thread's role: the thread, on its `thread` line or its opener.
+- Whether a `send` is from outside a turn: the item's route.
+- A thread's role: its name, on its `thread` line, or its opener.
 - Why Core leaves: its reducer's `Effect::Exit`, handed out of the loop as a value.
 
 **Decisions outside Core's running job.** The live side decides nothing new. The replay decides offline, over a loaded log, whether something missing is a miss or the recording's end, from the span's close alone.
@@ -99,8 +103,8 @@ Start points, abandoned workers, a line after a part, a callback that panicked i
 - One open turn for each thread: the borrow of `Turns`.
 - No input after `over`: the end takes `Turns` by value.
 - Core's `over` before its takes at exit and its `stopped` line: Core's exit leaves its loop as a value, so its turn has closed before `leave` begins. `leave` takes the `Turns`, and what it writes by comes only from them.
-- What a callback heard is handed on before the call it runs inside returns, live and replayed: both write or match the `send` in the callback's own `hand`. A hook's callback inside one of the hook thread's own calls hands on nothing live: that thread's one API is in use, so the event is dropped with a defect, which only step 2's `refused` line will tell the replay.
-- Nothing is written while a thread unwinds: a drop checks for it, since a second panic inside the recorder would abort Core before its unsent keys are sent. The `panic` line is the close.
+- What a callback heard is handed on before the call it runs inside returns, live and replayed: both write or match the `send` in the callback's own `hand`. A hook's callback inside one of the hook thread's own calls hands on nothing live: that thread's one API is in use, so the event is dropped with a defect, and its `refused` line tells the replay.
+- No drop writes a line while its thread unwinds: `release`, `ended` and an `over` written by a drop alike. The recorder checks it, in one place, since a second panic inside a drop aborts the process, and Core's unsent keys would not be sent. A reference dropped so has no `release`, which no reader of a log needs. What the panic hook and a drop hand to another thread from outside a turn, such as the error to sound, is still written, since a `take` names it.
 - A panic caught inside `Serving::take` leaves the turn alive, so its later drop does not say that it ended cleanly: only `over` says so.
 
 **Threads.** Each thread writes its own openers, steps and closes. A line takes the recorder's lock as now, and no other thread waits for one of these lines.
@@ -134,8 +138,8 @@ Each lands alone, with main green and no interim code. Sizes are estimates witho
 1. **Core's exit and the callbacks' hand-offs.** Built. No format change.
    - Core's exit leaves the loop as a value, live as in the replay, and `leave` takes the `Turns`. A replayed callback matches its `send` inside the callback, and its root takes the item by that line's number.
    - Tests: Core's lines at its quit, in a recorded run; a panic as Core leaves; a callback's hand-off judged before the call it ran inside goes on.
-2. **The format, all its changes together.** The lines above, the loader's check of the spans, and the lines' places in the database. The replay reads the facts it needs in place of inferences 12, 14, 22 and 23.
-   - Files: `verbatim-recording-line`; `turn.rs`, `callback.rs`, `carrier.rs` and `route.rs`; `verbatim-recording`; `verbatim-recording-db`; the shells; `verbatim-uia`. About 400 added, 100 removed.
+2. **The format, all its changes together.** The lines above, the loader's check of the spans, and the lines' places in the database. The replay reads the facts it needs in place of inferences 12, 14, 22 and 23, and a nested callback's call in place of its position.
+   - Files: `verbatim-recording-line`; `turn.rs`, `callback.rs`, `carrier.rs` and `route.rs`; `verbatim-recording`; `verbatim-recording-db`; the shells. About 700 added, 200 removed.
    - Tests: the close that a turn, a caught panic, a nested callback and a quit during a callback each leave; `compile_fail` for an input after `over`. The cost of a line and a flood in the listener are measured before and after.
 3. **The cursor.** Files: `verbatim-scenario-replay`, its `world.rs`, `recording.rs`, `judge.rs` and `caught.rs`. About 250 added, 450 removed.
    - Tests: a case for each inference, seen first to pass on the old reading; real logs cut at each line.
