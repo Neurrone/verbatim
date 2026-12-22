@@ -9,6 +9,24 @@ use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 
 use super::{GUARDIAN, Guardian, Names, bound, core, given_to, held, never_ends, quit, traces};
 
+/// The highest base priority a thread of a normal process has without the
+/// Multimedia Class Scheduler Service, `THREAD_PRIORITY_TIME_CRITICAL`'s.
+const HIGHEST_ORDINARY: i32 = 15;
+
+/// Core's audio thread is scheduled ahead of ordinary work with the silent
+/// device of the tests too, whose time is real: at normal priority on a busy
+/// machine it waited for its turn so long that the exit sound's end came
+/// after a quit's bound.
+#[test]
+fn cores_audio_thread_runs_ahead_of_ordinary_work_whichever_device_plays() {
+    let names = Names::new("audio-thread");
+    let mut guardian = Guardian::start(&names, &[], None);
+    let core = guardian.core_started();
+    let priority = held::base_priority(core, "verbatim-audio");
+    assert!(priority > HIGHEST_ORDINARY, "{priority}");
+    guardian.end(&names);
+}
+
 /// A launch while Verbatim runs replaces it: the old guardian stops its
 /// Core and exits, and the launch starts a new Core.
 #[test]

@@ -31,6 +31,7 @@ pub struct MixerBuilder {
     pub(super) shared: Arc<Shared>,
     pub(super) sources: Vec<BuiltSource>,
     pub(super) tap: Option<Box<dyn AudioTap>>,
+    on_audio_thread: Option<Box<dyn FnOnce() + Send>>,
     on_delivery_thread: Option<Box<dyn FnOnce() + Send>>,
     /// The ring of the audio thread's records, while the run is recorded.
     recording: Option<(passes::Passes, passes::PassWriter)>,
@@ -73,6 +74,7 @@ impl MixerBuilder {
             shared,
             sources: Vec::new(),
             tap: None,
+            on_audio_thread: None,
             on_delivery_thread: None,
             recording: None,
         }
@@ -203,6 +205,15 @@ impl MixerBuilder {
         Ok(recorder)
     }
 
+    /// Runs `start` on the audio thread before its device is made: for the
+    /// application to have it scheduled ahead of ordinary work, whichever
+    /// device plays. At normal priority on a busy machine it waits its turn
+    /// for longer than the device's queue lasts, so everything heard has gaps
+    /// and every ending is late.
+    pub fn on_audio_thread(&mut self, start: Box<dyn FnOnce() + Send>) {
+        self.on_audio_thread = Some(start);
+    }
+
     /// Runs `start` on the delivery thread before it delivers anything:
     /// for the application to raise its priority, since it only moves
     /// messages.
@@ -225,6 +236,7 @@ impl MixerBuilder {
             shared,
             sources,
             tap,
+            on_audio_thread,
             on_delivery_thread,
             recording,
         } = self;
@@ -254,6 +266,9 @@ impl MixerBuilder {
         let audio_thread = std::thread::Builder::new()
             .name("verbatim-audio".to_owned())
             .spawn(move || {
+                if let Some(start) = on_audio_thread {
+                    start();
+                }
                 let mut audio = audio;
                 let mut device = Fallback::new(make());
                 recover::open(&mut audio, &mut device);

@@ -53,6 +53,17 @@ impl Held {
     }
 }
 
+/// The base priority of process `pid`'s one thread named `name`, which
+/// Windows' boosts of a thread leave alone.
+pub fn base_priority(pid: u32, name: &str) -> i32 {
+    let mut named = entries_of(pid);
+    named.retain(|entry| name_of(entry.th32ThreadID).is_some_and(|of| of == name));
+    let [entry] = named.as_slice() else {
+        panic!("one thread named {name}, not {}", named.len());
+    };
+    entry.tpBasePri
+}
+
 /// Thread `id`'s name; `None` for one that has ended.
 fn name_of(id: u32) -> Option<String> {
     // SAFETY: opening a thread by its id.
@@ -104,6 +115,12 @@ fn suspend(id: u32) -> Option<HANDLE> {
 
 /// The ids of process `pid`'s threads.
 fn threads_of(pid: u32) -> Vec<u32> {
+    let entries = entries_of(pid);
+    entries.iter().map(|entry| entry.th32ThreadID).collect()
+}
+
+/// What Windows says of each of process `pid`'s threads.
+fn entries_of(pid: u32) -> Vec<THREADENTRY32> {
     // SAFETY: a snapshot of the system's threads, closed below.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) }
         .expect("a snapshot of the threads");
@@ -116,7 +133,7 @@ fn threads_of(pid: u32) -> Vec<u32> {
     let mut more = unsafe { Thread32First(snapshot, &raw mut entry) }.is_ok();
     while more {
         if entry.th32OwnerProcessID == pid {
-            threads.push(entry.th32ThreadID);
+            threads.push(entry);
         }
         // SAFETY: as for `Thread32First`.
         more = unsafe { Thread32Next(snapshot, &raw mut entry) }.is_ok();

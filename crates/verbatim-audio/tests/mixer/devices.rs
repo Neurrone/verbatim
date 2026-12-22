@@ -89,6 +89,31 @@ fn a_reopened_device_is_given_again_what_had_not_played() {
 /// rather than spinning: the utterance not yet heard ends cancelled, a
 /// producer's next write finds the mixer stopped, and the audio thread
 /// waits no more.
+/// What the application runs on the audio thread runs there once, before the
+/// device is made, whatever device that is: a thread scheduled ahead of
+/// ordinary work is so from its first use of the device.
+#[test]
+fn the_audio_threads_start_runs_on_it_before_its_device_is_made() {
+    let (told, heard) = std::sync::mpsc::channel();
+    let made = told.clone();
+    let here = || std::thread::current().id();
+    let device = ManualDevice::default();
+    let mut builder = MixerBuilder::new(Box::new(device.clone()), move || {
+        made.send(("made", here())).expect("the test waits");
+        Box::new(device)
+    });
+    builder.on_audio_thread(Box::new(move || {
+        told.send(("started", here())).expect("the test waits");
+    }));
+    drop(builder.start().expect("the mixer starts"));
+    let order: Vec<_> = heard.iter().collect();
+    let [("started", started), ("made", made)] = order.as_slice() else {
+        panic!("the start, then the device: {order:?}");
+    };
+    assert_eq!(started, made);
+    assert_ne!(*started, here());
+}
+
 #[test]
 fn a_failed_device_wait_stops_the_mixer() {
     let mut harness = harness();

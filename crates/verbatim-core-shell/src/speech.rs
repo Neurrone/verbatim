@@ -215,6 +215,12 @@ impl Speech {
         let sound = mixer
             .record_sound(|at| placed(at, "a sound file's start").0)
             .map_err(std::io::Error::other)?;
+        // Audio is rendered ahead of ordinary work, so that the small buffer
+        // stays fed while the system is busy, and whichever device plays: the
+        // silent one keeps real time too, and a quit waits for its last sound.
+        mixer.on_audio_thread(Box::new(|| {
+            prioritize_role("audio render", ThreadPriority::ProAudio);
+        }));
         // The mixer's delivery thread only moves messages, so it runs
         // raised (`verbatim_process::scheduling`).
         mixer.on_delivery_thread(Box::new(|| {

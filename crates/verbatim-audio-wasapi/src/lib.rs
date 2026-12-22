@@ -20,7 +20,7 @@
 //!
 //! Tier: Windows-specific. The WASAPI implementation of `verbatim-audio`'s `AudioDevice` seam (decisions D5 and D17), a separate crate so the mixer and everything coded against it carries no Windows dependency. Start reading at `mixer(recorder)` and `WasapiDevice`.
 //!
-//! - The mixer's audio thread makes the device and calls `open`, so COM (MTA), the MMCSS "Pro Audio" registration and the stream live on that thread, and the device is dropped there. The device is not `Send`, which a `compile_fail` doctest on `WasapiDevice` pins.
+//! - The mixer's audio thread makes the device and calls `open`, so COM (MTA) and the stream live on that thread, which its owner registers with MMCSS (`MixerBuilder::on_audio_thread`), and the device is dropped there. The device is not `Send`, which a `compile_fail` doctest on `WasapiDevice` pins.
 //! - The stream's own running state and the mixer's `Device` record of what it asked are two facts, and neither judges the other's.
 //! - `WasapiEvents::signal` makes auto-reset events, whose set stays until the next wait takes it, so no wake is lost; a wait Windows answers `WAIT_FAILED` is an `AudioError::Device`, never taken for a wake; when Windows cannot make an event the mixer does not build, so no thread waits on a lock in its place.
 //! - A reopen is asked only by a notice (default device changed, a device available, a device's property changed), never at a deadline, except after a failure that can come from a device still there, since Windows sends no notification when such a failure clears: `open_failure` decides, and a missing render device waits for a notification with no timer.
@@ -58,7 +58,6 @@ use verbatim_audio::{
     AudioDevice, AudioError, ClockReading, DeviceEvents, DeviceFormat, DeviceNotices, MixerBuilder,
     Signal, Waker,
 };
-use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED};
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
@@ -356,9 +355,8 @@ impl DeviceEvents for WasapiEvents {
 ///
 /// Constructing it opens nothing; the mixer's audio thread calls
 /// [`AudioDevice::open`], which initializes COM on that thread. It is not
-/// `Send`: the mixer makes it on its audio thread, where it joins COM,
-/// registers with MMCSS and is dropped, and one made on another thread
-/// cannot be moved there:
+/// `Send`: the mixer makes it on its audio thread, where it joins COM and is
+/// dropped, and one made on another thread cannot be moved there:
 ///
 /// ```compile_fail
 /// use verbatim_audio::{AudioDevice, MixerBuilder};
@@ -411,11 +409,6 @@ impl WasapiDevice {
                 hr.0
             )));
         }
-        // This runs once, on the audio thread that drives the device: it
-        // renders audio, so it is scheduled ahead of ordinary work and keeps
-        // the small buffer fed while Verbatim or the system is busy
-        // (decision D15).
-        prioritize_role("audio render", ThreadPriority::ProAudio);
         // SAFETY: standard activation of the system device enumerator.
         let enumerator: IMMDeviceEnumerator =
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
