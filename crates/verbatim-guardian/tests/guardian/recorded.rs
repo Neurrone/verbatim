@@ -379,13 +379,16 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
     }
     let folder = recorded(&names, Some("listener:caught-panic-crash"), |guardian| {
         guardian.core_started();
-        for _ in 0..2 {
-            guardian.expect("decision=Ended(Listener");
-            guardian.expect("Crashed(3221225477))");
-        }
+        // One that crashed before its copier wrote its file's start has no log,
+        // so two whose rests were saved are waited for, however many crash.
+        guardian.expect_count("the rest of a process's log was saved log=listener-", 2);
+        let rest = |line: &&String| {
+            line.contains("the rest of a process's log was") && line.contains("log=listener-")
+        };
+        let crashed = guardian.log.iter().filter(rest).count();
         // Before the quit, whose bound on what is still being written is no
-        // part of this test.
-        guardian.expect_count("a minidump was written", 2);
+        // part of this test. Each one's dump is written after its rest.
+        guardian.expect_count("a minidump was written", crashed);
     });
     let whole = loaded(&folder);
     let files = files(&folder.join(DATABASE)).expect("the recording lists its files");
