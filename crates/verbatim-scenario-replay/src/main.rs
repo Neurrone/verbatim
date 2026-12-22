@@ -40,6 +40,7 @@ use std::fs;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::process::{self, ExitCode};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::Duration;
 
@@ -47,33 +48,58 @@ use verbatim_recording::load::Folder;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::Check;
 use verbatim_scenario_replay::heard::held_to;
-use verbatim_scenario_replay::keep::{Build, Candidate, no_longer_awaiting, refusals};
+use verbatim_scenario_replay::keep::{Build, Candidate, awaited, no_longer_awaiting, refusals};
 use verbatim_scenario_replay::whole::{self, Checked, DumpChecked, Listed};
 
-/// How long the replays may take, many times what they do: the committed
-/// recordings, each replayed twice, take about 40 seconds in a debug build.
-const LIMIT: Duration = Duration::from_secs(300);
+/// How long one recording, or one dump, may take: loaded, replayed twice and
+/// from each of its checkpoints.
+const LIMIT: Duration = Duration::from_secs(30);
 
-/// Ends the process once the replays have run for [`LIMIT`], since Core
-/// never returns from a job that goes on for ever without waiting.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "paces the watchdog, which waits out the replays' limit"
-)]
-#[expect(
-    clippy::exit,
-    reason = "the watchdog's exit ends a replay stuck in a job that never returns, which \
-              `main` cannot reach to return its failure"
-)]
-fn watchdog() {
-    thread::sleep(LIMIT);
-    println!("FAILED the next replay: a job goes on for ever without waiting");
-    process::exit(1);
+/// The replay under way, told to the thread that ends the process at one past
+/// [`LIMIT`], since Core never returns from a job that goes on for ever
+/// without waiting.
+struct Watch(Sender<String>);
+
+impl Watch {
+    /// Watches the replays from now, the first unnamed until it begins.
+    fn start() -> Self {
+        let (watch, begun) = mpsc::channel();
+        thread::spawn(move || {
+            if let Some(name) = overdue(&begun, LIMIT) {
+                println!(
+                    "FAILED {name}: its replay ran past {} s: a job goes on for ever without \
+                     waiting, or the replay is too slow",
+                    LIMIT.as_secs()
+                );
+                process::exit(1);
+            }
+        });
+        Self(watch)
+    }
+
+    /// The replay of `name` begins, and any before it is over.
+    fn begins(&self, name: &str) {
+        // Its thread ends before this only with the process.
+        let _ = self.0.send(name.to_owned());
+    }
+}
+
+/// The replay that ran past `limit`, by the names `begun` gives as each begins;
+/// none once they have all ended.
+fn overdue(begun: &Receiver<String>, limit: Duration) -> Option<String> {
+    let mut now = "the first replay".to_owned();
+    loop {
+        match begun.recv_timeout(limit) {
+            Ok(next) => now = next,
+            Err(RecvTimeoutError::Timeout) => return Some(now),
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
+    }
 }
 
 fn main() -> ExitCode {
-    thread::spawn(watchdog);
-    match run(std::env::args().skip(1).collect()) {
+    let watch = Watch::start();
+    match run(std::env::args().skip(1).collect(), &watch) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
@@ -83,21 +109,26 @@ fn main() -> ExitCode {
     }
 }
 
-/// Does what `arguments` ask; whether all of it passed.
-fn run(arguments: Vec<String>) -> Result<bool, String> {
+/// Does what `arguments` ask, under `watch`; whether all of it passed.
+fn run(arguments: Vec<String>, watch: &Watch) -> Result<bool, String> {
     if let Some((first, rest)) = arguments.split_first()
         && first == "--check-dump"
     {
         let [folder] = rest else {
             return Err("--check-dump takes a dump's folder".to_owned());
         };
+        watch.begins(folder);
         return Ok(dump_replayed(folder, Path::new(folder), Asks::Shown));
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let found = files::walk(&root).map_err(|problems| problems.join("\n"))?;
     match arguments.split_first() {
-        Some((first, rest)) if first == "--keep" => Keep::parse(rest)?.run(&found),
-        _ => replay_all(&found, arguments),
+        Some((first, rest)) if first == "--keep" => {
+            let keep = Keep::parse(rest)?;
+            watch.begins(&keep.name);
+            keep.run(&found)
+        }
+        _ => replay_all(&found, arguments, watch),
     }
 }
 
@@ -170,18 +201,19 @@ fn named<'a>(found: &'a [Found], name: &str) -> Result<&'a Found, String> {
         .ok_or_else(|| format!("no scenario is named {name}"))
 }
 
-/// Replays the recordings `names` names, or every scenario's; whether all
-/// passed.
-fn replay_all(found: &[Found], mut names: Vec<String>) -> Result<bool, String> {
+/// Replays the recordings `names` names, or every scenario's, each under
+/// `watch`; whether all passed.
+fn replay_all(found: &[Found], mut names: Vec<String>, watch: &Watch) -> Result<bool, String> {
     // The completeness check's: a departure fails too.
     let exact = names.iter().any(|name| name == "--exact");
     names.retain(|name| name != "--exact");
     let chosen = chosen(found, &names)?;
-    for name in &chosen.awaiting {
-        println!("{name}: awaiting its recording in the current format");
+    for (name, why) in &chosen.awaiting {
+        println!("{name}: awaiting its recording: {why}");
     }
     let mut passed = true;
     for recording in chosen.replay {
+        watch.begins(&recording.name());
         if let Recorded::Opened(path) = &recording
             && !is_dump(path)
         {
@@ -239,10 +271,11 @@ fn says_its_snapshot(found: &Found, database: &Path, folder: &Folder) -> bool {
 /// holds more than one. Whether all passed, a departure failing too when
 /// `exact`.
 fn replayed(recording: &Recorded, exact: bool) -> bool {
-    let (name, path, scenario) = match recording {
-        Recorded::Scenario { found, path } => (found.scenario.name.clone(), path, Some(*found)),
-        Recorded::Opened(path) => (path.display().to_string(), path, None),
+    let (path, scenario) = match recording {
+        Recorded::Scenario { found, path } => (path, Some(*found)),
+        Recorded::Opened(path) => (path, None),
     };
+    let name = recording.name();
     if is_dump(path) {
         let asks = if exact { Asks::Exact } else { Asks::Passed };
         return dump_replayed(&name, path, asks);
@@ -394,8 +427,7 @@ fn from(base: Option<NonZeroU64>) -> String {
     )
 }
 
-/// The scenarios awaiting a recording in the current format, one name a
-/// line, `#` beginning a comment.
+/// The scenarios awaiting a recording ([`awaited`]).
 const AWAITING: &str = include_str!("../awaiting-recording.txt");
 
 /// A recording to replay.
@@ -413,6 +445,14 @@ enum Recorded<'a> {
 }
 
 impl Recorded<'_> {
+    /// Its scenario's name, or the path it was opened by.
+    fn name(&self) -> String {
+        match self {
+            Self::Scenario { found, .. } => found.scenario.name.clone(),
+            Self::Opened(path) => path.display().to_string(),
+        }
+    }
+
     /// How to record it again; none for one opened by its path, which no
     /// scenario made.
     fn again(&self) -> Option<String> {
@@ -432,16 +472,8 @@ impl Recorded<'_> {
 struct Chosen<'a> {
     /// Each recording to replay.
     replay: Vec<Recorded<'a>>,
-    /// Each scenario on the awaiting list, by name.
-    awaiting: Vec<String>,
-}
-
-/// The names on the awaiting list `text`.
-fn awaiting(text: &str) -> Vec<&str> {
-    text.lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
+    /// Each scenario on the awaiting list, by name, with why it waits.
+    awaiting: Vec<(String, String)>,
 }
 
 /// The scenarios named, or every one; a name that is a database's or a
@@ -457,7 +489,8 @@ fn chosen<'a>(found: &'a [Found], names: &[String]) -> Result<Chosen<'a>, String
                 (found, path, recorded)
             })
             .collect();
-        return every(scenarios, &awaiting(AWAITING));
+        let awaiting: Vec<_> = AWAITING.lines().filter_map(awaited).collect();
+        return every(scenarios, &awaiting);
     }
     let replay = names
         .iter()
@@ -495,19 +528,25 @@ fn is_dumped(found: &Found) -> bool {
 /// whether it has one, checked against the awaiting list `awaiting`: one
 /// with a recording is replayed, and one with none is reported when it is
 /// on the list; one with none off the list, one on the list with a
-/// recording, and a name on the list that is no scenario each fail. One that
-/// is never recorded ([`is_dumped`]) is left out, and fails with a recording
+/// recording, and a line of the list that names no scenario or gives no
+/// reason each fail. One that is never recorded ([`is_dumped`]) is left out, and fails with a recording
 /// or on the list.
 fn every<'a>(
     scenarios: Vec<(&'a Found, PathBuf, bool)>,
-    awaiting: &[&str],
+    awaiting: &[(&str, &str)],
 ) -> Result<Chosen<'a>, String> {
     let mut chosen = Chosen {
         replay: Vec::new(),
         awaiting: Vec::new(),
     };
     let mut problems = Vec::new();
-    for name in awaiting {
+    for (name, why) in awaiting {
+        if why.is_empty() {
+            problems.push(format!(
+                "{name} is awaiting a recording for no reason given: write its line in \
+                 awaiting-recording.txt as its name, a colon and why"
+            ));
+        }
         if !scenarios
             .iter()
             .any(|(each, _, _)| each.scenario.name == *name)
@@ -519,9 +558,9 @@ fn every<'a>(
     }
     for (found, path, recorded) in scenarios {
         let name = &found.scenario.name;
-        let listed = awaiting.contains(&name.as_str());
+        let listed = awaiting.iter().find(|(each, _)| each == name);
         if is_dumped(found) {
-            if recorded || listed {
+            if recorded || listed.is_some() {
                 problems.push(format!(
                     "{name} is never recorded, since its check dump runs Verbatim traced: delete \
                      its recording and its line in awaiting-recording.txt"
@@ -530,13 +569,14 @@ fn every<'a>(
             continue;
         }
         match (recorded, listed) {
-            (true, false) => chosen.replay.push(Recorded::Scenario { found, path }),
-            (false, true) => chosen.awaiting.push(name.clone()),
-            (false, false) => problems.push(format!(
+            (true, None) => chosen.replay.push(Recorded::Scenario { found, path }),
+            (false, Some((_, why))) => chosen.awaiting.push((name.clone(), (*why).to_owned())),
+            (false, None) => problems.push(format!(
                 "{name} has no recording and is not awaiting one: record it with \
-                 cargo xtask e2e {name} --keep-recording, or add it to awaiting-recording.txt"
+                 cargo xtask e2e {name} --keep-recording, or add it to awaiting-recording.txt with \
+                 its reason"
             )),
-            (true, true) => problems.push(format!(
+            (true, Some(_)) => problems.push(format!(
                 "{name} has a recording but is listed as awaiting one: delete its line in \
                  awaiting-recording.txt"
             )),
@@ -553,6 +593,8 @@ fn every<'a>(
 mod tests {
     use std::num::{NonZeroU32, NonZeroU64};
     use std::path::PathBuf;
+    use std::sync::mpsc;
+    use std::time::Duration;
 
     use verbatim_recording::ids::{LogId, ReaderRole};
     use verbatim_scenario::files::Found;
@@ -572,6 +614,9 @@ mod tests {
             beside: PathBuf::new(),
         })
     }
+
+    /// The line of [`found`]'s second scenario on the awaiting list.
+    const WAITING: (&str, &str) = ("waiting", "not recorded");
 
     /// [`found`]'s, the first with a recording and the second with none.
     fn scenarios(found: &[Found; 2]) -> Vec<(&Found, PathBuf, bool)> {
@@ -602,33 +647,39 @@ mod tests {
     /// list, and no other.
     #[test]
     fn a_kept_scenario_no_longer_awaits_its_recording() {
-        let list = "# menu\nmenu\nmenu_exit\n";
+        let list = "# menu\nmenu: not recorded\nmenu_exit: after menu\n";
         assert_eq!(
             super::no_longer_awaiting(list, "menu"),
-            "# menu\nmenu_exit\n"
+            "# menu\nmenu_exit: after menu\n"
         );
     }
 
     /// A scenario with a recording is replayed and one on the awaiting
     /// list is reported; one with none off the list, one listed with a
-    /// recording, and a listed name that is no scenario each fail.
+    /// recording, and a listed name that is no scenario or has no reason each
+    /// fail.
     #[test]
     fn every_scenario_is_replayed_or_awaiting_its_recording() {
         let found = found();
         let scenarios = || scenarios(&found);
-        let chosen = super::every(scenarios(), &["waiting"]).unwrap();
+        let chosen = super::every(scenarios(), &[WAITING]).unwrap();
         let recorded = super::Recorded::Scenario {
             found: &found[0],
             path: "r".into(),
         };
         assert_eq!(chosen.replay, vec![recorded]);
-        assert_eq!(chosen.awaiting, vec!["waiting".to_owned()]);
+        assert_eq!(
+            chosen.awaiting,
+            [("waiting".to_owned(), "not recorded".to_owned())]
+        );
         let unlisted = super::every(scenarios(), &[]).unwrap_err();
         assert!(unlisted.contains("waiting has no recording"), "{unlisted}");
-        let stale = super::every(scenarios(), &["waiting", "recorded"]).unwrap_err();
+        let stale = super::every(scenarios(), &[WAITING, ("recorded", "stale")]).unwrap_err();
         assert!(stale.contains("recorded has a recording"), "{stale}");
-        let unknown = super::every(scenarios(), &["waiting", "gone"]).unwrap_err();
+        let unknown = super::every(scenarios(), &[WAITING, ("gone", "renamed")]).unwrap_err();
         assert!(unknown.contains("gone is awaiting"), "{unknown}");
+        let unexplained = super::every(scenarios(), &[("waiting", "")]).unwrap_err();
+        assert!(unexplained.contains("no reason"), "{unexplained}");
     }
 
     /// A reader the replay did not run fails a dump the rest of which passes,
@@ -694,13 +745,13 @@ mod tests {
             .unwrap(),
             beside: PathBuf::new(),
         };
-        let every = |recorded, awaiting: &[&str]| {
+        let every = |recorded, awaiting: &[(&str, &str)]| {
             super::every(vec![(&dumped, "d".into(), recorded)], awaiting)
         };
         let chosen = every(false, &[]).unwrap();
         assert_eq!(chosen.replay, vec![]);
-        assert_eq!(chosen.awaiting, Vec::<String>::new());
-        for refused in [every(true, &[]), every(false, &["dumped"])] {
+        assert_eq!(chosen.awaiting, []);
+        for refused in [every(true, &[]), every(false, &[("dumped", "never")])] {
             let refused = refused.unwrap_err();
             assert!(refused.contains("dumped is never recorded"), "{refused}");
         }
@@ -719,19 +770,38 @@ mod tests {
         };
         assert_eq!(again(env!("CARGO_MANIFEST_DIR")), None);
         let found = found();
-        let chosen = super::every(scenarios(&found), &["waiting"]).unwrap();
+        let chosen = super::every(scenarios(&found), &[WAITING]).unwrap();
         assert_eq!(
             chosen.replay[0].again().unwrap(),
             "record it again with: cargo xtask e2e recorded --keep-recording"
         );
     }
 
-    /// The committed list names only scenarios, and reads its comments as
-    /// none.
+    /// Each line of the committed list that is no comment names a scenario and
+    /// why it waits.
     #[test]
-    fn the_awaiting_list_reads_names_without_its_comments() {
-        let names = super::awaiting(super::AWAITING);
-        assert!(names.contains(&"verbatim_menu_exit"), "{names:?}");
-        assert!(names.iter().all(|name| !name.contains(' ')), "{names:?}");
+    fn the_awaiting_list_reads_names_and_reasons_without_its_comments() {
+        assert_eq!(super::awaited("# a: b"), None);
+        assert_eq!(super::awaited(" "), None);
+        assert_eq!(super::awaited("a: b: c"), Some(("a", "b: c")));
+        assert_eq!(super::awaited("a"), Some(("a", "")));
+        for (name, why) in super::AWAITING.lines().filter_map(super::awaited) {
+            assert!(!name.contains(' ') && !why.is_empty(), "{name}: {why}");
+        }
+    }
+
+    /// A replay past its limit is named, each given the whole limit from where
+    /// it begins, and none is once the replays have ended.
+    #[test]
+    fn a_replay_past_its_limit_is_named() {
+        let limit = Duration::from_millis(1);
+        let (watch, begun) = mpsc::channel();
+        for name in ["one", "two"] {
+            watch.send(name.to_owned()).unwrap();
+        }
+        assert_eq!(super::overdue(&begun, limit).as_deref(), Some("two"));
+        watch.send("three".to_owned()).unwrap();
+        drop(watch);
+        assert_eq!(super::overdue(&begun, limit), None);
     }
 }

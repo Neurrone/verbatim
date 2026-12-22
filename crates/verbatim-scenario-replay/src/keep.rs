@@ -249,11 +249,23 @@ fn replayed(folder: &Folder) -> Vec<Refusal> {
     refused
 }
 
+/// The scenario that `line` of `awaiting-recording.txt` names and why it
+/// waits, none given being empty; none for a comment's line or a blank one.
+#[must_use]
+pub fn awaited(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim();
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+    let (name, why) = line.split_once(':').unwrap_or((line, ""));
+    Some((name.trim(), why.trim()))
+}
+
 /// `list`, the text of `awaiting-recording.txt`, without the line of
 /// `scenario`.
 #[must_use]
 pub fn no_longer_awaiting(list: &str, scenario: &str) -> String {
     list.split_inclusive('\n')
-        .filter(|line| line.trim() != scenario)
+        .filter(|line| awaited(line).is_none_or(|(name, _)| name != scenario))
         .collect()
 }

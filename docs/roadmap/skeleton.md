@@ -124,7 +124,7 @@ Next action: what is left of the crash trace, and the section's other open items
    - It says "Recording stopped" where a recording ends early: its copier ended, its ring overran it, or a line was lost in Core.
    - The real-use loop: adopted as the trace's rulings already make it, the trace on by default, a recording started by Dickson when he chooses, and a dump or recording becoming a test only when committed with a fix; nothing more is built for it (2026-12-21).
  - [x] The sound tap turned on and off while the audio thread runs, and with it the video of a recording asked for while Verbatim runs.
-- [ ] The replay over Verbatim's recordings. `ReplayPlatform` over the raw traits is built (eab3bc553), but no scenario replays yet and replay is not in CI: of the 20 scenarios, 13 are in `crates/verbatim-scenario-replay/awaiting-recording.txt`, 4 recorded in the old format and 9 never, and 7 that crash, hang or open a menu have no recording and are not listed there.
+- [ ] The replay over Verbatim's recordings. `ReplayPlatform` over the raw traits is built (eab3bc553), and `cargo xtask ci` replays every committed recording on each host. No scenario has one yet: `crates/verbatim-scenario-replay/awaiting-recording.txt` lists the 20 that are to have one, with why each waits, 14 of them not recorded yet and 6 that need a feature. `dump_in_notepad` is checked by its dump and has none.
  - [x] A crashed child's call stacks saved by Core, by the code the guardian saves Core's with ([its design](../design/crash-dumps.md); 2026-12-21), before any recording is made, its steps in this order:
   - [x] Why a child is ended: one Core has no use for leaves no dump.
   - [x] The crash record, link, filter and snapshot moved to `verbatim_process::crash`, for the guardian and Core alike.
@@ -165,7 +165,7 @@ Next action: what is left of the crash trace, and the section's other open items
   - [x] Routes and delivery.
  - [x] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the design](../design/trace.md), "5. Load and replay"). Built: 3388763ab through 56deebe5e, `dump_in_notepad`'s `check dump`.
 - [x] The test corpus kept current by a one-way converter per format change. Built: 179fbdf45.
-- [ ] The skeleton's six scenarios recorded in the current format, each kept only when its own build replays it exactly ([the recording](../../books/dev/src/explanation/design/recording.md), "Keeping a recording for a scenario"), and scenario replay run by `cargo xtask ci`. The check that keeps one, `cargo xtask e2e <scenario> --keep-recording`, and the replay's hold of a kept recording's speech to its snapshot are built (Claude, 2026-12-22); the scenarios: `dialog_in_notepad`, `explorer_focus`, `switching_windows`, `notepad_caret`, `verbatim_menu_exit` and `quit_with_the_verbatim_menu_open`. Of the other seven, six are recorded with the features they use: the review and say-all scenarios and `fast_keys_in_notepad` in [review](review.md), the terminal ones in [terminals](terminals.md). `text_box_caret` is in no phase's list.
+- [ ] The skeleton's six scenarios recorded in the current format, each kept only when its own build replays it exactly ([the recording](../../books/dev/src/explanation/design/recording.md), "Keeping a recording for a scenario"). `cargo xtask ci` replays each. The check that keeps one, `cargo xtask e2e <scenario> --keep-recording`, and the replay's hold of a kept recording's speech to its snapshot are built (Claude, 2026-12-22); the scenarios: `dialog_in_notepad`, `explorer_focus`, `switching_windows`, `notepad_caret`, `verbatim_menu_exit` and `quit_with_the_verbatim_menu_open`. Of the other seven, six are recorded with the features they use: the review and say-all scenarios and `fast_keys_in_notepad` in [review](review.md), the terminal ones in [terminals](terminals.md). `text_box_caret` is in no phase's list.
 
 ### Core and the slice
 
@@ -258,7 +258,7 @@ Next action: what is left of the crash trace, and the section's other open items
 - [ ] Failures grouped by where speech first differs.
 - [ ] Each moved scenario checked for timing races, fixed by waiting for evidence.
 - [ ] Every scenario live on every push; 10 of the 12 are local-only today.
-- [ ] CI's jobs for the rewrite: a Linux replay job and `e2e-plan` walking feature folders.
+- [ ] `e2e-plan` walking feature folders; the replay on Linux runs in the `ci-linux` job.
 - [x] The effects that are Windows calls run by one function the shell and the replay both call, removing the replay's second copy of the shell's rules (`serve::Shell::apply`, `Ready`, `ShowMenu`).
 - [ ] The checks print one greppable line per failure.
 - [ ] One startup and exit scenario, the only place startup speech is asserted.

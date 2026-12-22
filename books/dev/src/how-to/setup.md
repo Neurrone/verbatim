@@ -177,7 +177,8 @@ runs, in its `ci`, `ci-arm64` and `ci-linux` jobs. On Windows its steps are
 the crate tier check, the scans below, the documentation
 check, the workspace-hack check above, rustfmt, and pedantic Clippy with
 warnings denied, the build of every program a package declares under `runs` in
-its manifest, and unit tests for the whole workspace (below), then the fault step,
+its manifest, and unit tests for the whole workspace (below), the replay of every
+scenario's recording (`cargo xtask scenario replay`), then the fault step,
 `cargo xtask faults` (Clippy of each crate with a `faults` feature with that
 feature on, one package at a time, then the fault test targets;
 [the verbatim-faults guide](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-faults/src/lib.rs)), all for the host's
@@ -188,7 +189,8 @@ turns on. On Linux, where the `ci-linux` job runs it on
 documentation check, then Clippy and unit tests only for the crates in
 `LINUX_CRATES` (`xtask/src/ci.rs`), the tests instrumented as the
 unit level's coverage gate (`books/dev/src/how-to/coverage.md`, "The unit level's
-gate"), so the Linux job also installs cargo-llvm-cov.
+gate"), so the Linux job also installs cargo-llvm-cov, and replays every scenario's
+recording.
 rustfmt and the workspace-hack checks run only on Windows, since they read
 source and metadata the same way on every host. On Linux xtask builds only
 its portable part, so `ci`, `docs`, `map`, `parity`, `scenario replay`,

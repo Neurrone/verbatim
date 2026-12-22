@@ -13,8 +13,8 @@ use serde_json::Value;
 #[cfg(not(windows))]
 use crate::coverage;
 use crate::{
-    copies, docs, failures, file_length, markers, matrix, ownership, passed_trees, reach, sealing,
-    shapes, shared_state, tiers, uia_facts_trigger, waits, workspace_root,
+    copies, docs, failures, file_length, markers, matrix, ownership, passed_trees, reach, replay,
+    sealing, shapes, shared_state, tiers, uia_facts_trigger, waits, workspace_root,
 };
 
 /// The crates `ci` lints and tests on a host other than Windows, each
@@ -570,8 +570,8 @@ pub(super) fn nextest_step(
 }
 
 /// `ci`'s cargo steps on Windows: the workspace-hack checks, rustfmt, and
-/// clippy, the whole workspace's unit tests ([`unit_test_steps`]), then the
-/// doctests, which nextest does not run. The workspace-hack crate must
+/// clippy, the whole workspace's unit tests ([`unit_test_steps`]), the
+/// scenarios' replay ([`scenario_replay`]), then the doctests, which nextest does not run. The workspace-hack crate must
 /// match what cargo-hakari would generate, and every package must depend on
 /// it, or commands that select different packages build dependencies apart
 /// again.
@@ -597,6 +597,7 @@ pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
         without_the_sim_feature(),
     ];
     steps.extend(unit_test_steps(programs, &["nextest", "run"]));
+    steps.push(scenario_replay());
     steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
     steps
 }
@@ -621,8 +622,8 @@ pub(super) fn unit_test_steps(programs: &BTreeSet<String>, command: &[&str]) -> 
 }
 
 /// `ci`'s cargo steps on any other host: clippy (warnings denied, all
-/// targets) for [`LINUX_CRATES`] alone; their unit tests run after it, as
-/// the coverage gate. rustfmt and the workspace-hack checks read source
+/// targets) for [`LINUX_CRATES`] alone, and the scenarios' replay; the unit
+/// tests of those crates run after them, as the coverage gate. rustfmt and the workspace-hack checks read source
 /// and metadata the same way on every host, and the Windows jobs run every
 /// crate's doctests, so the Windows jobs' run of them suffices.
 fn other_host_steps() -> Vec<Step> {
@@ -633,7 +634,21 @@ fn other_host_steps() -> Vec<Step> {
     let mut clippy = args(&["clippy", "--all-targets"]);
     clippy.extend(packages);
     clippy.extend(args(&["--", "-D", "warnings"]));
-    vec![("clippy", clippy), without_the_sim_feature()]
+    vec![
+        ("clippy", clippy),
+        without_the_sim_feature(),
+        scenario_replay(),
+    ]
+}
+
+/// The replay of every scenario's recording, as `cargo xtask scenario replay`
+/// with no name runs it (`replay::command`), which fails too where a scenario
+/// has neither a recording nor a line in `awaiting-recording.txt`.
+fn scenario_replay() -> Step {
+    (
+        "scenario replay",
+        replay::command("verbatim-scenario-replay", &[]),
+    )
 }
 
 /// Clippy of the rewrite's Core alone, its library only: the workspace's
@@ -714,6 +729,22 @@ mod tests {
             assert!(
                 names.contains(&"clippy without the sim feature"),
                 "{names:?}"
+            );
+        }
+    }
+
+    /// Both hosts replay every scenario's recording: with no name given.
+    #[test]
+    fn both_hosts_replay_every_recording() {
+        for steps in [windows_steps(&BTreeSet::new()), other_host_steps()] {
+            let replays: Vec<_> = steps
+                .iter()
+                .filter(|(name, _)| *name == "scenario replay")
+                .map(|(_, cargo_args)| cargo_args.join(" "))
+                .collect();
+            assert_eq!(
+                replays,
+                ["run --quiet --package verbatim-scenario-replay --"]
             );
         }
     }

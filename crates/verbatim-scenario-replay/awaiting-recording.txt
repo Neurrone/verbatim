@@ -1,21 +1,30 @@
-# The scenarios with no recording in the current format, each awaiting one
-# (books/dev/src/explanation/design/recording.md, "The format"). `cargo xtask scenario replay`
-# reports each by name, fails a scenario with no recording that is not
-# here, and fails a scenario here that has one: delete its line when it is
-# recorded. One name a line; a line that begins with # is a comment.
+# The scenarios with no recording, each awaiting one, with why
+# (books/dev/src/explanation/design/recording.md, "Keeping a recording for a
+# scenario"). `cargo xtask scenario replay` reports each, fails a scenario with
+# no recording that is not here, and fails one here that has a recording:
+# `cargo xtask e2e <scenario> --keep-recording` deletes its line as it is
+# recorded. A line is the scenario's name, a colon and why it waits; one that
+# begins with # is a comment.
 #
-# Recorded in the old format, recording.jsonl:
-dialog_in_notepad
-explorer_focus
-quit_with_the_verbatim_menu_open
-verbatim_menu_exit
-# Never recorded:
-fast_keys_in_notepad
-notepad_caret
-review_word
-say_all_in_notepad
-say_all_stopped
-switching_windows
-terminal_in_use
-terminal_output
-text_box_caret
+# Everything it uses is built, and it is not recorded yet:
+alt_menu_in_notepad: not recorded yet
+crash_in_notepad: not recorded yet
+dialog_in_notepad: not recorded yet
+explorer_focus: not recorded yet
+hang_in_notepad: not recorded yet
+notepad_caret: not recorded yet
+panic_core_in_notepad: not recorded yet
+panic_hook_in_notepad: not recorded yet
+panic_thread_in_notepad: not recorded yet
+quit_with_the_verbatim_menu_open: not recorded yet
+readers_crash_in_notepad: not recorded yet
+switching_windows: not recorded yet
+text_box_caret: not recorded yet
+verbatim_menu_exit: not recorded yet
+# It uses features not built yet:
+fast_keys_in_notepad: needs the review commands and the typed character echo (docs/roadmap/review.md)
+review_word: needs the review commands (docs/roadmap/review.md)
+say_all_in_notepad: needs say-all's commands (docs/roadmap/review.md)
+say_all_stopped: needs say-all's commands (docs/roadmap/review.md)
+terminal_in_use: needs the terminals (docs/roadmap/terminals.md)
+terminal_output: needs the terminals (docs/roadmap/terminals.md)

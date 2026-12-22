@@ -7,11 +7,16 @@
 
 use std::process::{Command, ExitCode};
 
+/// Cargo's arguments that run the program `package` with `args`.
+pub fn command(package: &str, args: &[String]) -> Vec<String> {
+    let run = ["run", "--quiet", "--package", package, "--"].map(str::to_owned);
+    run.into_iter().chain(args.iter().cloned()).collect()
+}
+
 /// Runs the program `package` through cargo with `args`, and exits as it does.
 pub fn run(package: &str, args: &[String]) -> ExitCode {
     let status = Command::new(env!("CARGO"))
-        .args(["run", "--quiet", "--package", package, "--"])
-        .args(args)
+        .args(command(package, args))
         .status();
     match status {
         Ok(status) if status.success() => ExitCode::SUCCESS,
