@@ -209,7 +209,9 @@ mod tests {
         thread.join().unwrap();
         save_rest(&reader(), &folder, id, Rest::Ended).unwrap();
         let (file, rest) = (read(frames_file(id)), read(rest_file(id, Rest::Ended)));
-        let FramesLog::Loaded { log, short } = load_frames(id, &file, Some(&rest)).unwrap() else {
+        let FramesLog::Loaded { log, short } =
+            load_frames(id, &file, Some((Rest::Ended, &rest))).unwrap()
+        else {
             panic!("its start is in");
         };
         assert_eq!(short, None);

@@ -51,26 +51,33 @@ fn past(at: u64, bytes: usize) -> u64 {
 
 /// The ring's bytes `file` holds, with `rest`'s laid over them at their own
 /// place; as they are where the rest begins past their end, and none where it
-/// begins before them.
-fn laid(file: &Stored<'_>, rest: &Stored<'_>) -> Option<Vec<u8>> {
+/// begins before them. A stop's ends them.
+fn laid(file: &Stored<'_>, rest: &Stored<'_>, end: Rest) -> Option<Vec<u8>> {
     let from = usize::try_from(rest.at.checked_sub(file.at)?).ok()?;
     let Some((before, _)) = file.ring.split_at_checked(from) else {
         return Some(file.ring.to_vec());
     };
     // Its copier may have gone on after the rest was read.
-    let after = file.ring.get(from.checked_add(rest.ring.len())?..);
+    let after = match end {
+        Rest::Ended => file.ring.get(from.checked_add(rest.ring.len())?..),
+        Rest::Stopped => None,
+    };
     Some([before, rest.ring, after.unwrap_or_default()].concat())
 }
 
 /// Loads `id`'s log from its frames file's bytes, `file`, and those of its
-/// rest, where its parent saved one.
+/// rest, where its parent saved one, at the end it gives.
 ///
 /// # Errors
 ///
 /// A file is another's, the rest begins before the file does,
 /// or the log's lines break one of the format's rules, as for
 /// [`load_dump`](super::load_dump).
-pub fn load_frames(id: LogId, file: &[u8], rest: Option<&[u8]>) -> Result<FramesLog, LoadError> {
+pub fn load_frames(
+    id: LogId,
+    file: &[u8],
+    rest: Option<(Rest, &[u8])>,
+) -> Result<FramesLog, LoadError> {
     match read_frames(id, file, rest)? {
         Some(read) => log_of(id, read),
         None => Ok(FramesLog::NotRecorded),
@@ -84,12 +91,17 @@ struct Read {
     at: u64,
     /// Why the frames end, where they are broken.
     broken: Option<String>,
-    /// The place its ring ended at, where its parent saved that.
-    ring_end: Option<u64>,
+    /// The end its parent saved its rest at, and the place its ring was then
+    /// written to.
+    end: Option<(Rest, u64)>,
 }
 
 /// The frames of `file` and `rest`; none where the start was not written.
-fn read_frames(id: LogId, file: &[u8], rest: Option<&[u8]>) -> Result<Option<Read>, LoadError> {
+fn read_frames(
+    id: LogId,
+    file: &[u8],
+    rest: Option<(Rest, &[u8])>,
+) -> Result<Option<Read>, LoadError> {
     let image = |why: String| LoadError::Image { log: id, why };
     let Some(file) = stored(file).map_err(image)? else {
         return Ok(None);
@@ -99,11 +111,11 @@ fn read_frames(id: LogId, file: &[u8], rest: Option<&[u8]>) -> Result<Option<Rea
         return Ok(None);
     }
     // One whose bytes did not reach the disk before Windows crashed is none.
-    let rest = rest.and_then(|rest| stored(rest).ok().flatten());
+    let rest = rest.and_then(|(end, rest)| Some((end, stored(rest).ok().flatten()?)));
     let stream = match &rest {
         None => words(file.ring),
-        Some(rest) => words(
-            &laid(&file, rest)
+        Some((end, rest)) => words(
+            &laid(&file, rest, *end)
                 .ok_or_else(|| image("its rest begins before its file does".to_owned()))?,
         ),
     };
@@ -117,7 +129,7 @@ fn read_frames(id: LogId, file: &[u8], rest: Option<&[u8]>) -> Result<Option<Rea
         },
         at: file.at,
         broken: ring.broken,
-        ring_end: rest.map(|rest| past(rest.at, rest.ring.len())),
+        end: rest.map(|(end, rest)| (end, past(rest.at, rest.ring.len()))),
     }))
 }
 
@@ -127,17 +139,17 @@ fn log_of(id: LogId, read: Read) -> Result<FramesLog, LoadError> {
         window,
         at,
         broken,
-        ring_end,
+        end,
     } = read;
     if !window.from_start && window.ring.is_empty() {
         return Ok(FramesLog::Empty);
     }
     let (log, held, before) = load_window(id, window, Gaps::EndTheLog)?;
     let at = past(at, held.saturating_mul(8));
-    let short = match (stopped(&log), ring_end) {
+    let short = match (stopped(&log), end) {
         (Some(StopWhy::Quit), _) => None,
         (Some(StopWhy::Failed(why)), _) => Some(format!("its recorder failed: {why}")),
-        (None, Some(end)) if at >= end => None,
+        (None, Some((_, end))) if at >= end => None,
         (None, _) => {
             let why = before.or(broken);
             let why = why.unwrap_or_else(|| "nothing holds what its ring had after".to_owned());
@@ -191,33 +203,31 @@ fn bytes_of(logs: &Path, name: &str) -> Result<Option<Vec<u8>>, LoadError> {
     }
 }
 
-/// Loads `id`'s log from its files in the folder `logs`, with the rest it was
-/// read to: that of its process's end, or else, where a finished stop ended the
-/// recording (`stopped`), that of the stop. One with no frames file was not
-/// recorded.
+/// Loads `id`'s log from its files in the folder `logs`, with the end whose rest
+/// it was read to: a stop's, or else its process's. One with no frames file was
+/// not recorded.
 ///
 /// # Errors
 ///
 /// A file cannot be read, or as [`load_frames`].
-pub fn load_recorded(
-    logs: &Path,
-    id: LogId,
-    stopped: bool,
-) -> Result<(FramesLog, Option<Rest>), LoadError> {
+pub fn load_recorded(logs: &Path, id: LogId) -> Result<(FramesLog, Option<Rest>), LoadError> {
     let Some(file) = bytes_of(logs, &frames_file(id))? else {
         return Ok((FramesLog::NotRecorded, None));
     };
     let mut rest = None;
-    for at in [Rest::Ended, Rest::Stopped] {
-        if rest.is_none() && (stopped || at == Rest::Ended) {
-            rest = bytes_of(logs, &rest_file(id, at))?.map(|bytes| (at, bytes));
+    // A process that ran on past a stop may have ended before it was sealed.
+    for end in [Rest::Stopped, Rest::Ended] {
+        if rest.is_none() {
+            rest = bytes_of(logs, &rest_file(id, end))?.map(|bytes| (end, bytes));
         }
     }
-    let read = read_frames(id, &file, rest.as_ref().map(|(_, bytes)| bytes.as_slice()))?;
+    let rest = rest.as_ref().map(|(end, bytes)| (*end, bytes.as_slice()));
+    let read = read_frames(id, &file, rest)?;
+    let end = read.as_ref().and_then(|read| read.end);
     // Its lines take several times its size.
     drop(file);
     let log = read.map_or(Ok(FramesLog::NotRecorded), |read| log_of(id, read))?;
-    Ok((log, rest.map(|(at, _)| at)))
+    Ok((log, end.map(|(end, _)| end)))
 }
 
 /// The process that writes `id`'s log in `logs`, its id and creation time;

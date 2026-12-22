@@ -49,10 +49,10 @@ pub fn frames_file(log: LogId) -> String {
 /// Which end a parent saved the rest of a ring at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Rest {
-    /// Its process's: nothing was written after it.
+    /// Its process's.
     Ended,
-    /// The recording's, by a stop, while its process ran on. It proves nothing
-    /// unless the stop was finished ([`stop_finished`]).
+    /// The recording's, by a stop, while its process ran on: the log ends
+    /// there, whatever its file or a later rest holds.
     Stopped,
 }
 
@@ -70,8 +70,8 @@ pub fn rest_file(log: LogId, rest: Rest) -> String {
     format!("{log}.{extension}")
 }
 
-/// Whether the recording whose logs are in `logs` was stopped: the guardian
-/// saves its own rest last.
+/// Whether every rest of a stop is in `logs`, so that the recording can be
+/// sealed though its processes run on: the guardian saves its own last.
 ///
 /// # Errors
 ///
@@ -79,31 +79,6 @@ pub fn rest_file(log: LogId, rest: Rest) -> String {
 pub fn stop_finished(logs: &Path) -> io::Result<bool> {
     logs.join(rest_file(LogId::Guardian, Rest::Stopped))
         .try_exists()
-}
-
-/// Deletes each rest in `logs` of a stop that `core`, which has ended, did not
-/// finish, its own and its readers': a later Core's stop would make each prove
-/// the end of a process that went on past it.
-///
-/// # Errors
-///
-/// The folder cannot be listed, or a rest cannot be deleted.
-pub fn undo_stop(logs: &Path, core: LogId) -> io::Result<()> {
-    let [_, stopped] = RESTS;
-    for entry in fs::read_dir(logs)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let named = name.to_str().and_then(|name| name.split_once('.'));
-        if let Some((id, extension)) = named
-            && extension == stopped
-            && id
-                .parse()
-                .is_ok_and(|id: LogId| id.generation() == core.generation())
-        {
-            fs::remove_file(entry.path())?;
-        }
-    }
-    Ok(())
 }
 
 /// A file that holds the start region `start` and the ring's bytes `ring`, whose

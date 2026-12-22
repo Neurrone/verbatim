@@ -32,7 +32,7 @@ pub enum SealError {
     /// A pipe message was received at one place twice.
     ReceivedTwice(PipePlace),
     /// A message was received with no `send` line in its sender's log, which was
-    /// neither ended before it, cut or at a stop, nor, a reader's, begun after it.
+    /// neither cut before it nor, Core's, stopped, nor, a reader's, begun after it.
     Unsent {
         /// The receiver.
         log: LogId,
@@ -163,11 +163,12 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
                 waits.insert((index, place), send);
                 continue;
             }
-            // One sent after its sender's log was cut or stopped, by a process that was not
-            // recorded, or by a reader before its log began lacks its `send`.
-            // Core begins to record before it has any reader do so. A `send` lost
-            // between that reader's log's beginning and the first it holds passes
-            // as one from before: only its frames' numbers tell of a lost line.
+            // One sent after its sender's log was cut, by a process that was not
+            // recorded, by Core after a stop or by a reader before its log began
+            // lacks its `send`: Core begins to record before it has any reader do
+            // so, and at a stop its rest is saved before theirs. A reader's `send` lost
+            // between its log's beginning and the first it holds passes as one from
+            // before: only its frames' numbers tell of a lost line.
             let on_pipe = |held: &PipePlace| held.pipe == at.pipe;
             let later = sends.range(at..).next().is_some_and(|(at, _)| on_pipe(at));
             let earlier = sends
@@ -176,7 +177,7 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
                 .is_some_and(|(at, _)| on_pipe(at));
             let ran_on = Ending::Finalized { exit: Exit::RanOn };
             let cut = |log: &Log| {
-                log.ending == ran_on
+                (at.pipe.dir == Dir::ToChild && log.ending == ran_on)
                     || (log.lines.iter()).any(|line| matches!(line.line.kind, Kind::Cut(_)))
             };
             let sender = (folder.logs.iter()).find(|other| is_end(other.id, at, true));

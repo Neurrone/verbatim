@@ -39,7 +39,9 @@ enum ProcessState {
     Ended,
     /// It runs: its handle, to wait on.
     Running(ProcessHandle),
-    /// The open failed otherwise: never taken as ended.
+    /// Whether it has ended could not be read. Verbatim's own processes can be,
+    /// by the guardian's recording process; a process of another account that has
+    /// the id now cannot.
     Unknown(String),
 }
 
@@ -70,8 +72,7 @@ pub enum Running {
     WaitUntil(Instant),
     /// Refuses the whole folder: the finalize command's.
     Refuse,
-    /// Finalizes it as one that ends at the recording's stop, which its process
-    /// ran on past.
+    /// Finalizes it: the recording was stopped, and its files say where.
     Stopped,
 }
 
@@ -126,10 +127,11 @@ pub fn finalize_folder(
     }
 }
 
-/// Finalizes every log of `folder` whose process has ended, waiting for the
-/// running ones as `running` says, or, at a stop, every log. Refusing, a running or unknown process
-/// refuses the whole folder, finalizing nothing. Each is read once every
-/// process waited for has ended, since a log's rest is saved by its parent.
+/// Finalizes every log of `folder` but those whose process still runs, which are
+/// treated as `running` says. Refusing, a process that may run refuses the whole
+/// folder, finalizing nothing: the user who finalizes may be allowed less than
+/// Verbatim is. Each log is read once every process waited for has ended, since
+/// its rest is saved by its parent.
 fn finalize_logs(
     folder: &Unsealed,
     guardian: &GuardianExit<'_>,
@@ -181,23 +183,16 @@ fn finalize_logs(
     let mut logs: Vec<Recorded> = Vec::new();
     let mut ran_on = BTreeSet::new();
     for (id, process, state) in states {
-        let runs = match state {
-            ProcessState::Ended => false,
-            ProcessState::Running(_) if stopped => true,
-            ProcessState::Running(_) => {
-                let why = "its process still ran at the deadline".to_owned();
-                outcomes.insert(id, Outcome::Left(why));
-                continue;
-            }
-            ProcessState::Unknown(why) => {
-                outcomes.insert(id, Outcome::Left(why));
-                continue;
-            }
-        };
-        let left = match load_recorded(&folder, id, stopped) {
-            Ok((FramesLog::Loaded { log, short }, rest)) => {
-                // Its process may have ended since the stop.
-                if runs || rest == Some(Rest::Stopped) {
+        if let ProcessState::Running(_) = state
+            && !stopped
+        {
+            let why = "its process still ran at the deadline".to_owned();
+            outcomes.insert(id, Outcome::Left(why));
+            continue;
+        }
+        let left = match load_recorded(&folder, id) {
+            Ok((FramesLog::Loaded { log, short }, end)) => {
+                if end == Some(Rest::Stopped) {
                     ran_on.insert(id);
                 }
                 processes.insert(id, process);
@@ -403,10 +398,11 @@ fn exit_of(
     }
 }
 
-/// `--finalize <folder>`: takes the folder's token, refuses a folder that
-/// is done or still written, which one whose recording was stopped is not, and finishes it without waiting. A folder that
-/// could not be sealed is an error; one sealed with files left over is not,
-/// since its recording is whole.
+/// `--finalize <folder>`: takes the folder's token, refuses a folder that is
+/// done, or that running processes still write, which they do not once the
+/// recording was stopped, and finishes it without waiting. A folder that could not
+/// be sealed is an error; one sealed with files left over is not, since its
+/// recording is whole.
 pub fn finalize_command(folder: &Path) -> Result<(), String> {
     let done = folder.join("recorder.jsonl");
     let finished = || {
@@ -473,7 +469,7 @@ mod tests {
         Apartment, Exit, Header, Kind, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION,
         VideoStart, Windows,
     };
-    use verbatim_recording::load::{Ending, FramesLog, load_recorded};
+    use verbatim_recording::load::Ending;
     use verbatim_recording::recorder::Recorder;
     use verbatim_recording::recorder::route::Route;
     use verbatim_recording::recorder::testing::TestLines as _;
@@ -482,6 +478,8 @@ mod tests {
     use verbatim_test_log::logged;
     use verbatim_test_temp::TempFolder;
     use verbatim_win32::token::Token;
+
+    use super::{GuardianExit, Ready, Running};
 
     /// The logs' folder of `folder`, made at the first ask.
     fn logs(folder: &TempFolder) -> PathBuf {
@@ -516,7 +514,10 @@ mod tests {
         rest: Option<Rest>,
         (before, launches): (u64, bool),
     ) -> LogId {
-        let pid = NonZeroU32::new(std::process::id()).unwrap();
+        let pid = match id {
+            LogId::Core { pid, .. } => pid,
+            LogId::Guardian | LogId::Reader { .. } => NonZeroU32::new(std::process::id()).unwrap(),
+        };
         let header = Header {
             version: VERSION,
             commit: "x".to_owned(),
@@ -840,11 +841,10 @@ mod tests {
     }
 
     /// A recording that was stopped is sealed though its processes run on, each
-    /// log ending at the stop, whole where its rest was saved and short where it
-    /// was not, and one whose process ended before the stop with that. Until the
-    /// guardian has saved its own rest, last of all, the folder is refused; and a
-    /// rest saved for a stop that is not finished proves no end of a process that
-    /// was killed since.
+    /// log ending at the stop where its rest was saved then, also where its
+    /// process has ended since, short where none was, and with its process where
+    /// that ended before. Until the guardian has saved its own rest, last of all,
+    /// the folder is refused.
     #[test]
     fn a_stopped_recording_is_sealed_while_its_processes_run() {
         let folder = TempFolder::new("finalize-stopped");
@@ -861,17 +861,24 @@ mod tests {
                 .is_err_and(|why| why.contains("still runs")),
             "{refused:?}"
         );
-        assert!(matches!(
-            load_recorded(&logs(&folder), core(4), false),
-            Ok((FramesLog::Loaded { short: Some(_), .. }, None))
-        ));
 
         copied_after(&folder, LogId::Guardian, runs, stop, all);
         assert_eq!(super::finalize_command(folder.path()), Ok(()));
+        let wanted = [
+            (LogId::Guardian, false, Exit::RanOn),
+            (core(1), false, Exit::RanOn),
+            (core(2), true, Exit::Unknown),
+            (core(3), false, Exit::Unknown),
+            (core(4), false, Exit::RanOn),
+        ];
+        assert_eq!(sealed_ends(&folder), wanted, "{}", account(&folder));
+    }
+
+    /// The logs sealed in `folder`: whether each was cut, and its exit.
+    fn sealed_ends(folder: &TempFolder) -> Vec<(LogId, bool, Exit)> {
         let database = folder.path().join(verbatim_recording_db::DATABASE);
-        let sealed = verbatim_recording_db::load(&database).unwrap();
         let mut ends = Vec::new();
-        for log in &sealed.logs {
+        for log in &verbatim_recording_db::load(&database).unwrap().logs {
             let cut = (log.lines.iter()).any(|line| matches!(line.line.kind, Kind::Cut(_)));
             let Ending::Finalized { exit } = log.ending else {
                 panic!("{} has no end", log.id);
@@ -879,14 +886,53 @@ mod tests {
             ends.push((log.id, cut, exit));
         }
         ends.sort_by_key(|(id, ..)| *id);
+        ends
+    }
+
+    /// A stop's rests end their logs though the guardian did not live to save its
+    /// own.
+    #[test]
+    fn a_stop_the_guardian_did_not_finish_ends_the_logs_it_saved() {
+        let folder = TempFolder::new("finalize-stop-unfinished");
+        let ended = created().saturating_sub(1);
+        copied_after(&folder, core(1), ended, Some(Rest::Stopped), (0, true));
+        copied_after(&folder, LogId::Guardian, ended, None, (0, true));
+        assert_eq!(super::finalize_command(folder.path()), Ok(()));
         let wanted = [
-            (LogId::Guardian, false, Exit::RanOn),
+            (LogId::Guardian, true, Exit::Unknown),
             (core(1), false, Exit::RanOn),
-            (core(2), true, Exit::RanOn),
-            (core(3), false, Exit::Unknown),
-            (core(4), false, Exit::RanOn),
         ];
-        assert_eq!(ends, wanted, "{}", account(&folder));
+        assert_eq!(sealed_ends(&folder), wanted, "{}", account(&folder));
+    }
+
+    /// A log whose process's id another account's process has now, here Windows'
+    /// own, is finalized at a stop and at a quit; `--finalize`, whose user may not
+    /// be allowed to open a Verbatim that runs, refuses it.
+    #[test]
+    fn a_process_that_cannot_be_opened_leaves_no_log_unfinalized() {
+        let folder = TempFolder::new("finalize-unopened");
+        let system = LogId::Core {
+            pid: NonZeroU32::new(4).unwrap(),
+            generation: NonZeroU32::MIN,
+        };
+        copied_after(&folder, system, 1, Some(Rest::Ended), (0, true));
+        let state = super::probe(NonZeroU32::new(4).unwrap(), 1);
+        let finalized = |running| {
+            let folder = super::finalize_folder(folder.path(), &GuardianExit::NotHeld, running);
+            let Ok(Ready::Unsealed(_, finalized)) = folder else {
+                panic!("it is not sealed");
+            };
+            finalized.map(|finalized| finalized.all)
+        };
+        for running in [
+            Running::Stopped,
+            Running::WaitUntil(std::time::Instant::now()),
+        ] {
+            assert_eq!(finalized(running), Ok(true), "{running:?}: {state:?}");
+        }
+        // One allowed to open it finds that it is another.
+        let unknown = matches!(state, super::ProcessState::Unknown(_));
+        assert_eq!(finalized(Running::Refuse).is_err(), unknown);
     }
 
     /// The recording process, told of a stop, seals and ends while the guardian

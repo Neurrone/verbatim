@@ -99,8 +99,8 @@ fn sealing_orders_by_the_pipes_before_the_clock() {
 }
 
 /// A message received whose sender's log lacks its `send` is refused where
-/// that log holds a later one or is not cut, and accepted where it was cut or
-/// its recording stopped before it, or where the sender was not recorded.
+/// that log holds a later one or is not cut, and accepted where it was cut or,
+/// Core's, stopped before it, or where the sender was not recorded.
 #[test]
 fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last() {
     let mut folder = exchange(100, 90);
@@ -134,7 +134,8 @@ fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last(
 
 /// A reader's message sent before its log begins in mid-run is accepted, whether
 /// the log holds a later one or none; one between two it holds is refused, and so
-/// is Core's, which begins to record before any reader does.
+/// is Core's, which begins to record before any reader does. A reader's after its
+/// log stopped is refused, since its rest is saved after Core's.
 #[test]
 fn sealing_accepts_a_reader_s_message_from_before_its_log_alone() {
     let lacks = Some(Lacks {
@@ -168,6 +169,10 @@ fn sealing_accepts_a_reader_s_message_from_before_its_log_alone() {
         sealed(&[1, 3], lacks),
         Err(SealError::Unsent { .. })
     ));
+    let mut stopped = exchange(100, 90);
+    stopped.logs[1].lines.pop();
+    stopped.logs[1].ending = Ending::Finalized { exit: Exit::RanOn };
+    assert!(refusal(&stopped).contains("never sent"));
     let mut core_s = exchange(100, 90);
     core_s.logs[0].lines.remove(2);
     core_s.logs[0].lacks = lacks;

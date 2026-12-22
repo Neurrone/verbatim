@@ -506,7 +506,7 @@ fn a_clean_end_after_an_overrun_leaves_a_log_cut_at_the_hole() {
     ran(&section, &line);
     let ring = Traced::new(LOG, section);
     ring.save_rest(folder.path()).unwrap();
-    let (FramesLog::Loaded { log, short }, _) = load_recorded(&logs, LOG, false).unwrap() else {
+    let (FramesLog::Loaded { log, short }, _) = load_recorded(&logs, LOG).unwrap() else {
         panic!("its log");
     };
     assert_eq!(log.lacks, None, "it begins at the process's start");

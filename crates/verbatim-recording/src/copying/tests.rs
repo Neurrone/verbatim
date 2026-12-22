@@ -16,9 +16,9 @@ use verbatim_test_temp::TempFolder;
 
 use super::{
     Copying, Ended, PIECE, Rest, copy, copy_pieces, frames_file, look, rest_file, save_rest,
-    start_of, stored, undo_stop,
+    start_of, stored,
 };
-use crate::load::{FramesLog, Log, Numbered, load_frames, process_of, start_points};
+use crate::load::{FramesLog, Log, Numbered, load_frames, load_recorded, process_of, start_points};
 use crate::memory::Memory;
 use crate::recorder::route::Route;
 use crate::recorder::testing::TestLines as _;
@@ -88,7 +88,7 @@ fn loaded(file: &[u8], rest: Option<&[u8]>) -> (Vec<Numbered>, Option<String>) {
 
 /// `file` and `rest` loaded: the log, and why it is short.
 fn dumped(file: &[u8], rest: Option<&[u8]>) -> (Log, Option<String>) {
-    match load_frames(CORE, file, rest).unwrap() {
+    match load_frames(CORE, file, rest.map(|rest| (Rest::Ended, rest))).unwrap() {
         FramesLog::Loaded { log, short } => (*log, short),
         other @ (FramesLog::Empty | FramesLog::NotRecorded) => panic!("{other:?}"),
     }
@@ -384,35 +384,28 @@ fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
     assert!(short.unwrap().contains("were lost"));
 }
 
-/// A Core that ended before it finished a stop leaves none of the rests it saved
-/// for it, its own or its readers', and every other file.
+/// A log ends at a stop's rest, though its copier went on, its process ended and
+/// its parent saved that end's rest too.
 #[test]
-fn a_stop_not_finished_is_undone_in_its_own_generation_alone() {
-    let folder = TempFolder::new("copying-undo");
-    let names = [
-        "core-1-1.frames",
-        "core-1-1.rest",
-        "core-1-1.stop",
-        "core-7-2.stop",
-        "guardian.stop",
-        "listener-2-1-1.stop",
-        "outpost-8-2-1.stop",
-    ];
-    for name in names {
-        std::fs::write(folder.join(name), "").unwrap();
-    }
-    assert_eq!(CORE.to_string(), "core-1-1");
-    undo_stop(&folder, CORE).unwrap();
-    let left = std::fs::read_dir(&*folder).unwrap();
-    let mut left: Vec<_> = left
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect();
-    left.sort();
-    assert_eq!(
-        left,
-        [names[0], names[1], names[3], names[4], names[6]],
-        "{left:?}"
-    );
+fn a_log_ends_at_the_rest_of_a_stop_whatever_was_written_after() {
+    let (memory, section) = recorded(4096);
+    let folder = TempFolder::new("copying-stop");
+    let ring = reader(&section);
+    let copying = Arc::new(Copying::from_newest(reader(&section)));
+    let mut file = copied(&section, Vec::new());
+    std::fs::write(folder.join(frames_file(CORE)), &file).unwrap();
+    memory.recorder.clock(1);
+    save_rest(&ring, &folder, CORE, Rest::Stopped).unwrap();
+    let stopped = memory.log().unwrap().lines;
+    memory.recorder.clock(2);
+    assert!(look(&Arc::downgrade(&copying), &mut file, PIECE).is_ok());
+    std::fs::write(folder.join(frames_file(CORE)), &file).unwrap();
+    save_rest(&ring, &folder, CORE, Rest::Ended).unwrap();
+    let loaded = load_recorded(&folder, CORE).unwrap();
+    let (FramesLog::Loaded { log, short }, Some(Rest::Stopped)) = loaded else {
+        panic!("{loaded:?}");
+    };
+    assert_eq!((log.lines, short), (stopped, None));
 }
 
 /// A recording begun in mid-run counts the lines between the start region and
@@ -433,7 +426,7 @@ fn a_log_begun_in_mid_run_says_what_it_lacks_and_one_whose_recorder_failed_is_sh
     save_rest(&reader(&section), &folder, CORE, Rest::Ended).unwrap();
     let rest = std::fs::read(folder.join(rest_file(CORE, Rest::Ended))).unwrap();
     for rest in [None, Some(rest.as_slice())] {
-        let idle = load_frames(CORE, &idle, rest).unwrap();
+        let idle = load_frames(CORE, &idle, rest.map(|rest| (Rest::Ended, rest))).unwrap();
         assert_eq!(idle, FramesLog::Empty, "of 7 lines it holds 2");
     }
 
