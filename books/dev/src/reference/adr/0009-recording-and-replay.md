@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted. It holds the decisions behind Verbatim's recording of its own runs and the replay over it, which [ADR 0008](0008-verification-without-recordings-of-nvda.md) chose as the fast check. How it works today is [Recording and replay](../../explanation/design/recording.md).
+Accepted. The decisions on where a recorded line is written, and on starting a recording while Verbatim runs, are not built yet: [their design](https://github.com/Neurrone/verbatim/blob/main/docs/design/recording-by-copying-the-ring.md) has the build steps, and [Recording and replay](../../explanation/design/recording.md) describes today's code. This record holds the decisions behind Verbatim's recording of its own runs and the replay over it, which [ADR 0008](0008-verification-without-recordings-of-nvda.md) chose as the fast check.
 
 ## The problem
 
@@ -16,7 +16,9 @@ A bug found in a live run, by a scenario or by a user, should reproduce without 
 - **Recording above the parse, the readers' typed answers.** Rejected: a misreading in the parse could not be found at replay. Recording the raw answer below the parse re-runs the parse.
 - **A stand-in for each shell in the replay.** Rejected for a neutral half over a trait of recorded raw calls, which the replay runs as the product does, so the stand-ins cannot drift from the shells.
 - **Recording by hand at each call site.** Rejected: a forgotten site is a silent gap. One API trait per boundary, recorded by one decorator, makes an unrecorded input fail to compile.
-- **A ring in memory for the trace and a second copy on disk.** Rejected while recording: every input would be written twice.
+- **Writing a recorded line straight to files, in place of the ring.** Rejected (2026-12-22): the ring and the files are then two places to write, a recording started while Verbatim runs has to join them, and a writer meets the disk.
+- **Each thread writing its line to the ring and to a file.** Rejected (2026-12-22): every line is written twice on the thread that makes it. It would lose less only where a process dies with nobody left to save its ring.
+- **A writer that waits for room when the copying falls behind.** Rejected (2026-12-22): a stalled disk would hold up speech until the guardian restarts Core. The recording ends instead, and says so.
 
 ## Decisions
 
@@ -30,14 +32,15 @@ How each works is [Recording and replay](../../explanation/design/recording.md).
 - **Any speech difference, rewording included, forces a fresh recording**, and is reported. (2026-12-09)
 - **Remote programs** are re-run from their cutting to their decoding; one the current build builds otherwise is a miss. (2026-12-09)
 - **The completeness check**: the replay over a live run's own recording, with the same build, says exactly what the live run said. (Claude, 2026-12-09)
-- **Enabling** by `--record <level>` and `--record-folder <path>` only, levels `detailed` and `video`, no size cap and no default folder; the suite runs at `video`. (2026-12-09)
-- **No thread is added** but one segment thread per process; the hook's and the audio thread's records go through rings of their own. (2026-12-09)
+- **Enabling** by `--record <level>` and `--record-folder <path>` at a start, and by the control request `StartRecording` while Verbatim runs, ended by `StopRecording` (2026-12-22); levels `detailed` and `video`, no size cap and no default folder; the suite runs at `video`. (2026-12-09)
+- **No thread is added** but one background thread per process, which copies the ring to files; the hook's and the audio thread's records go through rings of their own. (2026-12-09)
 - **One recording process**, `verbatim-recorder.exe`, started by the guardian only when recording is on, owns the recording and outlives the guardian until it is done; finalizing seals every log into one database. (2026-12-09)
 - **The video's audio** is Core's tap, a sound file per generation joined at the end, since loopback capture hears nothing from the suite's null device. (Claude, 2026-12-09)
 - **The announcement**: Verbatim says the level at every Core generation's start, uncounted by the restart budget. (2026-12-09)
-- **A process learns it records on its command line**, so no message is added to Core's protocol. (Claude, 2026-12-10)
+- **A process started while a recording runs learns it on its command line** (Claude, 2026-12-10); a reader that is already running is told by Core's `StartRecording` and `StopRecording`, which it does not answer. (2026-12-22)
 - **The synthesizer host records nothing**; Core's speech side records the link from its own side. (Claude, 2026-12-10)
-- **The trace while recording** goes into the recording's log, not its ring. (2026-12-09)
+- **The trace while recording** stays in the ring, and a background thread copies the ring to files. So each line is written once by its own thread, a recording starts by starting to copy, and the parent process saves what was not yet copied when a process ends. (2026-12-22)
+- **No thread on the event or speech path ever waits for the copier or a disk.** A ring full of lines not yet copied ends the recording in that process, visibly, so a recording still never hides a gap. (2026-12-22)
 - **No zip**: a recording is a folder until the user-facing design. (Claude, 2026-12-09)
 - **Extension hosts** record into their own subfolder, with each module's bytes. (2026-12-09)
 - **The speech side and the mixer** are not re-run until the speech reducer makes them one; what Core hears of its speech is taken from the recording. (Claude, 2026-12-22)
@@ -45,4 +48,4 @@ How each works is [Recording and replay](../../explanation/design/recording.md).
 
 ## Limits
 
-The limits are listed with what a recording still shows in [Recording and replay](../../explanation/design/recording.md#limits). The main ones: a user's recording replays exactly only with the build that made it, and a fix that reads something new needs a scenario; Windows-only code, COM and the applications are seen from their recorded calls, not re-run; recording begins only at a start; and a machine crash loses about the last second.
+The limits are listed with what a recording still shows in [Recording and replay](../../explanation/design/recording.md#limits). The main ones: a user's recording replays exactly only with the build that made it, and a fix that reads something new needs a scenario; Windows-only code, COM and the applications are seen from their recorded calls, not re-run; today a recording begins only at a start; and a machine crash loses about the last second.
