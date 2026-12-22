@@ -99,6 +99,9 @@ fn a_scenario_of_the_readers_start_and_exit_holds_its_fields_verbs_and_check() {
         boxed.fixtures,
         [Fixture::TextBox(Text::Inline("a".to_owned()))]
     );
+    let dumped = Scenario::parse("dumped", "body\npress a\n  until handled\ncheck dump");
+    assert_eq!(dumped.expect("parses").check, Some(Check::Dump));
+    assert_eq!(Check::Dump.to_string(), "check dump");
     let plain = Scenario::parse("plain", "body\npress a\n  until handled").expect("parses");
     assert_eq!(
         (plain.reference, plain.start, plain.check),
@@ -160,6 +163,10 @@ fn the_readers_own_verbs_are_refused_out_of_their_place() {
         (
             "body\npress a\n  until exit\npress b\n  until handled",
             "step 1: press a: only the last step ends until exit",
+        ),
+        (
+            "body\npress a\n  until exit\ncheck dump",
+            "step 1: press a: check dump asks the running reader for its dump, so no step ends until exit",
         ),
         (
             "body\npress a\n  until handled\ncheck toggled a",

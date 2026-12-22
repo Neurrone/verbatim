@@ -21,6 +21,7 @@
 //! - A scenario's recording must also say, step by step, what the scenario's snapshot holds, by the comparison the live run uses (`heard`), and a recorded run is kept as a scenario's only where nothing refuses it (`keep::refusals`), its build, its logs, its replay and its speech among them.
 //! - A scenario with no recording is listed in `awaiting-recording.txt`; one with no recording off it, one on it with a recording, and a name on it that is no scenario each fail.
 //! - Core may start at a root part (`Options::core_from`, `docs/design/trace.md`, "Start points and the one rule"): restored from it with its shell's facts (`core/restored.rs`), its thread's turns before it not run, each key taken from its `take` (`keys::Hook`), a reader's message Core took before it never delivered, and Core's message written before it delivered to a reader from the reader's recorded `receive`; a message Core takes from a reader the replay does not run, as one whose ring a dump lost, is delivered from its recorded content with no departure. From Core's start, the hook's stand-in must give Core the `HookedKey` its `take` recorded, whole. A reader whose log wrapped starts at its newest usable root part, or where `Options::readers_from` says (`starts.rs`): its root, its shell's pipe places, each worker with its call caches and its registrations restored from their parts before any turn (`reader/restored.rs`), each saved registration's handler and the listener's desktop hooks given their sinks through `Source::handled` and `Source::hooked`; each thread's turns before its start point, its part's line or the process's, are not run (`restoring.rs`). A reader's message sent before its root part is delivered to Core from its recorded content with no departure. The replay names every object by its recorded id, so a thread with no part mints none and needs no next id. `checks` holds the checkpoint check and the start-at-each-checkpoint check, over Core and the readers.
+//! - A dump is loaded for the replay by one loader, `dump::load`, and checked as a recording's part is, from Core's oldest usable root part where its ring wrapped (`whole::check_dump`), which `cargo xtask scenario replay <dump folder>` and the end-to-end suite's `check dump` run, and the guardian's checkpoint tests load their dumps through it; a wrapped reader with no whole checkpoint is not run and fails the check as a miss.
 //! - Not replayed: remote programs, and the speech side, whose progress comes from the recorded `Spoke` items.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -47,6 +48,7 @@ mod caught;
 pub mod checks;
 pub mod core;
 pub mod delivery;
+pub mod dump;
 pub mod heard;
 pub mod judge;
 pub mod keep;
@@ -320,7 +322,11 @@ impl Replay {
         }
         self.still_held();
         self.core.broken_nowhere();
-        let recorded = recorded_speech(&self.processes);
+        let recorded = recorded_speech(&self.processes, |process, place| {
+            self.worlds
+                .get(process)
+                .is_some_and(|world| world.borrow().runs_line(place))
+        });
         let words = words(&self.processes);
         let answered = std::mem::take(&mut self.answered);
         let (spoken_at, spoken) = self.core.spoken().into_iter().unzip();
@@ -645,10 +651,13 @@ fn receive_of(
 }
 
 /// What the recording's Core said, as its thread's `Speak` hand-offs wrote
-/// it.
-fn recorded_speech(processes: &[Rc<Process>]) -> Vec<Spoken> {
+/// it, in the turns the replay runs, as `runs` says by a process's index and
+/// a line's place: from a root part of Core's, what was said in the turns
+/// before it is not the replay's to say again (a dump of a run that spoke,
+/// replayed from its checkpoint, was once held to its whole window's speech).
+fn recorded_speech(processes: &[Rc<Process>], runs: impl Fn(usize, usize) -> bool) -> Vec<Spoken> {
     let mut spoken = Vec::new();
-    for process in processes {
+    for (index, process) in processes.iter().enumerate() {
         let LogId::Core { .. } = process.id else {
             continue;
         };
@@ -659,7 +668,7 @@ fn recorded_speech(processes: &[Rc<Process>]) -> Vec<Spoken> {
         else {
             continue;
         };
-        for place in &thread.lines {
+        for place in thread.lines.iter().filter(|place| runs(index, **place)) {
             let Some(text) = process
                 .lines
                 .get(*place)

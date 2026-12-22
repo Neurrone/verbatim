@@ -280,6 +280,7 @@ fn replayed(folder: &Folder) -> Vec<Refusal> {
             Ok(Listed {
                 departures,
                 excused,
+                ..
             }) => {
                 refused.extend(
                     departures

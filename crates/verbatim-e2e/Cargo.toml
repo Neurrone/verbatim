@@ -36,6 +36,8 @@ verbatim-recording-db.workspace = true
 # own parser, which a recording run's lines are held to (nvda_run.rs).
 # Scenario files (scenario_file.rs) and the recorder's lines (recorder.rs).
 verbatim-scenario.workspace = true
+# The replay's checks of a dump, which `check dump` runs (scenario/trace_dumps.rs).
+verbatim-scenario-replay.workspace = true
 # The pinned Windows Terminal release's SHA-256 (windows_terminal.rs).
 sha2 = "0.11"
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

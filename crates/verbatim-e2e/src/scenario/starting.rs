@@ -15,6 +15,7 @@ use verbatim_config::Settings;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_log::{NoSelection, Selection, VERBATIM_LOG};
+use verbatim_process::recording::trace::TEST_RING_BYTES;
 
 use super::collected::crash_dumps;
 use super::documents::{
@@ -28,13 +29,14 @@ use super::images::{
 };
 use super::names::is_harness_window;
 use super::settings::{run_settings, write_remote_settings, write_settings};
+use super::trace_dumps::{DUMPED_RING_BYTES, dumps_folder_entries};
 use super::{
     CLOSE_TIMEOUT, DOCUMENT_MARKER, HARNESS_FILE_EXTENSIONS, LOG_ENV, MINIMIZE_TIMEOUT,
     READY_TIMEOUT, RECORDED_READY_TIMEOUT, REMOTE_ENV, Reader, STDERR_FILE_NAME, ScenarioRun,
     VerbatimRun, VerbatimState, harness_marker, is_audible, is_remote,
 };
 use crate::agent_client::AgentClient;
-use crate::run_recording::RunFolder;
+use crate::run_recording::{Level, RunFolder};
 use crate::speech::SpeechCollector;
 use crate::timeline::Timeline;
 use crate::{ENDPOINT_ENV, endpoint};
@@ -139,6 +141,19 @@ pub enum Start<'a> {
     Console,
 }
 
+/// What a run's Verbatim keeps of what it does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keeping {
+    /// What [`crate::run_recording::RECORD_ENV`] asks: a recording at its
+    /// level, or at `off` a trace on rings of normal use's size.
+    AsAsked,
+    /// A trace on small rings
+    /// ([`DUMPED_RING_BYTES`](super::trace_dumps::DUMPED_RING_BYTES)),
+    /// whatever level is asked, since a recorded run writes no dump: for a
+    /// scenario's `check dump`, whose dump wraps Core's ring.
+    SmallTrace,
+}
+
 /// The speech of a reader other than Verbatim, and the run's timeline.
 type OtherReader = (SpeechCollector, Timeline);
 
@@ -152,6 +167,7 @@ struct Started {
     stderr_log_path: String,
     run_folder: Option<(u32, RunFolder)>,
     dumps_before: Option<Vec<String>>,
+    trace_dumps_before: Option<super::trace_dumps::Entries>,
 }
 
 impl ScenarioRun {
@@ -159,7 +175,7 @@ impl ScenarioRun {
     /// settings, from the desktop every scenario starts from, with what
     /// `before` opens ([`Opened`]) when there is one, logging `lines`, or
     /// its reader's level's when there are none, unless [`LOG_ENV`] says
-    /// otherwise.
+    /// otherwise, and keeping what `keeping` says.
     ///
     /// In order: closes the Notepad harness tabs an earlier run left, as
     /// tabs, and ends every process the agent launched for an earlier run
@@ -189,8 +205,9 @@ impl ScenarioRun {
         configure: Option<fn(&mut Settings)>,
         before: Option<Opened>,
         lines: Option<Selection>,
+        keeping: Keeping,
     ) -> io::Result<Self> {
-        Self::start(configure, before, &REWRITE, lines, None)
+        Self::start(configure, before, &REWRITE, (lines, keeping), None)
     }
 
     /// [`ScenarioRun::launch_with`] for NVDA's reference run ([`crate::nvda_run`]),
@@ -201,7 +218,13 @@ impl ScenarioRun {
     ///
     /// As [`ScenarioRun::launch_with`], before Verbatim's launch.
     pub(crate) fn recording_with(before: Option<Opened>) -> io::Result<Self> {
-        Self::start(None, before, &REWRITE, None, Some(connect_nothing))
+        Self::start(
+            None,
+            before,
+            &REWRITE,
+            (None, Keeping::AsAsked),
+            Some(connect_nothing),
+        )
     }
 
     /// The agent, for what only a scenario file's run asks of it.
@@ -219,7 +242,7 @@ impl ScenarioRun {
         configure: Option<fn(&mut Settings)>,
         before: Option<Opened>,
         images: &'static Images,
-        lines: Option<Selection>,
+        (lines, keeping): (Option<Selection>, Keeping),
         other: Option<fn(&mut AgentClient) -> io::Result<OtherReader>>,
     ) -> io::Result<Self> {
         let agent_addr =
@@ -332,14 +355,19 @@ impl ScenarioRun {
                     stderr_log_path: String::new(),
                     run_folder: None,
                     dumps_before: None,
+                    trace_dumps_before: None,
                 });
             }
             let dumps_before = crash_dumps(&mut agent, images);
+            let trace_dumps_before = dumps_folder_entries(&mut agent, &run_dir)?;
 
             let ready_event = ready_event_name();
             agent.create_event(&ready_event)?;
             // A run is recorded by Verbatim, in a folder the launch names.
-            let level = crate::run_recording::level();
+            let level = match keeping {
+                Keeping::AsAsked => crate::run_recording::level(),
+                Keeping::SmallTrace => Level::Off,
+            };
             let folder = RunFolder::before_launch(&mut agent, &run_dir, "recording", level)?;
             let mut env: Vec<(String, String)> =
                 vec![(READY_EVENT_ENV.to_owned(), ready_event.clone())];
@@ -348,6 +376,9 @@ impl ScenarioRun {
             }
             let filter = launch_filter(std::env::var(LOG_ENV), unset)?;
             env.push(("RUST_LOG".to_owned(), filter));
+            if keeping == Keeping::SmallTrace {
+                env.push((TEST_RING_BYTES.to_owned(), DUMPED_RING_BYTES.to_owned()));
+            }
             let launch_env = env[1..].to_vec();
             let launched =
                 agent.launch_verbatim(&exe_str, folder.as_ref(), &run_dir, &env, &stderr_path);
@@ -430,6 +461,7 @@ impl ScenarioRun {
                 stderr_log_path: stderr_path,
                 run_folder: folder.map(|folder| (verbatim_pid, folder)),
                 dumps_before,
+                trace_dumps_before: Some(trace_dumps_before),
             })
         })();
         let started = match started {
@@ -457,6 +489,8 @@ impl ScenarioRun {
             expected_exits: Vec::new(),
             dumps_before: started.dumps_before,
             dumps_collected: Vec::new(),
+            trace_dumps_before: started.trace_dumps_before,
+            asked_dumps: Vec::new(),
             cleaned_up: false,
             held: Vec::new(),
             launch_evidence: Vec::new(),

@@ -141,6 +141,7 @@ impl ScenarioRun {
             problems.extend(self.collect_launch_logs(pid, &replaced_dir));
         }
         problems.extend(self.collect_crash_dumps(dir));
+        problems.extend(self.collect_trace_dumps(dir));
         problems
     }
 

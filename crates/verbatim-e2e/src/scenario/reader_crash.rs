@@ -42,6 +42,8 @@ pub(super) struct ReaderCrashed {
     core: String,
     /// The pids of the readers crashed.
     pids: Vec<u32>,
+    /// The process id of that Core, which names its dumps.
+    core_pid: u32,
 }
 
 /// The executable of the readers `crash` crashes.
@@ -123,6 +125,7 @@ impl ScenarioRun {
             requested_us,
             core: format!("core-{}", self.restarts.len() + 1),
             pids: crashed,
+            core_pid: core,
         });
         Ok(())
     }
@@ -305,6 +308,11 @@ fn kept_minidumps<'a>(dumps: &[Dumped<'a>]) -> Vec<&'a str> {
 }
 
 impl ReaderCrashed {
+    /// The process id of the Core whose readers crashed.
+    pub(super) const fn core_pid(&self) -> u32 {
+        self.core_pid
+    }
+
     /// Whether the crash caused `line`: the defect Core writes of a
     /// crashed reader's end read as the crash's, after the crash was
     /// raised.
@@ -358,6 +366,7 @@ mod tests {
                 .expect("parses"),
             core: "core-1".to_owned(),
             pids: vec![7, 8],
+            core_pid: 6,
         }
     }
 

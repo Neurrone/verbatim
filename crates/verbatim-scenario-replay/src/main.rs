@@ -2,6 +2,10 @@
 //! and fails where Verbatim does not say what its recording said, or its
 //! recording does not say what the scenario's snapshot holds.
 //!
+//! A name that is a dump's folder replays the dump from Core's checkpoints
+//! (`verbatim_scenario_replay::whole::check_dump`), as the end-to-end
+//! suite's `check dump` does.
+//!
 //! `--keep <name> <folder> [--into <folder>]`, which `cargo xtask e2e <name>
 //! --keep-recording` runs, keeps the run recorded in `<folder>` as the
 //! scenario's recording where nothing refuses it
@@ -165,7 +169,9 @@ fn replay_all(found: &[Found], mut names: Vec<String>) -> Result<bool, String> {
     }
     let mut passed = true;
     for recording in chosen.replay {
-        if let Recorded::Opened(path) = &recording {
+        if let Recorded::Opened(path) = &recording
+            && !is_dump(path)
+        {
             print_files(path);
         }
         if !replayed(&recording, exact) {
@@ -224,6 +230,9 @@ fn replayed(recording: &Recorded, exact: bool) -> bool {
         Recorded::Scenario { found, path } => (found.scenario.name.clone(), path, Some(*found)),
         Recorded::Opened(path) => (path.display().to_string(), path, None),
     };
+    if is_dump(path) {
+        return dump_replayed(&name, path, exact);
+    }
     let database = database_of(path);
     let checked = verbatim_recording_db::load(&database)
         .map_err(|error| format!("{}: {error}", database.display()))
@@ -244,34 +253,70 @@ fn replayed(recording: &Recorded, exact: bool) -> bool {
         if headed {
             println!("{}", heading(&part));
         }
-        match part.outcome {
-            Ok(Listed { departures, .. }) if exact && !departures.is_empty() => {
-                passed = false;
-                println!("FAILED {name}:\n{}", departures.join("\n"));
-            }
-            Ok(Listed {
-                departures,
-                excused,
-            }) => {
-                println!(
-                    "{name}: same speech, no miss, {} departures, {} excused",
-                    departures.len(),
-                    excused.len()
-                );
-                for departure in &departures {
-                    println!("  {departure}");
-                }
-                for excuse in &excused {
-                    println!("  {excuse}");
-                }
-            }
-            Err(text) => {
-                passed = false;
-                println!("FAILED {name}:\n{text}");
-            }
-        }
+        passed &= printed(&name, part.outcome, exact);
     }
     passed
+}
+
+/// Whether `path` is a dump's folder: one holding a dump's record.
+fn is_dump(path: &Path) -> bool {
+    path.join(verbatim_recording::dump::DUMP_FILE).is_file()
+}
+
+/// Checks the dump in `folder` and prints what it did; whether it passed.
+fn dump_replayed(name: &str, folder: &Path, exact: bool) -> bool {
+    match whole::check_dump(folder) {
+        Ok(dump) => {
+            let from = dump.base.map_or_else(
+                || "Core's start".to_owned(),
+                |base| format!("Core's root part at line {base}"),
+            );
+            let Checked {
+                generation,
+                readers,
+                ..
+            } = &dump.checked;
+            println!("Core {generation}, with {readers} readers, from {from}:");
+            printed(name, dump.checked.outcome, exact)
+        }
+        Err(error) => {
+            println!("FAILED {name}: the dump does not load: {error}");
+            false
+        }
+    }
+}
+
+/// Prints what one Core's replay listed, `outcome`; whether it passed, a
+/// departure failing too when `exact`.
+fn printed(name: &str, outcome: Result<Listed, String>, exact: bool) -> bool {
+    match outcome {
+        Ok(Listed { departures, .. }) if exact && !departures.is_empty() => {
+            println!("FAILED {name}:\n{}", departures.join("\n"));
+            false
+        }
+        Ok(Listed {
+            departures,
+            excused,
+            ..
+        }) => {
+            println!(
+                "{name}: same speech, no miss, {} departures, {} excused",
+                departures.len(),
+                excused.len()
+            );
+            for departure in &departures {
+                println!("  {departure}");
+            }
+            for excuse in &excused {
+                println!("  {excuse}");
+            }
+            true
+        }
+        Err(text) => {
+            println!("FAILED {name}:\n{text}");
+            false
+        }
+    }
 }
 
 /// The heading of a recording's part.

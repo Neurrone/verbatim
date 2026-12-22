@@ -36,7 +36,7 @@ use verbatim_scenario::scenario::{Check, Start};
 
 use crate::artifacts::{self, OutpostCrash, RunResult, ScenarioSummary};
 use crate::scenario::{
-    Opened, ScenarioRun, launch_evidence_of, write_launch_evidence, write_start_failure,
+    Keeping, Opened, ScenarioRun, launch_evidence_of, write_launch_evidence, write_start_failure,
 };
 use crate::scenario_file::Walked;
 use crate::speech::{FailurePoint, SpeechFailure};
@@ -112,6 +112,16 @@ impl ScenarioDef {
     /// Whether its logs are to hold the last thing said's one trace.
     fn is_traced(&self) -> bool {
         self.found.scenario.check == Some(Check::Traced)
+    }
+
+    /// What its Verbatim keeps: a trace on small rings for `check dump`,
+    /// whose dump must wrap Core's ring, else what the run's level asks.
+    fn keeping(&self) -> Keeping {
+        if self.found.scenario.check == Some(Check::Dump) {
+            Keeping::SmallTrace
+        } else {
+            Keeping::AsAsked
+        }
     }
 
     /// The lines Verbatim logs unless [`crate::scenario::LOG_ENV`] says
@@ -280,7 +290,7 @@ fn run(def: &ScenarioDef) {
 
     let started = def
         .opened()
-        .and_then(|before| ScenarioRun::launch_with(None, before, def.lines()));
+        .and_then(|before| ScenarioRun::launch_with(None, before, def.lines(), def.keeping()));
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
         panic!("scenario {:?}: starting the run failed: {error}", def.name)
@@ -353,6 +363,7 @@ fn run(def: &ScenarioDef) {
     problems.extend(check_and_quit(&mut scenario));
     problems.extend(scenario.clean_up());
     problems.extend(scenario.collect_run_artifacts(&dir));
+    problems.extend(scenario.replay_asked_dumps(&dir));
     if def.is_traced() && body_outcome.is_ok() {
         problems.extend(artifacts::untraced(&dir, last_said));
     }

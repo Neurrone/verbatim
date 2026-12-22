@@ -45,7 +45,7 @@ Set these in the terminal that runs `cargo test`; any value not listed fails the
 - `VERBATIM_E2E_VERBATIM_EXE`: a path whose folder the binaries are staged from, by default `target/debug`. Setting it skips the automatic build.
 - `VERBATIM_E2E_REMOTE=1`: a run against another machine; set by `cargo xtask e2e --endpoint`.
 - `VERBATIM_E2E_AUDIBLE=1`: play speech through the real audio device.
-- `VERBATIM_E2E_RECORD`: `video` (the default), `detailed` (no video) or `off`.
+- `VERBATIM_E2E_RECORD`: `video` (the default), `detailed` (no video) or `off`. A scenario that ends `check dump` runs Verbatim traced whatever this says, and its dump and any other new entry of Verbatim's dumps folder are in the artifacts' `dumps` folder.
 - `VERBATIM_E2E_LOG`: Verbatim's log level as `settings.toml` names it (`disabled`, `info`, `debug_warning`, `input_output`, the default, or `debug`), optionally followed by categories from `categories!` in `crates/verbatim-log/src/lib.rs`, such as `debug,uia,speech`. Any `RUST_LOG` in the suite's environment is not used.
 - `VERBATIM_E2E_SKIP_LOCAL_ONLY=1`: off a Windows 11 desktop, a local-only scenario fails. CI sets it.
 - `VERBATIM_E2E_ARTIFACTS_DIR`: the artifacts' root, by default `target/e2e-artifacts`.

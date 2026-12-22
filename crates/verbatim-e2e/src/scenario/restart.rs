@@ -76,6 +76,13 @@ const fn injected(fault: CoreFault) -> InjectedFault {
     }
 }
 
+impl Restart {
+    /// The faulted Core's process id, which names the guardian's dump of it.
+    pub(super) const fn faulted(&self) -> u32 {
+        self.faulted
+    }
+}
+
 impl ScenarioRun {
     /// Raises `fault` in Verbatim's Core and waits for the Core its
     /// guardian starts in its place: sends `InjectFault` and reads the

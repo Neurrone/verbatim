@@ -388,7 +388,7 @@ impl Live {
         let snapshot = found.snapshot().map_err(io::Error::other)?;
         let run = Run {
             token: run_token().to_owned(),
-            level: crate::run_recording::level().recorded(),
+            level: scenario.recorded(),
         };
         let held = Held::new(&found.scenario, snapshot, run);
         scenario.speech().collect_only();
@@ -483,6 +483,13 @@ impl Live {
                 let exited =
                     exited.unwrap_or_else(|error| panic!("check exit-code {code}: {error}"));
                 assert_eq!(exited, Some(code), "check exit-code {code}");
+            }
+            // Replayed once the run's artifacts are collected
+            // (`crate::registry`).
+            Some(Check::Dump) => {
+                if let Err(error) = scenario.ask_dump() {
+                    panic!("check dump: {error}");
+                }
             }
             // Checked once the run's logs are collected (`crate::registry`).
             Some(Check::Traced) | None => {}

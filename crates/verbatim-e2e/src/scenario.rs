@@ -53,6 +53,7 @@ mod restart;
 mod runner_load;
 mod settings;
 mod starting;
+mod trace_dumps;
 mod verbatim_run;
 mod wait_chains;
 
@@ -84,7 +85,7 @@ pub(crate) use launch_evidence::{
 };
 pub use names::{DOCUMENT_MARKER, harness_marker, run_token};
 use starting::no_verbatim;
-pub use starting::{Launch, Start};
+pub use starting::{Keeping, Launch, Start};
 
 /// File names the artifact collectors write under, inside the directory
 /// [`crate::artifacts::scenario_dir`] names.
@@ -291,6 +292,12 @@ pub struct ScenarioRun {
     /// The crash dumps written during the run that were copied into its
     /// artifacts, by file name.
     dumps_collected: Vec<String>,
+    /// The entries of Verbatim's dumps folder when the scenario started;
+    /// none in NVDA's reference run ([`trace_dumps`]).
+    trace_dumps_before: Option<trace_dumps::Entries>,
+    /// The dumps `check dump` asked Verbatim for, by name
+    /// ([`ScenarioRun::ask_dump`]).
+    asked_dumps: Vec<String>,
     /// Whether [`ScenarioRun::clean_up`] has run.
     cleaned_up: bool,
     /// The keys the scenario holds down ([`ScenarioRun::hold_key`]), in the
@@ -603,9 +610,16 @@ impl ScenarioRun {
     /// an unrecorded one.
     #[must_use]
     pub fn recording_announcement(&self) -> Option<&'static str> {
-        crate::run_recording::level()
-            .recorded()
-            .map(Recorded::announcement)
+        self.recorded().map(Recorded::announcement)
+    }
+
+    /// The level the run's Verbatim records at; none for a traced one, and
+    /// in NVDA's reference run the level asked ([`crate::run_recording::level`]).
+    pub(crate) fn recorded(&self) -> Option<Recorded> {
+        match &self.reader {
+            Reader::Verbatim(run) => run.level.recorded(),
+            Reader::Nvda => crate::run_recording::level().recorded(),
+        }
     }
 
     /// The Windows Terminal windows shown during the run by a process the

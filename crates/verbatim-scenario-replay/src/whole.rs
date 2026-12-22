@@ -1,17 +1,21 @@
 //! A whole recording's checks, each run on each of its Cores' parts
 //! ([`split`]): the speech and the misses ([`verdict`]), the run-twice
 //! check, the checkpoint check and the start-at-each-checkpoint check
-//! ([`crate::checks`]).
+//! ([`crate::checks`]). A dump's are the same, run on its one part from
+//! Core's oldest root part a replay may start at where its ring wrapped
+//! ([`check_dump`]).
 
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
+use std::path::Path;
 
 use verbatim_recording::load::Folder;
 
-use crate::checks::Base;
+use crate::checks::{Base, Restores, from};
+use crate::core::Spoken;
 use crate::judge::{Excuse, Judge};
 use crate::parts::{Part, Unsplit, split};
 use crate::report::{Verdict, verdict};
-use crate::{Replayed, replay};
+use crate::{Replayed, replay_with};
 
 /// One generation of a recording, checked.
 #[derive(Debug, PartialEq)]
@@ -29,12 +33,27 @@ pub struct Checked {
 }
 
 /// What the replay of a generation that passed listed.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Listed {
     /// Its departures.
     pub departures: Vec<String>,
     /// What it did past the last line of a turn that may have stopped there.
     pub excused: Vec<Excuse>,
+    /// How many utterances its speech, held against the recording's, holds.
+    pub utterances: usize,
+    /// How many times the checkpoint check restored Core and the readers.
+    pub restores: Restores,
+}
+
+/// A dump, checked.
+#[derive(Debug, PartialEq)]
+pub struct DumpChecked {
+    /// Its one generation, checked; a reader the replay does not run, its
+    /// ring wrapped with no whole checkpoint, fails it as a miss.
+    pub checked: Checked,
+    /// The root part of Core's the checks started at, where its ring
+    /// wrapped; none for Core's start.
+    pub base: Option<NonZeroU64>,
 }
 
 /// Checks each generation the recording `folder` holds, in order; one whose
@@ -48,7 +67,7 @@ pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
     let parts = split.parts.iter().map(|part| Checked {
         generation: part.generation(),
         readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
-        outcome: check_part(part),
+        outcome: check_part(part, None),
     });
     let coreless = split.coreless.iter().map(|coreless| Checked {
         generation: coreless.generation,
@@ -60,18 +79,54 @@ pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
     Ok(checked)
 }
 
-/// Replays `part` twice: each must say what the recording said with no
-/// miss, and the two must do the same; then the two checks over its
-/// checkpoints, against the second, their base. Gives what it listed.
-fn check_part(part: &Part) -> Result<Listed, String> {
-    let first = replay(part.clone()).map_err(|error| error.to_string())?;
+/// Checks the dump in `folder` ([`crate::dump::load`]) as [`check`] checks
+/// a recording's part, from Core's oldest root part a replay may start at
+/// where its ring wrapped ([`crate::dump::Dump::base`]), each wrapped reader
+/// from its oldest too.
+///
+/// # Errors
+///
+/// The dump does not load.
+pub fn check_dump(folder: &Path) -> Result<DumpChecked, String> {
+    let dump = crate::dump::load(folder)?;
+    let base = dump.base();
+    let part = &dump.part;
+    let outcome = if dump.not_run.is_empty() {
+        check_part(part, base)
+    } else {
+        Err(format!(
+            "not run, each ring wrapped with no whole checkpoint in its window: {:?}",
+            dump.not_run
+        ))
+    };
+    Ok(DumpChecked {
+        checked: Checked {
+            generation: part.generation(),
+            readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
+            outcome,
+        },
+        base,
+    })
+}
+
+/// Replays `part` twice from Core's root part `base`, or its start: each
+/// must say what the recording said with no miss, and the two must do the
+/// same; then the two checks over its checkpoints, against the second,
+/// their base. Gives what it listed.
+fn check_part(part: &Part, base: Option<NonZeroU64>) -> Result<Listed, String> {
+    let first = replay_with(part.clone(), from(base)).map_err(|error| error.to_string())?;
     if let Verdict::Differs(text) = verdict(&first) {
         return Err(text);
     }
-    let second = Base::of(part, None)?;
+    let second = Base::of(part, base)?;
     twice(&first, second.replayed())?;
-    second.restored_at_quiet_turns()?;
+    let restores = second.restored_at_quiet_turns()?;
     second.replay_from_each_checkpoint()?;
+    let utterances = first
+        .recorded
+        .iter()
+        .filter(|spoken| matches!(spoken, Spoken::Say(..)))
+        .count();
     let Judge {
         departures,
         excused,
@@ -80,6 +135,8 @@ fn check_part(part: &Part) -> Result<Listed, String> {
     Ok(Listed {
         departures,
         excused,
+        utterances,
+        restores,
     })
 }
 

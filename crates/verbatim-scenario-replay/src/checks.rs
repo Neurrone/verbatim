@@ -418,7 +418,7 @@ fn unlike_nowhere(what: &str, from: &Replayed, whole: &Replayed) -> Result<(), S
 /// Options starting Core at its root part numbered `base`, or at its
 /// start, and each wrapped reader at its oldest root part a replay may
 /// start at.
-fn from(base: Option<NonZeroU64>) -> Options {
+pub(crate) fn from(base: Option<NonZeroU64>) -> Options {
     Options {
         core_from: base,
         readers_from: ReadersFrom::Oldest,

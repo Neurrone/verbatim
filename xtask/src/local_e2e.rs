@@ -164,6 +164,15 @@ fn parse(args: &[String]) -> Result<Asked, String> {
                         .to_owned(),
                 );
             }
+            let dumped = verbatim_e2e::registry::find(&scenarios[0]).is_some_and(|def| {
+                def.found.scenario.check == Some(verbatim_scenario::scenario::Check::Dump)
+            });
+            if dumped {
+                return Err(format!(
+                    "--keep-recording keeps a recorded run, and {}'s check dump runs Verbatim traced",
+                    scenarios[0]
+                ));
+            }
             Some(into.map_or(Kept::Beside, Kept::Into))
         }
     };
@@ -488,6 +497,11 @@ mod tests {
         assert!(kept_at(keep(None), Some("video")).is_err());
         assert_eq!(kept_at(keep(None), Some(KEPT_LEVEL)), Ok(keep(None)));
         assert_eq!(kept_at(keep(None), None), Ok(keep(None)));
+        // A traced run's scenario has no recording to keep.
+        assert_eq!(
+            parse(&args(&["dump_in_notepad", "--keep-recording"])),
+            Err("--keep-recording keeps a recorded run, and dump_in_notepad's check dump runs Verbatim traced".to_owned())
+        );
         assert_eq!(
             kept_at(asked(&["a"], 1), Some("video")),
             Ok(asked(&["a"], 1))

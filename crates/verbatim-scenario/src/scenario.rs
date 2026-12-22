@@ -63,6 +63,12 @@ pub enum Check {
     /// lines, Core's and the latency record, once the run's logs are
     /// collected.
     Traced,
+    /// `check dump`: the run, traced on a small ring instead of recorded, is
+    /// dumped through the control plane's `DumpRecorder` once the last step
+    /// has ended, and the dump replays from Core's checkpoints saying what
+    /// the run said (`docs/design/trace.md`, "5. Load and replay"). The
+    /// reader must still run then, so no step ends `until exit`.
+    Dump,
 }
 
 impl Check {
@@ -73,6 +79,7 @@ impl Check {
                 .map(Self::ExitCode)
                 .map_err(|error| format!("{code:?} is no exit code: {error}")),
             ("traced", "") => Ok(Self::Traced),
+            ("dump", "") => Ok(Self::Dump),
             _ => Err(format!("{line:?} is no fact the runner checks")),
         }
     }
@@ -83,6 +90,7 @@ impl fmt::Display for Check {
         match self {
             Self::ExitCode(code) => write!(formatter, "check exit-code {code}"),
             Self::Traced => formatter.write_str("check traced"),
+            Self::Dump => formatter.write_str("check dump"),
         }
     }
 }
@@ -609,6 +617,12 @@ impl Scenario {
             if starting && (step.until != Evidence::Handled || !step.then.is_empty()) {
                 return Err(format!(
                     "{}: start-reader sends no input, so it ends until handled alone",
+                    step.heading()
+                ));
+            }
+            if step.until == Evidence::Exit && self.check == Some(Check::Dump) {
+                return Err(format!(
+                    "{}: check dump asks the running reader for its dump, so no step ends until exit",
                     step.heading()
                 ));
             }
