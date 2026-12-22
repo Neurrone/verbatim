@@ -14,7 +14,7 @@ use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{Call, ReplayedSink, WinEventSink};
 use verbatim_windows_calls::object::ObjectId;
 
-use crate::judge::{As, Judge, Lack, Position, must_use};
+use crate::judge::{As, Judge, Lack, Past, Position, must_use};
 use crate::recording::{Process, Role, Thread};
 use crate::starts::ThreadStart;
 
@@ -288,7 +288,13 @@ impl World {
         let this_side = |place: usize| turn.panicked.is_none_or(|at| (place > at) == turn.unwound);
         let ahead = self.unused_now();
         let ahead = ahead.into_iter().find(|at| this_side(*at) && !ran(*at));
-        ahead.map_or(Position::Past, |place| Position::Before(self.named(place)))
+        match ahead {
+            Some(place) => Position::Before(self.named(place)),
+            None if turn.panicked.is_some() => Position::Past(Past::Panic),
+            None => Position::Past(Past::LastLine {
+                clean: self.process.quit(),
+            }),
+        }
     }
 
     /// The places of the lines of `thread`'s turn from `from` to `limit` in
@@ -751,8 +757,9 @@ impl World {
 
     /// Judges `lack`, made at `position`.
     fn judge_lack(&self, position: Position, lack: Lack) {
-        let of = (&self.process.id, self.process.quit());
-        self.judge.borrow_mut().lacks(of, position, lack);
+        self.judge
+            .borrow_mut()
+            .lacks(&self.process.id, position, lack);
     }
 
     /// Judges the answer of the call at `call`, whose recorded one never

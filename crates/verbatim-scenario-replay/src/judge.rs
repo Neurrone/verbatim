@@ -37,10 +37,23 @@ pub struct Judge {
 pub struct Note {
     /// The log that ends there.
     pub log: LogId,
-    /// Whether its process ended cleanly ([`crate::recording::Process::quit`]).
-    pub clean: bool,
+    /// What it stopped past.
+    pub past: Past,
     /// What the replay asked for or made next.
     pub lack: Lack,
+}
+
+/// What a thread's replay stopped past, with a note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Past {
+    /// The thread's last line, in a process that ended cleanly
+    /// ([`crate::recording::Process::quit`]) or not.
+    LastLine {
+        /// Whether it ended cleanly.
+        clean: bool,
+    },
+    /// The panic that ended its turn, as the turn's own `panic` line says.
+    Panic,
 }
 
 impl Note {
@@ -49,10 +62,12 @@ impl Note {
     /// call that the log holds with no answer, since a reader that quits ends
     /// its other threads in whatever call they are in, which reads from the
     /// log where the thread stopped (Claude, 2026-12-22). A process that
-    /// crashed or was killed stopped its threads anywhere.
+    /// crashed or was killed stopped its threads anywhere. A turn that
+    /// panicked stopped at its panic, however its process ended: a reader that
+    /// contains a worker's goes on, and may quit cleanly later.
     #[must_use]
     pub const fn fails(&self) -> bool {
-        self.clean && !matches!(self.lack, Lack::Answer(_))
+        matches!(self.past, Past::LastLine { clean: true }) && !matches!(self.lack, Lack::Answer(_))
     }
 }
 
@@ -64,7 +79,7 @@ pub enum Position {
     /// Before this line of its last turn's, which the replay has yet to use.
     Before(String),
     /// Past its last line, or the panic that ended its turn.
-    Past,
+    Past(Past),
 }
 
 impl Display for Note {
@@ -200,11 +215,10 @@ pub fn must_use(kind: &Kind) -> Option<As> {
 }
 
 impl Judge {
-    /// Judges `lack`, which the replay of process `of`, which ended cleanly or
-    /// not, made at `position` of its thread's log, and which the log lacks:
+    /// Judges `lack`, which the replay of process `of` made at `position` of its thread's log, and which the log lacks:
     /// a note past the thread's last line, and otherwise what it is
     /// ([`Lack::found`]).
-    pub fn lacks(&mut self, (of, clean): (&LogId, bool), position: Position, lack: Lack) {
+    pub fn lacks(&mut self, of: &LogId, position: Position, lack: Lack) {
         let as_ = lack.found();
         match position {
             Position::WentOn => self.list(of, as_, lack),
@@ -213,9 +227,9 @@ impl Judge {
                 as_,
                 format_args!("{lack}, with a recorded line still ahead: {ahead}"),
             ),
-            Position::Past => self.notes.push(Note {
+            Position::Past(past) => self.notes.push(Note {
                 log: *of,
-                clean,
+                past,
                 lack,
             }),
         }

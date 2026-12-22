@@ -138,6 +138,7 @@ A dump's cut, a kill, a crash and a power loss are therefore one case, and no re
 What a note means (`Note::fails`; Claude, 2026-12-22):
 
 - **In a recording** it fails if the process ended cleanly, which its quit or an exit code of zero says: its threads had finished their work. `whole::check` applies it both when a recording is kept and when it is replayed later.
+- **Past a turn's own `panic` line** it is only a note, however the process ended, since a reader that contains a worker's panic goes on and may quit cleanly later. A note elsewhere in that process still fails.
 - **Where the process crashed, was killed or hung,** it is only a note, since a recording of a crash must replay as a whole.
 - **In a dump** it is only a note, since the copied process was still running.
 - **A call the log holds with no answer** is only a note in each case. A reader that quits ends its other threads inside whatever calls they are in, and the log itself says that the thread stopped there. A line of the same thread's after such a call is a miss.
@@ -427,4 +428,6 @@ The mixed dump folders give only orders that a slow dump thread gives. Logs ende
 - Raw Windows calls in the six crates that `xtask/src/tiers.rs` leaves outside the door, audio, GUI and the hook among them.
 - A live-only step that changes a shell's fact with no line. The table is reviewed by hand; the exact replay finds it if it changes an output.
 - What a replay does past a thread's last recorded line: a note, which fails only a recording whose process ended cleanly ("Where a thread's log ends").
+- A quit line written while another thread is in the middle of a turn: that thread's log ends there though its process ended cleanly, so a note there can fail a sound recording.
+- A log that lacks its receiver's first message with no line lost: `passed_over` takes the first message a receiver took to be the pipe's first, whatever its number.
 - A call marked `reads` that acts.

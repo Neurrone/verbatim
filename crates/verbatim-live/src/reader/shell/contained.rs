@@ -29,12 +29,18 @@ use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::{Kind, Sent};
+use verbatim_recording::line::{Apartment, Kind, Sent};
+use verbatim_recording::load::Folder;
+use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{
-    Appended, NumberedLine, Offered, Placed, Recorder, Sink, Store,
+    Appended, NumberedLine, Offered, Placed, Recorder, Registered, Sink, Store,
 };
+use verbatim_recording::start::{CoreStart, FileRead, Start};
+use verbatim_recording::threads;
+use verbatim_recording::utf16::Utf16;
 use verbatim_scenario_replay::alone::{ReaderReplayed, replay_reader};
 use verbatim_scenario_replay::recording::Process;
+use verbatim_scenario_replay::whole::{Listed, check};
 
 use super::{Shell, Started};
 use crate::reader::platform::Element;
@@ -290,10 +296,8 @@ impl Store for Blobs {
 /// panic hook writes its `panic` lines, its starting thread the main one.
 fn install_recorder(folder: &Path) -> &'static Recorder {
     use verbatim_recording::line::{
-        Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart,
-        Windows,
+        Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
     };
-    use verbatim_recording::utf16::Utf16;
     let header = Header {
         version: VERSION,
         commit: "test".to_owned(),
@@ -323,7 +327,7 @@ fn install_recorder(folder: &Path) -> &'static Recorder {
             },
         },
         ThreadStart {
-            name: Some(verbatim_recording::threads::MAIN.to_owned()),
+            name: Some(threads::MAIN.to_owned()),
             role: ThreadRole::Named("reader main".to_owned()),
             apartment: Apartment::Mta,
         },
@@ -544,6 +548,37 @@ impl Recorded {
     fn replay(&self) -> ReaderReplayed {
         replay_reader(self.log(), &self.read).expect("a reader's log")
     }
+
+    /// Its log checked as a recording's is, beside the log of a Core that did
+    /// nothing, which a recording must hold: what that listed, or why the
+    /// recording fails.
+    fn checked(&self) -> Result<Listed, String> {
+        let memory = Memory::start(LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        })
+        .expect("a Core's log");
+        let recorder = memory.recorder;
+        let start = move || recorder.thread(threads::CORE, "core", Apartment::None);
+        let registered = std::thread::spawn(start).join().expect("Core's thread");
+        assert_eq!(registered, Registered::Now);
+        let mut core = memory.log().expect("Core's log");
+        for line in &mut core.lines {
+            if let Kind::Process(process) = &mut line.line.kind {
+                process.start = Start::Core(CoreStart {
+                    arguments: Vec::new(),
+                    folder: Utf16::from("C:\\verbatim"),
+                    settings: FileRead::Code(2),
+                    variables: Vec::new(),
+                });
+            }
+        }
+        let logs = vec![core, self.log()];
+        let mut checked = check(Folder { logs }).expect("one Core");
+        let only = checked.pop().expect("its part");
+        assert!(checked.is_empty(), "{checked:?}");
+        only.outcome
+    }
 }
 
 /// The log `recorded`, stopped just before its one `panic` line, or just after
@@ -572,6 +607,8 @@ fn stops_at_its_panic(recorded: &Recorded) {
 struct Ran {
     /// What the replay did.
     replayed: ReaderReplayed,
+    /// What its log lists as a recording's ([`Recorded::checked`]).
+    checked: Result<Listed, String>,
     /// What Core read, in order.
     read: Vec<serde_json::Value>,
     /// The child's exit code.
@@ -675,6 +712,7 @@ fn run(case: Case, test: &str) -> Ran {
     }
     Ran {
         replayed: recorded.replay(),
+        checked: recorded.checked(),
         read: recorded.read,
         code: recorded.code,
         inside,
@@ -702,7 +740,7 @@ fn told_focus(read: &[serde_json::Value]) -> bool {
 
 /// The replay missed nothing and departed from nothing, wrote Core what the
 /// live reader wrote, and noted nothing but `past`, what its code did past the
-/// panic, if it did anything there.
+/// panic, if it did anything there; and its log passes as a recording's.
 fn went_past(ran: &Ran, past: Option<&str>) {
     let judge = &ran.replayed.judge;
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
@@ -714,6 +752,9 @@ fn went_past(ran: &Ran, past: Option<&str>) {
         (notes, past) => panic!("noted {notes:?}, not {past:?}"),
     }
     assert_eq!(ran.replayed.written, ran.read);
+    let checked = ran.checked.as_ref().expect("its recording passes");
+    assert_eq!(checked.departures, judge.departures);
+    assert_eq!(checked.notes, judge.notes);
 }
 
 /// UI Automation calls the focus handler with the focus as the listener

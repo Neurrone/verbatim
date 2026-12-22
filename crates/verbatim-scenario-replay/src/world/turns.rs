@@ -43,7 +43,11 @@ impl Turns {
             (std::mem::take(&mut world.inside), world.unreturned.take())
         };
         for delivered in inside {
-            let sink = self.0.borrow_mut().entered_callback(delivered);
+            let (sink, outer) = {
+                let mut world = self.0.borrow_mut();
+                let outer = world.calling;
+                (world.entered_callback(delivered), outer)
+            };
             let ran = crate::caught::catching(|| match sink {
                 Some(Inside::Uia(sink, callback, number)) => sink.deliver(callback, number),
                 Some(Inside::Hook(sink, callback, number)) => sink.numbered(callback, number),
@@ -55,7 +59,7 @@ impl Turns {
                 ));
                 caught.resume();
             }
-            self.0.borrow_mut().left_callback(delivered);
+            self.0.borrow_mut().left_callback(delivered, outer);
         }
         // Held here, since the callbacks' own calls come through here too.
         if let Some((call, asked)) = unreturned {
@@ -162,9 +166,10 @@ impl World {
     /// Moves the current turn past the lines of the callback delivered
     /// inside a call at its `delivered` line at `delivered`, to the line
     /// before the next callback inside the call, or before the call's
-    /// answer.
-    fn left_callback(&mut self, delivered: usize) {
-        self.calling = None;
+    /// answer; `outer`, the callback whose call it was delivered inside, if one
+    /// made it, runs again.
+    fn left_callback(&mut self, delivered: usize, outer: Option<usize>) {
+        self.calling = outer;
         let Some(end) = self.process.callback_end(delivered) else {
             return;
         };
