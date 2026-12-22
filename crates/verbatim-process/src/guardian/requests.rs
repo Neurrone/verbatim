@@ -17,8 +17,10 @@ use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::recording::{
     FromGuardian, RecordingLevel, Started, Stopped, ToGuardian,
 };
+use verbatim_win32::threads::MayBlock;
 
 use super::window::Waitable;
+use crate::event::wait_any;
 use crate::overlapped::{End, Flow, pipe};
 use crate::transport::{EVENT_PIPE_BUFFER, EventReader, EventWriter, Taken, put_frame};
 
@@ -75,6 +77,29 @@ impl<A: Clone + Into<FromGuardian>> Asked<A> {
     /// Sends `answer`.
     pub fn answer(mut self, answer: A) {
         self.answer = answer;
+    }
+
+    /// Sends `answer` and waits until the pipe has taken it, on a thread that may
+    /// end next: Windows cancels what a thread leaves in flight, which lost an
+    /// answer larger than the pipe's buffer.
+    pub fn answer_and_wait(self, answer: A, _: &MayBlock) {
+        let to = Weak::clone(&self.to);
+        self.answer(answer);
+        let Some(writer) = to.upgrade() else { return };
+        loop {
+            let event = {
+                // Not held during the wait, since the guardian answers too.
+                let mut writer = writer.lock().unwrap_or_else(PoisonError::into_inner);
+                if writer.poll().is_some() {
+                    return;
+                }
+                Arc::clone(writer.event())
+            };
+            if let Err(error) = wait_any(&[&event], None) {
+                log::defect!(Category::Recording, %error, "an answer to Core cannot be waited for");
+                return;
+            }
+        }
     }
 }
 
@@ -265,6 +290,40 @@ mod tests {
             FromGuardian::RecordingStopped(Stopped::Unsealed(_))
         ));
         assert!(none_waits(&answers));
+    }
+
+    /// An answer larger than the pipe's buffer arrives whole though the thread that
+    /// gives it ends.
+    #[test]
+    fn a_large_answer_outlives_the_thread_that_gives_it() {
+        let (mut guardian, mut requests, mut answers) = joined();
+        requests
+            .write_all(&frame(&ToGuardian::StopRecording))
+            .unwrap();
+        let mut asked = Vec::new();
+        while asked.is_empty() {
+            asked = guardian.take();
+        }
+        let Some(Request::Stop(asked)) = asked.pop() else {
+            panic!("a stop");
+        };
+        let long = Stopped::Unsealed("why".repeat(100_000));
+        let sent = Stopped::clone(&long);
+        let _sealing = MayBlock::spawn("test-sealing", move |thread| {
+            asked.answer_and_wait(sent, thread);
+        })
+        .unwrap();
+        let (give, given) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            // It has written what the buffer takes.
+            while none_waits(&answers) {
+                std::thread::yield_now();
+            }
+            give.send(answer(&mut answers))
+        });
+        let read = given.recv_timeout(Duration::from_secs(10));
+        assert_eq!(read.expect("the answer whole"), long.into());
+        drop(guardian);
     }
 
     /// Bytes that are no request close both pipes, though a request waits for its

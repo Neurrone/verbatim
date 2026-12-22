@@ -531,7 +531,11 @@ fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
 
     // As late as every process may begin and still replay, and with one reader begun
     // too late to.
-    each_form_is_missed_after_its_start(&run.recording(core(last, None)));
+    let mut started = run.recording(core(last, None));
+    started
+        .logs
+        .retain(|log| !is_reader(log) || !startless(log));
+    each_form_is_missed_after_its_start(&started);
     let late = core(last, Some(past));
     assert!(!passes(&late, run.recording(late)).is_empty());
 

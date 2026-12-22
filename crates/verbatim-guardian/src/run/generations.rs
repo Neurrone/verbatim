@@ -164,9 +164,9 @@ impl Guardian<'_> {
     /// is judged as asked whether or not the wait saw `exiting` first: the
     /// wait gives the lowest of the handles signalled, so a Core that set
     /// `exiting` and exited while the guardian was busy wakes it as an
-    /// exit.
+    /// exit. So it is with a request it sent last: a stop then ends the recording.
     pub(super) fn core_exited(&mut self, phase: Phase, instance: &Instance, now: Duration) -> Next {
-        let (core, asked) = match phase {
+        let (mut core, asked) = match phase {
             Phase::Stopping { core, then, .. } => (core, Asked::Stop(then)),
             Phase::Starting { core, .. } | Phase::Running { core } => {
                 let asked = if core.link.exiting.is_set() {
@@ -183,6 +183,7 @@ impl Guardian<'_> {
                 return Next::Go(phase);
             }
         };
+        self.take_requests(&mut core, now);
         let exit = match core.process.exit() {
             ExitRead::Exited(exit_code) => {
                 write_exit(

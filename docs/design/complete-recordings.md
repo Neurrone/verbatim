@@ -135,6 +135,7 @@ The replay and the loader say nothing where one of these is missing, since nothi
 - In a log begun in mid-run, the first opener after the start of a thread that began before it and has written no part since: what it opened then reads as begun before the log, and is not run.
 - An outside `send`, or a pipe's `receive`, that nobody took.
 - The `take` of the last hand-off taken of those one thread made on one route, where its step made nothing or its thread is not run. It reads as a hand-off still waiting, which is what the log of a thread that ended first holds.
+- The `receive` of a pipe's last message, where its step made nothing: a reader whose Core died may read its last ask and then the pipe's end, and answer nothing. It reads as a message the reader never got to.
 - A failed write's `unwritten`, where its step had nothing more to make and the pipe's end is next: the reader ends there alike.
 - That a process quit, where its exit code is not known to be 0. A recording that stopped for a failure is not of these.
 - A `panic` with nothing after it, in a process that then crashed: the recording ends there with it or without it.

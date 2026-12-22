@@ -128,7 +128,7 @@ type Is = fn(&Of) -> bool;
 
 /// The lines that may go unnoticed, each by why nothing depends on it
 /// (`docs/design/complete-recordings.md`, "Lines that may go unnoticed").
-const MAY_GO: [(&str, Is); 11] = [
+const MAY_GO: [(&str, Is); 12] = [
     ("a reference's copy or release", |of| {
         matches!(of.kind(), Kind::Copy(_) | Kind::Release(_))
     }),
@@ -176,6 +176,17 @@ const MAY_GO: [(&str, Is); 11] = [
         "its sender's last hand-off taken, whose step made nothing",
         |of| of.last_taken() && (of.not_run() || of.made_nothing()),
     ),
+    ("its pipe's last message, whose step made nothing", |of| {
+        let Kind::Receive(read) = of.kind() else {
+            return false;
+        };
+        let number = of.numbered().n;
+        let later = |line: &Numbered| {
+            line.n > number
+                && matches!(&line.line.kind, Kind::Receive(receive) if receive.at.pipe == read.at.pipe)
+        };
+        of.made_nothing() && !of.log.lines.iter().any(later)
+    }),
     ("a failed write, whose step made nothing more", |of| {
         matches!(of.kind(), Kind::Unwritten(Unwritten::Sending { .. }))
             && matches!(of.next(), Some(Kind::Halt(_)))

@@ -207,8 +207,16 @@ fn finalize_logs(
     }
     let codes = exit_codes(logs.iter().map(|recorded| &recorded.log));
     let now = verbatim_process::clock::now_us();
+    // A recording ends with the Core whose stop was saved, though the guardian's
+    // log may go on to the next one's start.
+    let last = ran_on.iter().filter_map(|id| id.generation()).min();
+    let later = |id: &LogId| {
+        (last.zip(id.generation())).is_some_and(|(last, generation)| generation > last)
+    };
     for id in started(logs.iter().map(|recorded| &recorded.log))? {
-        outcomes.entry(id).or_insert(Outcome::NotRecorded);
+        if !later(&id) {
+            outcomes.entry(id).or_insert(Outcome::NotRecorded);
+        }
     }
     let logs = logs.into_iter().map(|recorded| {
         let id = recorded.log.id;
@@ -276,10 +284,19 @@ pub fn finish(
                 Err(why) => Logs::Failed(why),
                 Ok(Finalized {
                     logs, all: false, ..
-                }) => Logs::Finished {
-                    logs,
-                    seal: Seal::Failed("a log was left unfinalized".to_owned()),
-                },
+                }) => {
+                    let left = |log: &&LogOutcome| {
+                        matches!(log.outcome, Outcome::Left(_) | Outcome::Refused(_))
+                    };
+                    let left = logs.iter().filter(left);
+                    let left =
+                        left.filter_map(|log| Some(format!("{}: {}", log.log, log.fault()?)));
+                    let left = left.collect::<Vec<_>>().join("; ");
+                    Logs::Finished {
+                        logs,
+                        seal: Seal::Failed(left),
+                    }
+                }
                 Ok(Finalized {
                     logs,
                     all: true,
@@ -295,22 +312,9 @@ pub fn finish(
             (path, video, logs)
         }
     };
-    let sealed = match &logs {
-        Logs::Failed(why)
-        | Logs::Finished {
-            seal: Seal::Failed(why),
-            ..
-        } => Err(format!(
-            "the recording was not sealed: {why}. {} keeps every file. Once the cause is gone, delete its recorder.jsonl and run verbatim-recorder --finalize on the folder",
-            path.display()
-        )),
-        Logs::SealedBefore(_)
-        | Logs::Finished {
-            seal: Seal::Sealed(_),
-            ..
-        } => Ok(()),
-    };
-    let written = write_account(token, &Account { by, logs, video }, &path.join(ACCOUNT));
+    let account = Account { by, logs, video };
+    let sealed = account.unsealed(&path).map_or(Ok(()), Err);
+    let written = write_account(token, &account, &path.join(ACCOUNT));
     match (sealed, written) {
         (Err(unsealed), Err(unwritten)) => Err(format!("{unsealed}. {unwritten}")),
         (sealed, written) => sealed.and(written),

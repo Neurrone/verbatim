@@ -314,8 +314,8 @@ impl Recording {
             asked.answer(unsealed(&folder, "its recording process had ended"));
             return;
         };
-        let answered = MayBlock::spawn("verbatim-sealing", move |_| {
-            asked.answer(sealed(&process, &folder));
+        let answered = MayBlock::spawn("verbatim-sealing", move |thread| {
+            asked.answer_and_wait(sealed(&process, &folder), thread);
         });
         if let Err(error) = answered {
             log::defect!(Category::Recording, %error, "no thread waits for the recording's seal");
@@ -332,20 +332,19 @@ fn sealed(recorder: &ProcessHandle, folder: &Path) -> Stopped {
             &format!("its recording process cannot be waited for: {error}"),
         );
     }
-    match recorder.exit() {
-        ExitRead::Exited(0) => match faults(folder) {
-            Ok(short) => Stopped::Sealed(short),
-            Err(why) => Stopped::Unsealed(format!(
-                "the account of the recording in {} was not read: {why}",
-                folder.display()
-            )),
+    let exit = recorder.exit();
+    match (account(folder), exit) {
+        (Ok(account), exit) => match (account.unsealed(folder), account.logs) {
+            (Some(why), _) => Stopped::Unsealed(why),
+            (None, Logs::Finished { logs, .. }) => {
+                Stopped::Sealed(logs.iter().filter_map(faulty).collect())
+            }
+            (None, _) => unsealed(folder, &format!("its recording process ended: {exit:?}")),
         },
-        exit @ (ExitRead::Running
-        | ExitRead::Exited(_)
-        | ExitRead::Unread(_)
-        | ExitRead::WaitFailed(_)) => {
-            unsealed(folder, &format!("its recording process ended: {exit:?}"))
-        }
+        (Err(why), exit) => unsealed(
+            folder,
+            &format!("its recording process ended: {exit:?}, and its account was not read: {why}"),
+        ),
     }
 }
 
@@ -357,18 +356,16 @@ fn unsealed(folder: &Path, why: &str) -> Stopped {
     ))
 }
 
-/// The logs that the account in `folder` faults.
-fn faults(folder: &Path) -> Result<Vec<ShortLog>, String> {
-    let read = std::fs::read(folder.join(ACCOUNT)).map_err(|error| error.to_string())?;
-    let account: Account = serde_json::from_slice(&read).map_err(|error| error.to_string())?;
-    let Logs::Finished { logs, .. } = account.logs else {
-        return Err("it lists no logs".to_owned());
-    };
-    let short = |outcome: &LogOutcome| {
-        let log = outcome.log.clone();
-        outcome.fault().map(|why| ShortLog { log, why })
-    };
-    Ok(logs.iter().filter_map(short).collect())
+/// The account in `folder`.
+fn account(folder: &Path) -> io::Result<Account> {
+    let read = std::fs::read(folder.join(ACCOUNT))?;
+    serde_json::from_slice(&read).map_err(io::Error::from)
+}
+
+/// The log `outcome` is of, where it is at fault.
+fn faulty(outcome: &LogOutcome) -> Option<ShortLog> {
+    let log = outcome.log.clone();
+    outcome.fault().map(|why| ShortLog { log, why })
 }
 
 /// What `look` gives within `bound`; none, logged, where it has not by then, as
@@ -507,18 +504,18 @@ impl GuardianRecording {
     /// still sealed by `--finalize`; refused where Core did. Whether none is being
     /// made any longer.
     pub fn prepared(&mut self, now: Duration) -> bool {
-        let State::Preparing { .. } = &self.state else {
-            return true;
+        let (mut recording, asker, due) = match std::mem::replace(&mut self.state, State::Off) {
+            State::Preparing {
+                recording,
+                asker,
+                due,
+            } => (recording, asker, due),
+            state @ (State::Off | State::On(_)) => {
+                self.state = state;
+                return true;
+            }
         };
-        self.read_exit();
-        let State::Preparing {
-            recording,
-            asker,
-            due,
-        } = std::mem::replace(&mut self.state, State::Off)
-        else {
-            return true;
-        };
+        recording.read_exit(self.log);
         let recorded = recording.recorded();
         if recorded == Recorded::RecorderFailed && recording.recorder.is_some() && now < due {
             self.state = State::Preparing {
@@ -559,11 +556,9 @@ impl GuardianRecording {
     /// Withdraws a recording being made, as the Core that asked for it has ended or
     /// closed its pipe.
     pub fn withdraw_start(&mut self) {
-        if let State::Preparing { .. } = &self.state
-            && let State::Preparing { recording, .. } =
-                std::mem::replace(&mut self.state, State::Off)
-        {
-            recording.withdraw();
+        match std::mem::replace(&mut self.state, State::Off) {
+            State::Preparing { recording, .. } => recording.withdraw(),
+            state @ (State::Off | State::On(_)) => self.state = state,
         }
     }
 
@@ -582,7 +577,7 @@ impl GuardianRecording {
 
     /// Ends the recording that runs where the dead Core whose log is `core` had
     /// begun its stop: it has once its own rest of the stop is saved. One that could
-    /// not save it and ended before the guardian read its `StopRecording` leaves the
+    /// not save it and ended before it sent its `StopRecording` leaves the
     /// recording going on, which the next Core says.
     pub fn finish_stop_of(&mut self, core: LogId) -> Option<Recording> {
         let logs = self.folder()?.join(LOGS);

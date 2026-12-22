@@ -103,7 +103,7 @@ The recording's folder holds a folder `logs`, with `<log>.frames` for each proce
 - *It read Core's `StopRecording`.* It does the third point at once, whatever became of Core's rest.
 - *It did not, and Core's `.stop` is there.* It looks for that file once the generation is gone, before it starts the next Core, and only while a recording runs. It then does the third point. The look has 1 second (`STOP_LOOK_LIMIT`, Claude, 2026-12-22), since speech waits for it: a disk that has not answered by then leaves the recording going on, with a warning.
 
-One case is left: a Core that could not save its rest and ended before the guardian read its `StopRecording`. The recording then goes on, which the next Core says as it starts.
+A Core that ended having sent `StopRecording` is read before its end is acted on. One that ended before it sent it, its own rest not saved, had not stopped anything yet: the recording goes on, which the next Core says as it starts.
 
 What this means for a reader that is:
 - **Idle or busy**: its copier may go on appending while the rest is read or sealed. Lines past the rest are no part of the log.

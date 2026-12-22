@@ -579,7 +579,7 @@ impl Guardian<'_> {
 
     /// Acts on what `core` asks of a recording; its pipe closed, it takes no answer
     /// to a start, which is withdrawn.
-    fn take_requests(&mut self, core: &mut CoreRun, now: Duration) {
+    pub(super) fn take_requests(&mut self, core: &mut CoreRun, now: Duration) {
         for request in core.link.requests.take() {
             let recording = &mut self.options.recording;
             match request {

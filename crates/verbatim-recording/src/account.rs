@@ -3,6 +3,8 @@
 //! joined, written once by the recording process or the finalize command,
 //! and read by whoever checks the folder, such as the end-to-end harness.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 
 use crate::ids::LogId;
@@ -198,6 +200,26 @@ impl LogOutcome {
 }
 
 impl Account {
+    /// Why its `folder` was not sealed, and what seals it; none where it was.
+    #[must_use]
+    pub fn unsealed(&self, folder: &Path) -> Option<String> {
+        match &self.logs {
+            Logs::Failed(why)
+            | Logs::Finished {
+                seal: Seal::Failed(why),
+                ..
+            } => Some(format!(
+                "the recording was not sealed: {why}. {} keeps every file. Once the cause is gone, delete its recorder.jsonl and run verbatim-recorder --finalize on the folder",
+                folder.display()
+            )),
+            Logs::SealedBefore(_)
+            | Logs::Finished {
+                seal: Seal::Sealed(_),
+                ..
+            } => None,
+        }
+    }
+
     /// What went wrong, for a checker: each log's fault ([`LogOutcome::fault`]), each begun later than the recording, a seal
     /// that failed, a file left over and, at `video`, a join that failed or joined no sound.
     #[must_use]
