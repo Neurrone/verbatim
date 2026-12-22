@@ -377,14 +377,6 @@ impl Shared {
         let message = ask.message(number, deadline, held, trace);
         open.send(&mut self.effects, message, window);
     }
-
-    /// What Core holds of the linked child `generation`'s, as a message
-    /// sure to be sent it: `None` once its pipe has ended.
-    #[cfg(feature = "sim")]
-    pub(super) fn tell_held(&mut self, generation: PeerGeneration) -> Option<HeldView> {
-        let (_, linked, _) = self.core.links.sending(generation)?;
-        Some(tell_held(generation, linked, &mut self.effects))
-    }
 }
 
 /// What Core holds of the objects of `generation`, whose link is `linked`,

@@ -317,6 +317,18 @@ impl World {
         self.judge.borrow_mut().wrong(&self.process.id, what);
     }
 
+    /// Lists `what` ([`Self::wrong`]), found in the turn that a line begins, with
+    /// that line's number.
+    pub fn wrong_here(&self, what: impl std::fmt::Display) {
+        let number = self
+            .turn
+            .and_then(|turn| self.process.numbers.get(turn.from));
+        match number {
+            Some(number) => self.wrong(format_args!("at line {number}, {what}")),
+            None => self.wrong(what),
+        }
+    }
+
     /// Lists what the recording holds otherwise ([`Judge::differs`]).
     pub fn differs(&self, what: impl std::fmt::Display) {
         self.judge.borrow_mut().differs(&self.process.id, what);

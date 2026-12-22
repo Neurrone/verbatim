@@ -114,6 +114,11 @@ impl<M: Outgoing> Outbox<M> {
         self.handled = handled;
     }
 
+    /// The last message sent; none while one waits.
+    pub(crate) fn all_sent(&self) -> Option<Handled> {
+        self.waiting.is_empty().then(|| self.counted.through())
+    }
+
     /// Adds a message; an event in place of the one of its request it
     /// supersedes, never across an answer, which says that all before it is
     /// sent.

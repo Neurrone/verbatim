@@ -3,6 +3,7 @@
 //! shell writes (`verbatim-live`'s shell tests show it writes them).
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
@@ -17,7 +18,8 @@ use verbatim_protocol::peer::message::{
     Ask, Handled, HeldView, ListenerAsk, ToListener, ToUnassignedOutpost,
 };
 use verbatim_protocol::peer::{
-    Assignment, FromListener, ProcessKey, ProcessRun, RequestNumber, WinEvent, WinEventTell,
+    Assignment, FromListener, Id, Keeper, ProcessKey, ProcessRun, RequestNumber, WinEvent,
+    WinEventTell,
 };
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
@@ -616,6 +618,36 @@ fn a_timers_step_the_root_never_set_is_a_miss() {
     let judge = judge.borrow();
     assert!(
         matches!(judge.misses.as_slice(), [step] if step.contains("the listener's timer")),
+        "{:?}",
+        judge.misses
+    );
+}
+
+/// Told that Core holds an object it never had, the replayed reader has none
+/// such: a miss, with the line of the message.
+#[test]
+fn an_object_core_holds_and_the_reader_does_not_is_a_miss() {
+    let (mut reader, logged) = registration::started(|memory| {
+        memory.recorder.input();
+        memory.recorder.quits();
+    });
+    let input = {
+        let world = logged.world.borrow();
+        let mut lines = world.process().lines.iter();
+        let input = lines.rposition(|line| matches!(line.kind, Kind::Take(_)));
+        input.unwrap()
+    };
+    logged.world.borrow_mut().enter(logged.thread, input);
+    let object = Id::mint(Keeper::Root, 7);
+    let held = ToListener::HeldView(HeldView {
+        handled: Handled::NoneYet,
+        ids: BTreeSet::from([object]),
+    });
+    let _ = reader.read_again(&serde_json::to_vec(&held).unwrap());
+    let judge = logged.judge.borrow();
+    let line = format!("at line {}, the reader has no {object:?}", input + 1);
+    assert!(
+        matches!(judge.misses.as_slice(), [miss] if miss.contains(&line)),
         "{:?}",
         judge.misses
     );

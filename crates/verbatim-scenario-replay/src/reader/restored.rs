@@ -22,6 +22,7 @@ use verbatim_reader_rules_rewrite::bench::{Element, Handed};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::EventTraces;
 use verbatim_reader_rules_rewrite::platform::{CallbackApis, ReadsBy, Runs};
+use verbatim_reader_rules_rewrite::reader::Dump;
 use verbatim_reader_rules_rewrite::role::{Hears, Role};
 use verbatim_reader_rules_rewrite::saved::{self, NotQuiet, Saved, Saves, Unrestorable};
 use verbatim_reader_rules_rewrite::shell::{Item, Root, SentPlaces};
@@ -43,6 +44,9 @@ pub trait Restores: Saves + Sized {
     ///
     /// [`Unrestorable`] when `saved` is not this root's.
     fn restore(saved: &Saved, world: &Rc<RefCell<World>>) -> Result<Self, Unrestorable>;
+
+    /// Its state.
+    fn dump(&self) -> Dump;
 
     /// The number of the next worker it starts.
     fn next_worker(&self) -> u64;
@@ -114,6 +118,10 @@ impl Restores for ListenerRoot<Element> {
         Self::restore(saved, stray)
     }
 
+    fn dump(&self) -> Dump {
+        self.listener().dump()
+    }
+
     fn next_worker(&self) -> u64 {
         self.listener().next_worker()
     }
@@ -126,6 +134,10 @@ impl Restores for ListenerRoot<Element> {
 impl Restores for OutpostRoot<Element, Replayed<Turns>> {
     fn restore(saved: &Saved, world: &Rc<RefCell<World>>) -> Result<Self, Unrestorable> {
         Self::restore(saved, Replayed::new(Turns(Rc::clone(world))), stray)
+    }
+
+    fn dump(&self) -> Dump {
+        self.outpost().dump()
     }
 
     fn next_worker(&self) -> u64 {

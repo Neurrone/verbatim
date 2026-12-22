@@ -34,7 +34,6 @@
 //! any catch, and fails the replay.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
@@ -44,12 +43,13 @@ use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_model::Origin;
 use verbatim_outpost_logic_rewrite::root::OutpostRoot;
 use verbatim_protocol::peer::end::ReaderEnd;
-use verbatim_protocol::peer::{FromListener, FromOutpost, Id};
+use verbatim_protocol::peer::{FromListener, FromOutpost, HeldView, ToAssignedOutpost, ToListener};
 use verbatim_reader_rules_rewrite::bench::{Bench, Did, Element, Handed, Pair};
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::event::EventTraces;
 use verbatim_reader_rules_rewrite::job::{Catch, Taken, ToWorkerKind, Unread, Unwound};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
+use verbatim_reader_rules_rewrite::reader::Dump;
 use verbatim_reader_rules_rewrite::rig::{Steps, stepping};
 use verbatim_reader_rules_rewrite::role::Role;
 use verbatim_reader_rules_rewrite::shell::{
@@ -61,6 +61,7 @@ use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Stamped, Untaken};
 
 use crate::caught::catching;
+use crate::leaks;
 use crate::recording::ReaderThread;
 use crate::world::{CatchLine, Turns, World};
 
@@ -85,6 +86,10 @@ pub trait ToCore: Pair + serde::Serialize + Into<FromChild> {
     /// The body of Core's message to this reader, as its pipe carries it;
     /// none for a message to another kind of reader.
     fn body(message: &ToChild) -> Option<Result<Vec<u8>, serde_json::Error>>;
+
+    /// What Core's message to this reader, `body`, says that Core holds of its
+    /// objects; none for one that says nothing of them.
+    fn told(body: &[u8]) -> Option<HeldView>;
 }
 
 impl ToCore for FromListener {
@@ -98,6 +103,15 @@ impl ToCore for FromListener {
             ToChild::Unassigned(_) | ToChild::Assigned(_) => None,
         }
     }
+
+    fn told(body: &[u8]) -> Option<HeldView> {
+        match serde_json::from_slice(body).ok()? {
+            ToListener::Ask(ask) => Some(ask.held),
+            ToListener::Cancel(cancel) => Some(cancel.held),
+            ToListener::HeldView(held) => Some(held),
+            ToListener::Exited(_) | ToListener::Recording(_) => None,
+        }
+    }
 }
 
 impl ToCore for FromOutpost {
@@ -109,6 +123,16 @@ impl ToCore for FromOutpost {
                 Some(serde_json::to_vec(&Carried(message)))
             }
             ToChild::Listener(_) => None,
+        }
+    }
+
+    /// An outpost with no program is told of no objects, and keeps none.
+    fn told(body: &[u8]) -> Option<HeldView> {
+        match serde_json::from_slice(body).ok()? {
+            ToAssignedOutpost::Ask(ask) => Some(ask.held),
+            ToAssignedOutpost::Cancel(cancel) => Some(cancel.held),
+            ToAssignedOutpost::HeldView(held) => Some(held),
+            ToAssignedOutpost::Recording(_) => None,
         }
     }
 }
@@ -331,7 +355,24 @@ where
         let mut uncounted = NonZeroU32::MIN;
         let frames = Frames::read(&mut uncounted, vec![body.to_vec()]);
         let then = PipeReading::Going;
-        self.woken(Woke::Read { frames, then })
+        let written = self.woken(Woke::Read { frames, then });
+        self.leaks(body);
+        written
+    }
+
+    /// Lists what its root, which took Core's message `body`, keeps otherwise
+    /// than the message says Core holds ([`leaks`]).
+    fn leaks(&self, body: &[u8]) {
+        let world = self.world.borrow();
+        if self.life != Life::Runs || world.root_stopped() {
+            return;
+        }
+        let Some(told) = R::Sent::told(body) else {
+            return;
+        };
+        for leak in leaks::after_a_message(&told, &self.root.dump()) {
+            world.wrong_here(leak);
+        }
     }
 
     /// Its main thread takes the failure of a write in flight, `error`, the
@@ -715,14 +756,12 @@ impl Reader {
         }
     }
 
-    /// The ids its root keeps.
-    #[must_use]
-    pub fn kept(&self) -> BTreeSet<Id> {
-        let dump = match self {
-            Self::Listener(reading, _) => reading.root.listener().dump(),
-            Self::Outpost(reading) => reading.root.outpost().dump(),
-        };
-        dump.ids.into_iter().map(|(id, _)| id).collect()
+    /// Its root's state.
+    pub(crate) fn dump(&self) -> Dump {
+        match self {
+            Self::Listener(reading, _) => reading.root.dump(),
+            Self::Outpost(reading) => reading.root.dump(),
+        }
     }
 
     /// Its root takes Core's message, read at its line at `place` on

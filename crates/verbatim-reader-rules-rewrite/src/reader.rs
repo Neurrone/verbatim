@@ -7,7 +7,8 @@ use verbatim_model::TraceId;
 use verbatim_protocol::peer::batch::{Results, Vitals};
 use verbatim_protocol::peer::recording::ToReader;
 use verbatim_protocol::peer::{
-    CancelReason, HeldView, Id, NamesIds, Outcome as Ending, ReaderRef, RequestNumber, Spent, Token,
+    CancelReason, Handled, HeldView, Id, NamesIds, Outcome as Ending, ReaderRef, RequestNumber,
+    Spent, Token,
 };
 
 use crate::arena::Names;
@@ -55,6 +56,8 @@ pub enum Effect<E: Debug, M: Role<E>> {
 pub struct Dump {
     /// The ids Core may hold, with whether each one's object is lost.
     pub ids: Vec<(Id, bool)>,
+    /// How far its messages to Core were sent; none while one waits.
+    pub sent: Option<Handled>,
     /// How its process is.
     pub vitals: Vitals,
 }
@@ -165,6 +168,7 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     pub fn dump(&self) -> Dump {
         Dump {
             ids: self.ids.all().collect(),
+            sent: self.outbox.all_sent(),
             vitals: self.vitals(),
         }
     }

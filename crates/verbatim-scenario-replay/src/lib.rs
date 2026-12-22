@@ -11,6 +11,7 @@
 //! - A callback delivered inside a call, whose `delivered` line names the call, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, and what it heard is handed on as it runs (`Turns`'s `called_back`).
 //! - Every line and saved part names an object by its one id, whichever clone the live thread held, as the replay's own references do, so calls, hand-offs and parts are compared as they were written.
 //! - Every hand-off a replayed turn makes is held against its thread's next line: other content on the same route is a departure, and another route a miss. What a receiver takes is what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content, listed as a miss where the sender's turn is run and made nothing (`World::unmade`). What its log does not say it took is never asked for. As a part loads, each log is checked alone for a message its reader passed over on a pipe, which is a miss (`passed_over`).
+//! - Told what Core holds, a replayed reader keeps those objects and no others (`leaks`): each other one, and each it let go of too soon, is a miss that names it and the line.
 //! - What Core does outside its thread, a launch, an end of a child and a view given to the keyboard hook, is held against its own `send` line (`verbatim_core_shell_logic::act`); that no thread takes one is not asked.
 //! - A departure, such as other words handed to speech, is listed and fails nothing; `--exact` fails on one.
 //! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
@@ -53,6 +54,7 @@ pub mod heard;
 pub mod judge;
 pub mod keep;
 pub mod keys;
+mod leaks;
 pub mod parts;
 pub mod reader;
 pub mod recording;
@@ -66,7 +68,7 @@ pub use again::Again;
 pub use starts::{ReadersFrom, ThreadStart};
 
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
@@ -186,6 +188,9 @@ struct Replay {
     /// The readers' messages to Core, by the place of Core's `receive` of
     /// each, until taken.
     to_core: BTreeMap<usize, (PipePlace, FromChild)>,
+    /// The readers of which Core took a message whose `send` their logs do not
+    /// hold.
+    unheard: BTreeSet<LogId>,
     /// Each reader that does not start at its start, by its process.
     readers_at: BTreeMap<usize, ReaderFrom>,
     /// Whether the checkpoint check runs.
@@ -271,6 +276,7 @@ impl Replay {
             readers: BTreeMap::new(),
             to_children: BTreeMap::new(),
             to_core: BTreeMap::new(),
+            unheard: BTreeSet::new(),
             readers_at,
             restores: options.restore_at_quiet,
             answered: Vec::new(),
@@ -304,6 +310,7 @@ impl Replay {
             }
             self.deliver_core();
         }
+        self.leaked_at_the_end();
         for reader in self.readers.values_mut() {
             reader.end_registrations();
         }
@@ -362,8 +369,9 @@ impl Replay {
                     && let Some(Kind::Receive(receive)) =
                         process.lines.get(place).map(|line| &line.kind)
                     && !self.to_core.contains_key(&place)
+                    && !self.unmade(receive.at)
                 {
-                    self.unmade(receive.at);
+                    self.unheard.insert(receive.at.pipe.child);
                 }
                 self.core.woken(turn.place, &mut self.to_core);
             }
@@ -403,7 +411,8 @@ impl Replay {
             }
         }
         if message.is_none() {
-            self.unmade(at);
+            // Core's log may lack the turn that sent it.
+            let _ = self.unmade(at);
         }
         let Some(reader) = self.readers.get_mut(&turn.process) else {
             self.world(turn.process)
@@ -420,23 +429,48 @@ impl Replay {
 
     /// Lists the message at `at`, which its receiver takes now and its replayed
     /// sender did not write, where the replay runs the turn that sent it
-    /// ([`World::unmade`]).
-    fn unmade(&self, at: PipePlace) {
+    /// ([`World::unmade`]). Whether its sender's log holds its `send`.
+    fn unmade(&self, at: PipePlace) -> bool {
         let sends = |id: LogId| match at.pipe.dir {
             Dir::ToCore => id == at.pipe.child,
             Dir::ToChild => matches!(id, LogId::Core { .. }),
         };
         let mut processes = self.processes.iter().enumerate();
         let Some((sender, process)) = processes.find(|(_, process)| sends(process.id)) else {
-            return;
+            return false;
         };
-        if self.unrun(sender) {
-            return;
-        }
         let mut lines = process.lines.iter();
         let sent = |line: &Line| matches!(&line.kind, Kind::Send(Sent::Pipe(sent)) if *sent == at);
-        if let Some(place) = lines.position(sent) {
+        let Some(place) = lines.position(sent) else {
+            return false;
+        };
+        if !self.unrun(sender) {
             self.shared(sender).borrow_mut().unmade(place);
+        }
+        true
+    }
+
+    /// Lists each object that Core's records hold as the replay ends and its
+    /// reader let go of ([`leaks`]), for each reader that still runs.
+    fn leaked_at_the_end(&self) {
+        let Some(core) = self.core.reducer() else {
+            return;
+        };
+        let (_, _, held) = core.queue_report().into_parts();
+        for (process, reader) in &self.readers {
+            let world = self.world(*process);
+            let id = self.processes.get(*process).map(|process| process.id);
+            let Some(id @ LogId::Reader { peer, .. }) = id else {
+                continue;
+            };
+            if reader.ended() || world.root_stopped() || self.unheard.contains(&id) {
+                continue;
+            }
+            let of_it = held.iter().filter(|(of, _)| of.0.0 == peer);
+            let of_it = of_it.flat_map(|(_, ids)| ids.iter().copied()).collect();
+            for leak in leaks::at_the_end(&of_it, &reader.dump()) {
+                world.wrong(format_args!("as the replay ends, {leak}"));
+            }
         }
     }
 
