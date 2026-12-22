@@ -73,14 +73,6 @@ pub(super) enum Gaps {
     EndTheLog,
 }
 
-/// Where a log ends before its window's last frame.
-pub(super) struct Before {
-    /// How many of the window's frames come before that.
-    pub(super) held: usize,
-    /// What the next one is.
-    pub(super) why: String,
-}
-
 /// What came of one section of a dump.
 #[derive(Debug)]
 pub enum Section {
@@ -164,48 +156,50 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
     };
     let words: Vec<u64> = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
     let window = parse(&words).map_err(image_error)?;
-    load_window(id, &window, Gaps::Kept).map(|(dumped, _)| dumped)
+    load_window(id, window, Gaps::Kept).map(|(dumped, ..)| dumped)
 }
 
-/// Loads `id`'s log from the frames of `window`, and says where it ends early,
-/// where `gaps` has something end it.
+/// Loads `id`'s log from the frames of `window`, each dropped once read, since a
+/// long recording's are hundreds of MiB: the log, how many words of the ring's
+/// frames it holds, and why it ends early, where `gaps` has something end it.
 ///
 /// # Errors
 ///
 /// As [`load_dump`], from its frames on.
 pub(super) fn load_window(
     id: LogId,
-    window: &FrameWindow,
+    window: FrameWindow,
     gaps: Gaps,
-) -> Result<(Dumped, Option<Before>), LoadError> {
+) -> Result<(Dumped, usize, Option<String>), LoadError> {
     let image_error = |why: String| LoadError::Image { log: id, why };
     let mut ended = None;
     let mut store = BTreeMap::new();
     let (header, start) = start_lines(id, &window.start, &mut store)?;
-    let last = start.last().map_or(0, |(n, _)| n.get());
+    let (mut expected, mut lines): (Vec<_>, Vec<_>) = start.into_iter().unzip();
+    let last = expected.last().map_or(0, |n: &NonZeroU64| n.get());
+    let mut held = 0_usize;
     // The number of the last line written before the window's first
     // frame, which the frame says: a line's is the one before its own and
     // the lines its `gap` counts, a blob's the one it names.
     let mut before: Option<u64> = None;
-    let mut ring: Vec<(NonZeroU64, Line)> = Vec::new();
-    for (held, frame) in window.ring.iter().enumerate() {
-        let newest = ring.last().map(|(n, _)| n.get());
-        match &frame.kind {
+    for frame in window.ring {
+        let newest = expected.last().map(|n| n.get()).filter(|n| *n > last);
+        match frame.kind {
             FrameKind::Blob { hash, after } => {
-                if newest.is_some_and(|newest| newest != *after) {
+                if newest.is_some_and(|newest| newest != after) {
                     return Err(image_error(format!(
                         "a blob frame after line {after} follows line {}",
                         newest.unwrap_or(0)
                     )));
                 }
-                before.get_or_insert(*after);
-                store.insert(*hash, frame.bytes.clone());
+                before.get_or_insert(after);
+                store.insert(hash, frame.bytes);
             }
             FrameKind::Line(n) => {
                 if newest.is_some_and(|newest| newest >= n.get()) || n.get() <= last {
                     return Err(image_error(format!("line {n} comes after a later line")));
                 }
-                let line = line(id, &frame.bytes, *n);
+                let line = line(id, &frame.bytes, n);
                 let counted = match line.as_ref().map(|line| &line.kind) {
                     Ok(Kind::Gap(gap)) => gap.lost.get(),
                     _ => 0,
@@ -219,15 +213,17 @@ pub(super) fn load_window(
                     _ => None,
                 };
                 if let Some(why) = why {
-                    ended = Some(Before { held, why });
+                    ended = Some(why);
                     break;
                 }
-                ring.push((*n, line?));
+                expected.push(n);
+                lines.push(line?);
             }
             FrameKind::Header => {
                 return Err(image_error("a header in the ring".to_owned()));
             }
         }
+        held = held.saturating_add(frame.words);
     }
     let overwritten = if window.from_start {
         None
@@ -244,12 +240,6 @@ pub(super) fn load_window(
             })
         })
     };
-    let mut expected: Vec<NonZeroU64> = Vec::new();
-    let mut lines: Vec<Line> = Vec::new();
-    for (n, line) in start.into_iter().chain(ring) {
-        expected.push(n);
-        lines.push(line);
-    }
     let log = check(id, header, lines, &store, Cuts::Kept, overwritten)?;
     for (numbered, expected) in log.lines.iter().zip(expected) {
         if expected != numbered.n {
@@ -261,7 +251,7 @@ pub(super) fn load_window(
         }
     }
     if window.from_start {
-        return Ok((Dumped::FromStart(log), ended));
+        return Ok((Dumped::FromStart(log), held, ended));
     }
     let dumped = match start_points(&log).last() {
         Some(&start) => Dumped::FromCheckpoint {
@@ -271,7 +261,7 @@ pub(super) fn load_window(
         },
         None => Dumped::NoWholeCheckpoint { log, overwritten },
     };
-    Ok((dumped, ended))
+    Ok((dumped, held, ended))
 }
 
 /// The start region's header and numbered lines, its blobs put in
