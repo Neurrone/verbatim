@@ -305,14 +305,13 @@ mod tests {
         unwoken(&mut port);
     }
 
-    /// A record that finds the ring full ends a recording's log, naming the
-    /// ring, at the drain of the next record that fits; and so does one
-    /// dropped after the last that fitted, at the hook's end. A trace
-    /// counts them in a `gap` (`each_key_pushed_is_written_when_drained`).
+    /// A record that finds the ring full is counted in a `gap` before the next
+    /// record that fits; and one dropped after the last that fitted is told at
+    /// the hook's end, and counted before the log's next line.
     #[test]
-    fn a_full_ring_ends_a_recording_naming_the_ring() {
+    fn a_full_ring_leaves_a_gap() {
         let full = |end: bool| {
-            let memory = Memory::holding_every_line(LogId::Core {
+            let memory = Memory::start(LogId::Core {
                 pid: NonZeroU32::MIN,
                 generation: NonZeroU32::MIN,
             })
@@ -324,18 +323,14 @@ mod tests {
             records.drain();
             if end {
                 records.end(&ring);
+                Carrier::of(memory.recorder).key(|| record(raw(0x42), Decided::PassedOn(9)));
             } else {
                 ring.push(raw(0x26), Decided::PassedOn(9));
                 records.drain();
             }
             let written = memory.written().unwrap();
-            let (kind, why) = written.last().unwrap();
-            assert_eq!(*kind, "stopped", "{written:?}");
-            assert!(
-                why.contains("the keyboard hook's records dropped 1 record(s)"),
-                "{why}"
-            );
-            assert_eq!(written.len(), RECORDS + 1);
+            assert_eq!(written.len(), RECORDS + 2);
+            assert_eq!(written[RECORDS], ("gap", r#"{"lost":1}"#.to_owned()));
         };
         full(false);
         full(true);

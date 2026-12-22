@@ -3,7 +3,6 @@
 //! fault would break it.
 
 use crate::recorder::route::Route;
-use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_model::Pid;
@@ -11,12 +10,10 @@ use verbatim_test_temp::TempFolder;
 use verbatim_windows_calls::api::{FilesApi, ProcessApi, Recorded};
 
 use super::{Unusable, start_points, usable};
-use crate::blob::Hash;
 use crate::files::Disk;
 use crate::ids::LogId;
 use crate::line::{Checkpoint, Json, Kind, Line, Part, PartName, Take};
-use crate::load::check::check;
-use crate::load::{Cut, Cuts, Ending, LoadError, Log, header_of};
+use crate::load::{LoadError, Log, header_of};
 use crate::memory::Memory;
 use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Checkpoints, Recorder, Window};
@@ -117,47 +114,6 @@ fn written(memory: &Memory) -> (crate::line::Header, Vec<Line>) {
     (header, lines)
 }
 
-/// A dump's window keeps a line naming a blob its store lacks, where a
-/// log read from its segments ends before it.
-#[test]
-fn a_window_keeps_a_line_naming_a_blob_not_held() {
-    let folder = TempFolder::new("start-kept");
-    let memory = Memory::start(CORE).unwrap();
-    read(&memory, &folder, "a.wav", b"abc");
-    memory.recorder.clock(7);
-    let (header, lines) = written(&memory);
-    let store: BTreeMap<Hash, Vec<u8>> = BTreeMap::new();
-    let count = lines.len();
-    let kept = check(
-        CORE,
-        header.clone(),
-        lines.clone(),
-        None,
-        &store,
-        Cuts::Kept,
-        None,
-    )
-    .unwrap();
-    assert_eq!(kept.lines.len(), count, "every line kept");
-    assert!(kept.blobs.is_empty());
-    let cut = check(
-        CORE,
-        header,
-        lines,
-        None,
-        &store,
-        Cuts::Ends(Cut::Unfinalized),
-        None,
-    )
-    .unwrap();
-    assert!(
-        matches!(cut.ending, Ending::Unstored { .. }),
-        "{:?}",
-        cut.ending
-    );
-    assert!(cut.lines.len() < count);
-}
-
 /// `memory`'s log loaded with its root part changed by `change`: the
 /// loader's refusal, which must name `why`.
 fn refused(memory: &Memory, change: impl Fn(&mut Checkpoint), why: &str) {
@@ -211,7 +167,7 @@ fn a_thread_table_unlike_the_logs_thread_line_is_refused() {
 fn a_thread_table_numbering_fewer_threads_than_the_log_is_refused() {
     let memory = windowed();
     let recorder = memory.recorder;
-    recorder.lost(NonZeroU64::MIN, "a test's ring");
+    recorder.lost(NonZeroU64::MIN);
     std::thread::scope(|scope| {
         scope.spawn(|| recorder.clock(1));
     });

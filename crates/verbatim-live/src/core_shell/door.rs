@@ -44,7 +44,7 @@ pub mod launch {
     pub use verbatim_process::recording::args::{
         CoreRecording, GenerationRecording, Recorded, Recording, Refused, set_once,
     };
-    pub use verbatim_process::recording::start::{Build, Starting};
+    pub use verbatim_process::recording::start::{Build, Own, Starting};
     pub use verbatim_process::recording::trace::{self, DUMPS, InheritedSection, SectionValue};
     pub use verbatim_process::transport::EVENT_PIPE_BUFFER;
     pub use verbatim_process::{ChildEnds, ChildSpec, Kept, ReaderGiven, launch_kept};
@@ -56,6 +56,7 @@ pub mod dump {
     pub use verbatim_process::crash::{
         Asked, Coming, CrashWatch, DumpWriter, Minidump, Stacks, WriterEnd,
     };
+    pub use verbatim_process::recording::copier::Copier;
     pub use verbatim_process::recording::dump::{Destination, Dump, Kind, Named, ToCopy};
     pub use verbatim_process::recording::trace::Traced;
 }

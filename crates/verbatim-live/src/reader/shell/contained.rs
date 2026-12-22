@@ -32,9 +32,7 @@ use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Apartment, Kind, Sent};
 use verbatim_recording::load::Folder;
 use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::{
-    Appended, NumberedLine, Offered, Placed, Recorder, Registered, Sink, Store,
-};
+use verbatim_recording::recorder::{Appended, Offered, Placed, Recorder, Registered, Sink, Store};
 use verbatim_recording::start::{CoreStart, FileRead, Start};
 use verbatim_recording::threads;
 use verbatim_recording::utf16::Utf16;
@@ -257,27 +255,12 @@ impl Sink for ToFile {
         }
     }
 
-    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
-        let mut last = Appended::Written {
-            at: Placed::NotInRing,
-            took: 0,
-        };
-        for line in lines {
-            last = self.append(Offered::Line(*line));
-        }
-        last
-    }
-
     fn abandon(&mut self) {}
 
     /// A contained reader's file keeps every line, and its reader writes no
     /// checkpoint yet.
     fn window(&self) -> verbatim_recording::recorder::Window {
         verbatim_recording::recorder::Window::Whole
-    }
-
-    fn losses(&self) -> verbatim_recording::recorder::Losses {
-        verbatim_recording::recorder::Losses::Counted
     }
 }
 
@@ -510,6 +493,7 @@ fn child(case: Case, folder: &Path) -> ! {
         Started {
             pipes: (commands, messages),
             recorder,
+            copier: None,
             origin: TRACE.origin(),
             fault: crate::reader::begin::StartFault::None,
         },
@@ -541,7 +525,7 @@ struct Recorded {
 impl Recorded {
     /// Its log, loaded.
     fn log(&self) -> verbatim_recording::load::Log {
-        verbatim_recording::load::load_log(LISTENER, &[(NonZeroU32::MIN, &self.bytes)], &self.blobs)
+        verbatim_recording::load::load_log(LISTENER, &self.bytes, &self.blobs)
             .unwrap_or_else(|error| panic!("the log loads: {error:?}\n{}", self.stderr))
     }
 

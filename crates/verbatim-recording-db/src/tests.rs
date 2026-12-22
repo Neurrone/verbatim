@@ -7,11 +7,12 @@ use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::testing::TestLines as _;
 
 use rusqlite::Connection;
+use verbatim_recording::copying::{LOGS, frames_file};
 use verbatim_recording::files::Disk;
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Exit, Json, Pass};
-use verbatim_recording::load::{BLOBS, LoadError, SegmentName, load_folder};
+use verbatim_recording::load::{Ending, Folder, LoadError};
 use verbatim_recording::markers::{Did, MARKERS, Marker, MarkerFault, MarkersError};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _};
@@ -27,13 +28,13 @@ use crate::{
     video_of,
 };
 
-/// Seals `folder` unless it is, and deletes what its database holds: the
+/// Seals `folder`, whose logs are `logs`, unless it is, and deletes what its database holds: the
 /// database's path.
-fn seal_folder(folder: &Path) -> Result<PathBuf, SealFolderError> {
+fn seal_folder(folder: &Path, logs: &Folder) -> Result<PathBuf, SealFolderError> {
     let io = |(path, error)| SealFolderError::Io { path, error };
     let state = FolderState::of(folder).map_err(|error| io((folder.to_owned(), error)))?;
     let sealed = match state {
-        FolderState::Unsealed(folder) => folder.seal()?,
+        FolderState::Unsealed(folder) => folder.seal(logs)?,
         FolderState::Sealed(folder) => folder,
     };
     match sealed.delete_sealed().into_iter().next() {
@@ -49,11 +50,10 @@ fn core(pid: u32) -> LogId {
     }
 }
 
-/// A finalized folder of one Core log, written by the recorder: two reads
+/// A folder of one Core log, which it gives finalized: two reads
 /// of files that hold the same bytes, a clock read, an audio pass, whose
-/// inputs a row holds apart from the rest of its content, and a hand-off,
-/// with the store the reads filled.
-fn recorded_folder(folder: &Path, pid: u32) -> LogId {
+/// inputs a row holds apart from the rest of its content, and a hand-off.
+fn recorded_folder(folder: &Path, pid: u32) -> Folder {
     let id = core(pid);
     let memory = Memory::start(id).unwrap();
     let files = TempFolder::new("recording-db-files");
@@ -78,26 +78,23 @@ fn recorded_folder(folder: &Path, pid: u32) -> LogId {
     let stamped = memory.recorder.send(Route::CoreInbox, 7_u8);
     memory.recorder.take(stamped);
     memory.recorder.quits();
-    let segment = SegmentName {
-        log: id,
-        segment: NonZeroU32::MIN,
+    std::fs::create_dir(folder.join(LOGS)).unwrap();
+    std::fs::write(folder.join(LOGS).join(frames_file(id)), b"its ring").unwrap();
+    let whole = verbatim_recording::finalize::Recorded {
+        log: memory.log().unwrap(),
+        short: None,
     };
-    std::fs::write(folder.join(segment.file_name()), memory.bytes()).unwrap();
-    std::fs::create_dir_all(folder.join(BLOBS)).unwrap();
-    for (hash, bytes) in memory.store().blobs() {
-        std::fs::write(folder.join(BLOBS).join(hash.to_string()), bytes).unwrap();
-    }
-    finalize(folder, id, Exit::Code(0), 1_765_300_000_000_009).unwrap();
-    id
+    let log = finalize(whole, Exit::Code(0), 1_765_300_000_000_009);
+    Folder { logs: vec![log] }
 }
 
 /// A sealed folder reads back into the very logs it was sealed from, with
-/// its blobs; the logs, the video's lines and the store are deleted; a
+/// its blobs; the logs and the video's lines are deleted; a
 /// repeated value is stored once.
 #[test]
 fn a_sealed_folder_reads_back_as_its_logs() {
     let folder = TempFolder::new("recording-db-sealed");
-    recorded_folder(folder.path(), 1);
+    let logs = recorded_folder(folder.path(), 1);
     let video = [
         VideoLine::VideoStart {
             at: 5,
@@ -112,12 +109,11 @@ fn a_sealed_folder_reads_back_as_its_logs() {
     ];
     let text: String = video.iter().map(|line| line_text(line).unwrap()).collect();
     std::fs::write(folder.path().join("video.jsonl"), text).unwrap();
-    let before = load_folder(folder.path()).unwrap();
     let from_file = video_of(folder.path()).unwrap().unwrap();
     // A part file a crashed seal left is deleted, not mistaken.
     std::fs::write(folder.path().join(DATABASE_PART), b"torn").unwrap();
 
-    let path = seal_folder(folder.path()).unwrap();
+    let path = seal_folder(folder.path(), &logs).unwrap();
     assert_eq!(path, folder.path().join(DATABASE));
     let mut left: Vec<String> = std::fs::read_dir(folder.path())
         .unwrap()
@@ -128,9 +124,9 @@ fn a_sealed_folder_reads_back_as_its_logs() {
 
     let after = load(&path).unwrap();
     assert_eq!(after.logs.len(), 1);
-    assert_eq!(after.logs[0].lines, before.logs[0].lines);
-    assert_eq!(after.logs[0].blobs, before.logs[0].blobs);
-    assert_eq!(after.logs[0].ending, before.logs[0].ending);
+    assert_eq!(after.logs[0].lines, logs.logs[0].lines);
+    assert_eq!(after.logs[0].blobs, logs.logs[0].blobs);
+    assert_eq!(after.logs[0].ending, logs.logs[0].ending);
     assert_eq!(video_of(folder.path()).unwrap(), Some(from_file));
 
     let db = Connection::open(&path).unwrap();
@@ -153,10 +149,10 @@ fn a_sealed_folder_reads_back_as_its_logs() {
     );
     assert_eq!(count("lines"), count("line"));
 
-    // Sealed again, it is kept, and a segment a run left is deleted.
-    std::fs::write(folder.path().join("core-1-1-1.jsonl"), b"left").unwrap();
-    assert_eq!(seal_folder(folder.path()).unwrap(), path);
-    assert!(!folder.path().join("core-1-1-1.jsonl").exists());
+    // Sealed again, it is kept, and logs left behind are deleted.
+    std::fs::create_dir(folder.path().join(LOGS)).unwrap();
+    assert_eq!(seal_folder(folder.path(), &logs).unwrap(), path);
+    assert!(!folder.path().join(LOGS).exists());
 }
 
 /// A marker of step `n`, made at `counter`.
@@ -195,22 +191,18 @@ fn printed(path: &Path) -> Vec<serde_json::Value> {
 #[test]
 fn the_runners_markers_are_sealed_and_printed_at_their_times() {
     let folder = TempFolder::new("recording-db-markers");
-    recorded_folder(folder.path(), 12);
+    let mut logs = recorded_folder(folder.path(), 12);
     // A counter of a million a second, on a clock 3 microseconds ahead.
-    let segment = folder.path().join("core-12-1-1.jsonl");
-    let text = std::fs::read_to_string(&segment).unwrap();
-    let clock = "\"frequency\":1,\"offset\":0";
-    assert_eq!(text.matches(clock).count(), 1, "{text}");
-    let text = text.replace(clock, "\"frequency\":1000000,\"offset\":3");
-    std::fs::write(&segment, text).unwrap();
+    let header = &mut logs.logs[0].header;
+    header.frequency = NonZeroU64::new(1_000_000).unwrap();
+    header.offset = 3;
     let last = 1_765_300_000_000_100;
     let markers = [marker(1, 0), marker(2, 2), marker(3, last)];
     mark(folder.path(), &markers);
-    let before = load_folder(folder.path()).unwrap();
 
-    let path = seal_folder(folder.path()).unwrap();
+    let path = seal_folder(folder.path(), &logs).unwrap();
     assert!(!folder.path().join(MARKERS).exists());
-    assert_eq!(load(&path).unwrap().logs[0].lines, before.logs[0].lines);
+    assert_eq!(load(&path).unwrap().logs[0].lines, logs.logs[0].lines);
     let db = Connection::open(&path).unwrap();
     let rows: Vec<(i64, i64, String)> = db
         .prepare("SELECT place, t, json FROM marker ORDER BY place")
@@ -260,8 +252,8 @@ fn the_runners_markers_are_sealed_and_printed_at_their_times() {
     assert_eq!(place(3), printed.len() - 1);
 
     let unmarked = TempFolder::new("recording-db-unmarked");
-    recorded_folder(unmarked.path(), 13);
-    let path = seal_folder(unmarked.path()).unwrap();
+    let logs = recorded_folder(unmarked.path(), 13);
+    let path = seal_folder(unmarked.path(), &logs).unwrap();
     assert!(
         self::printed(&path)
             .iter()
@@ -274,10 +266,10 @@ fn the_runners_markers_are_sealed_and_printed_at_their_times() {
 #[test]
 fn a_folder_that_cannot_be_sealed_keeps_its_files() {
     let folder = TempFolder::new("recording-db-unsealed");
-    recorded_folder(folder.path(), 2);
+    let mut logs = recorded_folder(folder.path(), 2);
     mark(folder.path(), &[marker(1, 4), marker(2, -7)]);
     assert!(matches!(
-        seal_folder(folder.path()),
+        seal_folder(folder.path(), &logs),
         Err(SealFolderError::Markers(MarkersError {
             place: 2,
             fault: MarkerFault::Unplaced(-7)
@@ -285,7 +277,7 @@ fn a_folder_that_cannot_be_sealed_keeps_its_files() {
     ));
     std::fs::write(folder.path().join(MARKERS), b"{\"counter\":4}\n").unwrap();
     assert!(matches!(
-        seal_folder(folder.path()),
+        seal_folder(folder.path(), &logs),
         Err(SealFolderError::Markers(MarkersError {
             place: 1,
             fault: MarkerFault::Unread(_)
@@ -293,20 +285,13 @@ fn a_folder_that_cannot_be_sealed_keeps_its_files() {
     ));
     assert!(folder.path().join(MARKERS).exists());
     std::fs::remove_file(folder.path().join(MARKERS)).unwrap();
-    let id = core(3);
-    let open = Memory::start(id).unwrap();
-    let segment = SegmentName {
-        log: id,
-        segment: NonZeroU32::MIN,
-    };
-    std::fs::write(folder.path().join(segment.file_name()), open.bytes()).unwrap();
+    logs.logs[0].ending = Ending::Unfinalized;
     assert!(matches!(
-        seal_folder(folder.path()),
-        Err(SealFolderError::Unfinalized(logs)) if logs == [id]
+        seal_folder(folder.path(), &logs),
+        Err(SealFolderError::Unfinalized(open)) if open == [core(2)]
     ));
     assert!(!folder.path().join(DATABASE).exists());
-    assert!(folder.path().join("core-2-1-1.jsonl").exists());
-    assert!(folder.path().join(BLOBS).exists());
+    assert!(folder.path().join(LOGS).join("core-2-1.frames").exists());
 }
 
 /// Each row the reader parses is checked: a line renumbered, a call whose
@@ -315,8 +300,8 @@ fn a_folder_that_cannot_be_sealed_keeps_its_files() {
 #[test]
 fn a_broken_row_fails_the_load() {
     let folder = TempFolder::new("recording-db-broken");
-    recorded_folder(folder.path(), 4);
-    let path = seal_folder(folder.path()).unwrap();
+    let logs = recorded_folder(folder.path(), 4);
+    let path = seal_folder(folder.path(), &logs).unwrap();
     let pristine = std::fs::read(&path).unwrap();
     let broken = |sql: &str| -> String {
         std::fs::write(&path, &pristine).unwrap();
@@ -379,7 +364,7 @@ fn an_order_that_misplaces_a_line_is_refused() {
 #[test]
 fn a_torn_video_is_sealed_with_its_cut() {
     let folder = TempFolder::new("recording-db-torn");
-    recorded_folder(folder.path(), 5);
+    let logs = recorded_folder(folder.path(), 5);
     let start = VideoLine::VideoStart {
         at: 5,
         rate: 24,
@@ -391,7 +376,7 @@ fn a_torn_video_is_sealed_with_its_cut() {
     std::fs::write(folder.path().join("video.jsonl"), text).unwrap();
     let from_file = video_of(folder.path()).unwrap().unwrap();
     assert_eq!(from_file.torn.map(std::num::NonZeroU64::get), Some(10));
-    seal_folder(folder.path()).unwrap();
+    seal_folder(folder.path(), &logs).unwrap();
     assert_eq!(video_of(folder.path()).unwrap(), Some(from_file));
 }
 
@@ -401,8 +386,8 @@ fn a_torn_video_is_sealed_with_its_cut() {
 #[test]
 fn a_broken_video_row_fails_the_read() {
     let folder = TempFolder::new("recording-db-video");
-    recorded_folder(folder.path(), 6);
-    let path = seal_folder(folder.path()).unwrap();
+    let logs = recorded_folder(folder.path(), 6);
+    let path = seal_folder(folder.path(), &logs).unwrap();
     assert_eq!(video_of(folder.path()).unwrap(), None);
     let pristine = std::fs::read(&path).unwrap();
     let broken = |sql: &str| -> String {
@@ -429,8 +414,8 @@ fn a_broken_video_row_fails_the_read() {
 #[test]
 fn a_misnamed_blob_or_log_fails_the_load() {
     let folder = TempFolder::new("recording-db-names");
-    recorded_folder(folder.path(), 7);
-    let path = seal_folder(folder.path()).unwrap();
+    let logs = recorded_folder(folder.path(), 7);
+    let path = seal_folder(folder.path(), &logs).unwrap();
     let pristine = std::fs::read(&path).unwrap();
     let broken = |sql: &str| -> String {
         std::fs::write(&path, &pristine).unwrap();
@@ -452,8 +437,8 @@ fn a_misnamed_blob_or_log_fails_the_load() {
 #[test]
 fn the_lines_view_prints_a_json_object_a_line() {
     let folder = TempFolder::new("recording-db-print");
-    recorded_folder(folder.path(), 8);
-    let path = seal_folder(folder.path()).unwrap();
+    let logs = recorded_folder(folder.path(), 8);
+    let path = seal_folder(folder.path(), &logs).unwrap();
     let printed = printed(&path);
     let db = Connection::open(&path).unwrap();
     let rows: i64 = db
@@ -544,7 +529,7 @@ fn a_refused_seal_says_why() {
 #[test]
 fn a_recordings_extra_files_are_listed_and_checked() {
     let folder = TempFolder::new("recording-db-files-listed");
-    let id = recorded_folder(folder.path(), 9);
+    let logs = recorded_folder(folder.path(), 9);
     let made = std::time::UNIX_EPOCH + std::time::Duration::from_millis(1_765_300_012_345);
     for (name, bytes) in [
         ("crash-core-9-1-crash.dmp", 7),
@@ -557,7 +542,7 @@ fn a_recordings_extra_files_are_listed_and_checked() {
         let file = std::fs::File::options().write(true).open(&path).unwrap();
         file.set_modified(made).unwrap();
     }
-    let path = seal_folder(folder.path()).unwrap();
+    let path = seal_folder(folder.path(), &logs).unwrap();
     let db = Connection::open(&path).unwrap();
     let start: i64 = db
         .query_row("SELECT MIN(t) FROM line", [], |row| row.get(0))
@@ -585,7 +570,7 @@ fn a_recordings_extra_files_are_listed_and_checked() {
     std::fs::write(folder.path().join("crash-core-9-1-hang.dmp"), b"x").unwrap();
     std::fs::write(folder.path().join("notes.txt"), b"x").unwrap();
     // As whoever sealed it leaves it, ending as it deletes.
-    std::fs::write(folder.path().join("core-9-1-2.jsonl"), b"x").unwrap();
+    std::fs::create_dir(folder.path().join(LOGS)).unwrap();
     std::fs::remove_file(folder.path().join("recorder.jsonl")).unwrap();
     std::fs::write(folder.path().join("recorder.jsonl.part"), b"").unwrap();
     let wrong = [
@@ -599,7 +584,7 @@ fn a_recordings_extra_files_are_listed_and_checked() {
     for line in [
         "start; MISSING: it is not beside the database\n",
         "\ncrash-core-9-1-hang.dmp: NOT LISTED: ",
-        "\ncore-9-1-2.jsonl: LEFT OVER: the database holds what is in it, and it can be deleted\n",
+        "\nlogs: LEFT OVER: the database holds what is in it, and it can be deleted\n",
         "\nrecorder.jsonl.part: NOT FINISHED: ",
         "\nAlso beside the database, and no part of a recording: notes.txt\n",
     ] {
@@ -610,7 +595,7 @@ fn a_recordings_extra_files_are_listed_and_checked() {
     let alone = TempFolder::new("recording-db-alone");
     let copy = alone.path().join("shared.sqlite");
     std::fs::copy(&path, &copy).unwrap();
-    assert_eq!(load(&copy).unwrap().logs[0].id, id);
+    assert_eq!(load(&copy).unwrap().logs[0].id, core(9));
     assert_eq!(files(&copy).unwrap().wrong().len(), 4);
 }
 
@@ -619,17 +604,17 @@ fn a_recordings_extra_files_are_listed_and_checked() {
 #[test]
 fn a_folder_with_an_unknown_file_is_not_sealed() {
     let folder = TempFolder::new("recording-db-unknown");
-    recorded_folder(folder.path(), 10);
+    let logs = recorded_folder(folder.path(), 10);
     for name in ["notes.txt", "crash-nobody-crash.dmp"] {
         let path = folder.path().join(name);
         std::fs::write(&path, b"x").unwrap();
         assert!(matches!(
-            seal_folder(folder.path()),
+            seal_folder(folder.path(), &logs),
             Err(SealFolderError::Load(LoadError::Stray(stray))) if stray == path
         ));
         std::fs::remove_file(&path).unwrap();
     }
-    seal_folder(folder.path()).unwrap();
+    seal_folder(folder.path(), &logs).unwrap();
 }
 
 /// A row that says another kind or process than its file's name does fails
@@ -637,9 +622,9 @@ fn a_folder_with_an_unknown_file_is_not_sealed() {
 #[test]
 fn a_listed_file_that_is_not_what_its_name_says_fails_the_read() {
     let folder = TempFolder::new("recording-db-misfiled");
-    recorded_folder(folder.path(), 11);
+    let logs = recorded_folder(folder.path(), 11);
     std::fs::write(folder.path().join("crash-core-11-1-crash.dmp"), b"x").unwrap();
-    let path = seal_folder(folder.path()).unwrap();
+    let path = seal_folder(folder.path(), &logs).unwrap();
     let pristine = std::fs::read(&path).unwrap();
     for sql in [
         "UPDATE file SET kind = 'video'",

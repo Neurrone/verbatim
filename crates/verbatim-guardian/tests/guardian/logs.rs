@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 use verbatim_log::VERBATIM_LOG;
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_recording::ids::LogId;
+use verbatim_recording::load::{FramesLog, load_recorded};
 
 use super::held::Held;
 use super::{
@@ -307,9 +309,10 @@ fn a_panic_of_the_guardian_is_a_line_the_harness_judges() {
 }
 
 /// The end of the Windows session, told to the guardian's window as Windows
-/// tells it, ends the guardian with its last lines, its closing line and its
-/// recording's `stopped` line. It is a copy with no recording process beside
-/// it, so its recording stays as it wrote it.
+/// tells it, ends the guardian with its last lines and its closing line. It is
+/// a copy with no recording process beside it, so its recording stays as it
+/// wrote it: what its copier copied, since nobody saves its rest as the session
+/// ends.
 ///
 /// Left out of a coverage build, whose jobs do not kill on close: nothing
 /// would end Core after the guardian's own exit
@@ -366,12 +369,9 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
             .any(|line| line.contains("the session is ending")),
         "{log:#?}"
     );
-    let recorded = std::fs::read(recording.join("guardian-1.jsonl")).expect("its recording");
-    let recorded = String::from_utf8_lossy(&recorded);
-    assert!(
-        recorded.contains(r#""st":{"why":"quit"}"#),
-        "{recorded:.2000}"
-    );
+    let logs = recording.join(verbatim_recording::copying::LOGS);
+    let recorded = load_recorded(&logs, LogId::Guardian).expect("its recording loads");
+    assert!(matches!(recorded, FramesLog::Loaded { .. }));
 }
 
 /// A guardian that cannot make its launch's folder, here as a file has the

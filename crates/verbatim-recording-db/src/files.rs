@@ -50,7 +50,7 @@ pub(crate) fn found(folder: &Path) -> Result<Vec<ListedFile>, SealFolderError> {
             .ok_or_else(stray)?;
         let extra = match Entry::parse(name).ok_or_else(stray)? {
             Entry::Extra(extra) => extra,
-            Entry::Segment(_) | Entry::Store | Entry::Named(_) => continue,
+            Entry::Logs | Entry::Named(_) => continue,
         };
         let metadata = fs::metadata(&path).map_err(|error| failed(&path, error))?;
         let made = metadata.modified().map_err(|error| failed(&path, error))?;
@@ -250,8 +250,7 @@ impl Files {
                 Some(Entry::Named(Named::Token)) => self.unfinished = Some(name),
                 Some(
                     Entry::Extra(_)
-                    | Entry::Segment(_)
-                    | Entry::Store
+                    | Entry::Logs
                     | Entry::Named(Named::Markers | Named::DatabasePart | Named::Video),
                 ) => self.unlisted.push(name),
             }

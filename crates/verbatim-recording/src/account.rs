@@ -63,13 +63,15 @@ pub struct LogOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
-    /// Finalized, with how and its exit.
+    /// Finalized, with whether it is whole and its exit.
     Finalized {
-        /// How finalizing ended.
-        how: String,
+        /// Why it ends before its process did; none for a whole one.
+        short: Option<String>,
         /// Its process's exit.
         exit: String,
     },
+    /// Its process ended before its log's start was written.
+    NotRecorded,
     /// Left unfinalized, with why.
     Left(String),
     /// Could not be read, with why.
@@ -175,7 +177,7 @@ impl Account {
             Logs::Finished { logs, seal } => {
                 for log in logs {
                     match &log.outcome {
-                        Outcome::Finalized { .. } => {}
+                        Outcome::Finalized { .. } | Outcome::NotRecorded => {}
                         Outcome::Left(why) => {
                             problems
                                 .push(format!("the recording left {} unfinalized: {why}", log.log));
@@ -236,7 +238,7 @@ mod tests {
     fn the_account_names_what_went_wrong() {
         let clean = account(
             Outcome::Finalized {
-                how: "Finalized".to_owned(),
+                short: None,
                 exit: "Code(0)".to_owned(),
             },
             Seal::Sealed(Sealed::Clean("x".to_owned())),
@@ -271,13 +273,13 @@ mod tests {
         left_over.logs = Logs::SealedBefore(Sealed::FilesLeftOver {
             database: "x".to_owned(),
             files: vec![LeftOver {
-                file: "core-1-1-2.jsonl".to_owned(),
+                file: "logs".to_owned(),
                 why: "held".to_owned(),
             }],
         });
         assert_eq!(
             left_over.problems(true),
-            ["the recording was sealed and left over core-1-1-2.jsonl: held"]
+            ["the recording was sealed and left over logs: held"]
         );
     }
 }

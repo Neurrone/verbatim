@@ -42,7 +42,7 @@ pub use text::{assemble, header_text, key_of};
 /// kind, to what a hand-off, a message or a saved part in a line may hold,
 /// or to the sealed database's tables, changes it, since a replay reads
 /// each back; a recording of another version is not read.
-pub const VERSION: u32 = 23;
+pub const VERSION: u32 = 24;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -705,15 +705,12 @@ pub enum StopWhy {
     Failed(String),
 }
 
-/// Where finalizing cut a log short.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum Cut {
-    /// It ended mid-line: the bytes of the torn line, cut off.
-    Torn(NonZeroU64),
-    /// A line named a blob whose store file is missing or not whole:
-    /// that line and every one after it, cut off.
-    Unstored(verbatim_windows_calls::blob::Hash),
+/// That a log ends before its process did, written by finalizing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cut {
+    /// Why, in words.
+    pub why: String,
 }
 
 /// The process's end, written by finalizing.

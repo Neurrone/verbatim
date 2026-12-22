@@ -278,13 +278,15 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
             made.problems.push("a log was left".to_owned());
             let listener = log(made, is_listener);
             listener.header.commit = "another".to_owned();
-            listener.ending = Ending::Unfinalized { torn: None };
+            listener.ending = Ending::Unfinalized;
             let core = log(made, is_core);
             core.header.profile = match Build::this().profile {
                 Profile::Debug => Profile::Release,
                 Profile::Release => Profile::Debug,
             };
-            line(core, is_pass).line.kind = Kind::Cut(Cut::Torn(NonZeroU64::MIN));
+            line(core, is_pass).line.kind = Kind::Cut(Cut {
+                why: "its rest was not saved".to_owned(),
+            });
             line(core, is_pass).line.kind = Kind::Gap(Gap {
                 lost: NonZeroU64::MIN,
             });

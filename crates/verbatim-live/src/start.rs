@@ -1,8 +1,8 @@
 //! A process's start, the one door that reads its command line and hands
 //! out its recorder: the line is parsed once, by [`Live::arguments`], and the
 //! recorder is started and installed once, by [`Live::start`], before any
-//! thread but its log's writer and its segment thread, into the segments
-//! of a recorded run or the ring of a traced one, its `process` line
+//! thread but its log's writer, into the ring in the section it inherited,
+//! which a recorded run's copier copies, its `process` line
 //! holding the process's `Start`, then given to `Recorded` and the shells'
 //! neutral halves, so that no writer reads a process-wide recorder.
 
@@ -12,8 +12,8 @@ use std::num::NonZeroU32;
 use verbatim_log::{self as log, Category};
 use verbatim_process::arguments::rewrite::{Inherited, LineRefused, ListenerLine, OutpostLine};
 use verbatim_process::recording::args::Recording;
-use verbatim_process::recording::start::{Build, Starting};
-use verbatim_process::recording::trace::{InheritedSection, Traced};
+use verbatim_process::recording::start::{Build, Own, Starting};
+use verbatim_process::recording::trace::InheritedSection;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::{self, Recorder};
 
@@ -80,9 +80,10 @@ impl Live {
     }
 
     /// Starts the recorder of the log `line` names as `recording`, which
-    /// its parse gave, says, into segments or its ring, its `process` line
+    /// its parse gave, says, its `process` line
     /// holding `starting`'s `Start`, `Recorder::Off` when it neither
-    /// records nor traces or its recorder cannot start, and hands it out.
+    /// records nor traces or its recorder cannot start, and hands it out,
+    /// with what the process keeps of its own ring.
     /// Called once, on the process's main thread, before any other thread
     /// but its log's writer.
     #[must_use]
@@ -91,20 +92,7 @@ impl Live {
         recording: Recording<InheritedSection>,
         build: Build,
         starting: Starting,
-    ) -> &'static Recorder {
-        Self::start_keeping(line, recording, build, starting).0
-    }
-
-    /// Starts the recorder as [`Self::start`] does, and hands out its own
-    /// section too when its ring began there, for a process that dumps
-    /// its own section: Core.
-    #[must_use]
-    pub fn start_keeping(
-        line: &impl Logged,
-        recording: Recording<InheritedSection>,
-        build: Build,
-        starting: Starting,
-    ) -> (&'static Recorder, Option<Traced>) {
+    ) -> (&'static Recorder, Option<Own>) {
         let Some(pid) = NonZeroU32::new(std::process::id()) else {
             log::defect!(
                 Category::Recording,
@@ -112,12 +100,7 @@ impl Live {
             );
             return (off(), None);
         };
-        verbatim_process::recording::start::start_keeping(
-            recording,
-            line.log_id(pid),
-            build,
-            starting,
-        )
+        verbatim_process::recording::start::start(recording, line.log_id(pid), build, starting)
     }
 }
 
@@ -151,7 +134,8 @@ mod tests {
         text.split(' ').map(OsString::from).collect()
     }
 
-    const RECORDING: &str = "--pipe-in 412 --pipe-out 416 --generation 2.5 --recording-folder runs";
+    const RECORDING: &str =
+        "--pipe-in 412 --pipe-out 416 --generation 2.5 --trace 420 --recording-folder runs";
 
     /// A reader's line that records names its folder, and its log by the
     /// reader's own role, Core's generation and the launch's peer
@@ -173,11 +157,12 @@ mod tests {
                 ReaderRole::Listener,
             ),
         ] {
+            let Recording::Traced { section, folder } = inherited.recording else {
+                panic!("recorded");
+            };
             assert_eq!(
-                inherited.recording,
-                Recording::Recorded {
-                    folder: PathBuf::from("runs")
-                }
+                (section.value(), folder),
+                (420, Some(PathBuf::from("runs")))
             );
             assert_eq!(
                 id,
@@ -204,9 +189,9 @@ mod tests {
             "--pipe-in 412 --pipe-out 416 --generation 2.5 --trace 420",
         ))
         .unwrap();
-        let Recording::Traced { section } = traced.recording else {
+        let Recording::Traced { section, folder } = traced.recording else {
             panic!("traced");
         };
-        assert_eq!(section.value(), 420);
+        assert_eq!((section.value(), folder), (420, None));
     }
 }

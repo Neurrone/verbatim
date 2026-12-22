@@ -6,9 +6,15 @@
 //! the bytes end inside a frame, and before a `gap` line or a text that is no
 //! line.
 
-use super::dump::{Dumped, Gaps, load_window};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::num::NonZeroU32;
+use std::path::Path;
+
+use super::dump::{Dumped, Gaps, load_window, start_lines};
 use super::{LoadError, Log};
-use crate::copying::{Stored, stored};
+use crate::copying::{Stored, frames_file, rest_file, stored};
 use crate::ids::LogId;
 use crate::line::{Kind, StopWhy, Stopped};
 use crate::ring::{FrameWindow, run};
@@ -109,6 +115,83 @@ pub fn load_frames(id: LogId, file: &[u8], rest: Option<&[u8]>) -> Result<Frames
         log: Box::new(log),
         short,
     })
+}
+
+/// The logs whose frames files the folder `logs` holds, in the order of
+/// their ids.
+///
+/// # Errors
+///
+/// It cannot be listed, a file cannot be read, or it holds another file.
+pub fn frames_logs(logs: &Path) -> Result<Vec<LogId>, LoadError> {
+    let io = |error| LoadError::Io {
+        path: logs.to_owned(),
+        error,
+    };
+    let mut found = Vec::new();
+    for entry in fs::read_dir(logs).map_err(io)? {
+        let path = entry.map_err(io)?.path();
+        let name = path.file_name().and_then(|name| name.to_str());
+        let (id, kind) = name
+            .and_then(|name| name.split_once('.'))
+            .and_then(|(id, kind)| Some((id.parse::<LogId>().ok()?, kind)))
+            .ok_or_else(|| LoadError::Stray(path.clone()))?;
+        match kind {
+            "frames" => found.push(id),
+            // A rest whose parent ended as it wrote it proves nothing.
+            "rest" | "rest.part" => {}
+            _ => return Err(LoadError::Stray(path)),
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// The bytes of the file named `name` in `logs`; none where there is none.
+fn bytes_of(logs: &Path, name: &str) -> Result<Option<Vec<u8>>, LoadError> {
+    let path = logs.join(name);
+    match fs::read(&path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(LoadError::Io { path, error }),
+    }
+}
+
+/// Loads `id`'s log from its files in the folder `logs`; one with no frames
+/// file was not recorded.
+///
+/// # Errors
+///
+/// A file cannot be read, or as [`load_frames`].
+pub fn load_recorded(logs: &Path, id: LogId) -> Result<FramesLog, LoadError> {
+    let Some(file) = bytes_of(logs, &frames_file(id))? else {
+        return Ok(FramesLog::NotRecorded);
+    };
+    load_frames(id, &file, bytes_of(logs, &rest_file(id))?.as_deref())
+}
+
+/// The process that writes `id`'s log in `logs`, its id and creation time;
+/// none before its start was written.
+///
+/// # Errors
+///
+/// Its frames file cannot be read, or its start region is not a log's.
+pub fn process_of(logs: &Path, id: LogId) -> Result<Option<(NonZeroU32, u64)>, LoadError> {
+    let bytes = bytes_of(logs, &frames_file(id))?.unwrap_or_default();
+    let start = stored(&bytes).map_err(|why| LoadError::Image { log: id, why })?;
+    let Some(start) = start.map(|file| run(&words(file.start), Some(0))) else {
+        return Ok(None);
+    };
+    if start.broken.is_some() {
+        return Ok(None);
+    }
+    let (_, lines) = start_lines(id, &start.frames, &mut BTreeMap::new())?;
+    Ok(lines.first().and_then(|(_, line)| {
+        let Kind::Process(process) = &line.kind else {
+            return None;
+        };
+        Some((process.pid, process.created))
+    }))
 }
 
 /// Why `log`'s recorder stopped, where its last line says so.

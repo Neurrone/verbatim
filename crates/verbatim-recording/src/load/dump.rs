@@ -250,7 +250,7 @@ pub(super) fn load_window(
         expected.push(n);
         lines.push(line);
     }
-    let log = check(id, header, lines, None, &store, Cuts::Kept, overwritten)?;
+    let log = check(id, header, lines, &store, Cuts::Kept, overwritten)?;
     for (numbered, expected) in log.lines.iter().zip(expected) {
         if expected != numbered.n {
             return Err(LoadError::Rule {
@@ -276,7 +276,7 @@ pub(super) fn load_window(
 
 /// The start region's header and numbered lines, its blobs put in
 /// `store`: blobs, then the header, then lines numbered from 1.
-fn start_lines(
+pub(super) fn start_lines(
     id: LogId,
     frames: &[Frame],
     store: &mut BTreeMap<crate::blob::Hash, Vec<u8>>,

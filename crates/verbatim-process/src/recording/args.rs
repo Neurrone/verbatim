@@ -2,9 +2,9 @@
 //! <path>`, parsed once into [`Record`]; what the guardian hands each Core
 //! generation on its command line, [`CoreRecording`], from whether the
 //! generation records, [`GenerationRecording`]; and where a process's lines
-//! go, [`Recording`], which Core's shell hands each reader on its line:
-//! recorded, traced into the section whose inherited handle `--trace`
-//! names, or neither. Each holds a section as its parent writes it,
+//! go, [`Recording`], which Core's shell hands each reader on its line: into
+//! the ring in the section whose inherited handle `--trace` names, copied to
+//! the recording's folder where the generation records, or nowhere. Each holds a section as its parent writes it,
 //! [`SectionValue`], or as the process's parse reads it,
 //! [`InheritedSection`], which only that parse makes.
 //! Each is parsed from the process's own `args_os`, so a folder whose name
@@ -249,29 +249,31 @@ pub enum GenerationRecording {
         /// What it records and says.
         recorded: Recorded,
     },
-    /// The run does not record: each process traces into a section its
-    /// parent makes.
+    /// The run does not record: each process only traces.
     DoesNotRecord,
+}
+
+impl GenerationRecording {
+    /// The recording's folder; none in a run that does not record.
+    #[must_use]
+    pub fn folder(&self) -> Option<&Path> {
+        match self {
+            Self::Records { folder, .. } => Some(folder),
+            Self::DoesNotRecord => None,
+        }
+    }
 }
 
 /// What the guardian hands one Core generation, on its command line: a
 /// [`SectionValue`] as the guardian writes it, an [`InheritedSection`] as
 /// Core's parse reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CoreRecording<S> {
-    /// It records.
-    Records {
-        /// The recording's folder.
-        folder: PathBuf,
-        /// What it records and says.
-        recorded: Recorded,
-    },
-    /// The run does not record.
-    DoesNotRecord {
-        /// The section Core traces into; none when its guardian could not
-        /// make it, and Core then runs untraced.
-        section: Option<S>,
-    },
+pub struct CoreRecording<S> {
+    /// Whether the generation records.
+    pub generation: GenerationRecording,
+    /// The section Core's ring is in; none when its guardian could not make
+    /// it, and Core then runs with no trace and no recording of its own.
+    pub section: Option<S>,
 }
 
 /// Where a reader's lines go, as Core's shell hands it on the reader's
@@ -280,19 +282,28 @@ pub enum CoreRecording<S> {
 /// the process's parse reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Recording<S> {
-    /// Into segment files in the recording's folder.
-    Recorded {
-        /// The recording's folder.
-        folder: PathBuf,
-    },
-    /// Into its ring, in the section it inherited.
+    /// Into its ring.
     Traced {
-        /// The section.
+        /// The section it inherited, which holds the ring.
         section: S,
+        /// The recording's folder its copier copies the ring to; none in a
+        /// run that does not record.
+        folder: Option<PathBuf>,
     },
-    /// Nowhere: the run does not record and its section could not be
-    /// made.
+    /// Nowhere: its section could not be made.
     Off,
+}
+
+impl<S> Recording<S> {
+    /// Into the ring in `section`, or nowhere without one, copied where
+    /// `generation` records.
+    #[must_use]
+    pub fn of(section: Option<S>, generation: &GenerationRecording) -> Self {
+        section.map_or(Self::Off, |section| Self::Traced {
+            section,
+            folder: generation.folder().map(Path::to_owned),
+        })
+    }
 }
 
 /// Core's flag of what it records.
@@ -382,20 +393,16 @@ fn inherited(value: &OsStr) -> Result<InheritedSection, Refused> {
 
 impl CoreRecording<SectionValue> {
     /// The arguments it adds to Core's command line, each quoted, with a
-    /// leading space; none in a run that does not record whose section
-    /// could not be made.
+    /// leading space.
     #[must_use]
     pub fn arguments(&self) -> OsString {
         let mut line = OsString::new();
-        match self {
-            Self::Records { folder, recorded } => {
-                push(&mut line, RECORDING, OsStr::new(recorded.name()));
-                push(&mut line, RECORDING_FOLDER, folder.as_os_str());
-            }
-            Self::DoesNotRecord {
-                section: Some(section),
-            } => push(&mut line, TRACE, OsStr::new(&section.text())),
-            Self::DoesNotRecord { section: None } => {}
+        if let GenerationRecording::Records { folder, recorded } = &self.generation {
+            push(&mut line, RECORDING, OsStr::new(recorded.name()));
+            push(&mut line, RECORDING_FOLDER, folder.as_os_str());
+        }
+        if let Some(section) = &self.section {
+            push(&mut line, TRACE, OsStr::new(&section.text()));
         }
         line
     }
@@ -403,57 +410,44 @@ impl CoreRecording<SectionValue> {
 
 impl CoreRecording<InheritedSection> {
     /// Takes the recording's arguments out of Core's `args`: the
-    /// recording's two together, `--trace` alone, or none, giving the rest.
+    /// recording's two together or neither, and `--trace` where it has a
+    /// section, giving the rest.
     ///
     /// # Errors
     ///
     /// A partial or malformed set, which Core refuses as a start failure.
     pub fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Refused> {
         let (values, rest) = Values::take(args)?;
-        let recording = match values {
-            Values {
-                recording: None,
-                folder: None,
-                trace,
-            } => Self::DoesNotRecord {
-                section: trace.as_deref().map(inherited).transpose()?,
-            },
-            Values {
-                recording: Some(recorded),
-                folder: Some(folder),
-                trace: None,
-            } => Self::Records {
+        let generation = match (values.recording, values.folder) {
+            (None, None) => GenerationRecording::DoesNotRecord,
+            (Some(recorded), Some(folder)) => GenerationRecording::Records {
                 recorded: Recorded::parse(&recorded).ok_or_else(|| {
                     Refused(format!("{RECORDING} {} is not known", recorded.display()))
                 })?,
                 folder: PathBuf::from(folder),
             },
-            Values { .. } => {
+            (Some(_), None) | (None, Some(_)) => {
                 return Err(Refused(format!(
-                    "Core takes {RECORDING} and {RECORDING_FOLDER} together, or {TRACE} alone"
+                    "Core takes {RECORDING} and {RECORDING_FOLDER} together"
                 )));
             }
         };
-        Ok((recording, rest))
+        let section = values.trace.as_deref().map(inherited).transpose()?;
+        Ok((
+            Self {
+                generation,
+                section,
+            },
+            rest,
+        ))
     }
 
     /// Whether the generation records, which Core's shell keeps, and where
     /// Core's own lines go.
     #[must_use]
     pub fn split(self) -> (GenerationRecording, Recording<InheritedSection>) {
-        match self {
-            Self::Records { folder, recorded } => (
-                GenerationRecording::Records {
-                    folder: folder.clone(),
-                    recorded,
-                },
-                Recording::Recorded { folder },
-            ),
-            Self::DoesNotRecord { section } => (
-                GenerationRecording::DoesNotRecord,
-                section.map_or(Recording::Off, |section| Recording::Traced { section }),
-            ),
-        }
+        let own = Recording::of(self.section, &self.generation);
+        (self.generation, own)
     }
 }
 
@@ -463,10 +457,11 @@ impl Recording<SectionValue> {
     #[must_use]
     pub fn arguments(&self) -> OsString {
         let mut line = OsString::new();
-        match self {
-            Self::Recorded { folder } => push(&mut line, RECORDING_FOLDER, folder.as_os_str()),
-            Self::Traced { section } => push(&mut line, TRACE, OsStr::new(&section.text())),
-            Self::Off => {}
+        if let Self::Traced { section, folder } = self {
+            push(&mut line, TRACE, OsStr::new(&section.text()));
+            if let Some(folder) = folder {
+                push(&mut line, RECORDING_FOLDER, folder.as_os_str());
+            }
         }
         line
     }
@@ -477,42 +472,22 @@ impl Recording<InheritedSection> {
     ///
     /// # Errors
     ///
-    /// A malformed one, or Core's own, which ends the reader as a start
-    /// failure.
+    /// A malformed one, a folder with no section, or Core's own flag, which
+    /// ends the reader as a start failure.
     pub fn take(args: Vec<OsString>) -> Result<(Self, Vec<OsString>), Refused> {
         let (values, rest) = Values::take(args)?;
-        let recording = match values {
-            Values {
-                recording: None,
-                folder: None,
-                trace: None,
-            } => Self::Off,
-            Values {
-                recording: None,
-                folder: Some(folder),
-                trace: None,
-            } => Self::Recorded {
-                folder: PathBuf::from(folder),
-            },
-            Values {
-                recording: None,
-                folder: None,
-                trace: Some(section),
-            } => Self::Traced {
+        if values.recording.is_some() {
+            return Err(Refused(format!("a reader takes no {RECORDING}")));
+        }
+        let recording = match (values.trace, values.folder) {
+            (None, None) => Self::Off,
+            (Some(section), folder) => Self::Traced {
                 section: inherited(&section)?,
+                folder: folder.map(PathBuf::from),
             },
-            Values {
-                recording: Some(_), ..
-            } => {
-                return Err(Refused(format!("a reader takes no {RECORDING}")));
-            }
-            Values {
-                folder: Some(_),
-                trace: Some(_),
-                ..
-            } => {
+            (None, Some(_)) => {
                 return Err(Refused(format!(
-                    "a reader takes {RECORDING_FOLDER} or {TRACE}, not both"
+                    "a reader takes {RECORDING_FOLDER} with {TRACE} alone"
                 )));
             }
         };
@@ -617,110 +592,87 @@ mod tests {
     #[test]
     fn core_and_reader_recordings_round_trip_and_refuse_a_partial_set() {
         let folder = PathBuf::from(r"C:\my rec\");
-        let core = CoreRecording::<SectionValue>::Records {
+        let generation = GenerationRecording::Records {
             folder: folder.clone(),
             recorded: Recorded::VideoFailed,
         };
-        let line = core.arguments();
+        let core = CoreRecording {
+            generation: generation.clone(),
+            section: Some(SectionValue::raw(412)),
+        };
         assert_eq!(
-            line,
-            OsString::from(r#" --recording video-failed --recording-folder "C:\my rec\\""#)
+            core.arguments(),
+            OsString::from(
+                r#" --recording video-failed --recording-folder "C:\my rec\\" --trace 412"#
+            )
         );
         let parsed = os(&[
             "--recording",
             "video-failed",
             "--recording-folder",
             r"C:\my rec\",
+            "--trace",
+            "412",
             "--extensions-off",
         ]);
         let (back, rest) = CoreRecording::take(parsed).unwrap();
-        assert_eq!(
-            back,
-            CoreRecording::Records {
-                folder,
-                recorded: Recorded::VideoFailed
-            }
-        );
         assert_eq!(rest, os(&["--extensions-off"]));
+        let own = Recording::Traced {
+            section: InheritedSection::named(412),
+            folder: Some(folder),
+        };
+        assert_eq!(back.split(), (generation, own));
         assert!(CoreRecording::take(os(&["--recording", "video"])).is_err());
+        assert!(CoreRecording::take(os(&["--recording-folder", "r"])).is_err());
         let (traced, _) = CoreRecording::take(os(&["--trace", "412"])).unwrap();
-        assert_eq!(
-            traced,
-            CoreRecording::DoesNotRecord {
-                section: Some(InheritedSection::named(412))
-            }
-        );
-        let (run, own) = traced.split();
-        assert_eq!(run, GenerationRecording::DoesNotRecord);
-        assert_eq!(
-            own,
-            Recording::Traced {
-                section: InheritedSection::named(412)
-            }
-        );
-        // A run that does not record, whose section could not be made,
-        // still says so apart from one that records.
+        let own = Recording::Traced {
+            section: InheritedSection::named(412),
+            folder: None,
+        };
+        assert_eq!(traced.split(), (GenerationRecording::DoesNotRecord, own));
+        // One whose section could not be made has no lines of its own.
         let (untraced, _) = CoreRecording::take(os(&[])).unwrap();
-        assert_eq!(untraced, CoreRecording::DoesNotRecord { section: None });
         assert_eq!(
             untraced.split(),
             (GenerationRecording::DoesNotRecord, Recording::Off)
         );
-        assert_eq!(
-            CoreRecording::<SectionValue>::DoesNotRecord {
-                section: Some(SectionValue::raw(412))
-            }
-            .arguments(),
-            OsString::from(" --trace 412")
-        );
-        assert_eq!(
-            CoreRecording::<SectionValue>::DoesNotRecord { section: None }.arguments(),
-            OsString::new()
-        );
+        let untraced = CoreRecording::<SectionValue> {
+            generation: GenerationRecording::DoesNotRecord,
+            section: None,
+        };
+        assert_eq!(untraced.arguments(), OsString::new());
         for refused in [
             &["--trace", "x"][..],
             &["--trace"],
             &["--trace", "4", "--trace", "4"],
-            &[
-                "--trace",
-                "4",
-                "--recording",
-                "video",
-                "--recording-folder",
-                "r",
-            ],
         ] {
             assert!(CoreRecording::take(os(refused)).is_err(), "{refused:?}");
         }
-        let parsed = os(&["--pipe-in", "4", "--recording-folder", r"C:\r"]);
-        let (back, rest) = Recording::take(parsed).unwrap();
-        assert_eq!(
-            back,
-            Recording::Recorded {
-                folder: PathBuf::from(r"C:\r")
-            }
-        );
-        assert_eq!(rest, os(&["--pipe-in", "4"]));
-        assert!(Recording::take(os(&["--recording-folder"])).is_err());
-        let (back, rest) = Recording::take(os(&["--trace", "7", "--pipe-in", "4"])).unwrap();
-        assert_eq!(
-            (back, rest),
+        for (folder, text) in [
+            (None, " --trace 7"),
             (
-                Recording::Traced {
-                    section: InheritedSection::named(7)
-                },
-                os(&["--pipe-in", "4"])
-            )
-        );
-        assert_eq!(
-            Recording::Traced {
-                section: SectionValue::raw(7)
-            }
-            .arguments(),
-            OsString::from(" --trace 7")
-        );
-        let both = Recording::take(os(&["--trace", "7", "--recording-folder", "r"]));
-        assert!(both.unwrap_err().0.contains("not both"));
+                Some(PathBuf::from(r"C:\r")),
+                r" --trace 7 --recording-folder C:\r",
+            ),
+        ] {
+            let written = Recording::Traced {
+                section: SectionValue::raw(7),
+                folder: folder.clone(),
+            };
+            assert_eq!(written.arguments(), OsString::from(text));
+            let line: Vec<&str> = text.split_whitespace().chain(["--pipe-in", "4"]).collect();
+            let (back, rest) = Recording::take(os(&line)).unwrap();
+            let section = InheritedSection::named(7);
+            assert_eq!(back, Recording::Traced { section, folder });
+            assert_eq!(rest, os(&["--pipe-in", "4"]));
+        }
+        for refused in [
+            &["--recording-folder"][..],
+            &["--recording-folder", "r"],
+            &["--trace", "7", "--recording", "video"],
+        ] {
+            assert!(Recording::take(os(refused)).is_err(), "{refused:?}");
+        }
         assert_eq!(Recording::take(os(&[])).unwrap().0, Recording::Off);
     }
 }

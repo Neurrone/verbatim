@@ -5,70 +5,40 @@ use std::num::NonZeroU64;
 
 use verbatim_windows_calls::blob::Hash;
 
-/// Where a log's lines go: the Windows side's memory-mapped segments, a
-/// process's ring ([`crate::ring`]), or a test's buffer.
+/// Where a log's lines go: a process's ring ([`crate::ring`]), or a test's
+/// buffer.
 pub trait Sink: Send {
     /// Appends one whole line, newline included: the header, or a numbered
     /// line.
     fn append(&mut self, line: Offered<'_>) -> Appended;
 
-    /// Appends the log's last lines, the `stopped` line with a `gap` line
-    /// before it where lines were lost, at most
-    /// [`STOPPED_ROOM`](super::STOPPED_ROOM) bytes, into the room the sink
-    /// keeps for them, so that they are written after a failure too.
-    /// Nothing is appended after them.
-    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended;
-
     /// Tells the sink that its log's start is in: the header, the settings'
     /// blobs, the `process` line and the starting thread's line. A ring
-    /// keeps them in its start region, which is never overwritten; a sink
-    /// that keeps every line ignores it.
+    /// keeps them in its start region, which is never overwritten; a test's
+    /// buffer ignores it.
     fn begun(&mut self) {}
 
     /// Marks what the sink holds as abandoned, since its recorder could
-    /// not start: its drop deletes it, so that no log is left without its
-    /// first lines.
+    /// not start, so that no log is read without its first lines.
     fn abandon(&mut self);
 
     /// The window it holds, read once its start is in ([`Sink::begun`]):
     /// a checkpoint is due once the sink took half of it since the last,
     /// so that a window always holds its newest checkpoint.
     fn window(&self) -> Window;
-
-    /// What a line lost does to its log ([`Losses`]).
-    fn losses(&self) -> Losses;
-}
-
-/// What a line lost does to a log: one its sink could not take, one a thread
-/// with no number wrote, or a record a thread that may not wait dropped from
-/// its ring.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Losses {
-    /// It is counted in a `gap` line before the next line written, and the
-    /// log goes on: a ring, which is a window and lapped all the same, or a
-    /// test's buffer.
-    Counted,
-    /// It ends the log as `Failed`, with why: a recording's segments, which
-    /// hold every line, so that a recording is whole up to its end
-    /// (`books/dev/src/explanation/design/recording.md`, "Where a line is
-    /// written").
-    EndTheLog,
 }
 
 /// The bytes of a log a sink keeps, by which its checkpoints are timed
 /// (`docs/design/trace.md`, "3. Checkpoints").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Window {
-    /// The newest this many bytes: a ring's own bytes, or a recorded run's
-    /// segment, which keeps a recording's checkpoints as far apart as a
-    /// trace's.
+    /// The newest this many bytes: a ring's own.
     Bytes(NonZeroU64),
     /// Every line, with no checkpoint written: a test's buffer.
     Whole,
 }
 
-/// Where a log's blobs go: the recording's `blobs` folder, a process's
-/// ring, or a test's map. It is called on the writing thread with no
+/// Where a log's blobs go: a process's ring, or a test's map. It is called on the writing thread with no
 /// recorder's lock held, so a store blocks no other thread.
 pub trait Store: Send + Sync {
     /// Keeps `bytes` under `hash`, unless the store holds that name
@@ -77,10 +47,9 @@ pub trait Store: Send + Sync {
     /// writes the bytes again each time, after the call whose answer
     /// names them, so that a window holding that call holds them too.
     ///
-    /// No store keeps a set of the hashes it wrote, so none forgets one at
-    /// a checkpoint: a ring writes each blob again at each store, and a
-    /// recording's `blobs` folder keeps every blob of the run, so every
-    /// blob named after a checkpoint is held wherever the loader starts.
+    /// A ring keeps no set of the hashes it wrote, so it forgets none at a
+    /// checkpoint: every blob named after one is held wherever the loader
+    /// starts.
     ///
     /// # Errors
     ///
@@ -88,8 +57,8 @@ pub trait Store: Send + Sync {
     /// blob longer than a ring.
     ///
     /// Kept, the bytes its log's sink took for them, which a checkpoint's
-    /// count takes: a ring's frame, 0 for a store outside the sink, such as
-    /// a recording's `blobs` folder.
+    /// count takes: a ring's frame, 0 for a store outside the sink, a
+    /// test's.
     fn put(&self, hash: Hash, part: &str, bytes: &[u8]) -> Result<u64, String>;
 }
 
@@ -152,8 +121,7 @@ pub struct InputLine {
 pub enum Placed {
     /// In a ring's frame, at this absolute byte offset.
     Ring(u64),
-    /// Not in a ring: a file's segment, a test's buffer or a ring's start
-    /// region; or lost.
+    /// Not in a ring: a test's buffer or a ring's start region; or lost.
     NotInRing,
 }
 
@@ -166,14 +134,13 @@ pub enum Appended {
         at: Placed,
         /// The bytes the sink took for it, which a checkpoint's count
         /// takes: a ring's frame, its text padded to a word with the
-        /// frame's words; a segment's text.
+        /// frame's words; a buffer's text.
         took: u64,
     },
     /// The line is longer than a ring holds: it is lost, and later lines
-    /// may be written. Only a sink whose losses are [`Losses::Counted`]
-    /// answers it.
+    /// may be written.
     Lost,
-    /// The log can take no more lines, with the error: a full disk, a
-    /// segment that could not be made, or a line longer than a segment.
+    /// The log can take no more lines, with why: a start region that is
+    /// full.
     Failed(String),
 }

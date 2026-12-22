@@ -9,10 +9,7 @@ use std::thread::AccessError;
 
 use verbatim_windows_calls::blob::BlobRef;
 
-use super::{
-    Appended, ClockFn, InputLine, Losses, NumberedLine, Placed, Role, Sink, Store, WHY_LIMIT,
-    Window, put,
-};
+use super::{Appended, ClockFn, InputLine, NumberedLine, Placed, Role, Sink, Store, Window, put};
 use crate::ids::{LogId, ThreadNo};
 use crate::line::{
     Apartment, Delivered, Gap, Kind, Origin, StopWhy, Stopped, ThreadRole, ThreadStart, Unwritten,
@@ -528,14 +525,14 @@ impl Log {
         Ok(Some(number))
     }
 
-    /// Counts `count` records `ring` dropped as lines lost, giving them the
-    /// next numbers, or ends the log as its sink's losses say.
-    pub(super) fn lost(&self, count: NonZeroU64, ring: &'static str) {
+    /// Counts `count` records dropped before they reached the recorder as
+    /// lines lost, giving them the next numbers.
+    pub(super) fn lost(&self, count: NonZeroU64) {
         let mut state = self.lock();
         let State::Recording(writing) = &mut *state else {
             return;
         };
-        if let Err(why) = lose_many(writing, count, Lost::Dropped(ring)) {
+        if let Err(why) = lose_many(writing, count) {
             self.halt(&mut state, why);
         }
     }
@@ -592,9 +589,9 @@ impl Log {
             Own::Numbered { number, .. } => number,
             Own::New => match self.number_thread(writing, naming)? {
                 Some(number) => number,
-                None => return lose(writing, Lost::ThreadEnding),
+                None => return lose(writing),
             },
-            Own::Ending => return lose(writing, Lost::ThreadEnding),
+            Own::Ending => return lose(writing),
         };
         self.put(writing, number, (name, role), content)
             .map(Given::number)
@@ -635,7 +632,7 @@ impl Log {
             let given = give(writing, &text, Role::Other)?;
             match self.counted(given) {
                 Given::Written(..) => writing.lost = 0,
-                Given::Lost(_) => return lose(writing, Lost::Sink).map(Given::Lost),
+                Given::Lost(_) => return lose(writing).map(Given::Lost),
             }
         }
         let text = assemble(self.id, Origin::Thread(thread), t, name, content);
@@ -691,8 +688,7 @@ impl Log {
     }
 
     /// Under the lock: writes the log's last lines, a `gap` line if lines
-    /// were lost and the `stopped` line with `why`, through the sink's
-    /// kept room, and stops recording. The lines are written under the
+    /// were lost and the `stopped` line with `why`, and stops recording. The lines are written under the
     /// calling thread's number, or the number it would be given next where
     /// it has none, which the loader accepts for these lines only; they
     /// are not written when the log has numbered every thread it can. No
@@ -720,24 +716,21 @@ impl Log {
                 texts.push((number, assemble(self.id, origin, t, "gp", &content)));
                 n = number.checked_add(1);
             }
-            let stopped = Kind::Stopped(Stopped { why: cut_why(&why) });
+            let stopped = Kind::Stopped(Stopped { why: why.clone() });
             if let Ok(content) = stopped.content()
                 && let Some(number) = n
             {
                 texts.push((number, assemble(self.id, origin, t, "st", &content)));
             }
-            let lines: Vec<NumberedLine<'_>> = texts
-                .iter()
-                .map(|(n, text)| NumberedLine {
+            for (n, text) in &texts {
+                // The log ends here whatever the sink does with its last
+                // lines: the loader reads one that ends without them.
+                let _last = writing.sink.append(super::Offered::Line(NumberedLine {
                     n: *n,
                     role: Role::Other,
                     text: text.as_bytes(),
-                })
-                .collect();
-            // The log ends here whatever the sink does with its last
-            // lines; a sink that kept no room loses them, and the loader
-            // reads a log that ends without its `stopped` line.
-            let _last = writing.sink.append_last(&lines);
+                }));
+            }
         }
         *state = State::Stopped(why);
     }
@@ -769,53 +762,20 @@ pub(super) fn give(writing: &mut Writing, text: &str, role: Role) -> Result<Give
             writing.next = following;
             Ok(Given::Written(number, at, took))
         }
-        Appended::Lost => lose(writing, Lost::Sink).map(Given::Lost),
+        Appended::Lost => lose(writing).map(Given::Lost),
         Appended::Failed(why) => Err(StopWhy::Failed(why)),
     }
 }
 
-/// Why lines were lost.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum Lost {
-    /// The sink could not take a line.
-    Sink,
-    /// A thread whose thread-local values are being destroyed wrote it,
-    /// which can be given no number.
-    ThreadEnding,
-    /// A thread that may not wait dropped records, its ring, named here,
-    /// being full.
-    Dropped(&'static str),
-}
-
-impl Lost {
-    /// Why a log whose sink holds every line ends at `count` lines lost.
-    fn why(self, count: NonZeroU64) -> String {
-        match self {
-            Self::Sink => format!("the sink lost {count} line(s)"),
-            Self::ThreadEnding => {
-                "a thread wrote a line as its thread-local values were destroyed".to_owned()
-            }
-            Self::Dropped(ring) => format!("{ring} dropped {count} record(s), its ring full"),
-        }
-    }
-}
-
-/// Under the lock: counts one line lost for `lost`, giving it the next
-/// number, or ends the log as its sink's losses say.
-pub(super) fn lose(writing: &mut Writing, lost: Lost) -> Result<NonZeroU64, StopWhy> {
+/// Under the lock: counts one line lost, giving it the next number.
+pub(super) fn lose(writing: &mut Writing) -> Result<NonZeroU64, StopWhy> {
     let number = writing.next;
-    lose_many(writing, NonZeroU64::MIN, lost)?;
+    lose_many(writing, NonZeroU64::MIN)?;
     Ok(number)
 }
 
-/// Under the lock: counts `count` lines lost for `lost`, giving them the
-/// next numbers; a sink that holds every line ([`Losses::EndTheLog`]) ends
-/// the log instead, with why.
-fn lose_many(writing: &mut Writing, count: NonZeroU64, lost: Lost) -> Result<(), StopWhy> {
-    match writing.sink.losses() {
-        Losses::Counted => {}
-        Losses::EndTheLog => return Err(StopWhy::Failed(lost.why(count))),
-    }
+/// Under the lock: counts `count` lines lost, giving them the next numbers.
+fn lose_many(writing: &mut Writing, count: NonZeroU64) -> Result<(), StopWhy> {
     let following = writing
         .next
         .checked_add(count.get())
@@ -826,24 +786,6 @@ fn lose_many(writing: &mut Writing, count: NonZeroU64, lost: Lost) -> Result<(),
         .ok_or_else(|| StopWhy::Failed("the log lost more lines than it can count".to_owned()))?;
     writing.next = following;
     Ok(())
-}
-
-/// `why` with a failure's text cut to [`WHY_LIMIT`] bytes, at a character's
-/// edge, so that the `stopped` line fits the sink's kept room.
-pub(super) fn cut_why(why: &StopWhy) -> StopWhy {
-    match why {
-        StopWhy::Quit => StopWhy::Quit,
-        StopWhy::Failed(text) => {
-            let mut kept = String::new();
-            for c in text.chars() {
-                if kept.len().saturating_add(c.len_utf8()) > WHY_LIMIT {
-                    break;
-                }
-                kept.push(c);
-            }
-            StopWhy::Failed(kept)
-        }
-    }
 }
 
 /// Why recording stops when a line cannot be encoded.

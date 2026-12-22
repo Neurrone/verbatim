@@ -1,11 +1,13 @@
 //! Core's shell's dumps (`docs/design/trace.md`, "4. Dumps"): at
-//! `DumpRecorder`, and at a child's end that shows a defect or that Core
+//! `DumpRecorder`, recording or not, and at a child's end that shows a defect or that Core
 //! made of one it wanted, the shell drains the keyboard hook's ring, so that Core's ring
 //! holds every key decided so far, takes a shared handle on each section
 //! it holds, and sends them to the one dump thread
 //! ([`DumpWriter`], `docs/design/crash-dumps.md`, "2. Threads"), which
 //! copies and writes one dump at a time, so a dump holds up later dumps and
-//! nothing else. `DumpRecorder`'s responder travels with its dump. At Core's
+//! nothing else. In a recorded run a child's dump is its minidump alone,
+//! beside the recording, and whatever a child's end shows, what the recording
+//! lacks of its ring is saved on the same thread. `DumpRecorder`'s responder travels with its dump. At Core's
 //! exit the thread is waited for within Core's bound ([`Dumping::finish`]);
 //! a dump still being written then ends with Core's process, and the next
 //! Core's first dump deletes its parts.
@@ -23,10 +25,10 @@ use verbatim_control::plane::{Answer, Responder};
 use verbatim_control::protocol::ReplyPayload;
 use verbatim_core_shell_logic::ExitRead;
 use verbatim_live::core_shell::door::dump::{
-    Asked, Coming, CrashWatch, Destination, Dump, DumpWriter, Kind, Minidump, Named, Stacks,
-    ToCopy, Traced, WriterEnd,
+    Asked, Coming, Copier, CrashWatch, Destination, Dump, DumpWriter, Kind, Minidump, Named,
+    Stacks, ToCopy, Traced, WriterEnd,
 };
-use verbatim_live::core_shell::door::launch::Kept;
+use verbatim_live::core_shell::door::launch::{Kept, Own};
 use verbatim_live::core_shell::door::run::own_priority;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::{ChildEnd, FAST_FAIL, ReaderEnd, UNWANTED_BY_CORE};
@@ -41,12 +43,13 @@ pub struct Dumps(DumpsTo);
 /// Where Core's dumps go.
 #[derive(Debug)]
 enum DumpsTo {
-    /// To `destination`, with `own`, Core's own section, when its ring began
-    /// there. A recorded run has none, and answers `DumpRecorder` with the
-    /// recording's folder.
+    /// To `dumps`, the dumps folder.
     To {
-        destination: Destination,
-        own: Option<Traced>,
+        dumps: PathBuf,
+        /// The recording's folder, in a recorded run.
+        recording: Option<PathBuf>,
+        /// What Core keeps of its own ring, where it began.
+        own: Option<Own>,
     },
     /// A shell tested alone: no dump is written, and `DumpRecorder` is
     /// answered that nothing is traced.
@@ -54,22 +57,15 @@ enum DumpsTo {
 }
 
 impl Dumps {
-    /// A traced run's: into `folder`, the dumps folder its guardian derived,
-    /// with `own`, Core's own section when its ring began there.
+    /// A run's: into `dumps`, the dumps folder its guardian derived, and
+    /// `recording`, the recording's folder in a recorded run, with `own`, what
+    /// Core keeps of its own ring where it began.
     #[must_use]
-    pub const fn traced(folder: PathBuf, own: Option<Traced>) -> Self {
+    pub const fn of(dumps: PathBuf, recording: Option<PathBuf>, own: Option<Own>) -> Self {
         Self(DumpsTo::To {
-            destination: Destination::Dumps(folder),
+            dumps,
+            recording,
             own,
-        })
-    }
-
-    /// A recorded run's: `DumpRecorder` names the recording's `folder`.
-    #[must_use]
-    pub const fn recorded(folder: PathBuf) -> Self {
-        Self(DumpsTo::To {
-            destination: Destination::Recording(folder),
-            own: None,
         })
     }
 
@@ -208,19 +204,8 @@ impl Dumping {
     }
 
     /// Answers `DumpRecorder` with a dump of Core's section and `live`,
-    /// every live child's, the hook's ring drained by `drain` first; or
-    /// at once with the recording's folder.
+    /// every live child's, the hook's ring drained by `drain` first.
     pub(super) fn asked(&mut self, reply: Responder, live: Vec<Traced>, drain: impl FnOnce()) {
-        if let DumpsTo::To {
-            destination: Destination::Recording(folder),
-            ..
-        } = &self.dumps
-        {
-            reply.answer(Answer::Reply(ReplyPayload::DumpRecorder {
-                path: folder.display().to_string(),
-            }));
-            return;
-        }
         let Some(dump) = self.dump("asked", None, copies(live)) else {
             reply.answer(Answer::Error(NOTHING_TRACED.to_owned()));
             return;
@@ -245,7 +230,8 @@ impl Dumping {
     /// exit is dumped ([`reason`]): its minidump, where its snapshot was asked
     /// for, and in a traced run its section, Core's and `live`, every live
     /// child's, the hook's ring drained by `drain` first. A recorded run's
-    /// logs are its trace, so its dump is the minidump alone.
+    /// logs are its trace, so its dump is the minidump alone, and what the
+    /// recording lacks of the child's ring is saved first, however it ended.
     pub(super) fn child_ended(
         &mut self,
         read: ExitRead,
@@ -258,26 +244,37 @@ impl Dumping {
             ring,
             watch,
         } = ended;
+        let recording = match &self.dumps {
+            DumpsTo::To { recording, .. } => recording.clone(),
+            DumpsTo::Untraced => None,
+        };
+        if let (Some(folder), Some(ring)) = (&recording, &ring) {
+            let (traced, folder) = (ring.traced.clone(), folder.clone());
+            self.writer
+                .save_rest(traced.log(), move || traced.save_rest(&folder));
+        }
         let coming = watch.and_then(CrashWatch::close);
         let Some(reason) = reason(read, coming.as_ref().map(Coming::asked)) else {
             return;
-        };
-        let traced = match &self.dumps {
-            DumpsTo::To { destination, .. } => matches!(destination, Destination::Dumps(_)),
-            DumpsTo::Untraced => return,
         };
         let minidump = coming.map(|coming| Minidump {
             name: CrashDump::new(process, reason),
             stacks: Stacks::Coming(coming),
         });
-        let live = if traced { live() } else { Vec::new() };
-        let sections = ring.into_iter().chain(copies(live));
-        let Some(dump) = self.dump(reason.word(), minidump, sections) else {
+        let dump = if let Some(folder) = recording {
+            let beside = Destination::Recording(folder);
+            Dump::of(&beside, named(reason.word()), minidump, Vec::new())
+        } else {
+            let sections = ring.into_iter().chain(copies(live()));
+            let dump = self.dump(reason.word(), minidump, sections);
+            if dump.is_some() {
+                drain();
+            }
+            dump
+        };
+        let Some(dump) = dump else {
             return;
         };
-        if traced {
-            drain();
-        }
         // The writer's log line is all there is to tell.
         self.writer.write(dump, |_written| {});
     }
@@ -291,21 +288,34 @@ impl Dumping {
         minidump: Option<Minidump>,
         sections: impl Iterator<Item = ToCopy>,
     ) -> Option<Dump> {
-        let DumpsTo::To { destination, own } = &self.dumps else {
+        let DumpsTo::To { dumps, own, .. } = &self.dumps else {
             return None;
         };
-        let named = Named {
-            kind: Kind::Trace,
-            pid: std::process::id(),
-            reason,
-        };
-        let sections = copies(own.clone()).chain(sections).collect();
-        let dump = Dump::of(destination, named, minidump, sections);
+        let sections = copies(own.as_ref().map(|own| own.traced.clone()))
+            .chain(sections)
+            .collect();
+        let dump = Dump::of(
+            &Destination::Dumps(dumps.clone()),
+            named(reason),
+            minidump,
+            sections,
+        );
         if dump.is_none() {
             // A section that could not be made was warned of at its making.
             log::debug!(Category::Recording, reason, "no section is traced; no dump");
         }
         dump
+    }
+
+    /// Looks whether Core's own recording has ended before Core, as when its
+    /// file's disk is full or stands still, and says so once: a few loads.
+    pub(super) fn look(&mut self) {
+        if let DumpsTo::To { own: Some(own), .. } = &mut self.dumps
+            && let Some(why) = own.copier.as_ref().and_then(Copier::ended)
+        {
+            log::warning!(Category::Recording, %why, "Core's recording ended before Core");
+            own.copier = None;
+        }
     }
 
     /// At Core's exit: waits until `deadline` for the dumps sent, so that
@@ -330,6 +340,15 @@ impl Dumping {
 #[derive(Debug)]
 #[must_use]
 pub(super) struct DumpsFinished(());
+
+/// What names a dump of Core's made for `reason`.
+fn named(reason: &'static str) -> Named {
+    Named {
+        kind: Kind::Trace,
+        pid: std::process::id(),
+        reason,
+    }
+}
 
 /// `sections` of running processes, to copy.
 fn copies(sections: impl IntoIterator<Item = Traced>) -> impl Iterator<Item = ToCopy> {

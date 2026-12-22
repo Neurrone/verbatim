@@ -2,7 +2,7 @@
 //! (`docs/design/recording-by-copying-the-ring.md`): what its copier thread
 //! runs ([`copy`]), what the process holds of it ([`Copying`]), and the rest
 //! of the ring that its parent saves ([`save_rest`]). The loader of both files
-//! is [`crate::load::load_frames`]. No product process starts a copier yet.
+//! is [`crate::load::load_frames`].
 //!
 //! No writer does anything for the copier: it reads the ring through a
 //! [`RingReader`], which holds no lock, and a piece reaches the file only

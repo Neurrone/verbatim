@@ -133,8 +133,8 @@ impl SealedFolder {
                 continue;
             };
             let deleted = match entry {
-                Entry::Store => fs::remove_dir_all(&path),
-                Entry::Segment(_) | Entry::Extra(_) | Entry::Named(_) => fs::remove_file(&path),
+                Entry::Logs => fs::remove_dir_all(&path),
+                Entry::Extra(_) | Entry::Named(_) => fs::remove_file(&path),
             };
             if let Err(error) = deleted {
                 left.push((path, error));

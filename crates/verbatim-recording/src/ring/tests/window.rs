@@ -60,7 +60,7 @@ fn write(memory: &Memory, store: &Shared, layout: Layout, steps: u64, big: bool)
             store.put(hash_of(&bytes), "blob", &bytes).unwrap();
         }
         if step % 7 == 0 {
-            memory.recorder.lost(NonZeroU64::MIN, "a test's ring");
+            memory.recorder.lost(NonZeroU64::MIN);
         }
         memory.recorder.clock(step);
     }

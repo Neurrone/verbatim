@@ -3,17 +3,6 @@
 //! only what a recording may, each line numbered as its process numbered
 //! it.
 //!
-//! The loader owns the rule for a log that ended mid-line, which
-//! finalizing applies too: a log is a sequence of segment files, each
-//! created at full size and filled from its start, so a segment's content
-//! ends at its first zero byte, and no line spans two segments. A process
-//! that crashed or was ended during a copy leaves at most one torn line,
-//! since one lock orders every copy: the last line before the trailing
-//! segments that hold no content, which the process prepared ahead and
-//! never wrote. The loader accepts it there, as the log's cut, and refuses
-//! a torn line anywhere else, and a segment with no content before one
-//! with content.
-//!
 //! What it refuses, once, so the replay sees only loaded types: a line
 //! of another process; a thread's line before its `thread` line; a thread
 //! numbered out of order or twice; an `answer` to no call of its thread, or
@@ -30,11 +19,10 @@
 //! `stopped` line may be written by a thread before its `thread` line,
 //! since it is written by whichever thread writes next.
 //!
-//! It owns the rule for a blob's store file too: a store file
-//! is good when it exists and its bytes hash to its name. An unfinalized log
-//! is read up to, not including, the first line that names a blob whose file
-//! is not good, and ends there, as at a torn line; finalizing cuts it there.
-//! In a finalized or sealed log such a line is a malformed recording.
+//! It owns the rule for a blob too: one is good when the log's ring or the
+//! sealed database holds it and its bytes hash to its name. In a sealed log a
+//! line that names one that is not is a malformed recording; in a ring's, no
+//! replay starts at or before it.
 
 mod blobs;
 mod check;
@@ -48,21 +36,20 @@ mod start;
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
-use std::num::{NonZeroU32, NonZeroU64};
-use std::path::{Path, PathBuf};
+use std::num::NonZeroU64;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::blob::Hash;
+use crate::copying::LOGS;
 use crate::extra::Extra;
 use crate::ids::LogId;
 use crate::line::{Exit, Header, HeaderLine, Kind, Line, VERSION};
 use crate::markers::MARKERS;
 
-pub use blobs::{BLOBS, BlobSource};
 use check::check;
 pub use dump::{Dumped, Overwritten, Section, load_dump, load_dump_folder};
-pub use frames::{FramesLog, load_frames};
+pub use frames::{FramesLog, frames_logs, load_frames, load_recorded, process_of};
 pub use start::{Unusable, start_points, usable};
 
 /// One process's log, loaded.
@@ -101,77 +88,19 @@ pub enum Ending {
     },
     /// Not finalized: the recording process ended before it finalized the
     /// log, or the process still runs.
-    Unfinalized {
-        /// The bytes of a torn last line, cut off by this load.
-        torn: Option<NonZeroU64>,
-    },
-    /// Not finalized, and read up to line `n`, not included, which names a
-    /// blob whose store file is missing or not whole: a process that died
-    /// between a store and its line never leaves one, so only a machine's
-    /// crash or a disk's fault does.
-    Unstored {
-        /// The first line not read.
-        n: NonZeroU64,
-        /// Its place in its log's files, from 1, the header's included,
-        /// where finalizing cuts.
-        place: usize,
-        /// The blob.
-        hash: Hash,
-    },
+    Unfinalized,
 }
 
 /// What a log does at a line that names a blob its store does not hold
 /// whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Cuts {
-    /// It ends there, or is refused, as [`Cut`] says.
-    Ends(Cut),
-    /// It does not end there: the line is kept, and no replay starts at
-    /// or before it ([`usable`]): a dump's window, whose blob frames the
-    /// ring may have overwritten.
-    Kept,
-}
-
-/// Whether a log may end at a line that names a blob its store does not
-/// hold whole.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Cut {
-    /// It may, unless finalizing ended it: a log read from its segments.
-    Unfinalized,
-    /// It may not: a sealed recording's.
+    /// It is refused: a sealed recording's.
     Refused,
-}
-
-/// A segment file's name parsed: its log and its place among the log's
-/// segments, `<log>-<segment>.jsonl`, the log named as [`LogId`] writes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SegmentName {
-    /// Its log.
-    pub log: LogId,
-    /// Its place, from 1.
-    pub segment: NonZeroU32,
-}
-
-impl SegmentName {
-    /// The file name.
-    #[must_use]
-    pub fn file_name(&self) -> String {
-        format!("{}-{}.jsonl", self.log, self.segment)
-    }
-
-    /// The segment name `file_name` is; none when it is no segment's.
-    #[must_use]
-    pub fn parse(file_name: &str) -> Option<Self> {
-        let stem = file_name.strip_suffix(".jsonl")?;
-        let (log, segment) = stem.rsplit_once('-')?;
-        if !segment.bytes().all(|byte| byte.is_ascii_digit()) {
-            return None;
-        }
-        Some(Self {
-            log: log.parse().ok()?,
-            segment: segment.parse().ok()?,
-        })
-    }
+    /// The line is kept, and no replay starts at or before it
+    /// ([`usable`]): a ring's window, whose blob frames the ring may have
+    /// overwritten.
+    Kept,
 }
 
 /// The files of a recording's folder that sealing takes into the database
@@ -207,12 +136,10 @@ const NAMED_ENTRIES: [(&str, Named); 6] = [
 /// folder may hold.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {
-    /// A segment of a log.
-    Segment(SegmentName),
+    /// The logs' files, the folder [`LOGS`].
+    Logs,
     /// A file that stays beside the database, which lists it.
     Extra(Extra),
-    /// The blob store, the folder [`BLOBS`].
-    Store,
     /// One of the folder's named files.
     Named(Named),
 }
@@ -225,12 +152,10 @@ impl Entry {
         if let Some((_, named)) = NAMED_ENTRIES.iter().find(|(known, _)| *known == name) {
             return Some(Self::Named(*named));
         }
-        if name == BLOBS {
-            return Some(Self::Store);
+        if name == LOGS {
+            return Some(Self::Logs);
         }
-        Extra::parse(name)
-            .map(Self::Extra)
-            .or_else(|| SegmentName::parse(name).map(Self::Segment))
+        Extra::parse(name).map(Self::Extra)
     }
 
     /// Whether a sealed recording's database holds what is in it, so that
@@ -238,7 +163,7 @@ impl Entry {
     #[must_use]
     pub const fn is_sealed(&self) -> bool {
         match self {
-            Self::Segment(_) | Self::Store | Self::Named(Named::Markers | Named::Video) => true,
+            Self::Logs | Self::Named(Named::Markers | Named::Video) => true,
             Self::Extra(_)
             | Self::Named(Named::Account | Named::Token | Named::Database | Named::DatabasePart) => {
                 false
@@ -259,24 +184,6 @@ pub enum LoadError {
     },
     /// A folder's entry that is no part of a recording.
     Stray(PathBuf),
-    /// A log's segments are not numbered from 1 without a hole.
-    Segments(LogId),
-    /// A segment's content is malformed: a non-zero byte after its end, or
-    /// a torn line before its log's last.
-    Torn {
-        /// The log.
-        log: LogId,
-        /// The segment.
-        segment: NonZeroU32,
-    },
-    /// A segment holds no content but a later one does, which a writer
-    /// filling its segments in turn never leaves.
-    Hole {
-        /// The log.
-        log: LogId,
-        /// The empty segment.
-        segment: NonZeroU32,
-    },
     /// A log or a sealed recording does not begin with a header of this
     /// format's version.
     Header {
@@ -287,8 +194,7 @@ pub enum LoadError {
     Line {
         /// Where: the log, or `sealed` for a sealed recording.
         source: String,
-        /// The line's place in its file or files, from 1, the header's
-        /// included.
+        /// The line's place among its log's, from 1.
         place: usize,
         /// Why.
         why: String,
@@ -316,17 +222,6 @@ impl fmt::Display for LoadError {
         match self {
             Self::Io { path, error } => write!(f, "{} cannot be read: {error}", path.display()),
             Self::Stray(path) => write!(f, "{} is no part of a recording", path.display()),
-            Self::Segments(log) => write!(f, "{log}'s segments are not numbered from 1 in turn"),
-            Self::Torn { log, segment } => {
-                write!(
-                    f,
-                    "{log}'s segment {segment} holds a torn line before its log's last"
-                )
-            }
-            Self::Hole { log, segment } => write!(
-                f,
-                "{log}'s segment {segment} holds nothing, before a segment that holds lines"
-            ),
             Self::Header { why } => write!(f, "no header of format version {VERSION}: {why}"),
             Self::Line { source, place, why } => {
                 write!(f, "{source}, line {place}: not a recording's line: {why}")
@@ -338,96 +233,6 @@ impl fmt::Display for LoadError {
 }
 
 impl std::error::Error for LoadError {}
-
-/// A segment's content: the bytes before its first zero byte, with every
-/// byte after it zero; none when a non-zero byte follows.
-pub(crate) fn content(bytes: &[u8]) -> Option<&[u8]> {
-    let end = bytes
-        .iter()
-        .position(|&byte| byte == 0)
-        .unwrap_or(bytes.len());
-    let (content, rest) = bytes.split_at_checked(end)?;
-    all_zero(rest).then_some(content)
-}
-
-/// Whether every byte of `bytes` is zero, compared a block at a time: a
-/// segment is 64 MiB however little it holds, and in a debug build a look
-/// at each byte took most of a recording's finish, nine seconds of a short
-/// run's.
-fn all_zero(bytes: &[u8]) -> bool {
-    const ZEROS: [u8; 4096] = [0; 4096];
-    bytes
-        .chunks(ZEROS.len())
-        .all(|block| ZEROS.starts_with(block))
-}
-
-/// Splits a log's `segments`, in order, by the loader's rule, into its
-/// whole lines and the bytes of a torn last line: the torn line may end
-/// only the last segment that holds content, and the segments after it
-/// hold none.
-pub(crate) fn split<'a>(
-    log: LogId,
-    segments: &[(NonZeroU32, &'a [u8])],
-) -> Result<(Vec<&'a [u8]>, &'a [u8]), LoadError> {
-    let mut bodies = Vec::with_capacity(segments.len());
-    for &(segment, bytes) in segments {
-        bodies.push((
-            segment,
-            content(bytes).ok_or(LoadError::Torn { log, segment })?,
-        ));
-    }
-    let mut lines = Vec::new();
-    let mut torn: &[u8] = &[];
-    let Some(last) = bodies.iter().rposition(|(_, body)| !body.is_empty()) else {
-        return Ok((lines, torn));
-    };
-    for (index, &(segment, body)) in bodies.iter().enumerate().take(last.saturating_add(1)) {
-        if body.is_empty() {
-            return Err(LoadError::Hole { log, segment });
-        }
-        let (whole, tail) = match body.iter().rposition(|&byte| byte == b'\n') {
-            Some(newline) => body.split_at(newline.saturating_add(1)),
-            None => body.split_at(0),
-        };
-        if !tail.is_empty() {
-            if index != last {
-                return Err(LoadError::Torn { log, segment });
-            }
-            torn = tail;
-        }
-        lines.extend(
-            whole
-                .split(|&byte| byte == b'\n')
-                .filter(|line| !line.is_empty()),
-        );
-    }
-    Ok((lines, torn))
-}
-
-/// Where the whole line at `place` begins, counting from 1, the header's
-/// included, as [`split`] gives a log's lines: the segment, by its index in
-/// `segments`, and the bytes before it there; none past the last line.
-pub(crate) fn line_start(segments: &[(NonZeroU32, &[u8])], place: usize) -> Option<(usize, usize)> {
-    let mut seen = 0_usize;
-    for (index, &(_, bytes)) in segments.iter().enumerate() {
-        let body = content(bytes)?;
-        let mut offset = 0_usize;
-        for line in body.split_inclusive(|&byte| byte == b'\n') {
-            if !line.ends_with(b"\n") {
-                break;
-            }
-            // `split` skips an empty line, as it does here.
-            if line.len() > 1 {
-                seen = seen.checked_add(1)?;
-            }
-            if seen == place {
-                return Some((index, offset));
-            }
-            offset = offset.checked_add(line.len())?;
-        }
-    }
-    None
-}
 
 /// Reads a header line.
 fn header_of(text: &[u8]) -> Result<Header, LoadError> {
@@ -442,196 +247,42 @@ fn header_of(text: &[u8]) -> Result<Header, LoadError> {
     Ok(line.header)
 }
 
-/// Loads one log from its segments' bytes, in order of their numbers, its
-/// blobs read from `store`.
+/// Loads one log from its lines' `text`, the header's first, its blobs read
+/// from `store`: what a test's recorder wrote to a buffer.
 ///
 /// # Errors
 ///
-/// A segment is malformed, a line is not a recording's line or breaks one
-/// of the format's rules, or a blob cannot be read.
-pub fn load_log(
-    id: LogId,
-    segments: &[(NonZeroU32, &[u8])],
-    store: &dyn BlobSource,
-) -> Result<Log, LoadError> {
-    let numbered = segments
-        .iter()
-        .zip(1_u32..)
-        .all(|(&(segment, _), expected)| segment.get() == expected);
-    if !numbered || segments.is_empty() {
-        return Err(LoadError::Segments(id));
-    }
-    let (texts, torn) = split(id, segments)?;
-    let (header, rest) = texts.split_first().ok_or_else(|| LoadError::Header {
+/// A line is not a recording's line or breaks one of the format's rules.
+pub fn load_log(id: LogId, text: &[u8], store: &BTreeMap<Hash, Vec<u8>>) -> Result<Log, LoadError> {
+    let mut texts = text.split(|&byte| byte == b'\n').zip(1_usize..);
+    let (header, _) = texts.next().ok_or_else(|| LoadError::Header {
         why: format!("{id}'s log is empty"),
     })?;
     let header = header_of(header)?;
-    let mut lines = Vec::with_capacity(rest.len());
-    for (place, text) in rest.iter().enumerate() {
-        let line = serde_json::from_slice::<Line>(text).map_err(|error| LoadError::Line {
-            source: id.to_string(),
-            place: place.saturating_add(2),
-            why: error.to_string(),
-        })?;
-        lines.push(line);
-    }
-    let torn = NonZeroU64::new(
-        u64::try_from(torn.len()).map_err(|error| LoadError::Header {
-            why: format!("{id}'s torn line is longer than a log can be: {error}"),
-        })?,
-    );
-    check(
-        id,
-        header,
-        lines,
-        torn,
-        store,
-        Cuts::Ends(Cut::Unfinalized),
-        None,
-    )
+    let lines = texts
+        .filter(|(text, _)| !text.is_empty())
+        .map(|(text, place)| {
+            serde_json::from_slice::<Line>(text).map_err(|error| LoadError::Line {
+                source: id.to_string(),
+                place,
+                why: error.to_string(),
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    check(id, header, lines, store, Cuts::Kept, None)
 }
 
-/// A recording's folder, loaded: every log, in the order of their ids.
+/// A recording's logs, in the order of their ids.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Folder {
     /// The logs.
     pub logs: Vec<Log>,
 }
 
-/// The segments of every log in `folder`, by log, each in order of its
-/// number, read from their files.
-///
-/// # Errors
-///
-/// An entry is no file of a recording's folder ([`Entry`]), or a file
-/// cannot be read.
-pub fn segment_files(
-    folder: &Path,
-) -> Result<BTreeMap<LogId, Vec<(NonZeroU32, PathBuf)>>, LoadError> {
-    let io = |path: &Path, error| LoadError::Io {
-        path: path.to_owned(),
-        error,
-    };
-    let mut logs: BTreeMap<LogId, Vec<(NonZeroU32, PathBuf)>> = BTreeMap::new();
-    for entry in fs::read_dir(folder).map_err(|error| io(folder, error))? {
-        let entry = entry.map_err(|error| io(folder, error))?;
-        let path = entry.path();
-        let name = entry.file_name();
-        let name = name
-            .to_str()
-            .ok_or_else(|| LoadError::Stray(path.clone()))?;
-        let segment = match Entry::parse(name) {
-            Some(Entry::Segment(segment)) => segment,
-            Some(Entry::Extra(_) | Entry::Named(_) | Entry::Store) => continue,
-            None => return Err(LoadError::Stray(path)),
-        };
-        logs.entry(segment.log)
-            .or_default()
-            .push((segment.segment, path));
-    }
-    for segments in logs.values_mut() {
-        segments.sort();
-    }
-    Ok(logs)
-}
-
-/// Loads every log in a recording's `folder`, their blobs read from its
-/// `blobs` folder.
-///
-/// # Errors
-///
-/// An entry is no part of a recording, the store holds a name that is no
-/// blob's, a file cannot be read, or a log cannot be loaded ([`load_log`]).
-pub fn load_folder(folder: &Path) -> Result<Folder, LoadError> {
-    let store = folder.join(BLOBS);
-    store_names(&store)?;
-    let mut logs = Vec::new();
-    for (id, files) in segment_files(folder)? {
-        logs.push(load_files(id, &files, &store)?);
-    }
-    Ok(Folder { logs })
-}
-
-/// Refuses a name in the `blobs` folder `store` that is no blob's: a part
-/// file, which finalizing deletes, or any other. A folder with no store is
-/// one whose processes stored nothing.
-///
-/// # Errors
-///
-/// The stray name, or the folder cannot be listed.
-pub fn store_names(store: &Path) -> Result<(), LoadError> {
-    let entries = match fs::read_dir(store) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => {
-            return Err(LoadError::Io {
-                path: store.to_owned(),
-                error,
-            });
-        }
-    };
-    for entry in entries {
-        let entry = entry.map_err(|error| LoadError::Io {
-            path: store.to_owned(),
-            error,
-        })?;
-        let named = entry.file_name().to_str().and_then(Hash::parse);
-        if named.is_none() {
-            return Err(LoadError::Stray(entry.path()));
-        }
-    }
-    Ok(())
-}
-
-/// Whether no segment of `files` holds a byte of content: a log whose
-/// recorder never wrote its header.
-///
-/// # Errors
-///
-/// A file cannot be read.
-pub fn holds_nothing(files: &[(NonZeroU32, PathBuf)]) -> Result<bool, LoadError> {
-    for (_, path) in files {
-        let bytes = fs::read(path).map_err(|error| LoadError::Io {
-            path: path.clone(),
-            error,
-        })?;
-        if !all_zero(&bytes) {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-/// Loads `id`'s log from its segments' `files`, as [`segment_files`]
-/// lists them, its blobs read from `store`.
-///
-/// # Errors
-///
-/// A file cannot be read, or the log cannot be loaded ([`load_log`]).
-pub fn load_files(
-    id: LogId,
-    files: &[(NonZeroU32, PathBuf)],
-    store: &dyn BlobSource,
-) -> Result<Log, LoadError> {
-    let mut bytes = Vec::with_capacity(files.len());
-    for (segment, path) in files {
-        let read = fs::read(path).map_err(|error| LoadError::Io {
-            path: path.clone(),
-            error,
-        })?;
-        bytes.push((*segment, read));
-    }
-    let segments: Vec<(NonZeroU32, &[u8])> = bytes
-        .iter()
-        .map(|(segment, read)| (*segment, read.as_slice()))
-        .collect();
-    load_log(id, &segments, store)
-}
-
 /// Loads `id`'s log from a sealed recording: its `lines` in order, each
 /// numbered by the loader as a log's are, under the recording's `header`,
 /// their blobs read from `store`, which must hold every blob a line names
-/// whole, since a sealed log is finalized.
+/// whole.
 ///
 /// # Errors
 ///
@@ -642,17 +293,9 @@ pub fn load_sealed_log(
     id: LogId,
     header: Header,
     lines: Vec<Line>,
-    store: &dyn BlobSource,
+    store: &BTreeMap<Hash, Vec<u8>>,
 ) -> Result<Log, LoadError> {
-    let log = check(
-        id,
-        header,
-        lines,
-        None,
-        store,
-        Cuts::Ends(Cut::Refused),
-        None,
-    )?;
+    let log = check(id, header, lines, store, Cuts::Refused, None)?;
     let whole = |line: &Numbered| !matches!(line.line.kind, Kind::Gap(_) | Kind::Cut(_));
     let quits = |line: &Numbered| matches!(line.line.kind, Kind::Stopped(_));
     let why = match log.ending {
@@ -662,7 +305,7 @@ pub fn load_sealed_log(
             "its process ended with code 0, and no line says that it quit"
         }
         Ending::Finalized { .. } => return Ok(log),
-        Ending::Unfinalized { .. } | Ending::Unstored { .. } => "no line says how it ended",
+        Ending::Unfinalized => "no line says how it ended",
     };
     Err(LoadError::Rule {
         log: id,

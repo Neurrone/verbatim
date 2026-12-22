@@ -119,6 +119,7 @@ fn a_passed_due_is_stepped_before_queued_input() {
             Started {
                 pipes: (commands, messages),
                 recorder: unrecorded(),
+                copier: None,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },
@@ -157,6 +158,7 @@ fn an_undecodable_frame_ends_the_reader() {
             Started {
                 pipes: (commands, messages),
                 recorder: unrecorded(),
+                copier: None,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },
@@ -203,6 +205,7 @@ fn a_write_after_cores_close_ends_the_reader_cleanly() {
             Started {
                 pipes: (commands, messages),
                 recorder: unrecorded(),
+                copier: None,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },
@@ -253,6 +256,7 @@ fn a_write_after_cores_close_is_recorded_as_failed() {
             Started {
                 pipes: (commands, messages),
                 recorder: memory.recorder,
+                copier: None,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },
@@ -340,6 +344,7 @@ fn a_frame_core_writes_is_recorded_as_its_body() {
             Started {
                 pipes: (commands, messages),
                 recorder: memory.recorder,
+                copier: None,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },
@@ -392,6 +397,7 @@ fn a_completion_for_no_pipe_of_the_readers_ends_nothing() {
             Started {
                 pipes: (commands, messages),
                 recorder: unrecorded(),
+                copier: None,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },
@@ -474,6 +480,7 @@ fn a_message_that_does_not_encode_ends_the_reader_unwritten() {
             Started {
                 pipes: (commands, messages),
                 recorder: memory.recorder,
+                copier: None,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },
@@ -522,6 +529,7 @@ fn a_write_failing_in_flight_is_recorded_as_completing() {
             Started {
                 pipes: (commands, messages),
                 recorder: memory.recorder,
+                copier: None,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },
@@ -592,6 +600,7 @@ fn a_roots_lines_show_the_trace_it_names() {
             Started {
                 pipes: (commands, messages),
                 recorder: unrecorded(),
+                copier: None,
                 origin: trace.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },
@@ -636,27 +645,10 @@ impl verbatim_recording::recorder::Sink for Stderr {
         }
     }
 
-    fn append_last(
-        &mut self,
-        lines: &[verbatim_recording::recorder::NumberedLine<'_>],
-    ) -> verbatim_recording::recorder::Appended {
-        for line in lines {
-            self.append(verbatim_recording::recorder::Offered::Line(*line));
-        }
-        verbatim_recording::recorder::Appended::Written {
-            at: verbatim_recording::recorder::Placed::NotInRing,
-            took: 0,
-        }
-    }
-
     fn abandon(&mut self) {}
 
     fn window(&self) -> verbatim_recording::recorder::Window {
         verbatim_recording::recorder::Window::Whole
-    }
-
-    fn losses(&self) -> verbatim_recording::recorder::Losses {
-        verbatim_recording::recorder::Losses::Counted
     }
 }
 
@@ -775,6 +767,7 @@ fn a_completed_write_writes_no_line() {
             Started {
                 pipes: (commands, messages),
                 recorder: memory.recorder,
+                copier: None,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },
@@ -909,6 +902,7 @@ fn a_main_thread_panic_releases_its_element_in_flight_and_ends_the_reader_panick
             Started {
                 pipes: (commands, messages),
                 recorder,
+                copier: None,
                 origin: verbatim_protocol::peer::fixtures::TRACE.origin(),
                 fault: crate::reader::begin::StartFault::None,
             },

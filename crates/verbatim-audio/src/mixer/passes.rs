@@ -304,9 +304,10 @@ mod tests {
         }
     }
 
-    /// Fills the ring of `memory`'s recorder past full by one, drains it,
-    /// then passes one more and drains it, giving what was written.
-    fn overflowed(memory: &Memory) -> Vec<(&'static str, String)> {
+    /// A pass that finds the ring full leaves a `gap`, and the log goes on.
+    #[test]
+    fn a_full_ring_leaves_a_gap() {
+        let memory = Memory::start(core()).unwrap();
         let (mut passes, mut writer) = ends(memory.recorder, |_| 7).unwrap();
         for _ in 0..=RECORDS {
             passes.pass(record());
@@ -314,22 +315,7 @@ mod tests {
         writer.drain();
         passes.pass(record());
         writer.drain();
-        memory.written().unwrap()
-    }
-
-    /// A pass that finds the ring full ends a recording's log, naming the
-    /// ring, and leaves a `gap` in a trace, which goes on.
-    #[test]
-    fn a_full_ring_ends_a_recording_and_leaves_a_gap_in_a_trace() {
-        let written = overflowed(&Memory::holding_every_line(core()).unwrap());
-        assert_eq!(written.len(), RECORDS + 1);
-        let (kind, why) = written.last().unwrap();
-        assert_eq!(*kind, "stopped");
-        assert!(
-            why.contains("the audio thread's passes dropped 1 record(s)"),
-            "{why}"
-        );
-        let written = overflowed(&Memory::start(core()).unwrap());
+        let written = memory.written().unwrap();
         let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
         assert_eq!(kinds.len(), RECORDS + 2);
         assert_eq!(kinds[RECORDS..], ["gap", "pass"]);
@@ -341,7 +327,7 @@ mod tests {
     /// for it.
     #[test]
     fn passes_dropped_at_the_end_are_lost_once_the_audio_thread_has_gone() {
-        let memory = Memory::holding_every_line(core()).unwrap();
+        let memory = Memory::start(core()).unwrap();
         let (mut passes, mut writer) = ends(memory.recorder, |_| 7).unwrap();
         for _ in 0..=RECORDS {
             passes.pass(record());
@@ -349,12 +335,12 @@ mod tests {
         assert!(!writer.end(), "ended with the audio thread's end there");
         drop(passes);
         assert!(writer.end());
+        // The next line of any thread's follows the loss.
+        let (mut passes, mut writer) = ends(memory.recorder, |_| 7).unwrap();
+        passes.pass(record());
+        writer.drain();
         let written = memory.written().unwrap();
-        let (kind, why) = written.last().unwrap();
-        assert_eq!(*kind, "stopped");
-        assert!(
-            why.contains("the audio thread's passes dropped 1 record(s)"),
-            "{why}"
-        );
+        assert_eq!(written.len(), RECORDS + 2);
+        assert_eq!(written[RECORDS], ("gap", r#"{"lost":1}"#.to_owned()));
     }
 }

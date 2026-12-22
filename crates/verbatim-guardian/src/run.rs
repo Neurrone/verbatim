@@ -180,6 +180,8 @@ struct Guardian<'a> {
     session: Session,
     breaker: Breaker,
     dumps: DumpWriter,
+    /// How long the guardian's exit waits for them.
+    dumps_limit: Duration,
     /// The Core generations started, the last one's number.
     generations: u32,
 }
@@ -205,6 +207,7 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
             session: Session::Going,
             breaker: Breaker::default(),
             dumps: DumpWriter::default(),
+            dumps_limit: dumps::RESTS_LIMIT,
             generations: 0,
         };
         let ended = guardian.serve();

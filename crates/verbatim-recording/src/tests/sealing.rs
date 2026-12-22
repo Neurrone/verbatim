@@ -58,14 +58,7 @@ fn folder_of(logs: &[(LogId, &[Line])]) -> Folder {
     Folder {
         logs: logs
             .iter()
-            .map(|(id, lines)| {
-                load_log(
-                    *id,
-                    &[(NonZeroU32::MIN, log_text(lines).as_bytes())],
-                    &empty(),
-                )
-                .unwrap()
-            })
+            .map(|(id, lines)| load_log(*id, log_text(lines).as_bytes(), &empty()).unwrap())
             .collect(),
     }
 }
@@ -104,15 +97,25 @@ fn sealing_orders_by_the_pipes_before_the_clock() {
     assert_eq!(sealed.unfinalized.len(), 2);
 }
 
+/// A message received whose sender's log lacks its `send` is refused where
+/// that log holds a later one, and accepted where it ended before it, or where
+/// the sender was not recorded.
 #[test]
-fn sealing_refuses_a_message_received_but_never_sent() {
+fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last() {
     let mut folder = exchange(100, 90);
-    // Broken on purpose: Core's send is removed.
-    folder.logs[0]
-        .lines
-        .retain(|line| !matches!(line.line.kind, Kind::Send(_)));
+    let sent = |line: &crate::load::Numbered| matches!(line.line.kind, Kind::Send(_));
+    let at = folder.logs[0].lines.iter().position(sent).unwrap();
+    let Kind::Send(Sent::Pipe(place)) = &mut folder.logs[0].lines[at].line.kind else {
+        panic!("a pipe's send");
+    };
+    place.place = NonZeroU32::new(2).unwrap();
+    let later = refusal(&folder);
+    folder.logs[0].lines.remove(at);
+    seal(&folder, VideoStart::None).unwrap();
+    folder.logs.remove(0);
+    seal(&folder, VideoStart::None).unwrap();
     assert_eq!(
-        refusal(&folder),
+        later,
         format!(
             "outpost-31-1-1, line 3: a message received at {AT} that its sender's log never sent"
         )
@@ -230,7 +233,7 @@ fn sealing_refuses_pipes_that_do_not_pair_and_orders_that_contradict() {
     let folder = Folder {
         logs: vec![
             folder_of(&[(core, &core_lines)]).logs.remove(0),
-            load_log(outpost, &[(NonZeroU32::MIN, text.as_bytes())], &empty()).unwrap(),
+            load_log(outpost, text.as_bytes(), &empty()).unwrap(),
         ],
     };
     assert_eq!(

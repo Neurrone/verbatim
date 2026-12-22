@@ -420,7 +420,7 @@ pub enum GenerationWait<P> {
         core: P,
         /// Its id.
         pid: u32,
-        /// When the wait gives up on it.
+        /// When the job is ended with it still there.
         bound: Duration,
     },
     /// Core's children shut down cleanly.
@@ -527,9 +527,11 @@ impl<P> GenerationWait<P> {
                 generation.exited(pid, &core);
                 Self::clean(generation, now, limit)
             }
-            (Self::CoreExiting { core, pid, bound }, _) if now >= bound => {
-                generation.left(pid, &core);
-                Self::clean(generation, now, limit)
+            // Its readers' clean end is not waited for: what holds it, such
+            // as a disk that stands still, may hold it for long, and speech
+            // waits for the next Core.
+            (Self::CoreExiting { bound, .. }, _) if now >= bound => {
+                Self::terminate(generation, now, Remaining::Watched(Watched::new()))
             }
             (
                 Self::Clean {

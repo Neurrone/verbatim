@@ -585,6 +585,7 @@ mod tests {
     use super::rewrite::{ListenerLine, OutpostLine};
     use super::*;
     use crate::recording::args::Recording;
+    use crate::recording::trace::{InheritedSection, SectionValue};
     use verbatim_model::ReaderGeneration;
 
     const PIPES: Pipes = Pipes {
@@ -694,10 +695,12 @@ mod tests {
     /// arguments and the old lines' roles, programs and generations.
     #[test]
     fn the_rewrite_lines_round_trip_and_refuse_the_others() {
-        /// A line's recording into `folder`, written or parsed.
-        fn recorded<S>(folder: &str) -> Recording<S> {
-            Recording::Recorded {
-                folder: PathBuf::from(folder),
+        /// A line's recording into `section`, copied to `folder`, written or
+        /// parsed.
+        fn recorded<S>(section: S, folder: &str) -> Recording<S> {
+            Recording::Traced {
+                section,
+                folder: Some(PathBuf::from(folder)),
             }
         }
         let listener = |ignored, windows_crash_dumps| ListenerLine {
@@ -733,8 +736,11 @@ mod tests {
             ),
             (
                 listener(Vec::new(), false),
-                (recorded(r"C:\rec"), recorded(r"C:\rec")),
-                r"--pipe-in 412 --pipe-out 416 --generation 2.7 --recording-folder C:\rec"
+                (
+                    recorded(SectionValue::raw(7), r"C:\rec"),
+                    recorded(InheritedSection::named(7), r"C:\rec"),
+                ),
+                r"--pipe-in 412 --pipe-out 416 --generation 2.7 --trace 7 --recording-folder C:\rec"
                     .to_owned(),
             ),
         ] {
@@ -793,7 +799,7 @@ mod tests {
             "--pipe-in 412 --pipe-out 416 --generation 1.2 --target-pid 7",
             "--pipe-in 412 --pipe-out 416 --generation 1.2 --spare 7",
             "--generation 1.2 --pipe-out 416",
-            "--pipe-in 412 --pipe-out 416 --generation 1.2 --recording-folder",
+            "--pipe-in 412 --pipe-out 416 --generation 1.2 --recording-folder C:\\rec",
         ] {
             assert!(OutpostLine::parse(os_split(refused)).is_err(), "{refused}");
         }

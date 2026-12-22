@@ -6,12 +6,13 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_windows_calls::api::Call;
 
-use super::blobs::{BlobSource, Blobs, cut_at};
+use super::blobs::Blobs;
 use super::given::Given;
 use super::parts::Parts;
 use super::queues::Queues;
 use super::spans::Spans;
 use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten};
+use crate::blob::Hash;
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{Exit, Header, Kind, Line, Origin, Release, Returned, Take, Typed};
 use crate::raw::Raw;
@@ -151,8 +152,7 @@ pub(super) fn check(
     id: LogId,
     header: Header,
     lines: Vec<Line>,
-    torn: Option<NonZeroU64>,
-    store: &dyn BlobSource,
+    store: &BTreeMap<Hash, Vec<u8>>,
     cuts: Cuts,
     mut overwritten: Option<Overwritten>,
 ) -> Result<Log, LoadError> {
@@ -169,11 +169,9 @@ pub(super) fn check(
         store,
         good: BTreeMap::new(),
     };
-    let mut unstored = None;
     let mut parts = Parts::default();
     let mut spans = Spans::default();
-    let mut lines = lines.into_iter().zip(2_usize..);
-    while let Some((line, place)) = lines.next() {
+    for line in lines {
         let n = number_of(id, &line.kind, (&mut overwritten, &mut next, &mut lost))?;
         let rule = |why: String| LoadError::Rule { log: id, n, why };
         let lost_there = |at: NonZeroU64| lost.iter().any(|&(from, to)| from <= at && at < to);
@@ -183,15 +181,11 @@ pub(super) fn check(
         if ended.is_some() {
             return Err(rule("a line after the log's end".to_owned()));
         }
-        if let Some(hash) = blobs.first_bad(&line.kind, &typed, &rule)? {
-            match cuts {
-                // Kept: `usable` finds it from the log's blobs.
-                Cuts::Kept => {}
-                Cuts::Ends(cut) => {
-                    unstored = Some(cut_at(hash, cut, (n, place), &mut lines).map_err(rule)?);
-                    break;
-                }
-            }
+        // A line kept: `usable` finds it from the log's blobs.
+        if let (Some(hash), Cuts::Refused) = (blobs.first_bad(&line.kind, &typed, &rule)?, cuts) {
+            return Err(rule(format!(
+                "the line names the blob {hash}, which its store does not hold whole"
+            )));
         }
         let thread = match line.th {
             Origin::Thread(thread) => thread,
@@ -318,11 +312,7 @@ pub(super) fn check(
         numbered.push(Numbered { n, line });
     }
     (parts.finish(&given)).map_err(|(n, why)| LoadError::Rule { log: id, n, why })?;
-    let ending = match (ended, unstored) {
-        (Some(exit), _) => Ending::Finalized { exit },
-        (None, Some(unstored)) => unstored,
-        (None, None) => Ending::Unfinalized { torn },
-    };
+    let ending = ended.map_or(Ending::Unfinalized, |exit| Ending::Finalized { exit });
     Ok(Log {
         id,
         header,

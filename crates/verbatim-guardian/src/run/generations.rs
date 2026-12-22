@@ -11,8 +11,7 @@ use verbatim_process::crash::{Answered, Snapshot};
 use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, ProcessHandle};
 use verbatim_process::guardian::page::CoreLink;
 use verbatim_process::log::ProcessName;
-use verbatim_process::recording::args::{CoreRecording, GenerationRecording};
-use verbatim_process::recording::dump::Dump;
+use verbatim_process::recording::args::CoreRecording;
 use verbatim_process::recording::trace::{self, Traced};
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
 use verbatim_recording::extra::DumpReason;
@@ -21,7 +20,7 @@ use verbatim_recording::line::GenerationLine;
 use verbatim_recording::recorder::{Carrier, GuardianLines as _, carrier};
 use verbatim_win32::section::Section;
 
-use super::dumps::{exit_reason, minidump};
+use super::dumps::{Saves, exit_reason, minidump};
 use super::{Crash, End, Guardian, Instance, Next, Phase, Process};
 use crate::logic::{
     After, Asked, CRASH_EXIT_BOUND, Extensions, Generation, GenerationEvent, GenerationGone,
@@ -43,13 +42,13 @@ pub(super) struct CoreRun {
     pub(super) crash: Crash,
 }
 
-/// A dead Core's generation: its job, the wait for it, and the dump to
-/// write once the next Core has started.
+/// A dead Core's generation: its job, the wait for it, and what to save of
+/// it once the next Core has started.
 #[derive(Debug)]
 pub(super) struct DeadGeneration {
     job: GenerationJob,
     pub(super) wait: GenerationWait<Process>,
-    dump: Option<Dump>,
+    saves: Saves,
 }
 
 /// The generation's job as the generation wait reaches it.
@@ -135,9 +134,9 @@ impl Generation for JobView<'_> {
     }
 }
 
-/// The section of Core `pid`'s trace, given up by its link, as its dump
-/// copies it; none when Core was not traced.
-fn core_trace(ring: Option<Section>, pid: NonZeroU32, generation: NonZeroU32) -> Option<Traced> {
+/// The section of Core `pid`'s ring, given up by its link, as its dump
+/// copies it; none when Core had none.
+fn core_ring(ring: Option<Section>, pid: NonZeroU32, generation: NonZeroU32) -> Option<Traced> {
     ring.map(|section| Traced::new(LogId::Core { pid, generation }, section))
 }
 
@@ -234,16 +233,16 @@ impl Guardian<'_> {
                 exit,
                 CoreExit::Ended(CoreEnd::Stopped | CoreEnd::StartFailed)
             );
-        let trace = traced.then(|| core_trace(ring, pid, generation)).flatten();
-        let dump = self.dump_of((minidump, trace), pid, exit_reason(exit));
+        let ring = core_ring(ring, pid, generation);
+        let saves = self.saves_of((minidump, ring), traced, pid, exit_reason(exit));
         match GenerationWait::after_exit(
             &JobView(&job, self.options.recording.lines()),
             now,
             SHUTDOWN_LIMIT,
         ) {
-            Progress::Gone(gone) => self.generation_gone(gone, then, dump, instance, now),
+            Progress::Gone(gone) => self.generation_gone(gone, then, saves, instance, now),
             Progress::Waiting(wait) => Next::Go(Phase::Ending {
-                generation: DeadGeneration { job, wait, dump },
+                generation: DeadGeneration { job, wait, saves },
                 then,
             }),
         }
@@ -323,15 +322,13 @@ impl Guardian<'_> {
         let ring = link.take_ring();
         drop(link);
         // Never at a replacement.
-        let trace = match why {
-            End::Hung(_) => core_trace(ring, pid, generation),
-            End::Replaced => None,
-        };
+        let traced = matches!(why, End::Hung(_));
+        let ring = core_ring(ring, pid, generation);
         let ended = match why {
             End::Hung(reason) => reason.word(),
             End::Replaced => "replaced",
         };
-        let dump = self.dump_of((minidump, trace), pid, ended);
+        let saves = self.saves_of((minidump, ring), traced, pid, ended);
         if let Err(error) = process.terminate(ENDED_BY_GUARDIAN) {
             log::defect!(Category::Processes, %error, "Core could not be ended");
         }
@@ -375,7 +372,7 @@ impl Guardian<'_> {
             });
         let wait = GenerationWait::after_ending(Process { handle: process }, pid.get(), now);
         Phase::Ending {
-            generation: DeadGeneration { job, wait, dump },
+            generation: DeadGeneration { job, wait, saves },
             then,
         }
     }
@@ -389,7 +386,7 @@ impl Guardian<'_> {
         instance: &Instance,
         now: Duration,
     ) -> Next {
-        let DeadGeneration { job, wait, dump } = generation;
+        let DeadGeneration { job, wait, saves } = generation;
         match wait.step(
             &JobView(&job, self.options.recording.lines()),
             event,
@@ -397,30 +394,28 @@ impl Guardian<'_> {
             SHUTDOWN_LIMIT,
         ) {
             Progress::Waiting(wait) => Next::Go(Phase::Ending {
-                generation: DeadGeneration { job, wait, dump },
+                generation: DeadGeneration { job, wait, saves },
                 then,
             }),
             Progress::Gone(gone) => {
                 drop(job);
-                self.generation_gone(gone, then, dump, instance, now)
+                self.generation_gone(gone, then, saves, instance, now)
             }
         }
     }
 
-    /// The one rule at a generation's end, then the dump written, after
+    /// The one rule at a generation's end, then what is saved of it, after
     /// the next Core's start so that its writing does not delay the start.
     fn generation_gone(
         &mut self,
         gone: GenerationGone,
         then: Then,
-        dump: Option<Dump>,
+        saves: Saves,
         instance: &Instance,
         now: Duration,
     ) -> Next {
         let next = self.after_gone(gone, then, instance, now);
-        if let Some(dump) = dump {
-            self.write_dump(dump);
-        }
+        self.write_saves(saves);
         next
     }
 
@@ -466,17 +461,12 @@ impl Guardian<'_> {
             return Next::Exit(gone);
         };
         self.generations = generation.get();
-        // A generation that does not record traces, into a section its
-        // link owns (`docs/design/trace.md`, "1. Rings").
-        let (recording, ring) = match self.options.recording.for_next_core() {
-            GenerationRecording::Records { folder, recorded } => {
-                (CoreRecording::Records { folder, recorded }, None)
-            }
-            GenerationRecording::DoesNotRecord => {
-                let ring = trace::section();
-                let section = ring.as_ref().map(trace::SectionValue::of);
-                (CoreRecording::DoesNotRecord { section }, ring)
-            }
+        // Its ring's section, which its link owns (`docs/design/trace.md`,
+        // "1. Rings").
+        let ring = trace::section();
+        let recording = CoreRecording {
+            generation: self.options.recording.for_next_core(),
+            section: ring.as_ref().map(trace::SectionValue::of),
         };
         let started = (|| {
             let link = CoreLink::new(ring)?;

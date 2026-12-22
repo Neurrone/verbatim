@@ -1,4 +1,5 @@
-//! The one thread that writes a process's dumps, one at a time and in the
+//! The one thread that writes a process's dumps, and the rests of the rings
+//! its recording lacks, one at a time and in the
 //! order they were sent, since Microsoft documents the debug help library's
 //! functions, [`MiniDumpWriteDump`](https://learn.microsoft.com/en-us/windows/win32/api/minidumpapiset/nf-minidumpapiset-minidumpwritedump)
 //! among them, as single-threaded. It starts at the first dump, at a priority
@@ -13,6 +14,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use verbatim_log::{self as log, Category};
+use verbatim_recording::ids::LogId;
 use verbatim_win32::threads::MayBlock;
 
 use crate::recording::dump::{Dump, Written, write};
@@ -42,11 +44,18 @@ enum State {
 /// The thread's role, as a refused priority's line names it.
 const ROLE: &str = "dump";
 
-/// A dump sent to the thread, and who is told what became of it.
+/// A dump or a rest sent to the thread.
 struct Sent {
-    dump: Dump,
-    told: Box<dyn FnOnce(Written) + Send>,
+    job: Job,
     untold: Untold,
+}
+
+/// What the thread writes.
+enum Job {
+    /// A dump, and who is told what became of it.
+    Dump(Dump, Box<dyn FnOnce(Written) + Send>),
+    /// The rest of a log, by what saves it.
+    Rest(LogId, Box<dyn FnOnce() -> io::Result<()> + Send>),
 }
 
 /// A dump's own token that it is not yet told, dropped once it is: its drop
@@ -84,10 +93,24 @@ impl DumpWriter {
     /// token it holds is answered by its drop, and so is the dump, whose
     /// drop waits for no snapshot still coming and frees none.
     pub fn write(&mut self, dump: Dump, told: impl FnOnce(Written) + Send + 'static) {
+        self.send(Job::Dump(dump, Box::new(told)));
+    }
+
+    /// Sends the rest of `log` to the thread, which saves it with `save`
+    /// after what was sent before, and logs one that fails.
+    pub fn save_rest(
+        &mut self,
+        log: LogId,
+        save: impl FnOnce() -> io::Result<()> + Send + 'static,
+    ) {
+        self.send(Job::Rest(log, Box::new(save)));
+    }
+
+    /// Sends `job` to the thread, starting it at the first.
+    fn send(&mut self, job: Job) {
         let (untold, last) = channel();
         let sent = Sent {
-            dump,
-            told: Box::new(told),
+            job,
             untold: Untold(untold),
         };
         let (sender, thread) = match std::mem::take(&mut self.0) {
@@ -144,12 +167,25 @@ impl DumpWriter {
 fn spawn() -> io::Result<(Sender<Sent>, JoinHandle<()>)> {
     let (sender, receiver) = channel::<Sent>();
     let thread = MayBlock::spawn("verbatim-dump", move |_| {
-        // The count of its dumps, which keeps their names apart.
+        // A count that keeps its dumps' names apart.
         for (n, sent) in (0_u64..).zip(receiver) {
-            let Sent { dump, told, untold } = sent;
-            let written = write(dump, n);
-            log_written(&written);
-            told(written);
+            let Sent { job, untold } = sent;
+            match job {
+                Job::Dump(dump, told) => {
+                    let written = write(dump, n);
+                    log_written(&written);
+                    told(written);
+                }
+                Job::Rest(log, save) => {
+                    if let Err(error) = save() {
+                        log::warning!(
+                            Category::Recording,
+                            %log, %error,
+                            "the rest of a process's log was not saved; it was not recorded, or its log ends early"
+                        );
+                    }
+                }
+            }
             drop(untold);
         }
     })?;

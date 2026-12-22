@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use verbatim_core_shell_logic::ExitRead;
 use verbatim_live::core_shell::door::dump::Traced;
+use verbatim_live::core_shell::door::launch::Own;
 use verbatim_protocol::peer::end::{EndWhy, ReaderEnd};
 use verbatim_recording::dump::{DUMP_FILE, PART};
 use verbatim_recording::ids::LogId;
@@ -25,8 +26,11 @@ pub(crate) fn dumping(folder: &TempFolder) -> Dumping {
         pid: NonZeroU32::new(std::process::id()).expect("a process id"),
         generation: NonZeroU32::MIN,
     };
-    let own = Traced::new(log, Section::new(64 * 1024).expect("a section"));
-    Dumping::new(Dumps::traced(folder.to_path_buf(), Some(own)))
+    let own = Own {
+        traced: Traced::new(log, Section::new(64 * 1024).expect("a section")),
+        copier: None,
+    };
+    Dumping::new(Dumps::of(folder.to_path_buf(), None, Some(own)))
 }
 
 /// What an unlinked, untraced child leaves.

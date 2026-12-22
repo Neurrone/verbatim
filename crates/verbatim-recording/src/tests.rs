@@ -19,7 +19,7 @@ use crate::line::{
 };
 use crate::load::{LoadError, Log, load_log};
 use crate::memory::MemoryStore;
-use crate::recorder::{Appended, NumberedLine, Offered, Placed, Recorder, Sink};
+use crate::recorder::{Appended, Offered, Placed, Recorder, Sink};
 
 /// A line a sink that keeps no ring wrote; this test's sink keeps every
 /// line, so no checkpoint counts its bytes.
@@ -69,23 +69,12 @@ impl Sink for Buffer {
         outcome
     }
 
-    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
-        for line in lines {
-            self.bytes.lock().unwrap().extend_from_slice(line.text);
-        }
-        WRITTEN
-    }
-
     fn abandon(&mut self) {
         self.abandoned.store(true, Ordering::Relaxed);
     }
 
     fn window(&self) -> crate::recorder::Window {
         crate::recorder::Window::Whole
-    }
-
-    fn losses(&self) -> crate::recorder::Losses {
-        crate::recorder::Losses::Counted
     }
 }
 
@@ -187,7 +176,7 @@ fn opened(rest: Vec<Appended>) -> Vec<Step> {
 
 fn load(log: LogId, bytes: &Arc<Mutex<Vec<u8>>>) -> Result<Log, LoadError> {
     let bytes = bytes.lock().unwrap().clone();
-    load_log(log, &[(NonZeroU32::MIN, &bytes)], &empty())
+    load_log(log, &bytes, &empty())
 }
 
 /// A blob store that holds nothing, for a log that names no blob.
@@ -260,13 +249,9 @@ fn clock_line(p: LogId, th: u32) -> Line {
     line(p, th, 1, Kind::Clock(Clock { us: 1 }))
 }
 
-/// Loads `lines` as `log`'s one segment, and returns the rule it broke.
+/// Loads `lines` as `log`, and returns the rule it broke.
 fn refused(log: LogId, lines: &[Line]) -> String {
-    match load_log(
-        log,
-        &[(NonZeroU32::MIN, log_text(lines).as_bytes())],
-        &empty(),
-    ) {
+    match load_log(log, log_text(lines).as_bytes(), &empty()) {
         Err(LoadError::Rule { why, .. }) => why,
         other => panic!("not refused by a rule: {other:?}"),
     }

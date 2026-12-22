@@ -15,9 +15,7 @@ use crate::line::{
     Windows,
 };
 use crate::load::{LoadError, Log, load_log};
-use crate::recorder::{
-    Appended, Losses, NumberedLine, Offered, Placed, Recorder, Sink, Store, Window,
-};
+use crate::recorder::{Appended, Offered, Placed, Recorder, Sink, Store, Window};
 use crate::utf16::Utf16;
 
 /// A recorder whose log is kept in memory, its clock counting one
@@ -60,8 +58,7 @@ impl MemoryStore {
 }
 
 impl Store for MemoryStore {
-    /// Kept outside its log's buffer, as a recording's `blobs` folder is,
-    /// so the buffer took none of its bytes.
+    /// Kept outside its log's buffer, which took none of its bytes.
     fn put(&self, hash: Hash, _: &str, bytes: &[u8]) -> Result<u64, String> {
         if self.fails {
             return Err("the test's store refuses every store".to_owned());
@@ -79,8 +76,8 @@ impl Store for MemoryStore {
 type Bytes = Arc<Mutex<Vec<u8>>>;
 
 /// The sink: every line appended to one buffer, which keeps them all, and
-/// the window and losses it gives its recorder.
-struct Buffer(Arc<Mutex<Vec<u8>>>, Window, Losses);
+/// the window it gives its recorder.
+struct Buffer(Arc<Mutex<Vec<u8>>>, Window);
 
 impl Sink for Buffer {
     fn append(&mut self, line: Offered<'_>) -> Appended {
@@ -95,26 +92,10 @@ impl Sink for Buffer {
         }
     }
 
-    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
-        let mut bytes = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let before = bytes.len();
-        for line in lines {
-            bytes.extend_from_slice(line.text);
-        }
-        Appended::Written {
-            at: Placed::NotInRing,
-            took: u64::try_from(bytes.len().saturating_sub(before)).unwrap_or(u64::MAX),
-        }
-    }
-
     fn abandon(&mut self) {}
 
     fn window(&self) -> Window {
         self.1
-    }
-
-    fn losses(&self) -> Losses {
-        self.2
     }
 }
 
@@ -136,14 +117,6 @@ impl Sink for Tee {
         appended
     }
 
-    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
-        let appended = self.ring.append_last(lines);
-        if matches!(appended, Appended::Written { .. }) {
-            self.buffer.append_last(lines);
-        }
-        appended
-    }
-
     fn begun(&mut self) {
         self.ring.begun();
     }
@@ -154,10 +127,6 @@ impl Sink for Tee {
 
     fn window(&self) -> Window {
         self.ring.window()
-    }
-
-    fn losses(&self) -> Losses {
-        self.ring.losses()
     }
 }
 
@@ -204,27 +173,6 @@ impl Memory {
     }
 
     /// A recorder of `id`'s log, started on the calling thread, whose sink
-    /// holds every line as a recording's segments do: a line lost ends the
-    /// log ([`Losses::EndTheLog`]).
-    ///
-    /// # Errors
-    ///
-    /// The recorder could not start ([`Recorder::start`]).
-    pub fn holding_every_line(id: LogId) -> Result<Self, String> {
-        let (recorder, bytes, store) = Self::recorder(
-            id,
-            MemoryStore::default(),
-            (Window::Whole, Losses::EndTheLog),
-        )?;
-        Ok(Self {
-            recorder: Box::leak(Box::new(recorder)),
-            id,
-            bytes,
-            store,
-        })
-    }
-
-    /// A recorder of `id`'s log, started on the calling thread, whose sink
     /// gives `window`, so that a test sees checkpoints come due.
     ///
     /// # Errors
@@ -237,7 +185,7 @@ impl Memory {
     /// A recorder of `id`'s log storing into `store` through a sink of
     /// `window`.
     fn start_with(id: LogId, store: MemoryStore, window: Window) -> Result<Self, String> {
-        let (recorder, bytes, store) = Self::recorder(id, store, (window, Losses::Counted))?;
+        let (recorder, bytes, store) = Self::recorder(id, store, window)?;
         Ok(Self {
             recorder: Box::leak(Box::new(recorder)),
             id,
@@ -255,8 +203,7 @@ impl Memory {
     ///
     /// The recorder could not start, or the process has one installed.
     pub fn install(id: LogId) -> Result<Self, String> {
-        let (recorder, bytes, store) =
-            Self::recorder(id, MemoryStore::default(), (Window::Whole, Losses::Counted))?;
+        let (recorder, bytes, store) = Self::recorder(id, MemoryStore::default(), Window::Whole)?;
         let recorder = crate::recorder::install(recorder).map_err(|(_, refused)| {
             drop(refused);
             "the process has a recorder installed".to_owned()
@@ -273,12 +220,12 @@ impl Memory {
     fn recorder(
         id: LogId,
         store: MemoryStore,
-        (window, losses): (Window, Losses),
+        window: Window,
     ) -> Result<(Recorder, Bytes, MemoryStore), String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let recorder = Self::started(
             id,
-            Box::new(Buffer(Arc::clone(&bytes), window, losses)),
+            Box::new(Buffer(Arc::clone(&bytes), window)),
             Box::new(store.clone()),
             counting(),
         )?;
@@ -296,7 +243,7 @@ impl Memory {
     pub fn clocked(id: LogId, clock: crate::recorder::ClockFn) -> Result<Self, String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let store = MemoryStore::default();
-        let sink = Buffer(Arc::clone(&bytes), Window::Whole, Losses::Counted);
+        let sink = Buffer(Arc::clone(&bytes), Window::Whole);
         let recorder = Self::started(id, Box::new(sink), Box::new(store.clone()), clock)?;
         Ok(Self {
             recorder: Box::leak(Box::new(recorder)),
@@ -337,7 +284,7 @@ impl Memory {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let store = MemoryStore::default();
         let sink = Tee {
-            buffer: Buffer(Arc::clone(&bytes), Window::Whole, Losses::Counted),
+            buffer: Buffer(Arc::clone(&bytes), Window::Whole),
             ring,
         };
         let tee_store = TeeStore {
@@ -406,7 +353,7 @@ impl Memory {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        load_log(self.id, &[(NonZeroU32::MIN, &bytes)], &self.store.blobs())
+        load_log(self.id, &bytes, &self.store.blobs())
     }
 
     /// Its blob store.
@@ -431,11 +378,7 @@ impl Memory {
     ///
     /// The loader refused it.
     pub fn load_text(&self, text: &str) -> Result<Log, LoadError> {
-        load_log(
-            self.id,
-            &[(NonZeroU32::MIN, text.as_bytes())],
-            &self.store.blobs(),
-        )
+        load_log(self.id, text.as_bytes(), &self.store.blobs())
     }
 
     /// The kinds of the log's lines after its process and thread lines,

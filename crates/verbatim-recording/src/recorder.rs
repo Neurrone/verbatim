@@ -15,15 +15,12 @@
 //! Its life is `Recording`, then `Stopped` only when its sink fails, a
 //! line cannot be encoded, a count runs out, or its process quits, never
 //! left; every stop writes a `stopped` line with why, as the log's last.
-//! Every line, written or lost, takes the next number. What a line lost
-//! does is its sink's [`Losses`]: a recording's segments hold every line, so
-//! a loss there ends the log as `Failed` with why, and a writer that finds
-//! no room waits for its segment thread instead of losing its line. In a
-//! ring, lines lost are counted, and a `gap` line with their count is
+//! Every line, written or lost, takes the next number. Lines lost are
+//! counted, and a `gap` line with their count is
 //! written before the next line that is taken; a lost `gap` line is counted
 //! too, and the line it came before is then counted lost without being
 //! offered, so that no line is written whose number the loader could not
-//! work out.
+//! work out. A recording ends at a `gap` line, by its loader's rule.
 //!
 //! Threads are numbered in the order they first record. A thread names its
 //! role with [`Recorder::thread`] before it records; one that records
@@ -65,17 +62,7 @@ use verbatim_windows_calls::blob::{BlobRef, Hash};
 pub use carrying::{Carrier, GuardianLines, KeyLines, Observed, Parts, SpeechLines};
 pub use log::{Checkpoints, DueCheckpoint, Log};
 use log::{Minted, Naming, Own, SERIALS, State, Writing, unwritable};
-pub use sink::{
-    Appended, InputLine, Losses, NumberedLine, Offered, Placed, Role, Sink, Store, Window,
-};
-
-/// The bytes a [`Sink`] keeps free, after any failure, for the log's last
-/// lines: a `gap` line and the `stopped` line, whose failure text is cut
-/// to [`WHY_LIMIT`] bytes before it is escaped.
-pub const STOPPED_ROOM: usize = 2048;
-
-/// The most bytes of a failure's text a `stopped` line holds.
-pub const WHY_LIMIT: usize = 256;
+pub use sink::{Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store, Window};
 
 /// The hash a blob is stored under: SHA-256, which a collision is not
 /// considered for, by accident or by design.
@@ -586,13 +573,12 @@ impl Recorder {
     }
 
     /// Takes `count` records lost before they reached the recorder, which
-    /// a thread that may not wait dropped from `ring`, named, while it was
-    /// full. Decided under the lock by the sink's [`Losses`]: in a ring the
-    /// next line written follows a `gap` that counts them, as for lines the
-    /// sink lost; in segments the log ends as `Failed`, naming the ring.
-    pub(crate) fn lost(&self, count: NonZeroU64, ring: &'static str) {
+    /// a thread that may not wait dropped while its ring was full: the next
+    /// line written follows a `gap` that counts them, as for lines the sink
+    /// lost.
+    pub(crate) fn lost(&self, count: NonZeroU64) {
         if let Self::On(log) = self {
-            log.lost(count, ring);
+            log.lost(count);
         }
     }
 
@@ -806,7 +792,7 @@ static NOT_INSTALLED: Recorder = Recorder::Off;
 
 /// Installs `recorder` as the process's one recorder, and hands it out:
 /// the process's start (`verbatim_live::Live::start`) installs it before
-/// any thread but its log writer and its segment thread, and passes it to
+/// any thread but its log writer and its copier, and passes it to
 /// every writer, `Recorded` and the shells' neutral halves. Only [`quit`],
 /// at the process's
 /// deliberate end, and [`panicked`], from its panic hook, read it without

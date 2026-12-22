@@ -300,11 +300,7 @@ fn quit() -> Line {
 }
 
 fn loads(lines: &[Line]) {
-    let loaded = load_log(
-        READER,
-        &[(NonZeroU32::MIN, log_text(lines).as_bytes())],
-        &empty(),
-    );
+    let loaded = load_log(READER, log_text(lines).as_bytes(), &empty());
     assert!(loaded.is_ok(), "{loaded:?}");
 }
 

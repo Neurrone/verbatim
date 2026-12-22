@@ -364,7 +364,7 @@ fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
 
     let rest = saved(&file).unwrap();
     let whole = memory.log().unwrap().lines;
-    memory.recorder.lost(NonZeroU64::MIN, "a test's ring");
+    memory.recorder.lost(NonZeroU64::MIN);
     memory.recorder.clock(1);
     assert!(look(&Arc::downgrade(&copying), &mut file, PIECE).is_ok());
     assert_eq!(loaded(&file, Some(&rest)), (whole.clone(), None));
@@ -409,7 +409,7 @@ fn a_log_begun_in_mid_run_says_what_it_lacks_and_one_whose_recorder_failed_is_sh
     assert_eq!(log, [&before[..2], &written[7..]].concat());
 
     let lost = || {
-        recorder.lost(NonZeroU64::MIN, "a test's ring");
+        recorder.lost(NonZeroU64::MIN);
         recorder.clock(6);
     };
     let (log, overwritten, short) = lacks(&copied(&section, vec![Box::new(lost)]));

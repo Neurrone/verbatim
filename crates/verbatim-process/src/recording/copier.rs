@@ -1,9 +1,9 @@
 //! The copier: the thread that copies this process's ring to its file while
 //! it records (`docs/design/recording-by-copying-the-ring.md`, "When the
-//! copier looks"). Used by tests only so far.
+//! copier looks").
 //!
-//! It wakes by itself every [`EVERY`], and no writer wakes it, waits for it
-//! or shares a lock with it: it is made from the ring's words alone. It runs
+//! It wakes by itself every [`EVERY`], and once as a reader begins to end
+//! ([`Copier::wake`]). No writer wakes it, waits for it or shares a lock with it: it is made from the ring's words alone. It runs
 //! at normal priority, since below it a busy machine could starve it until the
 //! ring fills. It logs a warning or below, since an error logged in Core posts
 //! an item, whose line takes the recorder's lock. It catches no panic, so one
@@ -18,7 +18,7 @@ use std::ops::Deref;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
-use std::thread::{self, JoinHandle};
+use std::thread::{self, JoinHandle, Thread};
 use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
@@ -34,6 +34,7 @@ const EVERY: Duration = Duration::from_millis(100);
 /// finds this dropped.
 pub struct Copier<W> {
     copying: Arc<Copying<W>>,
+    thread: Thread,
 }
 
 impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
@@ -68,7 +69,17 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
                     );
                 }
             })?;
-        Ok((Self { copying }, thread))
+        let copier = Self {
+            copying,
+            thread: thread.thread().clone(),
+        };
+        Ok((copier, thread))
+    }
+
+    /// Has it look now, and waits for nothing: a reader's end, which nobody
+    /// may be left to save the ring of ("7. Crashes and hangs").
+    pub fn wake(&self) {
+        self.thread.unpark();
     }
 
     /// Why the copying ended, or `None` while it goes on: a few loads, with no
@@ -76,6 +87,12 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
     #[must_use]
     pub fn ended(&self) -> Option<Ended> {
         self.copying.ended()
+    }
+}
+
+impl<W> std::fmt::Debug for Copier<W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Copier").finish_non_exhaustive()
     }
 }
 
@@ -113,8 +130,8 @@ mod tests {
             memory.recorder.clock(us);
         }
         assert_eq!(copier.ended(), None);
+        copier.wake();
         drop(copier);
-        thread.thread().unpark();
         thread.join().unwrap();
         save_rest(&reader(), &folder, id).unwrap();
         let read = |name: String| std::fs::read(folder.join(name)).unwrap();

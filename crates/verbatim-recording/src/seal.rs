@@ -16,8 +16,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::NonZeroU64;
 
+use crate::finalize::quit;
 use crate::ids::{Dir, LogId, PipePlace};
-use crate::line::{Header, Kind, Sent, StopWhy, VideoStart};
+use crate::line::{Header, Kind, Sent, VideoStart};
 use crate::load::{Ending, Folder, Log};
 
 /// Why a recording could not be sealed.
@@ -31,8 +32,8 @@ pub enum SealError {
     SentTwice(PipePlace),
     /// A pipe message was received at one place twice.
     ReceivedTwice(PipePlace),
-    /// A message was received with no `send` line in its sender's log,
-    /// which neither lost a line nor stopped recording for a failure.
+    /// A message was received with no `send` line in its sender's log, which
+    /// holds a later one or ends with its process's quit.
     Unsent {
         /// The receiver.
         log: LogId,
@@ -109,20 +110,6 @@ fn is_end(log: LogId, at: PipePlace, sending: bool) -> bool {
     }
 }
 
-/// Whether `log` may have sent a message without its `send` line: it lost
-/// lines, or it stopped recording for a failure while its process ran on.
-fn may_have_lost_sends(log: &Log) -> bool {
-    log.lines.iter().any(|line| {
-        matches!(
-            line.line.kind,
-            Kind::Gap(_)
-                | Kind::Stopped(crate::line::Stopped {
-                    why: StopWhy::Failed(_)
-                })
-        )
-    })
-}
-
 /// Merges `folder`'s logs into one order under one header, which holds
 /// `video`, the video's start where the recording has one.
 ///
@@ -177,11 +164,11 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
                 waits.insert((index, place), send);
                 continue;
             }
-            let sender_lost = folder
-                .logs
-                .iter()
-                .any(|other| is_end(other.id, at, true) && may_have_lost_sends(other));
-            if !sender_lost {
+            // One sent after its sender's log ended, or by a process that was
+            // not recorded, lacks its `send`.
+            let later = sends.range(at..).next().map(|(later, _)| later.pipe);
+            let sender = (folder.logs.iter()).find(|other| is_end(other.id, at, true));
+            if sender.is_some_and(|sender| later == Some(at.pipe) || quit(sender)) {
                 return Err(SealError::Unsent {
                     log: log.id,
                     n: numbered.n,
@@ -227,12 +214,7 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
     let unfinalized = folder
         .logs
         .iter()
-        .filter(|log: &&Log| {
-            matches!(
-                log.ending,
-                Ending::Unfinalized { .. } | Ending::Unstored { .. }
-            )
-        })
+        .filter(|log: &&Log| log.ending == Ending::Unfinalized)
         .map(|log| log.id)
         .collect();
     Ok(Sealed {

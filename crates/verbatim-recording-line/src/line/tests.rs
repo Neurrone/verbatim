@@ -169,10 +169,9 @@ fn every_kind_reads_back_as_written() {
             lost: NonZeroU64::new(2).unwrap(),
         }),
         Kind::Stopped(Stopped { why: StopWhy::Quit }),
-        Kind::Cut(Cut::Torn(NonZeroU64::new(5).unwrap())),
-        Kind::Cut(Cut::Unstored(verbatim_windows_calls::blob::Hash::new(
-            [7; 32],
-        ))),
+        Kind::Cut(Cut {
+            why: "it ends at 8".to_owned(),
+        }),
         Kind::End(End {
             exit: Exit::Code(0xC000_0005),
         }),

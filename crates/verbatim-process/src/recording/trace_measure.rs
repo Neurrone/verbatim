@@ -43,10 +43,6 @@ fn working_set() -> usize {
         rest: [usize; 6],
     }
     #[link(name = "kernel32")]
-    #[expect(
-        clashing_extern_declarations,
-        reason = "the segments' test reads the same counters into its own record of one layout"
-    )]
     unsafe extern "system" {
         fn GetCurrentProcess() -> isize;
         fn K32GetProcessMemoryInfo(process: isize, counters: *mut MemoryCounters, size: u32)

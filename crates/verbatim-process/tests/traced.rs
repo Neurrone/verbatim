@@ -85,8 +85,8 @@ fn inherited() -> Option<verbatim_process::recording::trace::InheritedSection> {
         .skip(1)
         .collect();
     match Recording::take(line).expect("the line's recording").0 {
-        Recording::Traced { section } => Some(section),
-        Recording::Recorded { .. } | Recording::Off => None,
+        Recording::Traced { section, .. } => Some(section),
+        Recording::Off => None,
     }
 }
 
@@ -99,6 +99,7 @@ fn child_line(name: &str, section: &Section) -> OsString {
     line.push(
         Recording::Traced {
             section: SectionValue::of(section),
+            folder: None,
         }
         .arguments(),
     );
@@ -203,7 +204,7 @@ fn traced(steps: u64) -> (Log, Dumped, Vec<Slot>) {
     );
     let copied = copy(view.words());
     let written = std::fs::read(&out).unwrap();
-    let written = load_log(LOG, &[(NonZeroU32::MIN, &written)], &blobs).unwrap();
+    let written = load_log(LOG, &written, &blobs).unwrap();
     let dumped = load_dump(LOG, &copied.bytes()).unwrap();
     let slots = parse_slots(&copied).unwrap();
     assert_eq!(slots.rejected, None);
@@ -332,7 +333,7 @@ fn a_dump_holds_an_ended_child_s_ring_and_its_panicking_input_beside_it() {
         })
         .collect();
     let memory = std::fs::read(&out).unwrap();
-    let memory = load_log(LOG, &[(NonZeroU32::MIN, &memory)], &blobs).unwrap();
+    let memory = load_log(LOG, &memory, &blobs).unwrap();
     let image = std::fs::read(path.join(ring_file(LOG))).unwrap();
     let Dumped::FromStart(log) = load_dump(LOG, &image).unwrap() else {
         panic!("an unwrapped ring replays from its start");
@@ -365,7 +366,10 @@ fn child_starts_traced() {
         return;
     };
     let _recorder = start(
-        Recording::Traced { section },
+        Recording::Traced {
+            section,
+            folder: None,
+        },
         LOG,
         Build {
             commit: "traced",
@@ -445,4 +449,62 @@ fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
         thread.role,
         verbatim_recording::line::ThreadRole::Named("traced child".to_owned())
     );
+}
+
+/// The child whose copier is stuck: it copies its ring into its standard
+/// output, a pipe nobody reads, writes lines until the ring has overrun it,
+/// and ends its process as a reader does. Run alone, it does nothing.
+#[test]
+#[ignore = "run by the test below as its child"]
+fn child_ends_with_its_copier_stuck() {
+    use std::os::windows::io::AsHandle as _;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU64;
+    use verbatim_recording::copying::{Copying, copy};
+    use verbatim_recording::ring::RingReader;
+
+    if argument("stuck").is_none() {
+        return;
+    }
+    let words: Arc<[AtomicU64]> = (0..SECTION_BYTES / 8).map(|_| AtomicU64::new(0)).collect();
+    let (sink, store) = ring(Arc::clone(&words), SLOT_BYTES).unwrap();
+    let memory = Memory::teeing(LOG, Box::new(sink), Box::new(store)).unwrap();
+    let copying = Arc::new(Copying::from_newest(RingReader::of(words).unwrap()));
+    let copied = Arc::clone(&copying);
+    std::thread::spawn(move || {
+        let out = std::io::stdout().as_handle().try_clone_to_owned();
+        copy(copied, || out.map(std::fs::File::from), || {})
+    });
+    while copying.ended().is_none() {
+        memory.recorder.clock(1);
+    }
+    verbatim_process::child::end_without_detach(7);
+}
+
+/// A process whose copier is blocked in a write ends at once: nothing of ours
+/// waits for the copier, and its write goes with the process.
+#[test]
+fn a_process_ends_while_its_copiers_write_is_blocked() {
+    use std::os::windows::io::AsRawHandle as _;
+    use std::process::{Command, Stdio};
+    use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::WaitForSingleObject;
+
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["stuck=1", "child_ends_with_its_copier_stuck"])
+        .args(["--exact", "--ignored", "--nocapture", "--test-threads=1"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Held unread until the child has ended.
+    let unread = child.stdout.take();
+    #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
+    // SAFETY: the child's process handle, open while `child` lives.
+    let waited = unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), 10_000) };
+    if waited != WAIT_OBJECT_0 {
+        child.kill().unwrap();
+        panic!("the child did not end");
+    }
+    drop(unread);
+    assert_eq!(child.wait().unwrap().code(), Some(7));
 }

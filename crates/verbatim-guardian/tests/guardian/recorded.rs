@@ -10,7 +10,7 @@ use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::closes::closes;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Exit, Kind, Sent, Take, Typed};
-use verbatim_recording::load::{Ending, Folder, Log};
+use verbatim_recording::load::{Ending, Folder, Log, Numbered};
 use verbatim_recording::threads;
 use verbatim_recording_db::{DATABASE, files, load};
 use verbatim_scenario_replay::whole::{Checked, check};
@@ -56,8 +56,10 @@ const CRASHED: u32 = 0xC000_0005;
 /// threads end with says so too: a reader ended its loops first, its root by
 /// Core's end of the pipe and every other told to; and a process that was killed
 /// or crashed ended none. None where its exit says neither: that of a reader
-/// Core did not live to read, or one that Core's crash cut in a frame.
-fn ended_its_loops(log: &Log) -> Option<bool> {
+/// Core did not live to read, or one that Core's crash cut in a frame. The last
+/// of what a reader left `alone` ended with may be missing, since its Core
+/// crashed, and nobody saves what a reader writes after its last look.
+fn ended_its_loops(log: &Log, alone: bool) -> Option<bool> {
     let mut ends = closes(log);
     let Ending::Finalized { exit } = log.ending else {
         panic!("{} has no end: {:?}", log.id, log.ending);
@@ -75,15 +77,28 @@ fn ended_its_loops(log: &Log) -> Option<bool> {
         assert_eq!(ends[threads::CORE], ["Exit", "Quit"]);
         return Some(true);
     }
-    assert_eq!(
-        ends[threads::MAIN],
-        [
-            "PipeEnded",
-            r#"Reader { code: 0, why: "PipeEnded" }"#,
-            "Quit"
-        ]
-    );
-    ends.remove(threads::MAIN);
+    let whole = [
+        "PipeEnded",
+        r#"Reader { code: 0, why: "PipeEnded" }"#,
+        "Quit",
+    ];
+    let main = ends.remove(threads::MAIN).unwrap_or_default();
+    if alone {
+        let begins = |ends: &[String], all: &[&str]| {
+            ends.len() <= all.len() && ends.iter().zip(all).all(|(end, one)| end == one)
+        };
+        let theirs = ends.values().all(|ends| begins(ends, &["Ended"]));
+        assert!(begins(&main, &whole) && theirs, "{main:?} {ends:?}");
+        return Some(true);
+    }
+    let last: Vec<_> = log
+        .lines
+        .iter()
+        .rev()
+        .take(4)
+        .map(|line| (line.n, &line.line))
+        .collect();
+    assert_eq!(main, whole, "{}: {last:#?}", log.id);
     assert!(
         ends.contains_key(threads::REGISTRATIONS) && ends.values().all(|end| end == &["Ended"]),
         "{}: {ends:?}",
@@ -97,8 +112,20 @@ fn ended_its_loops(log: &Log) -> Option<bool> {
 /// [`ended_its_loops`] holds it to.
 fn ended(whole: &Folder, is: fn(&LogId) -> bool) -> (usize, usize) {
     let logs = whole.logs.iter().filter(|log| is(&log.id));
-    let (clean, cut): (Vec<bool>, Vec<bool>) =
-        logs.filter_map(ended_its_loops).partition(|clean| *clean);
+    let alone = |log: &&Log| {
+        let LogId::Reader { generation, .. } = log.id else {
+            return false;
+        };
+        let its = |id: &LogId| matches!(id, LogId::Core { generation: n, .. } if *n == generation);
+        let core = whole.logs.iter().find(|core| its(&core.id));
+        core.expect("its Core's log").ending
+            != Ending::Finalized {
+                exit: Exit::Code(0),
+            }
+    };
+    let (clean, cut): (Vec<bool>, Vec<bool>) = logs
+        .filter_map(|log| ended_its_loops(log, alone(&log)))
+        .partition(|clean| *clean);
     (clean.len(), cut.len())
 }
 
@@ -108,6 +135,23 @@ const fn is_core(id: &LogId) -> bool {
 
 const fn is_reader(id: &LogId) -> bool {
     matches!(id, LogId::Reader { .. })
+}
+
+/// `log` begins with its process line and then its starting thread's, the main
+/// thread's, before any other thread's line, and holds other threads' too.
+fn begins_with_its_main_thread(log: &Log) {
+    let [process, thread, rest @ ..] = log.lines.as_slice() else {
+        panic!("two lines at least: {:#?}", log.lines);
+    };
+    let (process, thread) = (&process.line, &thread.line);
+    assert!(matches!(process.kind, Kind::Process(_)), "{process:?}");
+    let Kind::Thread(start) = &thread.kind else {
+        panic!("the starting thread's line second: {thread:?}");
+    };
+    assert_eq!(start.name.as_deref(), Some(threads::MAIN), "{start:?}");
+    assert_eq!(process.th, thread.th, "the starting thread's");
+    let other = |line: &Numbered| line.line.th != thread.th;
+    assert!(rest.iter().any(other), "no other thread records");
 }
 
 /// Every generation `whole` holds passes every check, and they are
@@ -244,7 +288,7 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
             ..
         } = log.id
         {
-            assert_eq!(ended_its_loops(log), Some(false), "{}", log.id);
+            assert_eq!(ended_its_loops(log, false), Some(false), "{}", log.id);
             let root = &closes(log)[threads::MAIN];
             assert_eq!(root, &["a panic caught by start fault"], "{}", log.id);
         }
@@ -311,6 +355,9 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
         (known, 0),
         "a quit ends every reader's loops"
     );
+    for reader in whole.logs.iter().filter(|log| is_reader(&log.id)) {
+        begins_with_its_main_thread(reader);
+    }
     let core = whole.logs.iter().find(|log| is_core(&log.id));
     let mut quit = quit_of(core.expect("Core's log"));
     let cut = quit

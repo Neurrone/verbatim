@@ -70,17 +70,9 @@ pub trait KeyLines {
     fn key(&self, record: impl FnOnce() -> Result<KeyRecord, serde_json::Error>);
 
     /// Takes `count` records the hook dropped while their ring was full
-    /// ([`Recorder::lost`]): a `gap` in a ring, the log's end in segments.
+    /// ([`Recorder::lost`]).
     fn lost(&self, count: NonZeroU64);
 }
-
-/// The ring the keyboard hook's records cross, as a log ended by its loss
-/// names it.
-const KEY_RING: &str = "the keyboard hook's records";
-
-/// The ring the audio thread's passes cross, as a log ended by its loss
-/// names it.
-const PASS_RING: &str = "the audio thread's passes";
 
 impl KeyLines for Carrier<carrier::Keys> {
     fn key(&self, record: impl FnOnce() -> Result<KeyRecord, serde_json::Error>) {
@@ -88,7 +80,7 @@ impl KeyLines for Carrier<carrier::Keys> {
     }
 
     fn lost(&self, count: NonZeroU64) {
-        self.recorder(&Own(())).lost(count, KEY_RING);
+        self.recorder(&Own(())).lost(count);
     }
 }
 
@@ -99,8 +91,7 @@ pub trait SpeechLines {
     fn observe(&self, line: impl FnOnce() -> Result<Observed, serde_json::Error>);
 
     /// Takes `count` records the audio thread dropped while their ring was
-    /// full ([`Recorder::lost`]): a `gap` in a ring, the log's end in
-    /// segments.
+    /// full ([`Recorder::lost`]).
     fn lost(&self, count: NonZeroU64);
 }
 
@@ -111,7 +102,7 @@ impl SpeechLines for Carrier<carrier::Speech> {
     }
 
     fn lost(&self, count: NonZeroU64) {
-        self.recorder(&Own(())).lost(count, PASS_RING);
+        self.recorder(&Own(())).lost(count);
     }
 }
 

@@ -19,7 +19,7 @@
 //!   mark of a thread that releases no COM object.
 //! - [`duplication`]: Desktop Duplication of the screen, for a video.
 //! - [`machine`]: the Windows a recording is made on.
-//! - [`segment`]: a recording's memory-mapped segment files.
+//! - [`rename`]: a rename that replaces nothing.
 //! - [`section`]: a section a parent shares with its child: the Core
 //!   page and each process's ring.
 //! - [`token`]: a recording's token of a finalizer.
@@ -60,8 +60,8 @@ pub mod keyboard;
 pub mod machine;
 pub mod process;
 pub mod provider;
+pub mod rename;
 pub mod section;
-pub mod segment;
 pub mod threads;
 pub mod token;
 pub mod window;

@@ -1,9 +1,9 @@
-//! The recorder's tests: where its counts run out, a failure's text, and
-//! its checkpoints' count and root part.
+//! The recorder's tests: where its counts run out, and its checkpoints'
+//! count and root part.
 
 use std::num::NonZeroU32;
 
-use super::log::{Lost, THREADS, cut_why, give, lose, next_thread};
+use super::log::{THREADS, give, lose, next_thread};
 use super::*;
 
 /// A sink that takes every line.
@@ -17,24 +17,10 @@ impl Sink for Taking {
         }
     }
 
-    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
-        Appended::Written {
-            at: Placed::NotInRing,
-            took: lines
-                .iter()
-                .map(|line| u64::try_from(line.text.len()).unwrap())
-                .sum(),
-        }
-    }
-
     fn abandon(&mut self) {}
 
     fn window(&self) -> Window {
         Window::Whole
-    }
-
-    fn losses(&self) -> Losses {
-        Losses::Counted
     }
 }
 
@@ -73,10 +59,7 @@ fn a_line_past_the_last_number_stops_recording() {
         give(&mut writing, "x\n", Role::Other),
         Err(StopWhy::Failed(_))
     ));
-    assert!(matches!(
-        lose(&mut writing, Lost::Sink),
-        Err(StopWhy::Failed(_))
-    ));
+    assert!(matches!(lose(&mut writing), Err(StopWhy::Failed(_))));
 }
 
 #[test]
@@ -112,19 +95,6 @@ fn an_object_past_the_last_id_is_refused() {
     });
     assert!(matches!(log.next_object(), Minted::Next(thread, _) if thread == number));
     assert!(matches!(log.next_object(), Minted::Full));
-}
-
-#[test]
-fn a_failure_text_is_cut_at_a_character_edge() {
-    let long = "é".repeat(WHY_LIMIT);
-    let StopWhy::Failed(cut) = cut_why(&StopWhy::Failed(long)) else {
-        panic!("a failure stays a failure");
-    };
-    assert_eq!(cut.len(), WHY_LIMIT);
-    assert_eq!(
-        cut_why(&StopWhy::Failed("short".to_owned())),
-        StopWhy::Failed("short".to_owned())
-    );
 }
 
 /// A Core log in memory whose sink's window is `bytes`.

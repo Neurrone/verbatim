@@ -1,29 +1,30 @@
 //! A process's recorder, started once, before any thread but its log's
-//! writer and its segment thread, over the one sink its [`Recording`]
-//! chooses: its first segment and the sink over it when recorded, its
-//! ring in the section it inherited when traced (`docs/design/trace.md`),
-//! or none; then the header, the `process` line and the starting thread's
-//! line, and the install every writer reads.
+//! writer, over its ring in the section it inherited
+//! (`docs/design/trace.md`), or none: the header, the `process` line and the
+//! starting thread's line, and the install every writer reads; then, in a
+//! recorded run, the copier of that ring ([`super::copier`]).
 
+use std::ops::Deref;
 use std::os::windows::ffi::OsStrExt as _;
 use std::path::Path;
+use std::sync::atomic::AtomicU64;
 
 use crate::run::{ProcessRead, read_process, this_process};
 use verbatim_log::{self as log, Category};
+use verbatim_recording::copying::LOGS;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
 };
 use verbatim_recording::recorder::{self, Recorder, Sink, Store};
-use verbatim_recording::ring::{SLOT_BYTES, ring};
+use verbatim_recording::ring::{RingReader, SLOT_BYTES, ring};
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
 use verbatim_win32::machine::windows_facts;
-use verbatim_win32::segment::{self, NewSegment};
+use verbatim_win32::section::View;
 
 use super::args::Recording;
-use super::segments::{SegmentNames, Segments};
-use super::store::BlobFolder;
+use super::copier::Copier;
 use super::trace::{InheritedSection, Traced};
 
 /// The build a header names, given by the executable, whose build script
@@ -61,138 +62,83 @@ pub struct Starting {
     pub start: Start<Vec<u8>>,
 }
 
+/// What this process keeps of its own ring for its life.
+#[derive(Debug)]
+pub struct Own {
+    /// Its section, for the dumps of a process that copies its own: Core's
+    /// shell.
+    pub traced: Traced,
+    /// Its copier, where it records and its copying began; dropping it ends
+    /// the copying.
+    pub copier: Option<Copier<View>>,
+}
+
 /// Starts and installs the recorder of `id`'s log as `recording`, chosen
-/// once from the process's command line, says, and hands it out. A process whose recorder cannot start runs unrecorded with
-/// `Recorder::off()` installed, and logs why: as a warning, or as a defect
-/// when a recording's first segment's name exists already, which only a
-/// naming defect makes (limit 21).
+/// once from the process's command line, says, its copier too, and hands it
+/// out with what the process keeps of its ring. A process whose recorder cannot
+/// start runs unrecorded with `Recorder::off()` installed, and logs why as a
+/// warning; so does one whose copier cannot, with its trace alone.
 #[must_use]
 pub fn start(
     recording: Recording<InheritedSection>,
     id: LogId,
     build: Build,
     starting: Starting,
-) -> &'static Recorder {
-    start_keeping(recording, id, build, starting).0
-}
-
-/// Starts the recorder as [`start`] does, and hands out its own section
-/// too when its ring began there, for the dumps of a process that copies
-/// its own section: Core's shell.
-#[must_use]
-pub fn start_keeping(
-    recording: Recording<InheritedSection>,
-    id: LogId,
-    build: Build,
-    starting: Starting,
-) -> (&'static Recorder, Option<Traced>) {
-    match recording {
-        Recording::Recorded { folder } => (start_recorded(&folder, id, build, starting), None),
-        Recording::Traced { section } => start_traced(section, id, build, starting),
-        Recording::Off => (install_off(), None),
-    }
-}
-
-/// Starts the recorder over the ring in `section`, which this process
-/// inherited. Its view is the ring's for the process's life; the section
-/// is handed out for the process's dumps.
-fn start_traced(
-    section: InheritedSection,
-    id: LogId,
-    build: Build,
-    starting: Starting,
-) -> (&'static Recorder, Option<Traced>) {
-    let begun = section
-        .take()
-        .and_then(|section| Ok((section.map()?, section)))
-        .map_err(|error| format!("its trace's section could not be mapped: {error}"))
-        .and_then(|(view, section)| Ok((ring(view, SLOT_BYTES)?, section)));
-    match begun {
-        Ok(((sink, store), section)) => {
-            let recorder = begin(Box::new(sink), Box::new(store), id, build, starting);
-            let own = recorder.id().is_some().then(|| Traced::new(id, section));
-            (recorder, own)
-        }
-        Err(why) => (unrecorded(&why), None),
-    }
-}
-
-/// Creates the first segment of `id`'s log in `folder`, then starts and
-/// installs the recorder over it.
-fn start_recorded(folder: &Path, id: LogId, build: Build, starting: Starting) -> &'static Recorder {
-    let names = SegmentNames {
-        folder: folder.to_owned(),
-        id,
+) -> (&'static Recorder, Option<Own>) {
+    let Recording::Traced { section, folder } = recording else {
+        return (install_off(), None);
     };
-    let path = names.path(std::num::NonZeroU32::MIN);
-    match segment::create_new(&path) {
-        Ok(first) => start_over(first, names, build, starting),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-            log::defect!(
-                Category::Recording,
-                path = %path.display(),
-                "this process's first segment exists already; it runs unrecorded"
-            );
-            install_off()
-        }
+    let section = match section.take() {
+        Ok(section) => section,
         Err(error) => {
-            log::warning!(Category::Recording, path = %path.display(), %error,
-                "this process's first segment could not be created; it runs unrecorded");
-            install_off()
-        }
-    }
-}
-
-/// Starts and installs the recorder over `first`, the log's first segment,
-/// created already: the guardian's take, and hands it out. On a failure
-/// `first` is deleted, `Recorder::off()` is installed and why is logged at
-/// warn.
-#[must_use]
-pub fn start_over(
-    first: NewSegment,
-    names: SegmentNames,
-    build: Build,
-    starting: Starting,
-) -> &'static Recorder {
-    let id = names.id;
-    let store = BlobFolder::new(names.folder.join(verbatim_recording::load::BLOBS));
-    let Starting {
-        role,
-        apartment,
-        start,
-    } = starting;
-    let begun = header(build).and_then(|header| Ok((header, process_start(start)?)));
-    let (header, process) = match begun {
-        Ok(begun) => begun,
-        Err(why) => {
-            if let Err(error) = first.delete() {
-                log::warning!(
-                    Category::Recording,
-                    %error, "an unused first segment could not be deleted"
-                );
-            }
-            return unrecorded(&why);
+            let why = format!("its trace's section could not be taken: {error}");
+            return (unrecorded(&why), None);
         }
     };
-    // `Segments::start` deletes `first` when it fails, and `Recorder::start`
-    // abandons the sink, whose drop deletes it.
-    let started = Segments::start(first, names)
-        .map_err(|error| error.0)
-        .and_then(|sink| {
-            Recorder::start(
-                Box::new(sink),
-                Box::new(store),
-                id,
-                &header,
-                process,
-                thread_start(role, apartment),
-                Box::new(crate::clock::now_us),
-            )
-        });
-    match started {
-        Ok(recording) => installed(recording),
-        Err(why) => unrecorded(&why),
-    }
+    let view = || {
+        (section.map()).map_err(|error| format!("its trace's section could not be mapped: {error}"))
+    };
+    let (recorder, copier) = start_over(view, folder.as_deref(), id, build, starting);
+    let own = recorder.id().is_some().then(|| Own {
+        traced: Traced::new(id, section),
+        copier,
+    });
+    (recorder, own)
+}
+
+/// Starts and installs the recorder over the ring in the memory each `view`
+/// is one of, held for the process's life, and where `folder` names a
+/// recording's, the copier of that ring: nothing but the start's own lines is
+/// written before, so the file holds everything from the first line. A section
+/// ([`start`]), or the guardian's own memory.
+pub fn start_over<W>(
+    view: impl Fn() -> Result<W, String>,
+    folder: Option<&Path>,
+    id: LogId,
+    build: Build,
+    starting: Starting,
+) -> (&'static Recorder, Option<Copier<W>>)
+where
+    W: Deref<Target = [AtomicU64]> + AsRef<[AtomicU64]> + Send + Sync + 'static,
+{
+    let recorder = match view().and_then(|view| ring(view, SLOT_BYTES)) {
+        Ok((sink, store)) => begin(Box::new(sink), Box::new(store), id, build, starting),
+        Err(why) => return (unrecorded(&why), None),
+    };
+    let Some(folder) = folder.filter(|_| recorder.id().is_some()) else {
+        return (recorder, None);
+    };
+    let copier = view().and_then(RingReader::of).and_then(|ring| {
+        Copier::start(ring, &folder.join(LOGS), id).map_err(|error| error.to_string())
+    });
+    let copier = copier.map_err(|why| {
+        log::warning!(
+            Category::Recording,
+            why,
+            "this process's copier cannot start; it runs unrecorded"
+        );
+    });
+    (recorder, copier.ok())
 }
 
 /// Starts and installs the recorder over `sink` and `store`, made already:

@@ -1,4 +1,4 @@
-//! A traced run's sections and dumps folder (`docs/design/trace.md`,
+//! The sections that hold the processes' rings, and the dumps folder (`docs/design/trace.md`,
 //! "1. Rings" and "4. Dumps"): the parent makes each child's section
 //! ([`section`]), of [`RING_BYTES`] or a debug build's
 //! [`TEST_RING_BYTES`], and writes its [`SectionValue`] on the child's
@@ -6,7 +6,8 @@
 //! [`InheritedSection`], which it takes once ([`InheritedSection::take`]),
 //! and its recorder writes its ring there ([`super::start::start`]). The guardian hands Core the one dumps folder
 //! with [`DUMPS`]. A parent keeps each traced section it made as a
-//! [`Traced`], which a dump ([`super::dump`]) copies.
+//! [`Traced`], which a dump ([`super::dump`]) copies, and whose rest it saves in
+//! a recorded run.
 
 use std::ffi::OsString;
 use std::io;
@@ -14,7 +15,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
+use verbatim_recording::copying::{LOGS, save_rest};
 use verbatim_recording::ids::LogId;
+use verbatim_recording::ring::RingReader;
 use verbatim_win32::section::Section;
 
 use crate::arguments::quote;
@@ -101,7 +104,7 @@ impl SectionValue {
 
     /// A value no section's, for a test of the line.
     #[cfg(test)]
-    pub(super) const fn raw(value: usize) -> Self {
+    pub(crate) const fn raw(value: usize) -> Self {
         Self(value)
     }
 
@@ -129,7 +132,7 @@ pub struct InheritedSection(usize);
 impl InheritedSection {
     /// The section `value` names, as the parse of this process's own line
     /// read it.
-    pub(super) const fn named(value: usize) -> Self {
+    pub(crate) const fn named(value: usize) -> Self {
         Self(value)
     }
 
@@ -178,5 +181,16 @@ impl Traced {
     #[must_use]
     pub fn section(&self) -> &Section {
         &self.0.1
+    }
+
+    /// Saves what the recording in `folder` lacks of the ring
+    /// ([`save_rest`]).
+    ///
+    /// # Errors
+    ///
+    /// The section cannot be mapped or holds no ring, or as [`save_rest`].
+    pub fn save_rest(&self, folder: &Path) -> io::Result<()> {
+        let ring = RingReader::of(self.section().map()?).map_err(io::Error::other)?;
+        save_rest(&ring, &folder.join(LOGS), self.log())
     }
 }

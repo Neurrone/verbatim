@@ -12,6 +12,7 @@ use verbatim_model::{Origin, Pid};
 use verbatim_process::arguments::OutpostOptions;
 use verbatim_process::arguments::rewrite::{Inherited, ListenerLine, OutpostLine};
 use verbatim_process::log::ProcessName;
+use verbatim_process::recording::copier::Copier;
 use verbatim_process::recording::start::{Build, Starting};
 use verbatim_process::report_error;
 use verbatim_process::start_fault::{self, Taker};
@@ -19,6 +20,7 @@ use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_recording::line::Apartment;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::Start;
+use verbatim_win32::section::View;
 
 use super::shell::{start_failed, start_log};
 use crate::Live;
@@ -34,6 +36,8 @@ pub struct Started {
     pub(crate) pipes: (OwnedHandle, OwnedHandle),
     /// The process's recorder.
     pub(crate) recorder: &'static Recorder,
+    /// The copier of its ring, where it records.
+    pub(crate) copier: Option<Copier<View>>,
     /// What the reader's traces begin with.
     pub(crate) origin: Origin,
     /// A test's start fault.
@@ -52,6 +56,7 @@ impl Started {
         Self {
             pipes,
             recorder: verbatim_recording::recorder::unrecorded(),
+            copier: None,
             origin,
             fault: StartFault::None,
         }
@@ -111,7 +116,7 @@ pub fn outpost(commit: &'static str) -> (Runs, Started) {
         "verbatim-outpost-rewrite is started by Verbatim ({refused}). Usage:\n  \
          verbatim-outpost-rewrite --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
          [--classic-uia] \
-         [--recording-folder <folder>]",
+         [--trace <handle> [--recording-folder <folder>]]",
         commit,
         |line| Start::Outpost {
             remote_operations: line.options.remote_operations,
@@ -129,7 +134,7 @@ pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
         "verbatim-listener-rewrite is started by Verbatim ({refused}). Usage:\n  \
          verbatim-listener-rewrite --pipe-in <handle> --pipe-out <handle> --generation <core>.<reader> \
          [--ignore-pids <pid,pid>] \
-         [--recording-folder <folder>]",
+         [--trace <handle> [--recording-folder <folder>]]",
         commit,
         |line| Start::Listener {
             ignored: line.ignored.clone(),
@@ -269,7 +274,7 @@ where
             start_failed();
         }
     };
-    let recorder = Live::start(
+    let (recorder, own) = Live::start(
         &line,
         recording,
         Build {
@@ -288,6 +293,7 @@ where
     let started = Started {
         pipes,
         recorder,
+        copier: own.and_then(|own| own.copier),
         origin,
         fault,
     };

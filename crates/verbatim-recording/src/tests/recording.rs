@@ -89,7 +89,7 @@ fn a_recorded_process_reads_back_whole_and_in_order() {
             (13, "stopped"),
         ]
     );
-    assert_eq!(log.ending, Ending::Unfinalized { torn: None });
+    assert_eq!(log.ending, Ending::Unfinalized);
     let line = |n: usize| &log.lines[n - 1].line;
     assert_eq!(
         line(7).kind,
@@ -670,9 +670,7 @@ fn a_counted_loss_and_an_unwritable_observation_are_written() {
     })
     .unwrap();
     memory.recorder.input();
-    memory
-        .recorder
-        .lost(NonZeroU64::new(3).unwrap(), "a test's ring");
+    memory.recorder.lost(NonZeroU64::new(3).unwrap());
     memory.recorder.clock(7);
     let unwritable = serde_json::from_str::<u8>("not json").unwrap_err();
     Carrier::of(memory.recorder).observe(|| Err(unwritable));
@@ -691,30 +689,4 @@ fn a_counted_loss_and_an_unwritable_observation_are_written() {
         memory.recorder.stopped(),
         Some(StopWhy::Failed(_))
     ));
-}
-
-/// In a log whose sink holds every line, as a recording's segments do,
-/// records a ring dropped end the log as `Failed`, naming the ring, where a
-/// ring's log counts them in a `gap` and goes on.
-#[test]
-fn a_loss_ends_a_log_that_holds_every_line_naming_its_ring() {
-    let memory = crate::memory::Memory::holding_every_line(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .unwrap();
-    memory.recorder.input();
-    memory
-        .recorder
-        .lost(NonZeroU64::new(3).unwrap(), "a test's ring");
-    memory.recorder.clock(7);
-    let written = memory.written().unwrap();
-    let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
-    assert_eq!(kinds, ["take", "stopped"], "{written:?}");
-    assert!(
-        written[1]
-            .1
-            .contains("a test's ring dropped 3 record(s), its ring full"),
-        "{written:?}"
-    );
 }

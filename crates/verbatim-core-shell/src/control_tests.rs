@@ -582,13 +582,17 @@ fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
 #[test]
 fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
     let folder = verbatim_test_temp::TempFolder::new("control-dump-drain");
-    let own = verbatim_live::core_shell::door::dump::Traced::new(
+    let traced = verbatim_live::core_shell::door::dump::Traced::new(
         verbatim_recording::ids::LogId::Core {
             pid: std::num::NonZeroU32::new(std::process::id()).expect("a process id"),
             generation: std::num::NonZeroU32::MIN,
         },
         verbatim_win32::section::Section::new(64 * 1024).expect("a section"),
     );
+    let own = verbatim_live::core_shell::door::launch::Own {
+        traced,
+        copier: None,
+    };
     let (tell, told) = std::sync::mpsc::channel();
     let noted = Noted::default();
     let devices = Noting(
@@ -598,7 +602,7 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
         ExitSound::Heard,
     );
     let pipe = test_pipe();
-    let dumps = Dumps::traced(folder.to_path_buf(), Some(own));
+    let dumps = Dumps::of(folder.to_path_buf(), None, Some(own));
     let mut shell = start_with(&pipe, dumps, |_, _| Ok(devices)).expect("the shell starts");
     let reducer = reducer();
     let client = std::thread::spawn(move || {

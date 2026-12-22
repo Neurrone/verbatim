@@ -1,4 +1,4 @@
-//! A process's ring: the [`Sink`] and [`Store`] of a traced run, over a
+//! A process's ring: its [`Sink`] and [`Store`], over a
 //! slice of `AtomicU64` that a section shared with the process's parent
 //! maps, so that the parent can copy the process's newest lines after it
 //! died.
@@ -41,7 +41,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::blob::Hash;
 use crate::recorder::{
-    Appended, InputLine, Losses, NumberedLine, Offered, Placed, Role, Sink, Store, Window,
+    Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store, Window,
 };
 
 pub(crate) use image::{Frame, FrameKind, Window as FrameWindow, parse, run};
@@ -308,21 +308,6 @@ impl<W: AsRef<[AtomicU64]> + Send> Sink for RingSink<W> {
         }
     }
 
-    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
-        let mut writer = self.writer();
-        let mut last = Appended::Written {
-            at: Placed::NotInRing,
-            took: 0,
-        };
-        for line in lines {
-            last = writer.line(*line);
-            if !matches!(last, Appended::Written { .. }) {
-                break;
-            }
-        }
-        last
-    }
-
     fn begun(&mut self) {
         let mut writer = self.writer();
         let Phase::Starting { end, .. } = writer.phase else {
@@ -357,11 +342,6 @@ impl<W: AsRef<[AtomicU64]> + Send> Sink for RingSink<W> {
             .unwrap_or(u64::MAX)
             .saturating_mul(8);
         NonZeroU64::new(bytes).map_or(Window::Whole, Window::Bytes)
-    }
-
-    /// A ring is a window, lapped all the same, so a loss is a `gap`.
-    fn losses(&self) -> Losses {
-        Losses::Counted
     }
 }
 

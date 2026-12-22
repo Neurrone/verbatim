@@ -32,6 +32,7 @@ use verbatim_process::child::end_without_detach;
 use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, framed};
 use verbatim_process::log;
 use verbatim_process::panics::catching;
+use verbatim_process::recording::copier::Copier;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{PortReader, Reading as PortReading};
 use verbatim_protocol::peer::Time;
@@ -46,6 +47,7 @@ use verbatim_reader_rules_rewrite::shell::{
     self as neutral, Ending, Item, Link, PanickedOn, Reading, Root, SentPlaces, Unsent, Waits, Woke,
 };
 use verbatim_reader_rules_rewrite::win_event::DesktopHook;
+use verbatim_win32::section::View;
 use verbatim_win32::threads::Mta;
 use verbatim_windows_calls::api::{FailedWrite, Frames, Hands, LiveTurns, Sends, Untaken};
 use verbatim_windows_calls::json::Body;
@@ -277,6 +279,8 @@ struct Shell<S: Served> {
     unsent: Vec<Posted<S>>,
     /// The process's recorder, handed out by its start.
     recorder: &'static Recorder,
+    /// The copier of its ring, where it records.
+    copier: Option<Copier<View>>,
     /// The main thread's membership of the apartment, held for its life.
     _mta: Mta,
     runs: Runs,
@@ -289,6 +293,7 @@ impl<S: Served> Shell<S> {
         let Started {
             pipes: (commands, messages),
             recorder,
+            copier,
             origin,
             fault,
         } = started;
@@ -331,6 +336,7 @@ impl<S: Served> Shell<S> {
             ended: Vec::new(),
             unsent: Vec::new(),
             recorder,
+            copier,
             process: Process {
                 hearing,
                 registering,
@@ -484,6 +490,11 @@ impl<S: Served> Shell<S> {
             Some(turns) => turns.over(&over),
             None => Carrier::<carrier::Start>::of(self.recorder).over(&over),
         };
+        // Nobody saves the rest of a reader whose Core has crashed, so its
+        // copier is woken now rather than when its next look is due.
+        if let Some(copier) = &self.copier {
+            copier.wake();
+        }
         #[cfg(test)]
         assert!(
             !verbatim_faults::hit(verbatim_faults::Fault::ReaderEndPanics, &()),

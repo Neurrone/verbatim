@@ -49,11 +49,10 @@ use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_gui::LoopEnd;
 use verbatim_live::Live;
-use verbatim_live::core_shell::door::dump::Traced;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
 use verbatim_live::core_shell::door::guardian::{GuardianLink, error_reporting};
 use verbatim_live::core_shell::door::launch::{CoreRecording, GenerationRecording, Refused};
-use verbatim_live::core_shell::door::launch::{DUMPS, GENERATION, OutpostOptions};
+use verbatim_live::core_shell::door::launch::{DUMPS, GENERATION, OutpostOptions, Own};
 use verbatim_live::core_shell::door::launch::{InheritedSection, Recording, set_once};
 use verbatim_live::core_shell::door::panics::{self, Panicked, Policy};
 use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
@@ -128,8 +127,9 @@ fn main() -> ExitCode {
     };
     let name = log::ProcessName::core(arguments.generation);
     let own = CoreLog(arguments.generation);
-    let (filter, (recorder, traced)) = start_log(name, logs, chosen, (own, arguments.own, &read));
-    let dumps = dumps_of(&arguments.recording, &arguments.dumps, traced);
+    let (filter, (recorder, ring)) = start_log(name, logs, chosen, (own, arguments.own, &read));
+    let recording = arguments.recording.folder().map(Path::to_owned);
+    let dumps = Dumps::of(arguments.dumps.clone(), recording, ring);
     verbatim_log::info!(
         Category::Processes,
         version = env!("CARGO_PKG_VERSION"),
@@ -374,8 +374,8 @@ struct Arguments {
     /// Whether this generation records, from `--recording` and
     /// `--recording-folder`, which its readers' launches follow.
     recording: GenerationRecording,
-    /// Where Core's own lines go: recorded, or traced into the section
-    /// `--trace` names.
+    /// Where Core's own lines go: into the ring in the section `--trace`
+    /// names, copied where the generation records.
     own: Recording<InheritedSection>,
 }
 
@@ -470,16 +470,6 @@ impl Arguments {
     }
 }
 
-/// Where Core's dumps go, as its `recording` says: the recording's folder
-/// in a recorded run, else `dumps`, its dumps folder, with `own`, its own
-/// section when its ring began there.
-fn dumps_of(recording: &GenerationRecording, dumps: &Path, own: Option<Traced>) -> Dumps {
-    match recording {
-        GenerationRecording::Records { folder, .. } => Dumps::recorded(folder.clone()),
-        GenerationRecording::DoesNotRecord => Dumps::traced(dumps.to_owned(), own),
-    }
-}
-
 /// Ends Core before it has started, for `error`, which its log and its
 /// standard error say.
 fn cannot_start(error: &dyn std::fmt::Display) -> ! {
@@ -490,13 +480,13 @@ fn cannot_start(error: &dyn std::fmt::Display) -> ! {
 
 /// Starts Core's log, whose lines name it `name`, then its recorder, whose
 /// `process` line holds `read`: the log's filter, as text, the recorder,
-/// and Core's own section when its ring began there.
+/// and what Core keeps of its own ring, where it began.
 fn start_log(
     name: log::ProcessName,
     logs: LogFolder,
     chosen: log::Chosen,
     (log, own, read): (CoreLog, Recording<InheritedSection>, &CoreStart<Vec<u8>>),
-) -> (String, (&'static Recorder, Option<Traced>)) {
+) -> (String, (&'static Recorder, Option<Own>)) {
     let filter = chosen.text().to_owned();
     let unmade = matches!(logs, LogFolder::Unmade);
     log::start(name, Some(logs), chosen);
@@ -509,16 +499,16 @@ fn start_log(
     (filter, start_recorder(&log, own, read))
 }
 
-/// Starts Core's recorder through `verbatim_live::Live::start_keeping`,
+/// Starts Core's recorder through `verbatim_live::Live::start`,
 /// after its log's writer and before any other thread, into `own`, and
 /// hands it out, `Recorder::Off` when Core neither records nor traces,
-/// with Core's own section when its ring began there.
+/// with what Core keeps of its own ring, where it began.
 fn start_recorder(
     log: &CoreLog,
     own: Recording<InheritedSection>,
     read: &CoreStart<Vec<u8>>,
-) -> (&'static Recorder, Option<Traced>) {
-    Live::start_keeping(
+) -> (&'static Recorder, Option<Own>) {
+    Live::start(
         log,
         own,
         verbatim_live::core_shell::door::launch::Build {
@@ -576,15 +566,13 @@ mod tests {
             LogId::Core { pid, generation }
         );
         let recording = Arguments::parse(line(
-            r"--guardian 1 --generation 3 --dumps C:\d --recording detailed --recording-folder runs",
+            r"--guardian 1 --generation 3 --dumps C:\d --recording detailed --recording-folder runs --trace 9",
         ))
         .unwrap();
-        assert_eq!(
-            recording.own,
-            Recording::Recorded {
-                folder: PathBuf::from("runs")
-            }
-        );
+        let Recording::Traced { section, folder } = &recording.own else {
+            panic!("recorded");
+        };
+        assert_eq!((section.value(), folder), (9, &Some(PathBuf::from("runs"))));
         assert_eq!(
             recording.recording,
             GenerationRecording::Records {
@@ -594,10 +582,10 @@ mod tests {
         );
         let traced =
             Arguments::parse(line(r"--guardian 1 --generation 3 --dumps C:\d --trace 9")).unwrap();
-        let Recording::Traced { section } = &traced.own else {
+        let Recording::Traced { section, folder } = &traced.own else {
             panic!("traced");
         };
-        assert_eq!(section.value(), 9);
+        assert_eq!((section.value(), folder), (9, &None));
         assert_eq!(traced.recording, GenerationRecording::DoesNotRecord);
         let plain = Arguments::parse(line(r"--guardian 1 --generation 3 --dumps C:\d")).unwrap();
         assert_eq!(plain.own, Recording::Off);

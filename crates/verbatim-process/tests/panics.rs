@@ -30,9 +30,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     Apartment, Header, ProcessStart, Profile, ThreadRole, ThreadStart, VERSION, VideoStart, Windows,
 };
-use verbatim_recording::recorder::{
-    self, Appended, NumberedLine, Offered, Placed, Recorder, Sink, Store,
-};
+use verbatim_recording::recorder::{self, Appended, Offered, Placed, Recorder, Sink, Store};
 use verbatim_recording::start::Start;
 use verbatim_recording::utf16::Utf16;
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
@@ -251,24 +249,10 @@ impl Sink for Stderr {
         }
     }
 
-    fn append_last(&mut self, lines: &[NumberedLine<'_>]) -> Appended {
-        for line in lines {
-            self.append(Offered::Line(*line));
-        }
-        Appended::Written {
-            at: Placed::NotInRing,
-            took: 0,
-        }
-    }
-
     fn abandon(&mut self) {}
 
     fn window(&self) -> verbatim_recording::recorder::Window {
         verbatim_recording::recorder::Window::Whole
-    }
-
-    fn losses(&self) -> verbatim_recording::recorder::Losses {
-        verbatim_recording::recorder::Losses::Counted
     }
 }
 

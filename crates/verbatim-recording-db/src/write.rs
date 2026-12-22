@@ -12,7 +12,7 @@ use rusqlite::{Connection, Transaction, params};
 use serde::Serialize;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Header, Kind, Origin, Pass, VideoStart, header_text};
-use verbatim_recording::load::{Folder, LoadError, load_folder};
+use verbatim_recording::load::{Folder, LoadError};
 use verbatim_recording::markers::{MARKERS, MarkersError, PlacedMarker, load_markers};
 use verbatim_recording::seal::{SealError, Sealed, seal};
 use verbatim_recording::video::{Video, line_text};
@@ -120,7 +120,7 @@ fn index(value: usize, what: &'static str) -> Result<i64, SealFolderError> {
 }
 
 impl Unsealed {
-    /// Seals the folder, whose logs are all finalized, into its
+    /// Seals the folder, whose logs are `loaded`, all finalized, into its
     /// `recording.sqlite`, which lists the extra files that stay beside it,
     /// written whole under `recording.sqlite.part` and renamed. The files
     /// the database holds are then deleted by
@@ -128,23 +128,22 @@ impl Unsealed {
     ///
     /// # Errors
     ///
-    /// The folder cannot be loaded, a log is not finalized, the logs cannot
+    /// The folder holds what no recording does, a log is not finalized, the logs cannot
     /// be merged, the runner's markers cannot be read or placed, or the
     /// database cannot be written or renamed. Every file is then kept as it
     /// was.
-    pub fn seal(self) -> Result<SealedFolder, SealFolderError> {
+    pub fn seal(self, loaded: &Folder) -> Result<SealedFolder, SealFolderError> {
         let folder = self.path();
         let io = |path: &Path, error| SealFolderError::Io {
             path: path.to_owned(),
             error,
         };
-        let loaded = load_folder(folder).map_err(SealFolderError::Load)?;
         let video = self.video().map_err(SealFolderError::Video)?;
         let start = match video.as_ref().and_then(Video::start) {
             Some(at) => VideoStart::At(at),
             None => VideoStart::None,
         };
-        let sealed = seal(&loaded, start).map_err(SealFolderError::Seal)?;
+        let sealed = seal(loaded, start).map_err(SealFolderError::Seal)?;
         if !sealed.unfinalized.is_empty() {
             return Err(SealFolderError::Unfinalized(sealed.unfinalized));
         }
@@ -159,7 +158,7 @@ impl Unsealed {
         // A write that fails leaves the part file, which the next seal
         // deletes, as it does a crashed seal's.
         let extra = files::found(folder)?;
-        write(&part, &loaded, &sealed, &markers, video.as_ref(), &extra)?;
+        write(&part, loaded, &sealed, &markers, video.as_ref(), &extra)?;
         let path = folder.join(DATABASE);
         fs::rename(&part, &path).map_err(|error| io(&path, error))?;
         Ok(SealedFolder::new(folder.to_owned()))

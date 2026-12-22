@@ -473,16 +473,30 @@ fn a_hung_cores_own_exit_comes_before_its_generations_wait() {
     assert_eq!(wait.due(), TERMINATED_BOUND);
     gone(&wait.step(&script, GenerationEvent::Exited(0), at(1), SHUTDOWN_LIMIT));
     assert_eq!(script.calls(), ["exited 30", "list Some([])"]);
-    // A Core that outlives its termination is logged at the bound.
-    let script = Script::new(vec![Some(vec![])]);
+}
+
+/// A Core that outlives its termination, as with a write its disk does not
+/// answer, has its job ended at once, its readers with it; what is still
+/// there at the job's own bound is left, and the next Core starts.
+#[test]
+fn a_core_that_outlives_its_bound_has_its_job_ended_at_once() {
+    let there = || Some(vec![30, 31]);
+    let script = Script::new(vec![there(), there()]);
     let wait = GenerationWait::after_ending(3, 30, at(0));
-    gone(&wait.step(
+    let early = TERMINATED_BOUND / 2;
+    let wait = waiting(wait.step(&script, GenerationEvent::Time, early, SHUTDOWN_LIMIT));
+    let wait = waiting(wait.step(
         &script,
         GenerationEvent::Time,
         TERMINATED_BOUND,
         SHUTDOWN_LIMIT,
     ));
-    assert_eq!(script.calls(), ["left 30", "list Some([])"]);
+    let list = "list Some([30, 31])";
+    assert_eq!(script.calls(), ["terminate", list, list]);
+    let left = TERMINATED_BOUND * 2;
+    assert_eq!(wait.due(), left);
+    gone(&wait.step(&script, GenerationEvent::Time, left, SHUTDOWN_LIMIT));
+    assert_eq!(script.calls(), ["left 31", "left 30"]);
 }
 
 #[test]

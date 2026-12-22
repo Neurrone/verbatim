@@ -4,18 +4,21 @@
 
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
 
 use verbatim_log::{self as log, Category};
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::ProcessHandle;
 use verbatim_process::recording::args::{GenerationRecording, Level, Record, Recorded};
+use verbatim_process::recording::copier::Copier;
 use verbatim_process::recording::link::RecorderLink;
-use verbatim_process::recording::segments::SegmentNames;
 use verbatim_process::recording::start::{Build, Starting, start_over};
+use verbatim_recording::copying::{LOGS, save_rest};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Apartment, ExitLine, Got};
 use verbatim_recording::recorder::{self, Carrier, GuardianLines as _, Recorder, carrier};
-use verbatim_win32::segment::{self, NewSegment};
+use verbatim_recording::ring::RingReader;
 
 /// The recording process's executable, beside the guardian's.
 const RECORDER: &str = "verbatim-recorder.exe";
@@ -45,8 +48,17 @@ pub enum GuardianRecording {
         recorder: RecorderProcess,
         /// The guardian's own recorder, as its start handed it.
         log: &'static Recorder,
+        /// The guardian's own ring, which its own memory holds, since no
+        /// parent makes it a section.
+        ring: Arc<[AtomicU64]>,
+        /// What copies it, until this is dropped.
+        #[expect(dead_code, reason = "held for its drop")]
+        copier: Option<Copier<Arc<[AtomicU64]>>>,
     },
 }
+
+/// The memory of the guardian's ring: half is panic slots.
+const RING_BYTES: usize = 1 << 20;
 
 /// The recording process, as the guardian last learnt it.
 #[derive(Debug)]
@@ -66,45 +78,25 @@ pub enum RecorderProcess {
     NotStarted,
 }
 
-/// Takes `record`'s folder, makes its blob store, and starts the guardian's
-/// recorder and the recording process; a folder that cannot be taken, or
-/// whose store cannot be made, leaves recording off, logged, with its
-/// first segment deleted.
+/// Takes `record`'s folder, and starts the guardian's recorder and the
+/// recording process; a folder that cannot be taken leaves recording off,
+/// logged.
 pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
     let Record::On { level, folder } = record else {
         return GuardianRecording::Off;
     };
-    let first = match take(&folder) {
-        Ok(first) => first,
-        Err(why) => {
-            log::warning!(
-                Category::Recording,
-                folder = %folder.display(), why, "the recording's folder was not taken; Verbatim runs unrecorded"
-            );
-            return GuardianRecording::Off;
-        }
-    };
-    // The blob store's one creator, before any process that stores starts.
-    let store = folder.join(verbatim_recording::load::BLOBS);
-    if let Err(error) = std::fs::create_dir(&store) {
+    if let Err(error) = take(&folder) {
         log::warning!(
             Category::Recording,
-            store = %store.display(), %error, "the recording's blob store was not made; Verbatim runs unrecorded"
+            folder = %folder.display(), %error, "the recording's folder was not taken; Verbatim runs unrecorded"
         );
-        if let Err(error) = first.delete() {
-            log::warning!(
-                Category::Recording,
-                %error, "the recording's first segment could not be deleted"
-            );
-        }
         return GuardianRecording::Off;
     }
-    let log = start_over(
-        first,
-        SegmentNames {
-            folder: folder.clone(),
-            id: LogId::Guardian,
-        },
+    let ring: Arc<[AtomicU64]> = (0..RING_BYTES / 8).map(|_| AtomicU64::new(0)).collect();
+    let (log, copier) = start_over(
+        || Ok(Arc::clone(&ring)),
+        Some(&folder),
+        LogId::Guardian,
         Build {
             commit: env!("VERBATIM_COMMIT"),
             profile: Build::profile(),
@@ -149,41 +141,17 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
         level,
         recorder,
         log,
+        ring,
+        copier,
     }
 }
 
-/// Takes `folder`: creates it, or finds it existing, then creates
-/// `guardian-1.jsonl` in it new, and checks that the folder holds nothing
-/// else, deleting the file if it does.
-fn take(folder: &Path) -> Result<NewSegment, String> {
+/// Takes `folder`, which the launch found empty or missing: makes it, and in
+/// it the logs' folder new.
+fn take(folder: &Path) -> std::io::Result<()> {
     match std::fs::create_dir(folder) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(format!("it could not be made: {error}")),
-    }
-    let path = folder.join(format!("{}-1.jsonl", LogId::Guardian));
-    let first = segment::create_new(&path)
-        .map_err(|error| format!("{} could not be created new: {error}", path.display()))?;
-    // An entry that cannot be read is taken as something else.
-    let alone = std::fs::read_dir(folder).and_then(|entries| {
-        for entry in entries {
-            if entry?.path() != path {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    });
-    let why = match alone {
-        Ok(true) => return Ok(first),
-        Ok(false) => "it holds something else".to_owned(),
-        Err(error) => format!("it could not be read: {error}"),
-    };
-    match first.delete() {
-        Ok(()) => Err(why),
-        Err(error) => Err(format!(
-            "{why}; {} could not be deleted: {error}",
-            path.display()
-        )),
+        Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => Err(error),
+        Ok(()) | Err(_) => std::fs::create_dir(folder.join(LOGS)),
     }
 }
 
@@ -200,6 +168,19 @@ impl GuardianRecording {
     /// What writes the guardian's own lines.
     pub fn lines(&self) -> Carrier<carrier::Guardian> {
         Carrier::of(self.log())
+    }
+
+    /// What saves the rest of the guardian's own ring, once it has quit
+    /// recording; none when it does not record.
+    pub fn own_rest(&self) -> Option<impl FnOnce() -> std::io::Result<()> + Send + 'static> {
+        let Self::On { folder, ring, .. } = self else {
+            return None;
+        };
+        let (ring, logs) = (Arc::clone(ring), folder.join(LOGS));
+        Some(move || {
+            let ring = RingReader::of(ring).map_err(std::io::Error::other)?;
+            save_rest(&ring, &logs, LogId::Guardian)
+        })
     }
 
     /// The run's recording's folder; none when it does not record.

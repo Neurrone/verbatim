@@ -148,16 +148,6 @@ impl Launcher {
         self.generation
     }
 
-    /// How a reader is handed its recording: traced in a run that does
-    /// not record, whether or not Core's own section was made, since the
-    /// reader's parent, Core's shell, makes the reader's.
-    fn handed(&self) -> Handed {
-        match &self.recording {
-            GenerationRecording::DoesNotRecord => Handed::Traced,
-            GenerationRecording::Records { folder, .. } => Handed::Recorded(folder.clone()),
-        }
-    }
-
     /// Launches a child of `kind` on a thread of its own, which answers
     /// on `inbox` with `ticket`.
     pub fn launch(&self, ticket: LaunchTicket, kind: ChildKind, inbox: OutsideInbox) {
@@ -173,7 +163,7 @@ impl Launcher {
             ChildKind::Listener => ReaderRole::Listener,
             ChildKind::Outpost => ReaderRole::Outpost,
         };
-        let handed = self.handed();
+        let recording = self.recording.clone();
         let (exe, line, log_name) = match kind {
             ChildKind::Listener => {
                 let line = ListenerLine {
@@ -204,7 +194,7 @@ impl Launcher {
             .name(format!("verbatim-launch-{}", generation.0.0))
             .spawn(move || {
                 let reader = (kind, role, readers);
-                match start(&exe, (&*line, handed), &log_name, reader) {
+                match start(&exe, (&*line, &recording), &log_name, reader) {
                 Ok(resources) => reply.launched(resources),
                 Err(error) => {
                     log::warning!(Category::Processes, ?generation, exe = %exe.display(), %error,
@@ -227,33 +217,22 @@ impl Launcher {
 /// recording.
 type Line = dyn Fn(Pipes, Option<&str>, &Recording<SectionValue>) -> OsString + Send;
 
-/// How a reader is handed its recording.
-enum Handed {
-    /// Recorded, into the recording's folder.
-    Recorded(PathBuf),
-    /// Traced, into a section its launch makes.
-    Traced,
-}
-
-/// Makes the child's pipes, its crash link and, when it is traced, its
-/// section, and starts it in a job of its own. A section that cannot be made
-/// leaves the child untraced (`docs/design/trace.md`, "Failures"), and a link
+/// Makes the child's pipes, its crash link and its section, whose ring it
+/// copies to the recording's folder where the generation records, and starts it
+/// in a job of its own. A section that cannot be made
+/// leaves the child neither traced nor recorded (`docs/design/trace.md`, "Failures"), and a link
 /// that cannot be made leaves it unlinked, each with a warning.
 fn start(
     exe: &std::path::Path,
-    (line, handed): (&Line, Handed),
+    (line, generation_records): (&Line, &GenerationRecording),
     log_name: &ProcessName,
     (kind, role, generation): (ChildKind, ReaderRole, ReaderGeneration),
 ) -> std::io::Result<Resources> {
     let (commands, theirs_in) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
-    let (recording, section) = match handed {
-        Handed::Recorded(folder) => (Recording::Recorded { folder }, None),
-        Handed::Traced => trace::section().map_or((Recording::Off, None), |section| {
-            let value = SectionValue::of(&section);
-            (Recording::Traced { section: value }, Some(section))
-        }),
-    };
+    let section = trace::section();
+    let value = section.as_ref().map(SectionValue::of);
+    let recording = Recording::of(value, generation_records);
     let crash = CrashLink::new()
         .map_err(|error| {
             log::warning!(

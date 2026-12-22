@@ -28,7 +28,7 @@ use verbatim_recording::dump::{
 };
 use verbatim_recording::ids::LogId;
 use verbatim_recording::ring::{Copied, Input, Slot, copy, parse_slots};
-use verbatim_win32::segment::rename_new;
+use verbatim_win32::rename::rename_new;
 
 use super::trace::Traced;
 use crate::crash::{Minidump, MinidumpError};
@@ -38,7 +38,7 @@ use crate::crash::{Minidump, MinidumpError};
 pub enum Destination {
     /// The dumps folder, which keeps the newest dumps of each kind.
     Dumps(PathBuf),
-    /// The folder of the run's recording, which holds the trace already and
+    /// The folder of the run's recording, which holds the logs already and
     /// takes the minidump alone.
     Recording(PathBuf),
 }
@@ -85,8 +85,7 @@ enum Contents {
 impl Dump {
     /// The dump of `minidump` and `sections` for `to`, `named` where it goes
     /// into the dumps folder: none when there is nothing to write there. A
-    /// recorded run's processes have no sections, since their logs are their
-    /// traces; one given is a defect, and is not dumped.
+    /// recording's folder takes the minidump alone.
     #[must_use]
     pub fn of(
         to: &Destination,
@@ -103,22 +102,12 @@ impl Dump {
                     sections,
                 })
             }),
-            Destination::Recording(folder) => {
-                if !sections.is_empty() {
-                    log::defect!(
-                        Category::Recording,
-                        sections = sections.len(),
-                        reason = named.reason,
-                        "a recorded run has a trace beside its logs; the trace is not dumped"
-                    );
-                }
-                minidump.map(|minidump| {
-                    Self(Contents::Recorded {
-                        folder: folder.clone(),
-                        minidump,
-                    })
+            Destination::Recording(folder) => minidump.map(|minidump| {
+                Self(Contents::Recorded {
+                    folder: folder.clone(),
+                    minidump,
                 })
-            }
+            }),
         }
     }
 }

@@ -7,25 +7,21 @@
 //! names, record and pruning ([`dump`]), the files that stay beside a
 //! recording's database ([`extra`]), the loader
 //! ([`load`]), what a loaded log's threads ended with, for tests of real
-//! runs ([`closes`]), finalizing a log once its process ended ([`finalize`]),
+//! runs ([`closes`]), finalizing the logs once their processes ended ([`finalize`]),
 //! sealing a recording's logs into one file ([`seal`]), the scenario
 //! runner's markers ([`markers`]), and the video's own file ([`video`]).
-//!
-//! It is a vocabulary crate of original code: the memory-mapped
-//! segments a process's log is written into are a [`recorder::Sink`] of
-//! the Windows side.
 //!
 //! Tier: vocabulary, of original code; it builds on every host. Start reading at `Recorder`, then `load`, `finalize` and `seal`.
 //!
 //! - Every process of a recorded run writes its own log through its one recorder, which its start installs (`recorder::install`) and hands to every writer as a `&'static Recorder`; no writer reads a process-wide recorder, and only `recorder::quit`, at a deliberate end, reads the installed one. What does not record is handed `recorder::unrecorded()`, which writes nothing.
-//! - A recorder's life is recording, then stopped, never left. Every stop writes a `stopped` line with why, through `Sink::append_last` into the room the sink keeps, so it is written after a full disk too.
-//! - Lines are numbered in their process's log from 1; every line, written or lost, takes the next number. What a loss does is its sink's `recorder::Losses`: a ring counts lost lines in a `gap` line, and a recording's segments, which hold every line, end the log as `Failed` with why, their writers waiting for the next segment rather than losing a line.
+//! - A recorder's life is recording, then stopped, never left. Every stop writes a `stopped` line with why, into the ring, which no disk stops.
+//! - Lines are numbered in their process's log from 1; every line, written or lost, takes the next number. Lost lines are counted in a `gap` line, at which a recording ends. No writer waits for room.
 //! - An item crossing between threads is a `Stamped<T>` (`verbatim-windows-calls`), made as its `send` or `receive` line is written, by a thread's `Turn` or by a `recorder::Carrier` of the closed list in that crate's `api::carrier`; the recorder's own writes are private, so nothing else writes a hand-off, an input or an observation. A test writes one through `recorder::testing`, behind `test-support`. With recording off the stamp is `Stamp::Off`, and a recording receiver that takes an item stamped `Off` writes its content, so no item is taken unrecorded.
 //! - Raw values keep the type they came as; a float is its IEEE 754 bits; a string from outside is `Utf16`, whose unpaired surrogates a buffered value would refuse, so no kind's content is decoded through one. A hand-off's item is the JSON text its own `Serialize` wrote (`line::Json`), never a `serde_json::Value`.
-//! - The loader owns the rules for what a log, a store file and a folder may hold: a store file is good when it exists and its bytes hash to its name; a torn line is accepted only as the last line before the trailing segments that hold no content; and each thread's lines keep to its spans, an input, its calls and their callbacks, and its loop's end (`load/spans.rs`, `docs/design/complete-recordings.md`). A thread whose loop has no `over` line loads, since a process may end at any line; a `due` or `refused` line out of its place is the replay's to list. It refuses once, so a replay sees only loaded types.
+//! - The loader owns the rules for what a log, a blob and a folder may hold: a blob is good when its bytes hash to its name; and each thread's lines keep to its spans, an input, its calls and their callbacks, and its loop's end (`load/spans.rs`, `docs/design/complete-recordings.md`). A thread whose loop has no `over` line loads, since a process may end at any line; a `due` or `refused` line out of its place is the replay's to list. It refuses once, so a replay sees only loaded types.
 //! - A recorder hands its sink each line with its number and whether it is an input line, and keeps the place of the thread's last input line in the thread's entry, so a `panic` line names it and a ring copies it into a panic slot. A ring's frames carry the recorder's numbers, so `load::load_dump` checks its own numbering against them. `ring::words` is the crate's one module of hand-written concurrency, the ring's seqlock and panic slots (Dickson, 2026-12-20); nothing else touches a ring's words.
-//! - A ring is copied to files by `copying`, used by tests only so far: a copier reads it through a `ring::RingReader`, which can reach no lock a writer takes, so no writer waits for it; and `load::load_frames` takes a log so copied for whole only where its frames run unbroken by the ring's own numbers to a quit's `stopped` line or to the end its parent's rest gives, never by a file's length.
-//! - `finalize::finalize` is idempotent. `seal::seal` orders lines of different processes by the pipes' edges first, so a `receive` is written only after its `send`, then by time, with the process's id breaking a tie.
+//! - A ring is copied to files by `copying`, which is how every process of a recorded run records: a copier reads it through a `ring::RingReader`, which can reach no lock a writer takes, so no writer waits for it; and `load::load_frames` takes a log so copied for whole only where its frames run unbroken by the ring's own numbers to a quit's `stopped` line or to the end its parent's rest gives, never by a file's length. Of a Core that crashed, `finalize::judge_readers` judges the readers' logs by the messages that Core received.
+//! - Finalizing changes no file. `seal::seal` orders lines of different processes by the pipes' edges first, so a `receive` is written only after its `send`, then by time, with the process's id breaking a tie.
 //! - Limits: calls `verbatim-ia2` and `verbatim-win32` make below the Windows platform's own methods are not written, each method being one `call` with the facts it read; and the extension kinds (`guest`, `import`, `limit`, `guest_end`) come with the extensions phase's hosts.
 
 // Unit tests may panic, index, cast and compute freely.

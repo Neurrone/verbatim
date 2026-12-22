@@ -367,6 +367,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
         // The exits taken were stepped, so their processes close.
         self.stepped_exits.clear();
         self.checkpoint(reducer);
+        self.dumps.look();
     }
 
     /// A write's completion is settled here, since it changes nothing the
