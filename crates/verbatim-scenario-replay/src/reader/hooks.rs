@@ -61,7 +61,8 @@ pub(super) fn delivered_to_hooks(
     let Some((number, false)) = reading.numbered((thread, place)) else {
         return;
     };
-    sink.numbered(callback, number);
+    // Dropped where its line says so, and nothing is written of it.
+    let _dropped = sink.numbered(callback, number);
 }
 
 /// The callbacks of the listener's hooks: over the recording's answers,

@@ -122,6 +122,7 @@ fn a_callback_ends_at_its_calls_answer() {
         let reads = turns.clone();
         let sink = WinEventSink::new(std::sync::Arc::default(), move |_, _: NonZeroU64| {
             assert!(Replayed::new(reads.clone()).open(&Pid::of::<7>()).is_err());
+            Ok(())
         });
         let mut replayed = Replayed::new(turns);
         let set = replayed.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
@@ -273,6 +274,7 @@ fn a_callback_goes_on_past_one_delivered_inside_its_own_call() {
         let heard = Rc::clone(&heard);
         WinEventSink::new(std::sync::Arc::default(), move |_, _: NonZeroU64| {
             *heard.borrow_mut() += 1;
+            Ok(())
         })
     };
     turns.0.borrow_mut().hooks.insert(hook(2), Rc::new(inner));
@@ -285,6 +287,7 @@ fn a_callback_goes_on_past_one_delivered_inside_its_own_call() {
             assert_eq!(*heard.borrow(), 1, "the inner one ran inside the open");
             assert!(replayed.open(&eight).is_err());
             *heard.borrow_mut() += 1;
+            Ok(())
         })
     };
     let mut replayed = Replayed::new(turns);

@@ -8,14 +8,15 @@ use std::sync::Arc;
 
 use verbatim_model::Pid;
 use verbatim_windows_calls::api::{
-    self, Handled, Heard, Held, LiveTurns, Opened, ProcessApi as _, Recorded, Refusal, Turn,
-    UiaCallback, UiaEventApi, UiaSink, Untaken,
+    self, Handled, Held, LiveTurns, Opened, ProcessApi as _, Recorded, Refusal, Turn, UiaCallback,
+    UiaEventApi, UiaSink, Untaken,
 };
 
 use super::*;
 use crate::api_tests::Fake;
-use crate::line::{Backtrace, Due, Ended, Halt, Leaves, Over, PanicCatch, StopWhy, Take};
+use crate::line::{Backtrace, CoreStop, Due, Ended, Halt, Over, PanicCatch, StopWhy, Take};
 use crate::memory::Memory;
+use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Carrier, Waits, carrier};
 
 const READER: LogId = LogId::Reader {
@@ -29,6 +30,9 @@ thread_local! {
     /// The sink of [`Fake`]'s last focus handler.
     static FOCUS: std::cell::RefCell<Option<UiaSink<String>>> =
         const { std::cell::RefCell::new(None) };
+    /// Has [`Fake`]'s focus handler's add panic once its callback returned.
+    static PANICS: std::cell::Cell<Option<&'static Recorder>> =
+        const { std::cell::Cell::new(None) };
 }
 
 fn focused() {
@@ -83,7 +87,12 @@ impl UiaEventApi for Fake {
         sink: UiaSink<String>,
     ) -> Result<Result<String, i32>, Infallible> {
         FOCUS.set(Some(sink));
-        focused();
+        // Windows' own caller catches nothing: what a callback inside a call
+        // panics with, its sink catches.
+        let _caught = catch_unwind(focused);
+        if let Some(recorder) = PANICS.take() {
+            panics(recorder);
+        }
         Ok(Ok("focus".to_owned()))
     }
 
@@ -93,9 +102,9 @@ impl UiaEventApi for Fake {
 }
 
 /// A focus handler of `sink`'s over `memory`'s recorder, held.
-fn heard_by<H: Into<Heard>>(
+fn heard_by(
     memory: &Memory,
-    sink: impl Fn(&'static Recorder) -> H + Send + Sync + 'static,
+    sink: impl Fn(&'static Recorder) -> Result<(), Refusal> + Send + Sync + 'static,
 ) -> [Held<String>; 2] {
     let recorder = memory.recorder;
     let mut api = Recorded::new(Fake, recorder);
@@ -118,7 +127,7 @@ fn kinds(log: &Log) -> Vec<&'static str> {
 #[test]
 fn a_callback_is_closed_by_its_call_or_by_its_ended_line() {
     let memory = Memory::start(READER).unwrap();
-    let registered = heard_by(&memory, |_| ());
+    let registered = heard_by(&memory, |_| Ok(()));
     focused();
     drop(registered);
     let log = memory.log().unwrap();
@@ -157,7 +166,7 @@ fn a_callback_is_closed_by_its_call_or_by_its_ended_line() {
 #[test]
 fn a_dropped_event_says_why() {
     let memory = Memory::start(READER).unwrap();
-    let _registered = heard_by(&memory, |_| Heard::Dropped(Refusal::NoApartment));
+    let _registered = heard_by(&memory, |_| Err(Refusal::NoApartment));
     let log = memory.log().unwrap();
     assert_eq!(
         kinds(&log)[5..],
@@ -175,25 +184,18 @@ fn a_dropped_event_says_why() {
 #[test]
 fn a_panic_closes_its_callback_and_writes_nothing_as_it_unwinds() {
     let memory = Memory::start(READER).unwrap();
-    let panics = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let told = Arc::clone(&panics);
+    let panicking = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let told = Arc::clone(&panicking);
     let _registered = heard_by(&memory, move |recorder| {
         if told.load(Ordering::Relaxed) {
-            recorder.panic(
-                ("on purpose", "here"),
-                PanicCatch::Caught {
-                    edge: "a sink".to_owned(),
-                },
-                || Backtrace::NotCaptured,
-                Waits::ForTheLock,
-            );
-            panic!("on purpose");
+            panics(recorder);
         }
+        Ok(())
     });
     let before = memory.log().unwrap().lines.len();
-    panics.store(true, Ordering::Relaxed);
+    panicking.store(true, Ordering::Relaxed);
     assert!(catch_unwind(AssertUnwindSafe(focused)).is_err());
-    panics.store(false, Ordering::Relaxed);
+    panicking.store(false, Ordering::Relaxed);
     focused();
     let log = memory.log().unwrap();
     assert_eq!(
@@ -217,7 +219,7 @@ fn a_loops_last_lines_say_what_ended_it() {
         panic!("its due had come");
     };
     let Ok(()) = api::Halt::Wait(&std::io::Error::from_raw_os_error(6)).open(&mut turns);
-    let _after = turns.over(&Over::Stopped("its wait failed".to_owned()));
+    let _after = turns.over(&Over::Stopped(CoreStop::WaitFailed));
     let log = memory.log().unwrap();
     assert_eq!(
         kinds(&log)[2..],
@@ -297,14 +299,6 @@ fn quit() -> Line {
     own(Kind::Stopped(crate::line::Stopped { why: StopWhy::Quit }))
 }
 
-fn worker(th: u32) -> Line {
-    let start = ThreadStart {
-        name: Some(crate::threads::worker(1)),
-        ..main_thread()
-    };
-    line(READER, th, 1, Kind::Thread(start))
-}
-
 fn loads(lines: &[Line]) {
     let loaded = load_log(
         READER,
@@ -314,76 +308,96 @@ fn loads(lines: &[Line]) {
     assert!(loaded.is_ok(), "{loaded:?}");
 }
 
-/// Each rule of a loop's end, over the log that keeps it and the one that
-/// does not.
+/// Nothing a loop does follows its `over` but Core's exit, whose thread goes on
+/// to take. A log that holds none, as after a crash, a cut or a panic, loads,
+/// and the replay says that the recording ends there.
 #[test]
 fn the_loader_holds_a_loop_to_its_end() {
     let log = |rest: Vec<Line>| opened_with(READER, rest);
-    let over = |th| line(READER, th, 9, Kind::Over(Over::Ended));
-    // Ended, or ended by a crash or a cut before its close.
+    let core = |over| own(Kind::Over(over));
     loads(&log(vec![input(1), reader_over(), quit()]));
-    loads(&log(vec![input(1)]));
     loads(&log(vec![input(1), reader_over()]));
-    for (rest, why) in [
-        (vec![input(1), quit()], "a quit by a thread whose loop"),
-        (vec![reader_over(), input(1)], "whose loop is over"),
-        (vec![reader_over(), reader_over()], "whose loop is over"),
-        (
-            vec![worker(2), input(2), input(1), reader_over(), quit()],
-            "before thread 2's loop was over",
-        ),
-    ] {
-        let refused = refused(READER, &log(rest));
-        assert!(refused.contains(why), "{refused}");
+    loads(&log(vec![input(1), quit()]));
+    loads(&log(vec![core(Over::Exit), input(1)]));
+    for over in [reader_over(), core(Over::Stopped(CoreStop::Panicked))] {
+        for after in [input(1), reader_over()] {
+            let refused = refused(READER, &log(vec![over.clone(), after]));
+            assert!(refused.contains("whose loop is over"), "{refused}");
+        }
     }
-    loads(&log(vec![
-        worker(2),
-        input(2),
-        over(2),
-        input(1),
-        reader_over(),
-        quit(),
-    ]));
-    // Ended at once, it ends no other.
-    let at_once = own(Kind::Over(Over::AtOnce {
-        code: 9,
-        why: "a defect".to_owned(),
-    }));
-    loads(&log(vec![worker(2), input(2), input(1), at_once, quit()]));
-    // Core goes on after its exit, but takes nothing after a crash.
-    loads(&log(vec![
-        own(Kind::Over(Over::Exit(Leaves::Quit))),
-        input(1),
-    ]));
-    let crashed = own(Kind::Over(Over::Stopped("a panic".to_owned())));
-    let refused = refused(READER, &log(vec![crashed, input(1)]));
-    assert!(refused.contains("whose loop is over"), "{refused}");
 }
 
-/// A due is an input's just opened, which it had passed; a timer had come;
-/// and an event is refused as it is delivered.
+/// A panic of a turn once the callback inside its call returned ends that call,
+/// and the thread's next input opens; one inside the callback leaves the thread
+/// in the call, which is then answered. The `panic` line's input says which.
 #[test]
-fn the_loader_holds_a_due_and_a_refusal_to_their_opener() {
-    let due = |at| own(Kind::Due(Due { at }));
-    let clock = || own(Kind::Clock(Clock { us: 9 }));
-    let timer = |due| own(Kind::Take(Take::Timer { due }));
-    let refusal = |why| own(Kind::Refused(crate::line::Refused { why }));
-    let log = |rest: Vec<Line>| opened_with(READER, rest);
-    loads(&log(vec![input(1), due(9), timer(9)]));
-    loads(&log(vec![input(1), refusal(Refusal::Abandoned)]));
-    for (rest, why) in [
-        (vec![due(9)], "a due of 9"),
-        (vec![input(1), due(10)], "a due of 10"),
-        (vec![input(1), clock(), due(9)], "a due of 9"),
-        (vec![timer(10)], "before its due"),
-        (
-            vec![input(1), refusal(Refusal::InUse)],
-            "an event not just delivered",
-        ),
-    ] {
-        let refused = refused(READER, &log(rest));
-        assert!(refused.contains(why), "{refused}");
+fn a_panic_ends_what_its_input_says_it_was_in() {
+    for inside in [false, true] {
+        let memory = Memory::start(READER).unwrap();
+        let recorder = memory.recorder;
+        recorder.input();
+        let added = catch_unwind(AssertUnwindSafe(|| {
+            heard_by(&memory, move |recorder| {
+                if inside {
+                    panics(recorder);
+                }
+                PANICS.set(Some(recorder));
+                Ok(())
+            })
+        }));
+        assert_eq!(added.is_ok(), inside);
+        recorder.input();
+        let log = memory.log().unwrap();
+        let panic = if inside { "returned" } else { "take" };
+        let at = kinds(&log).iter().position(|kind| *kind == "panic");
+        let after = at.and_then(|at| kinds(&log).get(at + 1).copied());
+        assert_eq!(after, Some(panic), "{:?}", kinds(&log));
     }
+}
+
+/// A panic, its line written as the panic hook writes it.
+fn panics(recorder: &Recorder) -> ! {
+    recorder.panic(
+        ("on purpose", "here"),
+        PanicCatch::Caught {
+            edge: "a catch".to_owned(),
+        },
+        || Backtrace::NotCaptured,
+        Waits::ForTheLock,
+    );
+    panic!("on purpose");
+}
+
+/// A registration thread that panicked still takes what was asked of it, and
+/// its reader, which ends by that panic, ends no other thread's loop: its
+/// recording loads whole.
+#[test]
+fn an_ask_behind_the_registration_threads_panic_loads() {
+    let start = ThreadStart {
+        name: Some(crate::threads::REGISTRATIONS.to_owned()),
+        ..main_thread()
+    };
+    let panicked = Kind::Panic(crate::line::Panic {
+        message: "on purpose".to_owned(),
+        location: "here".to_owned(),
+        catch: PanicCatch::Caught {
+            edge: "a registration".to_owned(),
+        },
+        backtrace: Backtrace::NotCaptured,
+        input: NonZeroU64::new(4),
+    });
+    loads(&opened_with(
+        READER,
+        vec![
+            line(READER, 2, 1, Kind::Thread(start)),
+            input(2),
+            line(READER, 2, 9, panicked),
+            input(2),
+            input(1),
+            reader_over(),
+            quit(),
+        ],
+    ));
 }
 
 /// A callback's span, over a real registration's log changed: with its `ended`
@@ -392,7 +406,7 @@ fn the_loader_holds_a_due_and_a_refusal_to_their_opener() {
 #[test]
 fn the_loader_holds_a_callback_to_its_span() {
     let memory = Memory::start(READER).unwrap();
-    let _registered = heard_by(&memory, |_| ());
+    let _registered = heard_by(&memory, |_| Ok(()));
     focused();
     focused();
     let good = String::from_utf8(memory.bytes()).unwrap();

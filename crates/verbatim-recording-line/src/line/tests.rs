@@ -161,8 +161,8 @@ fn every_kind_reads_back_as_written() {
             code: 0,
             why: "Core's pipe ended".to_owned(),
         }),
-        Kind::Over(Over::Exit(Leaves::Quit)),
-        Kind::Over(Over::Stopped("a panic".to_owned())),
+        Kind::Over(Over::Exit),
+        Kind::Over(Over::Stopped(CoreStop::Panicked)),
         Kind::Unwritten(Unwritten::Sending {
             at: pipe,
             error: IoFailure::of(&std::io::Error::from(std::io::ErrorKind::BrokenPipe)),

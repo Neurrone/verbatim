@@ -196,7 +196,7 @@ impl Source for Plan {
 
 /// A sink for the tests, which no invocation reaches.
 fn sink() -> ReplayedSink {
-    ReplayedSink::new(|_, _| -> () { panic!("no invocation") })
+    ReplayedSink::new(|_, _| panic!("no invocation"))
 }
 
 /// The desktop's registration fetches the root with the focus's cache

@@ -8,11 +8,8 @@
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
-use verbatim_windows_calls::api::Callback;
-
 use crate::ids::ThreadNo;
-use crate::line::{Delivered, Kind, Line, Over, Refusal, Sent, StopWhy, Take, Unwritten};
-use crate::threads;
+use crate::line::{Delivered, Kind, Line, Over, Sent, Unwritten};
 
 /// Something a thread is inside, the innermost last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,50 +24,12 @@ enum Frame {
     Windows(NonZeroU64),
 }
 
-/// Where a thread's span is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Turn {
-    /// Its opener is the thread's last line, but for what may come anywhere.
-    Opened(Opener),
-    /// Past that, or before the thread's first.
-    #[default]
-    Going,
-}
-
-/// What a span began with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Opener {
-    /// The thread's own timer, whose due is stepped as it.
-    Timer,
-    /// A callback.
-    Callback,
-    /// Any other input, opened at this time.
-    Input(u64),
-}
-
-/// What a thread did last of what a quit is held to.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-enum Ran {
-    /// Neither of these.
-    #[default]
-    Nothing,
-    /// It opened an input.
-    Opened,
-    /// It panicked since its last opener.
-    Panicked,
-}
-
 /// One thread's spans so far.
 #[derive(Default)]
 struct Thread {
-    /// Whether its name is one of a loop that writes an `over` before its
-    /// reader quits.
-    ends: bool,
     /// Whether its span began before a line the log holds.
     before: bool,
-    ran: Ran,
     inside: Vec<Frame>,
-    turn: Turn,
     over: Option<Over>,
 }
 
@@ -102,28 +61,26 @@ impl Thread {
         }
     }
 
-    /// Begins a span with `opener`.
-    fn open(&mut self, opener: Opener) -> Result<(), String> {
+    /// Begins a span.
+    fn open(&mut self) -> Result<(), String> {
         self.outside("an input")?;
         self.before = false;
-        self.ran = Ran::Opened;
-        self.turn = Turn::Opened(opener);
         Ok(())
     }
 
     /// Takes the callback of line `n`.
     fn delivered(&mut self, n: NonZeroU64, delivered: &Delivered) -> Result<(), String> {
         let Some(call) = delivered.inside else {
-            self.open(Opener::Callback)?;
-            self.inside.push(match delivered.callback {
-                Callback::Msaa(_) => Frame::Closed(n),
-                Callback::Uia(_) => Frame::Windows(n),
+            self.open()?;
+            self.inside.push(if delivered.is_ended() {
+                Frame::Windows(n)
+            } else {
+                Frame::Closed(n)
             });
             return Ok(());
         };
         self.inside_call(call, "a callback inside")?;
         self.inside.push(Frame::Closed(n));
-        self.turn = Turn::Opened(Opener::Callback);
         Ok(())
     }
 
@@ -149,7 +106,7 @@ impl Thread {
                 true
             }
             Kind::Send(Sent::Hand { route, .. }) => route.outside() || over.goes_on(),
-            Kind::Take(_) => matches!(over, Over::Exit(_)),
+            Kind::Take(_) => matches!(over, Over::Exit),
             // Core tells of its farewell's sound as it leaves.
             Kind::Typed(_) | Kind::Returned(_) | Kind::Speech(_) => over.goes_on(),
             Kind::Process(_)
@@ -189,44 +146,12 @@ impl Thread {
                 kind.name()
             ));
         }
-        let turn = std::mem::take(&mut self.turn);
         match kind {
-            Kind::Thread(start) => {
-                self.ends = start.name.as_deref().is_some_and(|name| {
-                    name == threads::REGISTRATIONS
-                        || name == threads::EVENTS
-                        || threads::worker_number(name).is_some()
-                });
-            }
-            Kind::Take(Take::Timer { due }) => {
-                if *due > line.t {
-                    return Err(format!("a timer taken before its due, {due}"));
-                }
-                self.open(Opener::Timer)?;
-            }
             Kind::Take(_)
             | Kind::Receive(_)
             | Kind::Halt(_)
-            | Kind::Unwritten(Unwritten::Completing { .. }) => self.open(Opener::Input(line.t))?,
+            | Kind::Unwritten(Unwritten::Completing { .. }) => self.open()?,
             Kind::Delivered(delivered) => self.delivered(n, delivered)?,
-            Kind::Due(due) => match turn {
-                Turn::Opened(Opener::Input(at)) if due.at <= at => {}
-                Turn::Going if self.before => {}
-                Turn::Opened(_) | Turn::Going => {
-                    return Err(format!(
-                        "a due of {} that no input just opened had passed",
-                        due.at
-                    ));
-                }
-            },
-            Kind::Refused(refused) => match (refused.why, turn) {
-                (Refusal::Abandoned, _)
-                | (Refusal::InUse | Refusal::NoApartment, Turn::Opened(Opener::Callback)) => {}
-                (Refusal::InUse | Refusal::NoApartment, _) if self.before => {}
-                (why @ (Refusal::InUse | Refusal::NoApartment), _) => {
-                    return Err(format!("{why:?} refuses an event not just delivered"));
-                }
-            },
             Kind::Typed(_) => {
                 if let Some(Frame::Call(open)) = self.inside.last()
                     && !self.before
@@ -255,20 +180,23 @@ impl Thread {
                 self.outside("its loop's end")?;
                 self.over = Some(over.clone());
             }
-            Kind::Panic(_) => {
-                // It leaves the innermost callback, whose catch goes on in
-                // what that ran inside, or the turn.
-                let callback = |frame: &Frame| !matches!(frame, Frame::Call(_));
-                let kept = self.inside.iter().rposition(callback).unwrap_or(0);
-                self.inside.truncate(kept);
-                self.ran = Ran::Panicked;
+            Kind::Panic(panic) => {
+                // It leaves the callback its input line is, whose catch goes on
+                // in what that ran inside, or the turn, where it is that one's.
+                let left = self.inside.iter().position(|frame| match frame {
+                    Frame::Call(_) => false,
+                    Frame::Closed(at) | Frame::Windows(at) => Some(*at) == panic.input,
+                });
+                self.inside.truncate(left.unwrap_or(0));
             }
-            Kind::Send(Sent::Hand { route, .. }) if route.outside() => self.turn = turn,
-            Kind::Release(_) => self.turn = turn,
             Kind::Process(_)
+            | Kind::Thread(_)
             | Kind::Call(_)
             | Kind::Answer(_)
             | Kind::Send(_)
+            | Kind::Release(_)
+            | Kind::Refused(_)
+            | Kind::Due(_)
             | Kind::Clock(_)
             | Kind::Gap(_)
             | Kind::Stopped(_)
@@ -314,43 +242,12 @@ impl Spans {
             self.losses = losses;
             for seen in self.threads.values_mut() {
                 seen.before = true;
-                seen.turn = Turn::Going;
             }
         }
         let own = self.threads.entry(thread).or_insert_with(|| Thread {
             before: losses > 0,
             ..Thread::default()
         });
-        own.line(n, line)?;
-        if let Kind::Stopped(stopped) = &line.kind
-            && stopped.why == StopWhy::Quit
-        {
-            self.quit(thread)?;
-        }
-        Ok(())
-    }
-
-    /// Holds a quit, whose `stopped` line `thread` wrote, to the ends of the
-    /// loops: that thread's own, and, after a reader's clean end, each of its
-    /// other threads', but one that panicked, whose reader keeps what it held.
-    fn quit(&self, thread: ThreadNo) -> Result<(), String> {
-        let Some(own) = self.threads.get(&thread) else {
-            return Ok(());
-        };
-        if own.ran != Ran::Nothing && own.over.is_none() && !own.before {
-            return Err("a quit by a thread whose loop has no `over` line".to_owned());
-        }
-        if !matches!(own.over, Some(Over::Reader { .. })) {
-            return Ok(());
-        }
-        let left = self.threads.iter().find(|(_, other)| {
-            other.ends && other.over.is_none() && !other.before && other.ran != Ran::Panicked
-        });
-        left.map_or(Ok(()), |(other, _)| {
-            Err(format!(
-                "a reader's quit before thread {}'s loop was over",
-                other.0
-            ))
-        })
+        own.line(n, line)
     }
 }

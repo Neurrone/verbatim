@@ -253,9 +253,7 @@ pub(crate) fn after_turns(recorder: &'static Recorder) -> AfterTurns {
     let turns = LiveTurns::of_thread(verbatim_live::System, Carrier::of(recorder));
     turns
         .expect("the one")
-        .over(&verbatim_windows_calls::api::Over::Exit(
-            verbatim_windows_calls::api::Leaves::Quit,
-        ))
+        .over(&verbatim_windows_calls::api::Over::Exit)
 }
 
 /// A thing a wait brought, opened.

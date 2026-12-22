@@ -9,11 +9,13 @@ use verbatim_windows_calls::api::route::Route;
 use verbatim_reader_rules_rewrite::bench::Handed;
 use verbatim_reader_rules_rewrite::callbacks::{self, Callbacks, HookCallbacks};
 use verbatim_reader_rules_rewrite::event::Listened;
-use verbatim_recording::line::{Line, Over};
+use verbatim_recording::line::{Line, Over, Refused};
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::threads;
 use verbatim_windows_calls::api::{
     Call, Callback, ClockApi, EventNumbers, Handled, HookScope, MsaaCallback, Refusal, Replayed,
-    ReplayedSink, Route as For, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
+    ReplayedSink, Route as For, Stamp, Stamped, UiaCallback, UiaEventApi, UiaSink, WinEventApi,
+    WinEventSink,
 };
 
 use crate::reader::hooks::hook_sink;
@@ -21,7 +23,7 @@ use crate::world::tests::Fake;
 
 /// The listener started over a log its main thread wrote by `record`, what
 /// its start listed forgotten.
-fn started(record: impl FnOnce(&Memory)) -> (Reader, Logged) {
+pub(super) fn started(record: impl FnOnce(&Memory)) -> (Reader, Logged) {
     let logged = world_of(record);
     let (reader, _) = Reader::start(
         &Start::Listener {
@@ -119,6 +121,74 @@ fn a_registration_threads_panic_ends_the_reader_unlisted() {
     assert_eq!(*logged.judge.borrow(), Judge::default());
 }
 
+/// An ask the root made before it took the registration thread's panic is
+/// taken after that panic, live and replayed: the recording loads whole though
+/// that thread's loop has no end, and the reader ends as it did live.
+#[test]
+fn an_ask_behind_the_registration_threads_panic_is_taken_in_the_replay() {
+    use verbatim_recording::line::{Backtrace, PanicCatch};
+    let (mut reader, logged) = started(|memory| {
+        let recorder = memory.recorder;
+        let register = memory.log().unwrap().lines.last().unwrap().n;
+        let register = Stamped::made(Stamp::Line(register), ());
+        recorder.input();
+        let release = serde_json::json!({ "Release": [] });
+        let release = recorder.send(Route::RootToRegistration, release);
+        let registers = std::thread::Builder::new().name(threads::REGISTRATIONS.to_owned());
+        let registers = registers.spawn(move || {
+            recorder.take(register);
+            recorder.panic(
+                ("on purpose", "here"),
+                PanicCatch::Caught {
+                    edge: "a registration".to_owned(),
+                },
+                || Backtrace::NotCaptured,
+                verbatim_recording::recorder::Waits::ForTheLock,
+            );
+            let told: Item<Element, FromListener> = Item::RegistrationPanicked;
+            let told = recorder.send(Route::RegistrationToRoot, told);
+            recorder.take(release);
+            told
+        });
+        recorder.take(registers.unwrap().join().unwrap());
+        recorder.line(&Kind::Over(Over::Reader {
+            code: verbatim_protocol::peer::end::ReaderEnd::Panicked.code(),
+            why: "its registration thread panicked".to_owned(),
+        }));
+        recorder.quits();
+    });
+    let turns: Vec<(ThreadNo, usize, Kind)> = {
+        let world = logged.world.borrow();
+        let process = world.process();
+        let lines = process.lines.iter().enumerate();
+        lines
+            .filter(|(_, line)| matches!(line.kind, Kind::Take(_)))
+            .map(|(place, line)| (process.thread_of(place).unwrap(), place, line.kind.clone()))
+            .collect()
+    };
+    let [asks, first, second, told] = turns.as_slice() else {
+        panic!("{turns:?}");
+    };
+    logged.world.borrow_mut().enter(asks.0, asks.1);
+    let Reader::Listener(reading, _) = &mut reader else {
+        unreachable!("a listener");
+    };
+    let start = reading.bench.before();
+    let releases = vec![Effect::ReleaseOnRegistration(Vec::new())];
+    let made = shell::make(&mut reading.bench, releases, &start, &mut Left::default());
+    assert!(made.is_ok(), "{made:?}");
+    for (thread, place, _) in [first, second] {
+        reader.register((*thread, *place));
+    }
+    let written = reader.main((told.0, told.1), &told.2);
+    assert!(written.is_empty() && reader.ended(), "{written:?}");
+    let judge = logged.judge.borrow();
+    assert_eq!(
+        (judge.misses.as_slice(), judge.departures.as_slice()),
+        ([].as_slice(), [].as_slice())
+    );
+}
+
 /// A hook Windows refused, as the recording holds, ends the replayed
 /// listener before its root's start, as it did the live one, with nothing
 /// listed.
@@ -133,7 +203,7 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
         .spawn(move || {
             let mut api = Recorded::new(crate::world::tests::Fake::default(), recorder);
             super::starts::REFUSES.set(true);
-            let sink = WinEventSink::new(std::sync::Arc::default(), |_, _| {});
+            let sink = WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(()));
             let set = api.set_win_event_hook(first, HookScope::AllProcesses, sink);
             assert!(set.unwrap().is_none());
         })
@@ -238,7 +308,7 @@ fn a_callback_on_another_thread_reaches_the_handler_of_an_open_registration() {
                 "hooks",
                 Box::new(move || {
                     let mut api = Recorded::new(Fake::default(), recorder);
-                    let sink = WinEventSink::new(numbers, |_, _| {});
+                    let sink = WinEventSink::new(numbers, |_, _| Ok(()));
                     super::starts::CALLS_BACK.set(true);
                     std::mem::forget(api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink));
                 }),
@@ -250,7 +320,7 @@ fn a_callback_on_another_thread_reaches_the_handler_of_an_open_registration() {
                 let mut api = Recorded::new(Fake::default(), recorder);
                 // Any object it holds stands for the cache request.
                 let request = api.open(&Pid::of::<7>()).unwrap().unwrap();
-                let sink = UiaSink::new(numbers, |_, _| {});
+                let sink = UiaSink::new(numbers, |_, _| Ok(()));
                 std::mem::forget(api.add_focus_handler(&request, sink));
                 std::mem::forget(request);
             }),
@@ -302,6 +372,7 @@ fn a_callback_on_another_thread_reaches_the_handler_of_an_open_registration() {
             let heard = Rc::clone(&heard);
             let sink = WinEventSink::new(std::sync::Arc::default(), move |_, _| {
                 heard.borrow_mut().push("the hook's");
+                Ok(())
             });
             let mut api = Replayed::new(turns.clone());
             let set = api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
@@ -311,7 +382,10 @@ fn a_callback_on_another_thread_reaches_the_handler_of_an_open_registration() {
         let mut api = Replayed::new(turns);
         let request = api.open(&Pid::of::<7>()).unwrap().unwrap();
         let into = Rc::clone(&heard);
-        let sink = ReplayedSink::new(move |_, _| into.borrow_mut().push("the handler's"));
+        let sink = ReplayedSink::new(move |_, _| {
+            into.borrow_mut().push("the handler's");
+            Ok(())
+        });
         assert!(api.add_focus_handler(&request, sink).is_err());
         reader.callback(focused);
 
@@ -330,6 +404,9 @@ fn a_callback_on_another_thread_reaches_the_handler_of_an_open_registration() {
 /// A live hook's callbacks inside the hook thread's own call.
 struct Hearing {
     traces: EventTraces,
+    /// Where it reads each event through its API; none while that is in use,
+    /// when each is dropped.
+    reads: Option<&'static Recorder>,
 }
 
 impl Callbacks<Listened<Element>> for Hearing {
@@ -339,13 +416,15 @@ impl Callbacks<Listened<Element>> for Hearing {
         &self.traces
     }
 
-    /// Dropped, as the live hook thread drops one whose one API is in use.
-    fn reading<T>(&self, _: impl FnOnce(&mut Self::Api) -> T) -> Result<T, Refusal> {
-        Err(Refusal::InUse)
+    fn reading<T>(&self, read: impl FnOnce(&mut Self::Api) -> T) -> Result<T, Refusal> {
+        let recorder = self.reads.ok_or(Refusal::InUse)?;
+        Ok(read(&mut Recorded::new(Fake::default(), recorder)))
     }
 
     fn hand(&self, heard: Listened<Element>) {
-        panic!("a dropped event is handed on: {heard:?}");
+        let recorder = self.reads.expect("an event read");
+        let item: Item<Element, FromListener> = Item::Delivered(heard);
+        drop(recorder.send(Route::CallbackToRoot, item));
     }
 }
 
@@ -365,16 +444,56 @@ impl HookCallbacks<Listened<Element>> for Hearing {
 
 /// An event that Windows delivers to a hook inside its thread's own call is
 /// dropped live with nothing read, since the thread's one API is in use, and
-/// its `refused` line has the replay do nothing for it either.
+/// its `refused` line has the replay do nothing for it either. Without that
+/// line the replay reads what the log lacks, and with one for an event that was
+/// read it leaves what was read unused: both are listed.
 #[test]
 fn an_event_a_hook_dropped_inside_a_call_is_dropped_in_the_replay() {
+    let refused = |line: &Line| matches!(line.kind, Kind::Refused(_));
+    for (drops, edited, listed) in [
+        (true, false, false),
+        (true, true, true),
+        (false, false, false),
+        (false, true, true),
+    ] {
+        let mut log = hooked_event(drops);
+        let at = log.lines.iter().position(|line| refused(&line.line));
+        assert_eq!(at.is_some(), drops, "{:?}", log.lines);
+        match at {
+            Some(at) if edited => drop(log.lines.remove(at)),
+            None if edited => {
+                let delivered = |line: &Line| matches!(line.kind, Kind::Delivered(_));
+                let lines = log.lines.iter();
+                let mut lines = lines.skip_while(|line| !delivered(&line.line)).skip(1);
+                let read = lines.next().unwrap().n;
+                let read = log.lines.iter().position(|line| line.n == read).unwrap();
+                let mut line = log.lines[read].clone();
+                line.line.kind = Kind::Refused(Refused {
+                    why: Refusal::InUse,
+                });
+                log.lines.insert(read, line);
+            }
+            Some(_) | None => {}
+        }
+        let judge = replay_hook(log);
+        let found = judge != Judge::default();
+        assert_eq!(found, listed, "drops {drops}, edited {edited}: {judge:?}");
+    }
+}
+
+/// The log of an event thread whose hook's set delivers one event inside
+/// itself, dropped or read as `drops` says.
+fn hooked_event(drops: bool) -> verbatim_recording::load::Log {
     let memory = Memory::start(LISTENER).unwrap();
     let recorder = memory.recorder;
     let live = std::thread::Builder::new().name(threads::EVENTS.to_owned());
     let live = live.spawn(move || {
         let traces = EventTraces::new(TRACE.origin());
         let numbers = traces.numbers();
-        let hearing = Hearing { traces };
+        let hearing = Hearing {
+            traces,
+            reads: (!drops).then_some(recorder),
+        };
         let sink = WinEventSink::new(numbers, move |callback, number| {
             callbacks::win_event(&hearing, callback, number)
         });
@@ -383,12 +502,13 @@ fn an_event_a_hook_dropped_inside_a_call_is_dropped_in_the_replay() {
         std::mem::forget(api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink));
     });
     live.unwrap().join().unwrap();
-    let process = Process::of(memory.log().unwrap());
-    let events = process.named(threads::EVENTS).unwrap();
-    let dropped =
-        |line: &Line| matches!(&line.kind, Kind::Refused(refused) if refused.why == Refusal::InUse);
-    assert!(process.lines.iter().any(dropped), "{:?}", process.lines);
+    memory.log().unwrap()
+}
 
+/// What the replay lists of the event thread's one hook in `log`.
+fn replay_hook(log: verbatim_recording::load::Log) -> Judge {
+    let process = Process::of(log);
+    let events = process.named(threads::EVENTS).unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
     let world = Rc::new(RefCell::new(World::new(
         Rc::new(process),
@@ -401,5 +521,7 @@ fn an_event_a_hook_dropped_inside_a_call_is_dropped_in_the_replay() {
     let mut api = Replayed::new(Turns(Rc::clone(&world)));
     let hook = api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
     assert!(hook.unwrap().is_some());
-    assert_eq!(*judge.borrow(), Judge::default());
+    world.borrow().every_line_used();
+    let judge = judge.borrow().clone();
+    judge
 }

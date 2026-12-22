@@ -300,9 +300,7 @@ impl<A: WinEventApi> WinEventApi for Recorded<A> {
         let (id, typed) = registering(recorder, || Some(Asked::WinEvent { event, process }));
         let wrapped = WinEventSink::new(sink.numbers(), move |callback, number| {
             let line = recorder.delivered(id, &mut || Callback::Msaa(callback), number, Only(()));
-            run(recorder, (line, RunBy::Verbatim), || {
-                sink.numbered(callback, number)
-            })
+            run(recorder, line, || sink.numbered(callback, number))
         });
         let made = api.set_win_event_hook(event, process, wrapped)?;
         let held = made.map(|hook| Held {
@@ -396,39 +394,27 @@ pub trait UiaEventApi: Objects {
     fn remove_focus_handler(&mut self, focus: &Self::Focus) -> Result<Result<(), i32>, Self::Miss>;
 }
 
-/// Whose loop runs a callback that is inside no call.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RunBy {
-    /// Verbatim's: the hook thread's, whose next callback, or its loop's end,
-    /// closes the one before.
-    Verbatim,
-    /// Windows', which says no more of its threads: the callback's `ended`
-    /// line closes it.
-    Windows,
-}
-
 /// Runs `sink` inside the callback whose `delivered` line is `line`, and writes
 /// its `refused` line if it dropped it. The callback is left as this returns
 /// or unwinds.
-fn run<H: Into<super::Heard>>(
+fn run(
     recorder: &'static dyn Writes,
-    (line, on): (Option<NonZeroU64>, RunBy),
-    sink: impl FnOnce() -> H,
-) -> super::Heard {
+    line: Option<NonZeroU64>,
+    sink: impl FnOnce() -> Result<(), super::Refusal>,
+) -> Result<(), super::Refusal> {
     /// The callback under way, left as this is dropped.
-    struct Running(&'static dyn Writes, NonZeroU64, RunBy);
+    struct Running(&'static dyn Writes, NonZeroU64);
     impl Drop for Running {
         fn drop(&mut self) {
-            let Self(recorder, line, on) = *self;
-            recorder.left(line, on, Only(()));
+            self.0.left(self.1, Only(()));
         }
     }
-    let running = line.map(|line| Running(recorder, line, on));
-    let heard = sink().into();
-    if let (Some(_), super::Heard::Dropped(why)) = (&running, heard) {
+    let running = line.map(|line| Running(recorder, line));
+    let read = sink();
+    if let (Some(_), Err(why)) = (&running, read) {
         recorder.refused(why, Only(()));
     }
-    heard
+    read
 }
 
 /// `sink`, wrapped so that each invocation writes its `delivered` line,
@@ -450,7 +436,7 @@ fn recorded_sink<E: 'static>(
                 Only(()),
             )
         });
-        run(recorder, (line, RunBy::Windows), || {
+        run(recorder, line, || {
             sink.numbered(shape.with_sender(sender).0, number)
         })
     })

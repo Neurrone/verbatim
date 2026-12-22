@@ -19,8 +19,8 @@ use verbatim_model::{HookForeground, TraceId};
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{
-    Halt, Hands, Injected, Leaves, LiveTurns, Opened, Over, Sends, ShellApi, Turn, Turns, Untaken,
-    Witnessed,
+    CoreStop, Halt, Hands, Injected, LiveTurns, Opened, Over, Sends, ShellApi, Turn, Turns,
+    Untaken, Witnessed,
 };
 
 use crate::act::Act;
@@ -350,17 +350,14 @@ pub enum Ended<X> {
 }
 
 impl<X> Ended<X> {
-    /// Why, as the `over` line of Core's thread says it, `exits` giving how an
-    /// exit leaves.
-    fn over(&self, exits: impl FnOnce(&X) -> Leaves) -> Over {
+    /// Why, as the `over` line of Core's thread says it.
+    const fn over(&self) -> Over {
         match self {
-            Self::WaitFailed(_) => Over::Stopped("its wait failed".to_owned()),
-            Self::Released(Lost::Panicked { thread }) => {
-                Over::Stopped(format!("{thread} panicked"))
-            }
-            Self::Released(Lost::GuiLoopEnded) => Over::Stopped("the GUI's loop ended".to_owned()),
-            Self::Panicked(_) => Over::Stopped("it panicked".to_owned()),
-            Self::Exited(exited) => Over::Exit(exits(exited)),
+            Self::WaitFailed(_) => Over::Stopped(CoreStop::WaitFailed),
+            Self::Released(Lost::Panicked { .. }) => Over::Stopped(CoreStop::ThreadLost),
+            Self::Released(Lost::GuiLoopEnded) => Over::Stopped(CoreStop::GuiEnded),
+            Self::Panicked(_) => Over::Stopped(CoreStop::Panicked),
+            Self::Exited(_) => Over::Exit,
         }
     }
 }
@@ -375,10 +372,7 @@ impl Ended<ExitAsked> {
         turns: LiveTurns<A>,
         leave: impl FnOnce(ExitAsked, AfterTurns) -> Infallible,
     ) -> Ended<Infallible> {
-        let after = turns.over(&self.over(|asked| match asked.leaving {
-            Leaving::Quit => Leaves::Quit,
-            Leaving::Replaced => Leaves::Replaced,
-        }));
+        let after = turns.over(&self.over());
         match self {
             Self::WaitFailed(error) => Ended::WaitFailed(error),
             Self::Released(lost) => Ended::Released(lost),

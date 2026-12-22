@@ -15,7 +15,8 @@ use super::{
 };
 use crate::ids::{LogId, ThreadNo};
 use crate::line::{
-    Apartment, Gap, Kind, Origin, StopWhy, Stopped, ThreadRole, ThreadStart, Unwritten, assemble,
+    Apartment, Delivered, Gap, Kind, Origin, StopWhy, Stopped, ThreadRole, ThreadStart, Unwritten,
+    assemble,
 };
 
 mod checkpoint;
@@ -103,6 +104,8 @@ struct Running {
     input: Option<InputLine>,
     /// How many calls the thread was in before it.
     calls: usize,
+    /// Whether its `ended` line closes it ([`Delivered::is_ended`]).
+    ended: bool,
 }
 
 thread_local! {
@@ -407,26 +410,29 @@ impl Log {
     /// callback until [`Self::left`].
     pub(super) fn entered(
         &self,
-        line: impl FnOnce(Option<NonZeroU64>) -> Kind,
+        line: impl FnOnce(Option<NonZeroU64>) -> Delivered,
     ) -> Option<NonZeroU64> {
         let before =
             self.entry(|entry| (entry.input, entry.calls.len(), entry.calls.last().copied()));
         let (input, calls, inside) = before.unwrap_or_default();
-        let delivered = self.write(&line(inside))?;
+        let line = line(inside);
+        let ended = line.is_ended();
+        let delivered = self.write(&Kind::Delivered(line))?;
         self.entry(|entry| {
             entry.running.push(Running {
                 delivered,
                 input,
                 calls,
+                ended,
             });
         });
         Some(delivered)
     }
 
     /// The calling thread returned or unwound from the callback `delivered`,
-    /// and is in what it was in before it. Whether that was inside a call;
-    /// none when it was in no such callback.
-    pub(super) fn left(&self, delivered: NonZeroU64) -> Option<bool> {
+    /// and is in what it was in before it. Whether its `ended` line closes it;
+    /// not where it was in no such callback.
+    pub(super) fn left(&self, delivered: NonZeroU64) -> bool {
         self.entry(|entry| {
             let at = entry
                 .running
@@ -435,9 +441,10 @@ impl Log {
             let running = entry.running.drain(at..).next()?;
             entry.input = running.input;
             entry.calls.truncate(running.calls);
-            Some(running.calls > 0)
+            Some(running.ended)
         })
         .flatten()
+        .unwrap_or(false)
     }
 
     /// The calling thread panics: no call it made in its innermost callback,

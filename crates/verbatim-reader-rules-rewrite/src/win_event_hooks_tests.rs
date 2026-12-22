@@ -130,7 +130,7 @@ fn every_event(mut script: Script) -> Script {
 fn the_listener_hooks_each_event_nvda_hooks() {
     let mut api = Replayed::new(every_event(Script::default()));
     let (hooks, desktop) = set_hooks(&mut api, || {
-        WinEventSink::new(std::sync::Arc::default(), |_, _| {})
+        WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(()))
     })
     .unwrap();
     assert_eq!(hooks.len(), LISTENER_EVENTS.len());
@@ -156,11 +156,11 @@ fn a_refused_or_missed_hook_fails_the_hooks() {
     let (first, _) = LISTENER_EVENTS[0];
     let script = Script::default().answers(hook(first, 1), &false);
     let made = set_hooks(&mut Replayed::new(script), || {
-        WinEventSink::new(std::sync::Arc::default(), |_, _| {})
+        WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(()))
     });
     assert_eq!(made.unwrap_err(), HooksFailed::Refused { event: first });
     let made = set_hooks(&mut Replayed::new(Script::default()), || {
-        WinEventSink::new(std::sync::Arc::default(), |_, _| {})
+        WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(()))
     });
     assert!(matches!(made.unwrap_err(), HooksFailed::Missed(_)));
 }

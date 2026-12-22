@@ -51,7 +51,8 @@ impl Turns {
             let ran = crate::caught::catching(|| match sink {
                 Some(Inside::Uia(sink, callback, number)) => sink.deliver(callback, number),
                 Some(Inside::Hook(sink, callback, number)) => {
-                    sink.numbered(callback, number);
+                    // Dropped where its line says so, and nothing is written of it.
+                    let _dropped = sink.numbered(callback, number);
                 }
                 Some(Inside::Dropped) | None => {}
             });

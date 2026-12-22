@@ -18,7 +18,7 @@ use std::num::NonZeroU64;
 use verbatim_log::{self as log, SpanKind};
 use verbatim_protocol::peer::EventKind;
 use verbatim_windows_calls::api::{
-    ClockApi, Heard, MsaaCallback, Refusal, UiaCallback, WindowsApi, Witnessed,
+    ClockApi, MsaaCallback, Refusal, UiaCallback, WindowsApi, Witnessed,
 };
 
 use crate::event::{EventTraces, Listened};
@@ -74,30 +74,38 @@ pub trait HookCallbacks<D>: Callbacks<D> {
 }
 
 /// An invocation of a handler of `of`'s that hears events of `kind`, its
-/// event numbered `number`, and whether it was read.
+/// event numbered `number`.
+///
+/// # Errors
+///
+/// Why it was dropped with nothing read.
 pub fn uia<O: Of, A: CallbackApis + Witnessed>(
     callbacks: &impl Callbacks<O::Delivered<A::Element>, Api = A>,
     (of, kind): (O, EventKind),
     callback: UiaCallback<A::Element>,
     number: NonZeroU64,
-) -> Heard {
+) -> Result<(), Refusal> {
     let trace = callbacks.traces().of(number);
     log::under(SpanKind::Event, trace, || {
-        match callbacks.reading(|api| registration::heard(api, of, kind, callback, trace)) {
-            Ok(heard) => {
-                if let Some(heard) = heard {
-                    callbacks.hand(heard);
-                }
-                Heard::Read
-            }
-            Err(why) => Heard::Dropped(why),
+        let heard = |api: &mut _| registration::heard(api, of, kind, callback, trace);
+        if let Some(heard) = callbacks.reading(heard)? {
+            callbacks.hand(heard);
         }
+        Ok(())
     })
 }
 
 /// A `WinEvent` one of the listener's hooks heard, its event numbered
-/// `number`, and whether it was read.
-pub fn win_event<E, C>(callbacks: &C, callback: MsaaCallback, number: NonZeroU64) -> Heard
+/// `number`.
+///
+/// # Errors
+///
+/// Why it was dropped with nothing read.
+pub fn win_event<E, C>(
+    callbacks: &C,
+    callback: MsaaCallback,
+    number: NonZeroU64,
+) -> Result<(), Refusal>
 where
     C: HookCallbacks<Listened<E>, Api: WindowsApi + ClockApi>,
 {
@@ -106,14 +114,9 @@ where
         let received = callbacks.received(callback);
         let tell = callbacks.reading(|api| hooked_tell(api, callback, trace));
         received(matches!(tell, Ok(Some(_))));
-        match tell {
-            Ok(tell) => {
-                if let Some(tell) = tell {
-                    callbacks.hand(Listened::WinEvent(tell));
-                }
-                Heard::Read
-            }
-            Err(why) => Heard::Dropped(why),
+        if let Some(tell) = tell? {
+            callbacks.hand(Listened::WinEvent(tell));
         }
+        Ok(())
     })
 }

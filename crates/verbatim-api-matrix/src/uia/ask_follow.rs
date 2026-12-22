@@ -118,6 +118,7 @@ fn the_senders_runtime_id_is_read_with_no_call() {
         control.send(name).expect("the test waits");
         end(platform).leave();
         drop(lease);
+        Ok(())
     });
     let registering = MayBlock::spawn("verbatim-matrix-registering", move |_| {
         let mta = Mta::join().expect("the thread joins the apartment");

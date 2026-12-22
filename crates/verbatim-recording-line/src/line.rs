@@ -35,7 +35,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use crate::ids::{LogId, ObjectId, PipePlace, RefId, ThreadNo};
 
-pub use spans::{Due, Ended, Halt, Heard, Leaves, Over, Refusal};
+pub use spans::{CoreStop, Due, Ended, Halt, Over, Refusal};
 pub use text::{assemble, header_text, key_of};
 
 /// The format's version, which the header carries. A change to any line
@@ -441,6 +441,19 @@ pub struct Delivered {
     /// as it was entered, before this line was written: the replay gives
     /// it to the callback it delivers.
     pub trace: NonZeroU64,
+}
+
+impl Delivered {
+    /// Whether an `ended` line closes it: a UI Automation event's, inside no
+    /// call, since only Windows' threads run one so and they write no other
+    /// line. A hook's is closed by its thread's next line that begins an
+    /// input, or by its loop's end, and one inside a call by that call's
+    /// answer.
+    #[must_use]
+    pub const fn is_ended(&self) -> bool {
+        use verbatim_windows_calls::api::Callback;
+        matches!(self.callback, Callback::Uia(_)) && self.inside.is_none()
+    }
 }
 
 /// A new reference to an object, a clone, with its own number. Every other

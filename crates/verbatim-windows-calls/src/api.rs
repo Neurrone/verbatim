@@ -51,7 +51,7 @@ use crate::utf16::Utf16;
 
 pub use callback::{
     Asked, Callback, EventNumbers, Handled, HookScope, MsaaCallback, Registration, ReplayedSink,
-    Route, RunBy, TreeScope, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
+    Route, TreeScope, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
 pub use msaa::{Ia2Api, MsaaApi, MsaaCall, MsaaKind};
 pub use others::{
@@ -63,7 +63,7 @@ pub use uia::{UiaApi, UiaCacheApi, UiaCacheCall, UiaCacheKind, UiaCall, UiaKind}
 
 pub use call::Call;
 pub use carrier::{Hands, Sends};
-pub use ends::{Halt, Heard, Leaves, Over, Refusal, UntilDropped};
+pub use ends::{CoreStop, Halt, Over, Refusal, UntilDropped};
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 #[cfg(feature = "test-support")]
 pub use replay::Unrecorded;
@@ -179,9 +179,9 @@ pub trait Writes: Debug + Sync {
 
     /// The callback whose `delivered` line is `delivered` returned, or
     /// unwound: what its thread was in before it is what it is in again.
-    /// Writes its `ended` line where `on` says that no loop of Verbatim's runs
-    /// it, unless it ran inside a call or is unwinding.
-    fn left(&self, delivered: NonZeroU64, on: callback::RunBy, only: Only);
+    /// Writes its `ended` line where only that closes it, unless it is
+    /// unwinding.
+    fn left(&self, delivered: NonZeroU64, only: Only);
 
     /// Writes a `refused` line, with why: the gate refused a counted call, or
     /// an event was dropped with nothing read.

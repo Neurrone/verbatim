@@ -55,6 +55,7 @@ fn a_recorded_hook_writes_its_registration_and_each_delivery() {
     let into = std::rc::Rc::clone(&heard);
     let sink = WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
         into.borrow_mut().push(callback);
+        Ok(())
     });
     let hook = recorded
         .set_win_event_hook(0x8005, crate::api::HookScope::AllProcesses, sink)
@@ -63,7 +64,7 @@ fn a_recorded_hook_writes_its_registration_and_each_delivery() {
     let failed = recorded.set_win_event_hook(
         0x8005,
         crate::api::HookScope::One(verbatim_model::Pid::of::<7>()),
-        WinEventSink::new(std::sync::Arc::default(), |_, _| {}),
+        WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(())),
     );
     assert!(failed.unwrap().is_none());
     SINKS.with(|sinks| sinks.borrow()[0].deliver(EVENT));
@@ -95,7 +96,7 @@ fn a_replayed_hook_keeps_its_sink_by_the_recorded_id() {
         .set_win_event_hook(
             0x8005,
             crate::api::HookScope::AllProcesses,
-            WinEventSink::new(std::sync::Arc::default(), |_, _| {}),
+            WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(())),
         )
         .unwrap()
         .unwrap();
@@ -105,6 +106,7 @@ fn a_replayed_hook_keeps_its_sink_by_the_recorded_id() {
     let into = std::rc::Rc::clone(&heard);
     let sink = WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
         into.borrow_mut().push(callback);
+        Ok(())
     });
     assert_eq!(
         replayed.set_win_event_hook(0x8005, crate::api::HookScope::AllProcesses, sink),
@@ -118,7 +120,7 @@ fn a_replayed_hook_keeps_its_sink_by_the_recorded_id() {
     let missed = replayed.set_win_event_hook(
         0x8006,
         crate::api::HookScope::AllProcesses,
-        WinEventSink::new(std::sync::Arc::default(), |_, _| {}),
+        WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(())),
     );
     assert!(missed.is_err());
     assert_eq!(replayed.source().hooks.len(), 1);
@@ -214,7 +216,7 @@ fn a_replayed_handler_keeps_its_sink_by_the_recorded_id() {
             &names(),
             &request,
             FOLLOW,
-            UiaSink::new(std::sync::Arc::default(), |_, _| {}),
+            UiaSink::new(std::sync::Arc::default(), |_, _| Ok(())),
         )
         .unwrap()
         .unwrap();
@@ -228,7 +230,10 @@ fn a_replayed_handler_keeps_its_sink_by_the_recorded_id() {
     assert_eq!(replayed.create_event_handler_group(), Ok(Ok(group_id)));
     let heard = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let into = std::rc::Rc::clone(&heard);
-    let sink = ReplayedSink::new(move |callback, _| into.borrow_mut().push(callback));
+    let sink = ReplayedSink::new(move |callback, _| {
+        into.borrow_mut().push(callback);
+        Ok(())
+    });
     let added = replayed.add_handler(&group_id, &names(), &request_id, FOLLOW, sink);
     assert_eq!(added, Ok(Ok(handler_id)));
     let other = Route::Follow {
@@ -240,7 +245,7 @@ fn a_replayed_handler_keeps_its_sink_by_the_recorded_id() {
         &names(),
         &request_id,
         other,
-        ReplayedSink::new(|_, _| {}),
+        ReplayedSink::new(|_, _| Ok(())),
     );
     assert!(missed.is_err());
     let handlers = &replayed.source().handlers;
@@ -264,7 +269,10 @@ fn a_focus_handler_is_recorded_and_replayed_by_its_id() {
     let mut recorded = Recorded::new(Fake, written);
     let request = recorded.element_of(&1).unwrap().unwrap();
     let focus = recorded
-        .add_focus_handler(&request, UiaSink::new(std::sync::Arc::default(), |_, _| {}))
+        .add_focus_handler(
+            &request,
+            UiaSink::new(std::sync::Arc::default(), |_, _| Ok(())),
+        )
         .unwrap()
         .unwrap();
     let sender = UiaCallback::Focus {
@@ -296,7 +304,7 @@ fn a_focus_handler_is_recorded_and_replayed_by_its_id() {
     );
     let mut replayed = Replayed::new(Lines::of(written));
     assert_eq!(replayed.element_of(&1), Ok(Ok(request_id)));
-    let added = replayed.add_focus_handler(&request_id, ReplayedSink::new(|_, _| {}));
+    let added = replayed.add_focus_handler(&request_id, ReplayedSink::new(|_, _| Ok(())));
     assert_eq!(added, Ok(Ok(focus_id)));
     let handlers = &replayed.source().handlers;
     assert_eq!(
@@ -327,6 +335,7 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
             into.lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .push((callback, sender.id().unwrap()));
+            Ok(())
         },
     );
     let handler = recorded
@@ -341,7 +350,7 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
         &structure,
         &request,
         FOLLOW,
-        UiaSink::new(std::sync::Arc::default(), |_, _| {}),
+        UiaSink::new(std::sync::Arc::default(), |_, _| Ok(())),
     );
     assert!(refused.unwrap().is_err());
     assert_eq!(

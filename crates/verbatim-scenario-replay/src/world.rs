@@ -618,7 +618,7 @@ impl World {
     pub fn reader_ended(&self, code: u32, (reader, why): (&'static str, String)) {
         let ended = |place: usize| {
             let kind = &self.process.lines.get(place)?.kind;
-            if let Kind::Over(Over::Reader { code, .. } | Over::AtOnce { code, .. }) = kind {
+            if let Kind::Over(Over::Reader { code, .. }) = kind {
                 Some(*code)
             } else {
                 None

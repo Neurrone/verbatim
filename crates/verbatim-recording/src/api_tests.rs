@@ -317,7 +317,7 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
         .set_win_event_hook(
             0x8005,
             verbatim_windows_calls::api::HookScope::AllProcesses,
-            WinEventSink::new(std::sync::Arc::default(), |_, _| {}),
+            WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(())),
         )
         .unwrap()
         .unwrap();
@@ -358,7 +358,7 @@ fn a_delivered_line_gives_its_callbacks_sender() {
         .set_win_event_hook(
             0x8005,
             verbatim_windows_calls::api::HookScope::AllProcesses,
-            WinEventSink::new(std::sync::Arc::default(), |_, _| {}),
+            WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(())),
         )
         .unwrap()
         .unwrap();
@@ -404,7 +404,7 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
         .set_win_event_hook(
             0x8005,
             verbatim_windows_calls::api::HookScope::AllProcesses,
-            WinEventSink::new(std::sync::Arc::default(), |_, _| {}),
+            WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(())),
         )
         .unwrap()
         .unwrap();

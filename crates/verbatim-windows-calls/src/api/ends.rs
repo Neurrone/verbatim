@@ -30,17 +30,8 @@ pub enum Over {
     /// It was told to end, or what it takes from was closed: a worker's, the
     /// registration thread's and the event thread's.
     Ended,
-    /// A reader's root's, whose other threads then end in turn, with the exit
-    /// code its process ends with.
+    /// A reader's root's, with the exit code its process ends with.
     Reader {
-        /// The code.
-        code: u32,
-        /// Why, as the shell's own reason writes itself.
-        why: String,
-    },
-    /// A reader's root's, at a defect of its shell's: its process ends at once,
-    /// with this code, holding everything, so no other thread of its ends.
-    AtOnce {
         /// The code.
         code: u32,
         /// Why, as the shell's own reason writes itself.
@@ -48,10 +39,9 @@ pub enum Over {
     },
     /// Core's, by the exit its last turn asked. What Core's thread still
     /// takes and does follows it, up to its log's `stopped` line.
-    Exit(Leaves),
-    /// Core's, by a failed wait, a lost thread or a panic, as this says. What
-    /// its end sends follows it.
-    Stopped(String),
+    Exit,
+    /// Core's, by what this says. What its end sends follows it.
+    Stopped(CoreStop),
 }
 
 impl Over {
@@ -60,20 +50,24 @@ impl Over {
     #[must_use]
     pub const fn goes_on(&self) -> bool {
         match self {
-            Self::Exit(_) | Self::Stopped(_) => true,
-            Self::Ended | Self::Reader { .. } | Self::AtOnce { .. } => false,
+            Self::Exit | Self::Stopped(_) => true,
+            Self::Ended | Self::Reader { .. } => false,
         }
     }
 }
 
-/// How Core leaves.
+/// What stopped Core's loop, but for an exit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Leaves {
-    /// Verbatim quits.
-    Quit,
-    /// A new Verbatim replaces this one.
-    Replaced,
+pub enum CoreStop {
+    /// Its wait failed.
+    WaitFailed,
+    /// Another thread of its panicked, as the item it took last says.
+    ThreadLost,
+    /// The GUI's loop ended unasked, as the item it took last says.
+    GuiEnded,
+    /// It panicked.
+    Panicked,
 }
 
 /// Why something was not done, as its `refused` line says.
@@ -87,22 +81,6 @@ pub enum Refusal {
     InUse,
     /// An event: its thread could not join the apartment.
     NoApartment,
-}
-
-/// What a sink made of a callback: read, or dropped with nothing read. A sink
-/// that drops none gives `()`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Heard {
-    /// It was read, whatever was kept of it.
-    Read,
-    /// It was dropped, for this reason.
-    Dropped(Refusal),
-}
-
-impl From<()> for Heard {
-    fn from((): ()) -> Self {
-        Self::Read
-    }
 }
 
 impl<R: Writes> Carrier<Start, R> {

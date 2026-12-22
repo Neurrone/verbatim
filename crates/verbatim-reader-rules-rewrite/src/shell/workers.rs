@@ -67,14 +67,13 @@ impl<W> Workers<W> {
     }
 }
 
-/// Gives worker `id` a job.
+/// Gives the worker `job` names it.
 pub(super) fn job<E: Debug, S: Hears<E>, L: Link<E, S>>(
     link: &mut L,
-    id: WorkerId,
     job: ToWorker<E, S>,
     by: &impl Sends,
 ) -> Result<(), Defect> {
-    let Some(worker) = link.workers().0.get_mut(&id) else {
+    let Some(worker) = link.workers().0.get_mut(&job.worker()) else {
         return Err(Defect("a job for a worker the shell has no channel for"));
     };
     worker.post(job, by).map_err(|unsent| {
@@ -83,13 +82,13 @@ pub(super) fn job<E: Debug, S: Hears<E>, L: Link<E, S>>(
     })
 }
 
-/// Sends worker `id` its end, after which the shell holds it no more.
+/// Sends the worker `end` names its end, after which the shell holds it no more.
 pub(super) fn end<E: Debug, S: Hears<E>, L: Link<E, S>>(
     link: &mut L,
-    id: WorkerId,
     end: ToWorker<E, S>,
     by: &impl Sends,
 ) -> Result<(), Defect> {
+    let id = end.worker();
     let Some(mut worker) = link.workers().0.remove(&id) else {
         return Err(Defect("the end of a worker the shell has no channel for"));
     };

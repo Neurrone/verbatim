@@ -286,6 +286,7 @@ mod tests {
                 process,
                 WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
                     let _ = heard_tx.send(callback);
+                    Ok(())
                 }),
             )
             .ok_or("the hook was refused")?;
@@ -293,7 +294,7 @@ mod tests {
             let theirs = set(
                 EVENT,
                 process.wrapping_add(4),
-                WinEventSink::new(std::sync::Arc::default(), |callback, _| -> () {
+                WinEventSink::new(std::sync::Arc::default(), |callback, _| {
                     panic!("a hook scoped to another process heard {callback:?}");
                 }),
             )
@@ -356,6 +357,7 @@ mod tests {
                 WinEventSink::new(std::sync::Arc::default(), move |callback, _| {
                     assert!(!first.replace(false), "a sink's panic, on purpose");
                     let _ = heard_tx.send(callback);
+                    Ok(())
                 }),
             )
             .ok_or("the hook was refused")?;

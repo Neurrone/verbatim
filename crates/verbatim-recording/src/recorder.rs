@@ -59,9 +59,7 @@ use crate::line::{
 };
 pub use verbatim_windows_calls::api::ObjectRef;
 use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::api::{
-    self, Call as ApiCall, Callback as ApiCallback, Only, RunBy, Writes,
-};
+use verbatim_windows_calls::api::{self, Call as ApiCall, Callback as ApiCallback, Only, Writes};
 use verbatim_windows_calls::blob::{BlobRef, Hash};
 
 pub use carrying::{Carrier, GuardianLines, KeyLines, Observed, Parts, SpeechLines};
@@ -301,20 +299,17 @@ impl Writes for Recorder {
         let (Self::On(log), ObjectRef::Id { object: to, .. }) = (self, to) else {
             return None;
         };
-        log.entered(|inside| {
-            Kind::Delivered(Delivered {
-                to,
-                trace,
-                callback: callback(),
-                inside,
-            })
+        log.entered(|inside| Delivered {
+            to,
+            trace,
+            callback: callback(),
+            inside,
         })
     }
 
-    fn left(&self, delivered: NonZeroU64, on: RunBy, _: Only) {
+    fn left(&self, delivered: NonZeroU64, _: Only) {
         if let Self::On(log) = self
-            && log.left(delivered) == Some(false)
-            && on == RunBy::Windows
+            && log.left(delivered)
             && !std::thread::panicking()
         {
             log.write(&Kind::Ended(Ended { delivered }));

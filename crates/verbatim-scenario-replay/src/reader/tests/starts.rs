@@ -218,7 +218,7 @@ fn hooked(threads: &mut Threads) -> ObjectId {
     threads.on(EVENTS, |recorder| {
         let mut api = Recorded::new(Fake::default(), recorder);
         // What the live sink reads and hands on is the test's own to write.
-        let sink = WinEventSink::new(std::sync::Arc::default(), |_, _| ());
+        let sink = WinEventSink::new(std::sync::Arc::default(), |_, _| Ok(()));
         let hook = api
             .set_win_event_hook(0x8005, HookScope::AllProcesses, sink)
             .unwrap()

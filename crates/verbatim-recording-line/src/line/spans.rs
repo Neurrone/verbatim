@@ -4,7 +4,7 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
 use serde::{Deserialize, Serialize};
-pub use verbatim_windows_calls::api::{Heard, Leaves, Over, Refusal};
+pub use verbatim_windows_calls::api::{CoreStop, Over, Refusal};
 
 use super::IoFailure;
 

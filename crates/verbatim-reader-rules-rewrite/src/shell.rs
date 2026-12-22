@@ -826,10 +826,10 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
         }
         Effect::Job(posted, job, names) => {
             let job = ToWorker::job(posted.worker(), job, names);
-            workers::job(link, posted.worker(), job, by).map_err(defect)?;
+            workers::job(link, job, by).map_err(defect)?;
         }
         Effect::End(worker, outcome) => {
-            workers::end(link, worker, ToWorker::end(worker, outcome), by).map_err(defect)?;
+            workers::end(link, ToWorker::end(worker, outcome), by).map_err(defect)?;
         }
         Effect::Abandon(worker) => workers::abandon(link, worker).map_err(defect)?,
         Effect::Own(asks) => link.ask(asks, by),
@@ -908,22 +908,12 @@ pub fn exit_code(ending: &Ending) -> ReaderEnd {
 }
 
 /// What the `over` line of the main thread says of a reader that ends for
-/// `ending`, with `end`: a defect of the shell's ends the process at once,
-/// and any other end its other threads first.
+/// `ending`, with `end`.
 #[must_use]
 pub fn over(ending: &Ending, end: ReaderEnd) -> Over {
-    let (code, why) = (end.code(), format!("{ending:?}"));
-    match ending {
-        Ending::Defect(_) => Over::AtOnce { code, why },
-        Ending::PipeEnded
-        | Ending::PipeFailed(_)
-        | Ending::Undecoded(_)
-        | Ending::WriteFailed(_)
-        | Ending::Port(_)
-        | Ending::WorkerUnstarted(..)
-        | Ending::Root(_)
-        | Ending::Panicked(_)
-        | Ending::Unread(_) => Over::Reader { code, why },
+    Over::Reader {
+        code: end.code(),
+        why: format!("{ending:?}"),
     }
 }
 

@@ -288,7 +288,7 @@ impl Writes for Written {
         None
     }
 
-    fn left(&self, delivered: NonZeroU64, _: super::RunBy, _: Only) {
+    fn left(&self, delivered: NonZeroU64, _: Only) {
         panic!("this recorder's `delivered` lines are given no number: {delivered}")
     }
 

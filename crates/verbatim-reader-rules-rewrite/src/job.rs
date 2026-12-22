@@ -66,6 +66,11 @@ impl<E: Debug, M: Role<E>> ToWorker<E, M> {
     pub const fn end(to: WorkerId, outcome: Outcome<E, M>) -> Self {
         Self(Message::End(outcome), to)
     }
+
+    /// The worker it goes to.
+    pub(crate) const fn worker(&self) -> WorkerId {
+        self.1
+    }
 }
 
 /// What a root sends a worker, its job or its end.
@@ -74,7 +79,7 @@ where
     Self: serde::Serialize,
 {
     fn route(&self) -> verbatim_windows_calls::api::route::Route {
-        verbatim_windows_calls::api::route::Route::RootToWorker(self.1.get())
+        verbatim_windows_calls::api::route::Route::RootToWorker(self.worker().get())
     }
 }
 

@@ -11,7 +11,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::memory::Memory;
 
-use verbatim_windows_calls::api::{Leaves, Over};
+use verbatim_windows_calls::api::Over;
 
 use super::super::turn;
 use super::*;
@@ -244,9 +244,7 @@ fn a_thread_whose_turns_are_over_opens_none_again() {
     let memory = Memory::start(LOG).unwrap();
     let opened = || LiveTurns::of_thread(Still, Carrier::of(memory.recorder));
     drop(opened().expect("the one"));
-    let after = opened()
-        .expect("the one, let go before")
-        .over(&Over::Exit(Leaves::Quit));
+    let after = opened().expect("the one, let go before").over(&Over::Exit);
     let posted = Stamped::made(Stamp::Key { seq: 7, place: 0 }, "an item");
     assert_eq!(after.take(posted), "an item");
     assert!(opened().is_err());

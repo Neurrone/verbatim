@@ -369,6 +369,7 @@ fn a_callback_inside_an_open_registration_goes_to_its_own_sink() {
             let heard = Rc::clone(&heard);
             WinEventSink::new(std::sync::Arc::default(), move |_, number: NonZeroU64| {
                 heard.borrow_mut().push((of, number.get()));
+                Ok(())
             })
         };
         let set_before = Rc::new(sink(1));
@@ -403,6 +404,7 @@ fn hands_on(turns: &Turns, route: Route) -> (WinEventSink, Rc<RefCell<Vec<Stamp>
             into.borrow_mut()
                 .push(by.send(Told("an event", route)).stamp());
         }
+        Ok(())
     });
     (sink, matched)
 }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{MsaaCallback, UiaCallback};
-use crate::api::Heard;
+use crate::api::Refusal;
 use crate::object::ObjectId;
 
 /// The numbers a reader's events are given: one count for every callback
@@ -33,19 +33,19 @@ pub struct UiaSink<E> {
     /// The count its events are numbered from.
     numbers: Arc<EventNumbers>,
     /// Where each numbered invocation goes.
-    deliver: Arc<dyn Fn(UiaCallback<E>, NonZeroU64) -> Heard + Send + Sync>,
+    deliver: Arc<dyn Fn(UiaCallback<E>, NonZeroU64) -> Result<(), Refusal> + Send + Sync>,
 }
 
 impl<E> UiaSink<E> {
     /// A sink that hands each invocation to `deliver`, numbered from
     /// `numbers`.
-    pub fn new<H: Into<Heard>>(
+    pub fn new(
         numbers: Arc<EventNumbers>,
-        deliver: impl Fn(UiaCallback<E>, NonZeroU64) -> H + Send + Sync + 'static,
+        deliver: impl Fn(UiaCallback<E>, NonZeroU64) -> Result<(), Refusal> + Send + Sync + 'static,
     ) -> Self {
         Self {
             numbers,
-            deliver: Arc::new(move |callback, number| deliver(callback, number).into()),
+            deliver: Arc::new(deliver),
         }
     }
 
@@ -57,8 +57,12 @@ impl<E> UiaSink<E> {
     }
 
     /// Delivers `callback`, its event numbered `number` already: a wrapping
-    /// sink's entry, told what became of it.
-    pub fn numbered(&self, callback: UiaCallback<E>, number: NonZeroU64) -> Heard {
+    /// sink's entry.
+    ///
+    /// # Errors
+    ///
+    /// Why the event was dropped with nothing read.
+    pub fn numbered(&self, callback: UiaCallback<E>, number: NonZeroU64) -> Result<(), Refusal> {
         (self.deliver)(callback, number)
     }
 
@@ -88,16 +92,14 @@ impl<E> std::fmt::Debug for UiaSink<E> {
 /// Where a replayed UI Automation handler's invocations go: the replay's
 /// one thread, so its sink need not cross threads. Each is delivered with
 /// the number its `delivered` line holds.
-pub struct ReplayedSink(Box<dyn Fn(UiaCallback<ObjectId>, NonZeroU64) -> Heard>);
+pub struct ReplayedSink(Box<dyn Fn(UiaCallback<ObjectId>, NonZeroU64) -> Result<(), Refusal>>);
 
 impl ReplayedSink {
     /// A sink that hands each invocation to `deliver`.
-    pub fn new<H: Into<Heard>>(
-        deliver: impl Fn(UiaCallback<ObjectId>, NonZeroU64) -> H + 'static,
+    pub fn new(
+        deliver: impl Fn(UiaCallback<ObjectId>, NonZeroU64) -> Result<(), Refusal> + 'static,
     ) -> Self {
-        Self(Box::new(move |callback, number| {
-            deliver(callback, number).into()
-        }))
+        Self(Box::new(deliver))
     }
 
     /// Delivers `callback`, its event numbered `number`.
@@ -120,19 +122,19 @@ pub struct WinEventSink {
     /// The count its events are numbered from.
     numbers: Arc<EventNumbers>,
     /// Where each numbered callback goes.
-    deliver: Box<dyn Fn(MsaaCallback, NonZeroU64) -> Heard>,
+    deliver: Box<dyn Fn(MsaaCallback, NonZeroU64) -> Result<(), Refusal>>,
 }
 
 impl WinEventSink {
     /// A sink that hands each callback to `deliver`, numbered from
     /// `numbers`.
-    pub fn new<H: Into<Heard>>(
+    pub fn new(
         numbers: Arc<EventNumbers>,
-        deliver: impl Fn(MsaaCallback, NonZeroU64) -> H + 'static,
+        deliver: impl Fn(MsaaCallback, NonZeroU64) -> Result<(), Refusal> + 'static,
     ) -> Self {
         Self {
             numbers,
-            deliver: Box::new(move |callback, number| deliver(callback, number).into()),
+            deliver: Box::new(deliver),
         }
     }
 
@@ -145,11 +147,11 @@ impl WinEventSink {
 
     /// Delivers `callback`, its event numbered `number` already: a wrapping
     /// sink's entry, and the replay's, with the number its line holds.
-    #[expect(
-        clippy::must_use_candidate,
-        reason = "the replay, which reads why an event was dropped, does not write it"
-    )]
-    pub fn numbered(&self, callback: MsaaCallback, number: NonZeroU64) -> Heard {
+    ///
+    /// # Errors
+    ///
+    /// Why the event was dropped with nothing read.
+    pub fn numbered(&self, callback: MsaaCallback, number: NonZeroU64) -> Result<(), Refusal> {
         (self.deliver)(callback, number)
     }
 

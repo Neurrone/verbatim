@@ -14,8 +14,8 @@ use super::{
 };
 use crate::ids::{Dir, LogId, ThreadNo};
 use crate::line::{
-    Answer, Apartment, Backtrace, Gap, Kind, Leaves, Origin, Over, PanicCatch, Sent, StopWhy,
-    Stopped, Take, ThreadRole,
+    Answer, Apartment, Backtrace, Gap, Kind, Origin, Over, PanicCatch, Sent, StopWhy, Stopped,
+    Take, ThreadRole,
 };
 use crate::load::Ending;
 use crate::memory::MemoryStore;
@@ -64,7 +64,7 @@ fn a_recorded_process_reads_back_whole_and_in_order() {
     let message = recorder.receive(pipe(outpost, Dir::ToCore, 1), 42_u32);
     recorder.clock(5);
     assert_eq!(recorder.take(message), 42);
-    recorder.line(&Kind::Over(Over::Exit(Leaves::Quit)));
+    recorder.line(&Kind::Over(Over::Exit));
     recorder.quit();
     assert_eq!(recorder.stopped(), Some(StopWhy::Quit));
     recorder.clock(6);
