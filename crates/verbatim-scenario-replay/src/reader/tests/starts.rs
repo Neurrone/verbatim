@@ -19,10 +19,10 @@ use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::{Batch, BatchStep, Op, Read, ReadSet, Subject};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::{
-    Ask, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, PlainWindow, Time,
-    ToListener, Worked,
+    Addressed, Ask, Cancel, CancelReason, CoreRef, FromListener, Handled, HeldView, ListenerAsk,
+    PlainWindow, Time, ToListener, Worked,
 };
-use verbatim_reader_rules_rewrite::bench::{Element, Pair};
+use verbatim_reader_rules_rewrite::bench::Element;
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::job::ToWorker;
 use verbatim_reader_rules_rewrite::platform::ReplayMayBlock;
@@ -255,6 +255,30 @@ fn told(
     root.message(&body, &mut At(NOW.0).turn()).unwrap()
 }
 
+/// Core's word that it holds nothing and stepped nothing.
+fn nothing_held() -> HeldView {
+    HeldView {
+        handled: Handled::NoneYet,
+        ids: BTreeSet::new(),
+    }
+}
+
+/// Core's request `number` of a plain read.
+fn plain_ask(number: u64) -> ToListener {
+    let plain = Op::Read(BatchStep::boxed(Read {
+        subject: Subject::<CoreRef<PlainWindow>>::plain(WindowHandle::of::<10>()).into(),
+        set: ReadSet::new(),
+    }));
+    let batch = Batch::new(vec![plain], Vec::new()).unwrap();
+    ToListener::Ask(Ask {
+        trace: TRACE,
+        number: request(number),
+        deadline: None,
+        held: nothing_held(),
+        ask: ListenerAsk::Steps(Addressed::fixture(batch).into()),
+    })
+}
+
 /// `root` gives a plain read, request `number`, to its plain worker, and
 /// abandons that worker at the request's foreground stop: the worker, its
 /// job as its root's `send` writes it, and what the worker hands its root
@@ -263,21 +287,7 @@ fn abandoned(
     root: &mut ListenerRoot<Element>,
     number: u64,
 ) -> (WorkerId, serde_json::Value, Item<Element, FromListener>) {
-    let held = HeldView {
-        handled: Handled::NoneYet,
-        ids: BTreeSet::new(),
-    };
-    let plain = Op::Read(BatchStep::boxed(Read {
-        subject: Subject::<CoreRef<PlainWindow>>::plain(WindowHandle::of::<10>()).into(),
-        set: ReadSet::new(),
-    }));
-    let asked = FromListener::ask_steps(Ask {
-        trace: TRACE,
-        number: request(number),
-        deadline: None,
-        held: held.clone(),
-        ask: Batch::new(vec![plain], Vec::new()).unwrap(),
-    });
+    let asked = plain_ask(number);
     let given = told(root, &asked).into_iter().find_map(|effect| {
         if let Effect::Job(posted, job, names) = effect {
             Some((posted.worker(), job, names))
@@ -288,9 +298,9 @@ fn abandoned(
     let (worker, job, names) = given.expect("the plain worker is given the read");
     let lent: Vec<_> = names.iter().collect();
     let sent = serde_json::json!({ "Job": [job, lent] });
-    let cancel = FromListener::cancel(Cancel {
+    let cancel = ToListener::Cancel(Cancel {
         cancelled: vec![(request(number), CancelReason::ForegroundStop)],
-        held,
+        held: nothing_held(),
     });
     let stopped = told(root, &cancel);
     assert!(
@@ -529,20 +539,7 @@ fn a_restored_reader_holds_the_workers_its_root_abandoned() {
 pub(super) fn plain_read(number: u64) -> Vec<Effect<Element, FromListener>> {
     let mut root = ListenerRoot::<Element>::new(BTreeSet::new(), Vec::new());
     drop(root.start());
-    let plain = Op::Read(BatchStep::boxed(Read {
-        subject: Subject::<CoreRef<PlainWindow>>::plain(WindowHandle::of::<10>()).into(),
-        set: ReadSet::new(),
-    }));
-    let asked = FromListener::ask_steps(Ask {
-        trace: TRACE,
-        number: request(number),
-        deadline: None,
-        held: HeldView {
-            handled: Handled::NoneYet,
-            ids: BTreeSet::new(),
-        },
-        ask: Batch::new(vec![plain], Vec::new()).unwrap(),
-    });
+    let asked = plain_ask(number);
     let mut effects = told(&mut root, &asked);
     effects.retain(|effect| matches!(effect, Effect::Job(..)));
     effects

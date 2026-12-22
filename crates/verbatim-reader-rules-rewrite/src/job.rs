@@ -214,12 +214,6 @@ impl<P: Apis> Serving<P> {
         }
     }
 
-    /// How many objects it keeps.
-    #[must_use]
-    pub fn kept(&self) -> usize {
-        self.worker.kept()
-    }
-
     /// Ends the worker, as [`Worker::end`] does.
     pub fn end(self) -> Platform<P> {
         self.worker.end()
