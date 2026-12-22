@@ -14,7 +14,7 @@ use verbatim_recording::files::Disk;
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Exit, Json, Kind, Pass, Sent};
-use verbatim_recording::load::{Folder, Lacks, LoadError, Piece};
+use verbatim_recording::load::{Folder, Lacks, LoadError, Numbered, Piece};
 use verbatim_recording::markers::{Did, MARKERS, Marker, MarkerFault, MarkersError};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _};
@@ -402,6 +402,35 @@ fn a_log_begun_in_mid_run_keeps_what_it_lacks() {
         let refused = load(&path).unwrap_err().to_string();
         assert!(refused.contains(why), "{refused}");
     }
+}
+
+/// A call with no answer, as its process was killed in it, and an answer whose call
+/// the log lacks, as its recording began between them, each read back.
+#[test]
+fn a_call_or_an_answer_alone_reads_back() {
+    let folder = TempFolder::new("recording-db-alone");
+    let mut log = recorded_folder(folder.path(), 16).logs.remove(0);
+    let typed = |line: &Numbered| matches!(line.line.kind, Kind::Typed(_));
+    let first = log.lines.iter().position(typed).unwrap();
+    let lost = log.lines.remove(first).n;
+    log.lacks = Some(Lacks {
+        first: lost,
+        count: 1,
+    });
+    let second = log.lines.iter().position(typed).unwrap();
+    log.lines.truncate(second + 1);
+    let short = Some("it was killed".to_owned());
+    let whole = verbatim_recording::finalize::Recorded { log, short };
+    let log = finalize(whole, Exit::Unknown, 1_765_300_000_000_009).log;
+    let kinds: Vec<_> = log.lines.iter().map(|line| line.line.kind.name()).collect();
+    assert_eq!(
+        kinds,
+        ["process", "thread", "returned", "typed", "cut", "end"]
+    );
+    let logs = Folder { logs: vec![log] };
+    let path = seal_folder(folder.path(), &logs).unwrap();
+    assert_eq!(load(&path).unwrap().logs[0].lines, logs.logs[0].lines);
+    assert_eq!(printed(&path).len(), kinds.len());
 }
 
 /// A call's arguments are split from its content by its kind, and only

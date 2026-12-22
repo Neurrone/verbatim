@@ -137,9 +137,10 @@ impl Unsealed {
             error,
         })?;
         let db = Connection::open(&part.0)?;
-        db.execute_batch("PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF;")?;
+        // The commit still flushes the file to the disk, since the logs are deleted
+        // after it.
+        db.execute_batch("PRAGMA journal_mode = OFF; BEGIN;")?;
         db.execute_batch(SCHEMA)?;
-        db.execute_batch("BEGIN")?;
         Ok(Sealing {
             db,
             part,

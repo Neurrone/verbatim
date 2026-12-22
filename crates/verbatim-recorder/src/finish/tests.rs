@@ -677,6 +677,47 @@ fn a_log_of_another_process_or_header_refuses_the_folder() {
     });
 }
 
+/// A log refused once some of its lines are written leaves no database and all its
+/// files, and the readers that those lines launched are named; with the fault gone,
+/// it is sealed.
+#[test]
+fn a_log_refused_in_its_midst_is_kept_and_its_readers_named() {
+    let folder = TempFolder::new("finalize-midst");
+    let ended = created().saturating_sub(1);
+    let id = copied_writing(&folder, core(1), ended, None, 0, |recorder| {
+        let launch = serde_json::json!({"Launched": [5, {"pid": 9, "kind": "Outpost"}]});
+        recorder.send(Route::CoreInbox, launch);
+        recorder.clock(3);
+    });
+    let file = logs(&folder).join(frames_file(id));
+    let whole = std::fs::read(&file).unwrap();
+    let name = id.to_string().into_bytes();
+    let last = whole.windows(name.len()).rposition(|bytes| bytes == name);
+    let mut spoiled = whole.clone();
+    spoiled[last.unwrap() + name.len() - 1] = b'2';
+    std::fs::write(&file, &spoiled).unwrap();
+    let outcome = |log: &str| {
+        let account: serde_json::Value = serde_json::from_str(&account(&folder)).unwrap();
+        let logs = account["logs"]["finished"]["logs"].as_array().unwrap();
+        let found = logs.iter().find(|said| said["log"] == log);
+        found.map(|said| said["outcome"].clone())
+    };
+    assert!(super::finalize_command(folder.path()).is_err());
+    let refused = outcome(&id.to_string()).unwrap();
+    assert!(refused.get("refused").is_some(), "{refused}");
+    let missing = Some(serde_json::json!("not_recorded"));
+    assert_eq!(outcome("outpost-9-1-5"), missing);
+    assert_eq!(extra(&folder), ["logs"]);
+    assert!(!folder.path().join(verbatim_recording_db::DATABASE).exists());
+    assert!(std::fs::read(&file).unwrap() == spoiled);
+
+    std::fs::write(&file, whole).unwrap();
+    std::fs::remove_file(folder.path().join("recorder.jsonl")).unwrap();
+    assert_eq!(super::finalize_command(folder.path()), Ok(()));
+    assert_eq!(outcome("outpost-9-1-5"), missing);
+    assert_eq!(sealed_ends(&folder), [(id, true, Exit::Unknown)]);
+}
+
 /// Finishing a recording eight times as long takes no more memory: no line of it is
 /// held.
 #[test]
