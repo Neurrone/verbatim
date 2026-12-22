@@ -1,16 +1,14 @@
 //! Where a thread's replay stops with a note, by position alone: past its last
 //! turn's last line, and not where a part or a call's answer follows.
 
-use verbatim_recording::line::{Backtrace, Checkpoint, Line, PanicCatch, Part, Returned, Typed};
+use verbatim_recording::line::{Checkpoint, Line, Part, Returned, Typed};
 use verbatim_recording::load::Numbered;
-use verbatim_recording::recorder::Waits;
 use verbatim_windows_calls::api::route::Route;
 
 use super::lacks::{
     CORE, after, counts, focused, hook, log_of, outpost, over_log, registering, registers,
 };
 use super::*;
-use crate::judge::Note;
 use verbatim_recording::load::Log;
 use verbatim_windows_calls::api::{HookScope, WinEventApi as _, WinEventSink};
 
@@ -108,10 +106,10 @@ fn a_turn_a_saved_part_follows_is_not_its_threads_last() {
 
 /// A callback inside a call ends at the call's answer, so a read only the
 /// replay's callback makes is a miss there, and inside a call that never
-/// returned a note, as is that call's own answer, judged after it.
+/// returned a note.
 #[test]
 fn a_callback_ends_at_its_calls_answer() {
-    for (returned, found) in [(true, (1, 0, 0)), (false, (0, 0, 2))] {
+    for (returned, found) in [(true, (1, 0, 0)), (false, (0, 0, 1))] {
         let mut log = registering(1, &[1], returned);
         for line in &mut log.lines {
             if let Kind::Returned(Returned { answer, .. }) = &mut line.line.kind {
@@ -126,23 +124,16 @@ fn a_callback_ends_at_its_calls_answer() {
         });
         let mut replayed = Replayed::new(turns);
         let set = replayed.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
-        assert_eq!(set.is_ok(), returned);
+        assert!(set.is_err(), "its thread's replay is over");
         assert_eq!(counts(&judge), found, "returned {returned}");
     }
 }
 
-/// A note fails a recording whose process ended cleanly, but for a call the
-/// log holds with no answer, where it says itself that the thread stopped; a
-/// call of the same thread's that has a line after it did return, so its
-/// missing answer is a miss.
+/// A call with no answer is a note where its thread's log ends inside it, and a
+/// miss where the thread went on.
 #[test]
-fn a_note_fails_where_the_process_ended_cleanly_but_for_an_open_call() {
-    for (quits, after, asks_more, found, fails) in [
-        (true, false, true, (0, 0, 1), true),
-        (false, false, true, (0, 0, 1), false),
-        (true, false, false, (0, 0, 1), false),
-        (true, true, false, (1, 0, 0), false),
-    ] {
+fn a_call_with_no_answer_is_a_note_only_where_the_log_ends() {
+    for (after, found) in [(false, (0, 0, 1)), (true, (1, 0, 0))] {
         let seven = Pid::of::<7>();
         let mut log = log_of(outpost(1), &threads::worker(1), |recorder| {
             taken(recorder);
@@ -152,73 +143,13 @@ fn a_note_fails_where_the_process_ended_cleanly_but_for_an_open_call() {
             if after {
                 recorder.clock(2);
             }
-            if quits {
-                let main = std::thread::spawn(|| recorder.quits());
-                main.join().unwrap();
-            }
         });
-        if !asks_more {
-            let answer = |line: &verbatim_recording::load::Numbered| {
-                matches!(line.line.kind, Kind::Returned(_))
-            };
-            log.lines.retain(|line| !answer(line));
-        }
+        let answer = |line: &Numbered| matches!(line.line.kind, Kind::Returned(_));
+        log.lines.retain(|line| !answer(line));
         let (turns, judge) = over_log(log);
         enter(&turns);
-        let mut replayed = Replayed::new(turns);
-        let _ = replayed.open(&seven);
-        if asks_more {
-            let _ = replayed.open(&seven);
-        }
-        assert_eq!(counts(&judge), found, "quits {quits}, after {after}");
-        let judge = judge.borrow();
-        assert_eq!(judge.notes.iter().any(Note::fails), fails, "{judge:?}");
-    }
-}
-
-/// A thread that caught its own panic went on past it, whatever its replay
-/// does there, so a note past the turn's `panic` line fails nothing, though the
-/// process quit; one past the last line of any other turn of the process still
-/// does.
-#[test]
-fn a_note_past_a_caught_panic_fails_nothing_where_the_process_quit() {
-    let seven = Pid::of::<7>();
-    let log = log_of(outpost(1), &threads::worker(1), |recorder| {
-        taken(recorder);
-        let mut api = Recorded::new(Fake::default(), recorder);
-        api.open(&seven).unwrap().unwrap();
-        recorder.panic(
-            ("a job's defect", "job.rs:1:1"),
-            PanicCatch::Caught {
-                edge: "a reader's worker job".to_owned(),
-            },
-            || Backtrace::NotCaptured,
-            Waits::ForTheLock,
-        );
-        taken(recorder);
-        let main = std::thread::spawn(|| recorder.quits());
-        main.join().unwrap();
-    });
-    let (turns, judge) = over_log(log);
-    let takes: Vec<(usize, _)> = {
-        let world = turns.0.borrow();
-        let process = world.process();
-        let takes = process.lines.iter().enumerate();
-        let takes = takes.filter(|(_, line)| is_take(&line.kind));
-        takes
-            .map(|(place, _)| (place, process.thread_of(place).unwrap()))
-            .collect()
-    };
-    let mut replayed = Replayed::new(turns.clone());
-    for (at, (panicked, (place, thread))) in [true, false].into_iter().zip(takes).enumerate() {
-        turns.0.borrow_mut().enter(thread, place);
-        if panicked {
-            assert!(replayed.open(&seven).unwrap().is_ok());
-        }
-        assert!(replayed.open(&Pid::of::<8>()).is_err());
-        assert_eq!(counts(&judge), (0, 0, at + 1), "panicked {panicked}");
-        let judge = judge.borrow();
-        assert_eq!(judge.notes[at].fails(), !panicked, "{judge:?}");
+        assert!(Replayed::new(turns).open(&seven).is_err());
+        assert_eq!(counts(&judge), found, "after {after}");
     }
 }
 
@@ -292,7 +223,7 @@ fn a_callback_goes_on_past_one_delivered_inside_its_own_call() {
     };
     let mut replayed = Replayed::new(turns);
     let set = replayed.set_win_event_hook(0x8005, HookScope::AllProcesses, outer);
-    assert!(set.is_ok());
+    assert!(set.is_err(), "its thread's replay is over at the miss");
     assert_eq!(*heard.borrow(), 2);
     assert_eq!(counts(&judge), (1, 0, 0), "{:?}", judge.borrow());
 }

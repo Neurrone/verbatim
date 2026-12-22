@@ -1,6 +1,6 @@
-//! The replay's catch of a panic in the code it runs where the recording
-//! holds the live thread's contained panic (`reader`'s docs), so that the
-//! replay's own panic, if it has one, is held against the recorded one.
+//! The replay's catch of a panic in the code it runs, so that the replay's own
+//! panic, if it has one, is held against the one the recording holds there
+//! (`reader`'s docs), and is a miss where it holds none.
 //!
 //! The replay depends on no Windows-tier crate, so it catches with
 //! `std::panic::catch_unwind` rather than `verbatim_process::panics`'
@@ -14,10 +14,9 @@ use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, PanicHookInfo};
 use std::sync::Once;
 
-use verbatim_recording::line::Kind;
+use verbatim_recording::line::Panic;
 
 use crate::judge::Lack;
-use crate::world::World;
 
 /// A panic the replay caught.
 pub struct Caught {
@@ -55,19 +54,19 @@ impl std::fmt::Debug for Caught {
     }
 }
 
-/// Judges `caught`, a panic of the replay's own in `world`'s current turn: held
-/// against the turn's `panic` line, by message and file, since a line and a
-/// column differ with every edit above them; and lacking where it holds none.
-pub fn judged(world: &World, caught: &Caught) {
-    let Some(at) = world.panicked() else {
-        return world.lacks(Lack::Panic(
-            caught.message().map(str::to_owned),
-            caught.location.clone(),
-        ));
-    };
-    let Some(Kind::Panic(recorded)) = world.process().lines.get(at).map(|line| &line.kind) else {
-        return;
-    };
+impl Caught {
+    /// It, as something the recording lacks.
+    #[must_use]
+    pub fn lack(&self) -> Lack {
+        Lack::Panic(self.message().map(str::to_owned), self.location.clone())
+    }
+}
+
+/// How `caught`, a panic of the replay's own, differs from the live one the
+/// recording holds where it was caught, `recorded`, if it does: by message and
+/// file, since a line and a column differ with every edit above them.
+#[must_use]
+pub fn differs(caught: &Caught, recorded: &Panic) -> Option<String> {
     let file = |location: &str| {
         let file = location.rsplitn(3, ':').nth(2);
         file.unwrap_or(location).to_owned()
@@ -77,11 +76,8 @@ pub fn judged(world: &World, caught: &Caught) {
         Some(recorded.message.as_str()),
         Some(file(&recorded.location)),
     );
-    if replayed != live {
-        world.differs(format_args!(
-            "a contained panic differs: replayed {replayed:?}, recorded {live:?}"
-        ));
-    }
+    (replayed != live)
+        .then(|| format!("a contained panic differs: replayed {replayed:?}, recorded {live:?}"))
 }
 
 thread_local! {

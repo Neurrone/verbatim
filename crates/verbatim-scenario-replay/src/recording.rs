@@ -1,6 +1,5 @@
 //! A loaded recording, indexed for the replay: each process's lines, its
-//! threads' lines in order, each call's answer, and the turns the replay
-//! steps its reducers at.
+//! threads' lines in order, and the turns the replay steps its reducers at.
 
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroU64;
@@ -9,8 +8,7 @@ use std::sync::Arc;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{
-    Checkpoint, Delivered, End, Exit, Kind, Line, Origin, PanicCatch, Part, Sent, StopWhy, Stopped,
-    Take, Unwritten,
+    Checkpoint, Delivered, Kind, Line, Origin, Part, Sent, Take, Unwritten,
 };
 use verbatim_recording::threads;
 
@@ -68,16 +66,9 @@ pub struct Process {
     by_number: HashMap<u64, usize>,
     /// Its threads.
     pub threads: BTreeMap<ThreadNo, Thread>,
-    /// Each call's answer's place, by the call's place.
-    answers: HashMap<usize, usize>,
-    /// The places of the `delivered` lines of the callbacks delivered
-    /// inside each call, on the call's thread between its call line and its
-    /// answer, by the call's place.
-    inside: HashMap<usize, Vec<usize>>,
-    /// The place each callback delivered inside a call ends before: the
-    /// next callback delivered inside the same call, or the call's answer,
-    /// by its `delivered` line's place.
-    callback_ends: HashMap<usize, usize>,
+    /// The place of the `panic` line of each callback that panicked, by its
+    /// `delivered` line's place.
+    dropped: HashMap<usize, usize>,
     /// The blobs its lines name, by hash, as the loader read them from the
     /// recording's blob store.
     pub blobs: BTreeMap<Hash, Arc<[u8]>>,
@@ -135,92 +126,11 @@ impl Process {
         self.by_number.get(&number).copied()
     }
 
-    /// The place of the answer of the call at `call`; none for a call that
-    /// never returned.
+    /// The place of the panic that dropped the event of the callback whose
+    /// `delivered` line is at `delivered`, if one did.
     #[must_use]
-    pub fn answer_of(&self, call: usize) -> Option<usize> {
-        self.answers.get(&call).copied()
-    }
-
-    /// The places of the `delivered` lines of the callbacks delivered inside
-    /// the call at `call`, in order: Windows ran each on the call's thread
-    /// while the call was running, as UI Automation runs the focus handler
-    /// inside `AddFocusChangedEventHandler`.
-    #[must_use]
-    pub fn delivered_inside(&self, call: usize) -> &[usize] {
-        self.inside.get(&call).map_or(&[], Vec::as_slice)
-    }
-
-    /// Whether the turn of `thread` that its line at index `at` of its lines
-    /// begins, the next one's first line at index `limit`, is its last: no
-    /// other turn follows it, nor a part of the thread's state, which is
-    /// written only between two turns, nor the `over` line that ends the
-    /// thread's loop. Core's thread goes on past its own.
-    #[must_use]
-    pub fn is_last(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> bool {
-        let Some(of) = self.threads.get(&thread) else {
-            return false;
-        };
-        let saved = |place: &usize| {
-            let kind = self.lines.get(*place).map(|line| &line.kind);
-            match kind {
-                Some(Kind::Checkpoint(_)) => true,
-                Some(Kind::Over(over)) => !over.goes_on(),
-                Some(_) | None => false,
-            }
-        };
-        let past = of.lines.iter().skip(at.saturating_add(1));
-        limit >= of.lines.len() && !past.into_iter().any(saved)
-    }
-
-    /// The place of the panic that ended the turn of `thread` that its line at
-    /// index `at` of its lines begins, the next one's first line at index
-    /// `limit`: its own `panic` line, a callback's inside a call aside, which
-    /// on a reader's main thread only a caught panic's is, since one outside
-    /// its catch, in its clean end, is no turn's.
-    #[must_use]
-    pub fn panicked(&self, thread: ThreadNo, (at, limit): (usize, usize)) -> Option<usize> {
-        let of = self.threads.get(&thread)?;
-        let end = of.lines.get(limit).copied().unwrap_or(usize::MAX);
-        let root = of.role == Role::Reader(ReaderThread::Root);
-        let own = self.own_lines(&of.lines, at, |place| place >= end);
-        own.into_iter().find(|place| {
-            matches!(self.lines.get(*place).map(|line| &line.kind),
-                Some(Kind::Panic(panic))
-                    if !root || matches!(panic.catch, PanicCatch::Caught { .. }))
-        })
-    }
-
-    /// Whether the process ended cleanly, as its log says: it wrote its
-    /// `stopped` line at a quit, which is a deliberate end, or its exit code is
-    /// zero. A process that crashed or was killed did neither.
-    #[must_use]
-    pub fn quit(&self) -> bool {
-        let quits =
-            |line: &Line| matches!(line.kind, Kind::Stopped(Stopped { why: StopWhy::Quit }));
-        self.exit() == Some(0) || self.lines.iter().any(quits)
-    }
-
-    /// The process's exit code, where finalizing its recording learnt it.
-    #[must_use]
-    pub fn exit(&self) -> Option<u32> {
-        self.lines.iter().find_map(|line| {
-            if let Kind::End(End {
-                exit: Exit::Code(code),
-            }) = &line.kind
-            {
-                Some(*code)
-            } else {
-                None
-            }
-        })
-    }
-
-    /// The place the callback delivered inside a call at its `delivered`
-    /// line at `delivered` ends before; none for a callback that is not.
-    #[must_use]
-    pub fn callback_end(&self, delivered: usize) -> Option<usize> {
-        self.callback_ends.get(&delivered).copied()
+    pub fn dropped(&self, delivered: usize) -> Option<usize> {
+        self.dropped.get(&delivered).copied()
     }
 
     /// Whether the line at `place` begins a turn of its thread: a line
@@ -232,34 +142,22 @@ impl Process {
         line.is_some_and(|line| begins_turn(&line.kind))
     }
 
-    /// The places of `lines`, a thread's, after its line at `at` that are
-    /// `at`'s own: up to the first place `ends` says ends them, without
-    /// the lines of a callback delivered inside a call there, which are
-    /// that callback's.
+    /// Whether the line at `place` begins what its thread does up to its next
+    /// such line: a turn, its start, or a part of its state, which is written
+    /// only between two turns.
     #[must_use]
-    pub fn own_lines(
-        &self,
-        lines: &[usize],
-        at: usize,
-        ends: impl Fn(usize) -> bool,
-    ) -> Vec<usize> {
-        let mut own = Vec::new();
-        let mut skipping: Option<usize> = None;
-        for place in lines.iter().skip(at.saturating_add(1)).copied() {
-            if skipping.is_some_and(|end| place < end) {
-                continue;
-            }
-            skipping = None;
-            if let Some(end) = self.callback_end(place) {
-                skipping = Some(end);
-                continue;
-            }
-            if ends(place) {
-                break;
-            }
-            own.push(place);
-        }
-        own
+    pub fn begins_span(&self, place: usize) -> bool {
+        let kind = self.lines.get(place).map(|line| &line.kind);
+        self.begins_turn_at(place) || matches!(kind, Some(Kind::Thread(_) | Kind::Checkpoint(_)))
+    }
+
+    /// The line at `place`, by its number in its log and its kind.
+    #[must_use]
+    pub fn describe(&self, place: usize) -> String {
+        let number = self.numbers.get(place);
+        let number = number.map_or_else(|| format!("place {place}"), |n| format!("line {n}"));
+        let kind = self.lines.get(place).map(|line| &line.kind);
+        format!("{number}, {kind:?}")
     }
 
     /// The thread of the line at `place`.
@@ -283,9 +181,8 @@ impl Process {
 
 /// Whether a line of this kind begins a thread's turn: a hand-off it
 /// takes, a pipe message it reads, what ends its root with neither, a callback
-/// that runs on it inside no call, a key Core's thread takes from the hook's
-/// records, or a reader's write in flight that failed as it completed, which
-/// woke its main thread.
+/// that runs on it inside no call, or a reader's write in flight that failed as
+/// it completed, which woke its main thread.
 #[must_use]
 pub const fn begins_turn(kind: &Kind) -> bool {
     matches!(
@@ -294,7 +191,6 @@ pub const fn begins_turn(kind: &Kind) -> bool {
             | Kind::Receive(_)
             | Kind::Halt(_)
             | Kind::Delivered(Delivered { inside: None, .. })
-            | Kind::Key(_)
             | Kind::Unwritten(Unwritten::Completing { .. })
     )
 }
@@ -385,29 +281,22 @@ fn index(
         .map(|(place, number)| (*number, place))
         .collect();
     let mut threads: BTreeMap<ThreadNo, Thread> = BTreeMap::new();
-    let mut answers = HashMap::new();
+    let mut dropped = HashMap::new();
     let mut process = Process {
         id,
         lines: Vec::new(),
         numbers,
         by_number,
         threads: BTreeMap::new(),
-        answers: HashMap::new(),
-        inside: HashMap::new(),
-        callback_ends: HashMap::new(),
+        dropped: HashMap::new(),
         blobs: BTreeMap::new(),
         frequency,
     };
     for (place, line) in lines.iter().enumerate() {
-        let answered = if let Kind::Answer(answer) = &line.kind {
-            Some(answer.call)
-        } else if let Kind::Returned(returned) = &line.kind {
-            Some(returned.call)
-        } else {
-            None
-        };
-        if let Some(call) = answered.and_then(|call| process.place(call.get())) {
-            answers.insert(call, place);
+        if let Kind::Panic(panic) = &line.kind
+            && let Some(input) = panic.input.and_then(|input| process.place(input.get()))
+        {
+            dropped.insert(input, place);
         }
         let Origin::Thread(number) = line.th else {
             continue;
@@ -453,38 +342,10 @@ fn index(
         });
         thread.role = role(reader, thread.name.as_deref(), calls_back);
     }
-    let inside = delivered_inside(&lines, &process);
-    let mut callback_ends = HashMap::new();
-    for (call, delivered) in &inside {
-        // One inside a call with no answer runs to its log's end.
-        let answer = answers.get(call).copied().unwrap_or(lines.len());
-        let mut ends = delivered.iter().skip(1).chain(std::iter::once(&answer));
-        for place in delivered {
-            if let Some(end) = ends.next() {
-                callback_ends.insert(*place, *end);
-            }
-        }
-    }
     process.lines = lines;
     process.threads = threads;
-    process.answers = answers;
-    process.inside = inside;
-    process.callback_ends = callback_ends;
+    process.dropped = dropped;
     process
-}
-
-/// The `delivered` lines of the callbacks delivered inside each call, by
-/// the call's place, as each names its call.
-fn delivered_inside(lines: &[Line], process: &Process) -> HashMap<usize, Vec<usize>> {
-    let mut inside: HashMap<usize, Vec<usize>> = HashMap::new();
-    for (place, line) in lines.iter().enumerate() {
-        if let Kind::Delivered(delivered) = &line.kind
-            && let Some(call) = delivered.inside.and_then(|call| process.place(call.get()))
-        {
-            inside.entry(call).or_default().push(place);
-        }
-    }
-    inside
 }
 
 /// What a thread named `name` is to the replay, in a reader's process or
@@ -535,6 +396,3 @@ pub fn hand_of(kind: &Kind) -> Option<&str> {
         None
     }
 }
-
-#[cfg(test)]
-mod tests;

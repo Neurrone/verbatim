@@ -12,7 +12,7 @@ use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::clock::counter;
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::{Cut, Gap, Json, Kind, Profile, Recorded, StopWhy, Stopped};
+use verbatim_recording::line::{Cut, Gap, Json, Kind, Profile, Recorded, Sent, StopWhy, Stopped};
 use verbatim_recording::load::{Ending, Log, Numbered};
 use verbatim_recording::markers::{Did, MARKERS, Marker};
 use verbatim_recording::start::Start;
@@ -324,7 +324,7 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
     );
     expect(
         &[("Core read the clock once less", |refusal| {
-            matches!(refusal, Refusal::Departs(1, _))
+            matches!(refusal, Refusal::Differs(1, _))
         })],
         &|made| {
             let lines = &mut log(made, is_core).lines;
@@ -336,24 +336,20 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
         },
     );
     expect(
-        &[(
-            "Core's thread stops in its last turn",
-            |refusal| matches!(refusal, Refusal::Differs(1, why) if why.contains("note core")),
-        )],
+        &[("Core played another sound", |refusal| {
+            matches!(refusal, Refusal::Departs(1, _))
+        })],
         &|made| {
-            let lines = &mut log(made, is_core).lines;
-            // The last thing its thread handed on is of the turn that quits;
-            // its process's end, on no thread, says that it ended cleanly.
-            let took = |line: &&Numbered| matches!(line.line.kind, Kind::Take(_));
-            let core = lines.iter().find(took).expect("a take").line.th;
-            let handed =
-                |line: &Numbered| line.line.th == core && matches!(line.line.kind, Kind::Send(_));
-            let last = lines.iter().rposition(handed).expect("a hand-off");
-            let mut place = 0;
-            lines.retain(|line| {
-                place += 1;
-                place <= last || line.line.th != core
-            });
+            let sound = |kind: &Kind| {
+                matches!(kind, Kind::Send(Sent::Hand { item, .. })
+                    if item.text().contains("\"earcon\":\"Start\""))
+            };
+            let core = log(made, is_core);
+            if let Kind::Send(Sent::Hand { item, .. }) = &mut line(core, sound).line.kind {
+                let other = item.text().replace("Start", "Exit");
+                let other: serde_json::Value = serde_json::from_str(&other).expect("JSON");
+                *item = Json::of(&other).expect("JSON");
+            }
         },
     );
     let unheard = refusals(&made.candidate, &Build::this(), &made.scenario, None);

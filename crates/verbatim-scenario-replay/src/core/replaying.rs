@@ -25,6 +25,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::Kind;
 use verbatim_speech::CoreCommand;
+use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
     Hands, MenuApi as _, MenuAt, MenuPosted, Missed, Replayed, Sends, ShellApi as _, TestFault,
 };
@@ -36,7 +37,6 @@ use super::breaking::Breaking;
 use super::finished::Finished;
 use super::read_back::Line;
 use super::{Spoken, Stopped, number};
-use crate::judge::Lack;
 use crate::keys::Hook;
 use crate::world::{Turns, World};
 
@@ -135,9 +135,9 @@ impl Replaying {
     }
 
     /// Enters `thread`'s turn that its line at `place` begins, and holds
-    /// that line's number for what the turn says and answers.
-    pub(super) fn begin(&mut self, thread: ThreadNo, place: usize) {
-        self.world.borrow_mut().enter(thread, place);
+    /// that line's number for what the turn says and answers; whether it did.
+    pub(super) fn begin(&mut self, thread: ThreadNo, place: usize) -> bool {
+        let entered = self.world.borrow_mut().enter(thread, place);
         let number = self.world.borrow().process().numbers.get(place).copied();
         match number {
             Some(number) => self.at = number,
@@ -145,6 +145,7 @@ impl Replaying {
                 "Core's turn at place {place}, which its log does not number"
             )),
         }
+        entered
     }
 
     /// The content of the hand-off whose `send` is line `number`.
@@ -170,38 +171,15 @@ impl Replaying {
         self.world.borrow().wrong(what);
     }
 
-    pub(super) fn differs(&self, what: impl std::fmt::Display) {
-        self.world.borrow().differs(what);
-    }
-
-    /// Core's command to speech, made now, held against the turn's first
-    /// `send` of its kind: content that differs is a departure, and one the
-    /// turn holds no `send` of is lacking. Its content is written by the
-    /// type the live shell posts.
+    /// Core's command to speech, made now, held against its thread's next line.
+    /// Its content is written by the type the live shell posts.
     fn handed(&self, command: &CoreCommand) {
-        let mut world = self.world.borrow_mut();
-        let content = match command.content() {
-            Ok(content) => content,
-            Err(error) => return world.wrong(format_args!("a speech command: {error}")),
-        };
-        // A command is its variant's name, alone where it holds nothing.
-        let kind = match &content {
-            serde_json::Value::String(kind) => Some(kind.clone()),
-            serde_json::Value::Object(map) => map.keys().next().cloned(),
-            serde_json::Value::Null
-            | serde_json::Value::Bool(_)
-            | serde_json::Value::Number(_)
-            | serde_json::Value::Array(_) => None,
-        };
-        let Some(kind) = kind else {
-            return world.wrong(format_args!("a speech command of no kind: {content}"));
-        };
-        match world.claim_send(|sent| *sent == *kind || sent.get(&kind).is_some()) {
-            Some(recorded) if recorded != content => world.differs(format_args!(
-                "Core's hand-off to speech differs: replayed {content}, recorded {recorded}"
-            )),
-            Some(_) => {}
-            None => world.lacks(Lack::ToSpeech(content)),
+        match command.content() {
+            Ok(content) => {
+                let mut world = self.world.borrow_mut();
+                let _ = world.match_send(Route::ToSpeech, &content);
+            }
+            Err(error) => self.wrong(format_args!("a speech command: {error}")),
         }
     }
 
@@ -341,7 +319,7 @@ impl Outside for Replaying {
             return Err(NotOpen);
         };
         let at = places.next_place();
-        self.world.borrow_mut().match_pipe_send(at);
+        self.world.borrow_mut().sends(at);
         self.outbox.push((at, message));
         Ok(())
     }
@@ -349,15 +327,9 @@ impl Outside for Replaying {
     fn say(&mut self, id: CallerUtteranceId, key: KeySeq, speech: Speech, _: Path, _: &impl Hands) {
         let id = id.id().0;
         let content = serde_json::json!([id, speech.segments(), key.get()]);
-        let said =
-            |sent: &serde_json::Value| sent.pointer("/Speak/0").and_then(serde_json::Value::as_u64);
-        let mut world = self.world.borrow_mut();
-        // Its words are compared with the recording's at the end.
-        if world.claim_send(|sent| said(sent) == Some(id)).is_none() && world.may_stop() {
-            world.lacks(Lack::Said(content));
+        if !self.world.borrow_mut().says(id, &content) {
             return;
         }
-        drop(world);
         self.spoken.push((self.at, Spoken::Say(id, content)));
     }
 

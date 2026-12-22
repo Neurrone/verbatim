@@ -173,7 +173,7 @@ where
         let Some(count) = self.restores else {
             return;
         };
-        if self.ended {
+        if self.life != super::Life::Runs {
             return;
         }
         let saved = match self.root.saved() {

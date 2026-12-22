@@ -10,19 +10,20 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{Reducer, ToChild};
 use verbatim_core_shell_logic::Composing;
 use verbatim_core_shell_logic::child::FromChild;
+use verbatim_core_shell_logic::serve::Lost;
 use verbatim_core_shell_logic::start::{Ignored, Reducing};
 use verbatim_core_shell_logic::{items, serve};
 use verbatim_model::Pid;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::{LogId, PipePlace, ThreadNo};
-use verbatim_recording::line::{Kind, Take};
+use verbatim_recording::line::{CoreStop, Kind, Over, Take};
 use verbatim_recording::threads;
 use verbatim_windows_calls::api::{Missed, Replayed, ReplayedTurns, Turn, Untaken};
 use verbatim_windows_calls::object::ObjectId;
 
-use crate::caught::{catching, judged};
+use crate::caught::catching;
 use crate::keys::{Hook, Keys};
-use crate::world::{Turns, World};
+use crate::world::{CatchLine, Turns, World};
 use breaking::Breaking;
 use finished::Finished;
 use read_back::Waking;
@@ -42,7 +43,10 @@ enum State {
     Unstarted,
     /// Stepping.
     Running(Box<Reducer>),
-    /// It asked its shell to exit.
+    /// It asked its shell to exit, which holds its records until the process
+    /// ends.
+    Leaving(Box<Reducer>),
+    /// Its loop stopped, and its end sent its unsent keys.
     Exited,
     /// Its root part, or what a `take` of its thread names, did not read
     /// back: the replay listed it, which fails it, and steps nothing after.
@@ -62,33 +66,28 @@ enum Stopped {
     Missed(Missed),
     /// What its thread took did not read back ([`State::Unread`]).
     Unread,
-    /// Its thread panicked, or another of Core's threads was lost: its loop
-    /// stopped, and its end sends its unsent keys.
-    Ends,
+    /// Its thread panicked, a wait of its failed, or another of Core's threads
+    /// was lost: its loop stopped, and its end sends its unsent keys.
+    Ends(CoreStop),
 }
 
-/// Runs `run`, work of the current turn's of Core's thread: under the
-/// replay's catch where the turn is its last, whose live thread may have
-/// panicked past its last line, or did.
+/// Runs `run`, work of Core's thread, under the replay's catch: it unwound where
+/// the live one did (`World::unwound`).
 fn contained(
     world: &Rc<RefCell<World>>,
     run: impl FnOnce() -> Result<(), Stopped>,
 ) -> Result<(), Stopped> {
-    if !world.borrow().may_stop() {
-        return run();
+    let panicked = CoreStop::Panicked;
+    let line = CatchLine::Over(Over::Stopped(panicked));
+    world.borrow_mut().contain(line);
+    let (ran, caught) = match catching(run) {
+        Ok(ran) => (ran, None),
+        Err(caught) => (Ok(()), Some(caught)),
+    };
+    if world.borrow_mut().unwound(caught.as_ref()) {
+        return Err(Stopped::Ends(panicked));
     }
-    let ran = catching(run);
-    world.borrow_mut().unwound();
-    let panicked = world.borrow().panicked().is_some();
-    match ran {
-        Ok(ran) if !panicked => ran,
-        // The live panic was in code only the live Core runs.
-        Ok(_) => Err(Stopped::Ends),
-        Err(caught) => {
-            judged(&world.borrow(), &caught);
-            Err(Stopped::Ends)
-        }
-    }
+    ran
 }
 
 impl std::convert::From<Missed> for Stopped {
@@ -207,7 +206,11 @@ impl Core {
     pub fn reducer(&self) -> Option<&Reducer> {
         match &self.state {
             State::Running(reducer) => Some(reducer),
-            State::Unstarted | State::Exited | State::Unread | State::Missed(_) => None,
+            State::Unstarted
+            | State::Leaving(_)
+            | State::Exited
+            | State::Unread
+            | State::Missed(_) => None,
         }
     }
 
@@ -239,27 +242,33 @@ impl Core {
     /// decided, or a `take`, given what the replayed readers wrote to Core's
     /// pipes, by the place of each message's `receive`.
     pub fn woken(&mut self, place: usize, received: &mut BTreeMap<usize, (PipePlace, FromChild)>) {
-        self.shell.begin(self.thread, place);
-        match self.shell.line(place) {
-            // From a later root part, the hook is not run again.
-            Some(Kind::Key(record)) => {
-                if let Hook::Decided(keys) = &mut self.shell.hook
-                    && let Err(differs) = keys.decide(&record)
-                {
-                    self.shell
-                        .wrong(format_args!("a key decided otherwise: {differs}"));
-                }
+        let line = self.shell.line(place);
+        // From a later root part, the hook is not run again. A key's record is no
+        // turn of its thread's.
+        if let Some(Kind::Key(record)) = &line {
+            if let Hook::Decided(keys) = &mut self.shell.hook
+                && let Err(differs) = keys.decide(record)
+            {
+                self.shell
+                    .wrong(format_args!("a key decided otherwise: {differs}"));
             }
+            return;
+        }
+        if !self.shell.begin(self.thread, place) {
+            return self.shell.finished.discard();
+        }
+        match line {
             Some(Kind::Take(take)) if matches!(self.state, State::Unstarted) => self.start(&take),
             // A failed wait stopped its loop.
-            Some(Kind::Halt(_)) => self.ended(&Err(Stopped::Ends)),
+            Some(Kind::Halt(_)) => self.ended(&Err(Stopped::Ends(CoreStop::WaitFailed))),
             Some(Kind::Take(Take::Timer { .. })) => {
                 let due = self.next_due();
                 match (due, &self.state) {
                     (Some(due), _) => self.turn(Untaken::due(due)),
-                    (None, State::Running(_)) => self
-                        .shell
-                        .differs("a step of Core's timer, which the replayed Core has not set"),
+                    (None, State::Running(_)) => {
+                        let mut world = self.shell.world.borrow_mut();
+                        world.stops("a step of Core's timer, which the replayed Core has not set");
+                    }
                     (None, _) => self.turn(Untaken::items([])),
                 }
             }
@@ -290,7 +299,7 @@ impl Core {
     fn take(&mut self, take: &Take, message: Option<FromChild>) {
         match self.state {
             State::Running(_) => {}
-            State::Exited => return self.at_exit(take, message),
+            State::Leaving(_) | State::Exited => return self.at_exit(take, message),
             State::Unstarted | State::Missed(_) | State::Unread => {
                 return self.turn(Untaken::items([]));
             }
@@ -357,8 +366,8 @@ impl Core {
             // Stopped at a miss its replay listed, which fails it, or
             // noted, and then this turn is its thread's last.
             State::Missed(_) | State::Unread => return,
-            State::Unstarted | State::Exited => {
-                self.shell.differs(format_args!(
+            State::Unstarted | State::Leaving(_) | State::Exited => {
+                self.shell.world.borrow_mut().stops(format_args!(
                     "Core's thread woke at line {} after Core's run ended",
                     self.shell.at
                 ));
@@ -370,26 +379,30 @@ impl Core {
             match serve::turn(reducer.as_mut(), &mut self.shell, &mut self.turns, woken) {
                 Ok(()) => Ok(()),
                 Err(serve::Stop::Exited(stopped)) => Err(stopped),
-                Err(serve::Stop::Released(_)) => Err(Stopped::Ends),
+                Err(serve::Stop::Released(lost)) => Err(Stopped::Ends(match lost {
+                    Lost::Panicked { .. } => CoreStop::ThreadLost,
+                    Lost::GuiLoopEnded => CoreStop::GuiEnded,
+                })),
             }
         });
         self.ended(&ran);
     }
 
     /// Takes what `take` names after Core's end, by the body the live one runs
-    /// at its exit. A live thread that did more there had not ended.
+    /// at its exit.
     fn at_exit(&mut self, take: &Take, message: Option<FromChild>) {
-        if let Some(Waking::Item(item)) = self.shell.read_back(take, message) {
-            // A read the recording lacks is judged where it is made.
-            let _: Result<(), Missed> = items::at_exit(&mut self.shell, item);
-        }
+        let world = Rc::clone(&self.shell.world);
+        let left = contained(&world, || {
+            if let Some(Waking::Item(item)) = self.shell.read_back(take, message) {
+                // A read the recording lacks is judged where it is made.
+                let _: Result<(), Missed> = items::at_exit(&mut self.shell, item);
+            }
+            Ok(())
+        });
         // The live one drops what it takes there.
         self.shell.finished.discard();
-        let unused = self.shell.world.borrow().unused();
-        if let Some(unused) = unused {
-            self.shell.differs(format_args!(
-                "Core's thread went on after Core's run ended: {unused}"
-            ));
+        if left.is_err() {
+            self.end();
         }
     }
 
@@ -399,7 +412,7 @@ impl Core {
     /// Core's.
     fn end(&mut self) {
         let state = std::mem::replace(&mut self.state, State::Exited);
-        if let State::Running(reducer) = state {
+        if let State::Running(reducer) | State::Leaving(reducer) = state {
             // A send the recording lacks is judged where it is made.
             drop(serve::send_unsent(
                 &mut self.shell.ready.1,
@@ -418,9 +431,20 @@ impl Core {
         match *ran {
             Ok(()) => self.shell.settle(),
             Err(Stopped::Exit) => {
-                self.state = State::Exited;
+                let state = std::mem::replace(&mut self.state, State::Exited);
+                if let State::Running(reducer) = state {
+                    self.state = State::Leaving(reducer);
+                }
                 self.shell.settle();
-                self.shell.end_menu();
+                let world = Rc::clone(&self.shell.world);
+                world.borrow_mut().core_ended(&Over::Exit);
+                let left = contained(&world, || {
+                    self.shell.end_menu();
+                    Ok(())
+                });
+                if left.is_err() {
+                    self.end();
+                }
             }
             Err(Stopped::Missed(miss)) => {
                 self.state = State::Missed(miss);
@@ -428,9 +452,14 @@ impl Core {
             }
             Err(Stopped::Unread) => {
                 self.state = State::Unread;
+                self.shell.world.borrow_mut().leave();
                 self.shell.finished.discard();
             }
-            Err(Stopped::Ends) => self.end(),
+            Err(Stopped::Ends(stop)) => {
+                let over = Over::Stopped(stop);
+                self.shell.world.borrow_mut().core_ended(&over);
+                self.end();
+            }
         }
         self.restore_quiet();
     }

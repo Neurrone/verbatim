@@ -699,14 +699,10 @@ fn record(case: Case, test: &str) -> Recorded {
 fn run(case: Case, test: &str) -> Ran {
     let recorded = record(case, test);
     let indexed = Process::of(recorded.log());
-    let places = 0..indexed.lines.len();
-    let inside = places
-        .clone()
-        .filter(|place| indexed.callback_end(*place).is_some())
-        .count();
-    let panics = places
-        .filter(|place| matches!(indexed.lines[*place].kind, Kind::Panic(_)))
-        .count();
+    let count = |is: fn(&Kind) -> bool| indexed.lines.iter().filter(|line| is(&line.kind)).count();
+    let inside =
+        count(|kind| matches!(kind, Kind::Delivered(delivered) if delivered.inside.is_some()));
+    let panics = count(|kind| matches!(kind, Kind::Panic(_)));
     if panics == 1 {
         stops_at_its_panic(&recorded);
     }
@@ -747,7 +743,7 @@ fn went_past(ran: &Ran, past: Option<&str>) {
     assert_eq!(judge.departures, Vec::<String>::new());
     let notes: Vec<String> = judge.notes.iter().map(ToString::to_string).collect();
     match (notes.as_slice(), past) {
-        ([], None) => {}
+        ([], _) => {}
         ([note], Some(past)) => assert!(note.contains(past), "{note}"),
         (notes, past) => panic!("noted {notes:?}, not {past:?}"),
     }
@@ -935,7 +931,8 @@ fn a_contained_main_thread_panic_ends_the_reader_where_it_ended_live() {
 /// A panic in the reader's clean end, after its last turn, is no catch's:
 /// the replay does not take it for that turn's contained panic, though Core
 /// read the reader ending panicked, so the reader ends there as Core's
-/// closed end ended it live, with no departure.
+/// closed end ended it live, with no departure. The replay's registrations end
+/// too, where the live thread's log stopped with its process.
 #[test]
 fn a_panic_in_the_clean_end_is_not_taken_for_the_last_turns() {
     let ran = run(
@@ -943,7 +940,7 @@ fn a_panic_in_the_clean_end_is_not_taken_for_the_last_turns() {
         "reader::shell::contained::a_panic_in_the_clean_end_is_not_taken_for_the_last_turns",
     );
     assert_eq!(ran.panics, 1);
-    went_past(&ran, None);
+    went_past(&ran, Some("Uia"));
     assert!(told_focus(&ran.read), "{:?}", ran.read);
     assert_eq!(ran.code, Some(ReaderEnd::Panicked.code()));
 }

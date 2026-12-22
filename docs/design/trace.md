@@ -139,7 +139,7 @@ The speech side has no part: the replay takes speech progress from the recorded 
 
 The rule keys on the take, not the receipt. In Core, a reader's message is read and its `receive` written by a pipe read thread (`crates/verbatim-process/src/link/read_set.rs`, the `Pipe::Reading` arm), and Core consumes it later at the `take` that names it; a message waiting in Core's inbox is not a job, so Core can be quiet with it pending. In a reader, `receive` is written on the root's own thread (`crates/verbatim-live/src/reader/shell.rs`, `received`), so there the receipt is the take.
 
-A receiver takes what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content (Dickson, 2026-12-22). `Replaying::received` (`crates/verbatim-scenario-replay/src/core/read_back.rs`), `Replay::receive` and `Reading::given_at` each do so. A sender whose turn is run and that did not make a hand-off leaves its own recorded `send` unused, a departure, on which `--exact` fails; where the sender is not in the dump, or its turn began before its start point, nothing is listed.
+A receiver takes what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content (Dickson, 2026-12-22). `Replaying::received` (`crates/verbatim-scenario-replay/src/core/read_back.rs`), `Replay::receive` and `Reading::given_at` each do so. A sender whose turn is run and that did not make a hand-off leaves its own recorded `send` unused, a miss; where the sender is not in the dump, or its turn began before its start point, nothing is listed.
 
 In a reader, a `receive` whose message Core sent before its own start point is delivered from that line (`receive`, `crates/verbatim-scenario-replay/src/lib.rs`). An item its root takes, handed on in a turn begun before its thread's start point, is read back from its `send` line (`given_at`, `crates/verbatim-scenario-replay/src/reader.rs`), in a restore's scope, as its elements are on their way; the replay counts them (`Replayed::readers_from_recorded`). An item no replayed thread made, whose turn began after that point, stays a departure.
 
@@ -281,7 +281,7 @@ Measured with the build, every ring on: the append's time per line at p50, p99 a
 | `Each` closure for the focus watch | the focus watch's arrivals | `Watcher::Focus`, dispatched at the arrival; the focus tests |
 | `page.rs`'s `View` | the Core page | the `verbatim-win32` section module; the guardian's page tests |
 | `DumpRecorder` answering `NO_RECORDER` | nothing but its test | a dump's folder; the integration test |
-| What a receiver takes where no replayed sender made it | the replay | the recorded content; the sender's own unused `send` is the departure |
+| What a receiver takes where no replayed sender made it | the replay | the recorded content; the sender's own unused `send` is the miss |
 
 ## 8. Tables
 

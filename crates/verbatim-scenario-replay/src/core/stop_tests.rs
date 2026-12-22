@@ -81,6 +81,7 @@ pub(super) fn running_to(
     let from = (From::Start, false);
     let mut core = Core::new((CORE, thread), world, started, from).unwrap();
     core.shell.launched(GENERATION, CHILD);
+    core.world().borrow_mut().from_start(thread);
     core.state = State::Running(Box::new(Reducer::new(
         Time(0),
         &ReaderSettings::default(),
@@ -132,33 +133,27 @@ fn a_read_past_cores_last_line_is_a_note() {
 }
 
 /// Another thread's loss ends Core, by the end the live one runs, with nothing
-/// listed; an item taken after it that did more than be taken is listed.
+/// listed; a line the live turn wrote before it that the replay never makes is a
+/// miss.
 #[test]
 fn a_lost_threads_word_ends_core() {
-    for works in [false, true] {
+    use verbatim_recording::line::{CoreStop, Over};
+    for reads in [false, true] {
         let (mut core, judge) = running_to(false, |recorder| {
             let lost = serde_json::json!({ "Panicked": { "thread": "a thread" } });
             taken(recorder, serde_json::json!({ "ReleaseHeldKeys": lost }));
-            recorder.clock(1);
-            taken(recorder, serde_json::json!("Hooked"));
-            if works {
+            if reads {
                 recorder.clock(1);
             }
+            recorder.line(&Kind::Over(Over::Stopped(CoreStop::ThreadLost)));
         });
         core.shell.publish(None);
         wake(&mut core);
         assert!(matches!(core.state, State::Exited), "{:?}", core.state);
-        let last = {
-            let world = core.world().borrow();
-            let lines = &world.process().lines;
-            lines
-                .iter()
-                .rposition(|line| matches!(line.kind, Kind::Take(_)))
-        };
-        core.woken(last.unwrap(), &mut BTreeMap::new());
+        core.world().borrow_mut().every_line_used();
         let judge = judge.borrow();
-        assert_eq!(judge.misses, Vec::<String>::new());
-        assert_eq!(judge.departures.len(), usize::from(works), "{judge:?}");
+        assert_eq!(judge.misses.len(), usize::from(reads), "{judge:?}");
+        assert_eq!(judge.departures, Vec::<String>::new());
     }
 }
 
@@ -180,7 +175,7 @@ fn a_failed_wait_ends_core() {
     };
     core.woken(halt.unwrap(), &mut BTreeMap::new());
     assert!(matches!(core.state, State::Exited), "{:?}", core.state);
-    core.world().borrow().every_line_used();
+    core.world().borrow_mut().every_line_used();
     assert_eq!(*judge.borrow(), Judge::default());
 }
 
@@ -189,7 +184,7 @@ fn a_failed_wait_ends_core() {
 /// never sent, and what it sends where the live one sent nothing is a note.
 #[test]
 fn the_keys_cores_end_sends_after_a_panic_are_checked() {
-    use verbatim_recording::line::{Backtrace, PanicCatch};
+    use verbatim_recording::line::{Backtrace, CoreStop, Over, PanicCatch};
     use verbatim_recording::recorder::Waits;
     use verbatim_windows_calls::api::{Recorded, ShellApi as _};
     let control = |pressed| {
@@ -207,7 +202,7 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
             Some(vec![down.clone(), control(true), control(false)]),
             (0, 0),
         ),
-        (Some(vec![down.clone()]), (2, 0)),
+        (Some(vec![down.clone()]), (1, 0)),
         (None, (0, 1)),
     ] {
         let (mut core, judge) = running_to(false, |recorder| {
@@ -218,6 +213,7 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
                 || Backtrace::NotCaptured,
                 Waits::ForTheLock,
             );
+            recorder.line(&Kind::Over(Over::Stopped(CoreStop::Panicked)));
             if let Some(sent) = &sent {
                 let mut acts = Recorded::new(crate::world::tests::Fake::default(), recorder);
                 acts.send_keys(sent).unwrap();
@@ -228,7 +224,7 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
         }
         core.shell.close(GENERATION, &by()).unwrap();
         wake(&mut core);
-        core.world().borrow().every_line_used();
+        core.world().borrow_mut().every_line_used();
         let mut judge = judge.borrow_mut();
         // The turn's own work, which read what its live one never got to.
         judge.notes.retain(|each| {
@@ -331,17 +327,16 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
             if item == "Exited" {
                 windows.exit_code(Pid::of::<1>()).unwrap();
             }
-            // What the reducer's first step has the shell read.
+            // What the reducer's first step has the shell play and read.
+            starts(recorder);
             let own = ProcessRun {
                 pid: Pid::of::<7>(),
                 created: 1,
             };
             windows.open_run(own).unwrap();
-            windows.in_use().unwrap();
-            windows.foreground_window().unwrap();
-            // The reads of the clock that the steps make.
-            for _ in 0..4 {
-                recorder.clock(5);
+            recorder.clock(5);
+            if item == "Unwaited" {
+                launches(recorder, 3, verbatim_core_rewrite::ChildKind::Outpost);
             }
         });
         if closes {
@@ -352,6 +347,28 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
         assert_eq!(misses, usize::from(!closes), "{item}: {:?}", judge.borrow());
         assert_eq!(core.shell.exiting(GENERATION), None, "{item}");
     }
+}
+
+/// Writes the sound that Core's first step plays, and the listener's launch.
+fn starts(recorder: &'static Recorder) {
+    use verbatim_core_rewrite::ChildKind;
+    use verbatim_core_shell_logic::act::Act;
+    use verbatim_windows_calls::api::HandOff as _;
+    let sound = Act::Sound {
+        earcon: verbatim_model::Earcon::Start,
+        trace: "core-1:1".parse().unwrap(),
+    };
+    let _ = recorder.send(sound.route(), sound);
+    launches(recorder, 2, ChildKind::Listener);
+}
+
+/// Writes the launch of the child `number`, of this kind.
+fn launches(recorder: &'static Recorder, number: u64, kind: verbatim_core_rewrite::ChildKind) {
+    use verbatim_core_shell_logic::act::Act;
+    use verbatim_windows_calls::api::HandOff as _;
+    let generation = PeerGeneration(RequestNumber(NonZeroU64::new(number).unwrap()));
+    let launch = Act::Launch { generation, kind };
+    let _ = recorder.send(launch.route(), launch);
 }
 
 /// A menu's post the recording does not hold stops Core there.
@@ -464,13 +481,11 @@ fn a_core_broken_in_a_turn_it_never_takes_is_a_miss() {
 /// listed and no line left unused.
 #[test]
 fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
-    use verbatim_core_rewrite::ChildKind;
-    use verbatim_core_shell_logic::act::Act;
     use verbatim_core_shell_logic::{Composing, Windows as _};
     use verbatim_input::{FromHook, HookedKey};
     use verbatim_model::CoreReading;
     use verbatim_recording::recorder::{Carrier, KeyLines as _, Stamp, Stamped, carrier};
-    use verbatim_windows_calls::api::{HandOff as _, Recorded};
+    use verbatim_windows_calls::api::Recorded;
     let frequency = NonZeroU64::MIN;
     let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
     let records = [1, 2].map(|seq| crate::keys::tests::caps(seq, CoreReading::Waiting, &swallowed));
@@ -497,26 +512,14 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
                 ));
                 if seq == 1 {
                     // What the reducer's first step has the shell read.
+                    starts(recorder);
                     let own = ProcessRun {
                         pid: Pid::of::<7>(),
                         created: 1,
                     };
                     windows.open_run(own).unwrap();
                     recorder.clock(5);
-                    // What that step has it launch.
-                    let launches = [(2, ChildKind::Listener), (3, ChildKind::Outpost)];
-                    for (number, kind) in launches {
-                        let number = NonZeroU64::new(number).unwrap();
-                        let generation = PeerGeneration(RequestNumber(number));
-                        let launch = Act::Launch { generation, kind };
-                        let _ = recorder.send(launch.route(), launch);
-                    }
-                    let trace = "core-1:1".parse().unwrap();
-                    let sound = Act::Sound {
-                        earcon: verbatim_model::Earcon::Start,
-                        trace,
-                    };
-                    let _ = recorder.send(sound.route(), sound);
+                    launches(recorder, 3, verbatim_core_rewrite::ChildKind::Outpost);
                 }
             }
             // Handed on by another thread, as the one that waits for it is.
@@ -535,8 +538,8 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
         for place in turns {
             core.woken(place, &mut BTreeMap::new());
         }
-        core.world().borrow().every_line_used();
-        assert!(core.reducer().is_some(), "{:?}", core.state);
+        core.world().borrow_mut().every_line_used();
+        assert!(core.reducer().is_some(), "{:?} {judge:?}", core.state);
         let judge = judge.borrow();
         assert!(
             judge.departures.is_empty() && judge.notes.is_empty(),

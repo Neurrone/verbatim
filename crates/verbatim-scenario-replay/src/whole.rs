@@ -102,7 +102,7 @@ pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
     let parts = split.parts.iter().map(|part| Checked {
         generation: part.generation(),
         readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
-        outcome: check_part(part, None).and_then(whole),
+        outcome: check_part(part, None),
     });
     let coreless = split.coreless.iter().map(|coreless| Checked {
         generation: coreless.generation,
@@ -112,18 +112,6 @@ pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
     let mut checked: Vec<Checked> = parts.chain(coreless).collect();
     checked.sort_by_key(|each| each.generation);
     Ok(checked)
-}
-
-/// What the replay of a recording's part `listed`, where none of its notes
-/// fails a recording ([`Note::fails`]).
-fn whole(listed: Listed) -> Result<Listed, String> {
-    let failing = listed.notes.iter().filter(|note| note.fails());
-    let failing: Vec<String> = failing.map(ToString::to_string).collect();
-    if failing.is_empty() {
-        Ok(listed)
-    } else {
-        Err(failing.join("\n"))
-    }
 }
 
 /// Checks the dump in `folder` ([`crate::dump::load`]) as [`check`] checks

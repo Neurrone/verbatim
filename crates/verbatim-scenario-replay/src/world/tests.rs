@@ -47,6 +47,16 @@ pub(crate) struct Fake {
     opened: u64,
 }
 
+/// What a [`Fake`] whose windows are all gone says it opened.
+const NO_WINDOW: u64 = u64::MAX;
+
+impl Fake {
+    /// One whose windows are all gone.
+    pub(crate) const fn without_windows() -> Self {
+        Self { opened: NO_WINDOW }
+    }
+}
+
 impl Objects for Fake {
     type Element = u32;
     type Range = u32;
@@ -97,7 +107,7 @@ impl ProcessApi for Fake {
 /// 5 in process 7, its own root and root owner.
 impl WindowsApi for Fake {
     fn is_window(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
-        Ok(*window == DESKTOP || *window == FRONT)
+        Ok(self.opened != NO_WINDOW && (*window == DESKTOP || *window == FRONT))
     }
 
     fn class_name(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
@@ -298,11 +308,11 @@ fn ended(turns: &Turns) {
     world.every_line_used();
 }
 
-/// Each call takes the next unused recorded call equal to it, so the
+/// Each call takes its thread's next line, so the
 /// second of two equal opens takes the second's answer, and the session
 /// replays as it ran, with no miss and no departure.
 #[test]
-fn each_call_takes_the_next_unused_equal_call() {
+fn each_call_takes_its_threads_next_line() {
     let mut recorded = None;
     let (turns, judge) = replaying(|mut api| recorded = Some(session(&mut api).unwrap()));
     let replayed = session(&mut Replayed::new(turns)).unwrap();
@@ -332,8 +342,8 @@ fn a_call_past_the_recorded_ones_is_a_miss() {
     );
     assert_eq!(
         judge.borrow().misses.len(),
-        2,
-        "{:?}",
+        1,
+        "a thread's replay is over at its first miss: {:?}",
         judge.borrow().misses
     );
 }
@@ -539,42 +549,6 @@ fn an_exit_code_the_log_lacks_is_a_miss() {
     );
 }
 
-/// A call recorded in an earlier turn is never answered from it: entered
-/// after the first of two opens' answers, the turn holds only the second,
-/// so a third open is a miss, though the first is unused.
-#[test]
-fn a_call_from_another_turn_is_a_miss() {
-    let (turns, judge) = replaying(|mut api| {
-        api.open(&Pid::of::<7>()).unwrap().unwrap();
-        api.open(&Pid::of::<7>()).unwrap().unwrap();
-    });
-    let (thread, first_answer) = {
-        let world = turns.0.borrow();
-        let process = world.process();
-        let (thread, lines) = process.threads.iter().next().unwrap();
-        let first_call = lines
-            .lines
-            .iter()
-            .copied()
-            .find(|place| process.answer_of(*place).is_some())
-            .unwrap();
-        (*thread, process.answer_of(first_call).unwrap())
-    };
-    turns.0.borrow_mut().enter(thread, first_answer);
-    let mut replayed = Replayed::new(turns);
-    assert!(
-        replayed.open(&Pid::of::<7>()).unwrap().is_ok(),
-        "the second open"
-    );
-    assert!(
-        replayed.open(&Pid::of::<7>()).is_err(),
-        "the first open is in an earlier turn"
-    );
-    let judge = judge.borrow();
-    assert_eq!(judge.misses.len(), 1, "{:?}", judge.misses);
-    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
-}
-
 /// A turn entered at a place its thread has no line at is a miss, and
 /// ends the turn, so a call after it takes no answer from the turn before.
 #[test]
@@ -596,8 +570,8 @@ fn entering_at_a_place_the_thread_lacks_is_a_miss() {
     );
     assert_eq!(
         judge.borrow().misses.len(),
-        2,
-        "{:?}",
+        1,
+        "listed once: {:?}",
         judge.borrow().misses
     );
 }
@@ -633,10 +607,9 @@ fn right_arrow(pressed: bool) -> Vec<SentTransition> {
     vec![SentTransition::Deferred { stroke, pressed }]
 }
 
-/// A recorded deed the replay never makes fails the scenario at the
-/// replay's end, named by its call: Core sent the right arrow's press and
-/// its release, the replay only the press, so the release is the one miss.
-/// A read the replay never made, the open between them, is none.
+/// A recorded call the replay never makes fails the scenario where the next is
+/// asked for, named by its own line: Core sent the right arrow's press, opened a
+/// process and sent the release, the replay only the press.
 #[test]
 fn a_deed_the_replay_never_made_is_a_miss() {
     let (turns, judge) = replaying(|mut api| {
@@ -650,53 +623,43 @@ fn a_deed_the_replay_never_made_is_a_miss() {
     let misses = judge.borrow().misses.clone();
     assert_eq!(misses.len(), 1, "{misses:?}");
     assert!(
-        misses[0].contains("a recorded line the replay never used")
-            && misses[0].contains("SendKeys")
-            && misses[0].contains("pressed: false"),
+        misses[0].contains("a recorded line the replay never used") && misses[0].contains("Open"),
         "{misses:?}"
     );
 }
 
 /// Each recorded line of a turn that was run again and that the replay never
-/// used is listed at its end, by what it is: a hand-off, a clock read or a call
-/// that only reads departs, and an act is a miss. The rest of them, a callback
-/// never delivered among them, are
-/// `lacks::an_unused_take_callback_or_refusal_is_listed`'s.
+/// used is a miss at the thread's next turn, whatever it is.
 #[test]
-fn each_line_the_replay_never_used_is_listed() {
+fn each_line_the_replay_never_used_is_a_miss() {
     let judged = |write: fn(&'static Recorder)| {
         let (turns, judge) = replaying_lines(write);
         ended(&turns);
         let judge = judge.borrow();
-        (judge.misses.len(), judge.departures.len())
+        assert!(judge.departures.is_empty() && judge.notes.is_empty());
+        judge.misses.len()
     };
-    assert_eq!(judged(|_| {}), (0, 0));
-    assert_eq!(judged(|recorder| recorder.clock(1)), (0, 1));
-    assert_eq!(
-        judged(|recorder| {
+    assert_eq!(judged(|_| {}), 0);
+    let lines: [fn(&'static Recorder); 4] = [
+        |recorder| recorder.clock(1),
+        |recorder| {
             let _ = recorder.send(Route::ToSpeech, "item");
-        }),
-        (0, 1)
-    );
-    assert_eq!(
-        judged(|recorder| {
-            let _ = Recorded::new(Fake::default(), recorder).open(&Pid::of::<7>());
-        }),
-        (0, 1)
-    );
-    assert_eq!(
-        judged(|recorder| {
+        },
+        |recorder| drop(Recorded::new(Fake::default(), recorder).open(&Pid::of::<7>())),
+        |recorder| {
             let _ = Recorded::new(Fake::default(), recorder).send_keys(&right_arrow(true));
-        }),
-        (1, 0)
-    );
+        },
+    ];
+    for write in lines {
+        assert_eq!(judged(write), 1);
+    }
 }
 
 /// A replayed hand-off is held against its recorded `send`'s route as well
-/// as its content: one made on another route departs.
+/// as its content: one made on another route is a miss.
 #[test]
-fn a_hand_off_on_another_route_than_its_recorded_one_departs() {
-    for (route, departs) in [(Route::RootToWorker(1), 0), (Route::WorkerToRoot, 1)] {
+fn a_hand_off_on_another_route_than_its_recorded_one_is_a_miss() {
+    for (route, missed) in [(Route::RootToWorker(1), 0), (Route::WorkerToRoot, 1)] {
         let memory = Memory::start(LogId::Core {
             pid: NonZeroU32::MIN,
             generation: NonZeroU32::MIN,
@@ -707,10 +670,11 @@ fn a_hand_off_on_another_route_than_its_recorded_one_departs() {
         let (turns, judge) = over(&memory);
         let mut world = turns.0.borrow_mut();
         assert!(world.now().is_some());
-        assert!(world.match_send(route, &serde_json::json!("job")).is_some());
+        let matched = world.match_send(route, &serde_json::json!("job"));
+        assert_eq!(matched.is_none(), missed == 1);
         drop(world);
-        let departures = judge.borrow().departures.clone();
-        assert_eq!(departures.len(), departs, "{route:?}: {departures:?}");
+        let misses = judge.borrow().misses.clone();
+        assert_eq!(misses.len(), missed, "{route:?}: {misses:?}");
     }
 }
 
@@ -853,7 +817,7 @@ fn a_program_that_selects_is_a_deed_and_one_that_reads_is_not() {
         end: Spot::End,
         through: None,
     };
-    let (world, judge) = world_of_call(program_of(Step::Select(ends)));
+    let (mut world, judge) = world_of_call(program_of(Step::Select(ends)));
     world.every_line_used();
     let misses = judge.borrow().misses.clone();
     assert_eq!(misses.len(), 1, "{misses:?}");
@@ -863,7 +827,7 @@ fn a_program_that_selects_is_a_deed_and_one_that_reads_is_not() {
             && misses[0].contains("Select"),
         "{misses:?}"
     );
-    let (world, judge) = world_of_call(program_of(Step::ReadRange(ends)));
+    let (mut world, judge) = world_of_call(program_of(Step::ReadRange(ends)));
     world.every_line_used();
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);

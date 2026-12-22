@@ -62,7 +62,8 @@ fn does(core: &mut Core, act: Act) {
 
 /// What the replay lists of a turn whose log holds `recorded`, after a send
 /// posted there from outside the turn, and in which its Core does `done`: its
-/// misses, its departures, and whether a line of the turn is left unused.
+/// misses, its departures, and whether its thread's next turn finds a line of the
+/// turn left.
 fn listed(recorded: &[Act], done: &[Act]) -> (usize, usize, bool) {
     let recorded = recorded.to_vec();
     let (mut core, judge) = running_to(false, move |recorder| {
@@ -87,10 +88,17 @@ fn listed(recorded: &[Act], done: &[Act]) -> (usize, usize, bool) {
     for act in done {
         does(&mut core, *act);
     }
-    let unused = world.borrow().unused().is_some();
+    let next = {
+        let world = world.borrow();
+        let mut lines = world.process().lines.iter();
+        lines.rposition(|line| matches!(line.kind, Kind::Take(_)))
+    };
+    let misses = judge.borrow().misses.len();
+    world.borrow_mut().enter(thread, next.unwrap());
+    let unused = judge.borrow().misses.len() > misses;
     let judge = judge.borrow();
     assert!(judge.notes.is_empty(), "{judge:?}");
-    (judge.misses.len(), judge.departures.len(), unused)
+    (misses, judge.departures.len(), unused)
 }
 
 /// Acts done as recorded list nothing, though no thread takes one, and a view

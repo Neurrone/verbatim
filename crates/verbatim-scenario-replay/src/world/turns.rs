@@ -15,6 +15,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::object::ObjectId;
 
 use super::World;
+use super::cursor::Within;
 
 /// A process's world as the source of its typed calls' answers, which
 /// every platform of the process shares.
@@ -22,53 +23,30 @@ use super::World;
 pub struct Turns(pub Rc<RefCell<World>>);
 
 impl Turns {
-    /// Delivers the callbacks delivered inside the call answered last, and then
-    /// judges that call where its recorded one never returned, as
-    /// Windows ran them on its thread before it returned: each in its
-    /// order, its turn's place moved to its `delivered` line and, once it
-    /// ran, past its lines, so that the call's thread goes on at the call's
-    /// answer, each with the event number its line holds. A callback
-    /// whose lines hold a `panic` line is dropped undelivered, as the live
-    /// one was. Each hands on what it heard as it runs, matched among its own
-    /// lines ([`World::match_send`]).
+    /// Delivers the callback whose `delivered` line is at `delivered`, as
+    /// Windows ran it on the thread of the call it is inside, before that
+    /// returned, with the event number its line holds. Its own calls and what it
+    /// hands on are the thread's next lines.
     ///
-    /// Each delivery runs under the replay's catch: a panic in it, whose
-    /// lines hold none, is listed as a miss before it unwinds on, so that
-    /// the catch of a job or a registration item around the call, which
-    /// the recording holds panicking, cannot take it for its own
-    /// (Claude, 2026-12-20).
-    fn called_back(&self) {
-        let (inside, unreturned) = {
-            let mut world = self.0.borrow_mut();
-            (std::mem::take(&mut world.inside), world.unreturned.take())
-        };
-        for delivered in inside {
-            let (sink, outer) = {
-                let mut world = self.0.borrow_mut();
-                let outer = world.calling;
-                (world.entered_callback(delivered), outer)
-            };
-            let ran = crate::caught::catching(|| match sink {
-                Some(Inside::Uia(sink, callback, number)) => sink.deliver(callback, number),
-                Some(Inside::Hook(sink, callback, number)) => {
-                    // Dropped where its line says so, and nothing is written of it.
-                    let _dropped = sink.numbered(callback, number);
-                }
-                Some(Inside::Dropped) | None => {}
-            });
-            if let Err(caught) = ran {
-                self.0.borrow().wrong(format_args!(
-                    "a callback inside a call, at place {delivered}, panicked where the recording holds none: {caught:?}"
-                ));
-                // What catches it hands on by its own lines, no callback's.
-                self.0.borrow_mut().calling = outer;
-                caught.resume();
+    /// Each delivery runs under the replay's catch: a panic in it is listed as a
+    /// miss before it unwinds on, so that the catch of a job or a registration
+    /// item around the call, which the recording holds panicking, cannot take it
+    /// for its own (Claude, 2026-12-20).
+    fn called_back(&self, delivered: usize) {
+        let into = self.0.borrow_mut().entered_callback(delivered);
+        let ran = crate::caught::catching(|| match into {
+            Some(Inside::Uia(sink, callback, number)) => sink.deliver(callback, number),
+            Some(Inside::Hook(sink, callback, number)) => {
+                // Dropped where its line says so, and nothing is written of it.
+                let _dropped = sink.numbered(callback, number);
             }
-            self.0.borrow_mut().left_callback(delivered, outer);
-        }
-        // Held here, since the callbacks' own calls come through here too.
-        if let Some((call, asked)) = unreturned {
-            self.0.borrow().left_unreturned(call, asked);
+            None => {}
+        });
+        if let Err(caught) = ran {
+            self.0.borrow_mut().stops(format_args!(
+                "a callback inside a call, at place {delivered}, panicked where the recording holds none: {caught:?}"
+            ));
+            caught.resume();
         }
     }
 }
@@ -87,60 +65,31 @@ enum Inside {
         verbatim_windows_calls::api::MsaaCallback,
         NonZeroU64,
     ),
-    /// None: the live one panicked, and its event was dropped.
-    Dropped,
 }
 
 impl World {
-    /// Moves the current turn to the callback delivered inside a call at
-    /// its `delivered` line at `delivered`, and says what it is delivered
-    /// into; none, listed, for a callback of a sink the replay never kept.
+    /// What the callback delivered inside a call at its `delivered` line at
+    /// `delivered` is delivered into; none for one whose event the live
+    /// thread's panic dropped, and, listed, for one of a sink the replay never
+    /// kept.
     fn entered_callback(&mut self, delivered: usize) -> Option<Inside> {
         let Some(Kind::Delivered(line)) = self.process.lines.get(delivered).map(|line| &line.kind)
         else {
-            self.wrong(format_args!("no callback at place {delivered}"));
+            self.stops(format_args!("no callback at place {delivered}"));
             return None;
         };
         let line = line.clone();
-        let lines = self
-            .turn
-            .and_then(|turn| self.process.threads.get(&turn.thread))
-            .map_or_else(Vec::new, |thread| thread.lines.clone());
-        let Some(at) = lines.iter().position(|each| *each == delivered) else {
-            self.wrong(format_args!(
-                "a callback at place {delivered} inside a call of another thread's"
-            ));
-            return None;
-        };
-        self.reach(at);
-        self.calling = Some(delivered);
         let number = self.number_of(delivered)?;
-        let end = self.process.callback_end(delivered).unwrap_or(usize::MAX);
-        let panicked = self
-            .process
-            .own_lines(&lines, at, |place| place >= end)
-            .into_iter()
-            .any(|place| {
-                matches!(
-                    self.process.lines.get(place).map(|line| &line.kind),
-                    Some(Kind::Panic(_))
-                )
-            });
-        if panicked {
-            return Some(Inside::Dropped);
-        }
         let sink = match line.callback {
             Callback::Uia(callback) => self
-                .handlers
-                .get(&line.to)
-                .map(|sink| Inside::Uia(Rc::clone(sink), callback, number)),
+                .handler_sink(line.to)
+                .map(|sink| Inside::Uia(sink, callback, number)),
             Callback::Msaa(callback) => self
-                .hooks
-                .get(&line.to)
-                .map(|sink| Inside::Hook(Rc::clone(sink), callback, number)),
+                .hook_sink(line.to)
+                .map(|sink| Inside::Hook(sink, callback, number)),
         };
         if sink.is_none() {
-            self.wrong(format_args!(
+            self.stops(format_args!(
                 "a callback inside a call, of {}, which the replay never registered",
                 line.to
             ));
@@ -148,15 +97,16 @@ impl World {
         sink
     }
 
-    /// The event number of the callback whose `delivered` line is at
-    /// `delivered`, which the replay gives it, as the live callback took
-    /// it before its line was written; a number given before is a
-    /// departure, an event delivered twice, and a line that is no
-    /// `delivered` one a miss, none.
+    /// The event number of the callback whose `delivered` line, the current
+    /// turn's, is at `delivered`, which the replay gives it, as the live callback
+    /// took it before its line was written; a number given before is a
+    /// departure, an event delivered twice. None for a callback that panicked
+    /// live, by its `panic` line: its event is dropped undelivered, and the turn
+    /// goes on past that line.
     pub fn number_of(&mut self, delivered: usize) -> Option<NonZeroU64> {
         let Some(Kind::Delivered(line)) = self.process.lines.get(delivered).map(|line| &line.kind)
         else {
-            self.wrong(format_args!("no callback at place {delivered} to number"));
+            self.stops(format_args!("no callback at place {delivered} to number"));
             return None;
         };
         let number = line.trace;
@@ -165,41 +115,34 @@ impl World {
                 "event {number} was delivered twice, the second at place {delivered}"
             ));
         }
-        Some(number)
-    }
-
-    /// Moves the current turn past the lines of the callback delivered
-    /// inside a call at its `delivered` line at `delivered`, to the line
-    /// before the next callback inside the call, or before the call's
-    /// answer; `outer`, the callback whose call it was delivered inside, if one
-    /// made it, runs again.
-    fn left_callback(&mut self, delivered: usize, outer: Option<usize>) {
-        self.calling = outer;
-        let Some(end) = self.process.callback_end(delivered) else {
-            return;
+        let Some(panic) = self.process.dropped(delivered) else {
+            return Some(number);
         };
-        let last = self
-            .turn
-            .and_then(|turn| self.process.threads.get(&turn.thread))
-            .and_then(|thread| thread.lines.iter().rposition(|place| *place < end));
-        if let Some(last) = last {
-            self.reach(last);
-        }
+        self.now_at()?.drop_callback(panic);
+        None
     }
 }
 
 impl Source for Turns {
-    /// Answers `call`, and delivers the callbacks delivered inside it, whether
-    /// or not it returned: the sink of a registration is kept by then, as
-    /// Windows held it before it ran them.
+    /// Answers `call`, once each callback that ran inside it is delivered: the
+    /// sink of a registration is kept by then, as Windows held it before it ran
+    /// them.
     fn answer(&mut self, call: &Typed) -> Option<Json> {
-        let answer = self.0.borrow_mut().typed(call);
-        self.called_back();
-        answer
+        let number = self.0.borrow_mut().called(call)?;
+        loop {
+            let next = self.0.borrow_mut().within(number, call)?;
+            match next {
+                Within::Returned(answer) => return Some(answer),
+                Within::Calls(delivered) => {
+                    let place = self.0.borrow().process.place(delivered.get());
+                    self.called_back(place?);
+                }
+            }
+        }
     }
 
     fn unparsed(&mut self, call: &Typed, error: &serde_json::Error) {
-        self.0.borrow().wrong(format_args!(
+        self.0.borrow_mut().stops(format_args!(
             "{call:?}: its recorded answer does not read: {error}"
         ));
     }
@@ -209,7 +152,7 @@ impl Source for Turns {
     }
 
     fn began(&mut self) -> Option<u64> {
-        self.0.borrow().began()
+        self.0.borrow_mut().began()
     }
 
     fn timer(&mut self, due: u64) -> bool {
@@ -249,10 +192,10 @@ impl Source for Turns {
     }
 
     fn blob(&mut self, call: &Typed, hash: Hash) -> Option<Arc<[u8]>> {
-        let world = self.0.borrow();
+        let mut world = self.0.borrow_mut();
         let found = world.process.blobs.get(&hash).map(Arc::clone);
         if found.is_none() {
-            world.wrong(format_args!(
+            world.stops(format_args!(
                 "{call:?}: its answer's blob {hash} is not in the recording"
             ));
         }

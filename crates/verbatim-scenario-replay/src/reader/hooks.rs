@@ -46,10 +46,12 @@ pub(super) fn delivered_to_hooks(
     if matches!(hooks, Hooks::Unset) {
         return;
     }
-    reading.world.borrow_mut().enter(thread, place);
+    if !reading.world.borrow_mut().enter(thread, place) {
+        return;
+    }
     let sink = reading.world.borrow().hook_sink(delivered.to);
     let Some(sink) = sink else {
-        reading.world.borrow().wrong(format_args!(
+        reading.world.borrow_mut().stops(format_args!(
             "a callback of hook {}, which the listener never set",
             delivered.to
         ));
@@ -58,7 +60,7 @@ pub(super) fn delivered_to_hooks(
     let Callback::Msaa(callback) = delivered.callback else {
         return;
     };
-    let Some((number, false)) = reading.numbered((thread, place)) else {
+    let Some(number) = reading.numbered(place) else {
         return;
     };
     // Dropped where its line says so, and nothing is written of it.

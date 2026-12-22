@@ -6,14 +6,13 @@
 //!
 //! Tier: tool. It replays a recording of Verbatim's own run on one thread with no desktop: Core's reducer, the listener's and each outpost's roots, their workers, registration threads and callbacks run again, each turn of each thread at its recorded place. Start reading at `turns` in `lib.rs` and `Recording::load`; `cargo xtask scenario replay` runs it.
 //!
-//! - Every call is answered from the recording: `World` answers a call by the first unused recorded call equal to it within the thread's turn, else a miss, since a call is never answered across a world input's arrival; a turn entered at a place its thread has no line at is a miss and ends the turn. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks; it is judged only on what the turn finished, never on what the stop drops (`core/finished.rs`).
-//! - Each recorded line of a turn run again that the replay never used is listed at the end (`World::every_line_used`): a call that acts (`Call::acts`), a failed write, a take or a callback as a miss, a hand-off, a clock read or a call that only reads as a departure.
-//! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs); what the replay's code does past the live panic is a note once it has used every line before it, and what Core's end sends past Core's own panic is held against what the live one sent there. A panic in a thread's last turn, which may have stopped anywhere past its last line, is judged as any other lack is; any other stops the replay there, one in a callback delivered inside a call listed first. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
-//! - A callback delivered inside a call, its `delivered` line between the call's line and its answer on the call's thread, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, its lines its own (`Process::delivered_inside`, `Turns`'s `called_back`), and what it heard is handed over at the turn's end.
+//! - A thread's `Cursor` (`world/cursor.rs`, a private module) is the only way from replaying code to a recorded line. It stands at the thread's next line and gives it as the kind asked for. Another kind or other content is a miss, listed once, after which that thread's replay is over: its later turns are not run, and what it asks is quietly missed. At the log's end what is asked is a note that the recording ends there, and fails nothing. A line the replay never used is a miss wherever the thread next asks, at its next turn or at the end (`World::every_line_used`). What no replayed code makes is passed over by one `match`. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks; it is judged only on what the turn finished, never on what the stop drops (`core/finished.rs`).
+//! - A panic a reader contained live is an input taken from the recording: its `panic` line, or, for one inside the recorder's locked section, the line its catch wrote, which the replay names before the contained work (`World::contain`); never decided by whether the replay's own code panics. What the replay's code does past the live panic is a note, and a panic only the replay has is a miss (`World::unwound`). Limit: a callback's panic inside the recorder's locked section writes no line at all, and the loader refuses the log where a later one is heard on that thread.
+//! - A callback delivered inside a call, whose `delivered` line names the call, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, and what it heard is handed on as it runs (`Turns`'s `called_back`).
 //! - Every line and saved part names an object by its one id, whichever clone the live thread held, as the replay's own references do, so calls, hand-offs and parts are compared as they were written.
-//! - Everything the replay makes that the recording lacks is judged by one function, `Judge::lacks`, by its thread's position in its own log alone: in a thread's last turn, with no line the replay must use left unused, the thread's replay stops with a note; with one left, or in any other turn, it is a miss or a departure. A note fails a recording whose process ended cleanly, unless it is past a turn's own `panic` line (`judge::Note::fails`), and is only a note in a dump or where the process crashed or was killed. Every hand-off a replayed turn makes is held against that turn's own `send` lines, in order. What a receiver takes is what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content. What its log does not say it took is never asked for. A sender whose turn is run and that made nothing leaves its own `send` line unused, which lists it. As a part loads, each log is checked alone for a message its receiver passed over on a pipe, which is a miss (`passed_over`).
-//! - What Core does outside its thread, a launch, an end of a child and a view given to the keyboard hook, is held against its own `send` line (`verbatim_core_shell_logic::act`), Core's hand-offs being matched on their own route (`World::match_send`); that no thread takes one is not asked.
-//! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
+//! - Every hand-off a replayed turn makes is held against its thread's next line: other content on the same route is a departure, and another route a miss. What a receiver takes is what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content, listed as a miss where the sender's turn is run and made nothing (`World::unmade`). What its log does not say it took is never asked for. As a part loads, each log is checked alone for a message its receiver passed over on a pipe, which is a miss (`passed_over`).
+//! - What Core does outside its thread, a launch, an end of a child and a view given to the keyboard hook, is held against its own `send` line (`verbatim_core_shell_logic::act`); that no thread takes one is not asked.
+//! - A departure, such as other words handed to speech, is listed and fails nothing; `--exact` fails on one.
 //! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
 //! - What Core's thread takes is one type, live and replayed (`verbatim_core_shell_logic::inbox::Waking`), so that no kind of it is written that the replay does not read back.
 //! - One body turns it into inputs, live and replayed (`verbatim_core_shell_logic::items`); `core/replaying.rs` is its outside over the recording. A read of Core's shell's the recording lacks, or a `take` that does not read back, is listed and stops Core there; a fault whose recorded call never returned ends it with nothing listed.
@@ -74,7 +73,7 @@ use verbatim_core_rewrite::ToChild;
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Kind, Line, StopWhy, Take};
+use verbatim_recording::line::{Kind, Line, Sent, StopWhy, Take};
 use verbatim_recording::load::start_points;
 
 use crate::core::{Core, Spoken};
@@ -311,7 +310,7 @@ impl Replay {
             if self.unrun(at) {
                 continue;
             }
-            world.borrow().every_line_used();
+            world.borrow_mut().every_line_used();
         }
         self.core.broken_nowhere();
         let recorded = recorded_speech(&self.processes, |process, place| {
@@ -356,7 +355,17 @@ impl Replay {
             return;
         };
         match thread.role {
-            Role::Core => self.core.woken(turn.place, &mut self.to_core),
+            Role::Core => {
+                if let Kind::Take(Take::Line(sent)) = line.kind
+                    && let Some(place) = process.place(sent.get())
+                    && let Some(Kind::Receive(receive)) =
+                        process.lines.get(place).map(|line| &line.kind)
+                    && !self.to_core.contains_key(&place)
+                {
+                    self.unmade(receive.at);
+                }
+                self.core.woken(turn.place, &mut self.to_core);
+            }
             Role::Reader(ReaderThread::Root) if matches!(line.kind, Kind::Thread(_)) => {
                 self.start(turn);
             }
@@ -378,9 +387,7 @@ impl Replay {
     }
 
     /// A reader's root reads Core's message: the one replayed Core wrote at
-    /// the recorded place, where it wrote one, else the recorded one. One the
-    /// replayed Core should have written and did not is listed by Core's own
-    /// unused `send`.
+    /// the recorded place, where it wrote one, else the recorded one.
     fn receive(&mut self, turn: Turn, receive: &verbatim_recording::line::Receive) {
         let at = receive.at;
         let message = self.to_children.remove(&at);
@@ -394,6 +401,9 @@ impl Replay {
                 ));
             }
         }
+        if message.is_none() {
+            self.unmade(at);
+        }
         let Some(reader) = self.readers.get_mut(&turn.process) else {
             self.world(turn.process)
                 .wrong("a message to a reader the replay never started");
@@ -405,6 +415,28 @@ impl Replay {
             None => reader.read(read, receive.item.text().as_bytes()),
         };
         self.written(turn.process, written);
+    }
+
+    /// Lists the message at `at`, which its receiver takes now and its replayed
+    /// sender did not write, where the replay runs the turn that sent it
+    /// ([`World::unmade`]).
+    fn unmade(&self, at: PipePlace) {
+        let sends = |id: LogId| match at.pipe.dir {
+            Dir::ToCore => id == at.pipe.child,
+            Dir::ToChild => matches!(id, LogId::Core { .. }),
+        };
+        let Some(sender) = self.processes.iter().position(|process| sends(process.id)) else {
+            return;
+        };
+        if self.unrun(sender) {
+            return;
+        }
+        let mut world = self.shared(sender).borrow_mut();
+        let mut lines = world.process().lines.iter();
+        let sent = |line: &Line| matches!(&line.kind, Kind::Send(Sent::Pipe(sent)) if *sent == at);
+        if let Some(place) = lines.position(sent) {
+            world.unmade(place);
+        }
     }
 
     /// Starts the reader whose main thread's first line the turn is.
@@ -525,7 +557,9 @@ pub(crate) fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
                 };
                 let start = thread.role == Role::Reader(ReaderThread::Root)
                     && matches!(line.kind, Kind::Thread(_));
-                if start || process.begins_turn_at(*place) {
+                // A key's record, for the hook's stand-in, is no turn of Core's.
+                let key = matches!(line.kind, Kind::Key(_));
+                if start || key || process.begins_turn_at(*place) {
                     turns.push(Turn {
                         time: line.t,
                         process: at,

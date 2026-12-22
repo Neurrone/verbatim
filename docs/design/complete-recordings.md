@@ -1,6 +1,6 @@
 # Complete recordings: the replay guesses nothing
 
-Status: settled (Claude, 2026-12-22), built in the four steps at the end, the first two of them built. Dickson asked for it (2026-12-22): where the replay would need a guess, the recording is made complete instead. [One route for every input](replay-by-types.md) holds the rest of the replay's design.
+Status: settled (Claude, 2026-12-22), built in the four steps at the end, the first three of them built. Dickson asked for it (2026-12-22): where the replay would need a guess, the recording is made complete instead. [One route for every input](replay-by-types.md) holds the rest of the replay's design.
 
 ## The rule
 
@@ -73,8 +73,10 @@ Failures that have no line become openers, in the `halt` line. How a child's pip
 ## The types
 
 - **The loader parses each thread into spans once.** The close is one value: `Next`, `Over(why)`, `Ended`, `Panicked` or `LogEnds`. A bracket that does not match is refused as the log is loaded.
-- **`Cursor`, in a private module of its own, is the only way to a line.** Its one operation takes the kind wanted and gives that step or a `Stop`, whose constructor is private. It has no peek, no index and no way to another span. It works over today's index of a process's lines, so `next_call`, `now`, `refused`, `unwritten`, `matched`, `claim_send` and `match_pipe_send` go. After a miss it answers `Missed` to everything else and lists the miss once.
-- **It passes over** `copy`, `release` and `key` lines, and `outside` sends, by one exhaustive `match`.
+- **`Cursor`, in a private module of its own, is the only way to a line.** There is one for each thread, over the index of its process's lines. Its one operation takes the kind wanted and gives the next line as that kind. Another kind or other content is a miss; at the log's end what is asked is a note that the recording ends there. Either ends that thread's replay, so a miss is listed once and everything asked later is `Missed`. It has no peek, no index and no way to another thread's lines.
+- **A line written only where something happened** (`refused`, a failed write's `unwritten`) is asked for by that kind, and the cursor moves only if it is next. Leaving one unasked is a miss at the next thing asked.
+- **It passes over** what no replayed code makes, by one exhaustive `match`: `copy`, `release` and `key` lines, `outside` sends, the recorder's own lines, and those of speech, audio and the guardian. A saved part is passed over only between two turns.
+- **A panic the catch tells of with no `panic` line** is known by the line the catch would write, which the replay gives the cursor before the contained work (`World::contain`).
 - **`over` is written by the value that takes a thread's `Turns` at its end,** and what a thread writes after it needs what that gives.
 - **What no type holds:** a caller that swallows a `Missed`, which the cursor has listed already; a replay-side method that does nothing, read at review against the list of what is not compared; a wrong arm in an exhaustive `match`, which the removal test finds.
 
@@ -142,8 +144,8 @@ Each lands alone, with main green and no interim code. Sizes are estimates witho
 2. **The format, all its changes together.** Built, as recording format 22. The lines above, the loader's check of the spans, and the lines' places in the database. The replay reads the facts it needs in place of inferences 12, 14, 22 and 23, and a nested callback's call in place of its position.
    - Files: `verbatim-recording-line`; `turn.rs`, `callback.rs`, `carrier.rs` and `route.rs`; `verbatim-recording`; `verbatim-recording-db`; the shells. About 1,650 added, 510 removed, their comments among them.
    - Tests: what each thread's log ends with in real runs, at a quit, a killed reader, a crash of Core's, a contained panic then a crash, and a panic on Core's thread and beside it; each `halt`, live then replayed; the close that a caught panic and a nested callback each leave; `compile_fail` for an input after `over`.
-3. **The cursor.** Files: `verbatim-scenario-replay`, its `world.rs`, `recording.rs`, `judge.rs` and `caught.rs`. About 250 added, 450 removed.
-   - Tests: a case for each inference, seen first to pass on the old reading; real logs cut at each line.
+3. **The cursor.** Built, in `verbatim-scenario-replay`'s `world/cursor.rs`. No format change.
+   - Tests: the cursor's own, over small logs: another kind, other content, a line too many, a line missing and the log's end; a real run's logs cut at each line.
 4. **The removal test,** about 150 lines, all test. It takes every line, one at a time, out of a small real run, and one of each form out of a scenario's recording, as if it had never been written. Each must be refused, be a miss or a departure, or end the recording. At most 5 seconds.
    - Only `copy`, `release`, speech and device lines may go unreported. A saved part that a root part names must be refused.
    - Shown failing by letting the cursor pass over a `clock` line.

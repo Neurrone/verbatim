@@ -145,8 +145,7 @@ impl Replaying {
 
     /// A reader's frame: the failure to decode it that Core read, else
     /// `replayed`, what its replayed reader wrote, else the recorded message,
-    /// read back. One a replayed reader should have written and did not is
-    /// listed by that reader's own unused `send`.
+    /// read back.
     fn received(&self, receive: &Receive, replayed: Option<FromChild>) -> Option<Waking> {
         let child = receive.at.pipe.child;
         let text = receive.item.text();

@@ -361,7 +361,7 @@ fn replayed(log: Log) -> Replay {
         let made = reader.turn((ran, kind), (turn.thread, turn.place));
         written.extend(made.into_iter().map(|(_, content, _)| content));
     }
-    world.borrow().every_line_used();
+    world.borrow_mut().every_line_used();
     let Reader::Listener(reading, _) = &reader else {
         unreachable!("a listener");
     };
@@ -686,10 +686,10 @@ fn a_hand_off_a_replayed_thread_does_not_make_is_listed() {
 
     let Replay { judge, written, .. } = replayed(memory.log().unwrap());
     assert_eq!(written.len(), 1, "the event told: {written:?}");
-    assert_eq!(judge.misses, Vec::<String>::new());
+    assert_eq!(judge.departures, Vec::<String>::new());
     let unused = format!("a recorded line the replay never used: line {line},");
-    let [listed] = judge.departures.as_slice() else {
-        panic!("one departure: {:?}", judge.departures);
+    let [listed] = judge.misses.as_slice() else {
+        panic!("one miss: {:?}", judge.misses);
     };
     assert!(listed.contains(&unused), "{listed}");
 }

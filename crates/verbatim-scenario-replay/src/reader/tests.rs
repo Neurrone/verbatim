@@ -70,11 +70,17 @@ struct Logged {
 /// The world over the listener's log, its main thread's lines written by
 /// `record` after what its root's start hands on.
 fn world_of(record: impl FnOnce(&Memory)) -> Logged {
+    world_started(|memory| {
+        let register = serde_json::json!({ "Register": null });
+        let _ = memory.recorder.send(Route::RootToRegistration, register);
+        record(memory);
+    })
+}
+
+/// The world over the listener's log, its main thread's lines written by
+/// `record`.
+fn world_started(record: impl FnOnce(&Memory)) -> Logged {
     let memory = Memory::start(LISTENER).unwrap();
-    let _ = memory.recorder.send(
-        Route::RootToRegistration,
-        serde_json::json!({ "Register": null }),
-    );
     record(&memory);
     let process = Process::of(memory.log().unwrap());
     let (thread, lines) = process.threads.iter().next().unwrap();
@@ -118,7 +124,7 @@ fn send_then_start() -> Vec<Effect<Element, FromListener>> {
 /// send is not started.
 #[test]
 fn a_write_that_failed_as_it_was_made_stops_the_reader_there() {
-    let Logged { world, judge, .. } = world_of(|memory| {
+    let Logged { world, judge, .. } = world_started(|memory| {
         memory.recorder.pipe_send(FIRST);
         memory.recorder.unwritten(Unwritten::Sending {
             at: FIRST,
@@ -132,7 +138,7 @@ fn a_write_that_failed_as_it_was_made_stops_the_reader_there() {
     assert!(matches!(made, Err(Stopped::PipeClosed)), "{made:?}");
     assert_eq!(bench.did(), [], "neither the message nor the worker");
     assert_eq!(left.effects.len(), 1, "the worker's start, left unmade");
-    world.borrow().every_line_used();
+    world.borrow_mut().every_line_used();
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
@@ -141,7 +147,7 @@ fn a_write_that_failed_as_it_was_made_stops_the_reader_there() {
 /// A write the log holds made is made in the replay, and the step goes on.
 #[test]
 fn a_write_that_was_made_is_made_in_the_replay() {
-    let Logged { world, judge, .. } = world_of(|memory| memory.recorder.pipe_send(FIRST));
+    let Logged { world, judge, .. } = world_started(|memory| memory.recorder.pipe_send(FIRST));
     let mut bench = bench(&world);
     let mut left = Left::default();
     let start = bench.before();
@@ -156,11 +162,9 @@ fn a_write_that_was_made_is_made_in_the_replay() {
 }
 
 /// A replay that writes Core one message more than the live reader did in a
-/// turn is found again in the next turn by the place its shell counts, not
-/// trusted from the line: that turn's message is at the place after its
-/// recorded one, and departs.
+/// turn misses there, once, and its later turns are not run.
 #[test]
-fn a_message_more_moves_the_next_off_its_recorded_place() {
+fn a_message_more_ends_the_replay_of_its_thread() {
     let second = PipePlace {
         place: NonZeroU32::new(2).unwrap(),
         ..FIRST
@@ -170,7 +174,7 @@ fn a_message_more_moves_the_next_off_its_recorded_place() {
         judge,
         thread,
         ..
-    } = world_of(|memory| {
+    } = world_started(|memory| {
         memory.recorder.pipe_send(FIRST);
         let _received = memory.recorder.receive(to_child(1), "Core's message");
         memory.recorder.pipe_send(second);
@@ -182,21 +186,12 @@ fn a_message_more_moves_the_next_off_its_recorded_place() {
     let made = shell::make(&mut bench, twice, &start, &mut left);
     assert!(made.is_ok(), "{made:?}");
     let received = received_at(&world);
-    world.borrow_mut().enter(thread, received);
-    let made = shell::make(&mut bench, vec![Effect::Send(told())], &start, &mut left);
-    assert!(made.is_ok(), "{made:?}");
-    let places: Vec<Option<u32>> = (world.borrow_mut().wrote().iter())
-        .map(|at| at.map(NonZeroU32::get))
-        .collect();
-    assert_eq!(places, [Some(1), None, Some(3)]);
+    assert!(!world.borrow_mut().enter(thread, received));
+    let places = world.borrow_mut().wrote();
+    assert_eq!(places, [Some(NonZeroU32::MIN), None]);
     let judge = judge.borrow();
-    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
-    assert_eq!(judge.departures.len(), 2, "{:?}", judge.departures);
-    assert!(
-        judge.departures[1].contains("a message to Core at place 3 was recorded at place 2"),
-        "{:?}",
-        judge.departures
-    );
+    assert_eq!(judge.misses.len(), 1, "{:?}", judge.misses);
+    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }
 
 /// A write in flight that failed as it completed, a wake of the live main
@@ -266,12 +261,11 @@ fn a_failed_write_the_replay_never_made_is_a_miss() {
         let main = std::thread::Builder::new().name(verbatim_recording::threads::MAIN.to_owned());
         main.spawn(writes).unwrap().join().unwrap();
     });
-    world.borrow().every_line_used();
+    world.borrow_mut().every_line_used();
     let misses = judge.borrow().misses.clone();
     assert_eq!(misses.len(), 1, "{misses:?}");
     assert!(
-        misses[0].contains("a recorded line the replay never used")
-            && misses[0].contains("BrokenPipe"),
+        misses[0].contains("a recorded line the replay never used") && misses[0].contains("Pipe("),
         "{misses:?}"
     );
 }
@@ -381,9 +375,9 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }
 
-/// A root's own end in its thread's last turn is a note, since a reader's
-/// end has no line, and listed where the turn holds a `send` still ahead of
-/// it, or another turn comes after: here a message that does not decode,
+/// A root's own end in its thread's last turn is a note where the log ends
+/// there, with no `over` line, and a miss where the turn holds a `send` still
+/// ahead of it, or another turn comes after: here a message that does not decode,
 /// which the live reader answered, or read another after.
 #[test]
 fn a_roots_own_end_is_a_note_only_past_its_threads_last_line() {
@@ -415,10 +409,10 @@ fn a_roots_own_end_is_a_note_only_past_its_threads_last_line() {
         let written = reader.read((thread, received), b"\"no message\"");
         assert!(written.is_empty(), "{written:?}");
         let judge = judge.borrow();
-        assert_eq!(judge.misses, Vec::<String>::new());
+        assert_eq!(judge.departures, Vec::<String>::new());
         let end = |found: &[String]| matches!(found, [end] if end.contains("the listener ended: Undecoded("));
         let listed = answered || went_on;
-        assert_eq!(end(&judge.departures), listed, "{:?}", *judge);
+        assert_eq!(end(&judge.misses), listed, "{:?}", *judge);
         let noted = matches!(judge.notes.as_slice(), [Note {
             lack: Lack::ReaderEnd("the listener", why),
             ..
@@ -465,7 +459,11 @@ fn given_the_first_message(
         judge,
         thread,
         lines,
-    } = world_of(|memory| {
+    } = world_started(|memory| {
+        if matches!(start, Start::Listener { .. }) {
+            let register = serde_json::json!({ "Register": null });
+            let _ = memory.recorder.send(Route::RootToRegistration, register);
+        }
         let _received = memory.recorder.receive(to_child(1), "Core's message");
         if answered {
             memory.recorder.pipe_send(FIRST);
@@ -493,7 +491,8 @@ fn a_message_whose_calls_the_log_lacks_is_judged_once() {
     let start = Start::Outpost {
         remote_operations: false,
     };
-    let call = |found: &[String]| matches!(found, [call] if call.contains("none in its turn"));
+    let call =
+        |found: &[String]| matches!(found, [call] if call.contains("where the recording holds"));
     let (written, ended, judge) = given_the_first_message((false, false), &start, &assign);
     assert_eq!((written, ended), (0, true));
     let noted = judge.notes.as_slice();
@@ -523,7 +522,7 @@ fn a_message_whose_calls_the_log_lacks_is_judged_once() {
 /// A message's step is made at the time of its own line, so a log with no
 /// `clock` line after it replays with nothing listed. A message the root
 /// writes Core that the log holds no `send` of is written to nobody: a note
-/// in its thread's last turn, and a departure in one before.
+/// where the log ends, and a miss where it goes on.
 #[test]
 fn a_message_is_stepped_at_its_lines_time() {
     let ping = ToChild::Listener(ToListener::Ask(Ask {
@@ -555,26 +554,26 @@ fn a_message_is_stepped_at_its_lines_time() {
     );
     let (written, ended, judge) = given_the_first_message((true, false), &start, &ping);
     assert_eq!(
-        (written, ended, judge.departures.len()),
+        (written, ended, judge.misses.len()),
         (0, false, 1),
         "{judge:?}"
     );
     assert!(
-        judge.misses.is_empty() && judge.notes.is_empty(),
+        judge.departures.is_empty() && judge.notes.is_empty(),
         "{judge:?}"
     );
 }
 
-/// A recorded step of a timer that the replayed root has not set is a
-/// departure, and steps nothing.
+/// A recorded step of a timer that the replayed root has not set is a miss,
+/// and steps nothing.
 #[test]
-fn a_timers_step_the_root_never_set_is_a_departure() {
+fn a_timers_step_the_root_never_set_is_a_miss() {
     let Logged {
         world,
         judge,
         thread,
         lines,
-    } = world_of(|_| {});
+    } = world_of(|memory| memory.recorder.input());
     let (mut reader, _) = Reader::start(
         &Start::Listener {
             ignored: Vec::new(),
@@ -584,12 +583,15 @@ fn a_timers_step_the_root_never_set_is_a_departure() {
         (thread, lines[0]),
     )
     .unwrap();
-    let written = reader.main((thread, lines[0]), &Kind::Take(Take::Timer { due: 1 }));
+    let written = reader.main(
+        (thread, *lines.last().unwrap()),
+        &Kind::Take(Take::Timer { due: 1 }),
+    );
     assert!(written.is_empty() && !reader.ended(), "{written:?}");
     let judge = judge.borrow();
     assert!(
-        matches!(judge.departures.as_slice(), [step] if step.contains("the listener's timer")),
+        matches!(judge.misses.as_slice(), [step] if step.contains("the listener's timer")),
         "{:?}",
-        judge.departures
+        judge.misses
     );
 }

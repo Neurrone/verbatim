@@ -17,7 +17,6 @@ use verbatim_windows_calls::json::MAX_BODY_BYTES;
 
 use super::stop_tests::{GENERATION, running, running_to};
 use super::{Core, State, Stopped};
-use crate::judge::Note;
 
 /// Applies `effect` to `core` as a step of its loop would.
 fn apply(core: &mut Core, effect: Effect) -> (Result<(), Stopped>, Vec<Input>) {
@@ -56,11 +55,10 @@ fn an_act_the_recording_lacks_stops_core() {
     assert_eq!(went_on, Vec::<&str>::new());
 }
 
-/// A message, a key or speech the replay adds past the last line of Core's
-/// last turn is a note, which fails a recording where Core's log says that it
-/// quit, since its thread had then finished its work.
+/// A message, a key or speech the replay adds to Core's last turn is a miss
+/// where Core's loop is over next, and a note where its log ends there.
 #[test]
-fn what_the_replay_adds_to_cores_last_turn_fails_where_core_quit() {
+fn what_the_replay_adds_to_cores_last_turn_is_a_miss_where_core_quit() {
     for quit in [true, false] {
         for what in ["a message", "a key", "speech"] {
             let (mut core, judge) = running_to(false, |recorder| {
@@ -91,9 +89,9 @@ fn what_the_replay_adds_to_cores_last_turn_fails_where_core_quit() {
                 judge.departures.len(),
                 core.spoken().len(),
             );
-            assert_eq!(listed, (0, 0, 0), "{what}, quit {quit}: {judge:?}");
-            let fails: Vec<bool> = judge.notes.iter().map(Note::fails).collect();
-            assert_eq!(fails, [quit], "{what}: {judge:?}");
+            let missed = usize::from(quit);
+            assert_eq!(listed, (missed, 0, 0), "{what}, quit {quit}: {judge:?}");
+            assert_eq!(judge.notes.len(), 1 - missed, "{what}: {judge:?}");
         }
     }
 }

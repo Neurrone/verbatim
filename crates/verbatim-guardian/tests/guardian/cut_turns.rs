@@ -95,12 +95,22 @@ impl Turn {
         };
         let last = self.reads.iter().position(reads_code);
         let last = last.expect("the read of the exit's code");
-        let answer = core.answer_of(self.reads[last]).expect("the exit's code");
+        let answer = answer_of(core, self.reads[last]).expect("the exit's code");
         let next = self.reads.get(last + 1);
         core.lines[answer].t < at
             || last > 2
             || next.is_some_and(|next| matches!(core.lines[*next].kind, Kind::Clock(_)))
     }
+}
+
+/// The place of the answer to the call at `place` of `log`, where it has one.
+fn answer_of(log: &Process, place: usize) -> Option<usize> {
+    let call = log.numbers[place];
+    log.lines.iter().position(|line| match &line.kind {
+        Kind::Returned(returned) => returned.call.get() == call,
+        Kind::Answer(answer) => answer.call.get() == call,
+        _ => false,
+    })
 }
 
 /// Each log of the dump `whole`, indexed.
@@ -453,7 +463,7 @@ fn job_cuts(reader: &Process) -> Vec<Cut> {
                 thread
                     .lines
                     .iter()
-                    .filter_map(|place| reader.answer_of(*place)),
+                    .filter_map(|place| answer_of(reader, *place)),
             );
         }
     }
@@ -523,7 +533,7 @@ fn hook_cuts(listener: &Process) -> Vec<Cut> {
     let hooks: Vec<usize> = hooks.map(|(place, _)| place).collect();
     let chosen = [hooks.first(), hooks.get(hooks.len() / 2), hooks.last()];
     let lines = chosen.into_iter().flatten();
-    let lines = lines.flat_map(|place| [Some(*place), listener.answer_of(*place)]);
+    let lines = lines.flat_map(|place| [Some(*place), answer_of(listener, *place)]);
     lines
         .flatten()
         .map(|place| cut_at(listener.numbers[place], listener.lines[place].t))
@@ -537,10 +547,15 @@ fn delivery_cuts(reader: &Process) -> Vec<Cut> {
     let mut found = Vec::new();
     for thread in reader.threads.values() {
         for place in &thread.lines {
-            let Some(first) = reader.delivered_inside(*place).first() else {
+            let number = NonZeroU64::new(reader.numbers[*place]);
+            let inside = |line: &&usize| {
+                matches!(&reader.lines[**line].kind, Kind::Delivered(delivered)
+                    if delivered.inside == number)
+            };
+            let Some(first) = thread.lines.iter().find(inside) else {
                 continue;
             };
-            let answer = reader.answer_of(*place).expect("the call's answer");
+            let answer = answer_of(reader, *place).expect("the call's answer");
             let mut inside = thread.lines.iter().copied();
             found.extend(
                 inside

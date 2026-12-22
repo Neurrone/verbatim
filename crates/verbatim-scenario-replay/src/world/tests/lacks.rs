@@ -12,7 +12,6 @@ use verbatim_windows_calls::api::{
 };
 
 use super::*;
-use crate::judge::Lack;
 
 /// Core's log.
 pub(super) const CORE: LogId = LogId::Core {
@@ -100,16 +99,14 @@ fn a_lack_before_a_line_used_later_is_listed() {
     }
 }
 
-/// A message of Core's to a reader whose `send` its turn lacks departs, and is
-/// a note only past the last line of its thread's last turn: before the
-/// recorded message to another reader, or in a turn another follows, it is
-/// listed.
+/// A message of Core's to a reader that its thread's next line is not is a miss,
+/// and a note only where the log ends.
 #[test]
 fn a_message_with_no_recorded_send_is_listed() {
     for (written, went_on, found) in [
-        ([1, 2], false, (0, 1, 0)),
+        ([1, 2], false, (1, 0, 0)),
         ([2, 1], false, (0, 0, 1)),
-        ([2, 1], true, (0, 1, 0)),
+        ([2, 1], true, (1, 0, 0)),
     ] {
         let (turns, judge) = over_log(log_of(CORE, threads::CORE, |recorder| {
             recorder.pipe_send(message_to(2));
@@ -118,7 +115,7 @@ fn a_message_with_no_recorded_send_is_listed() {
             }
         }));
         for peer in written {
-            turns.0.borrow_mut().match_pipe_send(message_to(peer));
+            turns.0.borrow_mut().sends(message_to(peer));
         }
         assert_eq!(
             counts(&judge),
@@ -129,9 +126,9 @@ fn a_message_with_no_recorded_send_is_listed() {
     }
 }
 
-/// A reader's message to Core past the ones its turn recorded departs in a
-/// turn another follows, as Core's does to a reader, and is a note only past
-/// the last line of its thread's last turn; it is given no place on the pipe.
+/// A reader's message to Core past the ones its turn recorded is a miss, as
+/// Core's to a reader is, and a note only where the log ends; it is given no
+/// place on the pipe.
 #[test]
 fn a_readers_extra_last_message_is_listed() {
     let sent = PipePlace {
@@ -141,7 +138,7 @@ fn a_readers_extra_last_message_is_listed() {
         },
         place: NonZeroU32::MIN,
     };
-    for (went_on, found) in [(true, (0, 1, 0)), (false, (0, 0, 1))] {
+    for (went_on, found) in [(true, (1, 0, 0)), (false, (0, 0, 1))] {
         let (turns, judge) = over_log(log_of(outpost(1), threads::MAIN, |recorder| {
             recorder.pipe_send(sent);
             if went_on {
@@ -171,7 +168,7 @@ fn a_readers_extra_last_message_is_listed() {
 fn the_keys_core_sends_after_its_panic_are_checked() {
     for (recorded, replayed, found) in [
         (Some(true), Some(true), (0, 0, 0)),
-        (Some(true), Some(false), (2, 0, 0)),
+        (Some(true), Some(false), (1, 0, 0)),
         (Some(true), None, (1, 0, 0)),
         (None, Some(true), (0, 0, 1)),
     ] {
@@ -182,40 +179,20 @@ fn the_keys_core_sends_after_its_panic_are_checked() {
                 api.send_keys(&right_arrow(pressed)).unwrap();
             }
         }));
-        turns.0.borrow().lacks(Lack::Clock);
+        assert_eq!(turns.0.borrow_mut().now(), None);
         assert_eq!(counts(&judge), (0, 0, 1), "{:?}", judge.borrow());
         judge.borrow_mut().notes.clear();
-        turns.0.borrow_mut().unwound();
+        assert!(turns.0.borrow_mut().unwound(None));
         if let Some(pressed) = replayed {
             let _ = Replayed::new(turns.clone()).send_keys(&right_arrow(pressed));
         }
-        turns.0.borrow().every_line_used();
+        turns.0.borrow_mut().every_line_used();
         assert_eq!(counts(&judge), found, "{recorded:?}, {replayed:?}");
     }
 }
 
-/// What a reader's thread did past its panic, as its stack unwound, the replay
-/// does not run again, so it lists none of it but what the thread handed on.
-#[test]
-fn what_a_readers_thread_did_past_its_panic_is_not_awaited() {
-    for (hands_on, found) in [(false, (0, 0, 0)), (true, (0, 1, 0))] {
-        let name = threads::worker(1);
-        let (turns, judge) = over_log(log_of(outpost(1), &name, |recorder| {
-            panics(recorder);
-            let mut api = Recorded::new(Fake::default(), recorder);
-            api.send_keys(&right_arrow(true)).unwrap();
-            if hands_on {
-                let _ = recorder.send(Route::ToSpeech, "item");
-            }
-        }));
-        turns.0.borrow().every_line_used();
-        assert_eq!(counts(&judge), found, "{:?}", judge.borrow());
-    }
-}
-
 /// A take of a turn never run, a callback never delivered and a refusal never
-/// met are each listed: the first two changed what the later inputs reacted
-/// to.
+/// met are each a miss.
 #[test]
 fn an_unused_take_callback_or_refusal_is_listed() {
     let (turns, judge) = replaying_lines(taken);
@@ -243,7 +220,7 @@ fn an_unused_take_callback_or_refusal_is_listed() {
         assert!(api.abandoned().unwrap());
     });
     ended(&turns);
-    assert_eq!(counts(&judge), (0, 1, 0), "a refusal: {:?}", judge.borrow());
+    assert_eq!(counts(&judge), (1, 0, 0), "a refusal: {:?}", judge.borrow());
 }
 
 /// What Core's thread posts to its own inbox comes from outside its turns, as
@@ -265,13 +242,13 @@ fn what_core_posts_from_outside_its_turns_is_not_awaited() {
         let (turns, judge) = over_log(log_of(CORE, threads::CORE, |recorder| {
             let _ = recorder.send(route, &posted);
         }));
-        turns.0.borrow().every_line_used();
+        turns.0.borrow_mut().every_line_used();
         let awaited = usize::from(!outside);
-        assert_eq!(counts(&judge), (0, awaited, 0), "{posted}");
+        assert_eq!(counts(&judge), (awaited, 0, 0), "{posted}");
         assert!(Replayed::new(turns).open(&Pid::of::<7>()).is_err());
         assert_eq!(
             counts(&judge),
-            (awaited, awaited, 1 - awaited),
+            (awaited, 0, 1 - awaited),
             "{posted}: a call it lacks"
         );
     }
@@ -378,7 +355,7 @@ fn a_callback_inside_an_open_registration_goes_to_its_own_sink() {
         let set = replayed.set_win_event_hook(0x8005, HookScope::AllProcesses, sink(2));
         assert!(set.is_err(), "it never returned");
         assert_eq!(*heard.borrow(), [(inside[0], 1), (inside[1], 2)]);
-        turns.0.borrow().every_line_used();
+        turns.0.borrow_mut().every_line_used();
         assert_eq!(counts(&judge), (0, 0, 1), "{:?}", judge.borrow());
     }
 }
@@ -410,15 +387,15 @@ fn hands_on(turns: &Turns, route: Route) -> (WinEventSink, Rc<RefCell<Vec<Stamp>
 }
 
 /// What a callback hands on is matched as it runs, before the call it runs
-/// inside returns: one the recording lacks is listed where any line past the
+/// inside returns: one the recording lacks is a miss where any line past the
 /// callback's shows that the live one ended without it, and a note only where
-/// none does. Each call that never returned adds a note of its own.
+/// the log ends.
 #[test]
 fn what_a_callback_hands_on_is_judged_by_what_followed_the_callback() {
     for (inside, returned, found) in [
-        (vec![1], false, (0, 0, 2)),
-        (vec![1], true, (0, 1, 0)),
-        (vec![1, 1], false, (0, 1, 1)),
+        (vec![1], false, (0, 0, 1)),
+        (vec![1], true, (1, 0, 0)),
+        (vec![1, 1], false, (1, 0, 0)),
     ] {
         let (mut turns, judge) = over_log(registering(1, &inside, returned));
         let (sink, matched) = hands_on(&turns, Route::CallbackToRoot);
@@ -443,7 +420,7 @@ fn the_registrations_end_is_held_against_the_recorded_one() {
     let removes_all = || Call::Uia(UiaCall::RemoveAllEventHandlers {});
     for (recorded, returned, replayed, found) in [
         (vec![removes_all()], true, vec![removes_all()], (0, 0, 0)),
-        (vec![removes_all()], true, vec![], (0, 1, 0)),
+        (vec![removes_all()], true, vec![], (1, 0, 0)),
         (
             vec![removes_all()],
             true,
@@ -492,9 +469,6 @@ fn the_registrations_end_is_held_against_the_recorded_one() {
         assert!(world.enter_end());
         for call in &replayed {
             let _ = world.typed(call);
-            if let Some((call, asked)) = world.unreturned.take() {
-                world.left_unreturned(call, asked);
-            }
         }
         world.every_line_used();
         assert_eq!(
@@ -511,7 +485,7 @@ fn the_registrations_end_is_held_against_the_recorded_one() {
 /// hand-off after the call is, and is no callback's.
 #[test]
 fn what_a_callback_hands_on_is_matched_inside_its_call() {
-    for (inside_the_call, found) in [(true, (0, 0, 1)), (false, (1, 1, 0))] {
+    for (inside_the_call, found) in [(true, (0, 0, 1)), (false, (1, 0, 0))] {
         let mut log = registering(1, &[1], true);
         let hand_off = log_of(CORE, threads::CORE, |recorder| {
             let _ = recorder.send(Route::CallbackToRoot, "an event");
@@ -543,19 +517,19 @@ fn what_a_callback_hands_on_is_matched_inside_its_call() {
             inside_the_call,
             "{by:?}"
         );
-        turns.0.borrow().lacks(Lack::Clock);
+        assert_eq!(turns.0.borrow_mut().now(), None);
         assert_eq!(counts(&judge), found, "{:?}", judge.borrow());
     }
 }
 
 /// A reader's own end is held against its main thread's `over` line: the same
-/// code is no difference, another departs, and with none, as where the process
+/// code is no difference, another is a miss, and with none, as where the process
 /// was killed, the end is a note.
 #[test]
 fn a_readers_own_end_is_held_against_its_over_line() {
     for (over, found) in [
         (Some(3), (0, 0, 0)),
-        (Some(0), (0, 1, 0)),
+        (Some(0), (1, 0, 0)),
         (None, (0, 0, 1)),
     ] {
         let (turns, judge) = over_log(log_of(outpost(1), threads::MAIN, |recorder| {
@@ -576,17 +550,18 @@ fn a_readers_own_end_is_held_against_its_over_line() {
 }
 
 /// Whether the thread's due is stepped before an input is what its log says: at
-/// its `due` line, where its own has come, and never without one; a due other
-/// than the line's, and one that had come with no line, are listed.
+/// its `due` line, where its own has come, and never without one: a line whose
+/// due had not come, and a due that had come with no line, are not alike.
 #[test]
 fn a_due_is_stepped_where_the_log_holds_its_line() {
-    for (recorded, replayed, steps, departs) in [
-        (Some(0), Some(0), true, 0),
-        (Some(0), Some(u64::MAX), false, 1),
-        (Some(0), None, false, 1),
-        (None, Some(0), false, 1),
-        (None, Some(u64::MAX), false, 0),
-        (None, None, false, 0),
+    for (recorded, replayed, steps, found) in [
+        (Some(0), Some(0), true, (0, 0, 0)),
+        (Some(1), Some(0), true, (0, 1, 0)),
+        (Some(0), Some(u64::MAX), false, (1, 0, 0)),
+        (Some(0), None, false, (1, 0, 0)),
+        (None, Some(0), false, (0, 0, 1)),
+        (None, Some(u64::MAX), false, (0, 0, 0)),
+        (None, None, false, (0, 0, 0)),
     ] {
         let (mut turns, judge) = over_log(log_of(outpost(1), threads::MAIN, |recorder| {
             recorder.input();
@@ -603,7 +578,7 @@ fn a_due_is_stepped_where_the_log_holds_its_line() {
         let thread = turns.0.borrow().process().thread_of(take).unwrap();
         turns.0.borrow_mut().enter(thread, take);
         assert_eq!(turns.due(replayed), steps, "{recorded:?}, {replayed:?}");
-        turns.0.borrow().every_line_used();
-        assert_eq!(counts(&judge), (0, departs, 0), "{:?}", judge.borrow());
+        turns.0.borrow_mut().every_line_used();
+        assert_eq!(counts(&judge), found, "{:?}", judge.borrow());
     }
 }

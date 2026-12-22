@@ -43,38 +43,40 @@ pub(super) fn started(record: impl FnOnce(&Memory)) -> (Reader, Logged) {
 #[test]
 fn a_registration_item_never_asked_is_a_miss_though_it_panicked() {
     for panicked in [false, true] {
-        let (mut reader, logged) = started(|memory| {
+        let Logged {
+            world,
+            judge,
+            thread,
+            lines,
+        } = world_started(|memory| {
             let recorder = memory.recorder;
-            recorder.input();
-            // The start's own ask is taken first.
-            for content in [
-                serde_json::json!({ "Register": null }),
-                serde_json::json!({ "Unregister": 1 }),
-            ] {
-                let asked = recorder.send(Route::RootToRegistration, content);
+            let asked = serde_json::json!({ "Unregister": 1 });
+            let asked = recorder.send(Route::RootToRegistration, asked);
+            let registers = std::thread::Builder::new().name(threads::REGISTRATIONS.to_owned());
+            let registers = registers.spawn(move || {
                 recorder.take(asked);
-            }
-            if panicked {
-                let told: Item<Element, FromListener> = Item::RegistrationPanicked;
-                let _ = recorder.send(Route::RegistrationToRoot, told);
-            }
+                if panicked {
+                    let told: Item<Element, FromListener> = Item::RegistrationPanicked;
+                    let _ = recorder.send(Route::RegistrationToRoot, told);
+                }
+            });
+            registers.unwrap().join().unwrap();
         });
-        let takes: Vec<usize> = {
-            let world = logged.world.borrow();
-            let lines = &world.process().lines;
-            (0..lines.len())
-                .filter(|place| matches!(lines[*place].kind, Kind::Take(_)))
-                .collect()
+        // An outpost's start asks no registration.
+        let start = Start::Outpost {
+            remote_operations: false,
         };
-        let Reader::Listener(reading, _) = &mut reader else {
-            unreachable!("a listener");
+        let main = (thread, lines[0]);
+        let (mut reader, _) = Reader::start(&start, TRACE.origin(), (&world, false), main).unwrap();
+        let take = {
+            let world = world.borrow();
+            let process = world.process();
+            let mut lines = process.lines.iter();
+            let place = lines.position(|line| matches!(line.kind, Kind::Take(_)));
+            (process.thread_of(place.unwrap()).unwrap(), place.unwrap())
         };
-        let _ = reading
-            .bench
-            .register(verbatim_reader_rules_rewrite::bench::Uncaught);
-        logged.judge.borrow_mut().misses.clear();
-        reader.register((logged.thread, *takes.last().unwrap()));
-        let judge = logged.judge.borrow();
+        reader.register(take);
+        let judge = judge.borrow();
         assert!(
             matches!(judge.misses.as_slice(), [miss] if miss.contains("never asked")),
             "panicked {panicked}: {:?}",
@@ -95,7 +97,7 @@ fn a_registration_threads_panic_ends_the_reader_unlisted() {
         let told = recorder.send(Route::RegistrationToRoot, told());
         recorder.take(told);
         recorder.line(&Kind::Over(Over::Reader {
-            code: verbatim_protocol::peer::end::ReaderEnd::Defect.code(),
+            code: verbatim_protocol::peer::end::ReaderEnd::Panicked.code(),
             why: "its registration thread panicked".to_owned(),
         }));
         recorder.quits();
@@ -520,7 +522,7 @@ fn replay_hook(log: verbatim_recording::load::Log) -> Judge {
     let sink = hook_sink(&world, &traces, &handed);
     let mut api = Replayed::new(Turns(Rc::clone(&world)));
     let hook = api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
-    assert!(hook.unwrap().is_some());
-    world.borrow().every_line_used();
+    assert!(hook.is_err() || hook.is_ok_and(|hook| hook.is_some()));
+    world.borrow_mut().every_line_used();
     judge.take()
 }

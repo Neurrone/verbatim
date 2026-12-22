@@ -128,7 +128,7 @@ What that rule cannot see, a limit of it (Claude, 2026-12-22):
 - **Why its copying ended.** A full disk or an overrun before Core crashed leaves the same log as a copier that did not finish, and up to a ring's length of its lines may be missing.
 - **A Core's log that itself ends early.** It lacks the last messages it received, so it proves nothing of its readers' logs. The recording is refused all the same, since that Core's log is not whole.
 
-The rule says only that the log is whole. Its threads may still stop in the middle of a turn, and the simplified replay notes a thread that stops at its last recorded line, which fails a recording whose process ended cleanly (`Note::fails`). As built, an exit code of zero counts as a clean end, and a reader whose Core is gone ends with that code, so its notes would refuse the recording of a crash. The step that builds this rule has to except such a reader.
+The rule says only that the log is whole. Its threads may still stop in the middle of a turn, and the replay notes a thread that stops at its last recorded line, which fails nothing.
 
 **The cases.**
 - **Before a process has begun to copy**: it was not recorded. Nothing is saved but its minidump.

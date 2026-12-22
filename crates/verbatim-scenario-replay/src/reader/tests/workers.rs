@@ -10,6 +10,7 @@ use verbatim_reader_rules_rewrite::job::{Taken, ToWorker};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_reader_rules_rewrite::shell::Ending;
 use verbatim_reader_rules_rewrite::worker::Outcome;
+use verbatim_windows_calls::api::WindowsApi as _;
 
 /// A worker the reader could not start tells the root so before its first
 /// turn, by Windows' own failure, which the replay takes from the
@@ -17,7 +18,7 @@ use verbatim_reader_rules_rewrite::worker::Outcome;
 /// did, whether or not the root had already sent it its end, as it does a
 /// closing slot's next worker's in the step that starts it. The same word of
 /// a worker the replayed root never started, or of one that took its end, is
-/// a departure.
+/// a miss.
 #[test]
 fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
     let id = WorkerId::mint(40);
@@ -40,7 +41,6 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
                 let end: ToWorker<Element, FromListener> = ToWorker::end(id, Outcome::Done);
                 let _ = memory.recorder.send(Route::RootToWorker(id.get()), end);
             }
-            memory.recorder.input();
             let recorder = memory.recorder;
             let told = std::thread::spawn(move || {
                 let item: Item<Element, FromListener> =
@@ -74,8 +74,8 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
         assert!(written.is_empty(), "{written:?}");
         assert_eq!(reader.ended(), listed == 0);
         let judge = judge.borrow();
-        assert!(judge.misses.is_empty(), "{:?}", judge.misses);
-        assert_eq!(judge.departures.len(), listed, "{:?}", judge.departures);
+        assert_eq!(judge.misses.len(), listed, "{:?}", judge.misses);
+        assert!(judge.departures.is_empty(), "{:?}", judge.departures);
     }
 }
 
@@ -189,63 +189,73 @@ fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
         )
     };
     let id = read().0.worker();
+    let clocks = clocks.to_vec();
     let Logged {
         world,
         judge,
         thread,
-        ..
+        lines,
     } = world_of(|memory| {
         let recorder = memory.recorder;
-        recorder.input();
-        recorder.take(recorder.send(
-            Route::RootToWorker(id.get()),
-            serde_json::to_value(read().1).unwrap(),
-        ));
-        for clock in clocks {
-            recorder.clock(*clock);
-        }
-        if panicked {
-            let told: Item<Element, FromListener> = Item::Panicked(id);
-            let _ = recorder.send(Route::WorkerToRoot, told);
-        }
-        recorder.take(recorder.send(
-            Route::RootToWorker(id.get()),
-            serde_json::to_value(read().1).unwrap(),
-        ));
+        let jobs = [read(), read()].map(|(_, job)| {
+            let job = serde_json::to_value(job).unwrap();
+            recorder.send(Route::RootToWorker(id.get()), job)
+        });
+        let works = std::thread::Builder::new().name(verbatim_recording::threads::worker(id.get()));
+        let works = works.spawn(move || {
+            let [first, second] = jobs;
+            recorder.take(first);
+            let mut clocks = clocks.into_iter();
+            clocks
+                .by_ref()
+                .take(1)
+                .for_each(|clock| recorder.clock(clock));
+            if !panicked {
+                // Its one call: the window it is to read is gone.
+                let mut api = Recorded::new(crate::world::tests::Fake::without_windows(), recorder);
+                assert_eq!(api.is_window(&WindowHandle::of::<10>()), Ok(false));
+            }
+            clocks.for_each(|clock| recorder.clock(clock));
+            if panicked {
+                let told: Item<Element, FromListener> = Item::Panicked(id);
+                let _ = recorder.send(Route::WorkerToRoot, told);
+            }
+            recorder.take(second);
+        });
+        works.unwrap().join().unwrap();
     });
-    let mut bench = bench(&world);
-    let start = bench.before();
-    let mut effects = vec![Effect::Start(id)];
-    effects.extend(super::starts::plain_read(2));
-    effects.extend(super::starts::plain_read(2));
-    shell::make(&mut bench, effects, &start, &mut Left::default()).unwrap();
-    let takes: Vec<usize> = {
-        let world = world.borrow();
-        let lines = &world.process().lines;
-        (0..lines.len())
-            .filter(|place| matches!(lines[*place].kind, Kind::Take(_)))
-            .collect()
-    };
     let (mut reader, _) = Reader::start(
         &Start::Listener {
             ignored: Vec::new(),
         },
         TRACE.origin(),
         (&world, false),
-        (thread, 0),
+        (thread, lines[0]),
     )
     .unwrap();
     let Reader::Listener(reading, _) = &mut reader else {
         unreachable!("a listener");
     };
-    reading.bench = bench;
-    // The turn's own input is taken before them.
-    let [.., first, second] = takes.as_slice() else {
+    let start = reading.bench.before();
+    let mut effects = vec![Effect::Start(id)];
+    effects.extend(super::starts::plain_read(2));
+    effects.extend(super::starts::plain_read(2));
+    shell::make(&mut reading.bench, effects, &start, &mut Left::default()).unwrap();
+    let takes: Vec<(ThreadNo, usize)> = {
+        let world = world.borrow();
+        let process = world.process();
+        let takes = process.lines.iter().enumerate();
+        let takes = takes.filter(|(_, line)| matches!(line.kind, Kind::Take(_)));
+        takes
+            .map(|(place, _)| (process.thread_of(place).unwrap(), place))
+            .collect()
+    };
+    let [first, second] = takes.as_slice() else {
         panic!("two takes: {takes:?}");
     };
     [*first, *second].map(|take| {
         judge.borrow_mut().misses.clear();
-        reader.work((thread, take), id.get());
+        reader.work(take, id.get());
         judge.borrow().misses.clone()
     })
 }
@@ -254,7 +264,7 @@ fn took_two(panicked: bool, clocks: &[u64]) -> [Vec<String>; 2] {
 /// defect, is a miss, and does not run.
 #[test]
 fn a_job_sent_after_a_panic_is_a_miss() {
-    let [_, after] = took_two(true, &[7, 8]);
+    let [_, after] = took_two(true, &[7]);
     assert!(
         matches!(after.as_slice(), [miss] if miss.contains("whose job panicked")),
         "{after:?}"
