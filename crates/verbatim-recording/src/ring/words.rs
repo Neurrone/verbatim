@@ -155,8 +155,8 @@ impl<W: AsRef<[A]>, A: Atomic> Words<W, A> {
 #[cfg(test)]
 thread_local! {
     /// What a test runs after each store the writer makes, on the
-    /// writer's thread: a whole copy, for the tear test, or a copier's look. No product code
-    /// sets it.
+    /// writer's thread: a whole copy, for the tear test, or a copier's look.
+    /// No product code sets it.
     pub(crate) static BETWEEN_STORES: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
         const { std::cell::RefCell::new(None) };
 }

@@ -7,8 +7,10 @@
 //! at normal priority, since below it a busy machine could starve it until the
 //! ring fills. It logs a warning or below, since an error logged in Core posts
 //! an item, whose line takes the recorder's lock. It catches no panic, so one
-//! ends the process as a panic on any thread that does not catch does
-//! ([`crate::panics`]).
+//! ends Core or a reader as a panic on any thread that does not catch does
+//! ([`crate::panics`]). In the guardian, whose hook only writes the panic's
+//! line, it ends this thread alone, and [`Copier::ended`] says so only once
+//! the ring has lapped what was copied.
 
 use std::fs::File;
 use std::path::Path;
