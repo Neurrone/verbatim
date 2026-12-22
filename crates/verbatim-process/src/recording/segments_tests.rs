@@ -95,16 +95,30 @@ fn recorder(sink: Segments, header: &Header, id: LogId) -> Result<Recorder, Stri
     )
 }
 
-/// The bytes of a line [`write`] writes: four lines fill a quarter of a
-/// segment, so a few more than sixteen need the next.
+/// The bytes of a line that fills segments through the recorder: four lines
+/// fill a quarter of a segment, so a few more than sixteen need the next.
 const LINE: usize = 4 << 20;
 
 /// How many lines [`write`] writes: past the first segment.
 const LINES: usize = 20;
 
-/// Writes [`LINES`] `receive` lines of about [`LINE`] bytes through
+/// The bytes of a line written after [`fill`], of which [`LINES`] are more
+/// than the room it leaves.
+const SHORT_LINE: usize = 16 << 10;
+
+/// Fills `sink`'s first segment, before its recorder starts, with spaces,
+/// which are the header line's leading whitespace to the loader, but for
+/// room for the log's first lines and a few of [`SHORT_LINE`] bytes:
+/// encoding a segment's worth of lines takes seconds in a debug build.
+fn fill(sink: &mut Segments) {
+    let spaces = vec![b' '; LONGEST_LINE - 4 * SHORT_LINE];
+    let appended = sink.append(Offered::Header(&spaces));
+    assert!(matches!(appended, Appended::Written { .. }), "{appended:?}");
+}
+
+/// Writes [`LINES`] `receive` lines of about `bytes` bytes through
 /// `recorder`, then gives why it stopped, if it did.
-fn write(recorder: &Recorder) -> Option<StopWhy> {
+fn write(recorder: &Recorder, bytes: usize) -> Option<StopWhy> {
     let mut places = Places::new(PipeId {
         child: LogId::Reader {
             role: ReaderRole::Outpost,
@@ -114,7 +128,7 @@ fn write(recorder: &Recorder) -> Option<StopWhy> {
         },
         dir: Dir::ToCore,
     });
-    let text = "x".repeat(LINE);
+    let text = "x".repeat(bytes);
     for _ in 0..LINES {
         let _ = recorder.receive(places.next_place(), &text);
     }
@@ -142,10 +156,11 @@ fn a_writer_waits_for_a_held_segment_thread_then_writes_on() {
         1,
     );
     let waits = arm(Fault::WriterWaits, move |armed: &LogId| *armed == id, 1);
-    let (sink, thread) = new_sink(folder.path(), id);
+    let (mut sink, thread) = new_sink(folder.path(), id);
+    fill(&mut sink);
     let recorder = recorder(sink, &header("x".to_owned()), id).unwrap();
     std::thread::scope(|scope| {
-        let writer = scope.spawn(|| write(&recorder));
+        let writer = scope.spawn(|| write(&recorder, SHORT_LINE));
         assert!(waits.wait_fired(LIMIT), "the writer never waited");
         assert!(!writer.is_finished(), "the writer went on while held");
         held.release();
@@ -167,6 +182,35 @@ fn a_writer_waits_for_a_held_segment_thread_then_writes_on() {
     assert_eq!(kinds(|kind| matches!(kind, Kind::Gap(_))), 0);
 }
 
+/// Where no panic hook fails the backlog, as in the guardian, whose hook
+/// only writes the panic's line, a segment thread that panics fails it as
+/// it unwinds: the waiting writer wakes and the log stops with why. The
+/// writer has its own thread and a leaked recorder, so that one never woken
+/// fails the test instead of hanging it.
+#[test]
+fn a_segment_thread_that_unwinds_with_no_hook_stops_the_log() {
+    let folder = TempFolder::new("segments-unwinds");
+    let id = core_of(12);
+    let is_ours = move |armed: &LogId| *armed == id;
+    let held = arm(Fault::SegmentThreadHeld, is_ours, 1);
+    let waits = arm(Fault::WriterWaits, is_ours, 1);
+    let _panics = arm(Fault::SegmentThreadPanics, is_ours, 1);
+    let (mut sink, thread) = new_sink(folder.path(), id);
+    fill(&mut sink);
+    let recorder: &'static Recorder = Box::leak(Box::new(
+        recorder(sink, &header("x".to_owned()), id).unwrap(),
+    ));
+    let (stopped, stop) = mpsc::channel();
+    std::thread::spawn(move || stopped.send(write(recorder, SHORT_LINE)));
+    assert!(waits.wait_fired(LIMIT), "the writer never waited");
+    held.release();
+    match stop.recv_timeout(LIMIT).expect("the writer never woke") {
+        Some(StopWhy::Failed(why)) => assert!(why.contains("panicked"), "{why}"),
+        other => panic!("the log went on: {other:?}"),
+    }
+    assert!(thread.join().is_err(), "the segment thread did not panic");
+}
+
 /// A segment the thread cannot make, its name taken, ends the log as
 /// `Failed` with why at the writer that waits for it.
 #[test]
@@ -179,7 +223,7 @@ fn a_segment_not_made_ends_the_log_with_why() {
     .unwrap();
     let (sink, thread) = new_sink(folder.path(), core());
     let recorder = recorder(sink, &header("x".to_owned()), core()).unwrap();
-    match write(&recorder) {
+    match write(&recorder, LINE) {
         Some(StopWhy::Failed(why)) => assert!(why.contains("could not be made"), "{why}"),
         other => panic!("the log went on: {other:?}"),
     }
@@ -318,7 +362,7 @@ fn waiting_writer<T>(folder: &Path, then: impl FnOnce(&Guard) -> T) -> Option<St
     };
     let _ = INSTALLED.set(recorder);
     let (stopped, stop) = mpsc::channel();
-    std::thread::spawn(move || stopped.send(write(recorder)).unwrap());
+    std::thread::spawn(move || stopped.send(write(recorder, LINE)).unwrap());
     assert!(waits.wait_fired(LIMIT), "the writer never waited");
     let _kept = then(&held);
     stop.recv_timeout(LIMIT).unwrap()
