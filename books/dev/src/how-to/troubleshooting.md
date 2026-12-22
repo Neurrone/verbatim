@@ -57,6 +57,11 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   opens the window
   minimized and inactive (`SW_SHOWMINNOACTIVE`) and then restores it and
   sets it as the foreground, which works whatever input came last.
+- A program a script opens by hand beside a running Verbatim is brought
+  forward the same way, minimized and then restored. A click in its window, or
+  `SetForegroundWindow` once it is allowed, puts it in front with no
+  foreground or focus event, so its arrow keys say nothing (hand tries on
+  2026-12-23 took that for a fault of the focus).
 - A launch can be made without the right (the launch's
   `withhold_foreground`), because with it a console window took the
   foreground by itself before its shell had started, and the harness's
