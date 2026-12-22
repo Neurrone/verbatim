@@ -39,15 +39,6 @@ pub(crate) fn awaits_idle(text: &str) -> bool {
     )
 }
 
-/// The child whose launch the hand-off holding `text` tells Core of, by its
-/// launch's generation, if it is such a hand-off.
-pub(crate) fn launched(text: &str) -> Option<(PeerGeneration, LaunchedChild)> {
-    match serde_json::from_str(text) {
-        Ok(Item::Launched(launch, child)) => Some((launch, child)),
-        _ => None,
-    }
-}
-
 /// What a `take` of Core's thread names, read back.
 pub(super) type Waking = inbox::Waking<Line>;
 

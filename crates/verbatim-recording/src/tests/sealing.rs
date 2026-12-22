@@ -5,8 +5,9 @@ use std::num::NonZeroU32;
 use super::{
     core_id, empty, header, json, line, log_text, log_text_with, opening, outpost_id, pipe,
 };
+use crate::finalize::{Recorded, finalize};
 use crate::ids::{Dir, LogId};
-use crate::line::{Kind, Line, Receive, Sent, StopWhy, Stopped, VideoStart};
+use crate::line::{Cut, Exit, Kind, Line, Receive, Sent, StopWhy, Stopped, VideoStart};
 use crate::load::{Folder, load_log};
 use crate::seal::{SealError, seal};
 
@@ -98,8 +99,8 @@ fn sealing_orders_by_the_pipes_before_the_clock() {
 }
 
 /// A message received whose sender's log lacks its `send` is refused where
-/// that log holds a later one, and accepted where it ended before it, or where
-/// the sender was not recorded.
+/// that log holds a later one or is not cut, and accepted where it was cut
+/// before it, or where the sender was not recorded.
 #[test]
 fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last() {
     let mut folder = exchange(100, 90);
@@ -111,6 +112,11 @@ fn sealing_refuses_a_send_missing_before_another_and_accepts_one_after_the_last(
     place.place = NonZeroU32::new(2).unwrap();
     let later = refusal(&folder);
     folder.logs[0].lines.remove(at);
+    assert_eq!(refusal(&folder), later, "no line says that it was cut");
+    let last = folder.logs[0].lines.last_mut().unwrap();
+    last.line.kind = Kind::Cut(Cut {
+        why: "its rest was not saved".to_owned(),
+    });
     seal(&folder, VideoStart::None).unwrap();
     folder.logs.remove(0);
     seal(&folder, VideoStart::None).unwrap();
@@ -146,7 +152,14 @@ fn sealing_accepts_a_message_whose_sender_stopped_for_a_failure() {
         }),
     );
     core_lines.truncate(3);
-    let folder = folder_of(&[(core_id(30), &core_lines), (outpost_id(31), &outpost_lines)]);
+    let mut folder = folder_of(&[(core_id(30), &core_lines), (outpost_id(31), &outpost_lines)]);
+    let recorded = Recorded {
+        log: folder.logs.remove(0),
+        short: Some("its recorder failed: disk full".to_owned()),
+    };
+    folder
+        .logs
+        .insert(0, finalize(recorded, Exit::Unknown, 101).log);
     seal(&folder, VideoStart::None).unwrap();
 
     // A sender that quit sent nothing after its `stopped` line.

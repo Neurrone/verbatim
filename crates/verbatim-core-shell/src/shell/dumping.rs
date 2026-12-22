@@ -231,7 +231,8 @@ impl Dumping {
     /// for, and in a traced run its section, Core's and `live`, every live
     /// child's, the hook's ring drained by `drain` first. A recorded run's
     /// logs are its trace, so its dump is the minidump alone, and what the
-    /// recording lacks of the child's ring is saved first, however it ended.
+    /// recording lacks of the child's ring is saved first, however it ended: not
+    /// for one that may still write, whose log would pass for whole.
     pub(super) fn child_ended(
         &mut self,
         read: ExitRead,
@@ -248,7 +249,7 @@ impl Dumping {
             DumpsTo::To { recording, .. } => recording.clone(),
             DumpsTo::Untraced => None,
         };
-        if let (Some(folder), Some(ring)) = (&recording, &ring) {
+        if let (Some(folder), Some(ring)) = (&recording, ring.as_ref().filter(|ring| ring.ended)) {
             let (traced, folder) = (ring.traced.clone(), folder.clone());
             self.writer
                 .save_rest(traced.log(), move || traced.save_rest(&folder));

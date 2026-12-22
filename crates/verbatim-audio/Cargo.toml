@@ -23,6 +23,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 faults = []
 
 [dev-dependencies]
+verbatim-test-log.workspace = true
 serde_json.workspace = true
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }
 verbatim-test-temp.workspace = true

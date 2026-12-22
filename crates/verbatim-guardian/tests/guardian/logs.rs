@@ -11,6 +11,7 @@ use verbatim_log::VERBATIM_LOG;
 use verbatim_process::ExitRead;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::ids::LogId;
+use verbatim_recording::line::Kind;
 use verbatim_recording::load::{FramesLog, load_recorded};
 
 use super::held::Held;
@@ -312,7 +313,7 @@ fn a_panic_of_the_guardian_is_a_line_the_harness_judges() {
 /// tells it, ends the guardian with its last lines and its closing line. It is
 /// a copy with no recording process beside it, so its recording stays as it
 /// wrote it: what its copier copied, since nobody saves its rest as the session
-/// ends.
+/// ends, and it says so.
 ///
 /// Left out of a coverage build, whose jobs do not kill on close: nothing
 /// would end Core after the guardian's own exit
@@ -371,7 +372,13 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
     );
     let logs = recording.join(verbatim_recording::copying::LOGS);
     let recorded = load_recorded(&logs, LogId::Guardian).expect("its recording loads");
-    assert!(matches!(recorded, FramesLog::Loaded { .. }));
+    let FramesLog::Loaded { log, short } = recorded else {
+        panic!("its log: {recorded:?}");
+    };
+    // The process may stay long enough for its copier to copy its last line.
+    let last = log.log().lines.last().expect("a line");
+    let quit = matches!(last.line.kind, Kind::Stopped(_));
+    assert_eq!(short.is_none(), quit, "{short:?}: {last:?}");
 }
 
 /// A guardian that cannot make its launch's folder, here as a file has the

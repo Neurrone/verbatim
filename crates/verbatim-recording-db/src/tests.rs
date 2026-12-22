@@ -84,7 +84,8 @@ fn recorded_folder(folder: &Path, pid: u32) -> Folder {
         log: memory.log().unwrap(),
         short: None,
     };
-    let log = finalize(whole, Exit::Code(0), 1_765_300_000_000_009);
+    let verbatim_recording::finalize::Recorded { log, .. } =
+        finalize(whole, Exit::Code(0), 1_765_300_000_000_009);
     Folder { logs: vec![log] }
 }
 

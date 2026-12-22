@@ -7,8 +7,10 @@ mod flag;
 mod generations;
 mod requests;
 
+use std::convert::Infallible;
 use std::io;
 use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
@@ -180,8 +182,9 @@ struct Guardian<'a> {
     session: Session,
     breaker: Breaker,
     dumps: DumpWriter,
-    /// How long the guardian's exit waits for them.
-    dumps_limit: Duration,
+    /// Held until the last dump sent is written ([`dumps::limit`]); none was
+    /// sent before the first.
+    dumping: Option<Receiver<Infallible>>,
     /// The Core generations started, the last one's number.
     generations: u32,
 }
@@ -207,7 +210,7 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
             session: Session::Going,
             breaker: Breaker::default(),
             dumps: DumpWriter::default(),
-            dumps_limit: dumps::RESTS_LIMIT,
+            dumping: None,
             generations: 0,
         };
         let ended = guardian.serve();

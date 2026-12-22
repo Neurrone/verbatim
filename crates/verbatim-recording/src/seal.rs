@@ -16,7 +16,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::num::NonZeroU64;
 
-use crate::finalize::quit;
 use crate::ids::{Dir, LogId, PipePlace};
 use crate::line::{Header, Kind, Sent, VideoStart};
 use crate::load::{Ending, Folder, Log};
@@ -33,7 +32,7 @@ pub enum SealError {
     /// A pipe message was received at one place twice.
     ReceivedTwice(PipePlace),
     /// A message was received with no `send` line in its sender's log, which
-    /// holds a later one or ends with its process's quit.
+    /// holds a later one or is not cut.
     Unsent {
         /// The receiver.
         log: LogId,
@@ -164,11 +163,13 @@ pub fn seal(folder: &Folder, video: VideoStart) -> Result<Sealed, SealError> {
                 waits.insert((index, place), send);
                 continue;
             }
-            // One sent after its sender's log ended, or by a process that was
+            // One sent after its sender's log was cut, or by a process that was
             // not recorded, lacks its `send`.
             let later = sends.range(at..).next().map(|(later, _)| later.pipe);
+            let cut =
+                |log: &Log| (log.lines.iter()).any(|line| matches!(line.line.kind, Kind::Cut(_)));
             let sender = (folder.logs.iter()).find(|other| is_end(other.id, at, true));
-            if sender.is_some_and(|sender| later == Some(at.pipe) || quit(sender)) {
+            if sender.is_some_and(|sender| later == Some(at.pipe) || !cut(sender)) {
                 return Err(SealError::Unsent {
                     log: log.id,
                     n: numbered.n,

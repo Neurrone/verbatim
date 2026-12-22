@@ -20,11 +20,24 @@ use verbatim_windows_calls::api::{Call, MenuCall, ProcessCall};
 
 use super::dumps::ask;
 use super::low::launched_after;
+use super::traces::dumps_all;
 use super::{Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
 
 /// The folder of a run recorded as Verbatim runs, its harness given `fault`,
 /// from Core's start through `during` to Verbatim's quit, and sealed.
 pub fn recorded(names: &Names, fault: Option<&str>, during: impl FnOnce(&mut Guardian)) -> PathBuf {
+    let (mut guardian, recorder, folder) = recording(names, fault);
+    during(&mut guardian);
+    quit(names);
+    assert_eq!(guardian.exited(), 0);
+    // It seals the folder once the guardian has ended.
+    assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
+    folder
+}
+
+/// A run recorded as Verbatim runs, its harness given `fault`: its guardian,
+/// its recording process and its folder.
+fn recording(names: &Names, fault: Option<&str>) -> (Guardian, ProcessHandle, PathBuf) {
     let copies = names.copies();
     std::fs::create_dir_all(&copies).expect("a folder for the recording");
     let folder = copies.join("recording");
@@ -33,12 +46,7 @@ pub fn recorded(names: &Names, fault: Option<&str>, during: impl FnOnce(&mut Gua
     let mut guardian = Guardian::start(names, &arguments, fault);
     let recorder = guardian.expect("the recording process started");
     let recorder = ProcessHandle::open(pid_of(&recorder), Access::Watch).expect("it opens");
-    during(&mut guardian);
-    quit(names);
-    assert_eq!(guardian.exited(), 0);
-    // It seals the folder once the guardian has ended.
-    assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
-    folder
+    (guardian, recorder, folder)
 }
 
 /// The recording sealed in `folder`, loaded.
@@ -242,21 +250,20 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
 
 /// Core is killed in a recorded run just after it took a message from each of
 /// its readers: each reader's log goes on to its last line, though no Core was
-/// left to save it, and the recording replays.
+/// left to save it, and the recording replays. A dump asked of that Core first
+/// is one as in any run, and changes nothing of the recording.
 #[test]
 fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() {
     on_own_desktop!();
     let names = Names::new("recorded-kill");
     let folder = recorded(&names, None, |guardian| {
-        let core = guardian.core_started();
+        let pid = guardian.core_started();
         guardian.expect_once("Core is ready");
-        let core = ProcessHandle::open(core, Access::WatchAndEnd).expect("it opens");
+        let core = ProcessHandle::open(pid, Access::WatchAndEnd).expect("it opens");
         let client = Client::connect_pipe_named(&names.control);
-        ask(
-            &mut client.expect("Core's control pipe"),
-            1,
-            Instant::now() + bound(),
-        );
+        let mut client = client.expect("Core's control pipe");
+        dumps_all(&names, &mut client, pid);
+        ask(&mut client, 1, Instant::now() + bound());
         core.terminate(KILLED).expect("Core ends");
         guardian.core_started();
         // Core's own line, in no fixed order with the guardian's of its start.
@@ -272,6 +279,66 @@ fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() 
         "each to its last line"
     );
     replays(&names, whole, &[1, 2]);
+}
+
+/// A reader killed while its Core hangs, which its guardian then ends: no
+/// process that held its ring lives to save its rest, so its log is cut and
+/// says so, and no other log is.
+#[test]
+fn a_reader_killed_just_before_its_core_ends_has_its_log_cut() {
+    let names = Names::new("recorded-both");
+    let mut listener = 0;
+    let folder = recorded(&names, None, |guardian| {
+        guardian.core_started();
+        guardian.expect_once("Core is ready");
+        listener = launched_after(guardian, "verbatim-listener-rewrite.exe", 0);
+        inject(&names, InjectedFault::Hang);
+        let process = ProcessHandle::open(listener, Access::WatchAndEnd).expect("it opens");
+        process.terminate(KILLED).expect("the listener ends");
+        guardian.core_started();
+        // Core's own line, in no fixed order with the guardian's of its start.
+        guardian.expect_once(" core-2 info processes [-] Core is ready");
+    });
+    let cuts = cuts(&loaded(&folder));
+    let [cut] = cuts.as_slice() else {
+        panic!("one log is cut: {cuts:?}");
+    };
+    assert!(cut.starts_with(&format!("listener-{listener}-1-")), "{cut}");
+}
+
+/// The guardian is killed in a recorded run, so its job ends Core and the
+/// readers: nobody saves what their rings still hold, and the recording process
+/// seals what was copied, each log with its last line or cut and saying why.
+///
+/// Left out of a coverage build, whose jobs do not kill on close: nothing
+/// would end Core (`books/dev/src/how-to/coverage.md`).
+#[test]
+#[cfg_attr(
+    coverage,
+    ignore = "a coverage build's job does not end Core at the guardian's exit"
+)]
+fn a_recorded_run_whose_guardian_was_killed_is_sealed_with_its_logs_cut() {
+    let names = Names::new("recorded-guardian-kill");
+    let (mut guardian, recorder, folder) = recording(&names, None);
+    guardian.core_started();
+    guardian.expect_once("Core is ready");
+    guardian.child.kill().expect("the guardian ends");
+    assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
+    let whole = loaded(&folder);
+    let cuts = cuts(&whole);
+    let is_cut = |log: &Log| {
+        cuts.iter()
+            .any(|cut| cut.starts_with(&format!("{}:", log.id)))
+    };
+    for log in &whole.logs {
+        let quit = |line: &Numbered| matches!(line.line.kind, Kind::Stopped(_));
+        assert_ne!(is_cut(log), log.lines.iter().any(quit), "{}", log.id);
+        if !is_reader(&log.id) {
+            assert!(is_cut(log), "{} had no time to quit", log.id);
+        }
+    }
+    assert!(whole.logs.iter().any(|log| is_core(&log.id)));
+    assert!(whole.logs.iter().any(|log| is_reader(&log.id)));
 }
 
 /// Every listener of a recorded run panics at its first turn, contained, then

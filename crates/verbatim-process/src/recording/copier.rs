@@ -108,6 +108,13 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
         self.ask.send(asker).is_ok() && looked.recv_timeout(bound).is_ok()
     }
 
+    /// The copying, for a process with no parent to save its ring's rest: the
+    /// guardian.
+    #[must_use]
+    pub fn copying(&self) -> Arc<Copying<W>> {
+        Arc::clone(&self.copying)
+    }
+
     /// Why the copying ended, or `None` while it goes on: a few loads, with no
     /// lock ([`Copying::ended`]).
     #[must_use]

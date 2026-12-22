@@ -17,6 +17,7 @@ use std::time::Instant;
 
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::json;
+use verbatim_log::{self as log, Category};
 use verbatim_recording::line::{Pass, Recorded};
 use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
@@ -175,10 +176,20 @@ impl PassWriter {
     pub(crate) fn drain(&mut self) {
         while let Ok((n, dropped, record)) = self.ring.pop() {
             if let Some(dropped) = NonZeroU64::new(dropped) {
-                self.lines.lost(dropped);
+                self.lost(dropped);
             }
             self.write(n, record);
         }
+    }
+
+    /// Counts `dropped` records lost, which ends what a recording gives of the log.
+    fn lost(&self, dropped: NonZeroU64) {
+        log::warning!(
+            Category::Recording,
+            dropped,
+            "audio passes were lost from this process's log, since their ring was full: a recording's log ends here"
+        );
+        self.lines.lost(dropped);
     }
 
     /// Writes every record in the ring and, once the audio thread's end of
@@ -189,7 +200,7 @@ impl PassWriter {
         match self.ended.try_recv() {
             Ok(dropped) => {
                 if let Some(dropped) = NonZeroU64::new(dropped) {
-                    self.lines.lost(dropped);
+                    self.lost(dropped);
                 }
                 true
             }
@@ -280,8 +291,10 @@ pub(crate) fn hash(samples: &[f32]) -> u64 {
 mod tests {
     use std::num::NonZeroU32;
 
+    use verbatim_log::LineKind;
     use verbatim_recording::ids::LogId;
     use verbatim_recording::memory::Memory;
+    use verbatim_test_log::{kinds, logged};
 
     use super::*;
 
@@ -304,7 +317,8 @@ mod tests {
         }
     }
 
-    /// A pass that finds the ring full leaves a `gap`, and the log goes on.
+    /// A pass that finds the ring full leaves a `gap`, the log goes on, and a
+    /// warning says so.
     #[test]
     fn a_full_ring_leaves_a_gap() {
         let memory = Memory::start(core()).unwrap();
@@ -314,11 +328,12 @@ mod tests {
         }
         writer.drain();
         passes.pass(record());
-        writer.drain();
+        let ((), lines) = logged(|| writer.drain());
+        assert_eq!(kinds(&lines), [LineKind::Warning]);
         let written = memory.written().unwrap();
-        let kinds: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
-        assert_eq!(kinds.len(), RECORDS + 2);
-        assert_eq!(kinds[RECORDS..], ["gap", "pass"]);
+        let names: Vec<&str> = written.iter().map(|(kind, _)| *kind).collect();
+        assert_eq!(names.len(), RECORDS + 2);
+        assert_eq!(names[RECORDS..], ["gap", "pass"]);
         assert_eq!(written[RECORDS].1, r#"{"lost":1}"#);
     }
 

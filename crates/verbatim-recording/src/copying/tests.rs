@@ -119,8 +119,9 @@ impl io::Write for Stuck {
 /// Writers go on for three laps of the ring while the copier's third write, its
 /// second look's, does not return. The process's own look finds the overrun
 /// meanwhile, the copier at its next look with no line written after, and the
-/// file holds exactly what came before; the rest its parent saves then begins
-/// past a hole, which ends the log at the same line.
+/// file holds exactly what came before; the rest its parent saves then is
+/// past a hole, so it holds nothing but the ring's end, and the log ends at the
+/// same line.
 #[test]
 fn a_write_that_does_not_return_delays_no_writer_and_ends_the_log_at_the_overrun() {
     let (memory, section) = recorded(640);
@@ -175,8 +176,9 @@ fn a_write_that_does_not_return_delays_no_writer_and_ends_the_log_at_the_overrun
     let rest = std::fs::read(folder.join(rest_file(CORE))).unwrap();
     let (log, short) = loaded(&bytes, Some(&rest));
     assert_eq!(log, before);
-    let ring = format!("and its ring at {}", copying.ring.newest());
-    assert!(short.unwrap().ends_with(&ring));
+    assert!(short.is_some());
+    let held = stored(&rest).unwrap().unwrap();
+    assert_eq!((held.at, held.ring), (copying.ring.newest(), &[][..]));
 }
 
 /// A writer run before each load a copier makes, by a frame, a lap and more, in
@@ -290,8 +292,8 @@ fn a_look_after_each_store_of_a_writer_copies_every_line() {
 
 /// A process ended with lines not copied, whose last write's length ran ahead
 /// of its data: the rest its parent saves makes the log whole, though the
-/// copier goes on after it and lines are lost then, and is refused when cut
-/// short. Without it the log ends where the data does, at whichever word of a
+/// copier goes on after it and lines are lost then. Without it, or with one cut
+/// short, the log ends where the data does, at whichever word of a
 /// frame that is, and at a hole of one whole frame. A process ended before its
 /// start was written was not recorded.
 #[test]
@@ -324,10 +326,11 @@ fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
     let killed = lines(1);
     let rest = saved(&file).unwrap();
     assert_eq!(loaded(&file, Some(&rest)), (killed.clone(), None));
-    for cut in [&rest[..16], &[0; 64]] {
-        assert!(load_frames(CORE, &file, Some(cut)).is_err());
-    }
     let (log, short) = loaded(&file, None);
+    // One whose bytes Windows had not written as it crashed is none.
+    for cut in [&rest[..16], &[0; 64]] {
+        assert_eq!(loaded(&file, Some(cut)), (log.clone(), short.clone()));
+    }
     assert_eq!(log, copied);
     assert!(short.is_some());
 

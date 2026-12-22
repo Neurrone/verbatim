@@ -3,12 +3,12 @@
 //! ([`finalize`]). They are added to the loaded log alone, and no file is
 //! changed, so a finalizing that ended half way runs again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::{NonZeroU32, NonZeroU64};
 
-use crate::ids::{LogId, ObjectId};
+use crate::ids::{LogId, ObjectId, ReaderRole};
 use crate::line::{
-    Cut, End, Exit, ExitLine, Got, Kind, Line, Origin, Returned, StopWhy, Stopped, Typed,
+    Cut, End, Exit, ExitLine, GenerationLine, Got, Kind, Line, Origin, Returned, Sent, Typed,
 };
 use crate::load::{Ending, Log, Numbered};
 use verbatim_windows_calls::api::{Call, ProcessCall};
@@ -22,24 +22,20 @@ pub struct Recorded {
     pub short: Option<String>,
 }
 
-/// Whether `log` ends with the `stopped` line of a quit.
-pub(crate) fn quit(log: &Log) -> bool {
-    let quit = |line: &Numbered| {
-        matches!(
-            line.line.kind,
-            Kind::Stopped(Stopped { why: StopWhy::Quit })
-        )
-    };
-    // Finalizing's own lines come after it.
-    log.lines.iter().rev().take(3).any(quit)
-}
-
 /// Adds the last lines of `recorded`, whose process ended with `exit`, at `now`
 /// on the run's clock.
+///
+/// One that ended with code 0 quit, which its log says last: a whole log that
+/// does not is of a process that another program ended, and is short.
 #[must_use]
-pub fn finalize(recorded: Recorded, exit: Exit, now: u64) -> Log {
+pub fn finalize(recorded: Recorded, exit: Exit, now: u64) -> Recorded {
     let Recorded { mut log, short } = recorded;
-    let cut = short.map(|why| Kind::Cut(Cut { why }));
+    let quits = |line: &Numbered| matches!(line.line.kind, Kind::Stopped(_));
+    let short = short.or_else(|| {
+        (exit == Exit::Code(0) && !log.lines.iter().any(quits))
+            .then(|| "its process ended with code 0, and no line says that it quit".to_owned())
+    });
+    let cut = short.clone().map(|why| Kind::Cut(Cut { why }));
     for kind in cut.into_iter().chain([Kind::End(End { exit })]) {
         let last = log.lines.last().map_or(NonZeroU64::MIN, |line| line.n);
         log.lines.push(Numbered {
@@ -53,7 +49,64 @@ pub fn finalize(recorded: Recorded, exit: Exit, now: u64) -> Log {
         });
     }
     log.ending = Ending::Finalized { exit };
-    log
+    Recorded { log, short }
+}
+
+/// Every process `logs` say was started, by the log it writes: the guardian,
+/// each Core its `generation` lines start, and each reader whose launch a Core's
+/// log tells ([`launched`]).
+#[must_use]
+pub fn started<'a>(logs: impl Iterator<Item = &'a Log>) -> BTreeSet<LogId> {
+    let mut started = BTreeSet::from([LogId::Guardian]);
+    for log in logs {
+        for numbered in &log.lines {
+            match (log.id, &numbered.line.kind) {
+                (LogId::Guardian, &Kind::Generation(GenerationLine::Start { n, pid, .. })) => {
+                    started.insert(LogId::Core { pid, generation: n });
+                }
+                (LogId::Core { generation, .. }, Kind::Send(Sent::Hand { item, .. })) => {
+                    started.extend(launched(generation, item.text()));
+                }
+                _ => {}
+            }
+        }
+    }
+    started
+}
+
+/// The reader whose launch the hand-off `text` tells the Core of `generation`
+/// of, if it is such a hand-off: what of `Item::Launched` and its
+/// `LaunchedChild`, in `verbatim-core-shell-logic`, names the log. A test there
+/// holds the two together.
+#[must_use]
+pub fn launched(generation: NonZeroU32, text: &str) -> Option<LogId> {
+    #[derive(serde::Deserialize)]
+    struct Item {
+        #[serde(rename = "Launched")]
+        launched: (NonZeroU64, Child),
+    }
+    #[derive(serde::Deserialize)]
+    struct Child {
+        pid: NonZeroU32,
+        kind: Role,
+    }
+    #[derive(serde::Deserialize)]
+    enum Role {
+        Listener,
+        Outpost,
+    }
+    let Item {
+        launched: (peer, Child { pid, kind }),
+    } = serde_json::from_str(text).ok()?;
+    Some(LogId::Reader {
+        role: match kind {
+            Role::Listener => ReaderRole::Listener,
+            Role::Outpost => ReaderRole::Outpost,
+        },
+        pid,
+        generation,
+        peer,
+    })
 }
 
 /// The exit codes `logs` hold, by process id and creation time, so that a

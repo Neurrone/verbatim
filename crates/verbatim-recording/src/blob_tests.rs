@@ -121,7 +121,7 @@ fn a_line_naming_a_blob_not_held_whole_is_kept_or_refused() {
     let sealed = |store: &BTreeMap<Hash, Vec<u8>>| {
         let log = load_log(id, &bytes, store).unwrap();
         let log = crate::finalize::Recorded { log, short: None };
-        let log = crate::finalize::finalize(log, crate::line::Exit::Unknown, u64::MAX);
+        let log = crate::finalize::finalize(log, crate::line::Exit::Unknown, u64::MAX).log;
         let lines = log.lines.into_iter().map(|line| line.line).collect();
         load_sealed_log(id, log.header, lines, store)
     };

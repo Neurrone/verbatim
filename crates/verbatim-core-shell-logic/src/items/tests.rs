@@ -432,3 +432,33 @@ fn an_item_of_the_shells_own_steps_only_what_the_reducer_is_told() {
     );
     assert_eq!(seen, ["unwatch 7"]);
 }
+
+/// Finalizing a recording reads a launch's item by its text alone, so it knows
+/// each reader Core launched: the item is written as it reads it.
+#[test]
+fn a_launch_names_its_readers_log_to_finalizing() {
+    use verbatim_recording::finalize::launched;
+    use verbatim_recording::ids::{LogId, ReaderRole};
+
+    let one = std::num::NonZeroU32::MIN;
+    for (kind, role) in [
+        (ChildKind::Listener, ReaderRole::Listener),
+        (ChildKind::Outpost, ReaderRole::Outpost),
+    ] {
+        let peer = generation();
+        let pid = Pid::of::<9>();
+        let item =
+            Item::<Noted>::Launched(LaunchTicket::fixture(peer), LaunchedChild { pid, kind });
+        let text = serde_json::to_string(&item).expect("its text");
+        let id = LogId::Reader {
+            role,
+            pid: pid.into(),
+            generation: one,
+            peer: peer.0.0,
+        };
+        assert_eq!(launched(one, &text), Some(id));
+    }
+    let ended = Item::<Noted>::Ended(generation());
+    let text = serde_json::to_string(&ended).expect("its text");
+    assert_eq!(launched(one, &text), None);
+}

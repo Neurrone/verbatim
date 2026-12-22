@@ -8,9 +8,14 @@ use std::time::Duration;
 use verbatim_core_shell_logic::ExitRead;
 use verbatim_live::core_shell::door::dump::Traced;
 use verbatim_live::core_shell::door::launch::Own;
+use verbatim_process::recording::copier::Copier;
+use verbatim_process::recording::dump::ToCopy;
 use verbatim_protocol::peer::end::{EndWhy, ReaderEnd};
+use verbatim_recording::copying::{LOGS, rest_file};
 use verbatim_recording::dump::{DUMP_FILE, PART};
 use verbatim_recording::ids::LogId;
+use verbatim_recording::memory::Memory;
+use verbatim_recording::ring::{RingReader, SLOT_BYTES, ring};
 use verbatim_test_temp::TempFolder;
 use verbatim_win32::section::Section;
 
@@ -217,4 +222,40 @@ fn an_untraced_shell_writes_no_dump() {
         },
     );
     let _ = dumps.finish(crate::tests::instant() + BOUND);
+}
+
+/// What the recording lacks of a child's ring is saved once the child has
+/// ended, however it did, and not while it may still write: its log would then
+/// pass for whole where the rest ends.
+#[test]
+fn a_child_s_rest_is_saved_only_once_it_has_ended() {
+    let id = LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    };
+    for ended in [true, false] {
+        let folder = TempFolder::new("core-shell-rest");
+        let logs = folder.join(LOGS);
+        std::fs::create_dir(&logs).expect("the logs' folder");
+        let section = Section::new(1 << 20).expect("a section");
+        let view = || section.map().expect("a view");
+        let (sink, store) = ring(view(), SLOT_BYTES).expect("a ring");
+        let _memory = Memory::teeing(id, Box::new(sink), Box::new(store)).expect("a recorder");
+        let copying = RingReader::of(view()).expect("the ring begun");
+        let copier = Copier::start(copying, &logs, id).expect("a copier");
+        assert!(copier.finish(BOUND));
+        let recording = Some(folder.to_path_buf());
+        let mut dumps = Dumping::new(Dumps::of(folder.join("dumps"), recording, None));
+        let left = Ended {
+            ring: Some(ToCopy {
+                traced: Traced::new(id, section),
+                ended,
+            }),
+            ..nothing_left()
+        };
+        let clean = ExitRead::Code(ReaderEnd::PipeClosed.code());
+        dumps.child_ended(clean, left, Vec::new, || {});
+        let _ = dumps.finish(crate::tests::instant() + BOUND);
+        assert_eq!(logs.join(rest_file(id)).exists(), ended);
+    }
 }

@@ -6,7 +6,9 @@
 //! rest of its ring. The guardian's one dump thread
 //! writes each ([`DumpWriter`](verbatim_process::crash::DumpWriter)).
 
+use std::convert::Infallible;
 use std::num::NonZeroU32;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use verbatim_log::{self as log, Category};
@@ -26,8 +28,8 @@ use super::Guardian;
 /// once the guardian has ended.
 const DUMPS_LIMIT: Duration = Duration::from_secs(30);
 
-/// How long it waits where only rests were sent.
-pub(super) const RESTS_LIMIT: Duration = Duration::from_secs(1);
+/// How long it waits where only rests are still to be written.
+const RESTS_LIMIT: Duration = Duration::from_secs(1);
 
 /// What to write of a dead Core once the next has started.
 #[derive(Debug)]
@@ -90,9 +92,10 @@ impl Guardian<'_> {
     /// Sends what is saved of a dead Core to the dump thread.
     pub(super) fn write_saves(&mut self, Saves { dump, rest }: Saves) {
         if let Some(dump) = dump {
-            self.dumps_limit = DUMPS_LIMIT;
+            let (written, writing) = channel::<Infallible>();
+            self.dumping = Some(writing);
             // The writer's log lines are all there is to tell.
-            self.dumps.write(dump, |_written| {});
+            self.dumps.write(dump, move |_written| drop(written));
         }
         if let (Some(ring), Some(folder)) = (rest, self.options.recording.folder()) {
             let folder = folder.to_owned();
@@ -101,8 +104,8 @@ impl Guardian<'_> {
     }
 
     /// At the guardian's exit: ends its own log and saves its rest, and waits
-    /// for what was sent, at most [`DUMPS_LIMIT`], or [`RESTS_LIMIT`] where no
-    /// dump was. One still being written then ends with the process.
+    /// for what was sent ([`limit`]). One still being written then ends with
+    /// the process.
     /// It takes the guardian, so that none is sent after it.
     pub(super) fn finish_dumps(mut self) {
         // The process's end asks again, and its log has stopped by then.
@@ -110,19 +113,31 @@ impl Guardian<'_> {
         if let Some(save) = self.options.recording.own_rest() {
             self.dumps.save_rest(LogId::Guardian, save);
         }
+        let limit = limit(self.dumping.as_ref());
         #[expect(
             clippy::arithmetic_side_effects,
             reason = "a clock reading plus at most thirty seconds stays in the clock's range"
         )]
-        let until = Instant::now() + self.dumps_limit;
+        let until = Instant::now() + limit;
         match self.dumps.finish(until) {
             WriterEnd::Done => {}
             WriterEnd::StillWriting => log::defect!(
                 Category::Processes,
-                limit = ?self.dumps_limit,
+                ?limit,
                 "a dump or a log's rest was still being written at the limit; it is left unfinished"
             ),
         }
+    }
+}
+
+/// How long the guardian's exit waits for what it sent to the dump thread:
+/// [`DUMPS_LIMIT`] while `dumping`, dropped once the last dump sent is written,
+/// is held.
+fn limit(dumping: Option<&Receiver<Infallible>>) -> Duration {
+    match dumping.map(Receiver::try_recv) {
+        Some(Err(TryRecvError::Empty)) => DUMPS_LIMIT,
+        None | Some(Err(TryRecvError::Disconnected)) => RESTS_LIMIT,
+        Some(Ok(never)) => match never {},
     }
 }
 
@@ -147,5 +162,21 @@ pub(super) fn minidump(
             );
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DUMPS_LIMIT, RESTS_LIMIT, channel, limit};
+
+    /// The guardian's exit waits long only for a dump not yet written: one
+    /// written early in the run leaves it the rests' limit.
+    #[test]
+    fn a_dump_written_leaves_the_exit_the_rests_limit() {
+        assert_eq!(limit(None), RESTS_LIMIT);
+        let (written, writing) = channel();
+        assert_eq!(limit(Some(&writing)), DUMPS_LIMIT);
+        drop(written);
+        assert_eq!(limit(Some(&writing)), RESTS_LIMIT);
     }
 }

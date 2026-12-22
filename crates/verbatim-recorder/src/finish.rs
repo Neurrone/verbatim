@@ -19,7 +19,7 @@ use verbatim_recording::account::{
 };
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::extra::Extra;
-use verbatim_recording::finalize::{Recorded, exit_codes, finalize};
+use verbatim_recording::finalize::{Recorded, exit_codes, finalize, started};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Exit;
 use verbatim_recording::load::{Dumped, Folder, FramesLog, frames_logs, load_recorded, process_of};
@@ -191,13 +191,16 @@ fn finalize_logs(
     }
     let codes = exit_codes(logs.iter().map(|recorded| &recorded.log));
     let now = verbatim_process::clock::now_us();
+    for id in started(logs.iter().map(|recorded| &recorded.log)) {
+        outcomes.entry(id).or_insert(Outcome::NotRecorded);
+    }
     let logs = logs.into_iter().map(|recorded| {
         let id = recorded.log.id;
         let exit = exit_of(id, processes.get(&id), &codes, guardian);
-        let short = recorded.short.clone();
         let exits = format!("{exit:?}");
+        let Recorded { log, short } = finalize(recorded, exit, now);
         outcomes.insert(id, Outcome::Finalized { short, exit: exits });
-        finalize(recorded, exit, now)
+        log
     });
     let folder = Folder {
         logs: logs.collect(),
@@ -218,15 +221,13 @@ fn finalize_logs(
 
 /// `id`'s log in `logs`, which every recorded process begins at its start.
 fn read_log(logs: &Path, id: LogId) -> Result<Recorded, String> {
-    match load_recorded(logs, id).map_err(|error| error.to_string())? {
-        FramesLog::Loaded { log, short } => match *log {
-            Dumped::FromStart(log) => Ok(Recorded { log, short }),
-            Dumped::FromCheckpoint { .. } | Dumped::NoWholeCheckpoint { .. } => {
-                Err("it does not begin at its process's start".to_owned())
-            }
-        },
-        FramesLog::Empty | FramesLog::NotRecorded => Err("its files hold no log".to_owned()),
+    if let FramesLog::Loaded { log, short } =
+        load_recorded(logs, id).map_err(|error| error.to_string())?
+        && let Dumped::FromStart(log) = *log
+    {
+        return Ok(Recorded { log, short });
     }
+    Err("its files hold no log from its process's start".to_owned())
 }
 
 /// Finishes `folder`: joins the video of one not sealed with `join`, then
@@ -446,6 +447,7 @@ mod tests {
         VideoStart, Windows,
     };
     use verbatim_recording::recorder::Recorder;
+    use verbatim_recording::recorder::route::Route;
     use verbatim_recording::recorder::testing::TestLines as _;
     use verbatim_recording::ring::{RingReader, SLOT_BYTES, ring};
     use verbatim_recording::utf16::Utf16;
@@ -462,7 +464,8 @@ mod tests {
 
     /// The log of a Core of `generation` in `folder`, whose `process` line
     /// names this test's own process, with `created` as its creation time,
-    /// copied by the product's copier and its rest saved where `rest`.
+    /// copied by the product's copier and its rest saved where `rest`. It says
+    /// that it launched outpost 9, which has no log.
     fn copied(folder: &TempFolder, generation: u32, created: u64, rest: bool) -> LogId {
         let pid = NonZeroU32::new(std::process::id()).unwrap();
         let id = LogId::Core {
@@ -507,7 +510,10 @@ mod tests {
         let reader = || RingReader::of(Arc::clone(&words)).unwrap();
         let copying = Arc::new(Copying::from_newest(reader()));
         let mut held = Some(Arc::clone(&copying));
-        recorder.clock(7);
+        recorder.send(
+            Route::CoreInbox,
+            serde_json::json!({"Launched": [5, {"pid": 9, "kind": "Outpost"}]}),
+        );
         let make = || std::fs::File::create_new(logs(folder).join(frames_file(id)));
         assert_eq!(copy(copying, make, || drop(held.take())), None);
         if rest {
@@ -741,13 +747,17 @@ mod tests {
 
         assert_eq!(super::finalize_command(folder.path()), Ok(()));
         let account = account(&folder);
-        assert!(account.contains("\"core-9-3\",\"outcome\":\"not_recorded\""));
+        // One whose file was never made is named by the process that knows it.
+        for missing in ["guardian", "core-9-3", "outpost-9-1-5", "outpost-9-2-5"] {
+            let line = format!("\"{missing}\",\"outcome\":\"not_recorded\"");
+            assert!(account.contains(&line), "{missing}: {account}");
+        }
         let database = folder.path().join(verbatim_recording_db::DATABASE);
         let sealed = verbatim_recording_db::load(&database).unwrap();
         let cuts = sealed.logs.iter().map(|log| {
             log.lines.iter().any(|line| {
                 matches!(&line.line.kind, Kind::Cut(cut)
-                    if cut.why.contains("nothing says where its ring did"))
+                    if cut.why.contains("nothing holds what its ring had after"))
             })
         });
         assert_eq!(cuts.collect::<Vec<_>>(), [false, true], "{account}");

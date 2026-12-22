@@ -7,17 +7,16 @@ use std::fmt::{self, Display};
 use std::path::Path;
 
 use verbatim_recording::account::Account;
+use verbatim_recording::finalize::started;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{GenerationLine, Kind, Profile, StopWhy};
+use verbatim_recording::line::{Kind, Profile, StopWhy};
 use verbatim_recording::load::{Ending, Folder};
 use verbatim_recording::markers::PlacedMarker;
 use verbatim_recording_db::DATABASE;
 use verbatim_scenario::scenario::Scenario;
 use verbatim_scenario::speech::{Expected, Steps};
 
-use crate::core::launched;
 use crate::heard::{Unheard, held_to};
-use crate::recording::hand_of;
 use crate::whole::{self, Checked, Listed};
 
 /// The name of the recording process's account in its folder.
@@ -65,13 +64,8 @@ pub enum Refusal {
     Unended(LogId),
     /// Lines are missing from this log, before the line of this number.
     Lost(LogId, u64, u64),
-    /// It holds no log of the guardian's.
-    NoGuardian,
-    /// This Core, by its generation and process id, has no log.
-    CoreUnlogged(u32, u32),
-    /// This Core launched a child, at the line of this number, that has no
-    /// log: what it was and its process id.
-    ChildUnlogged(LogId, u64, String),
+    /// This log, of a process another names, or the guardian's, is not held.
+    Unlogged(LogId),
     /// Its Cores cannot be told apart, with why.
     Unsplit(String),
     /// The Core of this generation does not replay as recorded.
@@ -98,13 +92,7 @@ impl Display for Refusal {
                 write!(f, "{log} says that it quit, but not that its loop was over")
             }
             Self::Lost(log, n, lost) => write!(f, "{log}, line {n}: {lost} lines lost before it"),
-            Self::NoGuardian => f.write_str("it holds no log of the guardian's"),
-            Self::CoreUnlogged(generation, pid) => {
-                write!(f, "Core {generation}, process {pid}, has no log")
-            }
-            Self::ChildUnlogged(core, n, child) => {
-                write!(f, "{child}, launched at {core}, line {n}, has no log")
-            }
+            Self::Unlogged(log) => write!(f, "it holds no log of {log}"),
             Self::Unsplit(why) => f.write_str(why),
             Self::Differs(core, why) => write!(f, "Core {core} does not replay: {why}"),
             Self::Departs(core, departure) => write!(f, "Core {core}: {departure}"),
@@ -223,55 +211,15 @@ fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
     refused
 }
 
-/// Each process `folder`'s logs say was started that has no log in it: the
-/// guardian, each Core the guardian started, and each child a Core launched. A
+/// Each process `folder`'s logs say was started that has no log in it. A
 /// reader with none would be replayed from what Core received of it, with
 /// nothing listed.
-fn unlogged(folder: &Folder) -> Vec<Refusal> {
-    let mut refused = Vec::new();
-    let logged = |wanted: &dyn Fn(&LogId) -> bool| folder.logs.iter().any(|log| wanted(&log.id));
-    if !logged(&|id| *id == LogId::Guardian) {
-        refused.push(Refusal::NoGuardian);
-    }
-    for log in &folder.logs {
-        for numbered in &log.lines {
-            if let Kind::Generation(GenerationLine::Start {
-                n: started, pid, ..
-            }) = &numbered.line.kind
-            {
-                let core = LogId::Core {
-                    pid: *pid,
-                    generation: *started,
-                };
-                if !logged(&|id| *id == core) {
-                    refused.push(Refusal::CoreUnlogged(started.get(), pid.get()));
-                }
-            }
-            let LogId::Core { generation, .. } = log.id else {
-                continue;
-            };
-            let Some((launch, child)) = hand_of(&numbered.line.kind).and_then(launched) else {
-                continue;
-            };
-            let its = |id: &LogId| {
-                matches!(id, LogId::Reader { generation: of, peer, pid, .. }
-                    if *of == generation && *peer == launch.0.0 && pid.get() == u32::from(child.pid))
-            };
-            if !logged(&its) {
-                refused.push(Refusal::ChildUnlogged(
-                    log.id,
-                    numbered.n.get(),
-                    format!(
-                        "{:?} {}, process {}",
-                        child.kind,
-                        launch.0.0,
-                        u32::from(child.pid)
-                    ),
-                ));
-            }
-        }
-    }
-    refused
+fn unlogged(folder: &Folder) -> impl Iterator<Item = Refusal> {
+    let missing = |id: &LogId| !folder.logs.iter().any(|log| log.id == *id);
+    started(folder.logs.iter())
+        .into_iter()
+        .filter(missing)
+        .map(Refusal::Unlogged)
 }
 
 /// Where `folder`'s Cores do not replay exactly.

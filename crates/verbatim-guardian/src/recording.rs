@@ -14,11 +14,10 @@ use verbatim_process::recording::args::{GenerationRecording, Level, Record, Reco
 use verbatim_process::recording::copier::Copier;
 use verbatim_process::recording::link::RecorderLink;
 use verbatim_process::recording::start::{Build, Starting, start_over};
-use verbatim_recording::copying::{LOGS, save_rest};
+use verbatim_recording::copying::LOGS;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Apartment, ExitLine, Got};
 use verbatim_recording::recorder::{self, Carrier, GuardianLines as _, Recorder, carrier};
-use verbatim_recording::ring::RingReader;
 
 /// The recording process's executable, beside the guardian's.
 const RECORDER: &str = "verbatim-recorder.exe";
@@ -48,11 +47,8 @@ pub enum GuardianRecording {
         recorder: RecorderProcess,
         /// The guardian's own recorder, as its start handed it.
         log: &'static Recorder,
-        /// The guardian's own ring, which its own memory holds, since no
-        /// parent makes it a section.
-        ring: Arc<[AtomicU64]>,
-        /// What copies it, until this is dropped.
-        #[expect(dead_code, reason = "held for its drop")]
+        /// What copies the guardian's own ring, which its own memory holds,
+        /// since no parent makes it a section; none where it could not start.
         copier: Option<Copier<Arc<[AtomicU64]>>>,
     },
 }
@@ -141,7 +137,6 @@ pub fn start(record: Record, own_folder: &Path) -> GuardianRecording {
         level,
         recorder,
         log,
-        ring,
         copier,
     }
 }
@@ -173,14 +168,16 @@ impl GuardianRecording {
     /// What saves the rest of the guardian's own ring, once it has quit
     /// recording; none when it does not record.
     pub fn own_rest(&self) -> Option<impl FnOnce() -> std::io::Result<()> + Send + 'static> {
-        let Self::On { folder, ring, .. } = self else {
+        let Self::On {
+            folder,
+            copier: Some(copier),
+            ..
+        } = self
+        else {
             return None;
         };
-        let (ring, logs) = (Arc::clone(ring), folder.join(LOGS));
-        Some(move || {
-            let ring = RingReader::of(ring).map_err(std::io::Error::other)?;
-            save_rest(&ring, &logs, LogId::Guardian)
-        })
+        let (copying, logs) = (copier.copying(), folder.join(LOGS));
+        Some(move || copying.save_rest(&logs, LogId::Guardian))
     }
 
     /// The run's recording's folder; none when it does not record.

@@ -2082,6 +2082,7 @@ dependencies = [
  "verbatim-log",
  "verbatim-model",
  "verbatim-recording",
+ "verbatim-test-log",
  "verbatim-test-temp",
  "verbatim-windows-calls",
  "workspace-hack",
@@ -2362,6 +2363,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-scenario-replay",
  "verbatim-speech",
+ "verbatim-test-log",
  "windows",
  "workspace-hack",
 ]
@@ -2468,7 +2470,6 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
- "verbatim-faults",
  "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",

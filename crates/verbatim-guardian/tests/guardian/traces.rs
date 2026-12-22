@@ -322,18 +322,10 @@ pub(super) fn assert_a_reader_s_dump(
     }
 }
 
-/// `DumpRecorder` is answered with the folder of a dump of Core's section
-/// and its live readers', written into the dumps folder.
-#[test]
-fn a_dump_asked_of_core_holds_its_section_and_its_readers() {
-    let names = Names::new("dump-asked");
-    let mut guardian = Guardian::start(&names, &[], None);
-    let pid = guardian.core_started();
-    // Readiness: the listener and the spare outposts run, so that each
-    // reader's ring has begun; a launch alone left the listener's section
-    // unbegun at the copy.
-    guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+/// `DumpRecorder`, asked of the Core `pid` by `client`, is answered with the
+/// folder of a dump in the dumps folder, which holds its section and its live
+/// readers'.
+pub fn dumps_all(names: &Names, client: &mut Client, pid: u32) {
     let frame = client.request(Request::DumpRecorder).expect("the reply");
     let Frame::Reply {
         payload: ReplyPayload::DumpRecorder { path },
@@ -356,6 +348,20 @@ fn a_dump_asked_of_core_holds_its_section_and_its_readers() {
         assert!(!section.ended, "every process runs: {record:?}");
         assert_starts(&folder, section.log);
     }
+}
+
+/// `DumpRecorder` in a run that does not record.
+#[test]
+fn a_dump_asked_of_core_holds_its_section_and_its_readers() {
+    let names = Names::new("dump-asked");
+    let mut guardian = Guardian::start(&names, &[], None);
+    let pid = guardian.core_started();
+    // Readiness: the listener and the spare outposts run, so that each
+    // reader's ring has begun; a launch alone left the listener's section
+    // unbegun at the copy.
+    guardian.expect_once("Core is ready");
+    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
+    dumps_all(&names, &mut client, pid);
     quit(&names);
     assert_eq!(guardian.exited(), 0);
 }

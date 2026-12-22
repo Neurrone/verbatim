@@ -14,7 +14,7 @@ use std::path::Path;
 
 use super::dump::{Dumped, Gaps, load_window, start_lines};
 use super::{LoadError, Log};
-use crate::copying::{Stored, frames_file, rest_file, stored};
+use crate::copying::{Stored, frames_file, rest_file, start_of, stored};
 use crate::ids::LogId;
 use crate::line::{Kind, StopWhy, Stopped};
 use crate::ring::{FrameWindow, run};
@@ -67,7 +67,7 @@ fn laid(file: &Stored<'_>, rest: &Stored<'_>) -> Option<Vec<u8>> {
 ///
 /// # Errors
 ///
-/// A file is another's, the rest is not whole or begins before the file does,
+/// A file is another's, the rest begins before the file does,
 /// or the log's lines break one of the format's rules, as for
 /// [`load_dump`](super::load_dump).
 pub fn load_frames(id: LogId, file: &[u8], rest: Option<&[u8]>) -> Result<FramesLog, LoadError> {
@@ -79,8 +79,8 @@ pub fn load_frames(id: LogId, file: &[u8], rest: Option<&[u8]>) -> Result<Frames
     if start.broken.is_some() {
         return Ok(FramesLog::NotRecorded);
     }
-    let whole = |rest| stored(rest)?.ok_or_else(|| "its rest is not whole".to_owned());
-    let rest = rest.map(whole).transpose().map_err(image)?;
+    // One whose bytes did not reach the disk before Windows crashed is none.
+    let rest = rest.and_then(|rest| stored(rest).ok().flatten());
     let stream = match &rest {
         None => file.ring.to_vec(),
         Some(rest) => laid(&file, rest)
@@ -105,11 +105,11 @@ pub fn load_frames(id: LogId, file: &[u8], rest: Option<&[u8]>) -> Result<Frames
         (Some(StopWhy::Quit), _) => None,
         (Some(StopWhy::Failed(why)), _) => Some(format!("its recorder failed: {why}")),
         (None, Some(end)) if at >= end => None,
-        (None, end) => Some(match (before.map(|end| end.why).or(ring.broken), end) {
-            (Some(why), _) => format!("it ends at {at}: {why}"),
-            (None, Some(end)) => format!("it ends at {at}, and its ring at {end}"),
-            (None, None) => format!("it ends at {at}, and nothing says where its ring did"),
-        }),
+        (None, _) => {
+            let why = before.map(|end| end.why).or(ring.broken);
+            let why = why.unwrap_or_else(|| "nothing holds what its ring had after".to_owned());
+            Some(format!("it ends at {at}: {why}"))
+        }
     };
     Ok(FramesLog::Loaded {
         log: Box::new(log),
@@ -175,9 +175,15 @@ pub fn load_recorded(logs: &Path, id: LogId) -> Result<FramesLog, LoadError> {
 ///
 /// # Errors
 ///
-/// Its frames file cannot be read, or its start region is not a log's.
+/// The start of its frames file, which is all that is read, cannot be, or is
+/// not a log's.
 pub fn process_of(logs: &Path, id: LogId) -> Result<Option<(NonZeroU32, u64)>, LoadError> {
-    let bytes = bytes_of(logs, &frames_file(id))?.unwrap_or_default();
+    let path = logs.join(frames_file(id));
+    let bytes = match start_of(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(LoadError::Io { path, error }),
+    };
     let start = stored(&bytes).map_err(|why| LoadError::Image { log: id, why })?;
     let Some(start) = start.map(|file| run(&words(file.start), Some(0))) else {
         return Ok(None);

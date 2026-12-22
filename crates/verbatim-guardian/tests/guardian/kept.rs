@@ -298,11 +298,12 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
     expect(
         &[
             ("the guardian has no log", |refusal| {
-                matches!(refusal, Refusal::NoGuardian)
+                matches!(refusal, Refusal::Unlogged(LogId::Guardian))
             }),
-            ("the listener has no log", |refusal| {
-                matches!(refusal, Refusal::ChildUnlogged(..))
-            }),
+            (
+                "the listener has no log",
+                |refusal| matches!(refusal, Refusal::Unlogged(id) if is_listener(id)),
+            ),
         ],
         &|made| {
             let logs = &mut made.folder.logs;
@@ -310,9 +311,10 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
         },
     );
     expect(
-        &[("Core has no log", |refusal| {
-            matches!(refusal, Refusal::CoreUnlogged(1, _))
-        })],
+        &[(
+            "Core has no log",
+            |refusal| matches!(refusal, Refusal::Unlogged(id) if is_core(id)),
+        )],
         &|made| made.folder.logs.retain(|log| !is_core(&log.id)),
     );
     expect(

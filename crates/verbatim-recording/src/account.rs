@@ -70,7 +70,8 @@ pub enum Outcome {
         /// Its process's exit.
         exit: String,
     },
-    /// Its process ended before its log's start was written.
+    /// It has none: its process, which another log or a file of its names, could
+    /// not begin it, or ended before its start was written.
     NotRecorded,
     /// Left unfinalized, with why.
     Left(String),
@@ -164,7 +165,7 @@ pub struct Skipped {
 }
 
 impl Account {
-    /// What went wrong, for a checker: each log left or refused, a seal
+    /// What went wrong, for a checker: each log short, missing, left or refused, a seal
     /// that failed, a file left over and, at `video`, a join that failed or joined no sound.
     #[must_use]
     pub fn problems(&self, video: bool) -> Vec<String> {
@@ -177,7 +178,15 @@ impl Account {
             Logs::Finished { logs, seal } => {
                 for log in logs {
                     match &log.outcome {
-                        Outcome::Finalized { .. } | Outcome::NotRecorded => {}
+                        Outcome::Finalized { short: None, .. } => {}
+                        Outcome::Finalized {
+                            short: Some(why), ..
+                        } => {
+                            problems.push(format!("the recording cut {}: {why}", log.log));
+                        }
+                        Outcome::NotRecorded => {
+                            problems.push(format!("the recording holds no log of {}", log.log));
+                        }
                         Outcome::Left(why) => {
                             problems
                                 .push(format!("the recording left {} unfinalized: {why}", log.log));
@@ -231,7 +240,7 @@ mod tests {
         }
     }
 
-    /// A clean account has no problem; a log left, a failed seal, a file
+    /// A clean account has no problem; a log cut or missing, a log left, a failed seal, a file
     /// left over, a failed join and a join of no speech each are one; and the account reads
     /// back as it was written.
     #[test]
@@ -250,6 +259,26 @@ mod tests {
         assert_eq!(clean.problems(true), Vec::<String>::new());
         let text = serde_json::to_string(&clean).unwrap();
         assert_eq!(serde_json::from_str::<Account>(&text).unwrap(), clean);
+        for (outcome, problem) in [
+            (
+                Outcome::Finalized {
+                    short: Some("early".to_owned()),
+                    exit: "Unknown".to_owned(),
+                },
+                "the recording cut core-1-1: early",
+            ),
+            (
+                Outcome::NotRecorded,
+                "the recording holds no log of core-1-1",
+            ),
+        ] {
+            let mut lacking = clean.clone();
+            let Logs::Finished { logs, .. } = &mut lacking.logs else {
+                unreachable!("made finished")
+            };
+            logs[0].outcome = outcome;
+            assert_eq!(lacking.problems(true), [problem]);
+        }
         let broken = account(
             Outcome::Left("still ran".to_owned()),
             Seal::Failed("a log was left unfinalized".to_owned()),

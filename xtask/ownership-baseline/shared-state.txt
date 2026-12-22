@@ -39,6 +39,9 @@ crates/verbatim-core-shell/src/core_exit.rs 1
 # over the one record of each utterance, held for a short update or copy
 # (logging-latency design 4.4).
 crates/verbatim-core-shell/src/latency.rs 1
+# reason: the guardian's ring, which no parent holds for it, is shared by its
+# writers and its copier, and by the save of its rest as it quits.
+crates/verbatim-guardian/src/recording.rs 1
 # reason: the console-close handler runs on a thread Windows starts, with
 # nothing of the guardian's, and must clear the screen reader flag only if
 # the guardian raised it.
@@ -101,8 +104,6 @@ crates/verbatim-process/src/overlapped/new_pipe.rs 1
 # keyboard hook thread's mark, set once at its start (containment design 1.2).
 crates/verbatim-process/src/panics.rs 2
 crates/verbatim-process/src/port_queue.rs 3
-# reason: the backlog is the hand-off between a log's writers and its segment thread, one value under one lock; SERVING names, on the segment thread alone, the backlog its panic hook fails before waiting for anything.
-crates/verbatim-process/src/recording/segments.rs 2
 crates/verbatim-process/src/transport/sender.rs 1
 # reason: a test's workers all call the one replayed Windows, and count
 # their new connections to it together. A bench's workers are reached by its

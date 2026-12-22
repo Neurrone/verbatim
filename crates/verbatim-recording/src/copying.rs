@@ -96,6 +96,19 @@ impl Head {
     }
 }
 
+/// The bytes of the frames file at `path` before its ring's.
+pub(crate) fn start_of(path: &Path) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let mut bytes = Vec::new();
+    (&mut file)
+        .take(u64::try_from(Head::BYTES).unwrap_or(u64::MAX))
+        .read_to_end(&mut bytes)?;
+    if let Ok(Some(head)) = Head::of(&bytes) {
+        file.take(head.start).read_to_end(&mut bytes)?;
+    }
+    Ok(bytes)
+}
+
 /// What a frames or a rest file holds.
 pub(crate) struct Stored<'a> {
     /// The start region; empty in a rest.
@@ -181,6 +194,15 @@ impl<W: Deref<Target: WordSource>> Copying<W> {
         let read = self.position.load(Ordering::Relaxed);
         let overwritten = self.ring.overwritten();
         (overwritten > read).then_some(Ended::Overrun { read, overwritten })
+    }
+
+    /// [`save_rest`] of its own ring.
+    ///
+    /// # Errors
+    ///
+    /// As [`save_rest`].
+    pub fn save_rest(&self, logs: &Path, log: LogId) -> io::Result<()> {
+        save_rest(&self.ring, logs, log)
     }
 }
 
@@ -273,7 +295,9 @@ fn look<W: Deref<Target: WordSource>>(
 
 /// Saves the part of `ring` that `log`'s frames file in `logs` lacks, after
 /// its process ended or while it runs, over any rest saved before. It begins
-/// [`PIECE`] before the file's end, and later where the ring overwrote that.
+/// [`PIECE`] before the file's end. Where the ring overwrote bytes past that
+/// end, no reader joins what it still has to the file, so the rest is only
+/// the place it ends at.
 ///
 /// # Errors
 ///
@@ -296,7 +320,12 @@ pub fn save_rest<W: Deref<Target: WordSource>>(
     // Whole words: a write cut short may end inside one.
     let end = began.saturating_add(copied.saturating_sub(copied % 8));
     let before = end.saturating_sub(u64::try_from(PIECE).unwrap_or(u64::MAX));
-    let rest = ring.read(began.max(before), u64::MAX);
+    let mut rest = ring.read(began.max(before), u64::MAX);
+    if rest.at > end {
+        let left = u64::try_from(rest.bytes.len()).unwrap_or(u64::MAX);
+        rest.at = rest.at.saturating_add(left);
+        rest.bytes.clear();
+    }
     let path = logs.join(rest_file(log));
     let part = path.with_extension("rest.part");
     fs::write(&part, file_of(&[], rest.at, &rest.bytes))?;

@@ -117,9 +117,14 @@ fn run_child(section: &Section, steps: u64, folder: &Path, out: &Path) {
     line.push(out.as_os_str());
     line.push(" ");
     line.push(child_line("child_writes_a_traced_log", section));
+    ran(section, &line);
+}
+
+/// Runs this executable by `line` as a child inheriting `section`, to its end
+/// with code 0.
+fn ran(section: &Section, line: &OsString) {
     let exe = std::env::current_exe().expect("this test's executable");
-    let (child, _) =
-        start_outside_jobs(&exe, &line, &[section.handle()]).expect("the child starts");
+    let (child, _) = start_outside_jobs(&exe, line, &[section.handle()]).expect("the child starts");
     assert!(
         child.wait_exit(Duration::from_secs(10)).expect("a wait"),
         "the child ended"
@@ -449,6 +454,79 @@ fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
         thread.role,
         verbatim_recording::line::ThreadRole::Named("traced child".to_owned())
     );
+}
+
+/// The child that records into the folder its line names, writes lines until its
+/// ring has overrun its copier, and quits. Run alone, with no section, it does
+/// nothing.
+#[test]
+#[ignore = "run by the test below as its child"]
+fn child_quits_after_its_ring_overran_its_copier() {
+    let Some(section) = inherited() else {
+        return;
+    };
+    let folder = PathBuf::from(argument("record").unwrap());
+    let recording = Recording::Traced {
+        section,
+        folder: Some(folder),
+    };
+    let build = Build {
+        commit: "traced",
+        profile: Build::profile(),
+    };
+    let starting = Starting {
+        role: "traced child",
+        apartment: Apartment::None,
+        start: verbatim_recording::start::Start::Unreplayed,
+    };
+    let (recorder, own) = start(recording, LOG, build, starting);
+    let copier = own.unwrap().copier.unwrap();
+    while copier.ended().is_none() {
+        recorder.clock(1);
+    }
+    let _quit = verbatim_recording::recorder::quit();
+    let _copied = copier.finish(Duration::from_secs(1));
+}
+
+/// A process that quits after its ring overran its copier: its last line is in
+/// no file, so its log is not whole, though it ended with code 0 and its parent
+/// saved its rest, and the recording says why.
+#[test]
+fn a_clean_end_after_an_overrun_leaves_a_log_cut_at_the_hole() {
+    use verbatim_recording::copying::LOGS;
+    use verbatim_recording::finalize::{Recorded, finalize};
+    use verbatim_recording::line::Exit;
+    use verbatim_recording::load::{FramesLog, load_recorded};
+
+    let folder = TempFolder::new("overrun");
+    let logs = folder.path().join(LOGS);
+    std::fs::create_dir(&logs).unwrap();
+    let section = Section::new(SECTION_BYTES).unwrap();
+    let mut line = OsString::from("traced.exe record=");
+    line.push(folder.path());
+    line.push(" ");
+    line.push(child_line(
+        "child_quits_after_its_ring_overran_its_copier",
+        &section,
+    ));
+    ran(&section, &line);
+    let ring = Traced::new(LOG, section);
+    ring.save_rest(folder.path()).unwrap();
+    let FramesLog::Loaded { log, short } = load_recorded(&logs, LOG).unwrap() else {
+        panic!("its log");
+    };
+    let Dumped::FromStart(log) = *log else {
+        panic!("it begins at the process's start");
+    };
+    let Recorded { log, short } = finalize(Recorded { log, short }, Exit::Code(0), 1);
+    let why = short.expect("it is not whole");
+    assert!(
+        why.contains("nothing holds what its ring had after"),
+        "{why}"
+    );
+    let count = |of: fn(&Kind) -> bool| log.lines.iter().filter(|line| of(&line.line.kind)).count();
+    assert_eq!(count(|kind| matches!(kind, Kind::Stopped(_))), 0);
+    assert_eq!(count(|kind| matches!(kind, Kind::Cut(_))), 1);
 }
 
 /// The child whose copier is stuck: it copies its ring into its standard

@@ -10,13 +10,14 @@
 //! empty wake of the hook's ring ([`RingWaker`]), at which Core drains the
 //! records as at a post. A record that finds the ring full all the same,
 //! Core not having run for half a ring of keys, is dropped, never a key, and
-//! reaches the recorder as lost: a recording's log ends as `Failed`, naming
-//! the ring, and a trace counts it in a `gap` line.
+//! reaches the recorder as lost, counted in a `gap` line, where a
+//! recording's log ends.
 
 use std::num::NonZeroU64;
 
 use rtrb::{Consumer, Producer, RingBuffer};
 use verbatim_input::deciding::{DecidedAs, KeyRead};
+use verbatim_log::{self as log, Category};
 use verbatim_model::KeySeq;
 use verbatim_process::link::RingWaker;
 use verbatim_recording::line::{Json, KeyRecord};
@@ -108,10 +109,20 @@ impl KeyRecords {
     pub fn drain(&mut self) {
         while let Ok((raw, decided, dropped)) = self.ring.pop() {
             if let Some(dropped) = NonZeroU64::new(dropped) {
-                self.lines.lost(dropped);
+                self.lost(dropped);
             }
             self.lines.key(|| record(raw, decided));
         }
+    }
+
+    /// Counts `dropped` records lost, which ends what a recording gives of the log.
+    fn lost(&self, dropped: NonZeroU64) {
+        log::warning!(
+            Category::Recording,
+            dropped,
+            "keys were lost from this process's log, since their ring was full: a recording's log ends here"
+        );
+        self.lines.lost(dropped);
     }
 
     /// Writes the records left once the hook has ended, and counts as lost
@@ -119,7 +130,7 @@ impl KeyRecords {
     pub(crate) fn end(&mut self, ended: &KeyRing) {
         self.drain();
         if let Some(dropped) = NonZeroU64::new(ended.dropped) {
-            self.lines.lost(dropped);
+            self.lost(dropped);
         }
     }
 }
@@ -184,9 +195,11 @@ mod tests {
     use std::num::NonZeroU32;
 
     use verbatim_input::ActName;
+    use verbatim_log::LineKind;
     use verbatim_model::CoreReading;
     use verbatim_recording::ids::LogId;
     use verbatim_recording::memory::Memory;
+    use verbatim_test_log::{kinds, logged};
 
     use super::*;
 
@@ -307,7 +320,7 @@ mod tests {
 
     /// A record that finds the ring full is counted in a `gap` before the next
     /// record that fits; and one dropped after the last that fitted is told at
-    /// the hook's end, and counted before the log's next line.
+    /// the hook's end, and counted before the log's next line. A warning says so.
     #[test]
     fn a_full_ring_leaves_a_gap() {
         let full = |end: bool| {
@@ -322,11 +335,13 @@ mod tests {
             }
             records.drain();
             if end {
-                records.end(&ring);
+                let ((), lines) = logged(|| records.end(&ring));
+                assert_eq!(kinds(&lines), [LineKind::Warning]);
                 Carrier::of(memory.recorder).key(|| record(raw(0x42), Decided::PassedOn(9)));
             } else {
                 ring.push(raw(0x26), Decided::PassedOn(9));
-                records.drain();
+                let ((), lines) = logged(|| records.drain());
+                assert_eq!(kinds(&lines), [LineKind::Warning]);
             }
             let written = memory.written().unwrap();
             assert_eq!(written.len(), RECORDS + 2);
