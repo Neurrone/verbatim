@@ -42,7 +42,7 @@ use verbatim_recording::start::Start;
 use verbatim_recording::threads::{EVENTS, MAIN, REGISTRATIONS, worker};
 use verbatim_windows_calls::api::At;
 use verbatim_windows_calls::api::{
-    HookScope, MsaaCallback, Recorded, Replayed, WinEventApi, WinEventSink,
+    HookScope, MsaaCallback, Recorded, Replayed, WinEventApi, WinEventSink, WindowsApi as _,
 };
 use verbatim_windows_calls::object::ObjectId;
 
@@ -621,4 +621,45 @@ fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
     // The one sent before the start point is matched to none.
     let before = content(&heard_focus(1));
     assert_eq!(world.match_send(Route::CallbackToRoot, &before), None);
+}
+
+/// A hand-off that a thread's recorded `send` holds, in a turn the replay
+/// runs, and that the replayed thread does not make is listed, by that line,
+/// though the root took it.
+#[test]
+fn a_hand_off_a_replayed_thread_does_not_make_is_listed() {
+    let memory = recorder();
+    let mut threads = Threads::new(memory.recorder);
+    let hook = DesktopHook {
+        event: 0x8005,
+        hook: Some(hooked(&mut threads)),
+    };
+    let mut root = ListenerRoot::<Element>::new(BTreeSet::new(), vec![hook]);
+    drop(root.start());
+    let registered = ShellInput::Answered(ListenerAnswer::Registered(Ok(())));
+    drop(root.step(registered, &mut At(NOW.0).turn()).unwrap());
+    let saved = root.saved().unwrap().unwrap();
+    threads.root_part(saved.as_str().to_owned(), &[]);
+    let registrar = Registrar::<Replayed<Turns>>::default();
+    threads.part(
+        REGISTRATIONS,
+        PartName::Registrations,
+        registrar.save().unwrap().as_str().to_owned(),
+    );
+    // The replayed callback drops the event, whose window is no more.
+    called_back(&mut threads);
+    threads.on(EVENTS, |recorder| {
+        let mut api = Recorded::new(Fake::default(), recorder);
+        assert_eq!(api.is_window(&WindowHandle::of::<0x10>()), Ok(false));
+    });
+    let unmade = threads.send(EVENTS, Route::CallbackToRoot, content(&heard_focus(2)));
+    let line = memory.log().unwrap().lines.last().unwrap().n;
+    threads.take(MAIN, unmade);
+
+    let judge = replayed(memory.log().unwrap()).judge;
+    assert_eq!(judge.misses, Vec::<String>::new());
+    let unused = format!("a recorded line the replay never used: line {line},");
+    let listed = judge.departures.iter();
+    let listed = listed.filter(|departure| departure.contains(&unused));
+    assert_eq!(listed.count(), 1, "{:?}", judge.departures);
 }

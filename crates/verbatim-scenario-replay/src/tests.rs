@@ -5,11 +5,13 @@ use std::rc::Rc;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 
-use verbatim_recording::ids::LogId;
+use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Gap, Kind, Line};
 use verbatim_recording::memory::Memory;
 
 use super::lost;
+use crate::delivery::Delivery;
+use crate::delivery::table::Deliveries;
 use crate::judge::Judge;
 use crate::recording::Process;
 
@@ -93,4 +95,59 @@ fn a_thread_whose_thread_line_was_lost_is_named_by_the_root_parts_table() {
     log.lines.remove(lost);
     let process = Process::of(log);
     assert_eq!(process.threads[&worker].name.as_deref(), Some("worker"));
+}
+
+/// The place `place` on the pipe from the listener to Core.
+fn from_listener(place: u32) -> PipePlace {
+    let one = NonZeroU32::MIN;
+    PipePlace {
+        pipe: PipeId {
+            child: LogId::Reader {
+                role: ReaderRole::Listener,
+                pid: one,
+                generation: one,
+                peer: NonZeroU64::MIN,
+            },
+            dir: Dir::ToCore,
+        },
+        place: NonZeroU32::new(place).unwrap(),
+    }
+}
+
+/// What is found of a Core whose pipe thread read the messages at places 5
+/// and 6 of the listener's, and whose own thread took those `taken` says, in
+/// that order.
+fn found_of_taking(taken: &[u32]) -> Vec<String> {
+    let core = Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .unwrap();
+    let listener = Memory::start(from_listener(5).pipe.child).unwrap();
+    listener.recorder.clock(5);
+    let mut read = std::collections::BTreeMap::new();
+    for place in [5, 6] {
+        listener.recorder.pipe_send(from_listener(place));
+        read.insert(place, core.recorder.receive(from_listener(place), ()));
+    }
+    for place in taken {
+        core.recorder.take(read.remove(place).unwrap());
+    }
+    let logs = [core, listener].map(|memory| Rc::new(Process::of(memory.log().unwrap())));
+    let deliveries = Deliveries::of_part(&logs, |_, _| true);
+    let found = deliveries.each();
+    let found = found.filter(|(_, delivery)| matches!(delivery, Delivery::Broken(_)));
+    found.map(|found| format!("{found:?}")).collect()
+}
+
+/// A message Core's pipe thread read and its own thread passed over, as it
+/// took the next, was lost in Core's inbox, which is a miss; one read after the
+/// last it took was still waiting as the log ended.
+#[test]
+fn a_message_cores_thread_passed_over_is_a_miss() {
+    assert_eq!(found_of_taking(&[5, 6]), Vec::<String>::new());
+    assert_eq!(found_of_taking(&[5]), Vec::<String>::new());
+    assert_eq!(found_of_taking(&[]), Vec::<String>::new());
+    let found = found_of_taking(&[6]);
+    assert_eq!(found.len(), 1, "{found:?}");
 }
