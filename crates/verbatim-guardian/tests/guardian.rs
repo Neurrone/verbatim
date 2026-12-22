@@ -599,22 +599,94 @@ fn window_of(pid: u32, title: &str) -> windows::Win32::Foundation::HWND {
 
 /// The top-level window of process `pid` titled `title`, if one is open.
 fn find_window(pid: u32, title: &str) -> Option<windows::Win32::Foundation::HWND> {
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
-    use windows::core::{HSTRING, PCWSTR};
-    let title = HSTRING::from(title);
-    let mut after = None;
-    loop {
-        // SAFETY: the title outlives the call, and `after` is a window
-        // this loop found or none.
-        let found = unsafe { FindWindowExW(None, after, PCWSTR::null(), &title) }.ok()?;
-        let mut owner = 0;
-        // SAFETY: `found` is a window just found, and `owner` is a local.
-        unsafe { GetWindowThreadProcessId(found, Some(&raw mut owner)) };
-        if owner == pid {
-            return Some(found);
-        }
-        after = Some(found);
+    first_window(title, |_, owner| owner == pid)
+}
+
+/// The first top-level window titled `title` that `is` takes, by itself and its
+/// process, if one is open. It looks through a list Windows makes at once: a
+/// search from one window to the next ends where that window has closed.
+fn first_window(
+    title: &str,
+    mut is: impl FnMut(windows::Win32::Foundation::HWND, u32) -> bool,
+) -> Option<windows::Win32::Foundation::HWND> {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId,
+    };
+    unsafe extern "system" fn listed(window: HWND, list: LPARAM) -> windows::core::BOOL {
+        // SAFETY: the list `EnumWindows` was given below, which nothing else
+        // reaches until it returns.
+        let list = unsafe {
+            &mut *std::ptr::with_exposed_provenance_mut::<Vec<HWND>>(list.0.cast_unsigned())
+        };
+        list.push(window);
+        true.into()
     }
+    let mut windows: Vec<HWND> = Vec::new();
+    let list = LPARAM((&raw mut windows).expose_provenance().cast_signed());
+    // SAFETY: `listed` takes the list, which outlives the call.
+    unsafe { EnumWindows(Some(listed), list) }.expect("the top-level windows");
+    windows.into_iter().find(|&window| {
+        let mut text = [0u16; 256];
+        // SAFETY: a window that may have closed, which reads as no text.
+        let length = unsafe { GetWindowTextW(window, &mut text) };
+        let length = usize::try_from(length).expect("a length");
+        let mut owner = 0;
+        // SAFETY: as above, and `owner` is a local.
+        unsafe { GetWindowThreadProcessId(window, Some(&raw mut owner)) };
+        String::from_utf16_lossy(&text[..length]) == title && is(window, owner)
+    })
+}
+
+/// A window is found though one of its title, looked at before it, closes
+/// during the search, as the hidden frames of other tests' Cores do.
+#[test]
+fn a_window_is_found_though_one_before_it_closes_during_the_search() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPED,
+    };
+    use windows::core::{HSTRING, w};
+    let title = format!("verbatim-find-window-{}", std::process::id());
+    let window = || {
+        // SAFETY: a system class, a title that outlives the call, and no
+        // parent, menu or module. The window is hidden, and this thread
+        // destroys it.
+        unsafe {
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                &HSTRING::from(title.as_str()),
+                WS_OVERLAPPED,
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .expect("a window")
+    };
+    let destroy = |window| {
+        // SAFETY: a window this thread made.
+        unsafe { DestroyWindow(window) }.expect("it closes");
+    };
+    // Whichever of the two the search reaches first closes there.
+    let windows = [window(), window()];
+    let mut closed = None;
+    let found = first_window(&title, |window, _| {
+        if closed.is_some() {
+            return true;
+        }
+        destroy(window);
+        closed = Some(window);
+        false
+    });
+    let left = windows.into_iter().find(|window| Some(*window) != closed);
+    destroy(left.expect("one of the two is left"));
+    assert_eq!(found, left);
 }
 
 /// Set by a CI job whose runner's shell refuses every tray icon, the
