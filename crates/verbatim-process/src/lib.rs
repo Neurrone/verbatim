@@ -48,7 +48,7 @@
 //! - A frame is written with one write and at most one write is in flight per pipe, so a frame never costs its reader a second wake and frames never interleave; a started frame is never cancelled, and a child never exits with a write in flight, since a frame cut part-way would make every later frame on a byte-mode pipe misread.
 //! - An operation on a port-served end that completes at once is handled where it was issued, so it costs no wake.
 //! - A thread that only moves messages, microseconds per wake, runs at `Highest` (`scheduling`), since a thread made ready at normal priority waits out a running normal-priority thread's quantum.
-//! - A launch's log folder keeps the newest ten launches; each child appends to one file named for it, so a crashed child and its replacement share it.
+//! - A launch's log folder keeps the newest ten launches and any older one still running; each child appends to one file named for it, so a crashed child and its replacement share it.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(

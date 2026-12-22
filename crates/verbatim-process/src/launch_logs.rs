@@ -6,15 +6,17 @@ use std::os::windows::io::{AsRawHandle, IntoRawHandle};
 use std::path::{Path, PathBuf};
 
 use verbatim_log::{Category, VERBATIM_LOG};
+use verbatim_model::Pid;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 use windows::Win32::System::Console::{STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
 
 use crate::inherited::to_io;
 use crate::log::{self, ProcessName};
+use crate::run::{ProcessRead, read_process};
 
 /// How many Verbatim launches keep their log directories: this one and the
-/// newest earlier ones.
+/// newest earlier ones, and any older one still running beside them.
 const KEPT_LAUNCH_LOGS: usize = 10;
 
 /// The directory this Verbatim launch's child logs go to:
@@ -33,9 +35,10 @@ pub fn launch_log_dir(exe_dir: &Path) -> PathBuf {
 /// earlier process with the same pid left one, and removes all but the
 /// newest [`KEPT_LAUNCH_LOGS`] launch directories (by the time a file was
 /// last created in each), along with any log the earlier layout left
-/// directly in `logs`. Removal is partial for a launch that is still
-/// running: the log files its processes hold open stay, and a later launch
-/// removes them.
+/// directly in `logs`. An older launch that is still running keeps its
+/// directory whole, from before it opens a file there: the directory's name
+/// is its pid, so whether it runs is asked of Windows, and a later launch
+/// removes the directory once it has ended.
 ///
 /// # Errors
 ///
@@ -62,9 +65,23 @@ pub fn make_launch_logs(exe_dir: &Path) -> std::io::Result<PathBuf> {
     }
     launches.sort_by_key(|launch| std::cmp::Reverse(launch.0));
     for (_, path) in launches.into_iter().skip(KEPT_LAUNCH_LOGS - 1) {
-        let _ = fs::remove_dir_all(path);
+        if launch_ended(&path) {
+            let _ = fs::remove_dir_all(path);
+        }
     }
     Ok(own)
+}
+
+/// Whether the launch whose log directory is `path` has ended: no process
+/// has the pid it is named for. One that cannot be read may still run. A
+/// pid Windows has given to another process since keeps the directory until
+/// that one ends; a name that is no pid is no launch's.
+fn launch_ended(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str());
+    match name.and_then(|name| name.parse().ok()).and_then(Pid::known) {
+        Some(pid) => read_process(pid) == ProcessRead::Ended,
+        None => true,
+    }
 }
 
 /// Makes [`VERBATIM_LOG`] in `folder`, the launch's, this process's standard
@@ -138,5 +155,85 @@ pub(super) fn child_log_handle(exe_path: &Path, name: &ProcessName) -> Option<HA
             verbatim_log::warning!(Category::General, %error, "could not open a child log file");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, SystemTime};
+
+    use verbatim_test_temp::TempFolder;
+    use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_WRITE_ATTRIBUTES};
+
+    use super::*;
+
+    /// Makes launch `pid`'s folder in `logs`, holding `files`, last changed
+    /// `minutes` ago.
+    fn launch(logs: &Path, pid: u32, files: &[&str], minutes: u64) -> PathBuf {
+        let folder = logs.join(pid.to_string());
+        fs::create_dir_all(&folder).unwrap();
+        for file in files {
+            fs::write(folder.join(file), "a line").unwrap();
+        }
+        let changed = SystemTime::now() - Duration::from_secs(minutes * 60);
+        fs::OpenOptions::new()
+            .access_mode(FILE_WRITE_ATTRIBUTES.0)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0)
+            .open(&folder)
+            .unwrap()
+            .set_modified(changed)
+            .unwrap();
+        folder
+    }
+
+    /// Windows' `sort`, which runs until its input is closed: it stands for
+    /// a launch's guardian.
+    fn guardian() -> Child {
+        Command::new("sort.exe")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    /// The folders of running launches, one just made with no file open in
+    /// it and one whose child ended and left its log, outlive any number of
+    /// newer launches; once their launches end, the next launch removes
+    /// them, and of the ended ones the newest stay.
+    #[test]
+    fn a_running_launch_keeps_its_folder_past_the_newest_ten() {
+        let parent = TempFolder::new("launch-logs");
+        let logs = parent.join("logs");
+        let mut guardians = [guardian(), guardian()];
+        let starting = launch(&logs, guardians[0].id(), &[], 60);
+        let running = launch(&logs, guardians[1].id(), &["listener.log"], 50);
+        // Ids past any Windows gives, so that no process has them.
+        let ended: Vec<PathBuf> = (0..12)
+            .map(|n| {
+                launch(
+                    &logs,
+                    4_000_000_000 + n * 4,
+                    &["listener.log"],
+                    u64::from(n),
+                )
+            })
+            .collect();
+        let own = make_launch_logs(&parent).unwrap();
+        let kept = |folder: &PathBuf| folder.exists();
+        assert!(kept(&own));
+        assert!(kept(&starting), "a launch that has opened no file");
+        assert!(kept(&running.join("listener.log")), "an ended child's log");
+        assert!(ended[..9].iter().all(kept));
+        assert!(!ended[9..].iter().any(kept));
+
+        for guardian in &mut guardians {
+            drop(guardian.stdin.take());
+            guardian.wait().unwrap();
+        }
+        make_launch_logs(&parent).unwrap();
+        assert!(!kept(&starting) && !kept(&running));
+        assert!(ended[..9].iter().all(kept));
     }
 }
