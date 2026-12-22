@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use verbatim_windows_calls::api::{Call, Registration, Replayed, Source, WindowsCall};
+use verbatim_windows_calls::api::{Asked, Call, Registration, Replayed, Source, WindowsCall};
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::object::ThreadNo;
@@ -59,7 +59,14 @@ impl Source for Script {
         panic!("the hooks add no UI Automation handler");
     }
 
-    fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
+    fn registering(&mut self, asked: &Asked) -> Option<ObjectId> {
+        self.answers.iter().find_map(|(call, _)| {
+            let Call::Registration(Registration::Sink { asked: of, id }) = call else {
+                return None;
+            };
+            (of == asked).then_some(*id)
+        })
+    }
 
     fn handed(&self, _: verbatim_windows_calls::api::route::Route, _: &serde_json::Value) {}
 
@@ -87,15 +94,18 @@ fn id(n: u32) -> ObjectId {
     }
 }
 
-fn hook(event: u32, process: HookScope) -> Call {
-    Call::Registration(Registration::WinEvent { event, process })
+/// The setting of the hook that the recording names [`id`] `n`.
+fn hook(event: u32, n: u32) -> Call {
+    let process = HookScope::AllProcesses;
+    let asked = Asked::WinEvent { event, process };
+    Call::Registration(Registration::Sink { asked, id: id(n) })
 }
 
 /// Every event the listener hooks, over every process, each answered
-/// with a new hook's id.
+/// as set, under a new id.
 fn every_event(mut script: Script) -> Script {
     for (n, (event, _)) in (1..).zip(LISTENER_EVENTS) {
-        script = script.answers(hook(event, HookScope::AllProcesses), &Some(id(n)));
+        script = script.answers(hook(event, n), &true);
     }
     script
 }
@@ -110,9 +120,9 @@ fn the_listener_hooks_each_event_nvda_hooks() {
     })
     .unwrap();
     assert_eq!(hooks.len(), LISTENER_EVENTS.len());
-    let calls: Vec<Call> = LISTENER_EVENTS
-        .iter()
-        .map(|(event, _)| hook(*event, HookScope::AllProcesses))
+    let calls: Vec<Call> = (1..)
+        .zip(LISTENER_EVENTS)
+        .map(|(n, (event, _))| hook(event, n))
         .collect();
     assert_eq!(api.source().made, calls);
     let held: Vec<_> = (LISTENER_EVENTS.iter().zip(&hooks))
@@ -130,7 +140,7 @@ fn the_listener_hooks_each_event_nvda_hooks() {
 #[test]
 fn a_refused_or_missed_hook_fails_the_hooks() {
     let (first, _) = LISTENER_EVENTS[0];
-    let script = Script::default().answers(hook(first, HookScope::AllProcesses), &None::<ObjectId>);
+    let script = Script::default().answers(hook(first, 1), &false);
     let made = set_hooks(&mut Replayed::new(script), || {
         WinEventSink::new(std::sync::Arc::default(), |_, _| {})
     });

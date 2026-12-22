@@ -116,28 +116,6 @@ pub enum Ending {
     },
 }
 
-/// How much of its process's writing a log's lines span.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Span {
-    /// Everything written to its end: a log read from its segments.
-    Whole,
-    /// A dump's window, which stops where the copy did, and whose first
-    /// numbers may have been `overwritten`: a delivery written before its
-    /// registration's answer is kept though no line of the window gives
-    /// its id, since the answer may come after the copy.
-    Window(Option<Overwritten>),
-}
-
-impl Span {
-    /// The window's overwritten numbers; none for a whole log.
-    const fn overwritten(self) -> Option<Overwritten> {
-        match self {
-            Self::Whole => None,
-            Self::Window(overwritten) => overwritten,
-        }
-    }
-}
-
 /// What a log does at a line that names a blob its store does not hold
 /// whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -472,16 +450,6 @@ pub fn load_log(
     segments: &[(NonZeroU32, &[u8])],
     store: &dyn BlobSource,
 ) -> Result<Log, LoadError> {
-    load_span(id, segments, store, Span::Whole)
-}
-
-/// [`load_log`], its lines read as `span` says.
-fn load_span(
-    id: LogId,
-    segments: &[(NonZeroU32, &[u8])],
-    store: &dyn BlobSource,
-    span: Span,
-) -> Result<Log, LoadError> {
     let numbered = segments
         .iter()
         .zip(1_u32..)
@@ -515,19 +483,8 @@ fn load_span(
         torn,
         store,
         Cuts::Ends(Cut::Unfinalized),
-        span,
+        None,
     )
-}
-
-/// One segment's `text` loaded as a dump's window, which a ring's frames
-/// hold, for a test of the rules a window keeps.
-#[cfg(test)]
-pub(crate) fn load_window(
-    id: LogId,
-    text: &[u8],
-    store: &dyn BlobSource,
-) -> Result<Log, LoadError> {
-    load_span(id, &[(NonZeroU32::MIN, text)], store, Span::Window(None))
 }
 
 /// A recording's folder, loaded: every log, in the order of their ids.
@@ -689,7 +646,7 @@ pub fn load_sealed_log(
         None,
         store,
         Cuts::Ends(Cut::Refused),
-        Span::Whole,
+        None,
     )
 }
 

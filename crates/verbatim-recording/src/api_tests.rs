@@ -307,7 +307,7 @@ impl WinEventApi for Fake {
 }
 
 /// A hook's delivery is a `delivered` line naming the hook's id and the
-/// event's number, the sink's first, which the loader takes after the registration's answer gave it, and refuses
+/// event's number, the sink's first, which the loader takes after the registration's call gave it, and refuses
 /// naming an id no line gave.
 #[test]
 fn the_loader_takes_a_delivery_only_to_a_registration_made() {
@@ -344,7 +344,7 @@ fn the_loader_takes_a_delivery_only_to_a_registration_made() {
     let unknown = good.replace(r#"{"to":"o1.1""#, r#"{"to":"o1.9""#);
     assert_ne!(unknown, good);
     let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
-    assert!(error.contains("no answer or callback gave"), "{error}");
+    assert!(error.contains("no registration's call gave"), "{error}");
 }
 
 /// A UI Automation handler's `delivered` line gives its sender, minted for
@@ -392,9 +392,10 @@ fn a_delivered_line_gives_its_callbacks_sender() {
     assert!(error.contains("which no line gave"), "{error}");
 }
 
-/// A handler's id is minted before its call, so Windows may invoke it
-/// before the call returns: the loader takes a delivery written before the
-/// registration's answer, and refuses one whose id no line ever gave.
+/// A registration's call holds the id of what it registers, since Windows may
+/// call it back before the call returns: the loader takes a delivery written
+/// before the registration's answer, or with none, and refuses one whose id no
+/// line before it gave.
 #[test]
 fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     let memory = memory();
@@ -436,11 +437,8 @@ fn the_loader_takes_a_delivery_before_its_registrations_answer() {
     assert_ne!(unknown, early);
     let error = format!("{:?}", memory.load_text(&unknown).unwrap_err());
     assert!(error.contains("a delivery to o1.9"), "{error}");
-    // A dump's window may stop before the answer that gives its id.
-    let id = LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    };
-    let window = crate::load::load_window(id, unknown.as_bytes(), &memory.store().blobs());
-    assert!(window.is_ok(), "{window:?}");
+    // A log may end before the answer.
+    lines.truncate(returned + 1);
+    let stopped = memory.load_text(&(lines.join("\n") + "\n"));
+    assert!(stopped.is_ok(), "{stopped:?}");
 }

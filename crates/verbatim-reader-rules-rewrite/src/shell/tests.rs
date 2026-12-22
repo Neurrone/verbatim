@@ -336,7 +336,9 @@ impl Source for Unclocked {
 
     fn handled(&mut self, _: ObjectId, _: ReplayedSink) {}
 
-    fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
+    fn registering(&mut self, _: &verbatim_windows_calls::api::Asked) -> Option<ObjectId> {
+        None
+    }
 
     fn handed(&self, _: verbatim_windows_calls::api::route::Route, _: &serde_json::Value) {}
 

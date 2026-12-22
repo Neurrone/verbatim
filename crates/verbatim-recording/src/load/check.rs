@@ -9,7 +9,7 @@ use verbatim_windows_calls::api::Call;
 use super::blobs::{BlobSource, Blobs, cut_at};
 use super::given::Given;
 use super::parts::Parts;
-use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten, Span};
+use super::{Cuts, Ending, LoadError, Log, Numbered, Overwritten};
 use crate::ids::{LogId, ObjectId, ThreadNo};
 use crate::line::{Exit, Header, Kind, Line, Origin, Release, Returned, Sent, Take, Typed};
 use crate::raw::Raw;
@@ -131,7 +131,7 @@ fn number_of(
 }
 
 /// Numbers `lines` as `id`'s process numbered them, and holds them to the
-/// format's rules; a dump's window's overwritten numbers ([`Span`]) are
+/// format's rules; a dump's window's `overwritten` numbers are
 /// skipped where they begin, and counted lost as a `gap`'s are.
 pub(super) fn check(
     id: LogId,
@@ -140,15 +140,13 @@ pub(super) fn check(
     torn: Option<NonZeroU64>,
     store: &dyn BlobSource,
     cuts: Cuts,
-    span: Span,
+    mut overwritten: Option<Overwritten>,
 ) -> Result<Log, LoadError> {
-    let mut overwritten = span.overwritten();
     let mut numbered = Vec::with_capacity(lines.len());
     let mut threads = Threads::default();
     let mut handed: BTreeSet<NonZeroU64> = BTreeSet::new();
     let mut lost: Vec<(NonZeroU64, NonZeroU64)> = Vec::new();
     let mut given = Given::default();
-    let mut early = BTreeMap::new();
     let mut typed: BTreeMap<NonZeroU64, Call> = BTreeMap::new();
     let mut ended: Option<Exit> = None;
     let mut stopped = false;
@@ -233,6 +231,7 @@ pub(super) fn check(
             }
             Kind::Typed(Typed(call)) => {
                 refuse_unknown_ids(&call.objects(), &given, gapped).map_err(rule)?;
+                given.receive(call.gives()).map_err(rule)?;
                 threads.writer(thread, gapped).map_err(rule)?.open.insert(n);
                 typed.insert(n, call.clone());
             }
@@ -243,7 +242,7 @@ pub(super) fn check(
             }
             Kind::Copy(_) | Kind::Delivered(_) | Kind::Release(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
-                object_line(&line.kind, n, &mut given, &mut early, gapped).map_err(rule)?;
+                object_line(&line.kind, &mut given, gapped).map_err(rule)?;
             }
 
             Kind::Send(Sent::Hand { .. }) | Kind::Receive(_) => {
@@ -305,7 +304,6 @@ pub(super) fn check(
         }
         numbered.push(Numbered { n, line });
     }
-    refuse_early(id, (early, span), &given)?;
     (parts.finish(&given)).map_err(|(n, why)| LoadError::Rule { log: id, n, why })?;
     let ending = match (ended, unstored) {
         (Some(exit), _) => Ending::Finalized { exit },
@@ -415,16 +413,10 @@ fn refuse_unknown(args: &[Raw], given: &Given, gapped: bool) -> Result<(), Strin
 /// A `release` line, refused when it releases a reference no line gave to
 /// its object; a `copy` line, refused when it copies an object no line gave
 /// or is numbered as another reference, and giving its own; or
-/// a `delivered` line at `n`, giving the objects its callback
-/// mints, such as a UI Automation sender, whose registration's id, when no
-/// line gave it yet, is kept in `early` for the log's end to check.
-fn object_line(
-    kind: &Kind,
-    n: NonZeroU64,
-    given: &mut Given,
-    early: &mut BTreeMap<ObjectId, NonZeroU64>,
-    gapped: bool,
-) -> Result<(), String> {
+/// a `delivered` line, refused when no line gave its registration's id, which
+/// the registration's call holds, and giving the objects its callback mints,
+/// such as a UI Automation sender.
+fn object_line(kind: &Kind, given: &mut Given, gapped: bool) -> Result<(), String> {
     if let Kind::Copy(copied) = kind {
         refuse_unknown_ids(&[copied.object], given, gapped)?;
         if given.copy(*copied) {
@@ -437,7 +429,10 @@ fn object_line(
         }
     } else if let Kind::Delivered(delivered) = kind {
         if !gapped && !given.holds(delivered.to) {
-            early.entry(delivered.to).or_insert(n);
+            return Err(format!(
+                "a delivery to {}, which no registration's call gave",
+                delivered.to
+            ));
         }
         given.receive(delivered.callback.objects())
     } else if let Kind::Release(release) = kind {
@@ -452,29 +447,6 @@ fn object_line(
     } else {
         // The loader passes only those three kinds.
         Err(format!("a {} line is no object's line", kind.name()))
-    }
-}
-
-/// Refuses a delivery of `early`, each written before an answer gave its
-/// registration's id, whose id no line of the log gave: a handler's id is
-/// minted before its call, so Windows may invoke it before the call
-/// returns. A dump's window, whose `span` stops where the copy did, keeps
-/// every one.
-fn refuse_early(
-    log: LogId,
-    (early, span): (BTreeMap<ObjectId, NonZeroU64>, Span),
-    given: &Given,
-) -> Result<(), LoadError> {
-    if span != Span::Whole {
-        return Ok(());
-    }
-    match early.into_iter().find(|(to, _)| !given.holds(*to)) {
-        Some((to, n)) => Err(LoadError::Rule {
-            log,
-            n,
-            why: format!("a delivery to {to}, which no answer or callback gave"),
-        }),
-        None => Ok(()),
     }
 }
 

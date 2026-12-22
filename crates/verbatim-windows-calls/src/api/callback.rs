@@ -24,9 +24,7 @@ use serde::ser::SerializeSeq;
 use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
 
-use super::{
-    Call, Held, Missed, ObjectRef, Objects, Only, Recorded, Replayed, Source, Unanswered, Writes,
-};
+use super::{Call, Held, Missed, ObjectRef, Objects, Only, Recorded, Replayed, Source, Writes};
 use crate::json::Json;
 use crate::object::ObjectId;
 use crate::raw::Raw;
@@ -40,27 +38,18 @@ pub use sinks::{EventNumbers, ReplayedSink, UiaSink, WinEventSink};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Registration {
-    /// [`WinEventApi::set_win_event_hook`].
-    WinEvent {
-        /// The event hooked: `eventMin` and `eventMax` both.
-        event: u32,
-        /// The processes it is scoped to.
-        process: HookScope,
+    /// One that takes a sink. Its line holds the hook's or handler's id, which
+    /// each `delivered` line of its callbacks names, since Windows may call
+    /// back before the call returns; its answer says only whether it was made
+    /// (Claude, 2026-12-22).
+    Sink {
+        /// The call, as it is asked for.
+        asked: Asked,
+        /// The hook's or the handler's id.
+        id: ObjectId,
     },
     /// [`UiaEventApi::create_event_handler_group`].
     UiaGroup {},
-    /// [`UiaEventApi::add_handler`].
-    UiaHandler {
-        /// The group it is added to.
-        group: ObjectId,
-        /// What it is added for, and over what.
-        handled: Handled,
-        /// The cache request its events' senders are filled by, which
-        /// names the cache's ids.
-        request: ObjectId,
-        /// The registration of the plan's it is added for.
-        route: Route,
-    },
     /// [`UiaEventApi::add_event_handler_group`].
     UiaAddGroup {
         /// The element.
@@ -75,15 +64,41 @@ pub enum Registration {
         /// The group.
         group: ObjectId,
     },
-    /// [`UiaEventApi::add_focus_handler`].
-    UiaFocus {
-        /// The cache request the focus's elements are filled by.
-        request: ObjectId,
-    },
     /// [`UiaEventApi::remove_focus_handler`].
     UiaRemoveFocus {
         /// The handler.
         handler: ObjectId,
+    },
+}
+
+/// What is asked of a call that takes a sink, by which the replay finds its
+/// line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Asked {
+    /// [`WinEventApi::set_win_event_hook`].
+    WinEvent {
+        /// The event hooked: `eventMin` and `eventMax` both.
+        event: u32,
+        /// The processes it is scoped to.
+        process: HookScope,
+    },
+    /// [`UiaEventApi::add_handler`].
+    UiaHandler {
+        /// The group it is added to.
+        group: ObjectId,
+        /// What it is added for, and over what.
+        handled: Handled,
+        /// The cache request its events' senders are filled by, which
+        /// names the cache's ids.
+        request: ObjectId,
+        /// The registration of the plan's it is added for.
+        route: Route,
+    },
+    /// [`UiaEventApi::add_focus_handler`].
+    UiaFocus {
+        /// The cache request the focus's elements are filled by.
+        request: ObjectId,
     },
 }
 
@@ -94,12 +109,10 @@ impl Registration {
     #[must_use]
     pub const fn acts(&self) -> bool {
         match self {
-            Self::WinEvent { .. }
+            Self::Sink { .. }
             | Self::UiaGroup {}
-            | Self::UiaHandler { .. }
             | Self::UiaAddGroup { .. }
             | Self::UiaRemoveGroup { .. }
-            | Self::UiaFocus { .. }
             | Self::UiaRemoveFocus { .. } => false,
         }
     }
@@ -108,12 +121,14 @@ impl Registration {
     #[must_use]
     pub const fn method(&self) -> &'static str {
         match self {
-            Self::WinEvent { .. } => "win_event",
+            Self::Sink { asked, .. } => match asked {
+                Asked::WinEvent { .. } => "win_event",
+                Asked::UiaHandler { .. } => "uia_handler",
+                Asked::UiaFocus { .. } => "uia_focus",
+            },
             Self::UiaGroup {} => "uia_group",
-            Self::UiaHandler { .. } => "uia_handler",
             Self::UiaAddGroup { .. } => "uia_add_group",
             Self::UiaRemoveGroup { .. } => "uia_remove_group",
-            Self::UiaFocus { .. } => "uia_focus",
             Self::UiaRemoveFocus { .. } => "uia_remove_focus",
         }
     }
@@ -125,27 +140,32 @@ impl Registration {
     /// An argument cannot be written.
     pub(crate) fn write_args<Q: SerializeSeq>(&self, seq: &mut Q) -> Result<(), Q::Error> {
         match self {
-            Self::WinEvent { event, process } => {
-                seq.serialize_element(event)?;
-                seq.serialize_element(process)
+            Self::Sink { asked, id } => {
+                match asked {
+                    Asked::WinEvent { event, process } => {
+                        seq.serialize_element(event)?;
+                        seq.serialize_element(process)?;
+                    }
+                    Asked::UiaHandler {
+                        group,
+                        handled,
+                        request,
+                        route,
+                    } => {
+                        seq.serialize_element(group)?;
+                        seq.serialize_element(handled)?;
+                        seq.serialize_element(request)?;
+                        seq.serialize_element(route)?;
+                    }
+                    Asked::UiaFocus { request } => seq.serialize_element(request)?,
+                }
+                seq.serialize_element(id)
             }
             Self::UiaGroup {} => Ok(()),
-            Self::UiaHandler {
-                group,
-                handled,
-                request,
-                route,
-            } => {
-                seq.serialize_element(group)?;
-                seq.serialize_element(handled)?;
-                seq.serialize_element(request)?;
-                seq.serialize_element(route)
-            }
             Self::UiaAddGroup { element, group } | Self::UiaRemoveGroup { element, group } => {
                 seq.serialize_element(element)?;
                 seq.serialize_element(group)
             }
-            Self::UiaFocus { request } => seq.serialize_element(request),
             Self::UiaRemoveFocus { handler } => seq.serialize_element(handler),
         }
     }
@@ -170,18 +190,28 @@ impl Registration {
                 ))
             })
         }
-        Ok(Some(match method {
-            "win_event" => Self::WinEvent {
+        let asked = match method {
+            "win_event" => Some(Asked::WinEvent {
                 event: next(seq, "event")?,
                 process: next(seq, "process")?,
-            },
-            "uia_group" => Self::UiaGroup {},
-            "uia_handler" => Self::UiaHandler {
+            }),
+            "uia_handler" => Some(Asked::UiaHandler {
                 group: next(seq, "group")?,
                 handled: next(seq, "handled")?,
                 request: next(seq, "request")?,
                 route: next(seq, "route")?,
-            },
+            }),
+            "uia_focus" => Some(Asked::UiaFocus {
+                request: next(seq, "request")?,
+            }),
+            _ => None,
+        };
+        if let Some(asked) = asked {
+            let id = next(seq, "id")?;
+            return Ok(Some(Self::Sink { asked, id }));
+        }
+        Ok(Some(match method {
+            "uia_group" => Self::UiaGroup {},
             "uia_add_group" => Self::UiaAddGroup {
                 element: next(seq, "element")?,
                 group: next(seq, "group")?,
@@ -190,9 +220,6 @@ impl Registration {
                 element: next(seq, "element")?,
                 group: next(seq, "group")?,
             },
-            "uia_focus" => Self::UiaFocus {
-                request: next(seq, "request")?,
-            },
             "uia_remove_focus" => Self::UiaRemoveFocus {
                 handler: next(seq, "handler")?,
             },
@@ -200,64 +227,80 @@ impl Registration {
         }))
     }
 
-    /// Whether it takes a sink, which Windows holds from inside the call
-    /// on, so that a callback may reach it before the call returns.
+    /// The object its line gives: the hook's or the handler's id of one that
+    /// takes a sink.
     #[must_use]
-    pub const fn takes_sink(&self) -> bool {
-        matches!(
-            self,
-            Self::WinEvent { .. } | Self::UiaHandler { .. } | Self::UiaFocus { .. }
-        )
+    pub const fn gives(&self) -> Option<ObjectId> {
+        match self {
+            Self::Sink { id, .. } => Some(*id),
+            Self::UiaGroup {}
+            | Self::UiaAddGroup { .. }
+            | Self::UiaRemoveGroup { .. }
+            | Self::UiaRemoveFocus { .. } => None,
+        }
     }
 
-    /// The objects its arguments name.
+    /// The objects its arguments name, each given before it; the one it gives
+    /// is [`gives`](Self::gives)'s.
     #[must_use]
     pub fn objects(&self) -> Vec<ObjectId> {
         match self {
-            Self::WinEvent { .. } | Self::UiaGroup {} => Vec::new(),
-            Self::UiaHandler { group, request, .. } => vec![*group, *request],
+            Self::Sink { asked, .. } => match asked {
+                Asked::WinEvent { .. } => Vec::new(),
+                Asked::UiaHandler { group, request, .. } => vec![*group, *request],
+                Asked::UiaFocus { request } => vec![*request],
+            },
+            Self::UiaGroup {} => Vec::new(),
             Self::UiaAddGroup { element, group } | Self::UiaRemoveGroup { element, group } => {
                 vec![*element, *group]
             }
-            Self::UiaFocus { request } => vec![*request],
             Self::UiaRemoveFocus { handler } => vec![*handler],
         }
     }
 
-    /// Changes each object its arguments name by `change`.
+    /// Changes each object its line names by `change`.
     pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut ObjectId)) {
         match self {
-            Self::WinEvent { .. } | Self::UiaGroup {} => {}
-            Self::UiaHandler { group, request, .. } => {
-                change(group);
-                change(request);
+            Self::Sink { asked, id } => {
+                match asked {
+                    Asked::WinEvent { .. } => {}
+                    Asked::UiaHandler { group, request, .. } => {
+                        change(group);
+                        change(request);
+                    }
+                    Asked::UiaFocus { request } => change(request),
+                }
+                change(id);
             }
+            Self::UiaGroup {} => {}
             Self::UiaAddGroup { element, group } | Self::UiaRemoveGroup { element, group } => {
                 change(element);
                 change(group);
             }
-            Self::UiaFocus { request } => change(request),
             Self::UiaRemoveFocus { handler } => change(handler),
         }
     }
 
-    /// The objects `answer`, its recorded answer, gives: the registration's
-    /// own id when it was made.
+    /// The objects `answer`, its recorded answer, gives: a group's id.
     ///
     /// # Errors
     ///
     /// The answer is not a registration's answer.
     pub fn answered(&self, answer: &Json) -> Result<Vec<ObjectId>, serde_json::Error> {
         match self {
-            Self::WinEvent { .. } => {
-                let made: Option<ObjectId> = serde_json::from_str(answer.text())?;
-                Ok(made.into_iter().collect())
+            Self::Sink {
+                asked: Asked::WinEvent { .. },
+                ..
+            } => {
+                let _: bool = serde_json::from_str(answer.text())?;
+                Ok(Vec::new())
             }
-            Self::UiaGroup {} | Self::UiaHandler { .. } | Self::UiaFocus { .. } => {
+            Self::UiaGroup {} => {
                 let made: Result<ObjectId, i32> = serde_json::from_str(answer.text())?;
                 Ok(made.into_iter().collect())
             }
-            Self::UiaAddGroup { .. }
+            Self::Sink { .. }
+            | Self::UiaAddGroup { .. }
             | Self::UiaRemoveGroup { .. }
             | Self::UiaRemoveFocus { .. } => {
                 let _: Result<(), i32> = serde_json::from_str(answer.text())?;
@@ -518,9 +561,10 @@ impl<A: WinEventApi, C> WinEventApi for super::Gated<A, C> {
 impl<A: WinEventApi> WinEventApi for Recorded<A> {
     type Hook = Held<A::Hook>;
 
-    /// Records the registration's call and answer, the hook's id minted
-    /// first, so that the sink it wraps names the hook in each `delivered`
-    /// line it writes before handing the callback on.
+    /// Records the registration's call, which holds the hook's id, and whether
+    /// Windows made it. The id is minted before the call, so that the sink it
+    /// wraps names the hook in each `delivered` line it writes before handing
+    /// the callback on.
     fn set_win_event_hook(
         &mut self,
         event: u32,
@@ -528,9 +572,7 @@ impl<A: WinEventApi> WinEventApi for Recorded<A> {
         sink: WinEventSink,
     ) -> Result<Option<Self::Hook>, Self::Miss> {
         let (api, recorder) = self.parts();
-        let call = Call::Registration(Registration::WinEvent { event, process });
-        let typed = recorder.typed(&mut || Some(call.clone()), Only(()));
-        let id = recorder.mint(Only(()));
+        let (id, typed) = registering(recorder, || Some(Asked::WinEvent { event, process }));
         let wrapped = WinEventSink::new(sink.numbers(), move |callback, number| {
             recorder.delivered(id, &mut || Callback::Msaa(callback), number, Only(()));
             sink.numbered(callback, number);
@@ -541,14 +583,8 @@ impl<A: WinEventApi> WinEventApi for Recorded<A> {
             named: id,
             recorder,
         });
-        // A hook with no id, its thread's recording stopped, has no answer
-        // to write.
-        let wire: Option<Option<ObjectId>> = match &held {
-            Some(hook) => hook.id().map(Some),
-            None => Some(None),
-        };
-        if let (Some(call), Some(wire)) = (typed, wire) {
-            recorder.returned(call, Json::of(&wire), Only(()));
+        if let Some(call) = typed {
+            recorder.returned(call, Json::of(&held.is_some()), Only(()));
         }
         Ok(held)
     }
@@ -656,6 +692,40 @@ fn recorded_sink<E: 'static>(
     })
 }
 
+/// Mints the id of what the call `asked` gives is to register, and writes that
+/// call's line, which holds it: the id, and the line's number, if one was
+/// written.
+fn registering(
+    recorder: &'static dyn Writes,
+    asked: impl Fn() -> Option<Asked>,
+) -> (ObjectRef, Option<std::num::NonZeroU64>) {
+    let named = recorder.mint(Only(()));
+    let typed = recorder.typed(
+        &mut || {
+            let ObjectRef::Id { object: id, .. } = named else {
+                return None;
+            };
+            let asked = asked()?;
+            Some(Call::Registration(Registration::Sink { asked, id }))
+        },
+        Only(()),
+    );
+    (named, typed)
+}
+
+/// Writes the answer to the call whose line is `typed`, which holds the id of
+/// what it registered: whether Windows did, or its code.
+fn write_registered<T>(
+    recorder: &'static dyn Writes,
+    typed: Option<std::num::NonZeroU64>,
+    made: &Result<T, i32>,
+) {
+    if let Some(call) = typed {
+        let made = made.as_ref().map(|_| ()).map_err(|code| *code);
+        recorder.returned(call, Json::of(&made), Only(()));
+    }
+}
+
 /// Writes the answer `made` to the call whose line is `typed`, an object
 /// it made named by its id; nothing when the call or the object has no id,
 /// its thread's recording stopped.
@@ -694,9 +764,8 @@ where
         Ok(made)
     }
 
-    /// Records the handler's call and answer, the handler's id minted
-    /// first, so that the sink it wraps names the handler in each
-    /// `delivered` line it writes before handing the invocation on.
+    /// Records the handler's call, which holds the handler's id, and its
+    /// answer, as [`WinEventApi::set_win_event_hook`] records a hook's.
     fn add_handler(
         &mut self,
         group: &Self::Group,
@@ -706,18 +775,14 @@ where
         sink: Self::Sink,
     ) -> Result<Result<Self::Handler, i32>, Self::Miss> {
         let (api, recorder) = self.parts();
-        let typed = recorder.typed(
-            &mut || {
-                Some(Call::Registration(Registration::UiaHandler {
-                    group: group.id()?,
-                    handled: handled.clone(),
-                    request: request.id()?,
-                    route,
-                }))
-            },
-            Only(()),
-        );
-        let id = recorder.mint(Only(()));
+        let (id, typed) = registering(recorder, || {
+            Some(Asked::UiaHandler {
+                group: group.id()?,
+                handled: handled.clone(),
+                request: request.id()?,
+                route,
+            })
+        });
         let wrapped = recorded_sink(sink, id, recorder);
         let made = api
             .add_handler(&group.inner, handled, &request.inner, route, wrapped)?
@@ -726,7 +791,7 @@ where
                 named: id,
                 recorder,
             });
-        write_made(recorder, typed, &made);
+        write_registered(recorder, typed, &made);
         Ok(made)
     }
 
@@ -781,15 +846,11 @@ where
         sink: Self::Sink,
     ) -> Result<Result<Self::Focus, i32>, Self::Miss> {
         let (api, recorder) = self.parts();
-        let typed = recorder.typed(
-            &mut || {
-                Some(Call::Registration(Registration::UiaFocus {
-                    request: request.id()?,
-                }))
-            },
-            Only(()),
-        );
-        let id = recorder.mint(Only(()));
+        let (id, typed) = registering(recorder, || {
+            Some(Asked::UiaFocus {
+                request: request.id()?,
+            })
+        });
         let wrapped = recorded_sink(sink, id, recorder);
         let made = api
             .add_focus_handler(&request.inner, wrapped)?
@@ -798,7 +859,7 @@ where
                 named: id,
                 recorder,
             });
-        write_made(recorder, typed, &made);
+        write_registered(recorder, typed, &made);
         Ok(made)
     }
 
@@ -820,6 +881,23 @@ where
     }
 }
 
+impl<S: Source> Replayed<S> {
+    /// Registers `sink` by the call `asked` gives: kept under the id its line
+    /// holds before the call is answered, as Windows holds it, so that a
+    /// callback reaches it whether or not the call returned.
+    fn handler(
+        &mut self,
+        asked: Asked,
+        sink: ReplayedSink,
+    ) -> Result<Result<ObjectId, i32>, Missed> {
+        let id = self.registering(&asked)?;
+        self.source_mut().handled(id, sink);
+        let made: Result<(), i32> =
+            self.answer(&Call::Registration(Registration::Sink { asked, id }))?;
+        Ok(made.map(|()| id))
+    }
+}
+
 impl<S: Source> UiaEventApi for Replayed<S> {
     type Group = ObjectId;
     type Handler = ObjectId;
@@ -830,8 +908,8 @@ impl<S: Source> UiaEventApi for Replayed<S> {
         self.answer(&Call::Registration(Registration::UiaGroup {}))
     }
 
-    /// Answers the handler's call from the recording, and gives its sink
-    /// to the source under the handler's id.
+    /// Gives the sink to the source under the handler's id, as the line of its
+    /// call holds it, and answers the call from the recording.
     fn add_handler(
         &mut self,
         group: &ObjectId,
@@ -840,21 +918,15 @@ impl<S: Source> UiaEventApi for Replayed<S> {
         route: Route,
         sink: ReplayedSink,
     ) -> Result<Result<ObjectId, i32>, Missed> {
-        let made: Result<Result<ObjectId, i32>, Missed> =
-            self.answer(&Call::Registration(Registration::UiaHandler {
+        self.handler(
+            Asked::UiaHandler {
                 group: *group,
                 handled: handled.clone(),
                 request: *request,
                 route,
-            }));
-        let Ok(answered) = &made else {
-            self.source_mut().unanswered(Unanswered::Uia(sink));
-            return made;
-        };
-        if let Ok(added) = answered {
-            self.source_mut().handled(*added, sink);
-        }
-        made
+            },
+            sink,
+        )
     }
 
     fn add_event_handler_group(
@@ -885,18 +957,7 @@ impl<S: Source> UiaEventApi for Replayed<S> {
         request: &ObjectId,
         sink: ReplayedSink,
     ) -> Result<Result<ObjectId, i32>, Missed> {
-        let made: Result<Result<ObjectId, i32>, Missed> =
-            self.answer(&Call::Registration(Registration::UiaFocus {
-                request: *request,
-            }));
-        let Ok(answered) = &made else {
-            self.source_mut().unanswered(Unanswered::Uia(sink));
-            return made;
-        };
-        if let Ok(added) = answered {
-            self.source_mut().handled(*added, sink);
-        }
-        made
+        self.handler(Asked::UiaFocus { request: *request }, sink)
     }
 
     fn remove_focus_handler(&mut self, focus: &ObjectId) -> Result<Result<(), i32>, Missed> {
@@ -909,23 +970,18 @@ impl<S: Source> UiaEventApi for Replayed<S> {
 impl<S: Source> WinEventApi for Replayed<S> {
     type Hook = ObjectId;
 
-    /// Answers the registration from the recording, and gives its sink to
-    /// the source under the hook's id.
+    /// Gives the sink to the source under the hook's id, as the line of its
+    /// call holds it, and answers the call from the recording.
     fn set_win_event_hook(
         &mut self,
         event: u32,
         process: HookScope,
         sink: WinEventSink,
     ) -> Result<Option<ObjectId>, Self::Miss> {
-        let call = Call::Registration(Registration::WinEvent { event, process });
-        let made: Result<Option<ObjectId>, Self::Miss> = self.answer(&call);
-        let Ok(answered) = &made else {
-            self.source_mut().unanswered(Unanswered::Hook(sink));
-            return made;
-        };
-        if let Some(hook) = answered {
-            self.source_mut().hooked(*hook, sink);
-        }
-        made
+        let asked = Asked::WinEvent { event, process };
+        let id = self.registering(&asked)?;
+        self.source_mut().hooked(id, sink);
+        let set: bool = self.answer(&Call::Registration(Registration::Sink { asked, id }))?;
+        Ok(set.then_some(id))
     }
 }

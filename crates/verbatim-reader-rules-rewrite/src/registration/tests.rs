@@ -13,7 +13,8 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_windows_calls::api::uia::UiaCall;
 use verbatim_windows_calls::api::{
-    Call, Handled, Registration, Replayed, ReplayedSink, Route, Source, TreeScope, WinEventSink,
+    Asked, Call, Handled, Registration, Replayed, ReplayedSink, Route, Source, TreeScope,
+    WinEventSink,
 };
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{ObjectId, ThreadNo};
@@ -49,8 +50,12 @@ const E_FAIL: i32 = 0x8000_4005_u32.cast_signed();
 
 impl Plan {
     fn mint(&mut self) -> Json {
+        Json::of(&Ok::<_, i32>(self.minted())).unwrap()
+    }
+
+    fn minted(&mut self) -> ObjectId {
         self.minted += 1;
-        Json::of(&Ok::<_, i32>(id(self.minted))).unwrap()
+        id(self.minted)
     }
 }
 
@@ -75,10 +80,17 @@ impl Source for Plan {
             }
             Call::Uia(UiaCall::RootElement { .. }) => ("root".to_owned(), self.mint()),
             Call::Uia(UiaCall::RemoveAllEventHandlers {}) => ("remove all".to_owned(), done),
-            Call::Registration(Registration::UiaFocus { .. }) => ("focus".to_owned(), self.mint()),
+            Call::Registration(Registration::Sink {
+                asked: Asked::UiaFocus { .. },
+                ..
+            }) => ("focus".to_owned(), done),
             Call::Registration(Registration::UiaGroup {}) => ("group".to_owned(), self.mint()),
-            Call::Registration(Registration::UiaHandler {
-                handled, route: to, ..
+            Call::Registration(Registration::Sink {
+                asked:
+                    Asked::UiaHandler {
+                        handled, route: to, ..
+                    },
+                ..
             }) => {
                 let handled = match handled {
                     Handled::Event { event, scope } => format!("event {event} {scope:?}"),
@@ -89,7 +101,7 @@ impl Source for Plan {
                         panic!("the plan adds none")
                     }
                 };
-                (format!("handler {handled} for {}", route(*to)), self.mint())
+                (format!("handler {handled} for {}", route(*to)), done)
             }
             Call::Registration(Registration::UiaAddGroup { element, group }) => {
                 let answer = if self.refused.contains(element) {
@@ -145,7 +157,9 @@ impl Source for Plan {
         self.handlers.push(handler);
     }
 
-    fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
+    fn registering(&mut self, _: &Asked) -> Option<ObjectId> {
+        Some(self.minted())
+    }
 
     fn handed(&self, _: verbatim_windows_calls::api::route::Route, _: &serde_json::Value) {}
 

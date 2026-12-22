@@ -42,9 +42,9 @@ const EVENT: MsaaCallback = MsaaCallback::WinEvent {
     time: 99,
 };
 
-/// A hook's registration writes its call and its answer, the hook's id,
-/// and each callback its sink receives a `delivered` line naming that id
-/// before the callback is handed on; a refused one answers none; the
+/// A hook's registration writes its call, which holds the hook's id, and
+/// whether it was made, and each callback its sink receives a `delivered` line naming that id
+/// before the callback is handed on; a refused one answers so; the
 /// hook's drop writes its release.
 #[test]
 fn a_recorded_hook_writes_its_registration_and_each_delivery() {
@@ -74,10 +74,10 @@ fn a_recorded_hook_writes_its_registration_and_each_delivery() {
     assert_eq!(
         content,
         [
-            r#"["registration win_event",32773,"all_processes"]"#,
-            r#"[1,"o1.1"]"#,
-            r#"["registration win_event",32773,{"one":7}]"#,
-            r"[3,null]",
+            r#"["registration win_event",32773,"all_processes","o1.1"]"#,
+            r"[1,true]",
+            r#"["registration win_event",32773,{"one":7},"o1.2"]"#,
+            r"[3,false]",
             r#"{"to":"o1.1","callback":{"msaa":{"win_event":{"event":32773,"window":12,"object":-4,"child":0,"thread":3,"time":99}}},"trace":1}"#,
             r#"{"reference":"r1.1","object":"o1.1"}"#,
         ]
@@ -253,7 +253,7 @@ fn a_replayed_handler_keeps_its_sink_by_the_recorded_id() {
     assert_eq!(*heard.borrow(), [focus]);
 }
 
-/// The focus handler's call names its cache request and answers its id;
+/// The focus handler's call names its cache request and its own id;
 /// a focus its sink receives is written naming that id and its sender by
 /// a new id; its removal names the handler. The replay answers both as
 /// recorded and keeps the sink under the recorded id.
@@ -284,8 +284,8 @@ fn a_focus_handler_is_recorded_and_replayed_by_its_id() {
         [
             r#"["test element_of",1]"#,
             r#"[1,{"Ok":"o1.1"}]"#,
-            r#"["registration uia_focus","o1.1"]"#,
-            r#"[3,{"Ok":"o1.2"}]"#,
+            r#"["registration uia_focus","o1.1","o1.2"]"#,
+            r#"[3,{"Ok":null}]"#,
             r#"{"to":"o1.2","callback":{"uia":{"focus":{"sender":"o1.3"}}},"trace":1}"#,
             r#"{"reference":"r1.3","object":"o1.3"}"#,
             r#"["registration uia_remove_focus","o1.2"]"#,
@@ -306,7 +306,7 @@ fn a_focus_handler_is_recorded_and_replayed_by_its_id() {
 }
 
 /// A handler's call names its group, its cache request and its plan's
-/// route, and answers its id; each invocation its sink receives writes a
+/// route, and its own id; each invocation its sink receives writes a
 /// `delivered` line naming that id and its sender by a new id before it is
 /// handed on, the sender held under that id; a refused handler answers its
 /// code; a group's removal answers its code.
@@ -386,9 +386,9 @@ fn a_recorded_handler_writes_its_registration_and_each_invocation() {
             r#"[3,{"Ok":"o1.2"}]"#,
             r#"["registration uia_group"]"#,
             r#"[5,{"Ok":"o1.3"}]"#,
-            r#"["registration uia_handler","o1.3",{"properties":{"properties":[30005],"scope":"element"}},"o1.2",{"follow":{"number":4,"window":12}}]"#,
-            r#"[7,{"Ok":"o1.4"}]"#,
-            r#"["registration uia_handler","o1.3",{"structure":{"scope":"element"}},"o1.2",{"follow":{"number":4,"window":12}}]"#,
+            r#"["registration uia_handler","o1.3",{"properties":{"properties":[30005],"scope":"element"}},"o1.2",{"follow":{"number":4,"window":12}},"o1.4"]"#,
+            r#"[7,{"Ok":null}]"#,
+            r#"["registration uia_handler","o1.3",{"structure":{"scope":"element"}},"o1.2",{"follow":{"number":4,"window":12}},"o1.5"]"#,
             r#"[9,{"Err":-5}]"#,
             r#"["registration uia_add_group","o1.1","o1.3"]"#,
             r#"[11,{"Ok":null}]"#,

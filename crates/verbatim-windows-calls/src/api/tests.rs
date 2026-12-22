@@ -459,7 +459,19 @@ impl Source for Lines {
         self.handlers.push((handler, sink));
     }
 
-    fn unanswered(&mut self, _: super::replay::Unanswered) {}
+    fn registering(&mut self, asked: &super::Asked) -> Option<ObjectId> {
+        let mut unused = self.calls.iter().filter(|(n, _)| !self.used.contains(n));
+        let found = unused.find_map(|(_, recorded)| {
+            let Call::Registration(super::Registration::Sink { asked: of, id }) = recorded else {
+                return None;
+            };
+            (of == asked).then_some(*id)
+        });
+        if found.is_none() {
+            self.misses.push(format!("{asked:?}"));
+        }
+        found
+    }
 
     fn handed(&self, _: super::route::Route, _: &serde_json::Value) {}
 
@@ -701,9 +713,12 @@ fn a_call_the_recording_lacks_is_a_miss() {
 fn a_call_is_its_kind_then_its_arguments() {
     let calls = [
         crate::api::Call::Test(TestCall::ElementOf { window: 1 }),
-        crate::api::Call::Registration(crate::api::Registration::WinEvent {
-            event: 0x8005,
-            process: crate::api::HookScope::One(verbatim_model::Pid::of::<7>()),
+        crate::api::Call::Registration(crate::api::Registration::Sink {
+            asked: crate::api::Asked::WinEvent {
+                event: 0x8005,
+                process: crate::api::HookScope::One(verbatim_model::Pid::of::<7>()),
+            },
+            id: "o3.2".parse().unwrap(),
         }),
         crate::api::Call::Registration(crate::api::Registration::UiaGroup {}),
     ];
@@ -715,7 +730,7 @@ fn a_call_is_its_kind_then_its_arguments() {
         texts,
         [
             r#"["test element_of",1]"#,
-            r#"["registration win_event",32773,{"one":7}]"#,
+            r#"["registration win_event",32773,{"one":7},"o3.2"]"#,
             r#"["registration uia_group"]"#,
         ]
     );
@@ -731,6 +746,7 @@ fn a_call_is_its_kind_then_its_arguments() {
         r#"["test elements",1]"#,
         r#"["testelement_of",1]"#,
         r#"["registration win_event",32773]"#,
+        r#"["registration win_event",32773,"all_processes"]"#,
         r#"["registration uia_group",1]"#,
         r"[]",
     ] {

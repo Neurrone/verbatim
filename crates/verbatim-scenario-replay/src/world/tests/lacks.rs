@@ -7,7 +7,7 @@ use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::Waits;
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
-    Callback, HookScope, MsaaCallback, Registration, UiaCall, WinEventApi, WinEventSink,
+    Asked, Callback, HookScope, MsaaCallback, Registration, UiaCall, WinEventApi, WinEventSink,
 };
 
 use super::*;
@@ -296,11 +296,14 @@ pub(super) fn focused(n: u32, trace: u64) -> Kind {
     })
 }
 
-/// The registration of a focus hook.
-pub(super) fn registers() -> Call {
-    Call::Registration(Registration::WinEvent {
-        event: 0x8005,
-        process: HookScope::AllProcesses,
+/// The registration of a focus hook, [`hook`] `n`.
+pub(super) fn registers(n: u32) -> Call {
+    Call::Registration(Registration::Sink {
+        asked: Asked::WinEvent {
+            event: 0x8005,
+            process: HookScope::AllProcesses,
+        },
+        id: hook(n),
     })
 }
 
@@ -313,11 +316,11 @@ pub(super) fn after(log: &Log, line: Line) -> Numbered {
     }
 }
 
-/// A log of one registration, on a thread whose last turn it is, with a
+/// A log of one registration, of the [`hook`] `of`, on a thread whose last turn it is, with a
 /// callback inside it for each of `inside`, of that [`hook`], its events
 /// numbered from 1, and its answer where it `returned`: a recorded open and
 /// clock reads, each changed to what stands in its place.
-pub(super) fn registering(inside: &[u32], returned: bool) -> Log {
+pub(super) fn registering(of: u32, inside: &[u32], returned: bool) -> Log {
     let mut log = log_of(outpost(1), threads::REGISTRATIONS, |recorder| {
         let mut api = Recorded::new(Fake::default(), recorder);
         api.open(&Pid::of::<7>()).unwrap().unwrap();
@@ -330,7 +333,7 @@ pub(super) fn registering(inside: &[u32], returned: bool) -> Log {
         line.unwrap()
     };
     let call = at(&log, |kind| matches!(kind, Kind::Typed(_)));
-    log.lines[call].line.kind = Kind::Typed(Typed(registers()));
+    log.lines[call].line.kind = Kind::Typed(Typed(registers(of)));
     let answer = at(&log, |kind| matches!(kind, Kind::Returned(_)));
     let answer = log.lines.remove(answer).line;
     let clocks = log.lines.iter_mut();
@@ -348,14 +351,14 @@ pub(super) fn registering(inside: &[u32], returned: bool) -> Log {
     log
 }
 
-/// A registration that never returned keeps its sink under the id its own
-/// callback names, though Windows ran one of a hook set before first inside
+/// A registration that never returned keeps its sink under the id its line
+/// holds, though Windows ran one of a hook set before first inside
 /// it: each event goes to its own hook's sink. The callbacks inside it are no
 /// proof that it returned.
 #[test]
 fn a_callback_inside_an_open_registration_goes_to_its_own_sink() {
     for inside in [[1, 2], [2, 1]] {
-        let (turns, judge) = over_log(registering(&inside, false));
+        let (turns, judge) = over_log(registering(2, &inside, false));
         let heard = Rc::new(RefCell::new(Vec::new()));
         let sink = |of: u32| {
             let heard = Rc::clone(&heard);
@@ -385,9 +388,9 @@ fn what_a_callback_heard_is_judged_by_what_followed_the_callback() {
         (vec![1], true, (0, 1, 0)),
         (vec![1, 1], false, (0, 1, 0)),
     ] {
-        let (turns, judge) = over_log(registering(&inside, returned));
+        let (turns, judge) = over_log(registering(1, &inside, returned));
         let mut world = turns.0.borrow_mut();
-        let _ = world.typed(&registers());
+        let _ = world.typed(&registers(1));
         judge.borrow_mut().notes.clear();
         // Each ran, as the call's return delivers them.
         for delivered in std::mem::take(&mut world.inside) {
@@ -422,19 +425,19 @@ fn the_registrations_end_is_held_against_the_recorded_one() {
         (
             vec![removes_all()],
             true,
-            vec![registers(), removes_all()],
+            vec![registers(1), removes_all()],
             (1, 0, 0),
         ),
         (
             vec![removes_all()],
             true,
-            vec![removes_all(), registers()],
+            vec![removes_all(), registers(1)],
             (0, 0, 1),
         ),
         (
-            vec![registers()],
+            vec![registers(1)],
             true,
-            vec![registers(), removes_all()],
+            vec![registers(1), removes_all()],
             (0, 0, 1),
         ),
         (vec![removes_all()], false, vec![removes_all()], (0, 0, 1)),
@@ -487,7 +490,7 @@ fn the_registrations_end_is_held_against_the_recorded_one() {
 #[test]
 fn what_a_callback_handed_on_is_no_proof_past_its_call() {
     for (inside_the_call, found) in [(true, (0, 0, 1)), (false, (1, 0, 0))] {
-        let mut log = registering(&[1], true);
+        let mut log = registering(1, &[1], true);
         let hand_off = log_of(CORE, threads::CORE, |recorder| {
             let _ = recorder.send(Route::CoreInbox, "an event");
         });
@@ -510,7 +513,7 @@ fn what_a_callback_handed_on_is_no_proof_past_its_call() {
         log.lines.push(line);
         let (turns, judge) = over_log(log);
         let mut world = turns.0.borrow_mut();
-        let _ = world.typed(&registers());
+        let _ = world.typed(&registers(1));
         for delivered in std::mem::take(&mut world.inside) {
             let _ = world.number_of(delivered);
             world.ran.push(delivered);

@@ -838,7 +838,9 @@ mod tests {
             panic!("no handler");
         }
 
-        fn unanswered(&mut self, _: verbatim_windows_calls::api::Unanswered) {}
+        fn registering(&mut self, asked: &verbatim_windows_calls::api::Asked) -> Option<ObjectId> {
+            panic!("no registration is asked for: {asked:?}");
+        }
 
         fn handed(&self, _: verbatim_windows_calls::api::route::Route, _: &serde_json::Value) {}
 

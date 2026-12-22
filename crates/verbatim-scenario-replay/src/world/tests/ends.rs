@@ -108,10 +108,10 @@ fn a_turn_a_saved_part_follows_is_not_its_threads_last() {
 #[test]
 fn a_callback_ends_at_its_calls_answer() {
     for (returned, found) in [(true, (1, 0, 0)), (false, (0, 0, 2))] {
-        let mut log = registering(&[1], returned);
+        let mut log = registering(1, &[1], returned);
         for line in &mut log.lines {
             if let Kind::Returned(Returned { answer, .. }) = &mut line.line.kind {
-                *answer = json(&serde_json::json!(hook(1).to_string()));
+                *answer = json(&serde_json::json!(true));
             }
         }
         let (turns, judge) = over_log(log);
@@ -247,9 +247,9 @@ fn a_callback_goes_on_past_one_delivered_inside_its_own_call() {
     };
     let begins = registering.n;
     let opens = begins.saturating_add(2);
-    let set = json(&serde_json::json!(hook(1).to_string()));
+    let set = json(&serde_json::json!(true));
     for (line, kind) in [
-        (registering, Kind::Typed(Typed(registers()))),
+        (registering, Kind::Typed(Typed(registers(1)))),
         (outer, focused(1, 1)),
         (opening, opening.line.kind.clone()),
         (inner, focused(2, 2)),

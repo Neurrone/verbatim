@@ -13,7 +13,7 @@ use std::fmt::{self, Display};
 
 use verbatim_recording::ids::{LogId, PipePlace};
 use verbatim_recording::line::{Kind, Typed};
-use verbatim_windows_calls::api::Call;
+use verbatim_windows_calls::api::{Asked, Call};
 
 use crate::core::posted_from_outside;
 use crate::recording::hand_of;
@@ -97,6 +97,8 @@ impl Display for Note {
 pub enum Lack {
     /// A call its turn holds none of.
     Call(Call),
+    /// The registration of a sink so asked for, its turn holding none.
+    Registration(Asked),
     /// The answer of a call that never returned.
     Answer(Call),
     /// A read of the clock.
@@ -123,9 +125,12 @@ impl Lack {
     #[must_use]
     pub const fn found(&self) -> As {
         match self {
-            Self::Call(_) | Self::Answer(_) | Self::Clock | Self::Said(_) | Self::Panic(..) => {
-                As::Miss
-            }
+            Self::Call(_)
+            | Self::Registration(_)
+            | Self::Answer(_)
+            | Self::Clock
+            | Self::Said(_)
+            | Self::Panic(..) => As::Miss,
             Self::HandOff(_)
             | Self::ToReader(_)
             | Self::ToCore
@@ -139,6 +144,9 @@ impl Display for Lack {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Call(call) => write!(f, "{call:?}: none in its turn"),
+            Self::Registration(asked) => {
+                write!(f, "a registration, {asked:?}: none in its turn")
+            }
             Self::Answer(call) => write!(f, "{call:?}: its recorded call never returned"),
             Self::Clock => f.write_str("a clock read its turn has no clock line for"),
             Self::HandOff(content) => write!(f, "{content} has no recorded send"),

@@ -14,7 +14,7 @@ use std::path::Path;
 
 use super::check::check;
 use super::start::start_points;
-use super::{Cuts, LoadError, Log, Span, header_of};
+use super::{Cuts, LoadError, Log, header_of};
 use crate::dump::{CopyRecord, DUMP_FILE, DumpRecord, SectionRecord, ring_file};
 use crate::ids::LogId;
 use crate::line::{Header, Kind, Line};
@@ -192,15 +192,7 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Dumped, LoadError> {
         expected.push(n);
         lines.push(line);
     }
-    let log = check(
-        id,
-        header,
-        lines,
-        None,
-        &store,
-        Cuts::Kept,
-        Span::Window(overwritten),
-    )?;
+    let log = check(id, header, lines, None, &store, Cuts::Kept, overwritten)?;
     for (numbered, expected) in log.lines.iter().zip(expected) {
         if expected != numbered.n {
             return Err(LoadError::Rule {

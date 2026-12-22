@@ -46,10 +46,10 @@ pub trait Source {
     /// invocations into it.
     fn handled(&mut self, handler: ObjectId, sink: callback::ReplayedSink);
 
-    /// Keeps `sink`, given to a registration the source had no answer to, so
-    /// that the replay delivers into it the callbacks the recording holds
-    /// inside a call that never returned.
-    fn unanswered(&mut self, sink: Unanswered);
+    /// The id of the hook or handler that the call `asked` gives, made now,
+    /// registers, as that call's recorded line holds it; none for a miss,
+    /// which the source lists.
+    fn registering(&mut self, asked: &callback::Asked) -> Option<ObjectId>;
 
     /// Tells of `content`, a hand-off on `route` a replayed turn made, or a
     /// thread before its first, which the source holds against its recorded
@@ -70,15 +70,6 @@ pub trait Source {
     /// The bytes of the blob `hash`, which the answer to `call` names, from
     /// the recording's blob store; none for a miss, which the source lists.
     fn blob(&mut self, call: &Call, hash: Hash) -> Option<Arc<[u8]>>;
-}
-
-/// The sink of a registration whose recorded call has no answer.
-#[derive(Debug)]
-pub enum Unanswered {
-    /// A UI Automation handler's.
-    Uia(callback::ReplayedSink),
-    /// A hook's.
-    Hook(callback::WinEventSink),
 }
 
 /// A recording with no lines: every call a miss, the clock at 0, no write
@@ -111,7 +102,9 @@ impl Source for Unrecorded {
 
     fn handled(&mut self, _: ObjectId, _: callback::ReplayedSink) {}
 
-    fn unanswered(&mut self, _: Unanswered) {}
+    fn registering(&mut self, _: &callback::Asked) -> Option<ObjectId> {
+        None
+    }
 
     fn handed(&self, _: super::route::Route, _: &serde_json::Value) {}
 
@@ -311,6 +304,11 @@ impl<S: Source> Replayed<S> {
             self.source.unparsed(call, &error);
             Missed(())
         })
+    }
+
+    /// The id of what the call `asked` gives registers.
+    pub(super) fn registering(&mut self, asked: &callback::Asked) -> Result<ObjectId, Missed> {
+        self.source.registering(asked).ok_or(Missed(()))
     }
 
     /// The answer to `call`, read as its shape `T` and each blob in it

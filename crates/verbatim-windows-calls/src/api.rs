@@ -49,8 +49,8 @@ use crate::object::{ObjectId, RefId};
 use crate::utf16::Utf16;
 
 pub use callback::{
-    Callback, EventNumbers, Handled, HookScope, MsaaCallback, Registration, ReplayedSink, Route,
-    TreeScope, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
+    Asked, Callback, EventNumbers, Handled, HookScope, MsaaCallback, Registration, ReplayedSink,
+    Route, TreeScope, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
 pub use msaa::{Ia2Api, MsaaApi, MsaaCall, MsaaKind};
 pub use others::{
@@ -65,7 +65,7 @@ pub use carrier::{Hands, Sends};
 pub use gate::{Count, Counted, Gate, Gated, Unmade};
 #[cfg(feature = "test-support")]
 pub use replay::Unrecorded;
-pub use replay::{Missed, Replayed, ReplayedTurns, Source, Unanswered};
+pub use replay::{Missed, Replayed, ReplayedTurns, Source};
 pub use route::HandOff;
 pub use shape::{Arg, Bl, Cd, El, En, I2, Lent, Named, Ob, P, Pr, Pt, Reach, Rn, Rq, Shape, Wk};
 #[cfg(feature = "test-support")]

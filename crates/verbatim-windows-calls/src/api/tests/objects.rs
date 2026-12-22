@@ -105,12 +105,12 @@ fn a_list_or_a_result_names_and_renumbers_its_objects() {
 
 /// Each registration of a group or a focus handler is written with its
 /// objects' ids and read back as it was, names those objects in order,
-/// renumbers each, and reads its answer's objects: the id a focus
-/// handler's registration made, none for one refused, and none for an
-/// addition or removal, whose answer makes no object.
+/// renumbers each, and says the objects it gives: one that takes a sink its
+/// own id, in its line, a group's answer the group's, none for one refused,
+/// and none for an addition or removal, which makes no object.
 #[test]
 fn a_registrations_objects_are_its_arguments_and_its_answers() {
-    use crate::api::Registration;
+    use crate::api::{Asked, Registration};
     use crate::json::Json;
     let add = Registration::UiaAddGroup {
         element: object(1),
@@ -120,11 +120,18 @@ fn a_registrations_objects_are_its_arguments_and_its_answers() {
         element: object(3),
         group: object(4),
     };
-    let focus = Registration::UiaFocus { request: object(5) };
+    let focus = Registration::Sink {
+        asked: Asked::UiaFocus { request: object(5) },
+        id: object(7),
+    };
+    let group = Registration::UiaGroup {};
     let unfocus = Registration::UiaRemoveFocus { handler: object(6) };
-    let hook = Registration::WinEvent {
-        event: 0x8005,
-        process: crate::api::HookScope::AllProcesses,
+    let hook = Registration::Sink {
+        asked: Asked::WinEvent {
+            event: 0x8005,
+            process: crate::api::HookScope::AllProcesses,
+        },
+        id: object(8),
     };
     let registrations = [add, remove, focus, unfocus, hook];
     let calls = registrations.clone().map(crate::api::Call::Registration);
@@ -143,9 +150,12 @@ fn a_registrations_objects_are_its_arguments_and_its_answers() {
             thread(3),
             thread(4)
         ),
-        format!(r#"["registration uia_focus",{}]"#, thread(5)),
+        format!(r#"["registration uia_focus",{},{}]"#, thread(5), thread(7)),
         format!(r#"["registration uia_remove_focus",{}]"#, thread(6)),
-        r#"["registration win_event",32773,"all_processes"]"#.to_owned(),
+        format!(
+            r#"["registration win_event",32773,"all_processes",{}]"#,
+            thread(8)
+        ),
     ];
     assert_eq!(texts.collect::<Vec<_>>(), expected);
     for (call, text) in calls.iter().zip(&expected) {
@@ -160,6 +170,9 @@ fn a_registrations_objects_are_its_arguments_and_its_answers() {
     assert_eq!(focus.objects(), [object(5)]);
     assert_eq!(unfocus.objects(), [object(6)]);
     assert_eq!(hook.objects(), []);
+    let gives = [&add, &remove, &focus, &unfocus, &hook].map(Registration::gives);
+    let ids = [None, None, Some(object(7)), None, Some(object(8))];
+    assert_eq!(gives, ids);
     let mut renumbered = [add, remove, focus.clone(), unfocus, hook.clone()];
     for registration in &mut renumbered {
         registration.objects_mut(&mut |id| *id = object(id.n.get() + 10));
@@ -174,15 +187,20 @@ fn a_registrations_objects_are_its_arguments_and_its_answers() {
             vec![],
         ]
     );
+    let [.., focus_too, _, hook_too] = &renumbered;
+    let gives = [focus_too, hook_too].map(Registration::gives);
+    assert_eq!(gives, [Some(object(17)), Some(object(18))]);
     let answer = |text: &str| Json::parse(text.as_bytes()).unwrap();
     let made = answer(&format!(r#"{{"Ok":{}}}"#, thread(7)));
-    assert_eq!(focus.answered(&made).unwrap(), [object(7)]);
+    assert_eq!(group.answered(&made).unwrap(), [object(7)]);
+    assert_eq!(group.answered(&answer(r#"{"Err":-5}"#)).unwrap(), []);
+    assert_eq!(focus.answered(&answer(r#"{"Ok":null}"#)).unwrap(), []);
     assert_eq!(focus.answered(&answer(r#"{"Err":-5}"#)).unwrap(), []);
     let [add, .., unfocus, _] = renumbered;
     assert_eq!(add.answered(&answer(r#"{"Ok":null}"#)).unwrap(), []);
     assert_eq!(unfocus.answered(&answer(r#"{"Err":-5}"#)).unwrap(), []);
-    assert_eq!(hook.answered(&answer(&thread(8))).unwrap(), [object(8)]);
-    assert_eq!(hook.answered(&answer("null")).unwrap(), []);
+    assert_eq!(hook.answered(&answer("true")).unwrap(), []);
+    assert_eq!(hook.answered(&answer("false")).unwrap(), []);
     // An answer of another registration's kind is refused.
     assert_eq!(
         add.answered(&made).unwrap_err().to_string(),

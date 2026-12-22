@@ -10,7 +10,7 @@ use verbatim_recording::blob::Hash;
 use verbatim_recording::line::{Json, Kind};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
-    Call as Typed, Callback, ReplayedSink, Source, Unanswered, WinEventSink,
+    Asked, Call as Typed, Callback, ReplayedSink, Source, WinEventSink,
 };
 use verbatim_windows_calls::object::ObjectId;
 
@@ -185,28 +185,12 @@ impl World {
 }
 
 impl Source for Turns {
-    /// Answers `call`, and delivers the callbacks delivered inside it at
-    /// once, or, for a registration that takes a sink and made it, once the
-    /// sink is kept (`handled`, `hooked`), since Windows held the sink
-    /// before it ran them.
-    ///
-    /// The callbacks a registration that never returned had delivered inside
-    /// it wait for its sink too, in `unanswered`.
+    /// Answers `call`, and delivers the callbacks delivered inside it, whether
+    /// or not it returned: the sink of a registration is kept by then, as
+    /// Windows held it before it ran them.
     fn answer(&mut self, call: &Typed) -> Option<Json> {
         let answer = self.0.borrow_mut().typed(call);
-        let takes_sink = match (call, &answer) {
-            (Typed::Registration(registration), Some(answer)) => {
-                registration.takes_sink()
-                    && registration
-                        .answered(answer)
-                        .is_ok_and(|made| !made.is_empty())
-            }
-            (Typed::Registration(registration), None) => registration.takes_sink(),
-            _ => false,
-        };
-        if !takes_sink {
-            self.called_back();
-        }
+        self.called_back();
         answer
     }
 
@@ -232,44 +216,14 @@ impl Source for Turns {
 
     fn hooked(&mut self, hook: ObjectId, sink: WinEventSink) {
         self.0.borrow_mut().hooks.insert(hook, Rc::new(sink));
-        self.called_back();
     }
 
     fn handled(&mut self, handler: ObjectId, sink: ReplayedSink) {
         self.0.borrow_mut().handlers.insert(handler, Rc::new(sink));
-        self.called_back();
     }
 
-    /// Keeps the sink of a registration the recording holds no answer of
-    /// under the id its own callbacks delivered inside it name, and delivers
-    /// every one delivered there: Windows held it as it ran them, and the
-    /// process ended before the call returned. Its own are those of an id the
-    /// replay keeps no sink for, since Windows may run a handler added before
-    /// inside the call too.
-    fn unanswered(&mut self, sink: Unanswered) {
-        let mut world = self.0.borrow_mut();
-        let uia = matches!(sink, Unanswered::Uia(_));
-        let own = world.inside.iter().find_map(|place| {
-            let Kind::Delivered(delivered) = &world.process.lines.get(*place)?.kind else {
-                return None;
-            };
-            let to = delivered.to;
-            let own = match delivered.callback {
-                Callback::Uia(_) => uia && !world.handlers.contains_key(&to),
-                Callback::Msaa(_) => !uia && !world.hooks.contains_key(&to),
-            };
-            own.then_some(to)
-        });
-        match (own, sink) {
-            (Some(to), Unanswered::Uia(sink)) => {
-                drop(world.handlers.insert(to, Rc::new(sink)));
-            }
-            (Some(to), Unanswered::Hook(sink)) => drop(world.hooks.insert(to, Rc::new(sink))),
-            // None of its own ran before the process ended.
-            (None, _) => {}
-        }
-        drop(world);
-        self.called_back();
+    fn registering(&mut self, asked: &Asked) -> Option<ObjectId> {
+        self.0.borrow_mut().registering(asked)
     }
 
     fn handed(&self, route: Route, content: &serde_json::Value) {

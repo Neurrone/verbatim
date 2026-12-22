@@ -103,6 +103,25 @@ impl Call {
         }
     }
 
+    /// The object its own line gives ([`Registration::gives`]); none for any
+    /// other call, whose answer gives what it gives.
+    #[must_use]
+    pub const fn gives(&self) -> Option<ObjectId> {
+        match self {
+            Self::Registration(registration) => registration.gives(),
+            Self::Windows(_)
+            | Self::Uia(_)
+            | Self::UiaCache(_)
+            | Self::Msaa(_)
+            | Self::Process(_)
+            | Self::Files(_)
+            | Self::Menu(_)
+            | Self::Shell(_) => None,
+            #[cfg(test)]
+            Self::Test(_) => None,
+        }
+    }
+
     /// Changes each object its arguments name by `change`.
     pub fn objects_mut(&mut self, change: &mut dyn FnMut(&mut ObjectId)) {
         match self {

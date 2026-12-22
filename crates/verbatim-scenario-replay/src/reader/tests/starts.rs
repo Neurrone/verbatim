@@ -215,9 +215,12 @@ fn hooked(threads: &mut Threads) -> ObjectId {
 /// The event thread's hook is called back, which writes its `delivered`
 /// line and begins its turn.
 fn called_back(threads: &mut Threads) {
-    threads.on(EVENTS, |_| {
-        SINK.with(|sink| sink.borrow().as_ref().unwrap().deliver(FOCUSED));
-    });
+    threads.on(EVENTS, |_| called_back_here());
+}
+
+/// The hook the calling thread set is called back.
+pub(super) fn called_back_here() {
+    SINK.with(|sink| sink.borrow().as_ref().unwrap().deliver(FOCUSED));
 }
 
 /// `item` as its thread's `send` writes it.

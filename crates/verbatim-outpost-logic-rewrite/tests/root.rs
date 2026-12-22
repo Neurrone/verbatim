@@ -31,9 +31,7 @@ use verbatim_reader_rules_rewrite::saved::{NotQuiet, Quiets, Saves};
 use verbatim_reader_rules_rewrite::shell::{Root, ShellInput, Stop, Unstepped};
 use verbatim_windows_calls::api::others::ProcessCall;
 use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::api::{
-    At, Call, Replayed, ReplayedSink, Source, Unanswered, WinEventSink,
-};
+use verbatim_windows_calls::api::{Asked, At, Call, Replayed, ReplayedSink, Source, WinEventSink};
 use verbatim_windows_calls::blob::Hash;
 use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{ObjectId, ThreadNo};
@@ -110,8 +108,8 @@ impl Source for Program {
         panic!("no handler")
     }
 
-    fn unanswered(&mut self, _: Unanswered) {
-        panic!("no registration")
+    fn registering(&mut self, asked: &Asked) -> Option<ObjectId> {
+        panic!("no registration is asked for: {asked:?}");
     }
 
     fn handed(&self, route: Route, _: &serde_json::Value) {

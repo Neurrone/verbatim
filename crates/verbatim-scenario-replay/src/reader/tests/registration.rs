@@ -6,7 +6,12 @@ use super::*;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_recording::threads;
-use verbatim_windows_calls::api::{HookScope, WinEventApi, WinEventSink};
+use verbatim_windows_calls::api::{
+    Call, Callback, EventNumbers, Handled, HookScope, Replayed, ReplayedSink, Route as For,
+    UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
+};
+
+use crate::world::tests::Fake;
 
 /// The listener started over a log its main thread wrote by `record`, what
 /// its start listed forgotten.
@@ -146,4 +151,166 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
     let judge = judge.borrow();
     assert_eq!(judge.misses, Vec::<String>::new());
     assert_eq!(judge.departures, Vec::<String>::new());
+}
+
+/// Event handlers whose focus handler is called back on another thread, as UI
+/// Automation does, before the call that adds it returns.
+impl UiaEventApi for Fake {
+    type Group = u32;
+    type Handler = u32;
+    type Focus = u32;
+    type Sink = UiaSink<u32>;
+
+    fn create_event_handler_group(&mut self) -> Result<Result<u32, i32>, Self::Miss> {
+        panic!("no group is made")
+    }
+
+    fn add_handler(
+        &mut self,
+        _: &u32,
+        _: &Handled,
+        _: &u32,
+        _: For,
+        _: UiaSink<u32>,
+    ) -> Result<Result<u32, i32>, Self::Miss> {
+        panic!("no handler is added to a group")
+    }
+
+    fn add_event_handler_group(&mut self, _: &u32, _: &u32) -> Result<Result<(), i32>, Self::Miss> {
+        panic!("no group is added")
+    }
+
+    fn remove_event_handler_group(
+        &mut self,
+        _: &u32,
+        _: &u32,
+    ) -> Result<Result<(), i32>, Self::Miss> {
+        panic!("no group is removed")
+    }
+
+    fn add_focus_handler(
+        &mut self,
+        _: &u32,
+        sink: UiaSink<u32>,
+    ) -> Result<Result<u32, i32>, Self::Miss> {
+        let called = std::thread::spawn(move || sink.deliver(UiaCallback::Focus { sender: 5 }));
+        called.join().unwrap();
+        Ok(Ok(1))
+    }
+
+    fn remove_focus_handler(&mut self, _: &u32) -> Result<Result<(), i32>, Self::Miss> {
+        panic!("no focus handler is removed")
+    }
+}
+
+/// A focus handler's registration unanswered at the log's end, with a callback
+/// of its handler in a turn of its own on another thread, replays with nothing
+/// missed: the callback goes to the handler's sink. So it does where a hook's
+/// registration is unanswered on a second thread too, whose callback inside it
+/// goes to the hook's.
+#[test]
+fn a_callback_on_another_thread_reaches_the_handler_of_an_open_registration() {
+    for hook_too in [false, true] {
+        let memory = Memory::start(LISTENER).unwrap();
+        let recorder = memory.recorder;
+        recorder.input();
+        // The reader's one count of the events it hears.
+        let numbers = std::sync::Arc::<EventNumbers>::default();
+        let on = |name: &str, run: Box<dyn FnOnce() + Send>| {
+            let thread = std::thread::Builder::new().name(name.to_owned());
+            thread.spawn(run).unwrap().join().unwrap();
+        };
+        if hook_too {
+            let numbers = std::sync::Arc::clone(&numbers);
+            on(
+                "hooks",
+                Box::new(move || {
+                    let mut api = Recorded::new(Fake::default(), recorder);
+                    let sink = WinEventSink::new(numbers, |_, _| {});
+                    std::mem::forget(api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink));
+                    super::starts::called_back_here();
+                }),
+            );
+        }
+        on(
+            threads::REGISTRATIONS,
+            Box::new(move || {
+                let mut api = Recorded::new(Fake::default(), recorder);
+                // Any object it holds stands for the cache request.
+                let request = api.open(&Pid::of::<7>()).unwrap().unwrap();
+                let sink = UiaSink::new(numbers, |_, _| {});
+                std::mem::forget(api.add_focus_handler(&request, sink));
+                std::mem::forget(request);
+            }),
+        );
+        // The process ends before either registration returns.
+        let mut log = memory.log().unwrap();
+        let registers = log.lines.iter().filter(|line| {
+            matches!(&line.line.kind, Kind::Typed(typed) if matches!(typed.0, Call::Registration(_)))
+        });
+        let registers: Vec<NonZeroU64> = registers.map(|line| line.n).collect();
+        assert_eq!(registers.len(), 1 + usize::from(hook_too));
+        log.lines.retain(|line| {
+            !matches!(&line.line.kind, Kind::Returned(returned) if registers.contains(&returned.call))
+        });
+
+        let process = Process::of(log);
+        let place = |is: &dyn Fn(&Kind) -> bool| {
+            let place = process
+                .lines
+                .iter()
+                .position(|line| is(&line.kind))
+                .unwrap();
+            (process.thread_of(place).unwrap(), place)
+        };
+        let main = place(&|kind| matches!(kind, Kind::Process(_)));
+        let focused = place(&|kind| {
+            matches!(kind, Kind::Delivered(delivered)
+                if matches!(delivered.callback, Callback::Uia(_)))
+        });
+        let first = |name: &str| {
+            let thread = process.named(name).unwrap();
+            (thread, process.threads[&thread].lines[0])
+        };
+        let hooks = hook_too.then(|| first("hooks"));
+        let registrations = first(threads::REGISTRATIONS);
+        let judge = Rc::new(RefCell::new(Judge::default()));
+        let world = World::new(Rc::new(process), Rc::clone(&judge));
+        let world = Rc::new(RefCell::new(world));
+        let start = Start::Listener {
+            ignored: Vec::new(),
+        };
+        let (mut reader, _) = Reader::start(&start, TRACE.origin(), (&world, false), main).unwrap();
+        *judge.borrow_mut() = Judge::default();
+
+        let heard = Rc::new(RefCell::new(Vec::new()));
+        let turns = Turns(Rc::clone(&world));
+        if let Some((thread, first)) = hooks {
+            world.borrow_mut().enter(thread, first);
+            let heard = Rc::clone(&heard);
+            let sink = WinEventSink::new(std::sync::Arc::default(), move |_, _| {
+                heard.borrow_mut().push("the hook's");
+            });
+            let mut api = Replayed::new(turns.clone());
+            let set = api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
+            assert!(set.is_err(), "it never returned");
+        }
+        world.borrow_mut().enter(registrations.0, registrations.1);
+        let mut api = Replayed::new(turns);
+        let request = api.open(&Pid::of::<7>()).unwrap().unwrap();
+        let into = Rc::clone(&heard);
+        let sink = ReplayedSink::new(move |_, _| into.borrow_mut().push("the handler's"));
+        assert!(api.add_focus_handler(&request, sink).is_err());
+        reader.callback(focused);
+
+        let judge = judge.borrow();
+        assert_eq!(judge.misses, Vec::<String>::new(), "hook too: {hook_too}");
+        assert_eq!(judge.departures, Vec::<String>::new());
+        let expected = if hook_too {
+            vec!["the hook's", "the handler's"]
+        } else {
+            vec!["the handler's"]
+        };
+        assert_eq!(*heard.borrow(), expected);
+    }
 }

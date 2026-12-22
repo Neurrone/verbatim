@@ -20,7 +20,7 @@
 //! - Only the readers' gate, in their `Platform`, makes a `CallError::Refused`; no wrapper does, so no code is compared to learn that a gate refused. The error type lives here because a logic crate reaches no Windows binding.
 //! - `UiaCacheApi` is apart from `UiaApi`, so code bound by it alone can make no call into an application. `Ia2Api` takes an `I2` only, which only `MsaaApi::ia2_of` gives, as NVDA's `QueryService` does (`nvda/source/IAccessibleHandler/__init__.py`).
 //! - Every API's arguments are typed, so no call takes a value Windows would read otherwise; the live implementation alone holds Windows' numbers for these types.
-//! - A handler's id is minted before its registration call, so Windows may invoke it before the call returns: the loader takes a `delivered` line written before its registration's answer.
+//! - A handler's id is minted before its registration call, and that call's line holds it, so Windows may invoke it before the call returns: a `delivered` line names what a line before it gave, whether or not the call was answered.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

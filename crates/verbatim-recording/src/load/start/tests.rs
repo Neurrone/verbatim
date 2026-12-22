@@ -16,7 +16,7 @@ use crate::files::Disk;
 use crate::ids::LogId;
 use crate::line::{Checkpoint, Json, Kind, Line, Part, PartName, Take};
 use crate::load::check::check;
-use crate::load::{Cut, Cuts, Ending, LoadError, Log, Span, header_of};
+use crate::load::{Cut, Cuts, Ending, LoadError, Log, header_of};
 use crate::memory::Memory;
 use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Checkpoints, Recorder, Window};
@@ -135,7 +135,7 @@ fn a_window_keeps_a_line_naming_a_blob_not_held() {
         None,
         &store,
         Cuts::Kept,
-        Span::Window(None),
+        None,
     )
     .unwrap();
     assert_eq!(kept.lines.len(), count, "every line kept");
@@ -147,7 +147,7 @@ fn a_window_keeps_a_line_naming_a_blob_not_held() {
         None,
         &store,
         Cuts::Ends(Cut::Unfinalized),
-        Span::Whole,
+        None,
     )
     .unwrap();
     assert!(

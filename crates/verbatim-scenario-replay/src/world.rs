@@ -11,7 +11,7 @@ use std::rc::Rc;
 use verbatim_recording::ids::{PipePlace, ThreadNo};
 use verbatim_recording::line::{Json, Kind, Sent, Typed, Unwritten};
 use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::api::{Call, ReplayedSink, WinEventSink};
+use verbatim_windows_calls::api::{Asked, Call, Registration, ReplayedSink, WinEventSink};
 use verbatim_windows_calls::object::ObjectId;
 
 use crate::judge::{As, Judge, Lack, Past, Position, must_use};
@@ -928,17 +928,42 @@ impl World {
         began
     }
 
+    /// The turn's next unused recorded call of which `is` gives something: its
+    /// index in the thread's lines, its place, and what was given.
+    fn next_call<T>(&self, is: impl Fn(&Call) -> Option<T>) -> Option<(usize, usize, T)> {
+        let unused = self.ahead().into_iter();
+        let mut unused = unused.filter(|(_, place)| !self.used.contains(place));
+        unused.find_map(|(at, place)| {
+            let Kind::Typed(Typed(recorded)) = &self.process.lines.get(place)?.kind else {
+                return None;
+            };
+            is(recorded).map(|found| (at, place, found))
+        })
+    }
+
+    /// The id that the line of the call `asked` gives, made now, holds of what
+    /// it registers: that of the turn's next unused recorded call so asked,
+    /// which [`typed`](Self::typed) then answers; none, listed as a miss,
+    /// where the turn holds none.
+    pub fn registering(&mut self, asked: &Asked) -> Option<ObjectId> {
+        let found = self.next_call(|recorded| {
+            let Call::Registration(Registration::Sink { asked: of, id }) = recorded else {
+                return None;
+            };
+            (of == asked).then_some(*id)
+        });
+        if found.is_none() {
+            self.lacks(Lack::Registration(asked.clone()));
+        }
+        found.map(|(_, _, id)| id)
+    }
+
     /// The recorded answer to the typed `call` made now: the turn's next
     /// unused recorded call equal to it; failing that, none, listed as a
     /// miss, since a call is never answered across a world input's arrival.
     pub fn typed(&mut self, call: &Call) -> Option<Json> {
-        let found = self.ahead().into_iter().find(|(_, place)| {
-            !self.used.contains(place)
-                && self.process.lines.get(*place).is_some_and(
-                    |line| matches!(&line.kind, Kind::Typed(Typed(recorded)) if recorded == call),
-                )
-        });
-        let Some((at, place)) = found else {
+        let found = self.next_call(|recorded| (recorded == call).then_some(()));
+        let Some((at, place, ())) = found else {
             self.lacks(Lack::Call(call.clone()));
             return None;
         };

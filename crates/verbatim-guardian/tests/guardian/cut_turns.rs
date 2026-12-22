@@ -17,7 +17,7 @@ use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Take};
 use verbatim_scenario_replay::recording::{Process, ReaderThread, Role, hand_of, reader_role};
 use verbatim_scenario_replay::{Options, Replayed, replay_with};
-use verbatim_windows_calls::api::{Call, ProcessCall, Registration};
+use verbatim_windows_calls::api::{Asked, Call, ProcessCall, Registration};
 
 use super::dumps::{Loaded, ask, cut, dump, load};
 use super::low::launched_after;
@@ -515,7 +515,7 @@ fn cut_at(number: u64, at: u64) -> Cut {
 fn hook_cuts(listener: &Process) -> Vec<Cut> {
     let hooks = listener.lines.iter().enumerate().filter(|(_, line)| {
         matches!(&line.kind, Kind::Typed(typed)
-            if matches!(typed.0, Call::Registration(Registration::WinEvent { .. })))
+            if matches!(typed.0, Call::Registration(Registration::Sink { asked: Asked::WinEvent { .. }, .. })))
     });
     let hooks: Vec<usize> = hooks.map(|(place, _)| place).collect();
     let chosen = [hooks.first(), hooks.get(hooks.len() / 2), hooks.last()];
@@ -574,12 +574,13 @@ fn start_cuts(outpost: &Process) -> Vec<Cut> {
     found
 }
 
-/// Readers cut where each starts: an outpost in the calls by which it holds
-/// the program it was given, the listener as it sets its hooks, and each
-/// reader inside a registration call that had a callback delivered in it.
-/// Each cut replays with no miss and no departure: the replayed thread stops
-/// where the cut took a line, no end of its reader's is made up, and a
-/// callback inside a call that never returned is delivered inside it.
+/// Readers cut at every line of their starts, to the last of three things: an
+/// outpost's calls by which it holds the program it was given, the listener's
+/// setting of its hooks, and a reader's registration call that had a callback
+/// delivered in it. Each cut replays with no miss and no departure: the
+/// replayed thread stops where the cut took a line, no end of its reader's is
+/// made up, and a callback of a call that never returned reaches its sink,
+/// inside the call or on another thread.
 ///
 /// It runs on the desktop the run was started from, the one test here that
 /// does: a callback inside a registration, such as UI Automation's focus
@@ -611,12 +612,14 @@ fn a_dump_cut_as_its_readers_start_replays() {
         made.iter().all(|made| *made > 0),
         "{made:?} cuts of programs, hooks and deliveries: was a window in front as Core started?"
     );
-    let cuts = programs
-        .into_iter()
-        .chain(hooks)
-        .chain(deliveries)
-        .collect();
-    assert_cuts_list_nothing(&folder, cuts);
+    let last = programs.iter().chain(&hooks).chain(&deliveries);
+    let last = last.map(|cut| cut.at).max().expect("a cut");
+    let loaded = load(&folder);
+    let mut times = times_of(&loaded);
+    times.retain(|at| *at <= last);
+    let (_, found) = cut_at_each(&loaded, &times);
+    let some: Vec<_> = found.iter().take(20).collect();
+    assert!(found.is_empty(), "{} listed: {some:#?}", found.len());
 }
 
 /// The dump in `folder`, cut at each of `cuts`, replays with no miss and no
@@ -645,6 +648,16 @@ fn a_run_cut_at_every_line_replays() {
     let Dumped { folder, .. } = dumped(&mut guardian, &names);
     assert_eq!(guardian.exited(), 0);
     let loaded = load(&folder);
+    let times = times_of(&loaded);
+    let ((cuts, notes), found) = cut_at_each(&loaded, &times);
+    assert!(cuts > 0 && notes > 0, "no cut inside a turn");
+    let some: Vec<_> = found.iter().take(20).collect();
+    assert!(found.is_empty(), "{} listed: {some:#?}", found.len());
+}
+
+/// The time of each line of `loaded`, a run's logs, after the first thing
+/// Core's thread took, before which there is no Core to replay.
+fn times_of(loaded: &Loaded) -> Vec<u64> {
     let core = loaded
         .part
         .logs()
@@ -652,20 +665,23 @@ fn a_run_cut_at_every_line_replays() {
     let started =
         |line: &&verbatim_recording::load::Numbered| matches!(line.line.kind, Kind::Take(_));
     let core = core.and_then(|log| log.lines.iter().find(started));
-    // Before Core's thread took anything there is no Core to replay.
     let first = core.expect("Core's thread took something").line.t;
     let lines = loaded.part.logs().flat_map(|log| &log.lines);
     let times: BTreeSet<u64> = lines
         .map(|line| line.line.t)
         .filter(|at| *at > first)
         .collect();
-    let times: Vec<u64> = times.into_iter().collect();
+    times.into_iter().collect()
+}
+
+/// Replays `loaded` cut at each of `times`: how many cuts, how many notes they
+/// listed, and each miss and departure.
+fn cut_at_each(loaded: &Loaded, times: &[u64]) -> ((usize, usize), Vec<String>) {
     let started = Instant::now();
     let workers = std::thread::available_parallelism().map_or(4, NonZeroUsize::get);
     // One in `workers` each, so that each thread has short logs and long ones.
     let ran: Vec<(usize, usize, Vec<String>)> = std::thread::scope(|scope| {
         let each = |first: usize| {
-            let (times, loaded) = (&times, &loaded);
             move || {
                 let (mut cuts, mut notes, mut found) = (0, 0, Vec::new());
                 for at in times.iter().skip(first).step_by(workers) {
@@ -686,13 +702,11 @@ fn a_run_cut_at_every_line_replays() {
     });
     let cuts: usize = ran.iter().map(|(cuts, ..)| cuts).sum();
     let notes: usize = ran.iter().map(|(_, notes, _)| notes).sum();
-    let found: Vec<&String> = ran.iter().flat_map(|(.., found)| found).collect();
+    let found: Vec<String> = ran.into_iter().flat_map(|(.., found)| found).collect();
     eprintln!(
         "{} times, {cuts} cuts replayed, {notes} notes, {:?}",
         times.len(),
         started.elapsed()
     );
-    assert!(cuts > 0 && notes > 0, "no cut inside a turn");
-    let some: Vec<_> = found.iter().take(20).collect();
-    assert!(found.is_empty(), "{} listed: {some:#?}", found.len());
+    ((cuts, notes), found)
 }
