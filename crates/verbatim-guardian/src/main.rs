@@ -206,9 +206,10 @@ fn main() -> ExitCode {
 }
 
 /// How long ago Windows created this process; `None` where it does not say.
-/// The guardian's first line gives it twice: as `main` begins, which is what
-/// Windows and a virus scanner took to load it, and once its log has started,
-/// so that a start held for seconds says which held it.
+/// The guardian's first line gives it twice: as `main` begins, before
+/// anything of Verbatim's but its label, and once its log has started, by when
+/// a Verbatim it replaces has exited. A start held for seconds so says whether
+/// it was held before `main` or after.
 fn since_created() -> Option<std::time::Duration> {
     use verbatim_process::guardian::job::{ProcessHandle, system_time};
     let created = ProcessHandle::own().and_then(|own| own.created()).ok()?;

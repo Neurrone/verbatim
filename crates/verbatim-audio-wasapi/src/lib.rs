@@ -307,7 +307,9 @@ fn open_error(context: &str, error: &windows::core::Error) -> OpenFailure {
 }
 
 /// A mixer playing through the WASAPI device: its events made here, the
-/// device made by the mixer on its audio thread ([`MixerBuilder::new`]).
+/// device made by the mixer on its audio thread ([`MixerBuilder::new`]). That
+/// thread runs at normal priority unless the caller raises it
+/// ([`MixerBuilder::on_audio_thread`]).
 ///
 /// # Errors
 ///

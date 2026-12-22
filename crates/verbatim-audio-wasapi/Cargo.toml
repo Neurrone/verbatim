@@ -9,7 +9,6 @@ license.workspace = true
 [dependencies]
 verbatim-log.workspace = true
 verbatim-audio.workspace = true
-verbatim-process.workspace = true
 verbatim-recording.workspace = true
 windows.workspace = true
 windows-core.workspace = true

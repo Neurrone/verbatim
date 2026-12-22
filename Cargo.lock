@@ -2094,7 +2094,6 @@ version = "0.1.0"
 dependencies = [
  "verbatim-audio",
  "verbatim-log",
- "verbatim-process",
  "verbatim-recording",
  "windows",
  "windows-core",

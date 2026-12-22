@@ -85,10 +85,6 @@ fn a_reopened_device_is_given_again_what_had_not_played() {
     assert_eq!(harness.device.written()[10..], [1_000.0 / 32_768.0; 6]);
 }
 
-/// A failed wait on the device, a defect, stops the mixer as at shutdown
-/// rather than spinning: the utterance not yet heard ends cancelled, a
-/// producer's next write finds the mixer stopped, and the audio thread
-/// waits no more.
 /// What the application runs on the audio thread runs there once, before the
 /// device is made, whatever device that is: a thread scheduled ahead of
 /// ordinary work is so from its first use of the device.
@@ -114,6 +110,10 @@ fn the_audio_threads_start_runs_on_it_before_its_device_is_made() {
     assert_ne!(*started, here());
 }
 
+/// A failed wait on the device, a defect, stops the mixer as at shutdown
+/// rather than spinning: the utterance not yet heard ends cancelled, a
+/// producer's next write finds the mixer stopped, and the audio thread
+/// waits no more.
 #[test]
 fn a_failed_device_wait_stops_the_mixer() {
     let mut harness = harness();
