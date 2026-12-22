@@ -521,16 +521,12 @@ fn start_recorder(
     )
 }
 
-/// The sound file the speech side's tap writes when the generation
-/// records at the `video` level, `speech-core-<pid>-<generation>.wav` in
-/// the recording's folder; none at any other level, where no tap runs.
+/// The sound file Core writes from its start, where the generation records with
+/// a video that runs.
 fn sound_file(generation: NonZeroU32, recording: &GenerationRecording) -> Option<PathBuf> {
     match recording {
         GenerationRecording::Records { folder, recorded } if recorded.taps_sound() => {
-            Some(folder.join(format!(
-                "speech-core-{}-{generation}.wav",
-                std::process::id()
-            )))
+            Some(verbatim_core_shell::speech::sound_file(folder, generation))
         }
         GenerationRecording::Records { .. } | GenerationRecording::DoesNotRecord => None,
     }

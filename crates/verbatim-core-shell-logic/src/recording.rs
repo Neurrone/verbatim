@@ -6,7 +6,8 @@
 //! A start asks the guardian first, which makes the folder. Core then begins
 //! its own copying before it tells any reader, so that no reader's log holds a
 //! message Core's lacks. A stop saves every rest first, since a rest ends its log
-//! and a reader told to stop copies no more. Core's own copying that ends early
+//! and a reader told to stop copies no more, and closes Core's sound file, which
+//! the recording process then joins to the video. Core's own copying that ends early
 //! stops the recording the same way, with nobody to answer.
 //!
 //! What the user hears of it is each function's answer: a start and a stop when
@@ -55,6 +56,8 @@ pub enum Recording<C, R> {
     Stopping {
         /// Its folder.
         folder: Utf16,
+        /// What Core's sound file lacks, once the rests are saved.
+        sound: Option<ShortLog>,
         /// Who asked; none where Core's own copying ended early, which was
         /// said then.
         #[serde(skip)]
@@ -114,8 +117,8 @@ pub const RECORDING_STOPS: &str = "Verbatim is already stopping a recording";
 
 type Reply<O> = <<O as Outside>::Parts as Parts>::Reply;
 
-/// A client asks for a recording into `folder`.
-pub(crate) fn start<O: Outside>(outside: &mut O, folder: String, reply: Reply<O>) {
+/// A client asks for a recording into `folder`, with a `video` or without.
+pub(crate) fn start<O: Outside>(outside: &mut O, folder: String, video: bool, reply: Reply<O>) {
     let recording = outside.recording();
     if !matches!(recording, Recording::Off) {
         let refused = recording.refuses();
@@ -126,7 +129,11 @@ pub(crate) fn start<O: Outside>(outside: &mut O, folder: String, reply: Reply<O>
         reply,
     };
     outside.ask_guardian(ToGuardian::StartRecording {
-        level: RecordingLevel::Detailed,
+        level: if video {
+            RecordingLevel::Video
+        } else {
+            RecordingLevel::Detailed
+        },
         folder,
     });
 }
@@ -166,7 +173,11 @@ fn stopping<O: Outside>(
     reply: Option<Reply<O>>,
 ) {
     outside.save_rests(&folder, copying);
-    *outside.recording() = Recording::Stopping { folder, reply };
+    *outside.recording() = Recording::Stopping {
+        folder,
+        sound: None,
+        reply,
+    };
 }
 
 /// The guardian answered.
@@ -185,6 +196,10 @@ pub(crate) fn guardian_answered<O: Outside>(
                 folder: folder.clone(),
                 copying,
             };
+            // Only where the video runs, by whose start the sound is placed.
+            if video == VideoOf::Running {
+                outside.record_sound(&folder);
+            }
             tell_readers(outside, &ToReader::StartRecording(folder.clone()), by);
             outside.recording_told(Some(reply), Answered::Started(folder, video));
             Some(match video {
@@ -208,9 +223,14 @@ pub(crate) fn guardian_answered<O: Outside>(
             None
         }
         (
-            Recording::Stopping { folder, reply, .. },
-            FromGuardian::RecordingStopped(Stopped::Sealed(short)),
+            Recording::Stopping {
+                folder,
+                sound,
+                reply,
+            },
+            FromGuardian::RecordingStopped(Stopped::Sealed(mut short)),
         ) => {
+            short.extend(sound);
             outside.recording_told(reply, Answered::Stopped(folder, short));
             None
         }
@@ -222,13 +242,18 @@ pub(crate) fn guardian_answered<O: Outside>(
     }
 }
 
-/// Every rest a stop saves is written or has failed: each reader and the guardian
-/// are told.
-pub(crate) fn rests_saved<O: Outside>(outside: &mut O, by: &impl Sends) -> Option<Message> {
-    let Recording::Stopping { reply, .. } = outside.recording() else {
+/// Every rest a stop saves is written or has failed, and Core's sound file is
+/// closed, lacking `lacks`: each reader and the guardian are told.
+pub(crate) fn rests_saved<O: Outside>(
+    outside: &mut O,
+    lacks: Option<ShortLog>,
+    by: &impl Sends,
+) -> Option<Message> {
+    let Recording::Stopping { reply, sound, .. } = outside.recording() else {
         outside.defect(Defect::UnaskedRests);
         return None;
     };
+    *sound = lacks;
     let said = reply.is_some().then_some(Message::RecordingStopped);
     tell_readers(outside, &ToReader::StopRecording, by);
     outside.ask_guardian(ToGuardian::StopRecording);

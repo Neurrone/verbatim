@@ -27,7 +27,7 @@ use verbatim_process::recording::start::{Build, Starting, start_over};
 use verbatim_process::signal::Signal;
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 use verbatim_protocol::peer::recording::{ShortLog, Started, Stopped, VideoOf};
-use verbatim_recording::account::{ACCOUNT, Account, LogOutcome, Logs};
+use verbatim_recording::account::{ACCOUNT, Account, LogOutcome, Logs, Skipped};
 use verbatim_recording::copying::{LOGS, Rest, stop_saved};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Apartment, ExitLine, Got};
@@ -333,11 +333,17 @@ fn sealed(recorder: &ProcessHandle, folder: &Path) -> Stopped {
         );
     }
     let exit = recorder.exit();
-    match (account(folder), exit) {
-        (Ok(account), exit) => match (account.unsealed(folder), account.logs) {
+    let account = account(folder).map(|account| {
+        let video = account.video_faults().into_iter();
+        let video = video.map(|Skipped { entry, why }| ShortLog { log: entry, why });
+        (video.collect::<Vec<_>>(), account)
+    });
+    match (account, exit) {
+        (Ok((video, account)), exit) => match (account.unsealed(folder), account.logs) {
             (Some(why), _) => Stopped::Unsealed(why),
             (None, Logs::Finished { logs, .. }) => {
-                Stopped::Sealed(logs.iter().filter_map(faulty).collect())
+                let logs = logs.iter().filter_map(faulty);
+                Stopped::Sealed(logs.chain(video).collect())
             }
             (None, _) => unsealed(folder, &format!("its recording process ended: {exit:?}")),
         },

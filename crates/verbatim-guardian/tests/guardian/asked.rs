@@ -21,6 +21,10 @@ use super::recorded::{cuts, loaded};
 use super::removed::each_form_is_missed_after_its_start;
 use super::{Guardian, Names, bound, pid_of, quit, subscribe};
 
+/// Recordings asked for with a video.
+#[path = "asked_video.rs"]
+mod video;
+
 /// What Core answers a start while a recording runs.
 const RECORDING_ALREADY: &str = "Verbatim is recording already";
 /// What it answers either request while one starts.
@@ -62,10 +66,13 @@ impl Asker {
     }
 
     fn start_of(folder: &Path) -> Request {
-        Request::StartRecording {
-            folder: folder.to_str().expect("a path of text").to_owned(),
-            video: false,
-        }
+        Self::start_with(folder, false)
+    }
+
+    /// A start in `folder`, with a `video` or without.
+    fn start_with(folder: &Path, video: bool) -> Request {
+        let folder = folder.to_str().expect("a path of text").to_owned();
+        Request::StartRecording { folder, video }
     }
 
     /// The answer to `request`.
@@ -129,7 +136,7 @@ fn of<'a>(folder: &'a Folder, log: &str) -> &'a Log {
 /// What Core says of recordings, from now on.
 fn recordings_said(names: &Names) -> Receiver<String> {
     subscribe(names, |line| {
-        line.starts_with("SpeechQueued") && line.contains("\"Recording ")
+        line.starts_with("SpeechQueued") && line.to_lowercase().contains("recording")
     })
 }
 
@@ -140,7 +147,9 @@ fn heard(said: &Receiver<String>) -> String {
 
 /// The words of the frame `line`.
 fn words(line: &str) -> String {
-    let text = line.split('"').find(|text| text.starts_with("Recording "));
+    let text = line
+        .split('"')
+        .find(|text| text.to_lowercase().contains("recording"));
     text.expect("its text").to_owned()
 }
 

@@ -97,16 +97,16 @@ pub enum VideoOf {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Stopped {
     /// The recording is sealed. Each log that ends early, was not recorded or
-    /// cannot be replayed is listed.
+    /// cannot be replayed is listed, then what its video lacks.
     Sealed(Vec<ShortLog>),
     /// It is not, or none ran, with why.
     Unsealed(String),
 }
 
-/// A log of a recording that is not whole.
+/// A log of a recording that is not whole, or its video or a sound file of that.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShortLog {
-    /// The log's name.
+    /// The log's name, or the file's.
     pub log: String,
     /// Why.
     pub why: String,

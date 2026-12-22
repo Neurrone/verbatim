@@ -110,7 +110,7 @@ Next action: the remaining steps of [recording by copying the ring](../design/re
  - [x] The format, all its changes together (badfd7e9e, 90b38d0b6).
  - [x] The cursor, the only way from the replay's answers to a line.
  - [x] The removal test, which takes each line out of a real run.
-- [ ] Recording by copying the ring ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps"): lines are written only to the ring, and a background thread copies it to files (Dickson, 2026-12-22). In this order:
+- [x] Recording by copying the ring ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps"): lines are written only to the ring, and a background thread copies it to files (Dickson, 2026-12-22). In this order:
  - [x] The copier, its file, the rest a parent saves, and the loader for both. Built: dc81beb85.
  - [x] The measurements of what the copier leaves uncopied, with that step's copier in a release build ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps").
  - [x] Every `--record` run uses it. Built: a8f6fb53e through 112527ce2.
@@ -123,7 +123,7 @@ Next action: the remaining steps of [recording by copying the ring](../design/re
    - Verbatim speaks at every start and stop of a recording, by the control plane, the GUI or a command (2026-12-21).
    - It says "Recording stopped" where a recording ends early: its copier ended, its ring overran it, or a line was lost in Core.
    - The real-use loop: adopted as the trace's rulings already make it, the trace on by default, a recording started by Dickson when he chooses, and a dump or recording becoming a test only when committed with a fix; nothing more is built for it (2026-12-21).
- - [ ] The sound tap turned on and off while the audio thread runs.
+ - [x] The sound tap turned on and off while the audio thread runs, and with it the video of a recording asked for while Verbatim runs.
 - [ ] The replay over Verbatim's recordings. `ReplayPlatform` over the raw traits is built (eab3bc553), but no scenario replays yet and replay is not in CI: of the 20 scenarios, 13 are in `crates/verbatim-scenario-replay/awaiting-recording.txt`, 4 recorded in the old format and 9 never, and 7 that crash, hang or open a menu have no recording and are not listed there.
  - [x] A crashed child's call stacks saved by Core, by the code the guardian saves Core's with ([its design](../design/crash-dumps.md); 2026-12-21), before any recording is made, its steps in this order:
   - [x] Why a child is ended: one Core has no use for leaves no dump.

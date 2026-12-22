@@ -153,11 +153,10 @@ pub enum PlaybackEvent {
 /// Receives the mixer's output as it plays (see [`MixerBuilder::tap`]).
 /// Called on the audio thread, so `played` must not lock, wait or allocate.
 pub trait AudioTap: Send {
-    /// The device has opened in `format`, on the audio thread's recovery
-    /// path, where the tap may allocate what `played` needs; `wake` is an
-    /// event of the device's kind that `played` may set.
-    fn opened(&mut self, format: DeviceFormat, wake: &Arc<dyn Signal>) {
-        let _ = (format, wake);
+    /// Whether it takes what is played now, asked a few times a pass: while it
+    /// does not, the mixer keeps nothing for it.
+    fn on(&self) -> bool {
+        true
     }
 
     /// Interleaved frames in `format` that have just played, following the

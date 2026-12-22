@@ -559,6 +559,14 @@ impl Devices for Noting {
         }
     }
 
+    fn record_sound(&self, path: std::path::PathBuf) {
+        self.note(format!("record sound to {}", path.display()));
+    }
+
+    fn close_sound(&self, closed: verbatim_audio::SoundClosed) {
+        closed(Ok(()));
+    }
+
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
         self.note(format!("show menu {at:?}"));
         MenuPosted::Taken
@@ -871,7 +879,7 @@ const fn in_a_run(item: &Item) -> bool {
         | Item::Stop(_)
         | Item::Quit
         | Item::Guardian(_)
-        | Item::RestsSaved
+        | Item::RestsSaved(_)
         | Item::RecordingBegun
         | Item::CopyingEnded
         | Item::ErrorLogged { .. } => false,
@@ -903,7 +911,11 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::Guardian(
             verbatim_protocol::peer::recording::Started::Refused("why".to_owned()).into(),
         ),
-        Item::RestsSaved,
+        Item::RestsSaved(None),
+        Item::RestsSaved(Some(verbatim_protocol::peer::recording::ShortLog {
+            log: "speech-core-1-1.wav".to_owned(),
+            why: "why".to_owned(),
+        })),
         Item::RecordingBegun,
         Item::CopyingEnded,
         Item::ErrorLogged {

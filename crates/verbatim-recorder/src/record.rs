@@ -10,6 +10,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_process::recording::args::RecordingLevel;
 use verbatim_process::recording::link::{RecorderStart, RecordingEnd, wait_end};
 use verbatim_recording::account::{By, Join};
+use verbatim_recording::video::VideoEnd;
 use verbatim_win32::token::Token;
 
 use crate::finish::{GuardianExit, Running, finalize_folder, finish, left};
@@ -98,7 +99,7 @@ pub fn run(start: RecorderStart) -> Result<(), String> {
     let finalized = finalize_folder(&folder, &GuardianExit::Held(&guardian), running)?;
     let by = By::Recorder {
         level: level.name().to_owned(),
-        capture: video_end.map(|end| format!("{end:?}")),
+        capture: video_end.map(|end| end.unwrap_or_else(VideoEnd::Failed)),
     };
     // Finishing has no bound: the video is stopped and joined and the logs
     // finalized and sealed, however long each takes.

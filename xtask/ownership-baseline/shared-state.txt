@@ -14,7 +14,12 @@ crates/verbatim-audio/src/mixer/room_waits.rs 1
 crates/verbatim-audio/src/notices.rs 4
 crates/verbatim-audio/src/silent.rs 1
 crates/verbatim-audio/src/sound.rs 1
-crates/verbatim-audio/src/wav.rs 1
+# reason: whether the tap is on, set by Core's thread and loaded by the audio
+# thread each pass, and the count of blocks it had no room for, which the
+# file's writer loads as a file starts and ends: the audio thread can take
+# or send neither as a message without a queue of its own. Each is one fact,
+# counted at the handle of both its threads.
+crates/verbatim-audio/src/wav.rs 4
 # reason: the driver and its running job take turns on one thread, and a job's
 # calls that act at once need Core's records.
 crates/verbatim-core-rewrite/src/machinery/cx.rs 1
@@ -39,6 +44,10 @@ crates/verbatim-core-shell/src/core_exit.rs 1
 # over the one record of each utterance, held for a short update or copy
 # (logging-latency design 4.4).
 crates/verbatim-core-shell/src/latency.rs 1
+# reason: what the close of the sound file told, set once by its writer's
+# thread in the token that it shares with the threads saving the rests, and
+# taken by whichever lets go of the token last.
+crates/verbatim-core-shell/src/shell/recording.rs 1
 # reason: the guardian's ring, which no parent holds for it, is shared by its
 # writers and its copier, and by the save of its rest as it quits.
 crates/verbatim-guardian/src/recording.rs 1

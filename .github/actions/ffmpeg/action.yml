@@ -1,0 +1,31 @@
+# A pinned ffmpeg release, cached by its version, which a cache miss
+# downloads and checks against its SHA-256; Chocolatey took about
+# 20 seconds a group.
+# Shared by the ci and e2e jobs of ci.yml.
+name: Install ffmpeg
+description: Puts the pinned ffmpeg release on the PATH.
+runs:
+  using: composite
+  steps:
+    - id: ffmpeg-cache
+      uses: actions/cache@v6
+      with:
+        path: ~/ffmpeg
+        key: ffmpeg-9.0.2-essentials-${{ runner.os }}-${{ runner.arch }}
+    - name: Make sure ffmpeg is installed
+      shell: pwsh
+      env:
+        CACHE_HIT: ${{ steps.ffmpeg-cache.outputs.cache-hit }}
+      run: |
+        $dir = "$env:USERPROFILE\ffmpeg"
+        if ($env:CACHE_HIT -ne 'true') {
+          $archive = "$env:RUNNER_TEMP\ffmpeg.zip"
+          Invoke-WebRequest https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip -OutFile $archive
+          $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash
+          if ($hash -ne '60F467265B1E312373DBCD92200C2618A74850F98D3D078E94296BB3FA2047BA') { throw "ffmpeg's archive has SHA-256 $hash" }
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $dir --strip-components 2 ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe
+          if ($LASTEXITCODE -ne 0) { throw "tar could not extract ffmpeg.exe" }
+        }
+        Add-Content -Path $env:GITHUB_PATH -Value $dir
+        & "$dir\ffmpeg.exe" -version | Select-Object -First 1

@@ -53,10 +53,6 @@ pub(super) enum Speech {
     },
 }
 
-/// What a recording asked for with a video is answered.
-pub(super) const VIDEO_REFUSED: &str = "a recording started while Verbatim runs cannot have a \
-     video yet: ask for one without, or start Verbatim with --record video";
-
 /// The pipe instance waiting for its client.
 pub(super) enum Accepting {
     Pending {
@@ -589,17 +585,11 @@ impl Plane {
                 connection.session = Session::Answering { to };
                 Forwarded::DumpRecorder(responder())
             }
-            Request::StartRecording { video: true, .. } => {
-                connection.send(&error(VIDEO_REFUSED));
-                return;
-            }
-            Request::StartRecording {
-                folder,
-                video: false,
-            } => {
+            Request::StartRecording { folder, video } => {
                 connection.session = Session::Answering { to };
                 Forwarded::StartRecording {
                     folder,
+                    video,
                     reply: responder(),
                 }
             }

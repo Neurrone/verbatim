@@ -230,11 +230,14 @@ logs `host request` and `host audio` with each trace id.
   while a recording is made too.
 - `start-recording FOLDER` records every process of Verbatim's into the
   folder, absent or empty, from now on, and prints its path once each process
-  that runs has been told. `--video` is refused until recording a video this
-  way is built.
+  that runs has been told. `--video` also records the screen and Verbatim's
+  sound, into `video.mp4` in the folder, for which `ffmpeg` must be on
+  Verbatim's `PATH`; a line says so where the video did not start, and the
+  recording goes on without it.
 - `stop-recording` ends the recording, waits until it is sealed, and prints
   the path of its database, then a line for each log that is not whole or that
-  no replay can start in, with why.
+  no replay can start in, and for each part of the video that is missing, with
+  why.
 - `quit` asks Verbatim to exit cleanly through the control plane, prints
   "quitting", and waits for the connection's end, which comes once
   Verbatim has written everything it sent before the quit.

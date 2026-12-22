@@ -3,7 +3,6 @@
 //! shutdown. Here the audio thread may log and allocate, since it runs only
 //! when the device opens or fails.
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -14,7 +13,7 @@ use super::run::AudioLoop;
 use super::store::{MARGIN_MS, SAMPLES};
 use super::{FORMAT_CHANGED, pack_format, record_generation, source_capacity};
 use crate::fallback::Fallback;
-use crate::{AudioDevice, AudioError, DeviceFormat, Signal};
+use crate::{AudioDevice, AudioError, DeviceFormat};
 
 /// Whether the mixer can play `format`: a source's capacity of it, with a
 /// device period's margin, fits the samples each source reserves. A
@@ -30,9 +29,9 @@ fn fits(format: DeviceFormat) -> bool {
 }
 
 /// Opens the device, or real-time silence in its place, and makes ready
-/// for its format: the mix and the tap's pending frames get their room,
-/// the tap is told, and the format is published.
-pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Arc<dyn Signal>) {
+/// for its format: the mix and the tap's pending frames get their room, and
+/// the format is published.
+pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback) {
     let (format, how) = device.open_or_silence(fits);
     if let Some(passes) = audio.passes.as_mut() {
         passes.opened(format, how);
@@ -42,11 +41,8 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
         .saturating_mul(usize::from(format.channels.get()));
     audio.mix.clear();
     audio.mix.reserve(samples);
-    audio.queue.tap_pending.clear();
+    audio.queue.keep_nothing_for_the_tap();
     audio.queue.tap_pending.reserve(samples);
-    if let Some(tap) = audio.tap.as_mut() {
-        tap.opened(format, tap_signal);
-    }
     let changed = match audio.format {
         // The first open: nothing was converted for another format.
         None => true,
@@ -86,12 +82,7 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Fallback, tap_signal: &Ar
 /// `None`: discards what was queued, rewinds every source to what had
 /// played, reports what is due, and opens the device again. Every producer
 /// waiting for room is woken, since a format change frees it all.
-pub(crate) fn recover(
-    audio: &mut AudioLoop,
-    device: &mut Fallback,
-    tap_signal: &Arc<dyn Signal>,
-    error: Option<AudioError>,
-) {
+pub(crate) fn recover(audio: &mut AudioLoop, device: &mut Fallback, error: Option<AudioError>) {
     let error =
         error.unwrap_or_else(|| AudioError::Device("the device asked to be reopened".to_owned()));
     log::warning!(Category::Audio, %error, "reopening the audio device");
@@ -99,13 +90,12 @@ pub(crate) fn recover(
     let queue = &mut audio.queue;
     queue.device = queue.device.stopped();
     queue.written = queue.played;
-    queue.tap_pending.clear();
     let played = queue.played;
     for run in &mut audio.sources {
         run.store.discarded(played, true);
     }
     audio.fire(device.has_clock(), Instant::now());
-    open(audio, device, tap_signal);
+    open(audio, device);
     audio.fire(device.has_clock(), Instant::now());
     for run in &mut audio.sources {
         let released = run.store.take_release_count();

@@ -27,7 +27,11 @@ fn folder() -> Utf16 {
 
 fn start() -> Item<Noted> {
     let folder = FOLDER.to_owned();
-    Item::Control(Control::StartRecording { folder, reply: () })
+    Item::Control(Control::StartRecording {
+        folder,
+        video: false,
+        reply: (),
+    })
 }
 
 fn stop() -> Item<Noted> {
@@ -56,6 +60,7 @@ fn states() -> [Recording<(), ()>; 4] {
         },
         Recording::Stopping {
             folder,
+            sound: None,
             reply: Some(()),
         },
     ]
@@ -65,6 +70,7 @@ fn states() -> [Recording<(), ()>; 4] {
 fn stopping_itself() -> Recording<(), ()> {
     Recording::Stopping {
         folder: folder(),
+        sound: None,
         reply: None,
     }
 }
@@ -111,7 +117,7 @@ fn a_recording_starts_with_core_and_stops_after_its_rests() {
     let (state, asked) = takes(on, stop());
     assert_eq!(state, is_stopping);
     assert_eq!(asked, ["save rests"]);
-    let (state, asked) = takes(stopping, Item::RestsSaved);
+    let (state, asked) = takes(stopping, Item::RestsSaved(None));
     assert_eq!(state, is_stopping);
     let told = ["tell StopRecording", "StopRecording"];
     assert_eq!(asked, [told[0], told[1], "say RecordingStopped"]);
@@ -126,6 +132,42 @@ fn a_recording_starts_with_core_and_stops_after_its_rests() {
     assert_eq!(asked, [format!("{:?}", Answered::Stopped(folder(), short))]);
 }
 
+/// A start with a video asks for one, and Core records its sound once it runs,
+/// after its own copying began and before it answers. A stop's answer names what
+/// the sound file lacks after what the guardian names.
+#[test]
+fn a_video_has_cores_sound_while_it_runs() {
+    let [off, starting, _, stopping] = states();
+    let video = Item::Control(Control::StartRecording {
+        folder: FOLDER.to_owned(),
+        video: true,
+        reply: (),
+    });
+    let (_, asked) = takes(off, video);
+    let request = format!("StartRecording {{ level: Video, folder: {FOLDER:?} }}");
+    assert_eq!(asked, [request]);
+
+    let running = Item::Guardian(Started::Ready(VideoOf::Running).into());
+    let (_, asked) = takes(starting, running);
+    assert_eq!(asked[..2], ["begin copying", "record sound"]);
+
+    let named = |log: &str| ShortLog {
+        log: log.to_owned(),
+        why: "cut".to_owned(),
+    };
+    let mut outside = Noting::new(ExitRead::Code(0), false);
+    outside.recording = stopping;
+    let mut take = |item| {
+        let taken = crate::items::take(&mut outside, Waking::Item(item), &reducer(), &by());
+        assert!(taken.is_ok(), "no thread is lost");
+        outside.seen()
+    };
+    take(Item::RestsSaved(Some(named("speech-core-1-1.wav"))));
+    let short = vec![named("core-1-1"), named("speech-core-1-1.wav")];
+    let answer = format!("{:?}", Answered::Stopped(folder(), short));
+    assert_eq!(take(sealed(vec![named("core-1-1")])).last(), Some(&answer));
+}
+
 /// A start says what is recorded, as a Core's launch does.
 #[test]
 fn a_start_says_what_became_of_its_video() {
@@ -137,6 +179,8 @@ fn a_start_says_what_became_of_its_video() {
         let [_, starting, ..] = states();
         let (_, asked) = takes(starting, Item::Guardian(Started::Ready(video).into()));
         assert_eq!(asked.last().map(String::as_str), Some(said));
+        let sound = asked.iter().any(|asked| asked == "record sound");
+        assert_eq!(sound, video == VideoOf::Running);
     }
 }
 
@@ -164,7 +208,7 @@ fn a_recording_that_ends_early_stops_by_itself_and_is_said_once() {
             Answered::Refused(RECORDING_STOPS.to_owned())
         )]
     );
-    let (state, asked) = takes(stopping_itself(), Item::RestsSaved);
+    let (state, asked) = takes(stopping_itself(), Item::RestsSaved(None));
     assert_eq!(state, named(&stopping_itself()));
     assert_eq!(asked, ["tell StopRecording", "StopRecording"]);
     let answers = [
@@ -234,7 +278,7 @@ fn what_nothing_asked_for_is_a_defect() {
     }
     let [off, ..] = states();
     let defect = format!("{:?}", Defect::UnaskedRests);
-    let taken = takes(off, Item::RestsSaved);
+    let taken = takes(off, Item::RestsSaved(None));
     assert_eq!(taken, ("Off".to_owned(), vec![defect]));
 }
 

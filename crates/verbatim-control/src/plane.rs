@@ -87,10 +87,12 @@ pub enum Forwarded {
     /// [`ReplyPayload::DumpRecorder`](crate::protocol::ReplyPayload::DumpRecorder)
     /// once Core's shell has written the dump.
     DumpRecorder(Responder),
-    /// [`Request::StartRecording`], without a video.
+    /// [`Request::StartRecording`].
     StartRecording {
         /// The recording's folder.
         folder: String,
+        /// Whether it has a video.
+        video: bool,
         /// Its answer.
         reply: Responder,
     },

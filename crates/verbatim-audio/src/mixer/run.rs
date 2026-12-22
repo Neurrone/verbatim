@@ -115,9 +115,10 @@ pub(crate) struct Queue {
     /// Mix positions: frames written to the device, and played.
     pub(crate) written: u64,
     pub(crate) played: u64,
-    /// For the tap: mixed frames written to the device and not yet played,
-    /// from mix position `tapped` on.
+    /// For the tap: the mixed frames from mix position `tapped` to `written`,
+    /// written to the device and not yet played.
     pub(crate) tap_pending: VecDeque<f32>,
+    pub(crate) tapped: u64,
 }
 
 impl Queue {
@@ -130,9 +131,16 @@ impl Queue {
             self.device = self.device.stopped();
         }
         self.written = self.played;
-        self.tap_pending.clear();
+        self.keep_nothing_for_the_tap();
         *queued = 0;
         ran
+    }
+
+    /// Lets go of what is kept for the tap, which gets what is written from here
+    /// on.
+    pub(crate) fn keep_nothing_for_the_tap(&mut self) {
+        self.tap_pending.clear();
+        self.tapped = self.written;
     }
 }
 
@@ -152,7 +160,6 @@ pub(crate) struct AudioLoop {
     pub(crate) clock_base: u64,
     pub(crate) mix: Vec<f32>,
     pub(crate) tap: Option<Box<dyn AudioTap>>,
-    pub(crate) tapped: u64,
     /// The underruns sent to the delivery thread; the count itself is the
     /// shared one, which only this thread writes.
     pub(crate) underruns_sent: u64,
@@ -215,10 +222,12 @@ impl AudioLoop {
                 self.end_pass();
                 return Pass::Recover(Some(error));
             }
-            if self.tap.is_some() {
-                self.queue.tap_pending.extend(self.mix.iter().copied());
-            }
             self.queue.written = self.queue.written.saturating_add(frames);
+            if self.tap.as_ref().is_some_and(|tap| tap.on()) {
+                self.queue.tap_pending.extend(self.mix.iter().copied());
+            } else {
+                self.queue.keep_nothing_for_the_tap();
+            }
             self.queue.device = Device::Running { ran_dry: false };
             self.record_pass(at, padding, frames, underrun);
         } else if self.queue.device.running() && queued == 0 {
@@ -274,8 +283,10 @@ impl AudioLoop {
             return;
         };
         let queue = &mut self.queue;
-        if queue.played > self.tapped {
-            let count = usize::try_from(queue.played.saturating_sub(self.tapped))
+        if !tap.on() {
+            queue.keep_nothing_for_the_tap();
+        } else if queue.played > queue.tapped {
+            let count = usize::try_from(queue.played.saturating_sub(queue.tapped))
                 .unwrap_or(usize::MAX)
                 .saturating_mul(usize::from(format.channels.get()));
             let count = count.min(queue.tap_pending.len());
@@ -283,7 +294,7 @@ impl AudioLoop {
                 tap.played(played, format);
             }
             queue.tap_pending.drain(..count);
-            self.tapped = queue.played;
+            queue.tapped = queue.played;
         }
     }
 

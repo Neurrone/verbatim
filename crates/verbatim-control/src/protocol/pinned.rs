@@ -139,8 +139,8 @@ fn every_request_is_pinned() {
         ],
         Request::DumpRecorder => [Request::DumpRecorder => r#""DumpRecorder""#],
         Request::StartRecording { .. } => [
-            Request::StartRecording { folder: r"C:\r".into(), video: false }
-                => r#"{"StartRecording":{"folder":"C:\\r","video":false}}"#,
+            Request::StartRecording { folder: r"C:\r".into(), video: true }
+                => r#"{"StartRecording":{"folder":"C:\\r","video":true}}"#,
         ],
         Request::StopRecording => [Request::StopRecording => r#""StopRecording""#],
         Request::Quit => [Request::Quit => r#""Quit""#],

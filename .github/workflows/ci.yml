@@ -134,6 +134,8 @@ jobs:
         if: inputs.coverage
         with:
           tool: cargo-llvm-cov@0.9.1
+      # The guardian's tests of a recording with a video run it.
+      - uses: ./.github/actions/ffmpeg
       - uses: ./.github/actions/quiet-runner
       # Environment preparation: a fresh runner's first activation of the
       # Windows speech platform takes longer than the synthesizer host's
@@ -363,31 +365,8 @@ jobs:
         run: |
           cargo test -p verbatim-e2e --test e2e --no-run
           cargo build -p xtask
-      # A pinned ffmpeg release, cached by its version, which a cache miss
-      # downloads and checks against its SHA-256; Chocolatey took about
-      # 20 seconds a group.
-      - id: ffmpeg-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/ffmpeg
-          key: ffmpeg-9.0.2-essentials-${{ runner.os }}-${{ runner.arch }}
-      - name: Make sure ffmpeg is installed
-        shell: pwsh
-        env:
-          CACHE_HIT: ${{ steps.ffmpeg-cache.outputs.cache-hit }}
-        run: |
-          $dir = "$env:USERPROFILE\ffmpeg"
-          if ($env:CACHE_HIT -ne 'true') {
-            $archive = "$env:RUNNER_TEMP\ffmpeg.zip"
-            Invoke-WebRequest https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip -OutFile $archive
-            $hash = (Get-FileHash -Algorithm SHA256 $archive).Hash
-            if ($hash -ne '60F467265B1E312373DBCD92200C2618A74850F98D3D078E94296BB3FA2047BA') { throw "ffmpeg's archive has SHA-256 $hash" }
-            New-Item -ItemType Directory -Force $dir | Out-Null
-            & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $dir --strip-components 2 ffmpeg-9.0.2-essentials_build/bin/ffmpeg.exe
-            if ($LASTEXITCODE -ne 0) { throw "tar could not extract ffmpeg.exe" }
-          }
-          Add-Content -Path $env:GITHUB_PATH -Value $dir
-          & "$dir\ffmpeg.exe" -version | Select-Object -First 1
+      # The scenarios' video.
+      - uses: ./.github/actions/ffmpeg
       # The Windows Terminal scenarios drive the harness's own portable copy
       # of Windows Terminal, at the release pinned in
       # crates/verbatim-e2e/src/windows_terminal.rs, never the runner's

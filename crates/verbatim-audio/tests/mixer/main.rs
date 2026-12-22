@@ -24,10 +24,11 @@ mod rig;
 mod room;
 mod sounds;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use verbatim_audio::{AudioTap, ClockReading, DeviceFormat, PlaybackEvent, WavRecorder};
+use verbatim_audio::{AudioTap, ClockReading, DeviceFormat, PlaybackEvent};
 use verbatim_model::{SpeechMark, UtteranceEnding};
 
 use rig::{
@@ -339,10 +340,14 @@ fn a_failure_on_an_earlier_source_rewinds_a_later_one() {
 }
 
 /// Collects what the tap is given, and wakes whoever waits on the
-/// condition variable each time it is given more.
-struct Collected(Arc<(Mutex<Vec<f32>>, Condvar)>);
+/// condition variable each time it is given more, while its flag is on.
+struct Collected(Arc<(Mutex<Vec<f32>>, Condvar)>, Arc<AtomicBool>);
 
 impl AudioTap for Collected {
+    fn on(&self) -> bool {
+        self.1.load(Ordering::SeqCst)
+    }
+
     fn played(&mut self, samples: &[f32], _format: DeviceFormat) {
         let (frames, fed) = &*self.0;
         frames.lock().unwrap().extend_from_slice(samples);
@@ -355,7 +360,10 @@ fn the_tap_gets_exactly_what_played_and_never_what_was_cut_off() {
     let tapped = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
     let mut harness = harness_on(
         ManualDevice::default(),
-        Some(Box::new(Collected(Arc::clone(&tapped)))),
+        Some(Box::new(Collected(
+            Arc::clone(&tapped),
+            Arc::new(AtomicBool::new(true)),
+        ))),
     );
     let trace = harness.speak(1, 20);
     harness.play(5);
@@ -374,6 +382,53 @@ fn the_tap_gets_exactly_what_played_and_never_what_was_cut_off() {
     drop(frames);
     harness.device.settle();
     assert_eq!(tapped.0.lock().unwrap().len(), 5);
+}
+
+/// A tap turned on gets what is written to the device from then on, and all of it
+/// as it plays: not what the device was still playing, nor anything written while
+/// it was off, which a cancel may take back from the device before it plays.
+#[test]
+fn a_tap_turned_on_gets_what_is_written_from_then_on() {
+    let tapped = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
+    let on = Arc::new(AtomicBool::new(false));
+    let tap = Collected(Arc::clone(&tapped), Arc::clone(&on));
+    let mut harness = harness_on(ManualDevice::default(), Some(Box::new(tap)));
+    let speak = |harness: &mut Harness, id: u64, levels: &[i16], written: usize| {
+        harness.register(id);
+        for &value in levels {
+            let _ = harness.lane.write(utterance(id), PCM, &samples(10, value));
+        }
+        harness.lane.finish(utterance(id));
+        harness
+            .device
+            .wait_written(written, "the device's queue is filled");
+    };
+
+    speak(&mut harness, 1, &[1_000, 2_000], 10);
+    on.store(true, Ordering::SeqCst);
+    for _ in 0..2 {
+        harness.play(5);
+        harness.device.settle();
+    }
+    let early = tapped.0.lock().unwrap().len();
+    assert_eq!(early, 0, "what was written since has yet to play");
+    harness.play(10);
+    harness.device.settle();
+    assert_frames(&tapped.0.lock().unwrap(), &[level(2_000); 10]);
+
+    on.store(false, Ordering::SeqCst);
+    speak(&mut harness, 2, &[3_000, 3_000], 30);
+    harness.play(5);
+    harness.device.settle();
+    harness.control.cancel();
+    harness.device.settle();
+    on.store(true, Ordering::SeqCst);
+    // The cancelled one had five more written, as five played.
+    speak(&mut harness, 3, &[4_000], 45);
+    harness.play(10);
+    harness.device.settle();
+    let expected = [[level(2_000); 10], [level(4_000); 10]].concat();
+    assert_frames(&tapped.0.lock().unwrap(), &expected);
 }
 
 /// Plays speech with a mark and a sound in it while an earcon plays, then
@@ -432,13 +487,13 @@ fn exercise(harness: &mut Harness, first: u64) {
 /// The audio thread allocates and frees nothing once the device is open:
 /// after a warm-up
 /// that plays everything once, 200 more passes that play speech with marks,
-/// a sound in an utterance, an earcon, a cancel, a pause and a resume, all
-/// recorded by the WAV tap, add no allocation and no free on it.
+/// a sound in an utterance, an earcon, a cancel, a pause and a resume, first
+/// with no sound file and then recorded to one that starts and stops meanwhile,
+/// add no allocation and no free on it.
 #[test]
 fn the_audio_thread_allocates_and_frees_nothing_while_it_plays() {
     let scratch = verbatim_test_temp::TempFolder::new("audio-mixer-allocates-nothing");
-    let recorder = WavRecorder::create(&scratch.join("audio.wav")).expect("the recording starts");
-    let mut harness = harness_on(ManualDevice::reserved(1 << 16), Some(Box::new(recorder)));
+    let mut harness = harness_on(ManualDevice::reserved(1 << 16), None);
 
     exercise(&mut harness, 1);
     while harness.device.waits() < 20 {
@@ -448,11 +503,24 @@ fn the_audio_thread_allocates_and_frees_nothing_while_it_plays() {
     let before = harness.device.allocations();
     let from = harness.device.waits();
 
+    let path = scratch.join("speech.wav");
     exercise(&mut harness, 10);
+    harness.sound.start(path.clone());
+    exercise(&mut harness, 20);
+    let (closed, told) = std::sync::mpsc::channel();
+    let answer = move |why| closed.send(why).expect("the test waits");
+    harness.sound.stop(Box::new(answer));
+    assert_eq!(told.recv_timeout(WAIT), Ok(Ok(())));
+    exercise(&mut harness, 30);
     while harness.device.waits() < from + 200 {
         harness.device.settle();
     }
     assert_eq!(harness.device.allocations(), before);
+    let written = std::fs::read(path).expect("the sound file");
+    assert!(
+        written[60..].iter().any(|byte| *byte != 0),
+        "it holds sound"
+    );
 
     drop(harness);
 }

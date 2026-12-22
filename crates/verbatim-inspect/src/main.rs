@@ -50,7 +50,7 @@ use verbatim_control::protocol::{
     StatusInfo,
 };
 use verbatim_model::Tenths;
-use verbatim_protocol::peer::recording::ShortLog;
+use verbatim_protocol::peer::recording::{ShortLog, VideoOf};
 use verbatim_protocol::peer::{Backwards, ProcessKey, ServedBy, Time};
 
 /// Developer inspection CLI over Verbatim's control plane.
@@ -124,13 +124,13 @@ enum Command {
     StartRecording {
         /// Its folder, absent or empty.
         folder: PathBuf,
-        /// Also record a video of the screen and Verbatim's audio, which
-        /// Verbatim refuses for now.
+        /// Also record a video of the screen and Verbatim's audio, with ffmpeg.
         #[arg(long)]
         video: bool,
     },
     /// Stop the recording that runs, and print the path of the sealed
-    /// recording, then each log of it that is not whole, with why.
+    /// recording, then each log of it, its video or a sound file of that which is
+    /// missing or not whole, with why.
     StopRecording,
     /// Ask Verbatim to exit cleanly.
     Quit,
@@ -518,7 +518,7 @@ fn start_recording(client: &mut Client, folder: &Path, video: bool) -> io::Resul
         .to_owned();
     let frame = ok_or_error(client.request(Request::StartRecording { folder, video })?)?;
     let Frame::Reply {
-        payload: ReplyPayload::RecordingStarted { folder, .. },
+        payload: ReplyPayload::RecordingStarted { folder, video },
         ..
     } = frame
     else {
@@ -527,6 +527,9 @@ fn start_recording(client: &mut Client, folder: &Path, video: bool) -> io::Resul
         )));
     };
     println!("{folder}");
+    if video == VideoOf::Failed {
+        println!("the video did not start; recording without it");
+    }
     Ok(())
 }
 

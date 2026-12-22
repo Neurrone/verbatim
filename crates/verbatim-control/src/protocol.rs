@@ -162,8 +162,9 @@ pub enum Request {
     StartRecording {
         /// Its folder: an absolute path, absent or empty.
         folder: String,
-        /// Whether to record a video of the screen and Verbatim's audio, which
-        /// is refused for now.
+        /// Whether to record a video of the screen and Verbatim's audio too.
+        /// One that does not start leaves the recording without it, as the
+        /// answer says; the answer can then take 35 seconds.
         video: bool,
     },
     /// Stops the recording that runs, however it began, and seals it. Answered
@@ -394,7 +395,8 @@ pub enum ReplyPayload {
         /// Absolute path of the sealed recording.
         path: String,
         /// Each log of it that ends early, was not recorded or cannot be
-        /// replayed.
+        /// replayed, and its video or a sound file of that which is missing or
+        /// not whole.
         short: Vec<ShortLog>,
     },
     /// Answer to [`Request::AwaitIdle`]: Core is idle.

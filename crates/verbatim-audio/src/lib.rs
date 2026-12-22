@@ -22,6 +22,7 @@
 //! - The audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes.
 //! - Everything audible, speech and sounds alike, goes through the one mixer, so each utterance and index mark is reported as heard whichever synthesizer made it.
 //! - A device that fails to open is replaced by real-time silence until a notice says an open could succeed, so playback events still arrive.
+//! - What is played is recorded to a file by a tap that a [`SoundRecorder`] turns on and off while the audio thread runs, for a recording's video. Off, it costs the audio thread an atomic load or two a pass; the file is opened, written and closed on a thread of its own.
 //! - `PcmFormat` refuses a zero sample rate or channel count where it is parsed, so no later code checks either.
 
 #![forbid(unsafe_code)]
@@ -65,7 +66,7 @@ pub use mixer::{
 pub use notices::{DeviceNotice, DeviceNotices};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::Sound;
-pub use wav::WavRecorder;
+pub use wav::{SoundClosed, SoundRecorder};
 
 /// The PCM format a synthesizer produces: signed 16-bit, interleaved, with
 /// a sample rate and at least one channel.

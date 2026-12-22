@@ -1,9 +1,11 @@
 //! The devices Core's effects reach: the keyboard hook, speech, the menu and
 //! the control plane, attached or left out.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use verbatim_audio::SoundClosed;
 use verbatim_control::plane::PlaneInbox;
 use verbatim_core_rewrite::IdleAnswer;
 use verbatim_gui::MenuHandle;
@@ -82,6 +84,12 @@ pub trait Devices {
 
     /// Waits until the exit sound `farewell` has been heard, or `until`.
     fn heard(&mut self, farewell: Self::Farewell, until: Instant) -> Heard;
+
+    /// Records what is played from now on to `path`, a new sound file.
+    fn record_sound(&self, path: PathBuf);
+
+    /// Closes that file, if one is written, and tells `closed` then.
+    fn close_sound(&self, closed: SoundClosed);
 
     /// Asks the GUI to pop Verbatim's menu, as `at` says.
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
@@ -328,6 +336,14 @@ impl Devices for Attached {
         }
     }
 
+    fn record_sound(&self, path: PathBuf) {
+        self.speech.sound().start(path);
+    }
+
+    fn close_sound(&self, closed: SoundClosed) {
+        self.speech.sound().stop(closed);
+    }
+
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
         self.menu.show(at)
     }
@@ -416,6 +432,13 @@ impl Devices for Detached {
 
     fn heard(&mut self, (): (), _: Instant) -> Heard {
         Heard::Heard
+    }
+
+    /// With no speech, nothing is played.
+    fn record_sound(&self, _: PathBuf) {}
+
+    fn close_sound(&self, closed: SoundClosed) {
+        closed(Ok(()));
     }
 
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {

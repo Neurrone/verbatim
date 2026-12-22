@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use verbatim_audio::{
     AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, DeviceFormat, DeviceNotices,
-    Lane, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, Published, SourceControl, SpeechLane,
-    Waker,
+    Lane, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, Published, SoundRecorder, SourceControl,
+    SpeechLane, Waker,
 };
 use verbatim_model::{Origin, TraceId, UtteranceEnding, UtteranceId};
 
@@ -405,6 +405,9 @@ pub(super) struct Harness {
     pub(super) probe: SpeechLane,
     pub(super) probed: Receiver<UtteranceId>,
     probes: u64,
+    /// What records the played sound to a file: the mixer's tap, unless the test
+    /// gave one of its own.
+    pub(super) sound: SoundRecorder,
     pub(super) mixer: Mixer,
 }
 
@@ -466,6 +469,9 @@ pub(super) fn harness_recorded(
         }))
         .expect("a source");
     let probe = builder.speech_lane(probe_source);
+    let sound = builder
+        .record_sound(|_| 7)
+        .expect("the sound file's thread");
     if let Some(tap) = tap {
         builder.tap(tap);
     }
@@ -482,6 +488,7 @@ pub(super) fn harness_recorded(
         probe,
         probed,
         probes: 0,
+        sound,
         mixer,
     }
 }

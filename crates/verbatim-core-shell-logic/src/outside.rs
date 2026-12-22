@@ -228,9 +228,14 @@ pub trait Outside {
     /// posts [`Item::RecordingBegun`] first.
     fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> Self::Copying;
 
+    /// Records what Core plays from now on to its sound file in `folder`, for the
+    /// recording's video.
+    fn record_sound(&mut self, folder: &Utf16);
+
     /// Saves, away from Core's thread, the rest of Core's log, whose `copying`
-    /// ends there and then, and of each reader's, ending each;
-    /// [`Item::RestsSaved`] comes then, whatever fails.
+    /// ends there and then, and of each reader's, ending each, and closes Core's
+    /// sound file, if it writes one; [`Item::RestsSaved`] comes then, whatever
+    /// fails.
     fn save_rests(&mut self, folder: &Utf16, copying: Self::Copying);
 
     /// Answers a request about a recording; one that ended early, which nobody

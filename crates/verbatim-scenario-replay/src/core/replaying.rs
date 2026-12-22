@@ -397,6 +397,9 @@ impl Outside for Replaying {
     /// recorded.
     fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) {}
 
+    /// A replayed Core plays nothing.
+    fn record_sound(&mut self, _: &Utf16) {}
+
     /// Their end comes as recorded.
     fn save_rests(&mut self, _: &Utf16, (): ()) {}
 

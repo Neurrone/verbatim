@@ -38,6 +38,12 @@ const NAMED: [(&str, Extra); 5] = [
     ("video-join.log", Extra::JoinLog),
 ];
 
+/// The name of the sound file of the Core whose log is `core`.
+#[must_use]
+pub fn sound_file(core: LogId) -> String {
+    format!("speech-{core}.wav")
+}
+
 impl Extra {
     /// The extra file named `name`; none for any other name.
     #[must_use]

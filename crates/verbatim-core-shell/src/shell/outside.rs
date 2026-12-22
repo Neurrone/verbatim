@@ -222,6 +222,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.begin(folder, by)
     }
 
+    fn record_sound(&mut self, folder: &Utf16) {
+        self.devices.record_sound(self.sound_in(folder));
+    }
+
     fn save_rests(&mut self, folder: &Utf16, copying: Option<OwnCopying>) {
         self.save(folder, copying);
     }

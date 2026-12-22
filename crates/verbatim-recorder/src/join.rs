@@ -10,7 +10,7 @@ use std::process::Stdio;
 use verbatim_model::Tenths;
 use verbatim_recording::account::{Join, Skipped};
 use verbatim_recording::extra::Extra;
-use verbatim_recording::video::Video;
+use verbatim_recording::video::{Video, VideoEnd};
 use verbatim_recording_db::{SealedFolder, Unsealed, VideoReadError};
 
 use crate::ffmpeg::Ffmpeg;
@@ -69,9 +69,12 @@ const JOINED: &str = "video.mp4";
 /// to join, the outcome.
 fn start_of(video: Result<Option<Video>, VideoReadError>) -> Result<u64, Join> {
     match video {
-        Ok(Some(video)) => video
-            .start()
-            .ok_or_else(|| Join::NoVideo(format!("the video never started: {:?}", video.end()))),
+        Ok(Some(video)) => video.start().ok_or_else(|| {
+            Join::NoVideo(match video.end() {
+                Some(VideoEnd::NotStarted(why)) => format!("it did not start: {why}"),
+                other => format!("it did not start: {other:?}"),
+            })
+        }),
         Ok(None) => Err(Join::NoVideo(
             "the folder holds no video's lines".to_owned(),
         )),
@@ -142,8 +145,8 @@ pub fn join(folder: &Unsealed) -> Join {
             .map_err(|error| error.to_string())
             .and_then(|bytes| sound(&path, &bytes))
         {
-            // Core's mixer opens after the video's start, which comes
-            // before `ready`; a sound that starts earlier cannot be placed.
+            // Core records its sound once the guardian has read that the video
+            // runs; a sound that starts earlier cannot be placed.
             Ok(found) if found.start < start => skipped.push(Skipped {
                 entry: name.to_owned(),
                 why: starts_before(found.start, start),

@@ -508,6 +508,8 @@ impl Outside for Commits {
 
     fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) {}
 
+    fn record_sound(&mut self, _: &Utf16) {}
+
     fn save_rests(&mut self, _: &Utf16, (): ()) {}
 
     fn recording_told(&mut self, _: Option<()>, _: Answered) {}

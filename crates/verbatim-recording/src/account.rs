@@ -8,6 +8,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::ids::LogId;
+use crate::video::VideoEnd;
 
 /// The account's file in the recording's folder.
 pub const ACCOUNT: &str = "recorder.jsonl";
@@ -33,7 +34,7 @@ pub enum By {
         /// The level's name.
         level: String,
         /// How the capture ended.
-        capture: Option<String>,
+        capture: Option<VideoEnd>,
     },
     /// The finalize command.
     FinalizeCommand,
@@ -220,6 +221,34 @@ impl Account {
         }
     }
 
+    /// What the video lacks, each under a file's name: the video, where it did not
+    /// start, ended early or was not joined, and each sound file not in it.
+    #[must_use]
+    pub fn video_faults(&self) -> Vec<Skipped> {
+        let video = |why: String| Skipped {
+            entry: "video.mp4".to_owned(),
+            why,
+        };
+        let mut faults = Vec::new();
+        if let By::Recorder {
+            capture: Some(VideoEnd::Failed(why)),
+            ..
+        } = &self.by
+        {
+            faults.push(video(format!("it ends early: {why}")));
+        }
+        match &self.video {
+            Join::Joined { skipped, .. } => faults.extend(skipped.iter().cloned()),
+            Join::Failed { why, skipped } => {
+                faults.push(video(format!("it was not joined with its sound: {why}")));
+                faults.extend(skipped.iter().cloned());
+            }
+            Join::NoVideo(why) => faults.push(video(why.clone())),
+            Join::JoinedBefore | Join::NotAtThisLevel => {}
+        }
+        faults
+    }
+
     /// What went wrong, for a checker: each log's fault ([`LogOutcome::fault`]), each begun later than the recording, a seal
     /// that failed, a file left over and, at `video`, a join that failed or joined no sound.
     #[must_use]
@@ -287,8 +316,9 @@ impl Account {
 
 #[cfg(test)]
 mod tests {
-    use super::{Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed};
+    use super::{Account, By, Join, LeftOver, LogOutcome, Logs, Outcome, Seal, Sealed, Skipped};
     use crate::ids::LogId;
+    use crate::video::VideoEnd;
 
     fn account(outcome: Outcome, seal: Seal, video: Join) -> Account {
         Account {
@@ -301,6 +331,58 @@ mod tests {
                 seal,
             },
             video,
+        }
+    }
+
+    /// A video that ended early, was not joined or never started, and each sound
+    /// file left out, is named; one joined whole, and none asked for, is not.
+    #[test]
+    fn the_account_names_what_the_video_lacks() {
+        let skipped = || Skipped {
+            entry: "speech-core-1-1.wav".to_owned(),
+            why: "it holds no audio".to_owned(),
+        };
+        let joined = |skipped| Join::Joined { joined: 1, skipped };
+        let why = || "why".to_owned();
+        let failed = Join::Failed {
+            why: why(),
+            skipped: vec![skipped()],
+        };
+        let early = VideoEnd::Failed(why());
+        let sound = "speech-core-1-1.wav: it holds no audio";
+        for (capture, join, named) in [
+            (None, Join::NotAtThisLevel, vec![]),
+            (Some(VideoEnd::Closed), joined(Vec::new()), vec![]),
+            (Some(VideoEnd::Closed), joined(vec![skipped()]), vec![sound]),
+            (
+                Some(early),
+                joined(Vec::new()),
+                vec!["video.mp4: it ends early: why"],
+            ),
+            (
+                Some(VideoEnd::Closed),
+                failed,
+                vec!["video.mp4: it was not joined with its sound: why", sound],
+            ),
+            (
+                Some(VideoEnd::NotStarted(why())),
+                Join::NoVideo(why()),
+                vec!["video.mp4: why"],
+            ),
+        ] {
+            let account = Account {
+                by: By::Recorder {
+                    level: "video".to_owned(),
+                    capture,
+                },
+                logs: Logs::Failed(why()),
+                video: join,
+            };
+            let faults = account.video_faults().into_iter();
+            let faults: Vec<_> = faults
+                .map(|each| format!("{}: {}", each.entry, each.why))
+                .collect();
+            assert_eq!(faults, named);
         }
     }
 

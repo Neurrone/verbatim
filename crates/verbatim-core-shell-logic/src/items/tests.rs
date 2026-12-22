@@ -380,6 +380,10 @@ impl Outside for Noting {
         self.see(format_args!("begin copying"));
     }
 
+    fn record_sound(&mut self, _: &Utf16) {
+        self.see(format_args!("record sound"));
+    }
+
     fn save_rests(&mut self, _: &Utf16, (): ()) {
         self.see(format_args!("save rests"));
     }

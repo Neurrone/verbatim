@@ -58,11 +58,15 @@ for any other version.
   start names an absolute folder, absent or empty, and is answered with
   `RecordingStarted` once Core records and every running reader has been told.
   It is refused, with why, while another recording runs, starts or stops,
-  where the folder cannot be used or the recording process does not start, and
-  where it asks for `video`, which is not built. A stop is answered with
-  `RecordingStopped` once the recording is sealed, however long that takes:
-  its database's path, and each log that ends early, was not recorded or
-  cannot be replayed, with why. It is refused while no recording runs, and
+  and where the folder cannot be used or the recording process does not start.
+  With `video`, the screen and Verbatim's sound are recorded too, into
+  `video.mp4` beside the database, by the `ffmpeg` on Verbatim's `PATH`. The
+  answer then waits for the video's start, up to 35 seconds, and says whether it
+  runs: one that does not start leaves the recording without it. A stop is
+  answered with `RecordingStopped` once the recording is sealed, however long
+  that takes: its database's path, and each log that ends early, was not
+  recorded or cannot be replayed, with why, then in the same form, under a
+  file's name, what its video or the sound of that lacks. It is refused while no recording runs, and
   while one starts: that recording goes on, and can be stopped once its start
   is answered. A stop whose recording was not sealed is an error that says what
   to do; the recording has ended all the same. A start is answered even where

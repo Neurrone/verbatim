@@ -10,20 +10,24 @@
 //! progress is told by the ids Core holds
 //! (`verbatim_speech::SpeechManager::say_as`).
 
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::json;
-use verbatim_audio::{MixerBuilder, Sound, WavRecorder};
+use verbatim_audio::{MixerBuilder, Sound, SoundRecorder};
 use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
+use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run as clock;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::Time;
+use verbatim_recording::extra;
+use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Carrier, Hands, Observed, Recorder, SpeechLines as _, carrier};
 use verbatim_windows_calls::api::FilesApi;
@@ -49,6 +53,13 @@ use crate::shell::{Item, OutsideInbox};
 /// The synthesizer host beside Core's executable, which runs every native
 /// synthesizer (decision D18).
 const SYNTH_HOST_EXE: &str = "verbatim-synth-host.exe";
+
+/// The sound file of this Core, of `generation`, in a recording's `folder`.
+#[must_use]
+pub fn sound_file(folder: &Path, generation: NonZeroU32) -> PathBuf {
+    let pid = this_process().into();
+    folder.join(extra::sound_file(LogId::Core { pid, generation }))
+}
 
 /// What speech is started with, read from the settings at start.
 pub struct SpeechStart {
@@ -128,6 +139,8 @@ pub struct Speech {
     manager: SpeechManager,
     token: SpeakToken,
     _settings_lane: verbatim_audio::Lane,
+    /// Records what is played, for a recording's video.
+    sound: SoundRecorder,
     /// The latency ledger, which the speech callbacks complete.
     ledger: Arc<Ledger>,
 }
@@ -198,20 +211,10 @@ impl Speech {
                 MixerBuilder::silent()
             }
         };
-        // Records everything played, as heard, for the recording's video,
-        // its start read on the
-        // run's clock as the device first opens; a file that cannot be made
-        // is logged, and the join names the missing sound.
         mixer.record(recorder, |at| placed(at, "an audio pass").0);
-        if let Some(path) = record {
-            match WavRecorder::stamped(&path, || clock::ToldAt::now().micros()) {
-                Ok(recorder) => mixer.tap(Box::new(recorder)),
-                Err(error) => log::warning!(
-                    Category::Speech,
-                    %error, ?path, "the audio cannot be recorded"
-                ),
-            }
-        }
+        let sound = mixer
+            .record_sound(|at| placed(at, "a sound file's start").0)
+            .map_err(std::io::Error::other)?;
         // The mixer's delivery thread only moves messages, so it runs
         // raised (`verbatim_process::scheduling`).
         mixer.on_delivery_thread(Box::new(|| {
@@ -236,6 +239,10 @@ impl Speech {
             ),
         })
         .map_err(std::io::Error::other)?;
+        // The device has opened and nothing has played.
+        if let Some(path) = record {
+            sound.start(path);
+        }
         let host = manager.settings_host();
         let synthesizer = SynthName::new(move || host.active_synthesizer().id.0);
         // A plane gone means the process is ending.
@@ -244,8 +251,14 @@ impl Speech {
             manager,
             token,
             _settings_lane: settings_lane,
+            sound,
             ledger,
         })
+    }
+
+    /// What records the sound played to a file.
+    pub const fn sound(&self) -> &SoundRecorder {
+        &self.sound
     }
 
     /// Carries out one of Core's speech effects, the line of what it hands

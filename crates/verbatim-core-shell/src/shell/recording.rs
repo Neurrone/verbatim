@@ -5,8 +5,8 @@
 
 use std::convert::Infallible;
 use std::io;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 
 use verbatim_control::plane::{Answer, Responder};
 use verbatim_control::protocol::ReplyPayload;
@@ -18,7 +18,7 @@ use verbatim_live::core_shell::door::link::{
 };
 use verbatim_live::core_shell::door::recording::CoreEnd;
 use verbatim_log::{self as log, Category};
-use verbatim_protocol::peer::recording::{FromGuardian, Started, Stopped, ToGuardian};
+use verbatim_protocol::peer::recording::{FromGuardian, ShortLog, Started, Stopped, ToGuardian};
 use verbatim_recording::load::DATABASE;
 use verbatim_recording::recorder::{Hands, Recorder};
 use verbatim_windows_calls::json::Body;
@@ -26,6 +26,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::to_core::{Item, OutsideInbox, ToCore};
 use super::{CoreShell, Devices};
+use crate::speech::sound_file;
 use crate::windows::Windows;
 
 /// Whether Core records, with its own copying: none where Core is not traced, or
@@ -198,14 +199,25 @@ impl Guardian {
     }
 }
 
-/// Held by each rest a stop saves: the last one's drop says that every one is
-/// written or has failed.
-struct Saving(OutsideInbox);
+/// Held by each rest a stop saves, and by the close of Core's sound file: the last
+/// one's drop says that every one is written or has failed.
+struct Saving {
+    inbox: OutsideInbox,
+    /// Core's sound file, whether or not one is written.
+    file: PathBuf,
+    /// What its close told; none where its writer ended without closing it.
+    sound: OnceLock<Result<(), String>>,
+}
 
 impl Drop for Saving {
     fn drop(&mut self) {
+        let told = self.sound.take();
+        let told = told.unwrap_or_else(|| Err("what writes it had ended".to_owned()));
+        let name = self.file.file_name().unwrap_or_default();
+        let log = name.to_string_lossy().into_owned();
+        let lacks = told.err().map(|why| ShortLog { log, why });
         // Refused only as the process ends.
-        let _ = self.0.send(Item::RestsSaved);
+        let _ = self.inbox.send(Item::RestsSaved(lacks));
     }
 }
 
@@ -242,7 +254,7 @@ pub(super) fn answer(reply: Option<Responder>, answered: Answered) {
 }
 
 /// The path of a recording's folder.
-fn path(folder: &Utf16) -> std::path::PathBuf {
+fn path(folder: &Utf16) -> PathBuf {
     folder.path().unwrap_or_default()
 }
 
@@ -283,10 +295,24 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         Some(OwnCopying(Own::Copies { copier, broken }))
     }
 
-    /// Core's own first, whose `copying` ends there, then each reader's, those
-    /// closing among them.
+    /// Core's sound file in `folder`.
+    pub(super) fn sound_in(&self, folder: &Utf16) -> PathBuf {
+        sound_file(&path(folder), self.launcher.generation())
+    }
+
+    /// The sound file is closed, and Core's own rest saved first, whose `copying`
+    /// ends there, then each reader's, those closing among them.
     pub(super) fn save(&mut self, folder: &Utf16, copying: Option<OwnCopying>) {
-        let saving = Arc::new(Saving(self.inbox.outside()));
+        let saving = Arc::new(Saving {
+            inbox: self.inbox.outside(),
+            file: self.sound_in(folder),
+            sound: OnceLock::new(),
+        });
+        let sound = Arc::clone(&saving);
+        self.devices.close_sound(Box::new(move |told| {
+            // Told once.
+            let _ = sound.sound.set(told);
+        }));
         let folder: Arc<Path> = path(folder).into();
         let readers = self.table.each(None, |child: &Kept| child.ring.clone());
         let logs: Vec<_> = self

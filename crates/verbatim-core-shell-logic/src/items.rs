@@ -106,7 +106,7 @@ fn item_taken<O: Outside, D: Steps>(
             quit(outside, Leaving::Quit)
         }
         Item::Guardian(answer) => said(recording::guardian_answered(outside, answer, by)),
-        Item::RestsSaved => said(recording::rests_saved(outside, by)),
+        Item::RestsSaved(sound) => said(recording::rests_saved(outside, sound, by)),
         Item::CopyingEnded => said(recording::copying_ended(outside)),
         // Its taking is what makes Core's first checkpoint due.
         Item::RecordingBegun => Vec::new(),
@@ -201,8 +201,12 @@ fn controlled<O: Outside, D: Steps>(
             outside.dump(reply);
             Vec::new()
         }
-        Control::StartRecording { folder, reply } => {
-            recording::start(outside, folder, reply);
+        Control::StartRecording {
+            folder,
+            video,
+            reply,
+        } => {
+            recording::start(outside, folder, video, reply);
             Vec::new()
         }
         Control::StopRecording(reply) => {

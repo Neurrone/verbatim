@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber, SpeechProgress};
 use verbatim_input::FromHook;
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::recording::FromGuardian;
+use verbatim_protocol::peer::recording::{FromGuardian, ShortLog};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, UndecodedFrame};
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -99,8 +99,9 @@ pub enum Item<P: Parts> {
     Quit,
     /// The guardian answered a request of Core's about a recording, or cannot.
     Guardian(FromGuardian),
-    /// Each rest a recording's stop saves is written or has failed.
-    RestsSaved,
+    /// Each rest a recording's stop saves is written or has failed, and Core's
+    /// sound file is closed: what that lacks, if anything.
+    RestsSaved(Option<ShortLog>),
     /// Core's copying began in this run: posted by Core's thread to itself
     /// behind all that waits, and taking it makes the first checkpoint due.
     RecordingBegun,
@@ -134,7 +135,7 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
             | Self::ReleaseHeldKeys(_)
             | Self::Quit
             | Self::Guardian(_)
-            | Self::RestsSaved
+            | Self::RestsSaved(_)
             | Self::RecordingBegun
             | Self::CopyingEnded
             | Self::ErrorLogged { .. } => verbatim_windows_calls::api::route::Route::CoreInbox,
@@ -200,6 +201,8 @@ pub enum Control<R> {
     StartRecording {
         /// The recording's folder.
         folder: String,
+        /// Whether it has a video.
+        video: bool,
         /// Its answer.
         #[serde(skip)]
         reply: R,

@@ -19,7 +19,9 @@ use super::{
     SourceControl, SourceKey, SourceShared, delivery, passes, records, recover,
 };
 use crate::fallback::Fallback;
-use crate::{AudioDevice, AudioError, DeviceEvents, Signal, SilentDevice, SilentWake};
+use crate::{
+    AudioDevice, AudioError, DeviceEvents, Signal, SilentDevice, SilentWake, SoundRecorder, wav,
+};
 
 /// Builds the mixer: its sources, each thread's lane and the speech queue
 /// thread's control, all made before the audio thread starts.
@@ -28,7 +30,7 @@ pub struct MixerBuilder {
     make: MakeDevice,
     pub(super) shared: Arc<Shared>,
     pub(super) sources: Vec<BuiltSource>,
-    tap: Option<Box<dyn AudioTap>>,
+    pub(super) tap: Option<Box<dyn AudioTap>>,
     on_delivery_thread: Option<Box<dyn FnOnce() + Send>>,
     /// The ring of the audio thread's records, while the run is recorded.
     recording: Option<(passes::Passes, passes::PassWriter)>,
@@ -184,6 +186,25 @@ impl MixerBuilder {
         self.tap = Some(tap);
     }
 
+    /// Makes the tap that records what is played to a file while what this gives
+    /// turns it on, its times placed on the run's clock with `clock`, in
+    /// microseconds, with the thread that writes the file.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError::Device`] when its event cannot be made or its thread cannot
+    /// start.
+    pub fn record_sound(&mut self, clock: fn(Instant) -> u64) -> Result<SoundRecorder, AudioError> {
+        let shared = Arc::clone(&self.shared);
+        let format = Box::new(move || shared.format());
+        let (tap, recorder) =
+            wav::sound(self.events.signal()?, format, clock).map_err(|error| {
+                AudioError::Device(format!("start the sound file's thread: {error}"))
+            })?;
+        self.tap(Box::new(tap));
+        Ok(recorder)
+    }
+
     /// Runs `start` on the delivery thread before it delivers anything:
     /// for the application to raise its priority, since it only moves
     /// messages.
@@ -212,7 +233,6 @@ impl MixerBuilder {
         let (passes, writer) = recording.unzip();
         let (out, ring) = RingBuffer::new(OUTBOUND);
         let delivery = events.signal()?;
-        let tap_signal = events.signal()?;
         let listeners: Vec<PlaybackListener> = sources
             .iter()
             .map(|source| Arc::clone(&source.listener))
@@ -238,9 +258,9 @@ impl MixerBuilder {
             .spawn(move || {
                 let mut audio = audio;
                 let mut device = Fallback::new(make());
-                recover::open(&mut audio, &mut device, &tap_signal);
+                recover::open(&mut audio, &mut device);
                 let _ = opened_tx.send(());
-                audio_thread(audio, &mut device, &tap_signal);
+                audio_thread(audio, &mut device);
                 // The outbound ring's producer has gone with the loop: the
                 // delivery thread, woken, finds it abandoned and ends.
                 delivery.set();
@@ -297,11 +317,11 @@ pub(super) fn audio_loop(
             written: 0,
             played: 0,
             tap_pending: std::collections::VecDeque::new(),
+            tapped: 0,
         },
         clock_base: 0,
         mix: Vec::new(),
         tap,
-        tapped: 0,
         underruns_sent: 0,
         sent: false,
         passes: None,
@@ -312,7 +332,7 @@ pub(super) fn audio_loop(
 /// recovery path when the device fails, and shutdown. A failed wait, which
 /// only an event handle that is not live causes, is logged as a defect and
 /// stops the mixer as at shutdown, rather than spinning.
-fn audio_thread(mut audio: AudioLoop, device: &mut Fallback, tap_signal: &Arc<dyn Signal>) {
+fn audio_thread(mut audio: AudioLoop, device: &mut Fallback) {
     loop {
         match audio.pass(device) {
             Pass::Wait(timeout) => {
@@ -324,7 +344,7 @@ fn audio_thread(mut audio: AudioLoop, device: &mut Fallback, tap_signal: &Arc<dy
                     return;
                 }
             }
-            Pass::Recover(error) => recover::recover(&mut audio, device, tap_signal, error),
+            Pass::Recover(error) => recover::recover(&mut audio, device, error),
             Pass::Shutdown => {
                 recover::shut_down(&mut audio, device);
                 return;
