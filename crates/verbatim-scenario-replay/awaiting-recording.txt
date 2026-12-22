@@ -6,21 +6,6 @@
 # recorded. A line is the scenario's name, a colon and why it waits; one that
 # begins with # is a comment.
 #
-# Everything it uses is built, and it is not recorded yet:
-alt_menu_in_notepad: not recorded yet
-crash_in_notepad: not recorded yet
-dialog_in_notepad: not recorded yet
-explorer_focus: not recorded yet
-hang_in_notepad: not recorded yet
-notepad_caret: not recorded yet
-panic_core_in_notepad: not recorded yet
-panic_hook_in_notepad: not recorded yet
-panic_thread_in_notepad: not recorded yet
-quit_with_the_verbatim_menu_open: not recorded yet
-readers_crash_in_notepad: not recorded yet
-switching_windows: not recorded yet
-text_box_caret: not recorded yet
-verbatim_menu_exit: not recorded yet
 # It uses features not built yet:
 fast_keys_in_notepad: needs the review commands and the typed character echo (docs/roadmap/review.md)
 review_word: needs the review commands (docs/roadmap/review.md)
