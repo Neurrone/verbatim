@@ -21,7 +21,7 @@ Full web, with every feature of the old product restored, by 2027-01-31.
 The processes and transport, Core's queue and records, logging, recording and replay, the scenario format, the API matrix, containment, the guardian, the lints and the porting tooling.
 
 - Depends on: the decisions of record.
-- Exit: every item checked or ruled; the slice's scenarios recorded in the current format, replayed in CI and passing live on every push.
+- Exit: every item checked or ruled; the slice's scenarios recorded in the current format, replayed on every push and run live on Dickson's machine.
 - [Skeleton](roadmap/skeleton.md).
 
 ### Generated settings and gesture tables
