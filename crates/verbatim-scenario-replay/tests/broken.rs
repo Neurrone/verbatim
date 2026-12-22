@@ -1,281 +1,168 @@
-//! Each of the replay's checks, shown failing on a copy of a committed
-//! recording broken in the test, and holding on the recording as it was made. Each is
-//! ignored until the scenarios are recorded in the current format, a sealed
-//! `recording.sqlite` of compact lines.
+//! A committed recording, one of its lines changed in the test, replays
+//! otherwise than it says: a read's answer, a held key as Core sends it, what
+//! speech reached of an utterance that was cut, and a caret that was seen to
+//! move. Each case first holds that the recording as it was made replays the
+//! same.
+//!
+//! A line taken out is the removal test's
+//! (`crates/verbatim-guardian/tests/guardian/removed.rs`), and lines out of
+//! their place are the loader's (`crates/verbatim-recording/src/tests`).
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::string_slice,
-    clippy::unwrap_used
-)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::LazyLock;
 
-use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Line, header_text};
-use verbatim_recording::load::{Folder, load_sealed_log, sealed_header};
-use verbatim_recording::recorder::hash_of;
-use verbatim_scenario_replay::checks::Base;
-use verbatim_scenario_replay::parts::{Part, split};
+use verbatim_recording::line::{Kind, Line};
+use verbatim_recording::load::{Folder, load_sealed_log};
+use verbatim_scenario_replay::parts::split;
+use verbatim_scenario_replay::replay;
 use verbatim_scenario_replay::report::{Verdict, verdict};
-use verbatim_scenario_replay::{Replayed, replay};
 
-/// The sealed database of the scenario in `folder`, under the rewrite's
-/// features, loaded.
-fn sealed(folder: &str) -> Folder {
+/// The recording of the scenario `name`, under the rewrite's features.
+fn recording(name: &str) -> Folder {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../verbatim-core-rewrite/src/features")
-        .join(folder)
+        .join(name)
         .join(verbatim_recording_db::DATABASE);
     verbatim_recording_db::load(&path).expect("the committed recording loads")
 }
 
-/// The recording `folder` as lines of text, its header first, so that a
-/// test breaks a line as it would read it.
-fn text_of(folder: &Folder) -> String {
-    let mut text = header_text(&folder.logs[0].header).expect("the header");
-    for log in &folder.logs {
-        for numbered in &log.lines {
-            text.push_str(&numbered.line.text().expect("a line"));
-        }
-    }
-    text
-}
-
-/// Notepad's Open dialog, whose held Tab stops at its Cancel button,
-/// recorded on the rewrite.
-static SEALED: LazyLock<Folder> = LazyLock::new(|| sealed("focus/scenarios/dialog_in_notepad"));
-
-/// [`SEALED`] as text.
-static RECORDING: LazyLock<String> = LazyLock::new(|| text_of(&SEALED));
-
-/// Replays `text`, the lines of `folder` as [`text_of`] gives them, each
-/// log loaded by the loader's rules, its blobs the database's and
-/// `added`.
-fn replay_of(folder: &Folder, text: &str, added: &[Vec<u8>]) -> Result<Replayed, String> {
-    let mut blobs: BTreeMap<Hash, Vec<u8>> = folder
-        .logs
-        .iter()
-        .flat_map(|log| log.blobs.iter())
-        .map(|(hash, bytes)| (*hash, bytes.to_vec()))
-        .collect();
-    blobs.extend(added.iter().map(|bytes| (hash_of(bytes), bytes.clone())));
-    let mut lines = text.split('\n').filter(|line| !line.is_empty());
-    let header = sealed_header(lines.next().ok_or("no header")?.as_bytes())
-        .map_err(|error| error.to_string())?;
-    let mut by_log: BTreeMap<LogId, Vec<Line>> = BTreeMap::new();
-    for text in lines {
-        let line: Line = serde_json::from_str(text).map_err(|error| error.to_string())?;
-        by_log.entry(line.p).or_default().push(line);
-    }
-    let logs = by_log
-        .into_iter()
-        .map(|(id, lines)| load_sealed_log(id, header.clone(), None, lines, &blobs))
-        .collect::<Result<_, _>>()
-        .map_err(|error| error.to_string())?;
-    replay(part_of(Folder { logs })).map_err(|error| error.to_string())
-}
-
-/// The one Core's part of `folder`.
-fn part_of(folder: Folder) -> Part {
+/// Why `folder` replays otherwise than it was recorded, each departure among
+/// it; none where it replays the same.
+fn differs(folder: Folder) -> Option<String> {
     let split = split(folder).expect("the recording splits by its Cores");
-    assert_eq!(split.coreless, [], "readers of a Core not recorded");
-    let [part] = <[Part; 1]>::try_from(split.parts).expect("the recording holds one Core");
-    part
+    let mut why = Vec::new();
+    for part in split.parts {
+        let replayed = replay(part).expect("it replays");
+        if let Verdict::Differs(differs) = verdict(&replayed) {
+            why.push(differs);
+        }
+        why.extend(replayed.judge.departures);
+    }
+    (!why.is_empty()).then(|| why.join("\n"))
 }
 
-/// Replays `text`, [`RECORDING`] as a test changed it.
-fn replay_text(text: &str) -> Result<Replayed, String> {
-    replay_of(&SEALED, text, &[])
-}
-
-/// The recording's lines, each changed by `change`, which says whether it
-/// changed any; at least one must change.
-fn broken(change: impl Fn(usize, &str) -> Option<String>) -> String {
-    let mut changed = false;
-    let lines: Vec<String> = RECORDING
-        .split('\n')
-        .enumerate()
-        .map(|(at, line)| match change(at, line) {
-            Some(new) => {
-                changed = true;
-                new
+/// `folder` with each line for which `change` gives another text.
+fn changed(mut folder: Folder, change: impl Fn(LogId, &Line, &str) -> Option<String>) -> Folder {
+    let mut any = false;
+    for log in &mut folder.logs {
+        let mut lines: Vec<Line> = log.lines.iter().map(|line| line.line.clone()).collect();
+        for line in &mut lines {
+            let text = line.text().expect("a line's text");
+            if let Some(text) = change(log.id, line, &text) {
+                *line = serde_json::from_str(&text).expect("the changed line reads back");
+                any = true;
             }
-            None => line.to_owned(),
-        })
-        .collect();
-    assert!(changed, "the test's change found no line to change");
-    lines.join("\n")
-}
-
-/// The recording as made replays with its speech, no miss and no
-/// departure, and holds through the checkpoint check and the
-/// start-at-each-checkpoint check.
-#[test]
-#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
-fn the_recording_as_made_replays_exactly() {
-    let replayed = replay_text(&RECORDING).expect("it loads");
-    assert_eq!(verdict(&replayed), Verdict::Same);
-    assert_eq!(replayed.judge.departures, Vec::<String>::new());
-    let part = part_of(SEALED.clone());
-    let base = Base::of(&part, None).expect("it replays");
-    base.restored_at_quiet_turns()
-        .expect("the checkpoint check");
-    base.replay_from_each_checkpoint()
-        .expect("the start-at-each-checkpoint check");
-}
-
-/// An answer changed, a button's name read as another, changes what Core
-/// says.
-#[test]
-#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
-fn a_changed_answer_fails_on_speech() {
-    let text = broken(|_, line| {
-        (line.contains(r#","a":"#) && line.contains(r#""Cancel""#))
-            .then(|| line.replace(r#""Cancel""#, r#""Abort""#))
-    });
-    let replayed = replay_text(&text).expect("it loads");
-    let Verdict::Differs(differs) = verdict(&replayed) else {
-        panic!("a changed answer replays the same");
-    };
-    assert!(differs.contains(r#""Label":"Abort""#), "{differs}");
-}
-
-/// A call made with arguments the recording never saw is a miss: Core's
-/// read of a window's class, recorded of another window.
-#[test]
-#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
-fn a_call_the_recording_lacks_is_a_miss() {
-    let text = broken(|_, line| {
-        if !line.contains(r#""p":"core"#) || !line.contains(r#""c":["windows class_name","#) {
-            return None;
         }
-        let mut read: serde_json::Value = serde_json::from_str(line).ok()?;
-        let window = read["c"][1].as_u64()?;
-        read["c"][1] = serde_json::json!(window + 1);
-        Some(read.to_string())
-    });
-    let replayed = replay_text(&text).expect("it loads");
-    assert!(
-        replayed
-            .judge
-            .misses
-            .iter()
-            .any(|miss| miss.contains("ClassName")),
-        "{:?}",
-        replayed.judge.misses
-    );
-    assert!(matches!(verdict(&replayed), Verdict::Differs(_)));
+        let blobs = log.blobs.iter();
+        let blobs: BTreeMap<_, _> = blobs.map(|(hash, bytes)| (*hash, bytes.to_vec())).collect();
+        *log = load_sealed_log(log.id, log.header.clone(), log.lacks, lines, &blobs)
+            .expect("the changed log loads");
+    }
+    assert!(any, "no line to change");
+    folder
 }
 
-/// A line dropped shifts every later line's number, so the recording no
-/// longer loads.
-#[test]
-#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
-fn a_dropped_line_fails_to_load() {
-    let dropped = RECORDING
-        .split('\n')
-        .position(|line| line.contains(r#""p":"outpost"#) && line.contains(r#","a":"#))
-        .expect("an outpost's answer");
-    let text: Vec<&str> = RECORDING
-        .split('\n')
-        .enumerate()
-        .filter(|(at, _)| *at != dropped)
-        .map(|(_, line)| line)
-        .collect();
-    assert!(replay_text(&text.join("\n")).is_err());
+/// Holds that the recording `name` replays the same, and otherwise once
+/// `change` changed a line of it, for a reason that says `why`.
+fn noticed(name: &str, why: &str, change: impl Fn(LogId, &Line, &str) -> Option<String>) {
+    let whole = recording(name);
+    assert_eq!(differs(whole.clone()), None);
+    let found = differs(changed(whole, change)).expect("nothing notices the changed line");
+    assert!(found.contains(why), "{found}");
 }
 
-/// Two items Core took swapped, out of the order it took them, depart from
-/// the recording, though the speech may stay the same.
-#[test]
-#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
-fn items_out_of_order_depart() {
-    let lines: Vec<&str> = RECORDING.split('\n').collect();
-    let is_core_take = |line: &str| line.contains(r#""p":"core"#) && line.contains(r#","tk":"#);
-    let first = (1..lines.len())
-        .find(|at| is_core_take(lines[*at - 1]) && is_core_take(lines[*at]))
-        .expect("two takes in one wake")
-        - 1;
-    let take = |line: &str| line[line.find(r#","tk":"#).unwrap()..].to_owned();
-    let (a, b) = (take(lines[first]), take(lines[first + 1]));
-    let text = broken(|at, line| {
-        if at == first {
-            Some(line.replace(&a, &b))
-        } else if at == first + 1 {
-            Some(line.replace(&b, &a))
-        } else {
-            None
-        }
-    });
-    let replayed = replay_text(&text).expect("it loads");
-    assert_ne!(replayed.judge.departures, Vec::<String>::new());
+/// `text` with the first `from` in it made `to`; none where it holds none.
+fn instead(text: &str, from: &str, to: &str) -> Option<String> {
+    text.contains(from).then(|| text.replacen(from, to, 1))
 }
 
-/// The Verbatim menu opened and closed, recorded on the rewrite.
-static MENU: LazyLock<Folder> = LazyLock::new(|| sealed("gui/scenarios/verbatim_menu_exit"));
+/// Whether `log` is a reader's, the listener's or an outpost's.
+const fn of_a_reader(log: LogId) -> bool {
+    matches!(log, LogId::Reader { .. })
+}
 
-/// The replayed hook starts from the settings Core read, as Core's own
-/// start does: with no Verbatim key set, the menu's gesture is not one.
-/// The settings are a blob, so the test stores the changed bytes and names
-/// their hash in Core's start in place of the recorded one.
+/// A button's name read as another is said as the other.
 #[test]
-#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
-fn the_hook_decides_by_the_recorded_settings() {
-    let on = "caps_lock = true\ninsert = true\nnumpad_insert = true\n";
-    let off = "caps_lock = false\ninsert = false\nnumpad_insert = false\n";
-    let (recorded, settings) = MENU
-        .logs
-        .iter()
-        .flat_map(|log| log.blobs.iter())
-        .find_map(|(hash, bytes)| {
-            let text = std::str::from_utf8(bytes).ok()?;
-            text.contains(on)
-                .then(|| (*hash, text.replacen(on, off, 1)))
-        })
-        .expect("the recording's settings set the Verbatim keys");
-    let settings = settings.into_bytes();
-    let changed = hash_of(&settings);
-    let text = text_of(&MENU).replacen(&recorded.to_string(), &changed.to_string(), 1);
-    let replayed = replay_of(&MENU, &text, &[settings]).expect("it loads");
-    assert!(
-        replayed
-            .judge
-            .misses
-            .iter()
-            .any(|miss| miss.contains("decided")),
-        "{:?}",
-        replayed.judge.misses
+#[ignore = "needs dialog_in_notepad's recording"]
+fn a_changed_answer_is_said() {
+    noticed(
+        "focus/scenarios/dialog_in_notepad",
+        r#""Label":"Abort""#,
+        |log, line, text| {
+            let answer = of_a_reader(log) && matches!(line.kind, Kind::Returned(_));
+            answer.then(|| instead(text, r#""Cancel""#, r#""Abort""#))?
+        },
     );
 }
 
-/// The hook reads the window in front only where the live hook's gate
-/// does: a key whose record names a window its view gave no reason to
-/// read is a miss.
+/// The key that Core holds until its caret is read, and then sends on, is the
+/// one its call names.
 #[test]
-#[ignore = "needs the scenarios recorded in the current format; unskipped when they are recorded after the typed protocol's parts 2 and 3"]
-fn a_window_read_the_gate_does_not_make_is_a_miss() {
-    let text = broken(|_, line| {
-        (line.contains(r#""ky":{"seq":1,"#) && line.contains(r#""flags":16,"#)).then(|| {
-            line.replace(
-                r#""view":null,"window":null"#,
-                r#""view":null,"window":4242"#,
-            )
+#[ignore = "needs notepad_caret's recording"]
+fn another_held_key_sent_on_is_noticed() {
+    noticed(
+        "editable_text/scenarios/notepad_caret",
+        "SendKeys",
+        |_, _, text| {
+            let sends = text.contains("send_keys");
+            sends.then(|| {
+                instead(
+                    text,
+                    r#"{"Held":{"stroke":{"vk":39,"#,
+                    r#"{"Held":{"stroke":{"vk":37,"#,
+                )
+            })?
+        },
+    );
+}
+
+/// The number of the utterance `folder` holds whose text holds `said`.
+fn utterance(folder: &Folder, said: &str) -> u64 {
+    let mut lines = folder.logs.iter().flat_map(|log| &log.lines);
+    lines
+        .find_map(|line| {
+            let Kind::Speech(speech) = &line.line.kind else {
+                return None;
+            };
+            let item: serde_json::Value = serde_json::from_str(speech.item.text()).ok()?;
+            let text = item.get("text")?.as_str()?;
+            text.contains(said)
+                .then(|| item.get("utterance")?.as_u64())?
         })
+        .expect("the utterance")
+}
+
+/// Core forgets an utterance of a focus that the next key cut, once speech tells
+/// it of the end. Told of the end of one it never said instead, it drops the cut
+/// one as stale at the next focus.
+#[test]
+#[ignore = "needs dialog_in_notepad's recording"]
+fn a_cut_utterance_whose_end_is_not_told_is_noticed() {
+    let name = "focus/scenarios/dialog_in_notepad";
+    let cut = utterance(&recording(name), "Encoding:");
+    let ended = |utterance| format!(r#"{{"Spoke":{{"Ended":{{"utterance":{utterance}}}}}}}"#);
+    noticed(name, "Drop", |_, _, text| {
+        instead(text, &ended(cut), &ended(u64::MAX))
     });
-    let replayed = replay_text(&text).expect("it loads");
-    assert!(
-        replayed
-            .judge
-            .misses
-            .iter()
-            .any(|miss| miss.contains("where the gate does not")),
-        "{:?}",
-        replayed.judge.misses
+}
+
+/// A caret that is not found where it was seen to have moved leaves its key
+/// waiting, so what it moved by is not said then.
+#[test]
+#[ignore = "needs notepad_caret's recording"]
+fn a_caret_not_yet_moved_keeps_its_key_waiting() {
+    noticed(
+        "editable_text/scenarios/notepad_caret",
+        "utterance",
+        |log, line, text| {
+            let answer = of_a_reader(log) && matches!(line.kind, Kind::Returned(_));
+            let compares = answer
+                && text.contains(r#""compare_points":{"Ok":"#)
+                && !text.contains(r#""compare_points":{"Ok":0}"#);
+            compares.then(|| instead(text, r#""has":{"Ok":true}"#, r#""has":{"Ok":false}"#))?
+        },
     );
 }

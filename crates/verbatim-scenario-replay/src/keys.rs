@@ -247,6 +247,40 @@ pub(crate) mod tests {
         );
     }
 
+    /// The hook decides by the settings Core read: with no Verbatim key set, the
+    /// recorded swallowing of Caps Lock is not what it decides.
+    #[test]
+    fn a_key_is_decided_by_the_recorded_settings() {
+        let mut settings = Settings::default();
+        settings.verbatim_keys.caps_lock = false;
+        let mut keys = Keys::new(&settings, FREQUENCY).unwrap();
+        let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
+        let decided = keys.decide(&caps(1, CoreReading::Waiting, &swallowed));
+        assert!(
+            decided.as_ref().is_err_and(|why| why.contains("decided")),
+            "{decided:?}"
+        );
+    }
+
+    /// A key whose record holds a read of the window in front, which its view
+    /// gave the hook no reason to make, is a departure.
+    #[test]
+    fn a_read_the_decision_does_not_make_is_listed() {
+        let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
+        let mut record = caps(1, CoreReading::Waiting, &swallowed);
+        let mut read: serde_json::Value = serde_json::from_str(record.read.text()).unwrap();
+        read["window"] = serde_json::json!(4242);
+        record.read = Json::of(&read).unwrap();
+        let mut keys = Keys::new(&Settings::default(), FREQUENCY).unwrap();
+        let decided = keys.decide(&record);
+        assert!(
+            decided
+                .as_ref()
+                .is_err_and(|why| why.contains("read for the decision")),
+            "{decided:?}"
+        );
+    }
+
     /// From Core's start, the key Core's `take` recorded must be the one
     /// the stand-in gives, whole: one differing only in its time is a miss.
     #[test]
