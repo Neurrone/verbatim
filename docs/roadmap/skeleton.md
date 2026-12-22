@@ -114,15 +114,15 @@ Next action: the remaining steps of [recording by copying the ring](../design/re
  - [x] The copier, its file, the rest a parent saves, and the loader for both. Built: dc81beb85.
  - [x] The measurements of what the copier leaves uncopied, with that step's copier in a release build ([its design](../design/recording-by-copying-the-ring.md), "Measurements, then build steps").
  - [x] Every `--record` run uses it. Built: a8f6fb53e through 112527ce2.
- - [x] A recording that begins mid-run, on the spans of complete recordings: what a process copies, its loading and its replay. The request comes with the last of these items.
+ - [x] A recording that begins mid-run, on the spans of complete recordings: what a process copies, its loading and its replay. The request comes with Core's states.
  - [x] A recording that ends while its processes run on: how each log says that it ended there, the recording process's event for it, and its sealing.
  - [ ] The guardian's pipe to Core and its states.
- - [ ] The sound tap given to a running audio thread and taken back.
  - [ ] Core's states, the readers' two messages, the control requests `StartRecording` and `StopRecording`, and the speech.
    - Stopping is for Claude's own use, the end-to-end runner's among it (2026-12-21).
    - Verbatim speaks at every start and stop of a recording, by the control plane, the GUI or a command (2026-12-21).
    - It says "Recording stopped" where a recording ends early: its copier ended, its ring overran it, or a line was lost in Core. Until then each is only a line in the log.
    - The real-use loop: adopted as the trace's rulings already make it, the trace on by default, a recording started by Dickson when he chooses, and a dump or recording becoming a test only when committed with a fix; nothing more is built for it (2026-12-21).
+ - [ ] The sound tap turned on and off while the audio thread runs.
 - [ ] The replay over Verbatim's recordings. `ReplayPlatform` over the raw traits is built (eab3bc553), but no scenario replays yet and replay is not in CI: of the 20 scenarios, 13 are in `crates/verbatim-scenario-replay/awaiting-recording.txt`, 4 recorded in the old format and 9 never, and 7 that crash, hang or open a menu have no recording and are not listed there.
  - [x] A crashed child's call stacks saved by Core, by the code the guardian saves Core's with ([its design](../design/crash-dumps.md); 2026-12-21), before any recording is made, its steps in this order:
   - [x] Why a child is ended: one Core has no use for leaves no dump.
