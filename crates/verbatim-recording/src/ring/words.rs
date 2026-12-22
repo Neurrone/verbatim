@@ -24,11 +24,20 @@
 //! fence, then `reserved`, and gives only the bytes above `reserved` less
 //! the capacity.
 //!
+//! A process learns from its copier's [`Position`] that the ring was overwritten
+//! past it, and only where the copier has still to read what is gone (Claude,
+//! 2026-12-22). The copier moves its position to a range's end before it reads
+//! the range, then issues a sequentially consistent fence; the process loads
+//! `reserved`, issues such a fence, and only then loads the position. So
+//! either the process sees the move, or the copier's check sees the `reserved`
+//! the process saw, and drops the range.
+//!
 //! A `loom` model checks these orderings: the frame's (a copy that loaded
 //! `written` holds the frame whole; one that loaded a frame's word loads
 //! its `reserved`), the panic slot's (a slot whose sequence word did not
-//! move holds what that sequence wrote) and the range read's (what it gives
-//! while a frame laps it is the ring's bytes at their places). It runs with
+//! move holds what that sequence wrote), the range read's (what it gives
+//! while a frame laps it is the ring's bytes at their places) and the
+//! position's (a range told as overwritten is not read whole). It runs with
 //! `RUSTFLAGS="--cfg loom" cargo test -p verbatim-recording --lib --release
 //! --target-dir target/loom ring::words`; under `cfg(loom)` the model's
 //! atomics and fences stand in for std's through [`Atomic`] and
@@ -351,6 +360,48 @@ fn read<S: WordSource + ?Sized>(source: &S, layout: &Layout, from: u64, most: u6
     Piece { at, bytes }
 }
 
+/// How far a copier, which alone moves it, has read its ring, or is reading it.
+pub(crate) struct Position<A = AtomicU64>(A);
+
+impl Position {
+    /// A copier's that begins at the place `at`.
+    pub(crate) const fn new(at: u64) -> Self {
+        Self(AtomicU64::new(at))
+    }
+
+    /// The place, as its copier reads it.
+    pub(crate) fn get(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// [`read`] from `position` to the place `to`, where the position is before the
+/// read begins.
+fn read_on<S: WordSource + ?Sized, A: Atomic>(
+    source: &S,
+    layout: &Layout,
+    position: &Position<A>,
+    to: u64,
+) -> Piece {
+    let from = position.0.load_with(Ordering::Relaxed);
+    position.0.store_with(to, Ordering::Relaxed);
+    A::fence(Ordering::SeqCst);
+    read(source, layout, from, to.saturating_sub(from))
+}
+
+/// `position`, and the place below which the ring may have been overwritten,
+/// where that is past it: what lies between, its copier has yet to read.
+fn passed<S: WordSource + ?Sized, A: Atomic>(
+    source: &S,
+    layout: &Layout,
+    position: &Position<A>,
+) -> Option<(u64, u64)> {
+    let overwritten = layout.overwritten(source.load(RESERVED, Ordering::Relaxed));
+    A::fence(Ordering::SeqCst);
+    let read = position.0.load_with(Ordering::Relaxed);
+    (overwritten > read).then_some((read, overwritten))
+}
+
 /// A begun ring's bytes, read while its writer runs, by its copier or by its
 /// process's parent. It is made from the ring's words alone, so it can
 /// reach neither the ring's lock nor the recorder's.
@@ -387,8 +438,8 @@ impl<W: Deref<Target: WordSource>> RingReader<W> {
     }
 
     /// The place below which the ring's bytes may have been overwritten.
-    #[must_use]
-    pub fn overwritten(&self) -> u64 {
+    #[cfg(test)]
+    pub(crate) fn overwritten(&self) -> u64 {
         let reserved = self.words.load(RESERVED, Ordering::Relaxed);
         self.layout.overwritten(reserved)
     }
@@ -398,6 +449,18 @@ impl<W: Deref<Target: WordSource>> RingReader<W> {
     #[must_use]
     pub fn read(&self, from: u64, most: u64) -> Piece {
         read(&*self.words, &self.layout, from, most)
+    }
+
+    /// Reads from its copier's `position`, a whole number of words, to the
+    /// place `to`, moving it there first.
+    pub(crate) fn read_on(&self, position: &Position, to: u64) -> Piece {
+        read_on(&*self.words, &self.layout, position, to)
+    }
+
+    /// Its copier's `position`, and the place below which the ring may have
+    /// been overwritten, where that is past it.
+    pub(crate) fn passed(&self, position: &Position) -> Option<(u64, u64)> {
+        passed(&*self.words, &self.layout, position)
     }
 }
 
@@ -412,7 +475,7 @@ mod model {
     use super::super::layout::{
         HEADER_WORDS, Layout, MIN_SLOT_WORDS, RESERVED, WRITTEN, magic, word,
     };
-    use super::{Atomic, WordSource, Words, copy, read};
+    use super::{Atomic, Position, WordSource, Words, copy, passed, read, read_on};
 
     impl Atomic for AtomicU64 {
         fn load_with(&self, order: Ordering) -> u64 {
@@ -512,6 +575,31 @@ mod model {
             let given: Vec<u64> = given.iter().map(|word| u64::from_le_bytes(*word)).collect();
             assert_eq!(given, WORDS[first..first + given.len()], "from {first}");
             assert!(given.len() >= 6, "what no frame overwrote is given");
+        });
+    }
+
+    /// A frame written over a full ring's oldest two words while its copier
+    /// reads the ring and its process looks: where the process is told that the
+    /// ring was overwritten past the copier, the copier's own check found it.
+    #[test]
+    fn a_process_is_told_only_of_an_overrun_its_copier_meets() {
+        model(|| {
+            let layout = Layout::after_start(MIN_SLOT_WORDS, HEADER_WORDS, 60).unwrap();
+            let words = section(60, &[(WRITTEN, 64), (RESERVED, 64)]);
+            let position = Arc::new(Position(AtomicU64::new(0)));
+            let (writer, copier) = (Arc::clone(&words), Arc::clone(&words));
+            let moved = Arc::clone(&position);
+            let writer = loom::thread::spawn(move || {
+                Words::<_, AtomicU64>::new(writer).frame(80, std::iter::empty());
+            });
+            let copier = loom::thread::spawn(move || read_on(&*copier, &layout, &moved, 64));
+            let told = passed(&*words, &layout, &position);
+            writer.join().unwrap();
+            let piece = copier.join().unwrap();
+            if let Some(told) = told {
+                assert_eq!(told, (0, 16), "told of the frame");
+                assert_eq!(piece.at, 16, "the copier drops the range");
+            }
         });
     }
 

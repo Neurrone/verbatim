@@ -54,6 +54,7 @@ use layout::{
 pub use layout::{SLOT_BYTES, SLOTS};
 #[cfg(test)]
 pub(crate) use words::BETWEEN_STORES;
+pub(crate) use words::Position;
 pub use words::{Copied, Piece, RingReader, WordSource, copy};
 
 /// A ring's writing state, under its lock.

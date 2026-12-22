@@ -23,12 +23,11 @@ use std::fs::{self, File};
 use std::io::{self, Read as _, Write};
 use std::ops::Deref;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::{fmt, mem};
 
 use crate::ids::LogId;
-use crate::ring::{RingReader, WordSource};
+use crate::ring::{Position, RingReader, WordSource};
 
 /// The folder of a recording that holds its frames and rest files.
 pub const LOGS: &str = "logs";
@@ -140,7 +139,7 @@ pub(crate) fn stored(file: &[u8]) -> Result<Option<Stored<'_>>, String> {
 pub enum Ended {
     /// The ring overwrote bytes not yet read.
     Overrun {
-        /// How far the ring was read.
+        /// How far the ring was read, or was being read.
         read: u64,
         /// The place below which it was overwritten.
         overwritten: u64,
@@ -165,10 +164,7 @@ impl fmt::Display for Ended {
 /// why it ended. Its copier holds it weakly, and ends once it is dropped.
 pub struct Copying<W> {
     ring: RingReader<W>,
-    /// How far its copier, which alone moves it, has safely read the ring. It
-    /// orders nothing: a look that sees it late takes the copier to be further
-    /// behind than it is.
-    position: AtomicU64,
+    position: Position,
     ended: OnceLock<Ended>,
 }
 
@@ -176,24 +172,23 @@ impl<W: Deref<Target: WordSource>> Copying<W> {
     /// The copying of `ring` from its newest frame on.
     pub fn from_newest(ring: RingReader<W>) -> Self {
         Self {
-            position: AtomicU64::new(ring.newest()),
+            position: Position::new(ring.newest()),
             ring,
             ended: OnceLock::new(),
         }
     }
 
     /// Why it ended, by its copier or by an overrun its copier has not met,
-    /// stuck in a write; none while it goes on. A few loads, with no lock.
-    /// Between the copier's check and its move of the position it can find an
-    /// overrun early.
+    /// stuck in a write; none while it goes on. A few loads, with no lock. An
+    /// overrun is told only where the copier has still to read what is
+    /// overwritten, so its log ends there whatever it does next.
     #[must_use]
     pub fn ended(&self) -> Option<Ended> {
         if let Some(ended) = self.ended.get() {
             return Some(ended.clone());
         }
-        let read = self.position.load(Ordering::Relaxed);
-        let overwritten = self.ring.overwritten();
-        (overwritten > read).then_some(Ended::Overrun { read, overwritten })
+        let (read, overwritten) = self.ring.passed(&self.position)?;
+        Some(Ended::Overrun { read, overwritten })
     }
 
     /// [`save_rest`] of its own ring.
@@ -239,7 +234,7 @@ fn copy_pieces<W: Deref<Target: WordSource>, F: Write>(
     mut wait: impl FnMut(),
     piece: usize,
 ) -> Option<Ended> {
-    let began = copying.position.load(Ordering::Relaxed);
+    let began = copying.position.get();
     let start = file_of(&copying.ring.start_region(), began, &[]);
     let held = Arc::downgrade(&copying);
     drop(copying);
@@ -273,20 +268,19 @@ fn look<W: Deref<Target: WordSource>>(
     let held = || copying.upgrade().ok_or(Stop::Dropped);
     let (from, newest) = {
         let held = held()?;
-        (held.position.load(Ordering::Relaxed), held.ring.newest())
+        (held.position.get(), held.ring.newest())
     };
     for from in (from..newest).step_by(piece) {
         let held = held()?;
         let most = u64::try_from(piece).unwrap_or(u64::MAX);
         let to = newest.min(from.saturating_add(most));
-        let read = held.ring.read(from, to.saturating_sub(from));
+        let read = held.ring.read_on(&held.position, to);
         if read.at > from {
             return Err(Stop::Ended(Ended::Overrun {
                 read: from,
                 overwritten: read.at,
             }));
         }
-        held.position.store(to, Ordering::Relaxed);
         drop(held);
         file.write_all(&read.bytes)?;
     }
