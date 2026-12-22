@@ -68,9 +68,12 @@ pub struct SoundRecorder {
     format: Box<dyn Fn() -> Published + Send + Sync>,
     /// Places an instant on the run's clock, in microseconds.
     clock: fn(Instant) -> u64,
+    /// Blocks lost because the rings were full, which the tap counts.
+    lost: Arc<AtomicU64>,
 }
 
-/// What the writer is asked.
+/// What the writer is asked. Each carries the blocks lost by then, since the writer
+/// may look only after more are.
 enum Request {
     /// Make this file, whose clock starts at `at`.
     Start {
@@ -78,9 +81,14 @@ enum Request {
         /// The start, and its reading of the run's clock.
         at: (Instant, u64),
         format: Published,
+        lost: u64,
     },
     /// Write what played by `at`, and close the file.
-    Stop { at: Instant, closed: SoundClosed },
+    Stop {
+        at: Instant,
+        closed: SoundClosed,
+        lost: u64,
+    },
 }
 
 /// The audio thread's side: the rings' producers.
@@ -105,7 +113,6 @@ struct Block {
 struct Played {
     samples: Consumer<f32>,
     blocks: Consumer<Block>,
-    lost: Arc<AtomicU64>,
 }
 
 /// A file being written.
@@ -154,17 +161,13 @@ fn parts(
     let (requests, asked) = mpsc::channel();
     let on = Arc::new(AtomicBool::new(false));
     let lost = Arc::new(AtomicU64::new(0));
-    let played = Played {
-        samples,
-        blocks,
-        lost: Arc::clone(&lost),
-    };
+    let played = Played { samples, blocks };
     let tap = SoundTap {
         on: Arc::clone(&on),
         samples: sample_tap,
         blocks: Some(block_tap),
         wake: Arc::clone(&wake),
-        lost,
+        lost: Arc::clone(&lost),
     };
     let recorder = SoundRecorder {
         on,
@@ -172,6 +175,7 @@ fn parts(
         wake,
         format,
         clock,
+        lost,
     };
     (tap, recorder, asked, played)
 }
@@ -186,6 +190,7 @@ impl SoundRecorder {
             path,
             at: (at, (self.clock)(at)),
             format: (self.format)(),
+            lost: self.lost.load(Ordering::Acquire),
         });
         // After the request, so that the writer has it by the first block.
         self.on.store(true, Ordering::Release);
@@ -202,6 +207,7 @@ impl SoundRecorder {
         let _ = self.requests.send(Request::Stop {
             at: Instant::now(),
             closed,
+            lost: self.lost.load(Ordering::Acquire),
         });
         self.wake.set();
     }
@@ -219,8 +225,12 @@ fn write_sound(requests: &Receiver<Request>, mut played: Played, wake: &dyn Sign
         let mut ready = played.blocks.slots();
         while let Ok(request) = requests.try_recv() {
             match request {
-                Request::Start { path, at, format } => {
-                    let lost = played.lost.load(Ordering::Acquire);
+                Request::Start {
+                    path,
+                    at,
+                    format,
+                    lost,
+                } => {
                     sound = Some(Writer::create(&path, at, format, lost).map_err(|why| {
                         log::warning!(
                             Category::Audio,
@@ -229,16 +239,14 @@ fn write_sound(requests: &Receiver<Request>, mut played: Played, wake: &dyn Sign
                         why
                     }));
                 }
-                Request::Stop { at, closed } => {
+                Request::Stop { at, closed, lost } => {
                     // A later block may be the next file's.
                     while played.next_by(at) && played.write_next(&mut sound) {
                         ready = ready.saturating_sub(1);
                     }
                     closed(match sound.take() {
                         None => Ok(()),
-                        Some(written) => written.and_then(|writer| {
-                            writer.close(at, played.lost.load(Ordering::Acquire))
-                        }),
+                        Some(written) => written.and_then(|writer| writer.close(at, lost)),
                     });
                 }
             }
@@ -662,6 +670,32 @@ mod tests {
         }
     }
 
+    /// A block lost before the writer looks at the file's start is told as the file
+    /// closes, and none lost after its stop is.
+    #[test]
+    fn a_block_lost_before_the_writer_looks_is_told() {
+        let dir = verbatim_test_temp::TempFolder::new("audio-wav-lost-early");
+        let wake: Arc<dyn Signal> = Arc::new(CondvarSignal::default());
+        let (mut tap, recorder, asked, played) =
+            parts(Arc::clone(&wake), Box::new(|| OPEN), |_| AT);
+        let (closed, told) = mpsc::channel();
+        for name in ["lost.wav", "whole.wav"] {
+            recorder.start(dir.join(name));
+            if name == "lost.wav" {
+                tap.played(&vec![0.5; SAMPLES + 1], FORMAT);
+            }
+            let closed = closed.clone();
+            recorder.stop(Box::new(move |why| closed.send(why).unwrap()));
+        }
+        tap.played(&vec![0.5; SAMPLES + 1], FORMAT);
+        drop(tap);
+        write_sound(&asked, played, wake.as_ref());
+        let [Err(why), Ok(())] = &told.try_iter().collect::<Vec<_>>()[..] else {
+            panic!("the first lost a block, and the second none");
+        };
+        assert!(why.contains("1 short pieces"), "{why}");
+    }
+
     /// Without its thread, the tap is there and what plays is not kept back: a
     /// start fails nothing, its stop's answer is dropped, which its asker sees, and
     /// a stop with nothing started is answered, since it lacks no sound.
@@ -701,6 +735,7 @@ mod tests {
             .send(Request::Stop {
                 at: Instant::now(),
                 closed: Box::new(|_| {}),
+                lost: 0,
             })
             .is_ok()
         {

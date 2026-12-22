@@ -12,7 +12,7 @@ use std::fmt::Debug;
 
 use serde::de::IgnoredAny;
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_protocol::peer::{Id, Time, Worked};
+use verbatim_protocol::peer::{Time, Worked};
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
@@ -214,8 +214,9 @@ impl<P: Apis> Serving<P> {
         }
     }
 
-    /// The id of each object it keeps.
-    pub(crate) fn ids(&self) -> impl Iterator<Item = Id> {
+    /// The id of each object it keeps, which the leak check of a replay asks.
+    #[cfg(feature = "replay")]
+    pub(crate) fn ids(&self) -> impl Iterator<Item = verbatim_protocol::peer::Id> {
         self.worker.ids()
     }
 

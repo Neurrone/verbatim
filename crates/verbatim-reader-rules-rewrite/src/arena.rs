@@ -469,7 +469,8 @@ impl<P: Apis> Arena<P> {
         }
     }
 
-    /// The id of each object it keeps.
+    /// The id of each object it keeps, which the leak check of a replay asks.
+    #[cfg(feature = "replay")]
     pub(crate) fn ids(&self) -> impl Iterator<Item = Id> {
         self.held.keys().copied()
     }

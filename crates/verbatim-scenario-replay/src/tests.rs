@@ -186,7 +186,7 @@ fn a_message_from_before_cores_window_is_not_past_its_end() {
     };
     let sends = |line: &&verbatim_recording::load::Numbered| matches!(&line.line.kind, Kind::Send(Sent::Pipe(at)) if *at == receive.at);
     let sent = core.lines.iter().find(sends).unwrap().n;
-    let mut past = |ends: bool| {
+    let mut leaves_out = |ends: bool| {
         let mut log = core.clone();
         if ends {
             log.lines.retain(|line| line.n < sent);
@@ -200,6 +200,6 @@ fn a_message_from_before_cores_window_is_not_past_its_end() {
         replay.receive(turn, receive);
         replay.past_core.contains(&process)
     };
-    assert!(past(true), "Core's log ends before the message");
-    assert!(!past(false), "Core's window begins after the message");
+    assert!(leaves_out(true), "Core's log ends before the message");
+    assert!(!leaves_out(false), "Core's window begins after the message");
 }
