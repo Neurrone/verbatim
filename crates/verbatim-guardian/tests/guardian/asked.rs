@@ -159,10 +159,7 @@ fn unmakeable(parent: &Path) -> PathBuf {
 /// One run of Verbatim: a stop with nothing to stop is refused, and a start whose
 /// folder cannot be made. A recording starts, a second start is refused, a listener
 /// is killed and the next one launched into it, and it stops, sealed, each log that
-/// is not whole named, and replays. A listener killed before it read of a second
-/// recording is named by its stop. Stops whose recordings cannot be whole, Core's
-/// rest unwritten or a file in the way of the seal, end them all the same, and say
-/// why. A quit ends the last one, whole.
+/// is not whole named, and replays. A quit ends a second one, whole.
 #[test]
 fn recordings_start_and_stop_while_verbatim_runs() {
     on_own_desktop!();
@@ -218,15 +215,46 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     each_form_is_missed_after_its_start(&started);
     passes(&"the first", whole);
 
+    let last = asker.starts("last");
+    guardian.expect_count(RECORDER, 2);
+    let started = guardian.log.iter().rfind(|line| line.contains(RECORDER));
+    let sealing = pid_of(started.expect("the last"));
+    let sealing = ProcessHandle::open(sealing, Access::Watch).expect("it opens");
+    asker.works(20);
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    let whole = seals(&sealing, &last);
+    assert_eq!(
+        cuts(&whole),
+        Vec::<String>::new(),
+        "the guardian's among them"
+    );
+    of(&whole, "guardian");
+    passes(&"the last", whole);
+}
+
+/// Recordings that cannot be whole. A listener killed before it read of one is named
+/// by its stop, and the rest replays. Stops with Core's rest unwritten, or with a
+/// file in the way of the seal, end their recordings all the same, and say why.
+#[test]
+fn a_stop_says_what_is_not_whole() {
+    on_own_desktop!();
+    let mut names = Names::new("asked-short");
+    names.ring = COPIED_RING;
+    let mut guardian = Guardian::start(&names, &[], None);
+    let (mut asker, core) = Asker::of(&mut guardian, &names, 1);
+    let core = format!("core-{core}-1");
+    let listener = launched_after(&mut guardian, LISTENER, 0);
+
     // One reader ends before it reads that there is a recording.
-    let held = Held::hold(next);
+    let held = Held::hold(listener);
     let second = asker.starts("second");
-    kill(next);
+    kill(listener);
     drop(held);
-    launched_after(&mut guardian, LISTENER, 2);
+    launched_after(&mut guardian, LISTENER, 1);
     asker.works(20);
     let short = asker.stops();
-    let why_not = why(&short, &format!("listener-{next}-1"));
+    let why_not = why(&short, &format!("listener-{listener}-1"));
     assert!(why_not.contains("not recorded"), "{why_not}");
     passes(&"the second", loaded(&second));
 
@@ -249,23 +277,7 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     std::fs::write(file, [7; 64]).expect("the file");
     let unsealed = asker.refused(Request::StopRecording);
     assert!(unsealed.contains("is not its file's mark"), "{unsealed}");
-
-    let last = asker.starts("last");
-    guardian.expect_count(RECORDER, 5);
-    let started = guardian.log.iter().rfind(|line| line.contains(RECORDER));
-    let sealing = pid_of(started.expect("the last"));
-    let sealing = ProcessHandle::open(sealing, Access::Watch).expect("it opens");
-    asker.works(20);
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
-    let whole = seals(&sealing, &last);
-    assert_eq!(
-        cuts(&whole),
-        Vec::<String>::new(),
-        "the guardian's among them"
-    );
-    of(&whole, "guardian");
-    passes(&"the last", whole);
+    guardian.end(&names);
 }
 
 /// A Core that crashes while a recording runs leaves it running: the next Core
@@ -346,6 +358,8 @@ fn a_start_is_withdrawn_with_the_core_that_asked_for_it() {
     assert!(made.wait_exit(bound()).expect("the wait"), "it stays");
     let started = guardian.expect("Core is starting");
     assert!(started.contains("generation: DoesNotRecord"), "{started}");
+    // Said after the late line, where there is one, so that is read by then.
+    guardian.expect_once("a recording's start is withdrawn");
     let late = |line: &String| line.contains("has exited or is late");
     assert!(!guardian.log.iter().any(late), "{:?}", guardian.log);
     guardian.core_started();
