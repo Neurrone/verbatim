@@ -1,8 +1,8 @@
-//! A committed recording, one of its lines changed in the test, replays
-//! otherwise than it says: a read's answer, a held key as Core sends it, what
-//! speech reached of an utterance that was cut, and a caret that was seen to
-//! move. Each case first holds that the recording as it was made replays the
-//! same.
+//! A committed recording, each of its lines that a case names changed in the
+//! test, replays otherwise than it says: a read's answer, a held key as Core
+//! sends it, what speech reached of an utterance that was cut, and a caret that
+//! was seen to move. Each case first holds that the recording as it was made
+//! replays the same.
 //!
 //! A line taken out is the removal test's
 //! (`crates/verbatim-guardian/tests/guardian/removed.rs`), and lines out of
@@ -65,12 +65,12 @@ fn changed(mut folder: Folder, change: impl Fn(LogId, &Line, &str) -> Option<Str
     folder
 }
 
-/// Holds that the recording `name` replays the same, and otherwise once
-/// `change` changed a line of it, for a reason that says `why`.
+/// Holds that the recording `name` replays the same, and otherwise with each
+/// line changed that `change` changes, for a reason that says `why`.
 fn noticed(name: &str, why: &str, change: impl Fn(LogId, &Line, &str) -> Option<String>) {
     let whole = recording(name);
     assert_eq!(differs(whole.clone()), None);
-    let found = differs(changed(whole, change)).expect("nothing notices the changed line");
+    let found = differs(changed(whole, change)).expect("nothing notices the changed lines");
     assert!(found.contains(why), "{found}");
 }
 
