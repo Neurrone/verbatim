@@ -112,7 +112,7 @@ The design's state table is written before any generated test's model, and model
 
 ## The crates on a reducer's path
 
-A replay or a generated case must depend only on its inputs, and every project that built a simulation reports leaks of exactly this kind. So the crates on a reducer's path allow no hash map or set, no clock, no randomness, no thread, no environment, file, process or network call, no minted trace id, no call during a transition and no floating-point function from the platform's library. The tier check (`xtask/src/tiers.rs`) derives the set from the dependency graph, with `verbatim-input` listed beside the reducers. `verbatim-speech` stays outside the rule: it runs after the reducer and owns the synthesizer threads, and its maps are only looked up.
+A replay or a generated case must depend only on its inputs, and every project that built a simulation reports leaks of exactly this kind. So the crates on a reducer's path allow no hash map or set, no clock, no randomness, no thread, no environment, file, process or network call, no minted trace id, no call during a transition and no floating-point function from the platform's library. The tier check (`xtask/src/tiers.rs`) derives the set from the dependency graph, with `verbatim-input` listed beside the reducers, and `verbatim-core-shell-logic` listed alone, without what it reaches, because `verbatim-config` reads files. `verbatim-speech` stays outside the rule: it runs after the reducer and owns the synthesizer threads, and its maps are only looked up.
 
 How the rule is enforced:
 
