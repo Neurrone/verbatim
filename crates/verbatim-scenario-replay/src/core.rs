@@ -28,7 +28,7 @@ use breaking::Breaking;
 use finished::Finished;
 use read_back::Waking;
 pub(crate) use read_back::{
-    awaits_idle, closes, ends_unwaited, launched, may_drain_keys, posted_from_outside,
+    awaits_idle, ends_unwaited, launched, may_drain_keys, posted_from_outside,
 };
 use replaying::Replaying;
 pub use started::{Started, core_start, started};

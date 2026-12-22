@@ -14,7 +14,6 @@ use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{Call, ReplayedSink, WinEventSink};
 use verbatim_windows_calls::object::ObjectId;
 
-use crate::delivery::table::Deliveries;
 use crate::judge::{As, Judge, Lack, must_use};
 use crate::proof::Proof;
 use crate::recording::{Process, Role, Thread, TurnEnd};
@@ -78,9 +77,6 @@ pub struct World {
     /// process's start point: its root's, its workers' and its registration
     /// thread's.
     starts: BTreeMap<ThreadNo, ThreadStart>,
-    /// What becomes of every recorded hand-off of the part
-    /// ([`Deliveries`]), set once it is made.
-    deliveries: Rc<Deliveries>,
 }
 
 impl World {
@@ -101,7 +97,6 @@ impl World {
             wrote: Vec::new(),
             start: 0,
             starts: BTreeMap::new(),
-            deliveries: Rc::default(),
         }
     }
 
@@ -991,6 +986,6 @@ impl World {
 mod turns;
 pub use turns::Turns;
 
-mod delivered;
+mod runs;
 #[cfg(test)]
 pub(crate) mod tests;

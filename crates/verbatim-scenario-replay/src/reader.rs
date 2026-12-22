@@ -67,8 +67,6 @@ use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Untaken};
 
 use crate::caught::{Caught, catching, judged};
-use crate::delivery::Delivery;
-use crate::delivery::table::At;
 use crate::recording::{ReaderThread, TurnEnd};
 use crate::world::{Turns, World};
 
@@ -626,49 +624,21 @@ where
         }
     }
 
-    /// What its root takes at the `take` at `place`, as the hand-off's
-    /// delivery says ([`crate::delivery::table::Deliveries`]): what a
-    /// replayed thread handed it, where the replay makes it again, or the
-    /// recorded `send`'s content, read back, where its sending turn is not
-    /// run, as a turn before its thread's start point or the word of a worker
-    /// that could not start is not. One the replay should have made and did
-    /// not is a departure; a broken one was listed as the recording loaded.
+    /// What its root takes at the `take` at `place`: what a replayed thread
+    /// handed it, where one did, else the recorded `send`'s content, read
+    /// back.
     fn given_at(&mut self, place: usize) -> Option<Item<Element, R::Sent>> {
         let sent = self.sent_by(place);
-        let delivery = {
-            let world = self.world.borrow();
-            let process = world.process();
-            let number = match process.lines.get(place).map(|line| &line.kind) {
-                Some(Kind::Take(Take::Line(number))) => Some(number.get()),
-                _ => None,
-            };
-            number.and_then(|number| world.delivery(At::Line(process.id, number)))
-        };
-        match delivery {
-            Some(Delivery::Remade) => {
-                let given = sent.and_then(|sent| self.given.remove(&sent));
-                if given.is_none() {
-                    self.world.borrow().differs(format_args!(
-                        "{} took line {sent:?}, which no replayed thread made",
-                        R::Sent::NAME
-                    ));
-                }
-                given
-            }
-            Some(Delivery::Recorded) => self.recorded_at(place, sent),
-            Some(Delivery::Broken(_)) => None,
-            other => {
-                self.world.borrow().wrong(format_args!(
-                    "{}'s take at place {place} is delivered as {other:?}",
-                    R::Sent::NAME
-                ));
-                None
-            }
-        }
+        let given = sent.and_then(|sent| self.given.remove(&sent));
+        given.or_else(|| self.recorded_at(place, sent))
     }
 
     /// The content of the `send` at `sent` that the `take` at `place`
-    /// names, read back, for a hand-off delivered from its recorded content.
+    /// names, read back, for a hand-off no replayed thread made. The `send` is
+    /// used where the replay does not run its turn, as it does not the word of
+    /// a worker that could not start; where it runs it, its thread did not make
+    /// what it made live, and the line stays unused, which lists that
+    /// ([`World::every_line_used`]).
     fn recorded_at(&mut self, place: usize, sent: Option<usize>) -> Option<Item<Element, R::Sent>> {
         let read = self
             .recorded_send(place)
@@ -688,11 +658,13 @@ where
         }
         match read {
             Ok(item) => {
-                let before = sent.is_some_and(|sent| self.world.borrow().turn_before_start(sent));
-                if before {
-                    self.recorded = self.recorded.saturating_add(1);
-                } else if let Some(sent) = sent {
-                    self.world.borrow_mut().uses(sent);
+                if let Some(sent) = sent {
+                    let mut world = self.world.borrow_mut();
+                    if world.turn_before_start(sent) {
+                        self.recorded = self.recorded.saturating_add(1);
+                    } else if !world.runs_line(sent) {
+                        world.uses(sent);
+                    }
                 }
                 Some(item)
             }

@@ -317,7 +317,6 @@ fn replayed(log: Log) -> Replay {
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::clone(&process), Rc::clone(&judge));
     world.start_threads(start.process, start.threads());
-    world.deliver_own();
     let world = Rc::new(RefCell::new(world));
     let started = Start::Listener {
         ignored: Vec::new(),
@@ -625,7 +624,7 @@ fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
 
 /// A hand-off that a thread's recorded `send` holds, in a turn the replay
 /// runs, and that the replayed thread does not make is listed, by that line,
-/// though the root took it.
+/// though the root, whose log says it took it, is given what was recorded.
 #[test]
 fn a_hand_off_a_replayed_thread_does_not_make_is_listed() {
     let memory = recorder();
@@ -655,11 +654,21 @@ fn a_hand_off_a_replayed_thread_does_not_make_is_listed() {
     let unmade = threads.send(EVENTS, Route::CallbackToRoot, content(&heard_focus(2)));
     let line = memory.log().unwrap().lines.last().unwrap().n;
     threads.take(MAIN, unmade);
+    let told = PipePlace {
+        pipe: PipeId {
+            child: LISTENER,
+            dir: Dir::ToCore,
+        },
+        place: NonZeroU32::MIN,
+    };
+    threads.on(MAIN, move |recorder| recorder.pipe_send(told));
 
-    let judge = replayed(memory.log().unwrap()).judge;
+    let Replay { judge, written, .. } = replayed(memory.log().unwrap());
+    assert_eq!(written.len(), 1, "the event told: {written:?}");
     assert_eq!(judge.misses, Vec::<String>::new());
     let unused = format!("a recorded line the replay never used: line {line},");
-    let listed = judge.departures.iter();
-    let listed = listed.filter(|departure| departure.contains(&unused));
-    assert_eq!(listed.count(), 1, "{:?}", judge.departures);
+    let [listed] = judge.departures.as_slice() else {
+        panic!("one departure: {:?}", judge.departures);
+    };
+    assert!(listed.contains(&unused), "{listed}");
 }

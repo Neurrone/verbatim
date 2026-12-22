@@ -82,7 +82,6 @@ fn world_of(record: impl FnOnce(&Memory)) -> Logged {
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));
     world.from_start(thread);
-    world.deliver_own();
     Logged {
         world: Rc::new(RefCell::new(world)),
         judge,

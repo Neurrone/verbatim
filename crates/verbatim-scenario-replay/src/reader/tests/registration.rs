@@ -131,8 +131,7 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
         .map(|(thread, lines)| (*thread, lines.lines[0]))
         .unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
-    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
-    world.deliver_own();
+    let world = World::new(Rc::new(process), Rc::clone(&judge));
     let world = Rc::new(RefCell::new(world));
     let (reader, written) = Reader::start(
         &Start::Listener {

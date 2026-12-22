@@ -11,7 +11,7 @@
 //! - A panic a reader contained live is an input taken from the recording: the item its catch made, the event dropped, or the reader's end, never decided by whether the replay's own code panics (`reader`'s docs); what the replay's code does past the live panic is excused once it has used every line before it, and what Core's end sends past Core's own panic is held against what the live one sent there. A panic in a thread's last turn, which may have stopped anywhere past its last line, is judged as any other lack is; any other stops the replay there, one in a callback delivered inside a call listed first. Limit: a panic on a thread inside the recorder's locked section writes no `panic` line, so a callback's or a main thread's there is not replayed past.
 //! - A callback delivered inside a call, its `delivered` line between the call's line and its answer on the call's thread, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, its lines its own (`Process::delivered_inside`, `Turns`'s `called_back`), and what it heard is handed over at the turn's end.
 //! - Every line and saved part names an object by its one id, whichever clone the live thread held, as the replay's own references do, so calls, hand-offs and parts are compared as they were written.
-//! - Everything the replay makes that the recording lacks is judged by one function, `Judge::lacks`, by how the turn ended (`recording::TurnEnd`) and what its later lines prove (`proof`): a thread's last turn whose end the log does not prove may have stopped anywhere past its last line, so what comes past every line of it is excused, in a list of its own; with a recorded line still ahead, or in any other turn, it is a miss or a departure. Every hand-off a replayed turn makes is held against that turn's own `send` lines, in order. What becomes of every recorded hand-off, whether the replay makes it again, delivers it from its recorded content, or it was in flight, never taken or broken, is decided once as a part loads, by `delivery::deliver` over the table in `delivery/table.rs`, and every reader of a hand-off reads that table.
+//! - Everything the replay makes that the recording lacks is judged by one function, `Judge::lacks`, by how the turn ended (`recording::TurnEnd`) and what its later lines prove (`proof`): a thread's last turn whose end the log does not prove may have stopped anywhere past its last line, so what comes past every line of it is excused, in a list of its own; with a recorded line still ahead, or in any other turn, it is a miss or a departure. Every hand-off a replayed turn makes is held against that turn's own `send` lines, in order. What a receiver takes is what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content. What its log does not say it took is never asked for. A sender whose turn is run and that made nothing leaves its own `send` line unused, which lists it. As a part loads, each log is checked alone for a message its receiver passed over on a pipe, which is a miss (`passed_over`).
 //! - A departure, such as another order of hand-offs, is listed and fails nothing; `--exact` fails on one.
 //! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
 //! - What Core's thread takes is one type, live and replayed (`verbatim_core_shell_logic::inbox::Waking`), so that no kind of it is written that the replay does not read back.
@@ -47,7 +47,6 @@ pub mod alone;
 mod caught;
 pub mod checks;
 pub mod core;
-pub mod delivery;
 pub mod dump;
 pub mod heard;
 pub mod judge;
@@ -75,12 +74,10 @@ use verbatim_core_rewrite::ToChild;
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Kind, StopWhy};
+use verbatim_recording::line::{Kind, Line, StopWhy, Take};
 use verbatim_recording::load::start_points;
 
 use crate::core::{Core, Spoken};
-use crate::delivery::Delivery;
-use crate::delivery::table::{At, Deliveries};
 use crate::judge::Judge;
 use crate::parts::Part;
 use crate::reader::{Reader, Written};
@@ -189,8 +186,6 @@ struct Replay {
     /// The readers' messages to Core, by the place of Core's `receive` of
     /// each, until taken.
     to_core: BTreeMap<usize, (PipePlace, FromChild)>,
-    /// What becomes of every recorded hand-off.
-    deliveries: Rc<Deliveries>,
     /// Each reader that does not start at its start, by its process.
     readers_at: BTreeMap<usize, ReaderFrom>,
     /// Whether the checkpoint check runs.
@@ -276,13 +271,11 @@ impl Replay {
             readers: BTreeMap::new(),
             to_children: BTreeMap::new(),
             to_core: BTreeMap::new(),
-            deliveries: Rc::default(),
             readers_at,
             restores: options.restore_at_quiet,
             answered: Vec::new(),
         };
         replay.restore_readers();
-        replay.deliveries();
         if let Some(again) = of_reader {
             replay.read_again(again);
         }
@@ -320,7 +313,6 @@ impl Replay {
             }
             world.borrow().every_line_used();
         }
-        self.still_held();
         self.core.broken_nowhere();
         let recorded = recorded_speech(&self.processes, |process, place| {
             self.worlds
@@ -350,67 +342,6 @@ impl Replay {
     /// root part's or a reader's part's ([`World::turn_before_start`]).
     fn runs(&self, process: usize, place: usize) -> bool {
         !self.unrun(process) && !self.world(process).turn_before_start(place)
-    }
-
-    /// Makes the table of what becomes of every recorded hand-off, once
-    /// every start point is known, gives it to each process's world, and
-    /// lists each that no sound recording holds.
-    fn deliveries(&mut self) {
-        let runs = |process: usize, place: usize| {
-            !self.unrun(process)
-                && self
-                    .worlds
-                    .get(process)
-                    .is_some_and(|world| world.borrow().runs_line(place))
-        };
-        let deliveries = Rc::new(Deliveries::of_part(&self.processes, runs));
-        for world in &self.worlds {
-            world.borrow_mut().deliver(Rc::clone(&deliveries));
-        }
-        for (at, delivery) in deliveries.each() {
-            let Delivery::Broken(why) = delivery else {
-                continue;
-            };
-            let log = match at {
-                At::Pipe(place) => match place.pipe.dir {
-                    Dir::ToChild => place.pipe.child,
-                    Dir::ToCore => self.core.log(),
-                },
-                At::Line(log, _) => log,
-            };
-            self.judge.borrow_mut().wrong(
-                &log,
-                format_args!("the hand-off at {at:?} is broken: {why:?}"),
-            );
-        }
-        self.deliveries = deliveries;
-    }
-
-    /// Judges every message the replay made that is still held, each way, at
-    /// its end, by its delivery: one its receiver took live in a turn the
-    /// replay runs and the replay never delivered is listed; one its receiver
-    /// took before its start point, whose restored state holds it, one in
-    /// flight, never taken, or whose taking a log lost, is not; a broken one
-    /// was listed as the recording loaded.
-    fn still_held(&mut self) {
-        let to_core = std::mem::take(&mut self.to_core)
-            .into_values()
-            .map(|(at, _)| at);
-        let held: Vec<PipePlace> = std::mem::take(&mut self.to_children)
-            .into_keys()
-            .chain(to_core)
-            .collect();
-        for at in held {
-            let delivery = self.deliveries.of(At::Pipe(at));
-            if let Some(delivery @ (Delivery::Remade | Delivery::Recorded)) = delivery {
-                self.judge.borrow_mut().wrong(
-                    &at.pipe.child,
-                    format_args!(
-                        "a message at {at:?}, {delivery:?}, that the replay never delivered"
-                    ),
-                );
-            }
-        }
     }
 
     /// Runs one turn.
@@ -446,57 +377,33 @@ impl Replay {
         }
     }
 
-    /// A reader's root reads Core's message, the one replayed Core wrote
-    /// at the recorded place.
+    /// A reader's root reads Core's message: the one replayed Core wrote at
+    /// the recorded place, where it wrote one, else the recorded one. One the
+    /// replayed Core should have written and did not is listed by Core's own
+    /// unused `send`.
     fn receive(&mut self, turn: Turn, receive: &verbatim_recording::line::Receive) {
         let at = receive.at;
-        match self.deliveries.of(At::Pipe(at)) {
-            Some(Delivery::Remade) => {}
-            // Delivered from its recorded content: the replayed Core,
-            // restored after it wrote it, or a dump's copy of whose log lost
-            // its `send`, does not write it again.
-            Some(Delivery::Recorded) => {
-                let Some(reader) = self.readers.get_mut(&turn.process) else {
-                    self.world(turn.process)
-                        .wrong("a message to a reader the replay never started");
-                    return;
-                };
-                let text = receive.item.text().as_bytes();
-                let written = reader.read((turn.thread, turn.place), text);
-                self.written(turn.process, written);
-                return;
-            }
-            // Listed as the recording loaded.
-            Some(Delivery::Broken(_)) => return,
-            other => {
-                self.world(turn.process).wrong(format_args!(
-                    "a message at place {} that a replayed turn took, delivered as {other:?}",
+        let message = self.to_children.remove(&at);
+        if let Some(message) = &message {
+            let recorded = serde_json::from_str::<serde_json::Value>(receive.item.text());
+            let replayed = serde_json::to_value(Carried(message));
+            if recorded.as_ref().ok() != replayed.as_ref().ok() {
+                self.world(turn.process).differs(format_args!(
+                    "Core's message at place {} differs: replayed {replayed:?}, recorded {recorded:?}",
                     at.place
                 ));
-                return;
             }
-        }
-        let Some(message) = self.to_children.remove(&at) else {
-            self.world(turn.process).differs(format_args!(
-                "a message at place {} that replayed Core never wrote",
-                at.place
-            ));
-            return;
-        };
-        let recorded = serde_json::from_str::<serde_json::Value>(receive.item.text());
-        let replayed = serde_json::to_value(Carried(&message));
-        if recorded.as_ref().ok() != replayed.as_ref().ok() {
-            self.world(turn.process).differs(format_args!(
-                "Core's message at place {} differs: replayed {replayed:?}, recorded {recorded:?}",
-                at.place
-            ));
         }
         let Some(reader) = self.readers.get_mut(&turn.process) else {
             self.world(turn.process)
                 .wrong("a message to a reader the replay never started");
             return;
         };
-        let written = reader.message((turn.thread, turn.place), &message);
+        let read = (turn.thread, turn.place);
+        let written = match message {
+            Some(message) => reader.message(read, &message),
+            None => reader.read(read, receive.item.text().as_bytes()),
+        };
         self.written(turn.process, written);
     }
 
@@ -534,8 +441,8 @@ impl Replay {
     }
 
     /// Holds what a reader wrote to Core against Core's recorded
-    /// `receive` of it, for Core's `take`; one Core never read is left as
-    /// its delivery says ([`Deliveries`]).
+    /// `receive` of it, for Core's `take`; one Core never read is let go,
+    /// since only Core's own log says what it took.
     fn written(&mut self, process: usize, written: Written) {
         let Some(child) = self.processes.get(process).map(|process| process.id) else {
             return;
@@ -720,9 +627,10 @@ fn words(processes: &[Rc<Process>]) -> BTreeMap<u64, String> {
 }
 
 /// Lists as a miss each place a log lost lines: a `gap`, and a log that
-/// stopped short. The recording then lacks what the lost lines held, so the
-/// scenario fails whatever the replay of the rest says, and the replay goes
-/// on with what it holds.
+/// stopped short; and each message its receiver passed over ([`passed_over`]).
+/// The recording then lacks what the lost lines held, so the scenario fails
+/// whatever the replay of the rest says, and the replay goes on with what it
+/// holds.
 fn lost(processes: &[Rc<Process>], judge: &mut Judge) {
     for process in processes {
         for line in &process.lines {
@@ -738,7 +646,57 @@ fn lost(processes: &[Rc<Process>], judge: &mut Judge) {
                 judge.wrong(&process.id, format_args!("its log stopped short: {why}"));
             }
         }
+        for what in passed_over(process) {
+            judge.wrong(&process.id, what);
+        }
     }
+}
+
+/// Each message `process` took out of its place on its pipe, by its own log
+/// alone: a receiver takes a pipe's messages in order, so one it read and took
+/// no more, though it took a later one, was lost inside it. A reader's root
+/// takes a message at its `receive`, Core's thread at the `take` that names its
+/// pipe thread's `receive`. Past lost lines, the next one taken may be any.
+fn passed_over(process: &Process) -> Vec<String> {
+    let core = matches!(process.id, LogId::Core { .. });
+    let window = process.window_start();
+    let mut found = Vec::new();
+    // Each pipe's next place to take; none where lost lines may have held it.
+    let mut next: BTreeMap<PipeId, Option<u32>> = BTreeMap::new();
+    for (place, line) in process.lines.iter().enumerate() {
+        if window == Some(place) || matches!(line.kind, Kind::Gap(_)) {
+            next.values_mut().for_each(|next| *next = None);
+        }
+        let taken = match &line.kind {
+            Kind::Receive(receive) => {
+                let at = receive.at;
+                next.entry(at.pipe).or_insert(Some(at.place.get()));
+                (!core).then_some(at)
+            }
+            Kind::Take(Take::Line(number)) => {
+                let named = process.place(number.get());
+                match named.and_then(|named| process.lines.get(named)) {
+                    Some(Line {
+                        kind: Kind::Receive(receive),
+                        ..
+                    }) => Some(receive.at),
+                    Some(_) | None => None,
+                }
+            }
+            _ => None,
+        };
+        let Some(at) = taken else { continue };
+        let place = at.place.get();
+        if let Some(due) = next.insert(at.pipe, place.checked_add(1)).flatten()
+            && due != place
+        {
+            found.push(format!(
+                "it took the message at place {place} on {}'s pipe, where the one at place {due} was next",
+                at.pipe.child
+            ));
+        }
+    }
+    found
 }
 
 #[cfg(test)]

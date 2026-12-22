@@ -10,8 +10,6 @@ use verbatim_recording::line::{Gap, Kind, Line};
 use verbatim_recording::memory::Memory;
 
 use super::lost;
-use crate::delivery::Delivery;
-use crate::delivery::table::Deliveries;
 use crate::judge::Judge;
 use crate::recording::Process;
 
@@ -123,21 +121,16 @@ fn found_of_taking(taken: &[u32]) -> Vec<String> {
         generation: NonZeroU32::MIN,
     })
     .unwrap();
-    let listener = Memory::start(from_listener(5).pipe.child).unwrap();
-    listener.recorder.clock(5);
     let mut read = std::collections::BTreeMap::new();
     for place in [5, 6] {
-        listener.recorder.pipe_send(from_listener(place));
         read.insert(place, core.recorder.receive(from_listener(place), ()));
     }
     for place in taken {
         core.recorder.take(read.remove(place).unwrap());
     }
-    let logs = [core, listener].map(|memory| Rc::new(Process::of(memory.log().unwrap())));
-    let deliveries = Deliveries::of_part(&logs, |_, _| true);
-    let found = deliveries.each();
-    let found = found.filter(|(_, delivery)| matches!(delivery, Delivery::Broken(_)));
-    found.map(|found| format!("{found:?}")).collect()
+    let mut judge = Judge::default();
+    lost(&[Rc::new(Process::of(core.log().unwrap()))], &mut judge);
+    judge.misses
 }
 
 /// A message Core's pipe thread read and its own thread passed over, as it
@@ -150,4 +143,39 @@ fn a_message_cores_thread_passed_over_is_a_miss() {
     assert_eq!(found_of_taking(&[]), Vec::<String>::new());
     let found = found_of_taking(&[6]);
     assert_eq!(found.len(), 1, "{found:?}");
+}
+
+/// A reader's root takes a message as it reads it, so one place it never read
+/// is passed over; past lost lines, which may have held it, none is.
+#[test]
+fn a_message_a_readers_root_never_read_is_a_miss_unless_lines_were_lost() {
+    let mut at = from_listener(5);
+    at.pipe.dir = Dir::ToChild;
+    let read = |place| PipePlace {
+        place: NonZeroU32::new(place).unwrap(),
+        ..at
+    };
+    let found = |places: &[u32], lost: bool| {
+        let memory = Memory::start(at.pipe.child).unwrap();
+        for place in places {
+            drop(memory.recorder.receive(read(*place), ()));
+        }
+        let mut process = Process::of(memory.log().unwrap());
+        if lost {
+            let last = process.lines.pop().unwrap();
+            let gap = Kind::Gap(Gap {
+                lost: NonZeroU64::MIN,
+            });
+            process.lines.push(Line {
+                kind: gap,
+                ..last.clone()
+            });
+            process.lines.push(last);
+        }
+        super::passed_over(&process)
+    };
+    assert_eq!(found(&[5, 6, 7], false), Vec::<String>::new());
+    let passed = found(&[5, 7], false);
+    assert_eq!(passed.len(), 1, "{passed:?}");
+    assert_eq!(found(&[5, 7], true), Vec::<String>::new());
 }

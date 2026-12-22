@@ -11,15 +11,12 @@
 //!     let _ = turn.send(Unrouted);
 //! }
 //! ```
-//!
-//! The replay decides what becomes of each recorded hand-off on its route by
-//! one function, `verbatim_scenario_replay::delivery::deliver`.
 
 use serde::{Deserialize, Serialize};
 
 /// The way one hand-off travels, from its sender's thread to its receiver's.
 /// A hand-off between threads of one process writes it on its `send` line,
-/// for the replay's table of deliveries to read.
+/// which the replay holds its own hand-off's against.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Route {
@@ -48,24 +45,6 @@ pub enum Route {
     RegistrationToRoot,
     /// What a callback heard, for its reader's root.
     CallbackToRoot,
-}
-
-impl Route {
-    /// Every route, in order.
-    pub const ALL: [Self; 12] = [
-        Self::CoreStart,
-        Self::CoreToReader,
-        Self::ReaderToCore,
-        Self::HookToCore,
-        Self::CoreInbox,
-        Self::SpeechToCore,
-        Self::ToSpeech,
-        Self::RootToWorker,
-        Self::WorkerToRoot,
-        Self::RootToRegistration,
-        Self::RegistrationToRoot,
-        Self::CallbackToRoot,
-    ];
 }
 
 /// An item handed between threads, which names the route it travels: a

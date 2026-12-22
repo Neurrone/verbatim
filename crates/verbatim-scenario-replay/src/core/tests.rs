@@ -25,8 +25,6 @@ use verbatim_recording::threads;
 
 use super::read_back::Waking;
 use super::{Core, Started, State, Stopped};
-use crate::delivery::Delivery;
-use crate::delivery::table::At;
 use crate::judge::Judge;
 use crate::recording::Process;
 use crate::world::World;
@@ -173,8 +171,8 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
 /// A frame that did not decode, its `receive` line the one Core's port
 /// writes for such a frame on a real pipe (`verbatim-process`'s link
 /// tests), and which no replayed reader wrote, is taken as recorded: Core
-/// steps the undecoded frame of that reader, whatever a replayed reader wrote. It is listed where the reader's
-/// turn that sent it is replayed, and only there.
+/// steps the undecoded frame of that reader, whatever a replayed
+/// reader wrote.
 #[test]
 fn a_frame_that_did_not_decode_is_taken_as_recorded() {
     let one = NonZeroU32::MIN;
@@ -220,18 +218,14 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         unreachable!("a take");
     };
     let thread = *process.threads.keys().next().unwrap();
-    let received_at = receive.at;
     let process = Rc::new(process);
-    // The reader's turn is replayed, and wrote nothing or its message, or is
-    // not replayed.
     let message = || {
         FromChild::from(FromListener::Process(ProcessKey::Run(ProcessRun {
             pid: Pid::of::<7>(),
             created: 1,
         })))
     };
-    for (replayed, written) in [(true, None), (true, Some(message())), (false, None)] {
-        let listed = replayed && written.is_none();
+    for written in [None, Some(message())] {
         let judge = Rc::new(RefCell::new(Judge::default()));
         let world = Rc::new(RefCell::new(World::new(
             Rc::clone(&process),
@@ -243,13 +237,6 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
             ready: None,
             frequency: std::num::NonZeroU64::MIN,
         };
-        let delivery = if replayed {
-            Delivery::Remade
-        } else {
-            Delivery::Recorded
-        };
-        let deliveries = [(At::Pipe(received_at), delivery)].into_iter().collect();
-        world.borrow_mut().deliver(Rc::new(deliveries));
         let from = (super::From::Start, false);
         let mut core = Core::new((id, thread), world, started, from).unwrap();
         let taken = core.shell.read_back(&take, written);
@@ -259,14 +246,73 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         );
         let judge = judge.borrow();
         assert_eq!(judge.misses, Vec::<String>::new());
-        match judge.departures.as_slice() {
-            [] => assert!(!listed),
-            [unwritten] => assert!(
-                listed && unwritten.contains("which no replayed reader wrote"),
-                "{unwritten}"
-            ),
-            more => panic!("{more:?}"),
-        }
+        assert_eq!(judge.departures, Vec::<String>::new());
+    }
+}
+
+/// Core takes a reader's message as its replayed reader wrote it, though it was
+/// recorded otherwise, so that a changed reader's words reach Core's speech;
+/// and as it was recorded where no replayed reader wrote it.
+#[test]
+fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
+    let one = NonZeroU32::MIN;
+    let id = LogId::Core {
+        pid: one,
+        generation: one,
+    };
+    let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
+    let child = LogId::Reader {
+        role: ReaderRole::Listener,
+        pid: one,
+        generation: one,
+        peer: generation.0.0,
+    };
+    let at = PipePlace {
+        pipe: PipeId {
+            child,
+            dir: Dir::ToCore,
+        },
+        place: one,
+    };
+    let message = |created| {
+        FromChild::from(FromListener::Process(ProcessKey::Run(ProcessRun {
+            pid: Pid::of::<7>(),
+            created,
+        })))
+    };
+    let memory = Memory::start(id).unwrap();
+    let received = memory.recorder.receive(at, message(1));
+    memory.recorder.take(received);
+    let process = Rc::new(Process::of(memory.log().unwrap()));
+    let thread = *process.threads.keys().next().unwrap();
+    let take = process
+        .lines
+        .iter()
+        .find_map(|line| crate::recording::taken(&line.kind));
+    let take = take.unwrap().clone();
+    for (written, expected) in [(None, 1), (Some(message(2)), 2)] {
+        let judge = Rc::new(RefCell::new(Judge::default()));
+        let world = Rc::new(RefCell::new(World::new(
+            Rc::clone(&process),
+            Rc::clone(&judge),
+        )));
+        let started = Started {
+            settings: Settings::default(),
+            ignored: Vec::new(),
+            ready: None,
+            frequency: std::num::NonZeroU64::MIN,
+        };
+        let from = (super::From::Start, false);
+        let mut core = Core::new((id, thread), world, started, from).unwrap();
+        core.shell.launched(generation, child);
+        let taken = core.shell.read_back(&take, written);
+        let Some(Waking::Message(of, taken)) = taken else {
+            panic!("a message: {taken:?}");
+        };
+        assert_eq!(of, generation);
+        let content = |message: &FromChild| serde_json::to_value(message).unwrap();
+        assert_eq!(content(&taken), content(&message(expected)));
+        assert_eq!(*judge.borrow(), Judge::default());
     }
 }
 
