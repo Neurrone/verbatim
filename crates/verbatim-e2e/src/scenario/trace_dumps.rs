@@ -6,25 +6,31 @@
 //! `DumpRecorder`, as a user's tool asks it, which the reply names, and
 //! those its `fault` steps make, the guardian's of the Core it faulted and
 //! Core's of the readers it crashed. Each dump `check dump` asked for is
-//! replayed once the run's artifacts are collected, by the replay's own
-//! checks ([`check_dump`], which `cargo xtask scenario replay <folder>`
-//! runs), and fails the run unless they pass from a root part of Core's,
-//! holding speech to the run's own.
+//! replayed once the run's artifacts are collected, by the replay's program,
+//! run with `--check-dump` within [`REPLAY_LIMIT`]
+//! (`crates/verbatim-scenario-replay/src/main.rs`), and fails the run unless
+//! that passes. It is a program, not a library this crate links, so that
+//! xtask, which links this crate, builds none of Core.
 //!
 //! A recorded run writes no dump into the folder: its dumps go into the
 //! recording's folder, so only a traced run, `off` or `check dump`'s, adds
 //! entries.
 
-use std::io;
+use std::io::{self, Read as _};
+use std::os::windows::process::CommandExt as _;
 use std::path::Path;
+use std::process::{Command, ExitStatus, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use verbatim_control::client::ok_or_error;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_process::recording::dump::Kind;
-use verbatim_recording::dump::owner;
-use verbatim_scenario_replay::whole::{DumpChecked, Listed, check_dump};
+use verbatim_recording::dump::{DumpName, Kind, PART, owner};
+use verbatim_recording::extra::DumpReason;
 
 use super::ScenarioRun;
+use super::images::dump_replay_path;
 use crate::agent_client::AgentClient;
 
 /// The guardian's dumps folder, beside its executable
@@ -43,6 +49,11 @@ pub(super) const ARTIFACTS_FOLDER: &str = "dumps";
 /// It is also each traced process's commit (Core, the listener and each
 /// outpost), resident as it fills.
 pub(super) const DUMPED_RING_BYTES: &str = "786432";
+
+/// How long the replay of one dump may take, about ten times the 0.9 to 2.5
+/// seconds it does in a debug build: a bound on a hang, as of a job of Core's
+/// that goes on for ever without waiting.
+const REPLAY_LIMIT: Duration = Duration::from_secs(20);
 
 /// The dumps a scenario asked for.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -63,39 +74,22 @@ impl Asked {
         if self.named.iter().any(|named| named == dump) {
             return true;
         }
-        match parsed(dump) {
-            Some((Kind::Core, pid, _)) => self.cores_faulted.contains(&pid),
-            Some((Kind::Trace, pid, reason)) => {
-                reason == CRASHED && self.readers_crashed_under.contains(&pid)
+        let Some(name) = DumpName::parse(dump) else {
+            return false;
+        };
+        match name.kind {
+            Kind::Core => self.cores_faulted.contains(&name.pid),
+            Kind::Trace => {
+                name.reason == DumpReason::Crashed.word()
+                    && self.readers_crashed_under.contains(&name.pid)
             }
-            None => false,
         }
     }
 }
 
-/// The reason in the name of a dump of a crashed child.
-const CRASHED: &str = "crashed";
-
-/// A dump's name, `<kind>-<UTC time>-<pid>-<n>-<reason>`: its kind, its
-/// writer's process id, or for the guardian's the dead Core's, and its
-/// reason.
-fn parsed(dump: &str) -> Option<(Kind, u32, &str)> {
-    [Kind::Trace, Kind::Core].into_iter().find_map(|kind| {
-        let rest = dump.strip_prefix(kind.prefix())?;
-        let mut fields = rest.splitn(4, '-');
-        let (_time, pid, _n, reason) = (
-            fields.next()?,
-            fields.next()?.parse().ok()?,
-            fields.next()?,
-            fields.next()?,
-        );
-        Some((kind, pid, reason))
-    })
-}
-
 /// The dump the dumps folder's entry `entry` belongs to, if it is one's.
 fn dump_of(entry: &str) -> Option<&str> {
-    [Kind::Trace, Kind::Core]
+    Kind::ALL
         .into_iter()
         .find_map(|kind| owner(entry, kind.prefix()))
 }
@@ -108,7 +102,7 @@ fn new_entries<'a>(before: &[String], after: &'a [String], asked: &Asked) -> Vec
         .iter()
         .filter(|entry| !before.contains(entry))
         .map(|entry| {
-            let whole = !entry.ends_with(verbatim_recording::dump::PART);
+            let whole = !entry.ends_with(PART);
             let ours = whole && dump_of(entry).is_some_and(|dump| asked.holds(dump));
             (entry.as_str(), ours)
         })
@@ -270,94 +264,100 @@ impl ScenarioRun {
 
     /// Replays each dump `check dump` asked for, copied into `dir`'s
     /// [`ARTIFACTS_FOLDER`] ([`ScenarioRun::collect_trace_dumps`]), by the
-    /// replay's own checks, printing what each did. Returns a failure for
-    /// each that does not pass them, or passes from Core's start or saying
-    /// nothing, which holds no checkpoint or no speech to the run's.
+    /// replay's program, printing what each said. Returns a failure for
+    /// each that did not pass, or had not ended at [`REPLAY_LIMIT`].
     pub(crate) fn replay_asked_dumps(&self, dir: &Path) -> Vec<String> {
         let mut problems = Vec::new();
         for name in &self.asked_dumps {
-            let checked = check_dump(&dir.join(ARTIFACTS_FOLDER).join(name));
-            if let Ok(DumpChecked {
-                base,
-                checked:
-                    verbatim_scenario_replay::whole::Checked {
-                        outcome: Ok(listed),
-                        ..
-                    },
-                not_run: _,
-            }) = &checked
-            {
-                let from = base.map_or_else(
-                    || "Core's start".to_owned(),
-                    |base| format!("Core's root part at line {base}"),
-                );
-                println!(
-                    "the dump {name} replayed from {from}: {} utterances, Core restored {} times and the readers {}, {} departures, {} excused",
-                    listed.utterances,
-                    listed.restores.core,
-                    listed.restores.readers,
-                    listed.departures.len(),
-                    listed.excused.len()
-                );
+            let mut replay = Command::new(dump_replay_path());
+            replay
+                .creation_flags(crate::CREATE_NO_WINDOW)
+                .arg("--check-dump")
+                .arg(dir.join(ARTIFACTS_FOLDER).join(name))
+                .stdin(Stdio::null());
+            let ran = run_within(replay, REPLAY_LIMIT);
+            if let Ok(Ran { said, .. }) = &ran {
+                println!("the replay of the dump {name}:\n{said}");
             }
-            problems.extend(replay_problems(name, checked));
+            problems.extend(replay_problem(name, ran));
         }
         problems
     }
 }
 
-/// The failures of the replay of the dump `name`, `checked`: it did not
-/// load or did not pass the replay's checks; or it passed from Core's start,
-/// so no checkpoint of Core's was a start point; or the checkpoint check
-/// restored Core nowhere; or it held no speech to the run's. Each reader the
-/// replay did not run is one too, whatever the rest did: a `check dump`
-/// scenario needs every reader its dump holds.
-fn replay_problems(name: &str, checked: Result<DumpChecked, String>) -> Vec<String> {
-    let checked = match checked {
-        Ok(checked) => checked,
-        Err(error) => return vec![format!("the dump {name} does not load: {error}")],
-    };
-    let mut problems: Vec<String> = checked
-        .not_run
-        .iter()
-        .map(|reader| format!("the dump {name} is replayed in part: {reader}"))
-        .collect();
-    let listed: Listed = match checked.checked.outcome {
-        Ok(listed) => listed,
-        Err(text) => {
-            problems.push(format!(
-                "the dump {name} does not replay as the run went:\n{text}"
-            ));
-            return problems;
+/// A program run to its end or to a limit.
+#[derive(Debug)]
+struct Ran {
+    /// How it ended; none where it had not at the limit, and was ended.
+    ended: Option<ExitStatus>,
+    /// What it wrote to its standard output and error, in order.
+    said: String,
+}
+
+/// Runs `command`, ending the program where it has not ended itself within
+/// `limit`.
+///
+/// # Errors
+///
+/// It could not be started, read or ended.
+fn run_within(mut command: Command, limit: Duration) -> io::Result<Ran> {
+    let (mut output, input) = io::pipe()?;
+    command.stdout(input.try_clone()?).stderr(input);
+    let mut child = command.spawn()?;
+    // The program alone then holds the pipe's other end, so that its end is
+    // the output's.
+    drop(command);
+    let (send, read) = mpsc::channel();
+    thread::spawn(move || {
+        let mut said = Vec::new();
+        let read = output.read_to_end(&mut said).map(|_| said);
+        // Nobody waits for it where the program could not be ended.
+        let _ = send.send(read);
+    });
+    let gone = |error| io::Error::other(format!("its output's reader ended: {error}"));
+    let (said, hung) = match read.recv_timeout(limit) {
+        Ok(said) => (said, false),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            child.kill()?;
+            (read.recv().map_err(gone)?, true)
+        }
+        Err(error @ mpsc::RecvTimeoutError::Disconnected) => {
+            return Err(io::Error::other(error));
         }
     };
-    if checked.base.is_none() {
-        problems.push(format!(
-            "Core's ring did not wrap in the dump {name}, so its replay started at Core's start, at none of its checkpoints"
-        ));
+    let status = child.wait()?;
+    Ok(Ran {
+        ended: (!hung).then_some(status),
+        said: String::from_utf8_lossy(&said?).into_owned(),
+    })
+}
+
+/// The failure of the replay of the dump `name`, `ran`, with all it said,
+/// which names each check that failed; none where it passed.
+fn replay_problem(name: &str, ran: io::Result<Ran>) -> Option<String> {
+    match ran {
+        Ok(Ran {
+            ended: Some(status),
+            ..
+        }) if status.success() => None,
+        Ok(Ran {
+            ended: Some(status),
+            said,
+        }) => Some(format!(
+            "the replay of the dump {name} failed ({status}):\n{said}"
+        )),
+        Ok(Ran { ended: None, said }) => Some(format!(
+            "the replay of the dump {name} hung: it had not ended after {} s, and was ended, having said:\n{said}",
+            REPLAY_LIMIT.as_secs()
+        )),
+        Err(error) => Some(format!(
+            "the replay of the dump {name} could not be run: {error}"
+        )),
     }
-    if listed.restores.core == 0 {
-        problems.push(format!(
-            "the checkpoint check restored Core nowhere in the dump {name}"
-        ));
-    }
-    if listed.utterances == 0 {
-        problems.push(format!(
-            "the replay of the dump {name} held no speech to the run's"
-        ));
-    }
-    problems
 }
 
 #[cfg(test)]
 mod tests {
-    use std::num::{NonZeroU32, NonZeroU64};
-
-    use verbatim_recording::ids::{LogId, ReaderRole};
-    use verbatim_scenario_replay::checks::Restores;
-    use verbatim_scenario_replay::dump::{NotRun, WhyNotRun};
-    use verbatim_scenario_replay::whole::Checked;
-
     use super::*;
 
     const ASKED: &str = "trace-20261222T100000.000Z-40-0-asked";
@@ -434,84 +434,44 @@ mod tests {
         );
     }
 
-    fn passed(base: Option<u64>, core: usize, utterances: usize) -> DumpChecked {
-        DumpChecked {
-            checked: Checked {
-                generation: NonZeroU32::MIN,
-                readers: 2,
-                outcome: Ok(Listed {
-                    departures: Vec::new(),
-                    excused: Vec::new(),
-                    utterances,
-                    restores: Restores { core, readers: 1 },
-                }),
-            },
-            base: base.and_then(NonZeroU64::new),
-            not_run: Vec::new(),
+    /// `cmd.exe` running `script`.
+    fn cmd(script: &str) -> Command {
+        let mut command = Command::new("cmd.exe");
+        command
+            .creation_flags(crate::CREATE_NO_WINDOW)
+            .args(["/d", "/c", script])
+            .stdin(Stdio::null());
+        command
+    }
+
+    /// A replay that passed is no failure, and one that failed is one with
+    /// its status and all it said, on either stream.
+    #[test]
+    fn a_replay_that_fails_fails_the_run_with_what_it_said() {
+        let run = |script| run_within(cmd(script), REPLAY_LIMIT);
+        assert_eq!(replay_problem("d", run("echo same speech")), None);
+        let problem = replay_problem("d", run("echo a reader& echo a panic 1>&2& exit 3"));
+        let problem = problem.expect("a failure");
+        for part in ["the dump d failed", "code: 3", "a reader", "a panic"] {
+            assert!(problem.contains(part), "{part}: {problem}");
         }
+        let missing = run_within(Command::new("no-such-program.exe"), REPLAY_LIMIT);
+        let problem = replay_problem("d", missing).expect("a failure");
+        assert!(problem.contains("could not be run"), "{problem}");
     }
 
-    /// A reader the replay did not run fails the dump by name with its
-    /// reason, beside what the rest did, passed or not.
+    /// A replay that never ends is ended at the limit, and fails the run
+    /// naming the dump whose replay hung. The program here waits for input
+    /// that never comes, so only its being ended lets the run return, and a
+    /// limit of no time is passed whatever the machine's load.
     #[test]
-    fn a_reader_not_run_fails_a_dump_the_rest_of_which_passes() {
-        let reader = LogId::Reader {
-            role: ReaderRole::Outpost,
-            pid: NonZeroU32::MIN,
-            generation: NonZeroU32::MIN,
-            peer: NonZeroU64::MIN,
-        };
-        let mut part = passed(Some(90), 3, 4);
-        part.not_run = vec![NotRun {
-            reader,
-            why: WhyNotRun::NotCopied("access denied".to_owned()),
-        }];
-        let not_run = format!(
-            "the dump d is replayed in part: {reader} was not run: its section was not copied: access denied"
-        );
-        assert_eq!(replay_problems("d", Ok(part)), [not_run.as_str()]);
-        let mut differs = passed(Some(90), 3, 4);
-        differs.not_run = vec![NotRun {
-            reader,
-            why: WhyNotRun::NotCopied("access denied".to_owned()),
-        }];
-        differs.checked.outcome = Err("utterance 1".to_owned());
-        assert_eq!(
-            replay_problems("d", Ok(differs)),
-            [
-                not_run.as_str(),
-                "the dump d does not replay as the run went:\nutterance 1"
-            ]
-        );
-    }
-
-    /// A dump the replay passes from a root part of Core's, restoring Core
-    /// and saying something, fails nothing; one that does not load or
-    /// differs fails with what the replay said; one passed from Core's
-    /// start, restoring Core nowhere or saying nothing fails for each.
-    #[test]
-    fn a_dump_passes_only_from_a_checkpoint_restoring_core_and_saying_something() {
-        assert_eq!(
-            replay_problems("d", Ok(passed(Some(90), 3, 4))),
-            Vec::<String>::new()
-        );
-        assert_eq!(
-            replay_problems("d", Err("no record".to_owned())),
-            ["the dump d does not load: no record"]
-        );
-        let mut differs = passed(Some(90), 3, 4);
-        differs.checked.outcome = Err("utterance 1".to_owned());
-        assert_eq!(
-            replay_problems("d", Ok(differs)),
-            ["the dump d does not replay as the run went:\nutterance 1"]
-        );
-        assert_eq!(
-            replay_problems("d", Ok(passed(None, 0, 0))),
-            [
-                "Core's ring did not wrap in the dump d, so its replay started at Core's start, at none of its checkpoints",
-                "the checkpoint check restored Core nowhere in the dump d",
-                "the replay of the dump d held no speech to the run's",
-            ]
-        );
+    fn a_replay_that_never_ends_is_ended_and_named() {
+        let (input, _held) = io::pipe().unwrap();
+        let mut waits = Command::new("sort.exe");
+        waits.creation_flags(crate::CREATE_NO_WINDOW).stdin(input);
+        let ran = run_within(waits, Duration::ZERO).unwrap();
+        assert!(ran.ended.is_none(), "{ran:?}");
+        let problem = replay_problem("d", Ok(ran)).expect("a failure");
+        assert!(problem.contains("the dump d hung"), "{problem}");
     }
 }

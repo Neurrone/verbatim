@@ -2215,7 +2215,6 @@ dependencies = [
  "verbatim-recording",
  "verbatim-recording-db",
  "verbatim-scenario",
- "verbatim-scenario-replay",
  "verbatim-test-temp",
  "workspace-hack",
 ]

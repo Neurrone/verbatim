@@ -319,6 +319,21 @@ impl Memory {
         ring: Box<dyn Sink>,
         ring_store: Box<dyn Store>,
     ) -> Result<Self, String> {
+        Self::teeing_clocked(id, ring, ring_store, counting())
+    }
+
+    /// [`Memory::teeing`], its times read from `clock`.
+    ///
+    /// # Errors
+    ///
+    /// The recorder could not start ([`Recorder::start`]).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn teeing_clocked(
+        id: LogId,
+        ring: Box<dyn Sink>,
+        ring_store: Box<dyn Store>,
+        clock: crate::recorder::ClockFn,
+    ) -> Result<Self, String> {
         let bytes = Arc::new(Mutex::new(Vec::new()));
         let store = MemoryStore::default();
         let sink = Tee {
@@ -329,7 +344,7 @@ impl Memory {
             memory: store.clone(),
             ring: ring_store,
         };
-        let recorder = Self::started(id, Box::new(sink), Box::new(tee_store), counting())?;
+        let recorder = Self::started(id, Box::new(sink), Box::new(tee_store), clock)?;
         Ok(Self {
             recorder: Box::leak(Box::new(recorder)),
             id,

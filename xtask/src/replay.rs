@@ -1,7 +1,8 @@
 //! `cargo xtask scenario replay [<name>...]` runs `verbatim-scenario-replay`,
 //! and the
 //! recording database's commands run `verbatim-recording-db`, each with the
-//! arguments given, so xtask itself builds none of Core, which keeps
+//! arguments given, so xtask itself builds none of Core, nor does the end-to-end
+//! harness it links, which runs the same program for a dump: that keeps
 //! its own build, and the documentation job's, small.
 
 use std::process::{Command, ExitCode};

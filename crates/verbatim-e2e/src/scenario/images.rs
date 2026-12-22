@@ -182,34 +182,57 @@ pub(super) fn build_default_source_binaries(images: &Images) -> io::Result<()> {
     static BUILT: OnceLock<Result<(), String>> = OnceLock::new();
     BUILT
         .get_or_init(|| {
-            // Cargo sets CARGO for the processes it runs, tests included.
-            use std::os::windows::process::CommandExt as _;
-            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-            let packages: Vec<&str> = images
-                .packages
-                .iter()
-                .chain(&SHARED_PACKAGES)
-                .flat_map(|package| ["-p", package])
-                .collect();
-            let status = std::process::Command::new(cargo)
-                .creation_flags(crate::CREATE_NO_WINDOW)
-                .arg("build")
-                .args(&packages)
-                .current_dir(workspace_root())
-                .status()
-                .map_err(|error| format!("could not launch cargo build: {error}"))?;
-            if status.success() {
-                Ok(())
-            } else {
-                Err(format!(
-                    "cargo build {} failed ({status}); set {VERBATIM_EXE_ENV} to stage an \
-                     existing build instead",
-                    packages.join(" ")
-                ))
-            }
+            let packages = images.packages.iter().chain(&SHARED_PACKAGES);
+            build(packages.copied()).map_err(|error| {
+                format!("{error}; set {VERBATIM_EXE_ENV} to stage an existing build instead")
+            })
         })
         .clone()
         .map_err(io::Error::other)
+}
+
+/// Builds `packages` in the debug profile, in one cargo command, its output
+/// going straight to the terminal.
+fn build(packages: impl Iterator<Item = &'static str>) -> Result<(), String> {
+    use std::os::windows::process::CommandExt as _;
+    // Cargo sets CARGO for the processes it runs, tests included.
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let packages: Vec<&str> = packages.flat_map(|package| ["-p", package]).collect();
+    let status = std::process::Command::new(cargo)
+        .creation_flags(crate::CREATE_NO_WINDOW)
+        .arg("build")
+        .args(&packages)
+        .current_dir(workspace_root())
+        .status()
+        .map_err(|error| format!("could not launch cargo build: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "cargo build {} failed ({status})",
+            packages.join(" ")
+        ))
+    }
+}
+
+/// The program that replays a dump ([`build_dump_replay`]).
+pub(super) fn dump_replay_path() -> PathBuf {
+    workspace_root()
+        .join("target")
+        .join("debug")
+        .join("verbatim-scenario-replay.exe")
+}
+
+/// Builds the program a `check dump` scenario's dump is replayed by, on this
+/// machine whichever one runs Verbatim, before the run starts, so that no build
+/// counts towards the replay's limit. It is built apart from the reader, whose
+/// crates its dependencies build with the replay's features.
+///
+/// # Errors
+///
+/// Cargo cannot be launched or the build fails.
+pub(crate) fn build_dump_replay() -> io::Result<()> {
+    build(std::iter::once("verbatim-scenario-replay")).map_err(io::Error::other)
 }
 
 /// Copies the reader's images and the rest of [`Images::staged`] from

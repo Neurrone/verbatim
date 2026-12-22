@@ -243,32 +243,6 @@ fn a_dump_with_messages_across_its_cut_replays() {
     }
 }
 
-/// The readers of `loaded` that Core's thread took a message of.
-fn taken_from(loaded: &Loaded) -> BTreeSet<LogId> {
-    let lines = &loaded.core().lines;
-    let taken: BTreeSet<NonZeroU64> = lines
-        .iter()
-        .filter_map(|line| {
-            if let Kind::Take(Take::Line(number)) = &line.line.kind {
-                Some(*number)
-            } else {
-                None
-            }
-        })
-        .collect();
-    lines
-        .iter()
-        .filter(|line| taken.contains(&line.n))
-        .filter_map(|line| {
-            if let Kind::Receive(receive) = &line.line.kind {
-                Some(receive.at.pipe.child)
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
 /// A dump in which one reader's ring is damaged and another's was not copied
 /// replays with both named as not run: Core takes their messages from its
 /// own log, so it does and answers what it did with every reader run, with
@@ -284,7 +258,7 @@ fn a_dump_with_two_readers_sections_unusable_replays_the_rest() {
     // Until Core has taken a message of two readers; the next dump's ring,
     // which has not wrapped, holds all that one's did.
     let found = until_whole(&mut client, (1, 1), |loaded| {
-        let took = taken_from(loaded).len();
+        let took = loaded.taken_from().len();
         (took < 2).then(|| format!("messages Core took of two readers, holding {took}'s"))
     });
     let folder = found.map(|_| dump(&mut client));
@@ -292,7 +266,7 @@ fn a_dump_with_two_readers_sections_unusable_replays_the_rest() {
     let folder = folder.expect("a dump that holds what the test needs");
     let whole = load(&folder);
     assert_eq!(whole.core_from, None, "the ring holds Core's start");
-    let mut readers = taken_from(&whole).into_iter();
+    let mut readers = whole.taken_from().into_iter();
     let spoiled = [readers.next(), readers.next()].map(|reader| reader.expect("a reader"));
     let whole = replay_with(whole.part, Options::default()).expect("the dump replays");
     assert_eq!(whole.judge.misses, Vec::<String>::new());

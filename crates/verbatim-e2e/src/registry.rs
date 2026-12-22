@@ -36,7 +36,8 @@ use verbatim_scenario::scenario::{Check, Start};
 
 use crate::artifacts::{self, OutpostCrash, RunResult, ScenarioSummary};
 use crate::scenario::{
-    Keeping, Opened, ScenarioRun, launch_evidence_of, write_launch_evidence, write_start_failure,
+    Keeping, Opened, ScenarioRun, build_dump_replay, launch_evidence_of, write_launch_evidence,
+    write_start_failure,
 };
 use crate::scenario_file::Walked;
 use crate::speech::{FailurePoint, SpeechFailure};
@@ -117,10 +118,24 @@ impl ScenarioDef {
     /// What its Verbatim keeps: a trace on small rings for `check dump`,
     /// whose dump must wrap Core's ring, else what the run's level asks.
     fn keeping(&self) -> Keeping {
-        if self.found.scenario.check == Some(Check::Dump) {
+        if self.is_dumped() {
             Keeping::SmallTrace
         } else {
             Keeping::AsAsked
+        }
+    }
+
+    /// Whether it ends `check dump`.
+    fn is_dumped(&self) -> bool {
+        self.found.scenario.check == Some(Check::Dump)
+    }
+
+    /// Builds the program that replays its dump, where it ends `check dump`.
+    fn build_replay(&self) -> io::Result<()> {
+        if self.is_dumped() {
+            build_dump_replay()
+        } else {
+            Ok(())
         }
     }
 
@@ -289,7 +304,8 @@ fn run(def: &ScenarioDef) {
     }
 
     let started = def
-        .opened()
+        .build_replay()
+        .and_then(|()| def.opened())
         .and_then(|before| ScenarioRun::launch_with(None, before, def.lines(), def.keeping()));
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);

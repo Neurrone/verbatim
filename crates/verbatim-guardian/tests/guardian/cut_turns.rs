@@ -287,6 +287,7 @@ fn replay_cut(folder: &Path, whole: &Replayed, cuts: Vec<Cut>) -> Broken {
             core_from: loaded.core_from,
             wrapped: Vec::new(),
             not_run: Vec::new(),
+            passed_over: Vec::new(),
         };
         let cut = replayed(loaded, Options::default());
         // What it answered is what it answered uncut, as far as it goes.

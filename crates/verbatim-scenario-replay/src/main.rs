@@ -3,8 +3,12 @@
 //! recording does not say what the scenario's snapshot holds.
 //!
 //! A name that is a dump's folder replays the dump from Core's checkpoints
-//! (`verbatim_scenario_replay::whole::check_dump`), as the end-to-end
-//! suite's `check dump` does.
+//! (`verbatim_scenario_replay::whole::check_dump`), and names each reader the
+//! replay lacks, failing for each that is a miss.
+//!
+//! `--check-dump <folder>`, which the end-to-end suite's `check dump` runs,
+//! replays the dump in `<folder>` so and fails too where the replay shows less
+//! than such a scenario asks (`DumpChecked::unshown`).
 //!
 //! `--keep <name> <folder> [--into <folder>]`, which `cargo xtask e2e <name>
 //! --keep-recording` runs, keeps the run recorded in `<folder>` as the
@@ -40,9 +44,10 @@ use std::time::Duration;
 
 use verbatim_recording::load::Folder;
 use verbatim_scenario::files::{self, Found};
+use verbatim_scenario::scenario::Check;
 use verbatim_scenario_replay::heard::held_to;
 use verbatim_scenario_replay::keep::{Build, Candidate, no_longer_awaiting, refusals};
-use verbatim_scenario_replay::whole::{self, Checked, Listed};
+use verbatim_scenario_replay::whole::{self, Checked, DumpChecked, Listed};
 
 /// How long the replays may take, many times what they do: the committed
 /// recordings, each replayed twice, take about 40 seconds in a debug build.
@@ -67,24 +72,31 @@ fn watchdog() {
 
 fn main() -> ExitCode {
     thread::spawn(watchdog);
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let found = files::walk(&root).map_err(|problems| problems.join("\n"));
-    let done = found.and_then(|found| {
-        let arguments: Vec<String> = std::env::args().skip(1).collect();
-        match arguments.split_first() {
-            Some((first, rest)) if first == "--keep" => {
-                Keep::parse(rest).and_then(|keep| keep.run(&found))
-            }
-            _ => replay_all(&found, arguments),
-        }
-    });
-    match done {
+    match run(std::env::args().skip(1).collect()) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
             eprintln!("scenario replay: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Does what `arguments` ask; whether all of it passed.
+fn run(arguments: Vec<String>) -> Result<bool, String> {
+    if let Some((first, rest)) = arguments.split_first()
+        && first == "--check-dump"
+    {
+        let [folder] = rest else {
+            return Err("--check-dump takes a dump's folder".to_owned());
+        };
+        return Ok(dump_replayed(folder, Path::new(folder), Asks::Shown));
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let found = files::walk(&root).map_err(|problems| problems.join("\n"))?;
+    match arguments.split_first() {
+        Some((first, rest)) if first == "--keep" => Keep::parse(rest)?.run(&found),
+        _ => replay_all(&found, arguments),
     }
 }
 
@@ -231,7 +243,8 @@ fn replayed(recording: &Recorded, exact: bool) -> bool {
         Recorded::Opened(path) => (path.display().to_string(), path, None),
     };
     if is_dump(path) {
-        return dump_replayed(&name, path, exact);
+        let asks = if exact { Asks::Exact } else { Asks::Passed };
+        return dump_replayed(&name, path, asks);
     }
     let database = database_of(path);
     let checked = verbatim_recording_db::load(&database)
@@ -263,8 +276,19 @@ fn is_dump(path: &Path) -> bool {
     path.join(verbatim_recording::dump::DUMP_FILE).is_file()
 }
 
+/// What a dump's replay is asked to do beyond passing its checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asks {
+    /// Nothing.
+    Passed,
+    /// To depart nowhere (`--exact`).
+    Exact,
+    /// To show what a scenario's `check dump` asks (`--check-dump`).
+    Shown,
+}
+
 /// Checks the dump in `folder` and prints what it did; whether it passed.
-fn dump_replayed(name: &str, folder: &Path, exact: bool) -> bool {
+fn dump_replayed(name: &str, folder: &Path, asks: Asks) -> bool {
     match whole::check_dump(folder) {
         Ok(dump) => {
             let from = dump.base.map_or_else(
@@ -277,17 +301,38 @@ fn dump_replayed(name: &str, folder: &Path, exact: bool) -> bool {
                 ..
             } = &dump.checked;
             println!("Core {generation}, with {readers} readers, from {from}:");
-            let passed = printed(name, dump.checked.outcome, exact);
-            for reader in &dump.not_run {
-                println!("FAILED {name}: {reader}");
+            for reader in &dump.passed_over {
+                println!("{reader}");
             }
-            passed && dump.not_run.is_empty()
+            let failures = failures(&dump, asks);
+            if let Ok(listed) = &dump.checked.outcome {
+                println!(
+                    "{} utterances, Core restored {} times and the readers {}",
+                    listed.utterances, listed.restores.core, listed.restores.readers
+                );
+            }
+            let passed = printed(name, dump.checked.outcome, asks == Asks::Exact);
+            for failure in &failures {
+                println!("FAILED {name}: {failure}");
+            }
+            passed && failures.is_empty()
         }
         Err(error) => {
             println!("FAILED {name}: the dump does not load: {error}");
             false
         }
     }
+}
+
+/// What fails the dump `dump` beside its checks' outcome: each reader not
+/// run, whatever the rest did, and what `asks` asks that it does not show.
+fn failures(dump: &DumpChecked, asks: Asks) -> Vec<String> {
+    let mut failures: Vec<String> = dump.not_run.iter().map(ToString::to_string).collect();
+    match asks {
+        Asks::Passed | Asks::Exact => {}
+        Asks::Shown => failures.extend(dump.unshown().into_iter().map(str::to_owned)),
+    }
+    failures
 }
 
 /// Prints what one Core's replay listed, `outcome`; whether it passed, a
@@ -405,7 +450,14 @@ fn chosen<'a>(found: &'a [Found], names: &[String]) -> Result<Chosen<'a>, String
             if path.is_file() || path.is_dir() {
                 return Ok(Recorded::Opened(path.to_path_buf()));
             }
-            named(found, name).map(|found| Recorded::Scenario {
+            let found = named(found, name)?;
+            if is_dumped(found) {
+                return Err(format!(
+                    "{name} has no recording to replay: its check dump runs Verbatim traced; \
+                     name the folder of a dump it made"
+                ));
+            }
+            Ok(Recorded::Scenario {
                 found,
                 path: recording(found),
             })
@@ -417,11 +469,19 @@ fn chosen<'a>(found: &'a [Found], names: &[String]) -> Result<Chosen<'a>, String
     })
 }
 
+/// Whether the scenario `found` ends `check dump`, and so runs Verbatim traced,
+/// never recorded.
+fn is_dumped(found: &Found) -> bool {
+    found.scenario.check == Some(Check::Dump)
+}
+
 /// Every scenario of `scenarios`, each with its recording's path and
 /// whether it has one, checked against the awaiting list `awaiting`: one
 /// with a recording is replayed, and one with none is reported when it is
 /// on the list; one with none off the list, one on the list with a
-/// recording, and a name on the list that is no scenario each fail.
+/// recording, and a name on the list that is no scenario each fail. One that
+/// is never recorded ([`is_dumped`]) is left out, and fails with a recording
+/// or on the list.
 fn every<'a>(
     scenarios: Vec<(&'a Found, PathBuf, bool)>,
     awaiting: &[&str],
@@ -444,6 +504,15 @@ fn every<'a>(
     for (found, path, recorded) in scenarios {
         let name = &found.scenario.name;
         let listed = awaiting.contains(&name.as_str());
+        if is_dumped(found) {
+            if recorded || listed {
+                problems.push(format!(
+                    "{name} is never recorded, since its check dump runs Verbatim traced: delete \
+                     its recording and its line in awaiting-recording.txt"
+                ));
+            }
+            continue;
+        }
         match (recorded, listed) {
             (true, false) => chosen.replay.push(Recorded::Scenario { found, path }),
             (false, true) => chosen.awaiting.push(name.clone()),
@@ -466,10 +535,15 @@ fn every<'a>(
 
 #[cfg(test)]
 mod tests {
+    use std::num::{NonZeroU32, NonZeroU64};
     use std::path::PathBuf;
 
+    use verbatim_recording::ids::{LogId, ReaderRole};
     use verbatim_scenario::files::Found;
     use verbatim_scenario::scenario::Scenario;
+    use verbatim_scenario_replay::checks::Restores;
+    use verbatim_scenario_replay::dump::{NotRun, PassedOver, WhyNotRun, WhyPassedOver};
+    use verbatim_scenario_replay::whole::{Checked, DumpChecked, Listed};
 
     /// The scenarios of [`super::every`]'s cases: `recorded` and `waiting`.
     fn found() -> [Found; 2] {
@@ -539,6 +613,84 @@ mod tests {
         assert!(stale.contains("recorded has a recording"), "{stale}");
         let unknown = super::every(scenarios(), &["waiting", "gone"]).unwrap_err();
         assert!(unknown.contains("gone is awaiting"), "{unknown}");
+    }
+
+    /// A reader the replay did not run fails a dump the rest of which passes,
+    /// by name with its reason; one passed over does not; and a replay from
+    /// Core's start fails only where a scenario's `check dump` asks.
+    #[test]
+    fn a_reader_not_run_fails_a_dump_the_rest_of_which_passes() {
+        let reader = LogId::Reader {
+            role: ReaderRole::Outpost,
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+            peer: NonZeroU64::MIN,
+        };
+        let mut dump = DumpChecked {
+            checked: Checked {
+                generation: NonZeroU32::MIN,
+                readers: 2,
+                outcome: Ok(Listed {
+                    departures: Vec::new(),
+                    excused: Vec::new(),
+                    utterances: 4,
+                    restores: Restores {
+                        core: 3,
+                        readers: 1,
+                    },
+                }),
+            },
+            not_run: Vec::new(),
+            passed_over: vec![PassedOver {
+                reader,
+                why: WhyPassedOver::NotListed,
+            }],
+            base: NonZeroU64::new(90),
+        };
+        let failures = super::failures;
+        assert_eq!(failures(&dump, super::Asks::Shown), Vec::<String>::new());
+        dump.not_run = vec![NotRun {
+            reader,
+            why: WhyNotRun::NotCopied("access denied".to_owned()),
+        }];
+        let not_run = format!("{reader} was not run: its section was not copied: access denied");
+        for asks in [super::Asks::Passed, super::Asks::Shown] {
+            assert_eq!(failures(&dump, asks), [not_run.as_str()], "{asks:?}");
+        }
+        dump.not_run.clear();
+        dump.base = None;
+        assert_eq!(failures(&dump, super::Asks::Passed), Vec::<String>::new());
+        let shown = failures(&dump, super::Asks::Shown);
+        assert!(shown[0].contains("did not wrap"), "{shown:?}");
+    }
+
+    /// A scenario that ends `check dump` is never recorded, so a run of every
+    /// scenario neither replays it nor asks for its recording; one with a
+    /// recording or on the awaiting list fails, and one asked for by name
+    /// says what to replay instead.
+    #[test]
+    fn a_scenario_that_ends_check_dump_is_never_asked_for_a_recording() {
+        let dumped = Found {
+            scenario: Scenario::parse(
+                "dumped",
+                "reference none a test\nfixture text-box text=\"a\"\n\nbody\npress a\n  until handled\ncheck dump\n",
+            )
+            .unwrap(),
+            beside: PathBuf::new(),
+        };
+        let every = |recorded, awaiting: &[&str]| {
+            super::every(vec![(&dumped, "d".into(), recorded)], awaiting)
+        };
+        let chosen = every(false, &[]).unwrap();
+        assert_eq!(chosen.replay, vec![]);
+        assert_eq!(chosen.awaiting, Vec::<String>::new());
+        for refused in [every(true, &[]), every(false, &["dumped"])] {
+            let refused = refused.unwrap_err();
+            assert!(refused.contains("dumped is never recorded"), "{refused}");
+        }
+        let named = super::chosen(std::slice::from_ref(&dumped), &["dumped".to_owned()]);
+        let refused = named.unwrap_err();
+        assert!(refused.contains("no recording to replay"), "{refused}");
     }
 
     /// Only a scenario's own recording is said to be recorded again; one

@@ -42,7 +42,7 @@ cargo test -p verbatim-e2e --test e2e -- --ignored --test-threads=1
 Set these in the terminal that runs `cargo test`; any value not listed fails the run, saying what it takes.
 
 - `VERBATIM_E2E_ENDPOINT`: the agent's address. Every live test fails without it.
-- `VERBATIM_E2E_VERBATIM_EXE`: a path whose folder the binaries are staged from, by default `target/debug`. Setting it skips the automatic build.
+- `VERBATIM_E2E_VERBATIM_EXE`: a path whose folder the binaries are staged from, by default `target/debug`. Setting it skips the automatic build, but not that of the program a `check dump` scenario's dump is replayed by, which runs here.
 - `VERBATIM_E2E_REMOTE=1`: a run against another machine; set by `cargo xtask e2e --endpoint`.
 - `VERBATIM_E2E_AUDIBLE=1`: play speech through the real audio device.
 - `VERBATIM_E2E_RECORD`: `video` (the default), `detailed` (no video) or `off`. A scenario that ends `check dump` runs Verbatim traced whatever this says, and its dump and any other new entry of Verbatim's dumps folder are in the artifacts' `dumps` folder.

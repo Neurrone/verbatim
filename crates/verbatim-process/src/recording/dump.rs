@@ -21,9 +21,10 @@ use std::io::{self, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 
 use verbatim_log::{self as log, Category};
+pub use verbatim_recording::dump::Kind;
 use verbatim_recording::dump::{
-    CopyRecord, DUMP_FILE, DumpRecord, PART, SectionRecord, SlotRecord, Unwritten, input_file,
-    minidump_file, ring_file, stale,
+    CopyRecord, DUMP_FILE, DumpName, DumpRecord, PART, SectionRecord, SlotRecord, Unwritten,
+    input_file, minidump_file, ring_file, stale,
 };
 use verbatim_recording::ids::LogId;
 use verbatim_recording::ring::{Copied, Input, Slot, copy, parse_slots};
@@ -31,27 +32,6 @@ use verbatim_win32::segment::rename_new;
 
 use super::trace::Traced;
 use crate::crash::{Minidump, MinidumpError};
-
-/// The kind of a dump, by its writer, whose names start with its prefix.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Kind {
-    /// Core's shell's: `trace-`.
-    Trace,
-    /// The guardian's, of a dead Core's section, beside its minidump:
-    /// `core-`.
-    Core,
-}
-
-impl Kind {
-    /// The prefix of its names.
-    #[must_use]
-    pub const fn prefix(self) -> &'static str {
-        match self {
-            Self::Trace => "trace-",
-            Self::Core => "core-",
-        }
-    }
-}
 
 /// Where a parent's dumps go.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,7 +136,7 @@ pub struct Written {
 /// two dumps of one writer apart, however close in time. Neither the
 /// minidump's failure nor the trace's stops the other.
 ///
-/// In the dumps folder its name is `<kind>-<UTC time>-<pid>-<n>-<reason>`,
+/// In the dumps folder its name is a [`DumpName`],
 /// which sorts by time, and the older dumps of its kind are pruned first,
 /// once, to make room for it. The minidump is written first, so that its
 /// snapshot is freed before the sections are copied.
@@ -196,12 +176,14 @@ pub(crate) fn write(dump: Dump, n: u64) -> Written {
     let reason = minidump
         .as_ref()
         .map_or(named.reason, |minidump| minidump.name.reason().word());
-    let name = format!(
-        "{}{}-{}-{n}-{reason}",
-        named.kind.prefix(),
-        utc_now(),
-        named.pid
-    );
+    let name = DumpName {
+        kind: named.kind,
+        time: &utc_now(),
+        pid: named.pid,
+        n,
+        reason,
+    }
+    .to_string();
     Written {
         minidump: minidump
             .map(|minidump| write_minidump(&folder.join(minidump_file(&name)), minidump)),

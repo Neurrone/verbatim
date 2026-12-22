@@ -12,7 +12,7 @@ use verbatim_recording::load::Folder;
 
 use crate::checks::{Base, Restores, from};
 use crate::core::Spoken;
-use crate::dump::NotRun;
+use crate::dump::{NotRun, PassedOver};
 use crate::judge::{Excuse, Judge};
 use crate::parts::{Part, Unsplit, split};
 use crate::report::{Verdict, verdict};
@@ -54,9 +54,41 @@ pub struct DumpChecked {
     /// Each reader the replay does not run: a miss each, which whoever
     /// reads this must fail on beside `checked`'s outcome.
     pub not_run: Vec<NotRun>,
+    /// Each reader it lacks that is no miss, to name.
+    pub passed_over: Vec<PassedOver>,
     /// The root part of Core's the checks started at, where its ring
     /// wrapped; none for Core's start.
     pub base: Option<NonZeroU64>,
+}
+
+impl DumpChecked {
+    /// What a dump whose checks passed does not show, a line each, of what
+    /// an end-to-end scenario's `check dump` asks a run to show: a replay
+    /// from a checkpoint of Core's, Core restored from its own saved form,
+    /// and speech held to the run's.
+    #[must_use]
+    pub fn unshown(&self) -> Vec<&'static str> {
+        let Ok(listed) = &self.checked.outcome else {
+            return Vec::new();
+        };
+        [
+            (
+                self.base.is_none(),
+                "Core's ring did not wrap, so the replay started at Core's start, at none of its checkpoints",
+            ),
+            (
+                listed.restores.core == 0,
+                "the checkpoint check restored Core nowhere",
+            ),
+            (
+                listed.utterances == 0,
+                "the replay held no speech to the run's",
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(lacks, what)| lacks.then_some(what))
+        .collect()
+    }
 }
 
 /// Checks each generation the recording `folder` holds, in order; one whose
@@ -102,6 +134,7 @@ pub fn check_dump(folder: &Path) -> Result<DumpChecked, String> {
             outcome: check_part(part, base),
         },
         not_run: dump.not_run,
+        passed_over: dump.passed_over,
         base,
     })
 }
@@ -152,8 +185,11 @@ fn twice(first: &Replayed, second: &Replayed) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::num::{NonZeroU32, NonZeroU64};
 
+    use super::{Checked, DumpChecked, Listed};
     use crate::Replayed;
+    use crate::checks::Restores;
     use crate::core::Spoken;
     use crate::judge::Judge;
 
@@ -173,6 +209,49 @@ mod tests {
             readers_restored: 0,
             readers_from_recorded: 0,
         }
+    }
+
+    /// A dump that passed its checks from a root part of Core's `base`, or
+    /// its start.
+    fn passed(base: Option<u64>, core: usize, utterances: usize) -> DumpChecked {
+        DumpChecked {
+            checked: Checked {
+                generation: NonZeroU32::MIN,
+                readers: 2,
+                outcome: Ok(Listed {
+                    departures: Vec::new(),
+                    excused: Vec::new(),
+                    utterances,
+                    restores: Restores { core, readers: 1 },
+                }),
+            },
+            not_run: Vec::new(),
+            passed_over: Vec::new(),
+            base: base.and_then(NonZeroU64::new),
+        }
+    }
+
+    /// A dump replayed from a root part of Core's, restoring Core and saying
+    /// something, shows all a scenario asks; one from Core's start, one
+    /// restoring Core nowhere and one saying nothing each lack that; and one
+    /// that failed its checks is not said to lack more.
+    #[test]
+    fn a_dump_shows_a_checkpoint_cores_restore_and_speech() {
+        assert_eq!(passed(Some(90), 3, 4).unshown(), Vec::<&str>::new());
+        for (dump, lacks) in [
+            (passed(None, 3, 4), "did not wrap"),
+            (passed(Some(90), 0, 4), "restored Core nowhere"),
+            (passed(Some(90), 3, 0), "held no speech"),
+        ] {
+            let unshown = dump.unshown();
+            assert!(
+                matches!(unshown.as_slice(), [only] if only.contains(lacks)),
+                "{lacks}: {unshown:?}"
+            );
+        }
+        let mut differs = passed(None, 0, 0);
+        differs.checked.outcome = Err("utterance 1".to_owned());
+        assert_eq!(differs.unshown(), Vec::<&str>::new());
     }
 
     /// Two replays that said or departed otherwise fail the run-twice

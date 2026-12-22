@@ -1,10 +1,9 @@
-//! A dump's format (`docs/design/trace.md`, "4. Dumps"): its folder's
-//! names, the record of what its writer observed, `dump.json`, and which
+//! A dump's format (`docs/design/trace.md`, "4. Dumps"): its name
+//! ([`DumpName`]), its folder's files' names, the record of what its writer observed, `dump.json`, and which
 //! entries of a dumps folder a writer prunes. The writing is
 //! `verbatim_process::recording::dump`'s.
 //!
-//! A dump is what was saved at one moment under one name,
-//! `<kind>-<UTC time>-<pid>-<n>-<reason>`: a folder of that name, a
+//! A dump is what was saved at one moment under one name: a folder of that name, a
 //! minidump beside it ([`minidump_file`]), or both, which count as one
 //! ([`stale`]). The folder holds [`DUMP_FILE`] and one [`ring_file`] per section, each the section's
 //! image up to its ring's extent ([`crate::ring::Copied::used`]); each panicking input
@@ -12,6 +11,7 @@
 //! `load_folder` refuses an unknown name in a folder. A folder or a file
 //! is written under its name and [`PART`], then renamed whole.
 
+use std::fmt;
 use std::num::NonZeroU64;
 
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,78 @@ const MINIDUMP: &str = ".dmp";
 
 /// How many dumps of one kind each writer keeps.
 pub const KEPT: usize = 2;
+
+/// The kind of a dump, by its writer, whose names start with its prefix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// Core's shell's: `trace-`.
+    Trace,
+    /// The guardian's, of a dead Core's section, beside its minidump:
+    /// `core-`.
+    Core,
+}
+
+impl Kind {
+    /// Every kind.
+    pub const ALL: [Self; 2] = [Self::Trace, Self::Core];
+
+    /// The prefix of its names.
+    #[must_use]
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            Self::Trace => "trace-",
+            Self::Core => "core-",
+        }
+    }
+}
+
+/// A dump's name in the dumps folder,
+/// `<kind>-<UTC time>-<pid>-<n>-<reason>`, which sorts by time within its
+/// kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DumpName<'a> {
+    /// Its kind.
+    pub kind: Kind,
+    /// When it was written, in UTC, with no hyphen.
+    pub time: &'a str,
+    /// Its writer's process id, or for the guardian's the dead Core's.
+    pub pid: u32,
+    /// Its place among its writer's dumps.
+    pub n: u64,
+    /// Why it was made, which may hold hyphens.
+    pub reason: &'a str,
+}
+
+impl<'a> DumpName<'a> {
+    /// The parts of the dump's name `name`; none for any other name.
+    #[must_use]
+    pub fn parse(name: &'a str) -> Option<Self> {
+        let (kind, rest) = Kind::ALL
+            .into_iter()
+            .find_map(|kind| Some((kind, name.strip_prefix(kind.prefix())?)))?;
+        let mut fields = rest.splitn(4, '-');
+        Some(Self {
+            kind,
+            time: fields.next()?,
+            pid: fields.next()?.parse().ok()?,
+            n: fields.next()?.parse().ok()?,
+            reason: fields.next()?,
+        })
+    }
+}
+
+impl fmt::Display for DumpName<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            kind,
+            time,
+            pid,
+            n,
+            reason,
+        } = self;
+        write!(f, "{}{time}-{pid}-{n}-{reason}", kind.prefix())
+    }
+}
 
 /// The raw image of `log`'s section, in a dump's folder.
 #[must_use]
@@ -209,6 +281,29 @@ mod tests {
 
     fn name(n: usize) -> String {
         format!("trace-20261221T0000{n:02}.000Z-40-0-asked")
+    }
+
+    /// A dump's name of either kind reads back as it was written, whatever
+    /// hyphens its reason holds, and an entry that is no dump's does not.
+    #[test]
+    fn a_dumps_name_reads_back() {
+        for kind in Kind::ALL {
+            for reason in ["asked", "ended-by-core"] {
+                let name = DumpName {
+                    kind,
+                    time: "20261221T000000.000Z",
+                    pid: 40,
+                    n: 3,
+                    reason,
+                };
+                let written = name.to_string();
+                assert_eq!(DumpName::parse(&written), Some(name), "{written}");
+                assert!(written.starts_with(kind.prefix()), "{written}");
+            }
+        }
+        for other in ["notes.txt", "trace-20261221T000000.000Z-40-0", "core-1-1-2"] {
+            assert_eq!(DumpName::parse(other), None, "{other}");
+        }
     }
 
     #[test]

@@ -3,9 +3,12 @@
 //! (`load_dump_folder`), Core's started at its newest root part a replay may
 //! start at where its ring wrapped, and each wrapped reader likewise. A
 //! reader whose section gives no log to start (it was not copied, its ring
-//! does not load, or its wrapped window holds no whole checkpoint) is left
+//! does not load, its wrapped window holds no whole checkpoint, or it holds
+//! no line though Core took a message from the reader) is left
 //! out and named with its reason in [`Dump::not_run`], a miss; Core then
-//! takes its messages from Core's own `receive` lines. Only Core's section
+//! takes its messages from Core's own `receive` lines. A reader with no line
+//! that Core took nothing from, and one Core took a message from that the
+//! dump does not list, are named in [`Dump::passed_over`], no miss. Only Core's section
 //! refuses the dump, since a crash dump must replay whatever became of an
 //! unrelated outpost's.
 //!
@@ -14,11 +17,13 @@
 //! suite's `check dump`) and the guardian's checkpoint tests load dumps
 //! through.
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::num::NonZeroU64;
 use std::path::Path;
 
 use verbatim_recording::ids::LogId;
+use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::load::{Dumped, Folder, Log, Section, load_dump_folder, start_points};
 
 use crate::parts::{Part, split};
@@ -36,8 +41,11 @@ pub struct Dump {
     /// wrapped.
     pub wrapped: Vec<(LogId, NonZeroU64)>,
     /// Each reader the replay does not run, though the dump lists its
-    /// section.
+    /// section: a miss each.
     pub not_run: Vec<NotRun>,
+    /// Each reader the replay lacks for a reason that is no fault of the
+    /// dump's: no miss.
+    pub passed_over: Vec<PassedOver>,
 }
 
 /// A reader of a dump the replay does not run.
@@ -59,6 +67,64 @@ pub enum WhyNotRun {
     /// Its ring's file does not read or its image does not load, as the
     /// loader said.
     Rejected(String),
+    /// Its section holds no line, though Core took a message from it.
+    Took(NoLine),
+}
+
+/// Why a reader's copied section holds no line of its.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoLine {
+    /// Its ring had not begun.
+    NotBegun,
+    /// No line of its window comes before the dump's cut.
+    NothingBeforeCut,
+}
+
+impl fmt::Display for NoLine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::NotBegun => "its ring had not begun",
+            Self::NothingBeforeCut => "its ring holds no line before the dump's cut",
+        })
+    }
+}
+
+/// A reader the replay lacks for a reason that is no fault of the dump's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PassedOver {
+    /// Its log.
+    pub reader: LogId,
+    /// Why.
+    pub why: WhyPassedOver,
+}
+
+/// Why a reader the replay lacks is no miss.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WhyPassedOver {
+    /// Its section holds no line and Core took no message from it, as where
+    /// it was starting as the dump was made.
+    TookNothing(NoLine),
+    /// Core took a message from it and the dump does not list it: it may
+    /// have ended before the dump, and the guardian's dumps list no reader.
+    NotListed,
+}
+
+impl fmt::Display for PassedOver {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { reader, why } = self;
+        match why {
+            WhyPassedOver::TookNothing(no_line) => {
+                write!(
+                    f,
+                    "{reader} is left out: {no_line}, and Core took no message from it"
+                )
+            }
+            WhyPassedOver::NotListed => write!(
+                f,
+                "{reader} is left out: Core took a message from it, and the dump does not list it"
+            ),
+        }
+    }
 }
 
 impl fmt::Display for NotRun {
@@ -70,6 +136,9 @@ impl fmt::Display for NotRun {
             }
             WhyNotRun::NotCopied(why) => write!(f, "its section was not copied: {why}"),
             WhyNotRun::Rejected(why) => write!(f, "its ring does not load: {why}"),
+            WhyNotRun::Took(no_line) => {
+                write!(f, "{no_line}, though Core took a message from it")
+            }
         }
     }
 }
@@ -89,6 +158,38 @@ impl Dump {
         self.core_from
             .and_then(|_| start_points(self.core()).first().copied())
     }
+
+    /// The readers Core's thread took a message of, by Core's log.
+    #[must_use]
+    pub fn taken_from(&self) -> BTreeSet<LogId> {
+        taken_from(self.core())
+    }
+}
+
+/// The readers `core`'s thread took a message of, by its log.
+fn taken_from(core: &Log) -> BTreeSet<LogId> {
+    let taken: BTreeSet<NonZeroU64> = core
+        .lines
+        .iter()
+        .filter_map(|line| {
+            if let Kind::Take(Take::Line(number)) = &line.line.kind {
+                Some(*number)
+            } else {
+                None
+            }
+        })
+        .collect();
+    core.lines
+        .iter()
+        .filter(|line| taken.contains(&line.n))
+        .filter_map(|line| {
+            if let Kind::Receive(receive) = &line.line.kind {
+                Some(receive.at.pipe.child)
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// Loads the dump in `folder`.
@@ -102,12 +203,21 @@ pub fn load(folder: &Path) -> Result<Dump, String> {
     let sections = load_dump_folder(folder).map_err(|error| error.to_string())?;
     let (mut core_from, mut wrapped, mut not_run, mut logs) =
         (None, Vec::new(), Vec::new(), Vec::new());
+    let listed: BTreeSet<LogId> = sections.iter().map(|(id, _)| *id).collect();
+    let mut no_line = Vec::new();
     let mut left_out = |reader, why| not_run.push(NotRun { reader, why });
     for (id, section) in sections {
         let core = matches!(id, LogId::Core { .. });
         let dumped = match section {
             Section::Loaded(dumped) => *dumped,
-            Section::NotBegun | Section::NothingBeforeCut => continue,
+            Section::NotBegun => {
+                no_line.push((id, NoLine::NotBegun));
+                continue;
+            }
+            Section::NothingBeforeCut => {
+                no_line.push((id, NoLine::NothingBeforeCut));
+                continue;
+            }
             Section::Rejected(error) if core => return Err(format!("{id}'s ring: {error}")),
             Section::NotCopied(why) if core => {
                 return Err(format!("{id}'s section was not copied: {why}"));
@@ -148,11 +258,27 @@ pub fn load(folder: &Path) -> Result<Dump, String> {
         Ok([part]) => part,
         Err(parts) => return Err(format!("a dump holds one Core, not {}", parts.len())),
     };
+    let taken = taken_from(part.core());
+    let mut passed_over = Vec::new();
+    for (reader, no_line) in no_line {
+        if taken.contains(&reader) {
+            let why = WhyNotRun::Took(no_line);
+            not_run.push(NotRun { reader, why });
+        } else {
+            let why = WhyPassedOver::TookNothing(no_line);
+            passed_over.push(PassedOver { reader, why });
+        }
+    }
+    passed_over.extend(taken.difference(&listed).map(|reader| PassedOver {
+        reader: *reader,
+        why: WhyPassedOver::NotListed,
+    }));
     Ok(Dump {
         part,
         core_from,
         wrapped,
         not_run,
+        passed_over,
     })
 }
 
