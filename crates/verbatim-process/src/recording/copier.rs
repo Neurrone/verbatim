@@ -5,9 +5,10 @@
 //! It wakes by itself every [`EVERY`], and once more for a reader that has
 //! written its last line and waits for it ([`Copier::finish`]). No writer wakes
 //! it, waits for it or shares a lock with it: it is made from the ring's words
-//! alone. It runs at normal priority, since below it a busy machine could starve it until the
-//! ring fills. It logs a warning or below, since an error logged in Core posts
-//! an item, whose line takes the recorder's lock. It catches no panic, so one
+//! alone. It runs at normal priority: the main, hook and event threads run above
+//! it, so it never takes a processor from one of them that holds a lock, and
+//! below normal a busy machine could starve it until the ring fills. It logs a
+//! warning or below, since an error logged in Core posts an item, whose line takes the recorder's lock. It catches no panic, so one
 //! ends Core or a reader as a panic on any thread that does not catch does
 //! ([`crate::panics`]). In the guardian, whose hook only writes the panic's
 //! line, it ends this thread alone, and [`Copier::ended`] says so only once

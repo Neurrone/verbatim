@@ -22,7 +22,7 @@ The trace is the recording written into a ring. Core and the readers write their
 
 - `Recorder` writes lines through `Sink` and blobs through `Store` (`crates/verbatim-recording/src/recorder.rs`). The ring implements both, and so does the tests' `Memory` (`crates/verbatim-recording/src/memory.rs`).
 - One ring per process, not per reducer: a process's lines are in one order, its recorder's lock order, which the replay needs.
-- The guardian keeps no ring: its start is `Start::Unreplayed`, and nothing outlives it to read one. The synthesizer host records nothing. The recording process does not run in a traced run.
+- In a traced run the guardian keeps no ring: its start is `Start::Unreplayed`, and nothing outlives it to read one. In a recorded run it has one of 1 MiB in its own memory, which its copier copies. The synthesizer host records nothing. The recording process does not run in a traced run.
 - A dump writer parses only the panic slots, to write each panicking input beside the dump. Everything else is copied raw and parsed offline by the loader.
 
 ## 1. Rings
