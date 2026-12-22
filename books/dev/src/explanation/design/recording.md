@@ -88,9 +88,9 @@ One replay crate, `verbatim-scenario-replay`, runs Core and the readers over one
 How it runs:
 
 - Every turn of every replayed thread runs at its recorded place, the turns of all processes in the order of their recorded times.
-- A call is answered by the first recorded call ahead in the same turn that is equal to it in kind and arguments, objects by their recorded ids. A call is never answered across the arrival of another input, and one made before a call already answered in the turn is not found again.
-- A clock read is answered by the turn's next `clock` line. The replay has no clock of its own.
-- A turn's hand-offs are held against that turn's recorded ones, in order; Core's, in order on each route. One whose content differs is a departure, and the receiver takes the changed content at the recorded place. So a changed build whose reader answers with other content in the same place is tested through to Core's speech.
+- A call is answered by its thread's next line, which must be a call equal to it in kind and arguments, objects by their recorded ids.
+- A clock read is answered by its thread's next line, which must be a `clock` line. The replay has no clock of its own.
+- A hand-off is held against its thread's next line, which must be a hand-off on the same route. One whose content differs is a departure, and the receiver takes the changed content at the recorded place. So a changed build whose reader answers with other content in the same place is tested through to Core's speech.
 - A turn of a thread begins at each input it takes: a hand-off, a pipe message, a callback, a key. A callback delivered inside a call, which its `delivered` line names, as UI Automation calls the focus handler inside `AddFocusChangedEventHandler`, begins none: it is replayed inside that call's turn as the call returns, after a registration's sink is kept, with its own lines and its hand-off in their order, since a turn cut there would leave the calls after it unanswered (Claude, 2026-12-20).
 - The replay of a thread stops at its last recorded line, with a note, whether a dump's cut, a kill, a crash or a power loss ended the log. Anywhere earlier, what the next line does not hold is a miss, and ends that thread's replay. A note fails nothing: a thread that ended its loop wrote an `over` line, before which nothing can be a note.
 - A callback's `delivered` line holds its event's number, which the live sink took from its reader's one count as the platform entered it, before the line was written; the replay gives each callback its line's number, so two callbacks entering together on two threads replay with the numbers they took. A number given twice is a departure, a recorded callback never delivered a miss (Claude, 2026-12-20).
@@ -104,7 +104,7 @@ It reports every miss, every departure and every note, and holds what the replay
 
 An old recording tests a changed build only as far as the build does the same things in the same places. What each difference is:
 
-- **A call with no recorded answer left in its turn**, a clock read with no line, or a key decided otherwise: a miss. A call is answered as `Missed`, never by a default. A remote program of other steps is such a call.
+- **A call or a clock read that its thread's next line is not**, or a key decided otherwise: a miss. A call is answered as `Missed`, never by a default. A remote program of other steps is such a call.
 - **A recorded line of a replayed turn that the replay never used**: a miss, of any kind, and that thread's replay ends there.
 - **A hand-off or a message with other content**: a departure, and the changed content goes on to its receiver.
 - **A hand-off or a message the recorded turn does not have, or one it has that is no longer made**: a miss. The replay invents no place for an added one, so it does not reach its receiver. Where one is no longer made, its receiver, whose log says it took it, is given the recorded content.
@@ -114,7 +114,7 @@ An old recording tests a changed build only as far as the build does the same th
 
 A deed is a typed call that acts on an application, the input or the harness (each method of an API's list in `crates/verbatim-windows-calls/src/api/` declares whether it reads or acts); a remote program with a select step is one. A recording holds only the reaction to what the live run did, so a deed or key done otherwise is a miss. A thread's cursor cannot go past a line it did not use, and `World::every_line_used` looks at each thread's rest once every turn has run. Each miss and departure is one greppable line that names its log, and a scenario's verdict failed by a miss ends with the command that records the scenario again.
 
-A scenario is recorded again when a change adds, drops or reorders messages between threads or processes (2026-12-22), and when it reads something its turn did not read, makes its calls in another order, changes a call's arguments or a remote program's steps, decides a key otherwise, or changes speech. Fewer calls that only read, and other content in the same place with the same calls and speech after it, need none.
+A scenario is recorded again when a change adds, drops or reorders messages between threads or processes (2026-12-22), and when it adds, drops or reorders a call or a clock read, changes a call's arguments or a remote program's steps, decides a key otherwise, or changes speech. Other content in the same place with the same calls and speech after it needs none.
 
 ## Hangs and crashes
 

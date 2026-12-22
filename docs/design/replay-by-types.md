@@ -282,7 +282,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
   - **A killed reader and a crashed Core,** by the harness's existing faults. Each is listed as a miss where a note is not given.
   - An extra call before a recorded `send`, and an extra `clock` line, are listed. A ring damaged on purpose is `Rejected` and Core still loads.
   - A cut in the middle of a turn of Core's, one as a reader takes an item, and one as an outpost takes its program, each log ended there (built: `cut_turns.rs` in the guardian's tests).
-- **The rule for a turn that stops** (built for a lack; the catch around every last turn keeps it for a panic): a turn that stops at a lack or a panic is judged only on what it finished. What the stop drops, such as Core's reducer with its children's open pipes and the replies it owes, or an item a reader's root was never stepped with, is never an output and never a defect, because the live process never dropped it. What a finished step dropped is still judged, in a cut turn too. In Core, `core/finished.rs` settles what its pipes and replies tell after each step and effect, and discards the rest at a stop; a reader's shell keeps an input it did not step in `Left`.
+- **The rule for a turn that stops** (built for a lack; the catch around every turn keeps it for a panic): a turn that stops at a lack or a panic is judged only on what it finished. What the stop drops, such as Core's reducer with its children's open pipes and the replies it owes, or an item a reader's root was never stepped with, is never an output and never a defect, because the live process never dropped it. What a finished step dropped is still judged, in a cut turn too. In Core, `core/finished.rs` settles what its pipes and replies tell after each step and effect, and discards the rest at a stop; a reader's shell keeps an input it did not step in `Left`.
 - **Must also cover:**
   - A program closed before a dump is taken, and the dump replayed.
   - A child whose pipe Core had closed before a root part: the part does not say whether its exit was taken, so Core restored from it takes one as awaited. A second exit of that child, a defect live with no read of its code, is then listed as a missing read, not as the defect.
@@ -356,7 +356,7 @@ None is left unfixed.
 - **A new effect:** its variant and its arm in the one shared body. If it reaches something new outside, a method on the trait, which both sides must implement, and, where no other line shows it, an `Act`.
 - **A new thread:** either a loop over `begin`, `turn` and `end` with its own `Turns`, or a `Carrier` from the closed list. It needs a route for what it sends and a row in the table above.
 - **A new field of saved state:** nothing more, if derived. Skipped with a default, the compiler says nothing.
-- **A new line kind:** `must_use` and the loader's matches do not compile until it is classed.
+- **A new line kind:** the cursor's `passed` and the loader's matches do not compile until it is classed.
 
 ## Tables
 
