@@ -1,6 +1,6 @@
 # Recording by copying the ring
 
-Status: reviewed, and nothing of it is built. [Recording and replay](../../books/dev/src/explanation/design/recording.md) describes today's code, in which a recorded process writes to segment files. The build steps are under "Measurements, then build steps", in the order of [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay". Code is cited as it stands at ee2d06fcf. Every choice is (Claude, 2026-12-22) unless it is listed under "Decided by Dickson" or named there as his; one question waits for him, under "The messages".
+Status: reviewed, and nothing of it is built. [Recording and replay](../../books/dev/src/explanation/design/recording.md) describes today's code, in which a recorded process writes to segment files. The build steps are under "Measurements, then build steps", in the order of [the skeleton phase](../roadmap/skeleton.md)'s "Recording and replay". Code is cited as it stands at ee2d06fcf. Every choice is (Claude, 2026-12-22) unless it is listed under "Decided by Dickson" or named there as his.
 
 ## Summary
 
@@ -144,10 +144,9 @@ The rule says only that the log is whole. Its threads may still stop in the midd
   - Answer: `ReplyPayload::RecordingStarted { folder: String, video: VideoOf }`, once Core records and every running reader has been told. `VideoOf` is `NotAsked`, `Running` or `Failed`.
   - Refused by `Frame::Error { message }`, which names why: in any state but off; when the folder is not taken; when the recording process does not start or is not ready in its limit; or when Core has no ring or its recorder has failed. A reader that cannot record refuses nothing, since the start waits for no reader: it is named as not recorded at the stop.
 - **`StopRecording`**, no field.
-  - Answer: `ReplyPayload::RecordingStopped { path: String }`, the sealed `recording.sqlite`, once the recording process has ended. Sealing takes as long as the recording's length asks, so a client reads with no short timeout; the runner uses `finish_timeout`.
+  - Answer: `ReplyPayload::RecordingStopped { path: String, short: Vec<ShortLog> }`, once the recording process has ended: `path` is the sealed `recording.sqlite`, and `short` lists each log that ends early, was not recorded or cannot be replayed, with its reason (Dickson, 2026-12-22). Sealing takes as long as the recording's length asks, so a client reads with no short timeout; the runner uses `finish_timeout`.
   - Refused by `Frame::Error` in any state but on. A recording that ended but did not seal is an error too, naming the folder and `verbatim-recorder --finalize`.
 - **`DumpRecorder`**, its form unchanged, always makes an ordinary dump and answers with its folder.
-- **Open, for Dickson:** this design names in the stop's answer each log that ends early, does not replay or was not recorded, and the approved `RecordingStopped` has no field for them. Recommended: one more field, the list of those logs, each with its reason.
 
 **Core and the guardian.** A new private pipe, one for each Core, whose far end only Core holds.
 - Core sends `StartRecording`, with the level and the folder. Without it nobody makes the folder or starts the recording process, and a restarted Core would not record.
@@ -247,3 +246,4 @@ The replay's simplification lands before step 3, which relies on each log being 
 - **About the last second may be lost** when a process dies with nobody left to save its ring.
 - **Recording can never stall Core, speech or anything on the hot path**, so no writer waits for room. This replaces, for recordings, the rule of 2026-12-19 that a writer waits. A recording still never holds a gap: it ends visibly instead.
 - **`DumpRecorder` always makes an ordinary dump** and answers with its folder, during a recording too.
+- **The answer to a stop lists the logs that are short, not recorded or cannot be replayed**, each with its reason, in one more field of `RecordingStopped`.
