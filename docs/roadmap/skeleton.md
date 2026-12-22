@@ -93,7 +93,7 @@ The next action is under "Recording and replay". The replay's two items that blo
 
 ### Recording and replay
 
-Next action: what is left of the crash trace, and the section's other open items. The six scenarios are recorded last, since everything that changes what a recording holds comes before them.
+Next action: the section's open items. One that changes what a recording holds records the scenarios again, once, after its last change.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.
@@ -124,7 +124,7 @@ Next action: what is left of the crash trace, and the section's other open items
    - It says "Recording stopped" where a recording ends early: its copier ended, its ring overran it, or a line was lost in Core.
    - The real-use loop: adopted as the trace's rulings already make it, the trace on by default, a recording started by Dickson when he chooses, and a dump or recording becoming a test only when committed with a fix; nothing more is built for it (2026-12-21).
  - [x] The sound tap turned on and off while the audio thread runs, and with it the video of a recording asked for while Verbatim runs.
-- [ ] The replay over Verbatim's recordings. `ReplayPlatform` over the raw traits is built (eab3bc553), and `cargo xtask ci` replays every committed recording on each host. No scenario has one yet: `crates/verbatim-scenario-replay/awaiting-recording.txt` lists the 20 that are to have one, with why each waits, 14 of them not recorded yet and 6 that need a feature. `dump_in_notepad` is checked by its dump and has none.
+- [x] The replay over Verbatim's recordings: `ReplayPlatform` over the raw traits (eab3bc553), and `cargo xtask ci` replays every committed recording on each host. Of the 20 scenarios that are to have one, 14 do (2026-12-23), and `crates/verbatim-scenario-replay/awaiting-recording.txt` lists the 6 that need a feature, with why each waits. `dump_in_notepad` is checked by its dump and has none.
  - [x] A crashed child's call stacks saved by Core, by the code the guardian saves Core's with ([its design](../design/crash-dumps.md); 2026-12-21), before any recording is made, its steps in this order:
   - [x] Why a child is ended: one Core has no use for leaves no dump.
   - [x] The crash record, link, filter and snapshot moved to `verbatim_process::crash`, for the guardian and Core alike.
@@ -132,8 +132,8 @@ Next action: what is left of the crash trace, and the section's other open items
   - [x] One dump writer, one name and one count of 2 for every dump.
   - [x] The readers' crash link, and Core's snapshot of a crashed or hung one.
  - [x] A recording of a crash replays ([its design](../design/replay-by-types.md), "A recording of a crash"): one whose reader ended, and one whose Core restarted, which replays as a whole (Dickson, 2026-12-21).
- - [ ] One scenario recorded at the `video` level once recordings work, checked to hold audible speech and a working video, and committed in a `demo` folder under the videos folder for Dickson to watch and hear (2026-12-21). The video goes through Git LFS, as `.gitattributes` has it for `videos/**/*.mp4`.
- - [ ] Held keys, cut speech and caret waits replayed. None needs a lifecycle of its own: holding a key lives in Core's reducer, which the replay runs, its limit is Core's timer, and a caret wait is reducer state, timers and reads, all recorded. Cut speech is replayed from the recording's own speech progress, with no model of the speech pipeline, since [the speech reducer](speech-reducer.md) replaces that pipeline and then runs in the replay itself. What is left is proof: the cases that alter each one's line are written in `crates/verbatim-scenario-replay/tests/broken.rs`, and are unskipped once `notepad_caret` (held keys and caret waits) and `dialog_in_notepad` (cut speech) are recorded.
+ - [x] One scenario recorded at the `video` level, checked to hold audible speech and a working video, and committed in the `demos` folder under the videos folder for Dickson to watch and hear (2026-12-21): `videos/demos/switching-windows.mp4`, which `videos/readme.md` describes. It goes through Git LFS, as `.gitattributes` has it for `videos/**/*.mp4`.
+ - [x] Held keys, cut speech and caret waits replayed. None needs a lifecycle of its own: holding a key lives in Core's reducer, which the replay runs, its limit is Core's timer, and a caret wait is reducer state, timers and reads, all recorded. Cut speech is replayed from the recording's own speech progress, with no model of the speech pipeline, since [the speech reducer](speech-reducer.md) replaces that pipeline and then runs in the replay itself. `crates/verbatim-scenario-replay/tests/broken.rs` alters a line of each, in `notepad_caret`'s recording (held keys and caret waits) and `dialog_in_notepad`'s (cut speech), and the replay notices each (2026-12-23).
  - [x] The leak check (`crates/verbatim-scenario-replay/src/leaks.rs`) and the run-twice check (`whole::check`).
  - [x] The runner's markers written to their own file and merged in sealing ([the recording](../../books/dev/src/explanation/design/recording.md), "The runner's markers"): the runner marks each step in `markers.jsonl` in the recording's folder before the step's input is sent, with the raw performance counter, which is system-wide, and sealing puts it on Verbatim's clock by the header's offset and frequency, so no control request is added for markers. Built (2026-12-22).
  - [x] `Bench::result`'s answered-once check tested or removed: removed with the other helpers of the readers' bench that nothing called.
@@ -142,7 +142,7 @@ Next action: what is left of the crash trace, and the section's other open items
 - [ ] A recording never has a gap: no recording may have hidden gaps (Dickson, 2026-12-19). No writer waits for room: a ring full of lines not yet copied ends its process's log, which says why ([copying the ring to files](../../books/dev/src/explanation/design/copying-the-ring.md), "The copier"; Dickson, 2026-12-22). Large text answers and Core's start-up stores are copied with the ring by the one background thread. Still to go is the SHA-256 taken of each on the thread that stores it (Dickson, 2026-12-19), which that design does not cover.
  - [x] No loss is hidden: a record the keyboard hook's or the audio thread's ring drops, and any other loss, ends a recording's log at the `gap` that counts it, which is `cut` there, and the hook wakes Core when its records' ring is half full. Built (Claude, 2026-12-22).
 - [x] The cost of recording per event at the worst case, measured on a flood of window titles and on a page of 300 changing controls ([the figures](../../books/dev/src/reference/performance/core.md), "A line of a process's log").
-- [ ] The crash trace ([its design](../design/trace.md)), its steps in this order:
+- [x] The crash trace ([its design](../design/trace.md)), its steps in this order:
  - [x] The ring: each process's trace ring, its panic slots and the dump loader over an unwrapped window ([the design](../design/trace.md), "1. Rings"). Built: a4ccde677 through f0bed969b.
  - [x] Every process traced: a section per Core and per reader, created by its parent ([the design](../design/trace.md), "1. Rings"). Built: 2b7b274b7 through 18c180406.
  - [x] Dumps: on `DumpRecorder`, at a reader's defect end or a hung one's, and beside the guardian's dump of Core ([the design](../design/trace.md), "4. Dumps"). Built: d9cd89867 through da8174cb7.
@@ -153,7 +153,7 @@ Next action: what is left of the crash trace, and the section's other open items
  - [x] Core's checkpoints written ([the design](../design/trace.md), "3. Checkpoints"). Built: 57fd44ad4 and 4966bedb7.
  - [x] Core replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule"). Built: d81a220fb through 9b3d44d33.
  - [x] The readers' checkpoints written ([the design](../design/trace.md), "3. Checkpoints"). Built: 403ee3c3c through e2a761de5.
-   - [ ] How often a reader checkpoints in `fast_keys_in_notepad`, measured in a desktop run.
+   - [x] How often a reader checkpoints in `fast_keys_in_notepad`, measured in a desktop run: never, in its 6 seconds ([the design](../design/trace.md), "6. Cost").
  - [x] The readers replayed from a checkpoint ([the design](../design/trace.md), "Start points and the one rule"). Built: 423b9f3df through 51b664853.
  - [x] One route for every input, live and replayed ([its design](../design/replay-by-types.md); Dickson, 2026-12-21), its steps in this order:
   - [x] Lines name objects. Built: 82321596b through 43a379dda.
@@ -165,7 +165,7 @@ Next action: what is left of the crash trace, and the section's other open items
   - [x] Routes and delivery.
  - [x] The end-to-end harness collecting the dumps, and a dump replayed end to end ([the design](../design/trace.md), "5. Load and replay"). Built: 3388763ab through 56deebe5e, `dump_in_notepad`'s `check dump`.
 - [x] The test corpus kept current by a one-way converter per format change. Built: 179fbdf45.
-- [ ] The skeleton's six scenarios recorded in the current format, each kept only when its own build replays it exactly ([the recording](../../books/dev/src/explanation/design/recording.md), "Keeping a recording for a scenario"). `cargo xtask ci` replays each. The check that keeps one, `cargo xtask e2e <scenario> --keep-recording`, and the replay's hold of a kept recording's speech to its snapshot are built (Claude, 2026-12-22); the scenarios: `dialog_in_notepad`, `explorer_focus`, `switching_windows`, `notepad_caret`, `verbatim_menu_exit` and `quit_with_the_verbatim_menu_open`. Of the other seven, six are recorded with the features they use: the review and say-all scenarios and `fast_keys_in_notepad` in [review](review.md), the terminal ones in [terminals](terminals.md). `text_box_caret` is in no phase's list.
+- [x] The scenarios that use only what is built recorded in the current format, each kept only when its own build replayed it exactly ([the recording](../../books/dev/src/explanation/design/recording.md), "Keeping a recording for a scenario"), and replayed by `cargo xtask ci`: the skeleton's six (`dialog_in_notepad`, `explorer_focus`, `switching_windows`, `notepad_caret`, `verbatim_menu_exit` and `quit_with_the_verbatim_menu_open`), `text_box_caret`, `alt_menu_in_notepad` and the six fault scenarios (2026-12-23). The other six are recorded with the features they use: the review and say-all scenarios and `fast_keys_in_notepad` in [review](review.md), the terminal ones in [terminals](terminals.md).
 
 ### Core and the slice
 

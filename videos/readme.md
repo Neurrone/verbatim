@@ -36,6 +36,21 @@ sound card.
 Each entry gives the video's file name and the scenario it records, then
 what a viewer sees and hears, step by step.
 
+### switching-windows.mp4, from switching_windows
+
+Following the focus between Notepad, File Explorer and a text box, in 20
+seconds.
+
+1. Verbatim starts and says "Recording with screen and audio capture
+   enabled". Notepad, a File Explorer folder and a text box open in turn,
+   each window's title said, then where the focus is.
+2. Down Arrow in the text box starts its second line, and the box closes
+   at once: the line is cut, and File Explorer, now in front, is said with
+   its list and "Inner not selected 1 of 4".
+3. Down Arrow, held, moves through the files: "alpha 2 of 4", "beta 3 of 4".
+4. Notepad is brought forward: its title, then "Text editor document alpha
+   beta". Verbatim exits with its sound.
+
 ### notepad-editing.mp4, from demo_notepad_editing
 
 Editing a short paragraph in Windows 11 Notepad.
