@@ -52,7 +52,7 @@ Set these in the terminal that runs `cargo test`; any value not listed fails the
 
 ## Recording a scenario's video
 
-`cargo xtask demo <scenario> [--name <name>]` runs one scenario at the `video` level and copies its video to `videos/tests/<name>.mp4`, the scenario's name with hyphens unless `--name` gives one. Describe it in `videos/readme.md`.
+`cargo xtask demo <scenario> [--name <name>]` runs one scenario at the `video` level and copies its video to `videos/demos/<name>.mp4`, the scenario's name with hyphens unless `--name` gives one. Describe it in `videos/readme.md`.
 
 ## Hearing a run on another machine
 

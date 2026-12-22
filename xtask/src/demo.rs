@@ -1,13 +1,13 @@
 //! `cargo xtask demo <scenario> [--name <name>]`: records one end-to-end
 //! scenario on this machine as a video into the repository's
-//! `videos/tests` folder (see `videos/readme.md`).
+//! `videos/demos` folder (see `videos/readme.md`).
 //!
 //! It builds and starts its own agent on a port of its own, from the
 //! target directory cargo builds into (`CARGO_TARGET_DIR` when set), runs the
 //! scenario the way the end-to-end suite does, at the recording's `video`
 //! level, the same live encoding as every run, and copies the scenario's
 //! `recording/video.mp4`, which Verbatim's own recording joined,
-//! to `videos/tests/<name>.mp4`.
+//! to `videos/demos/<name>.mp4`.
 //! The name defaults to the scenario's with hyphens for underscores. A
 //! scenario that fails leaves `videos` untouched. Like any local run, it takes over
 //! the desktop while it runs and needs an unlocked one.
@@ -29,7 +29,7 @@ pub(crate) fn run(args: &[String]) -> ExitCode {
         Err(error) => {
             eprintln!("xtask demo: {error}");
             eprintln!("usage: cargo xtask demo <scenario> [--name <name>]");
-            eprintln!("scenarios, recorded into videos/tests:");
+            eprintln!("scenarios, recorded into videos/demos:");
             for def in registry::every() {
                 eprintln!("  {}", def.name);
             }
@@ -131,7 +131,7 @@ fn record(def: &ScenarioDef, name: &str) -> Result<PathBuf, String> {
             video.display()
         ));
     }
-    let videos = repo_root.join("videos").join("tests");
+    let videos = repo_root.join("videos").join("demos");
     std::fs::create_dir_all(&videos)
         .map_err(|error| format!("could not create {}: {error}", videos.display()))?;
     let destination = videos.join(format!("{name}.mp4"));

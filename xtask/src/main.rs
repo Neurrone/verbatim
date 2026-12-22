@@ -76,7 +76,7 @@
 //! lint exactly the shipped configuration.
 //!
 //! `demo` records one end-to-end scenario on this machine as a video in
-//! the repository's `videos/tests` folder. See `xtask/src/demo.rs`.
+//! the repository's `videos/demos` folder. See `xtask/src/demo.rs`.
 //!
 //! `nvda` builds the NVDA transcript add-on, captures what NVDA speaks, and
 //! compares an end-to-end scenario with NVDA.
@@ -357,7 +357,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  demo  record one scenario on this machine as a video in videos/tests (cargo xtask demo <scenario> [--name <name>])"
+        "  demo  record one scenario on this machine as a video in videos/demos (cargo xtask demo <scenario> [--name <name>])"
     );
     #[cfg(windows)]
     eprintln!(

@@ -3,49 +3,33 @@
 Recordings of Verbatim, each of one end-to-end scenario, with Verbatim's
 own speech. They are in two folders:
 
-- `demos` holds demonstrations: scenarios written to show a feature to a
-  viewer, at a viewer's pace.
-- `tests` holds recordings of the end-to-end suite's own test scenarios.
+- `demos` holds what `cargo xtask demo` saves, and the old product's
+  demonstrations, whose scenarios are on the `legacy` branch.
+- `tests` holds recordings of the old product's test scenarios.
 
 The videos are stored with Git LFS (`.gitattributes`), so a clone needs
 `git lfs install` once to get them rather than pointers to them.
 
 ## Making one
 
-Videos are added only when someone asks for one. Every end-to-end run,
-CI's included, records each test scenario to `target/e2e-artifacts`, but
-nothing copies those here. On a Windows machine with ffmpeg on `PATH` and
-an unlocked desktop:
+Videos are added only when someone asks for one. An end-to-end run records
+a video into its artifacts, and nothing copies it here. On a Windows
+machine with ffmpeg on `PATH` and an unlocked desktop:
 
 `cargo xtask demo <scenario> [--name <name>]`
 
 This builds and starts an agent of its own, runs the scenario through the
 end-to-end harness while recording it, and saves the result as
-`videos/tests/<name>.mp4` for a test scenario, or `videos/demos/<name>.mp4`
-for a demonstration. The name defaults to the scenario's, with hyphens for
-underscores, and without a demonstration's `demo_` prefix;
-`cargo xtask demo` with no arguments lists the demonstrations and the test
-scenarios. A scenario that fails leaves both folders unchanged. Like any
-local end-to-end run, it takes over the desktop while it runs
+`videos/demos/<name>.mp4`. The name defaults to the scenario's, with hyphens
+for underscores; `cargo xtask demo` with no arguments lists the scenarios. A
+scenario that fails leaves the folder unchanged. Like any local end-to-end
+run, it takes over the desktop while it runs
 (`books/dev/src/how-to/e2e.md`).
 
-Demonstrations are the registry's `demo` group
-(`crates/verbatim-e2e/src/registry.rs`). They are never part of the
-suite: their tests are ignored, so neither CI nor a local
-`cargo test -p verbatim-e2e` runs them. They run with the same fixed settings and speech rate as the suite,
-and like the tests, they wait for evidence rather than for a fixed time,
-and assert what they show, so a broken feature fails rather than
-recording a misleading video. Unlike the tests, they let each announcement
-be heard in full before the next action: typing, for example, is one
-character at a time, each echo heard out.
-
-A video records at 30 frames a second, losslessly while the scenario
-runs, and then encodes with a slow preset, so the encoding never slows
-Verbatim down. The audio is exactly what Verbatim played, recorded by
-Verbatim itself, so nothing else the machine plays ends up in it, and a
-run is recorded the same way whether or not the computer has a sound
-card. Every other window is minimized first, so only the scenario's own
-windows appear.
+A video has 15 frames a second. The audio is exactly what Verbatim played,
+recorded by Verbatim itself, so nothing else the machine plays ends up in
+it, and a run is recorded the same way whether or not the computer has a
+sound card.
 
 ## Demonstrations: the demos folder
 
