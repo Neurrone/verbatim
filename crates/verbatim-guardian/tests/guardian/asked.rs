@@ -72,8 +72,10 @@ impl Holder {
             )
         };
         assert_eq!(status, 0, "the command line is not readable");
-        // SAFETY: what the call wrote: a string whose text lies in the buffer.
-        let line = unsafe { (*read.as_ptr().cast::<UNICODE_STRING>()).Buffer.to_string() };
+        // SAFETY: what the call wrote at the buffer's start.
+        let line = unsafe { read.as_ptr().cast::<UNICODE_STRING>().read() };
+        // SAFETY: its text lies in the buffer, with a zero after it.
+        let line = unsafe { line.Buffer.to_string() };
         let line = line.expect("a command line");
         let mut words = line.split(' ');
         words.find(|word| *word == flag).expect("the flag");
@@ -86,12 +88,14 @@ impl Holder {
     /// A copy of its handle `value`.
     fn copy(&self, value: usize) -> OwnedHandle {
         let mut copy = HANDLE::default();
+        // SAFETY: this process's pseudo-handle; no precondition.
+        let own = unsafe { GetCurrentProcess() };
         // SAFETY: copies a handle of an open process into this one.
         unsafe {
             DuplicateHandle(
                 HANDLE(self.0.as_raw_handle()),
                 HANDLE(std::ptr::with_exposed_provenance_mut(value)),
-                GetCurrentProcess(),
+                own,
                 &raw mut copy,
                 0,
                 false,
@@ -376,11 +380,11 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     let Stopped::Sealed(short) = asker.stopped() else {
         panic!("it was not sealed");
     };
-    let named = short.iter().find(|log| log.log == core.to_string());
-    let named = &named.expect("Core's log is named").why;
+    let cut = short.iter().find(|log| log.log == core.to_string());
+    let why = &cut.expect("Core's log is named").why;
     assert!(
-        named.contains("nothing holds what its ring had after"),
-        "{named}"
+        why.contains("nothing holds what its ring had after"),
+        "{why}"
     );
     assert!(of_core(&loaded(&second), core).is_some());
 
