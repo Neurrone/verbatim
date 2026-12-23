@@ -480,6 +480,14 @@ fn shell_phrases_are_worded() {
         phrase_text(&Phrase::ShellItemClickFailed("Clock".to_owned())),
         "Could not click Clock, try again"
     );
+    let (chosen, used) = (
+        crate::t!("synth-name-onecore"),
+        crate::t!("synth-name-espeak"),
+    );
+    assert_eq!(
+        phrase_text(&Phrase::SynthesizerNotStarted { chosen, used }),
+        "Windows OneCore voices could not be started. Using eSpeak NG."
+    );
 }
 
 #[test]

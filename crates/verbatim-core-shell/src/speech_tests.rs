@@ -147,6 +147,75 @@ fn cores_speech_frame_carries_its_keys_time() {
     );
 }
 
+/// Speech's start with silent audio and no synthesizer host, so that the
+/// capture synthesizer alone starts, whatever `synthesizer` is.
+fn configured(synthesizer: &str) -> super::SpeechStart {
+    super::SpeechStart {
+        section: SpeechConfig {
+            synthesizer: Some(synthesizer.to_owned()),
+            ..SpeechConfig::default()
+        },
+        theme: super::ActiveTheme::new(
+            super::LoadedTheme::builtin().theme,
+            |_| None,
+            verbatim_config::Settings::default().theme.options,
+        ),
+        host: std::path::PathBuf::new(),
+        audio: crate::harness::Audio::Silent,
+        record: None,
+    }
+}
+
+/// A start with another synthesizer than the configured one, which failed or
+/// has no such id, is told to Core before anything else, once, with their
+/// names, in the form its line holds; a start with the configured one tells
+/// nothing.
+#[test]
+fn a_start_with_another_synthesizer_than_the_configured_one_is_told_to_core() {
+    use crate::shell::{CoreInbox, Item, ToCore};
+    use verbatim_control::plane::ControlPlane;
+    use verbatim_live::core_shell::door::link::{RootPort, Woke, port_queue};
+
+    let pipe = crate::shell::test_pipe();
+    let plane = ControlPlane::start_on(&pipe, crate::harness::Keyboard::Unhooked, Box::new(drop))
+        .expect("the plane");
+    let told = |synthesizer: &str| {
+        let mut port = RootPort::<ToCore>::new().expect("Core's port");
+        let core = CoreInbox::new(port.inbox(), unrecorded());
+        let last_key = std::sync::Arc::new(verbatim_input_windows::LastKey::new());
+        let ledger = std::sync::Arc::new(crate::latency::Ledger::new(last_key));
+        let queue = port_queue().expect("speech's port");
+        let inboxes = (core.outside(), plane.inbox());
+        let _speech =
+            super::Speech::start(configured(synthesizer), queue, inboxes, ledger).expect("speech");
+        // What it told is on the port before it has started.
+        let waiting = || match port.wait(Some(std::time::Duration::ZERO)) {
+            Ok(Woke::Inbox(told)) => Some(told),
+            Ok(_) | Err(_) => None,
+        };
+        std::iter::from_fn(waiting)
+            .flatten()
+            .map(|told| {
+                let ToCore::Item(item) = told else {
+                    panic!("{told:?}");
+                };
+                let Item::Spoke(progress) = item.item() else {
+                    panic!("{item:?}");
+                };
+                let line = serde_json::to_string(progress).expect("its line");
+                serde_json::from_str::<SpeechProgress>(&line).expect("read back")
+            })
+            .collect::<Vec<_>>()
+    };
+    let fell_back = |chosen: &str| SpeechProgress::FellBack {
+        chosen: chosen.to_owned(),
+        used: "Capture (test audio)".to_owned(),
+    };
+    assert_eq!(told("capture"), []);
+    assert_eq!(told("espeak"), [fell_back("eSpeak NG")]);
+    assert_eq!(told("absent"), [fell_back("absent")]);
+}
+
 /// Speech as it starts hands the plane its ledger's records: what the
 /// ledger then finishes is what the plane answers `Latency` with.
 #[test]
@@ -167,20 +236,7 @@ fn started_speechs_records_are_the_planes_answer() {
     let core = crate::shell::CoreInbox::new(port.inbox(), recorder);
     let last_key = std::sync::Arc::new(verbatim_input_windows::LastKey::new());
     let ledger = std::sync::Arc::new(crate::latency::Ledger::new(last_key));
-    let start = super::SpeechStart {
-        section: SpeechConfig {
-            synthesizer: Some("capture".to_owned()),
-            ..SpeechConfig::default()
-        },
-        theme: super::ActiveTheme::new(
-            super::LoadedTheme::builtin().theme,
-            |_| None,
-            verbatim_config::Settings::default().theme.options,
-        ),
-        host: std::path::PathBuf::new(),
-        audio: crate::harness::Audio::Silent,
-        record: None,
-    };
+    let start = configured("capture");
     let queue = port_queue().expect("speech's port");
     let inboxes = (core.outside(), plane.inbox());
     let _speech = super::Speech::start(start, queue, inboxes, ledger.clone()).expect("speech");

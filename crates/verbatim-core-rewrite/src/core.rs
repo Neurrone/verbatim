@@ -70,7 +70,7 @@ pub struct Core {
     pub(crate) own: ProcessRun,
     /// The reducer's own facts of Core's life: its integrity level, its
     /// readiness, whether it quits, the check, the stack speech was told
-    /// and the recording's message owed.
+    /// and the messages of its start owed.
     pub(crate) reducer: ReducerFacts,
     /// The harness's records: its keys, its idle waiters and their round.
     pub(crate) harness: Harness,

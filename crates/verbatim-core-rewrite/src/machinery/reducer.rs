@@ -22,7 +22,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use verbatim_model::stroke::SentTransition;
-use verbatim_model::{Earcon, HookForeground, Pid, ReaderSettings, TraceId};
+use verbatim_model::{Earcon, HookForeground, Pid, ReaderSettings, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Backwards;
 use verbatim_protocol::peer::{
@@ -111,8 +111,12 @@ pub(crate) struct ReducerFacts {
     pub(super) readiness: Readiness,
     /// Whether Core quits.
     pub(super) lifetime: Lifetime,
-    /// The recording's message, owed until the first focus Core speaks.
-    pub(super) recording: OwedRecordingMessage,
+    /// What Core says of its start, in order: the recording's message of its
+    /// level, then a synthesizer that could not be started. Owed until the
+    /// first focus Core commits, which says each after its cancel and before
+    /// its own speech, so nothing cuts it; Core's startup always commits a
+    /// focus before it says it is ready.
+    pub(crate) owed: Vec<SegmentContent>,
     _not_send: NotSend,
 }
 
@@ -129,7 +133,7 @@ impl ReducerFacts {
                 registered: false,
             },
             lifetime: Lifetime::Running,
-            recording: OwedRecordingMessage::None,
+            owed: Vec::new(),
             _not_send: NotSend::default(),
         }
     }
@@ -153,29 +157,6 @@ pub(crate) enum Readiness {
     Focusing,
     /// It has.
     Said,
-}
-
-/// The recording's message of its level: owed from Core's start until the
-/// first focus it commits, which says it after that focus's cancel and
-/// before its own speech, so nothing cuts it; Core's startup always commits
-/// a focus before it says it is ready.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) enum OwedRecordingMessage {
-    /// Said with the first focus.
-    Owed(verbatim_model::Message),
-    /// None is owed: the run is not recorded, or it was said.
-    #[default]
-    None,
-}
-
-impl OwedRecordingMessage {
-    /// The message owed, which is then no longer owed.
-    pub(super) fn take(&mut self) -> Option<verbatim_model::Message> {
-        match std::mem::take(self) {
-            Self::Owed(said) => Some(said),
-            Self::None => None,
-        }
-    }
 }
 
 /// How Core leaves when it quits.
@@ -315,9 +296,10 @@ impl Reducer {
 
     /// Owes the recording's announcement, `said`, which Core's shell
     /// resolves from the level it was handed before Core's first step,
-    /// to the first focus Core commits ([`OwedRecordingMessage`]).
+    /// to the first focus Core commits (`ReducerFacts::owed`).
     pub fn announce_recording(&mut self, said: verbatim_model::Message) {
-        self.shared.borrow_mut().core.reducer.recording = OwedRecordingMessage::Owed(said);
+        let owed = &mut self.shared.borrow_mut().core.reducer.owed;
+        owed.push(SegmentContent::Message(said));
     }
 
     /// The generation that serves `peer`, whose pipe carries its messages.

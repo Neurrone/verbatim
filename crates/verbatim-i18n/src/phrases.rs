@@ -196,6 +196,9 @@ pub fn phrase_text(phrase: &verbatim_model::Phrase) -> String {
         Phrase::ShellItemGone(name) => crate::t!("tray-list-gone", name = name),
         Phrase::ShellItemUnclickable(name) => crate::t!("tray-list-unclickable", name = name),
         Phrase::ShellItemClickFailed(name) => crate::t!("tray-list-failed", name = name),
+        Phrase::SynthesizerNotStarted { chosen, used } => {
+            crate::t!("synth-not-started", chosen = chosen, used = used)
+        }
     }
 }
 

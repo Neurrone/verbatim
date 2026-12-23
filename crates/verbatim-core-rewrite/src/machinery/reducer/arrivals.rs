@@ -1,7 +1,7 @@
 //! What the readers tell: each event judged, and queued or refused.
 
-use verbatim_model::TraceId;
 use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::{Phrase, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause, Check};
 use verbatim_protocol::peer::batch::{MOST_ABANDONED, Malformed};
 use verbatim_protocol::peer::{
@@ -214,6 +214,10 @@ impl Shared {
             }
             // The jobs of the marks it reached stay in the queue.
             SpeechProgress::Ended { utterance } => self.core.utterances.ended(utterance),
+            SpeechProgress::FellBack { chosen, used } => {
+                let said = Phrase::SynthesizerNotStarted { chosen, used };
+                self.core.reducer.owed.push(SegmentContent::Phrase(said));
+            }
         }
     }
 

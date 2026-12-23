@@ -124,7 +124,7 @@ pub enum Unopened {
 }
 
 /// What speech reached, in order with the utterances Core said.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SpeechProgress {
     /// Speech reached a mark.
     Mark {
@@ -141,6 +141,14 @@ pub enum SpeechProgress {
     Ended {
         /// The utterance.
         utterance: UtteranceId,
+    },
+    /// Speech started with another synthesizer than the one chosen in the
+    /// settings, which could not be started: told before anything is said.
+    FellBack {
+        /// The chosen one's name, or its id where none has that id.
+        chosen: String,
+        /// The name of the one that speaks.
+        used: String,
     },
 }
 

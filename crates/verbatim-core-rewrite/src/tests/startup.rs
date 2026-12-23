@@ -182,6 +182,41 @@ fn the_recordings_announcement_is_said_after_the_first_focus_cancel_and_before_i
     );
 }
 
+/// A synthesizer that could not be started is owed to the first focus too:
+/// said once, after the recording's announcement and before the focus, and
+/// nothing is cut for it.
+#[test]
+fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
+    let mut rig = Rig::pooled();
+    rig.reducer
+        .announce_recording(verbatim_model::Message::RecordingEnabled);
+    rig.listening();
+    rig.step(Input::SpeechProgress(crate::SpeechProgress::FellBack {
+        chosen: "eSpeak NG".to_owned(),
+        used: "Windows OneCore voices".to_owned(),
+    }))
+    .nothing();
+    let did = rig.step(Input::Hooked);
+    assert_eq!(did, [READS]);
+    let did = answered(&mut rig, program("RAIL_WINDOW"));
+    assert_eq!(did, FOCUS_READ);
+    rig.read.take().expect("a read was asked");
+    let ids = super::drain::ids(9, -4, 0);
+    let did = draws(&mut rig, 20, ids);
+    assert_eq!(
+        did,
+        [
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            "say RecordingEnabled",
+            "say SynthesizerNotStarted { chosen: \"eSpeak NG\", used: \"Windows OneCore voices\" }",
+            "say c20"
+        ]
+    );
+    assert!(rig.read(|core| core.reducer.owed.is_empty()));
+}
+
 /// What the shell has said is said by a job of its own, in the queue's turn and
 /// cutting nothing.
 #[test]

@@ -314,15 +314,24 @@ fn a_listeners_registration_out() {
 }
 
 #[test]
-fn the_recordings_message_owed_and_core_ready() {
+fn the_messages_owed_and_core_ready() {
     let owed = || {
         let mut rig = Rig::pooled();
         rig.reducer
             .announce_recording(verbatim_model::Message::RecordingVideoEnabled);
         rig.listening();
+        rig.step(Input::SpeechProgress(SpeechProgress::FellBack {
+            chosen: "eSpeak NG".to_owned(),
+            used: "Windows OneCore voices".to_owned(),
+        }))
+        .nothing();
         rig
     };
-    let (mut kept, mut restored) = twins(owed, &[r#""Owed""#]);
+    let both = [
+        r#""owed":[{"Message":"RecordingVideoEnabled"}"#,
+        r#""SynthesizerNotStarted""#,
+    ];
+    let (mut kept, mut restored) = twins(owed, &both);
     let hooked = alike(kept.step(Input::Hooked), restored.step(Input::Hooked));
     assert_eq!(hooked, ["work FocusWindow(Focus)"]);
     ends_alike(&mut kept, &mut restored);

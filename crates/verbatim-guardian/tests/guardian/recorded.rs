@@ -4,7 +4,7 @@
 //! (`docs/design/replay-by-types.md`, "A recording of a crash").
 
 use std::num::NonZeroU32;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use verbatim_control::client::Client;
@@ -21,12 +21,20 @@ use verbatim_windows_calls::api::{Call, MenuCall, ProcessCall};
 use super::dumps::ask;
 use super::low::launched_after;
 use super::traces::dumps_all;
-use super::{Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
+use super::{GUARDIAN, Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
 
 /// The folder of a run recorded as Verbatim runs, its harness given `fault`,
 /// from Core's start through `during` to Verbatim's quit, and sealed.
 pub fn recorded(names: &Names, fault: Option<&str>, during: impl FnOnce(&mut Guardian)) -> PathBuf {
-    let (mut guardian, recorder, folder) = recording(names, fault);
+    ends_recorded(names, recording(names, fault), during)
+}
+
+/// Goes on with a recorded run through `during` to Verbatim's quit: its folder, sealed.
+fn ends_recorded(
+    names: &Names,
+    (mut guardian, recorder, folder): (Guardian, ProcessHandle, PathBuf),
+    during: impl FnOnce(&mut Guardian),
+) -> PathBuf {
     during(&mut guardian);
     quit(names);
     assert_eq!(guardian.exited(), 0);
@@ -38,12 +46,21 @@ pub fn recorded(names: &Names, fault: Option<&str>, during: impl FnOnce(&mut Gua
 /// A run recorded as Verbatim runs, its harness given `fault`: its guardian,
 /// its recording process and its folder.
 fn recording(names: &Names, fault: Option<&str>) -> (Guardian, ProcessHandle, PathBuf) {
+    recording_at(GUARDIAN.as_ref(), names, fault)
+}
+
+/// [`recording`], by the guardian at `exe`.
+fn recording_at(
+    exe: &Path,
+    names: &Names,
+    fault: Option<&str>,
+) -> (Guardian, ProcessHandle, PathBuf) {
     let copies = names.copies();
     std::fs::create_dir_all(&copies).expect("a folder for the recording");
     let folder = copies.join("recording");
     let path = folder.to_str().expect("a path of text");
     let arguments = ["--record", "detailed", "--record-folder", path];
-    let mut guardian = Guardian::start(names, &arguments, fault);
+    let mut guardian = Guardian::start_at(exe, names, &arguments, fault);
     let recorder = guardian.expect("the recording process started");
     let recorder = ProcessHandle::open(pid_of(&recorder), Access::Watch).expect("it opens");
     (guardian, recorder, folder)
@@ -249,6 +266,35 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
             failed.lines().next().unwrap_or_default()
         );
     }
+}
+
+/// Verbatim starts with a synthesizer its settings do not name, in a recorded run:
+/// it says so once, after what it says of its start, and the recording holds
+/// what the replay needs to say the same.
+#[test]
+fn a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole() {
+    on_own_desktop!();
+    let names = Names::new("recorded-synth");
+    let exe = super::error_mode::copied(&names, "[speech]\nsynthesizer = \"absent\"\n");
+    let folder = ends_recorded(&names, recording_at(&exe, &names, None), |guardian| {
+        guardian.core_started();
+        guardian.expect_once("Core is ready");
+    });
+    let whole = loaded(&folder);
+    let core = whole.logs.iter().find(|log| is_core(&log.id));
+    let queued = core.expect("Core's log").lines.iter().filter_map(|line| {
+        let Kind::Speech(speech) = &line.line.kind else {
+            return None;
+        };
+        let item: serde_json::Value = serde_json::from_str(speech.item.text()).unwrap();
+        (speech.what == "queued").then(|| item["text"].as_str().expect("its text").to_owned())
+    });
+    let queued: Vec<String> = queued.collect();
+    let absent = "absent could not be started. Using Capture (test audio).";
+    let first: Vec<&str> = queued.iter().take(2).map(String::as_str).collect();
+    assert_eq!(first, ["Recording enabled", absent]);
+    assert_eq!(queued.iter().filter(|text| *text == absent).count(), 1);
+    replays(&names, whole, &[1]);
 }
 
 /// Core is killed in a recorded run just after it took a message from each of

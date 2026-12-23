@@ -127,6 +127,9 @@ select-synth-switching = Switching synthesizer
 # title of the message box that says so.
 synth-error = Could not load the { $name } synthesizer.
 synth-error-title = Synthesizer Error
+# Spoken once as Verbatim starts when the synthesizer chosen in the settings,
+# $chosen, failed or took too long to start, so another, $used, speaks.
+synth-not-started = { $chosen } could not be started. Using { $used }.
 
 ## The system tray and taskbar list dialogs (the systrayList replica).
 

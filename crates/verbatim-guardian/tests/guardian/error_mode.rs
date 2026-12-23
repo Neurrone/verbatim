@@ -85,6 +85,34 @@ pub fn next_reader(guardian: &mut Guardian, image: &str) -> ProcessHandle {
     }
 }
 
+/// Copies the guardian, Core, its readers and the recording process to `names`'s own
+/// folder, beside `settings`, the settings they read there, and the sounds: the
+/// guardian's copy. No synthesizer's host is among them, so the capture synthesizer
+/// speaks.
+pub fn copied(names: &Names, settings: &str) -> PathBuf {
+    let copies = names.copies();
+    let sounds = copies.join("sounds");
+    std::fs::create_dir_all(&sounds).expect("a folder for the copies");
+    for sound in std::fs::read_dir(core().with_file_name("sounds")).expect("the sounds") {
+        let sound = sound.expect("a sound");
+        std::fs::copy(sound.path(), sounds.join(sound.file_name())).expect("a sound is copied");
+    }
+    let copy = |from: PathBuf| {
+        let to = copies.join(from.file_name().expect("a file's name"));
+        std::fs::copy(from, &to).expect("a program is copied");
+        to
+    };
+    copy(core());
+    for beside in [LISTENER, OUTPOST, "verbatim-recorder.exe"] {
+        copy(core().with_file_name(beside));
+    }
+    std::fs::write(copies.join("settings.toml"), settings).expect("the settings are written");
+    copy(GUARDIAN.into())
+}
+
+const LISTENER: &str = "verbatim-listener-rewrite.exe";
+const OUTPOST: &str = "verbatim-outpost-rewrite.exe";
+
 /// Whether each process of a Verbatim whose settings file holds `settings`
 /// ended keeping its crashes from Windows Error Reporting, at a quit once
 /// Core's GUI, whose start replaces the error mode, was up: the guardian,
@@ -92,28 +120,13 @@ pub fn next_reader(guardian: &mut Guardian, image: &str) -> ProcessHandle {
 /// order with its GUI's start.
 fn kept_to_the_end(test: &str, settings: &str) -> [bool; 4] {
     let names = Names::new(test);
-    let copies = names.copies();
-    std::fs::create_dir_all(&copies).expect("a folder for the copies");
-    let copy = |from: PathBuf| {
-        let to = copies.join(from.file_name().expect("a file's name"));
-        std::fs::copy(from, &to).expect("a program is copied");
-        to
-    };
-    let (listener, outpost) = (
-        "verbatim-listener-rewrite.exe",
-        "verbatim-outpost-rewrite.exe",
-    );
-    let exe = copy(GUARDIAN.into());
-    copy(core());
-    copy(core().with_file_name(listener));
-    copy(core().with_file_name(outpost));
-    std::fs::write(copies.join("settings.toml"), settings).expect("the settings are written");
+    let exe = copied(&names, settings);
     let mut guardian = Guardian::start_at(&exe, &names, &[], None);
     let own = watched(guardian.child.id());
     let core = watched(guardian.core_started());
     guardian.gui_up(1);
-    let listener = watched(launched(&mut guardian, listener));
-    let outpost = watched(launched(&mut guardian, outpost));
+    let listener = watched(launched(&mut guardian, LISTENER));
+    let outpost = watched(launched(&mut guardian, OUTPOST));
     quit(&names);
     assert_eq!(guardian.exited(), 0);
     [own, core, listener, outpost].map(|process| {

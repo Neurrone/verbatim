@@ -21,7 +21,7 @@ use crate::features::Job;
 pub struct Span(UtteranceSegment);
 
 impl Span {
-    const fn new(content: SegmentContent) -> Self {
+    pub(super) const fn new(content: SegmentContent) -> Self {
         let language = None;
         Self(UtteranceSegment { content, language })
     }

@@ -228,6 +228,10 @@ impl Speech {
         }));
         let (posts, waiting) = queue;
         let started = plane.clone();
+        let told = core.clone();
+        let chosen = registry.choice(&initial_synth);
+        let chosen = chosen.map_or_else(|| initial_synth.0.clone(), |choice| choice.display_name);
+        let configured = initial_synth.clone();
         let (manager, token, settings_lane) = SpeechManager::new(SpeechManagerConfig {
             registry,
             initial_synth,
@@ -250,6 +254,12 @@ impl Speech {
             sound.start(path);
         }
         let host = manager.settings_host();
+        let active = host.active_synthesizer();
+        if active.id != configured {
+            let used = active.display_name;
+            // Core gone means the process is ending.
+            let _ = told.send(Item::Spoke(SpeechProgress::FellBack { chosen, used }));
+        }
         let synthesizer = SynthName::new(move || host.active_synthesizer().id.0);
         // A plane gone means the process is ending.
         let _ = started.speech_ready(synthesizer, ledger.reader());

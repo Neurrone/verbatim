@@ -380,6 +380,15 @@ pub enum Phrase {
     /// The request for where the shell item list dialog's chosen item is
     /// failed: "Could not click Clock, try again".
     ShellItemClickFailed(String),
+    /// Verbatim started with another synthesizer than the one chosen: "eSpeak
+    /// NG could not be started. Using Windows `OneCore` voices.". NVDA has
+    /// none.
+    SynthesizerNotStarted {
+        /// The chosen one's name.
+        chosen: String,
+        /// The name of the one that speaks.
+        used: String,
+    },
 }
 
 /// A fixed reader message a [`SegmentContent::Message`] segment names.
