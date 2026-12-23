@@ -3,11 +3,10 @@
 //! finalized logs, and its reader, which reads it back into the same
 //! [`Folder`] the live loader gives.
 //!
-//! The database is normalized: a call, an answer and a payload that repeat
-//! are stored in a table of distinct values, once unless the writer had let go of
-//! them, and each row that
-//! uses one names it. The view `lines` joins them back, a line whole in
-//! each row, by time.
+//! Each table is declared once, by its row (`schema`), and nothing else writes a
+//! statement over one but the three views, `lines`, `calls` and `unanswered`, which are
+//! for people. A line's content is a text, stored once unless the writer had let go of
+//! it, exactly as the line held it.
 //!
 //! Only the recording process and the finalize command write one: a part from
 //! [`Unsealed::begin`] on, while Verbatim runs too, which is nobody's to read
@@ -21,6 +20,7 @@
 //! - The runner's `markers.jsonl`, where a scenario made the recording, goes into the table `marker`, each marker placed on the run's clock by the header; a line of it that does not parse or cannot be placed refuses the seal. The part file is one transaction, closed and renamed; a seal that fails deletes it and keeps every file. `SealedFolder::delete_sealed` then deletes the `logs` folder, `markers.jsonl` and `video.jsonl`, and answers what it could not.
 //! - The table `lacks` holds, for each log that does not begin at its process's start, the first line it lacks and how many, so that a row gone from the lines is never taken for a line never copied.
 //! - The files that stay beside the database, crash dumps and the video's (`verbatim_recording::extra`), are listed in its table `file` with what each is, whose, when it was made and its size, as the folder held them at the seal; so whatever makes one ends before the seal. `print_files` says which are missing, changed or not listed, and which files the database holds are left over. `load` never reads the table, so a database shared alone loads.
+//! - `open`, which every reader goes through, refuses a file that does not say it is a recording, then one of another version, before it reads any table. Every id that names no row, a line gone and a kind no line has are refused by the row's name, as `load` reads them.
 //! - `print_lines` writes the runner's markers among the lines by time; the view `lines` holds the logs' lines alone.
 //! - `load` rebuilds the same `verbatim_recording::load::Folder` the live loader gives, checking each log by the loader's own rules, so the replay replays alike from either.
 
