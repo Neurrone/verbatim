@@ -1,0 +1,180 @@
+//! What speech's thread tells beyond itself: Core, the control plane and the
+//! recording.
+
+use serde::Serialize;
+use serde_json::json;
+use verbatim_control::plane::{Broadcast, PlaneInbox};
+use verbatim_control::protocol::LatencyRecord;
+use verbatim_core_rewrite::SpeechProgress;
+use verbatim_live::core_shell::door::run::ToldAt;
+use verbatim_model::{UtteranceEnding, UtteranceId};
+use verbatim_recording::line::Recorded;
+use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
+use verbatim_speech::SpeechFault;
+use verbatim_speech::reducer::{ToCore, ToHosts, ToPlane};
+
+use super::children::{HostInbox, HostItem};
+use crate::shell::{Item, OutsideInbox};
+
+/// Where what speech tells goes. Nothing here waits, and a receiver that has
+/// gone means the process is ending.
+pub trait Told: Send {
+    /// Core's inbox.
+    fn core(&self, told: ToCore);
+    /// Core's thread, for a host's process.
+    fn hosts(&self, asked: ToHosts);
+    /// The control plane's subscribers.
+    fn broadcast(&self, broadcast: Broadcast);
+    /// The control plane, of a finished latency record.
+    fn latency(&self, record: LatencyRecord);
+    /// The control plane, of the synthesizer that runs.
+    fn synthesizer(&self, id: String);
+}
+
+/// The product's.
+pub struct ToOthers {
+    /// Core's inbox.
+    core: OutsideInbox,
+    /// Where Core's thread takes what is asked of the hosts.
+    hosts: HostInbox,
+    /// The control plane's.
+    plane: PlaneInbox,
+}
+
+impl ToOthers {
+    /// Core's inbox, what Core's thread takes of the hosts, and the plane's.
+    #[must_use]
+    pub const fn new(core: OutsideInbox, hosts: HostInbox, plane: PlaneInbox) -> Self {
+        Self { core, hosts, plane }
+    }
+}
+
+impl std::fmt::Debug for ToOthers {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("ToOthers")
+    }
+}
+
+impl Told for ToOthers {
+    fn core(&self, told: ToCore) {
+        let _ = self.core.send(match told {
+            ToCore::Mark {
+                utterance,
+                mark,
+                reached,
+            } => Item::Spoke(SpeechProgress::Mark {
+                utterance: utterance.id(),
+                mark,
+                reached,
+            }),
+            ToCore::Ended(utterance) => Item::Spoke(SpeechProgress::Ended {
+                utterance: utterance.id(),
+            }),
+            ToCore::SpeechApplied { request, running } => Item::SpeechApplied { request, running },
+            ToCore::NoSpeech(tried) => Item::NoSpeech(tried),
+        });
+    }
+
+    fn hosts(&self, asked: ToHosts) {
+        (self.hosts)(HostItem::asked(asked));
+    }
+
+    fn broadcast(&self, broadcast: Broadcast) {
+        let _ = self.plane.post(broadcast);
+    }
+
+    fn latency(&self, record: LatencyRecord) {
+        let _ = self.plane.latency(record);
+    }
+
+    fn synthesizer(&self, id: String) {
+        let _ = self.plane.synthesizer(id);
+    }
+}
+
+/// Speech's lines of the recording.
+pub(super) struct Lines(pub(super) Carrier<carrier::Speech>);
+
+impl Lines {
+    fn line<T: Serialize>(&self, what: &str, item: &T) {
+        self.0
+            .observe(|| Recorded::of(what, item).map(Observed::Speech));
+    }
+
+    /// Tells Core `told`, a mark after its line.
+    pub(super) fn core(&self, told: ToCore, to: &dyn Told) {
+        if let ToCore::Mark {
+            utterance,
+            mark,
+            reached,
+        } = &told
+        {
+            let line = json!({"utterance": utterance, "mark": mark, "at": reached.0});
+            self.line("mark", &line);
+        }
+        to.core(told);
+    }
+
+    /// Tells the plane `told`, after its line.
+    pub(super) fn plane(&self, told: ToPlane, to: &dyn Told) {
+        match told {
+            ToPlane::Started { utterance, at, .. } => {
+                self.line("start", &json!({"utterance": utterance, "at": at.0}));
+                to.broadcast(Broadcast::speech_started(utterance, at));
+            }
+            ToPlane::Ended {
+                utterance,
+                ending,
+                at,
+                ..
+            } => {
+                let what = match &ending {
+                    UtteranceEnding::Completed => "end",
+                    UtteranceEnding::Cancelled => "cut",
+                    UtteranceEnding::Failed(_) => "failed",
+                };
+                let line = json!({"utterance": utterance, "ending": ending, "at": at.0});
+                self.line(what, &line);
+                to.broadcast(Broadcast::speech_ended(utterance, ending));
+            }
+            ToPlane::Paused { paused, .. } => {
+                to.broadcast(Broadcast::speech_paused(paused, ToldAt::now()));
+            }
+            ToPlane::Latency(record) => to.latency(*record),
+            ToPlane::Synthesizer(synthesizer) => to.synthesizer(synthesizer.0),
+            ToPlane::Unstarted(unstarted) => self.fault(&SpeechFault::Unstarted {
+                synth: &unstarted.synthesizer,
+                step: &unstarted.step,
+                why: unstarted.why.clone(),
+            }),
+            ToPlane::SettingRefused {
+                synthesizer,
+                setting,
+                why,
+            } => self.fault(&SpeechFault::SettingRefused {
+                synth: synthesizer,
+                setting: &setting,
+                why,
+            }),
+        }
+    }
+
+    /// Tells that the sound of `indication` in an utterance has played.
+    pub(super) fn sound(&self, indication: &str, at: u64, to: &dyn Told) {
+        self.line("sound", &json!({"indication": indication, "at": at}));
+        to.broadcast(Broadcast::sound(indication.to_owned(), ToldAt::now()));
+    }
+
+    /// Writes that a sound of `utterance` was not played.
+    pub(super) fn unplayed(&self, utterance: UtteranceId, indication: &str, why: String) {
+        self.fault(&SpeechFault::SoundUnplayed {
+            utterance,
+            indication,
+            why,
+        });
+    }
+
+    fn fault(&self, fault: &SpeechFault<'_>) {
+        self.line("fault", fault);
+    }
+}

@@ -29,7 +29,7 @@ use crate::{PlaybackEvent, Signal, Waker};
 )]
 pub(crate) fn run(
     (mut ring, mut device): (Consumer<Outbound>, Consumer<DeviceReport>),
-    listeners: &[Listener],
+    listeners: &mut [Listener],
     signal: &dyn Signal,
     audio: &Waker,
     mut passes: Option<PassWriter>,
@@ -65,7 +65,7 @@ pub(crate) fn run(
     }
 }
 
-fn deliver(record: Outbound, listeners: &[Listener]) {
+fn deliver(record: Outbound, listeners: &mut [Listener]) {
     match record {
         Outbound::Event { source, event, at } => {
             if let Some(Listener::Utterances(listener)) = listeners.get(source) {
@@ -73,7 +73,7 @@ fn deliver(record: Outbound, listeners: &[Listener]) {
             }
         }
         Outbound::Played { source, played } => {
-            if let Some(Listener::Parts(listener)) = listeners.get(source) {
+            if let Some(Listener::Parts(listener)) = listeners.get_mut(source) {
                 listener(played);
             }
         }
@@ -137,7 +137,7 @@ mod tests {
         let (_audio, ring) = RingBuffer::<Outbound>::new(4);
         let (_reports, device) = RingBuffer::new(4);
         let waker: Waker = Arc::new(|| {});
-        run((ring, device), &[], &Failing, &waker, None);
+        run((ring, device), &mut [], &Failing, &waker, None);
     }
 
     /// The device's lines, each logged once, the last sent before the audio
@@ -161,7 +161,7 @@ mod tests {
         }
         drop((reports, audio));
         let waker: Waker = Arc::new(|| {});
-        let ((), lines) = logged(|| run((ring, device), &[], &Failing, &waker, None));
+        let ((), lines) = logged(|| run((ring, device), &mut [], &Failing, &waker, None));
         assert_eq!(
             kinds(&lines),
             [

@@ -1,0 +1,614 @@
+//! Speech's thread, Core's hold on the hosts and the mixer, run together as
+//! Core runs them, with real hosts over real pipes: eSpeak NG's, and this
+//! binary as a stand-in whose synthesizer dies or hangs where it is told to.
+//! Every wait is for evidence, and `BOUND` only bounds a hang.
+
+// These tests make the named events by which a stand-in is told when to die.
+// Test code may panic, index, cast and compute freely.
+#![allow(
+    unsafe_code,
+    clippy::arithmetic_side_effects,
+    clippy::exit,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used
+)]
+
+use std::num::{NonZeroU32, NonZeroU64};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use verbatim_audio::{
+    AudioDevice, AudioError, MIX, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, PlaybackListener,
+    SilentDevice, SilentWake,
+};
+use verbatim_control::plane::Broadcast;
+use verbatim_control::protocol::LatencyRecord;
+use verbatim_core_shell::speech::children::{HostChildren, HostInbox, HostItem};
+use verbatim_core_shell::speech::reducing::{self, ForSpeech};
+use verbatim_core_shell::speech::telling::Told;
+use verbatim_model::synth::Wanted;
+use verbatim_model::{KeySeq, Origin, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment};
+use verbatim_process::event::{Event, wait_any};
+use verbatim_process::port_queue::Poster;
+use verbatim_protocol::peer::RequestNumber;
+use verbatim_recording::recorder::unrecorded;
+use verbatim_speech::reducer::{Say, ToCore, ToHosts, ToSpeech};
+use verbatim_speech::{
+    Renderer, SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
+    SynthId, SynthSink,
+};
+use verbatim_synth_host::{parse_args, serve};
+use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject};
+use windows::core::HSTRING;
+
+const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
+
+/// The longest a test waits for what it expects: longer than a host is given
+/// before it is judged hung.
+const BOUND: Duration = Duration::from_secs(20);
+
+/// How long a host may owe an answer, and a little more.
+const PAST_HUNG: Duration = Duration::from_millis(10_300);
+
+/// A named manual-reset event, which the stand-in and its test share.
+struct Signal(HANDLE);
+
+// SAFETY: an event's handle may be used from any thread.
+unsafe impl Send for Signal {}
+// SAFETY: as above.
+unsafe impl Sync for Signal {}
+
+impl Signal {
+    fn of(synth: &str) -> Self {
+        let name = HSTRING::from(format!("verbatim-test-speaking-{synth}"));
+        // SAFETY: a new or shared named event, closed in `drop`.
+        Self(unsafe { CreateEventW(None, true, false, &name) }.expect("an event"))
+    }
+
+    fn set(&self) {
+        // SAFETY: the event this owns.
+        unsafe { SetEvent(self.0) }.expect("the event is set");
+    }
+
+    fn is_set(&self) -> bool {
+        // SAFETY: the event this owns.
+        unsafe { WaitForSingleObject(self.0, 0) }.0 == 0
+    }
+
+    fn wait(&self) {
+        // SAFETY: the event this owns.
+        unsafe { WaitForSingleObject(self.0, INFINITE) };
+    }
+}
+
+impl Drop for Signal {
+    fn drop(&mut self) {
+        // SAFETY: the event this owns, closed once.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
+fn hang() {
+    let never = Event::new().expect("an event");
+    let _ = wait_any(&[&never], None);
+}
+
+/// The stand-in's synthesizer: each word is 100 ms of sound, but for the first
+/// of what tells it to do something else.
+struct Scripted(Arc<Signal>);
+
+impl SynthDriver for Scripted {
+    fn id(&self) -> SynthId {
+        SynthId::new("scripted")
+    }
+
+    fn supported_settings(&self) -> Vec<SettingDescriptor> {
+        Vec::new()
+    }
+
+    fn setting(&self, _: &SettingId) -> Option<SettingValue> {
+        None
+    }
+
+    fn set_setting(&mut self, id: &SettingId, _: SettingValue) -> Result<(), SynthError> {
+        Err(SynthError::Setting(format!("no setting {id}")))
+    }
+
+    fn places_marks(&self) -> bool {
+        true
+    }
+
+    fn speak(
+        &mut self,
+        sequence: &SpeechSequence,
+        sink: &mut dyn SynthSink,
+    ) -> Result<(), SynthError> {
+        let text = sequence.text();
+        let format = PcmFormat::mono(NonZeroU32::new(22_050).unwrap());
+        let mut words = text.split_whitespace();
+        for word in words.by_ref() {
+            match word {
+                "crash-once" if !self.0.is_set() => {
+                    self.0.set();
+                    std::process::exit(3);
+                }
+                "hang-once" if !self.0.is_set() => {
+                    self.0.set();
+                    hang();
+                }
+                "wait" => self.0.wait(),
+                "crash-when-idle" => {
+                    let told = Arc::clone(&self.0);
+                    std::thread::spawn(move || {
+                        told.wait();
+                        std::process::exit(4);
+                    });
+                }
+                _ => {}
+            }
+            if sink.push_pcm(format, &[1_000; 2_205]).is_break() {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn stand_in(args: &[String]) -> ExitCode {
+    let (pipe_in, pipe_out, synth) = parse_args(args).expect("the host's command line");
+    // SAFETY: the values of the pipe ends made for this process, which
+    // inherited them and uses them nowhere else.
+    let (commands, replies) =
+        unsafe { verbatim_process::inherited_pipe_handles(pipe_in, pipe_out) }
+            .expect("the inherited pipes");
+    serve(commands, replies, |_| {
+        if synth.starts_with("dies") {
+            std::process::exit(2);
+        }
+        if synth.starts_with("hangs") {
+            hang();
+        }
+        Ok(Box::new(Scripted(Arc::new(Signal::of(&synth)))))
+    })
+}
+
+/// A device that opens only while `there`.
+struct Unplugged {
+    device: SilentDevice,
+    there: Arc<AtomicBool>,
+}
+
+impl AudioDevice for Unplugged {
+    fn open(&mut self) -> Result<NonZeroU32, AudioError> {
+        if self.there.load(Ordering::SeqCst) {
+            self.device.open()
+        } else {
+            Err(AudioError::Device("no device".to_owned()))
+        }
+    }
+
+    fn queued_frames(&mut self) -> Result<u32, AudioError> {
+        self.device.queued_frames()
+    }
+
+    fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
+        self.device.write(samples)
+    }
+
+    fn start(&mut self) -> Result<(), AudioError> {
+        self.device.start()
+    }
+
+    fn stop(&mut self) {
+        self.device.stop();
+    }
+
+    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
+        self.device.wait(timeout)
+    }
+}
+
+/// What speech told, in order.
+#[derive(Debug, PartialEq)]
+enum Heard {
+    Applied(SynthId),
+    /// How many were tried, and whether each could not be launched.
+    NoSpeech(usize, bool),
+    Ended(UtteranceId),
+    Launch,
+    Started(UtteranceId),
+    How(UtteranceId, UtteranceEnding),
+    Paused(bool),
+}
+
+struct Teller {
+    heard: Sender<Heard>,
+    hosts: Sender<HostItem>,
+    /// Where speech's thread waits as it tells of a pause.
+    hold: Option<Mutex<Receiver<()>>>,
+}
+
+impl Told for Teller {
+    fn core(&self, told: ToCore) {
+        let _ = self.heard.send(match told {
+            ToCore::SpeechApplied { running, .. } => Heard::Applied(running.synthesizer),
+            ToCore::NoSpeech(tried) => Heard::NoSpeech(
+                tried.len(),
+                tried.iter().all(|one| one.why.starts_with("launch ")),
+            ),
+            ToCore::Ended(utterance) => Heard::Ended(utterance.id()),
+            ToCore::Mark { .. } => return,
+        });
+    }
+
+    fn hosts(&self, asked: ToHosts) {
+        if matches!(asked, ToHosts::Launch { .. }) {
+            let _ = self.heard.send(Heard::Launch);
+        }
+        let _ = self.hosts.send(HostItem::asked(asked));
+    }
+
+    fn broadcast(&self, broadcast: Broadcast) {
+        let shown = format!("{broadcast:?}");
+        for id in (1..=9).map(UtteranceId) {
+            for ending in [UtteranceEnding::Completed, UtteranceEnding::Cancelled] {
+                let ended = Broadcast::speech_ended(id, ending.clone());
+                if shown == format!("{ended:?}") {
+                    let _ = self.heard.send(Heard::How(id, ending));
+                }
+            }
+            if shown.contains("SpeechStarted") && shown.contains(&format!("UtteranceId({})", id.0))
+            {
+                let _ = self.heard.send(Heard::Started(id));
+            }
+        }
+        if shown.contains("SpeechPaused") {
+            let _ = self
+                .heard
+                .send(Heard::Paused(shown.contains("paused: true")));
+            if let Some(hold) = &self.hold {
+                let _ = hold.lock().unwrap().recv_timeout(BOUND);
+            }
+        }
+    }
+
+    fn latency(&self, _: LatencyRecord) {}
+
+    fn synthesizer(&self, _: String) {}
+}
+
+/// Speech as Core runs it. Core's thread is one that takes the hosts' items
+/// alone.
+struct Rig {
+    speech: Poster<ForSpeech>,
+    sounds: PlaybackListener,
+    heard: Receiver<Heard>,
+    /// Everything taken from `heard`.
+    all: Vec<Heard>,
+    renderer: Renderer,
+    _mixer: Mixer,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let test = std::env::current_exe().expect("the test's own path");
+        Self::with(test, MixerBuilder::silent(), None)
+    }
+
+    fn with(exe: PathBuf, mut mixer: MixerBuilder, hold: Option<Receiver<()>>) -> Self {
+        let (speech, queue) = reducing::port().expect("a port");
+        let (parts, sounds) = reducing::listeners(&speech);
+        let lane = mixer.parts(parts).expect("the lane");
+        let (hosts, items) = channel();
+        let inbox: HostInbox = {
+            let hosts = hosts.clone();
+            Arc::new(move |item| drop(hosts.send(item)))
+        };
+        let children = speech.clone();
+        std::thread::spawn(move || {
+            let mut children = HostChildren::new(exe, inbox, children, unrecorded());
+            while let Ok(item) = items.recv() {
+                children.take(item);
+            }
+        });
+        let (tell, heard) = channel();
+        let told = Teller {
+            heard: tell,
+            hosts,
+            hold: hold.map(Mutex::new),
+        };
+        reducing::start(queue, lane, Box::new(told), unrecorded()).expect("speech's thread");
+        Self {
+            speech,
+            sounds,
+            heard,
+            all: Vec::new(),
+            renderer: Renderer::builtin(),
+            _mixer: mixer.start().expect("the mixer"),
+        }
+    }
+
+    fn post(&self, item: ToSpeech) {
+        self.speech.send(ForSpeech::item(item)).expect("posted");
+    }
+
+    /// Has the first of `synths` that can start run, and waits for it.
+    fn apply(&mut self, synths: &[&str]) {
+        self.post(ToSpeech::ApplySpeech {
+            request: RequestNumber(NonZeroU64::MIN),
+            synthesizers: synths.iter().map(|synth| wanted(synth)).collect(),
+        });
+        let last = SynthId::new(*synths.last().expect("a synthesizer"));
+        self.until(&Heard::Applied(last));
+    }
+
+    fn say(&self, id: u64, text: &str, key: u64) {
+        let handed = self.renderer.say(
+            UtteranceId(id).caller().expect("an id of Core's"),
+            vec![UtteranceSegment::text(text)],
+            (KeySeq::new(key), TRACE),
+        );
+        self.post(ToSpeech::Say(Box::new(Say {
+            handed,
+            measured: None,
+        })));
+    }
+
+    /// Waits until speech tells `wanted`.
+    fn until(&mut self, wanted: &Heard) {
+        let deadline = Instant::now() + BOUND;
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.heard.recv_timeout(left) {
+                Ok(heard) => {
+                    let found = heard == *wanted;
+                    self.all.push(heard);
+                    if found {
+                        return;
+                    }
+                }
+                Err(error) => panic!("no {wanted:?}: {error}, after {:?}", self.all),
+            }
+        }
+    }
+
+    fn count(&self, wanted: &Heard) -> usize {
+        self.all.iter().filter(|heard| *heard == wanted).count()
+    }
+
+    /// Waits for `id` to be heard to its end.
+    fn completed(&mut self, id: u64) {
+        self.until(&Heard::Ended(UtteranceId(id)));
+        let how = Heard::How(UtteranceId(id), UtteranceEnding::Completed);
+        assert_eq!(self.count(&how), 1, "{:?}", self.all);
+    }
+}
+
+fn wanted(synth: &str) -> Wanted {
+    Wanted {
+        synthesizer: SynthId::new(synth),
+        settings: Vec::new(),
+    }
+}
+
+/// A synthesizer of the stand-in's of its own, whose name begins with `what`.
+fn synth(what: &str) -> String {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let next = NEXT.fetch_add(1, Ordering::Relaxed);
+    format!("{what}-{}-{next}", std::process::id())
+}
+
+fn espeak_ngs_host_speaks_what_is_said_to_its_end() {
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
+    let mut rig = Rig::with(exe, MixerBuilder::silent(), None);
+    rig.apply(&["espeak"]);
+    rig.say(1, "one two", 1);
+    rig.completed(1);
+    assert_eq!(rig.count(&Heard::Started(UtteranceId(1))), 1);
+}
+
+/// The first dies as it starts and the second hangs: the third speaks what
+/// waited.
+fn a_host_that_dies_or_hangs_as_it_starts_is_given_up_for_the_next() {
+    let mut rig = Rig::new();
+    rig.say(1, "waited", 1);
+    let (dies, hangs, good) = (synth("dies"), synth("hangs"), synth("good"));
+    rig.apply(&[&dies, &hangs, &good]);
+    rig.completed(1);
+    assert_eq!(rig.count(&Heard::Launch), 3);
+}
+
+fn no_host_launched_is_no_speech() {
+    let exe = PathBuf::from("no-such-host.exe");
+    let mut rig = Rig::with(exe, MixerBuilder::silent(), None);
+    rig.post(ToSpeech::ApplySpeech {
+        request: RequestNumber(NonZeroU64::MIN),
+        synthesizers: vec![wanted("one"), wanted("two")],
+    });
+    rig.until(&Heard::NoSpeech(2, true));
+}
+
+/// A crash is known by the pipe's end, not by the time a hang takes.
+fn assert_found_by_its_pipe(asked: Instant) {
+    let took = asked.elapsed();
+    assert!(took < Duration::from_secs(9), "found only after {took:?}");
+}
+
+/// Its utterance is said again by a new host, and ends once.
+fn a_host_that_crashes_as_it_speaks_is_started_again() {
+    let mut rig = Rig::new();
+    let good = synth("good");
+    // Held here, so that the second host finds what the first set.
+    let _crashed = Signal::of(&good);
+    rig.apply(&[&good]);
+    let asked = Instant::now();
+    rig.say(1, "one crash-once two", 1);
+    rig.say(2, "after", 1);
+    rig.completed(1);
+    rig.completed(2);
+    assert_eq!(rig.count(&Heard::Launch), 2);
+    assert_eq!(rig.count(&Heard::Ended(UtteranceId(1))), 1);
+    assert_found_by_its_pipe(asked);
+}
+
+fn a_host_that_crashes_while_idle_is_started_again_for_what_is_said_next() {
+    let mut rig = Rig::new();
+    let good = synth("good");
+    let told = Signal::of(&good);
+    rig.apply(&[&good]);
+    rig.say(1, "crash-when-idle", 1);
+    rig.completed(1);
+    assert_eq!(rig.count(&Heard::Launch), 1);
+    let asked = Instant::now();
+    told.set();
+    rig.say(2, "after", 1);
+    rig.completed(2);
+    // One that had not exited yet as it was asked is lost there instead.
+    rig.say(3, "later", 1);
+    rig.completed(3);
+    assert_eq!(rig.count(&Heard::Launch), 2);
+    assert_found_by_its_pipe(asked);
+}
+
+/// One idle that has hung is found so by the next thing asked of it, as this
+/// one is.
+fn a_host_that_hangs_as_it_speaks_is_ended_and_started_again() {
+    let mut rig = Rig::new();
+    let good = synth("good");
+    let _hung = Signal::of(&good);
+    rig.apply(&[&good]);
+    rig.say(1, "hang-once one", 1);
+    rig.completed(1);
+    assert_eq!(rig.count(&Heard::Launch), 2);
+}
+
+/// Speech's thread is held until its host would be judged hung, while the
+/// host's answer comes: the answer is taken first.
+fn an_answer_that_waits_is_taken_before_its_host_is_judged_hung() {
+    let (release, hold) = channel();
+    let test = std::env::current_exe().expect("the test's own path");
+    let mut rig = Rig::with(test, MixerBuilder::silent(), Some(hold));
+    let good = synth("good");
+    rig.apply(&[&good]);
+    rig.say(1, "wait one", 1);
+    let asked = Instant::now();
+    rig.post(ToSpeech::TogglePause);
+    rig.until(&Heard::Paused(true));
+    Signal::of(&good).set();
+    let left = PAST_HUNG.saturating_sub(asked.elapsed());
+    assert!(
+        rig.heard.recv_timeout(left).is_err(),
+        "speech's thread is held"
+    );
+    release.send(()).expect("speech's thread waits");
+    rig.post(ToSpeech::TogglePause);
+    release.send(()).expect("speech's thread goes on");
+    rig.completed(1);
+    assert_eq!(rig.count(&Heard::Launch), 1);
+}
+
+fn speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard() {
+    let there = Arc::new(AtomicBool::new(false));
+    let (wake, at) = (SilentWake::default(), Arc::clone(&there));
+    let mixer = MixerBuilder::new(Box::new(wake.clone()), MIX, move || {
+        Box::new(Unplugged {
+            device: SilentDevice::waking(wake),
+            there: at,
+        })
+    });
+    let test = std::env::current_exe().expect("the test's own path");
+    let mut rig = Rig::with(test, mixer, None);
+    rig.apply(&[&synth("good")]);
+    rig.say(1, "lost", 1);
+    rig.say(2, "lost too", 1);
+    rig.until(&Heard::Ended(UtteranceId(1)));
+    rig.until(&Heard::Ended(UtteranceId(2)));
+    let heard = |heard: &Heard| matches!(heard, Heard::How(_, UtteranceEnding::Completed));
+    assert!(!rig.all.iter().any(heard), "{:?}", rig.all);
+    there.store(true, Ordering::SeqCst);
+    rig.say(3, "heard", 1);
+    rig.completed(3);
+}
+
+/// A thousand keys, as the hook posts them, while a host writes audio that no
+/// longer has a listener: each utterance ends once, and the last is heard.
+fn a_flood_of_keys_as_a_host_writes_ends_each_utterance_once() {
+    let mut rig = Rig::new();
+    rig.apply(&[&synth("good")]);
+    let long = "word ".repeat(190);
+    for id in 1..=8 {
+        rig.say(id, &long, id);
+        // Its host now writes far more than has been read.
+        rig.until(&Heard::Started(UtteranceId(id)));
+        for _ in 0..125 {
+            rig.post(ToSpeech::KeyPressed(KeySeq::new(id + 1)));
+        }
+    }
+    rig.say(9, "last", 9);
+    rig.completed(9);
+    for id in 1..=9 {
+        assert_eq!(
+            rig.count(&Heard::Ended(UtteranceId(id))),
+            1,
+            "utterance {id}"
+        );
+    }
+    assert_eq!(rig.count(&Heard::Launch), 1);
+}
+
+/// Who waits to quit is told of each sound's end from the time it asks, and of
+/// no utterance of Core's.
+fn the_end_of_a_sound_is_told_to_who_waits_to_quit() {
+    let mut rig = Rig::new();
+    let ended = |utterance| PlaybackEvent::Ended {
+        utterance,
+        trace_id: TRACE,
+        ending: UtteranceEnding::Completed,
+    };
+    let sound = |number| UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number);
+    (rig.sounds)(ended(sound(1)), Instant::now());
+    let (told, waits) = channel();
+    rig.speech.send(ForSpeech::quitting(told)).expect("posted");
+    rig.apply(&[&synth("good")]);
+    rig.say(1, "one", 1);
+    rig.completed(1);
+    (rig.sounds)(ended(sound(2)), Instant::now());
+    assert_eq!(waits.recv_timeout(BOUND), Ok(sound(2)));
+    assert!(waits.try_recv().is_err());
+}
+
+fn main() -> ExitCode {
+    // SAFETY: first thing in `main`, before any thread starts.
+    unsafe { verbatim_process::clock::hand_on() }.expect("the run's clock");
+    let args: Vec<String> = std::env::args().collect();
+    if args.iter().any(|arg| arg == "--pipe-in") {
+        return stand_in(&args);
+    }
+    macro_rules! trials {
+        ($($test:ident),* $(,)?) => {
+            vec![$(libtest_mimic::Trial::test(stringify!($test), || {
+                $test();
+                Ok(())
+            })),*]
+        };
+    }
+    let trials = trials![
+        espeak_ngs_host_speaks_what_is_said_to_its_end,
+        a_host_that_dies_or_hangs_as_it_starts_is_given_up_for_the_next,
+        no_host_launched_is_no_speech,
+        a_host_that_crashes_as_it_speaks_is_started_again,
+        a_host_that_crashes_while_idle_is_started_again_for_what_is_said_next,
+        a_host_that_hangs_as_it_speaks_is_ended_and_started_again,
+        an_answer_that_waits_is_taken_before_its_host_is_judged_hung,
+        speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard,
+        a_flood_of_keys_as_a_host_writes_ends_each_utterance_once,
+        the_end_of_a_sound_is_told_to_who_waits_to_quit,
+    ];
+    libtest_mimic::run(&libtest_mimic::Arguments::from_args(), trials).exit_code()
+}

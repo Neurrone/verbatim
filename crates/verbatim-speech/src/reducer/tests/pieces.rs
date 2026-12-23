@@ -51,7 +51,11 @@ fn a_part_holds_its_marks_pitch_changes_and_the_places_of_its_sounds() {
         lane,
         [
             frames(0),
-            Record::Sound { generation, cue },
+            Record::Sound {
+                generation,
+                utterance: UtteranceId(1),
+                cue
+            },
             frames(2),
             Record::Finish { generation },
             Record::Room(RoomNumber(1)),

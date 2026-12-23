@@ -98,7 +98,7 @@ fn fits(sound: Sound) {
         tap,
         ..
     } = builder;
-    let mut audio = audio_loop(&shared, sources, out, &delivery, tap);
+    let (mut audio, _listeners) = audio_loop(&shared, sources, out, &delivery, tap);
     let (reports, _reported) = RingBuffer::new(REPORTS);
     let mut device = Timed::new(Box::new(Drained), reports, delivery);
     recover::open(&mut audio, &mut device);
@@ -146,7 +146,7 @@ fn a_cut_fits() {
     const PARTS: u32 = 32;
     let events = SilentWake::default();
     let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, move || Box::new(Drained));
-    let (mut lane, control) = builder.parts(Arc::new(|_| {})).expect("a source");
+    let (mut lane, control) = builder.parts(Box::new(|_| {})).expect("a source");
     let (out, mut ring) = RingBuffer::new(OUTBOUND);
     let delivery = events.signal().expect("an event");
     let MixerBuilder {
@@ -155,7 +155,7 @@ fn a_cut_fits() {
         tap,
         ..
     } = builder;
-    let mut audio = audio_loop(&shared, sources, out, &delivery, tap);
+    let (mut audio, _listeners) = audio_loop(&shared, sources, out, &delivery, tap);
     let (reports, _reported) = RingBuffer::new(REPORTS);
     let mut device = Timed::new(Box::new(Drained), reports, delivery);
     recover::open(&mut audio, &mut device);

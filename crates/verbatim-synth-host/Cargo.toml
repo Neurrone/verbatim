@@ -23,6 +23,9 @@ verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-test-temp.workspace = true
 libtest-mimic.workspace = true
 verbatim-synth-hosted.workspace = true
+verbatim-core-shell.workspace = true
+verbatim-control.workspace = true
+verbatim-protocol.workspace = true
 windows.workspace = true
 
 [lints]
@@ -32,4 +35,9 @@ workspace = true
 # recognizes.
 [[test]]
 name = "protocol"
+harness = false
+
+# As above.
+[[test]]
+name = "speaking"
 harness = false

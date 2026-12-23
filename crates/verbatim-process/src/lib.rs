@@ -274,6 +274,16 @@ impl Contained {
         Ok(())
     }
 
+    /// Ends every process in the child's job with [`KILLED_EXIT_CODE`],
+    /// without waiting for them to end.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the job cannot be terminated.
+    pub fn terminate(&self) -> io::Result<()> {
+        launch::end_job(&self.job, KILLED_EXIT_CODE)
+    }
+
     /// Lets the child go as its pipes close, for a child that exits by
     /// itself once its command pipe closes, such as a synthesizer host. In
     /// a build instrumented for coverage nothing kills it, so it exits on

@@ -32,7 +32,7 @@ pub mod link {
         RootPort, SleepTimer, Slept, Unposted, Unsent, Woke, decode, encode, framed,
     };
     pub use verbatim_process::overlapped::Completion;
-    pub use verbatim_process::port_queue::{PortQueue, Poster, port_queue};
+    pub use verbatim_process::port_queue::{PortQueue, Poster, Received, port_queue};
     pub use verbatim_process::transport::{PortReader, Reading};
 }
 
@@ -49,6 +49,14 @@ pub mod launch {
     pub use verbatim_process::recording::trace::{self, DUMPS, InheritedSection, SectionValue};
     pub use verbatim_process::transport::EVENT_PIPE_BUFFER;
     pub use verbatim_process::{ChildEnds, ChildSpec, Kept, ReaderGiven, launch_kept};
+}
+
+/// A synthesizer host's launch, its process and its pipes' frames.
+pub mod hosts {
+    pub use verbatim_process::transport::{Took, put_frame};
+    pub use verbatim_process::{
+        ChildEnds, ChildSpec, Contained, ExitRead, launch_with_ends as launch,
+    };
 }
 
 /// Core's shell's dumps (`docs/design/trace.md`, "4. Dumps"): what a dump

@@ -103,6 +103,7 @@ verbatim-outpost-logic-rewrite = { path = "crates/verbatim-outpost-logic-rewrite
 verbatim-process = { path = "crates/verbatim-process" }
 verbatim-reader-rules-rewrite = { path = "crates/verbatim-reader-rules-rewrite" }
 verbatim-live = { path = "crates/verbatim-live" }
+verbatim-core-shell = { path = "crates/verbatim-core-shell" }
 verbatim-core-shell-logic = { path = "crates/verbatim-core-shell-logic" }
 verbatim-recording-line = { path = "crates/verbatim-recording-line" }
 verbatim-recording = { path = "crates/verbatim-recording" }

@@ -10,6 +10,13 @@
 //! holds
 //! (`verbatim_speech::Renderer`).
 
+pub mod children;
+mod links;
+pub mod reducing;
+pub mod telling;
+
+pub use links::HostEnds;
+
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

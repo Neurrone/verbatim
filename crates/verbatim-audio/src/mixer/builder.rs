@@ -53,7 +53,6 @@ pub(super) struct BuiltSource {
 }
 
 /// What a source's playback is told to.
-#[derive(Clone)]
 pub(super) enum Listener {
     Utterances(PlaybackListener),
     Parts(PlayedListener),
@@ -313,11 +312,7 @@ impl MixerBuilder {
         };
         let (out, ring) = RingBuffer::new(OUTBOUND);
         let (reports, reported) = RingBuffer::new(REPORTS);
-        let listeners: Vec<Listener> = sources
-            .iter()
-            .map(|source| source.listener.clone())
-            .collect();
-        let mut audio = audio_loop(&shared, sources, out, &delivery, tap);
+        let (mut audio, mut listeners) = audio_loop(&shared, sources, out, &delivery, tap);
         audio.passes = passes;
         let delivery_thread = {
             let waker = shared.waker.clone();
@@ -330,7 +325,7 @@ impl MixerBuilder {
                     }
                     delivery::run(
                         (ring, reported),
-                        &listeners,
+                        &mut listeners,
                         delivery.as_ref(),
                         &waker,
                         writer,
@@ -369,25 +364,30 @@ impl MixerBuilder {
 
 /// The audio thread's state, before any stream opens: built from the
 /// builder's sources, each with its lanes, with the outbound ring's
-/// producer and the delivery thread's event.
+/// producer and the delivery thread's event; and each source's listener, in
+/// order, for the delivery thread.
 pub(super) fn audio_loop(
     shared: &Arc<Shared>,
     sources: Vec<BuiltSource>,
     out: Producer<records::Outbound>,
     delivery: &Arc<dyn Signal>,
     tap: Option<Box<dyn AudioTap>>,
-) -> AudioLoop {
-    AudioLoop {
-        shared: Arc::clone(shared),
-        sources: sources
-            .into_iter()
-            .map(|source| SourceRun {
+) -> (AudioLoop, Vec<Listener>) {
+    let (sources, listeners) = sources
+        .into_iter()
+        .map(|source| {
+            let run = SourceRun {
                 store: SourceState::new(source.takes_frames, shared.format),
                 control: source.shared,
                 parts: source.parts,
                 lanes: source.lanes,
-            })
-            .collect(),
+            };
+            (run, source.listener)
+        })
+        .unzip();
+    let audio = AudioLoop {
+        shared: Arc::clone(shared),
+        sources,
         out,
         delivery: Arc::clone(delivery),
         stream: Stream::Closed,
@@ -404,7 +404,8 @@ pub(super) fn audio_loop(
         underruns_sent: 0,
         sent: false,
         passes: None,
-    }
+    };
+    (audio, listeners)
 }
 
 /// The audio thread: passes, each followed by a wait on the device or a step of
@@ -476,7 +477,7 @@ mod tests {
             tap,
             ..
         } = builder;
-        let audio = audio_loop(&shared, sources, out, &delivery, tap);
+        let (audio, _) = audio_loop(&shared, sources, out, &delivery, tap);
         let dead = Box::new(Dead(SilentDevice::new()));
         audio_thread(audio, &mut Timed::new(dead, reports, delivery));
     }

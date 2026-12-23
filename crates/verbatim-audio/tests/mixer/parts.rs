@@ -1,8 +1,6 @@
 //! The speech reducer's parts: played in order, dropped from the middle, cut,
 //! held and lost, each room asked back given back once.
 
-use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
@@ -93,10 +91,9 @@ fn parts_on(device: ManualDevice) -> Parts {
     let made = device.clone();
     let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, move || Box::new(made));
     let (tell, told) = mpsc::channel();
-    let tell = Mutex::new(tell);
     let (lane, control) = builder
-        .parts(Arc::new(move |played| {
-            let _ = tell.lock().unwrap().send(untimed(played));
+        .parts(Box::new(move |played| {
+            let _ = tell.send(untimed(played));
         }))
         .expect("the source of parts");
     let (sound_listener, _) = listener();
@@ -383,6 +380,26 @@ fn an_open_that_fails_loses_all_given_and_the_next_part_tries_again() {
     );
     assert_eq!(parts.device.opens(), 2);
     assert_frames(&parts.device.written(), &frames(10, 4_000));
+}
+
+/// A stream that fails before it has played any of a part was that part's one
+/// try: the part is lost, and the next opens once for itself.
+#[test]
+fn a_stream_that_fails_before_it_has_played_is_opened_once_for_each_part() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let mut parts = parts();
+    for id in 1..=3 {
+        parts.device.fail_write.store(true, SeqCst);
+        parts.speak(id, 10, 1_000);
+        let through = part(id);
+        let told = [parts.next(), parts.next()];
+        assert_eq!(told, [room(id), Played::Lost { through }]);
+        parts.nothing_more();
+        assert_eq!(parts.device.opens(), id);
+    }
+    parts.speak(4, 10, 4_000);
+    let told = parts.play_until(room(4));
+    assert_eq!(told, [started(4), finished(4), room(4)]);
 }
 
 /// What is paused is kept through an open that fails for a sound, and plays

@@ -129,8 +129,15 @@ impl Step<'_> {
             IndexMark::Sound(index) => {
                 let on = self.state.holds(generation);
                 let on = on.and_then(|at| self.state.handed.get(at));
-                let cue = on.and_then(|on| on.utterance.sound(index)).cloned();
-                cue.map(|cue| Record::Sound { generation, cue })
+                on.and_then(|on| {
+                    let cue = on.utterance.sound(index)?.clone();
+                    let utterance = on.utterance.id();
+                    Some(Record::Sound {
+                        generation,
+                        utterance,
+                        cue,
+                    })
+                })
             }
         };
         if let Some(record) = record {

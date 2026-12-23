@@ -6,6 +6,11 @@
 //! so never fills the ring. A [`Room`](RoomNumber) is given back once for each
 //! asked: when all before it has played, or at once where its part is dropped
 //! or lost.
+//!
+//! Limit: where the ring to the delivery thread is full just as an open fails,
+//! which takes a delivery thread that has stalled, the ends of parts that had
+//! played and were not yet told are lost with the rest: those parts are told
+//! within [`Played::Lost`], and their utterances end as failed.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -100,9 +105,9 @@ pub enum Played<At = Instant> {
 }
 
 /// Receives what the audio thread did with a source's parts. Called on the
-/// mixer's delivery thread, so it must be quick and must not call back into the
-/// mixer.
-pub type PlayedListener = Arc<dyn Fn(Played) + Send + Sync>;
+/// mixer's delivery thread, which owns it, so it must be quick and must not call
+/// back into the mixer.
+pub type PlayedListener = Box<dyn FnMut(Played) + Send>;
 
 /// Why the lane did not take what it was given.
 #[derive(Clone, Debug, PartialEq, Eq)]

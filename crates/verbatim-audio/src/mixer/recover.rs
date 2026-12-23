@@ -262,7 +262,7 @@ mod tests {
             let MixerBuilder {
                 shared, sources, ..
             } = builder;
-            let audio = audio_loop(&shared, sources, out, &delivery, None);
+            let (audio, _listeners) = audio_loop(&shared, sources, out, &delivery, None);
             let told = Arc::new(Told::default());
             let counted = Box::new(Counted(SilentDevice::new(), Arc::clone(&told)));
             let trace = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);

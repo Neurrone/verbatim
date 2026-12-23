@@ -1,7 +1,7 @@
 //! What the reducer takes and gives: its inputs, its effects, and what
 //! crosses to a synthesizer's host and the audio thread.
 
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroUsize};
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
@@ -208,7 +208,7 @@ impl Chunk {
     /// The measure of `audio`.
     #[must_use]
     pub fn of(audio: &Samples) -> Self {
-        let channels = usize::from(audio.format.channels.get()).max(1);
+        let channels = NonZeroUsize::from(audio.format.channels);
         let frames = u32::try_from(audio.samples.len() / channels).unwrap_or(u32::MAX);
         let quiet = crate::quiet_frames(audio.format, &audio.samples);
         Self {
@@ -248,6 +248,8 @@ pub enum Record {
     Sound {
         /// The part.
         generation: OutputGeneration,
+        /// Its utterance, by which one not played is told of.
+        utterance: UtteranceId,
         /// The sound.
         cue: SoundCue,
     },
