@@ -318,10 +318,10 @@ impl Replay {
             reader.end_registrations();
         }
         for (at, world) in self.worlds.iter().enumerate() {
-            if self.unrun(at) {
-                continue;
+            if !self.unrun(at) {
+                world.borrow_mut().every_line_used();
             }
-            world.borrow_mut().every_line_used();
+            world.borrow_mut().let_go_of_handlers();
         }
         self.core.broken_nowhere();
         let recorded = recorded_speech(&self.processes, |process, place| {

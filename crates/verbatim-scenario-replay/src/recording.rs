@@ -270,8 +270,9 @@ fn index(
     (id, frequency, lacks): (LogId, NonZeroU64, Option<Lacks>),
     numbered: impl Iterator<Item = (u64, Line)>,
 ) -> Process {
-    let mut lines = Vec::new();
-    let mut numbers = Vec::new();
+    let held = numbered.size_hint().0;
+    let mut lines = Vec::with_capacity(held);
+    let mut numbers = Vec::with_capacity(held);
     for (number, line) in numbered {
         numbers.push(number);
         lines.push(line);

@@ -295,6 +295,12 @@ impl World {
         }
     }
 
+    /// Lets go of the sinks of the handlers the replay added, as it ends: each
+    /// holds this world, which holds it, so neither would ever be freed.
+    pub fn let_go_of_handlers(&mut self) {
+        self.handlers.clear();
+    }
+
     /// The loop of the current turn's thread, `whose`, ended in the turn, as
     /// `over` says: its `over` line comes next, and says the same.
     pub fn ended(&mut self, whose: &'static str, over: &Over) {

@@ -434,7 +434,9 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     /// at its reader's clean end; those of one that panicked are kept.
     pub fn end_registrations(&mut self) {
         let none = Serving::new(Registrar::default(), Replayed::new(self.answers.clone()));
-        std::mem::forget(std::mem::replace(&mut self.registration, none).end());
+        if let Err(kept) = std::mem::replace(&mut self.registration, none).end() {
+            std::mem::forget(kept);
+        }
     }
 
     /// What its threads and callbacks handed its root, which every sink of its

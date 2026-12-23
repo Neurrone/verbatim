@@ -91,6 +91,7 @@ pub fn replay_reader(log: Log, read: &[serde_json::Value]) -> Result<ReaderRepla
     {
         let mut world = world.borrow_mut();
         world.every_line_used();
+        world.let_go_of_handlers();
         for (place, (replayed, recorded)) in written.iter().zip(read).enumerate() {
             if replayed != recorded {
                 world.differs(format_args!(

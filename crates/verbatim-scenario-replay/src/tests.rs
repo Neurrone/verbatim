@@ -203,3 +203,33 @@ fn a_message_from_before_cores_window_is_not_past_its_end() {
     assert!(leaves_out(true), "Core's log ends before the message");
     assert!(!leaves_out(false), "Core's window begins after the message");
 }
+
+/// A finished replay gives its memory back: nothing it made is left alive, its
+/// logs' lines, its worlds and its judge, though a reader of it added handlers,
+/// whose sinks hold their world, and ended its registrations.
+#[test]
+fn nothing_of_a_finished_replay_is_left_alive() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../verbatim-core-rewrite/src/features/focus/scenarios/dialog_in_notepad")
+        .join(verbatim_recording_db::DATABASE);
+    let folder = verbatim_recording_db::load(&path).unwrap();
+    let mut alive: Vec<Box<dyn Fn() -> usize>> = Vec::new();
+    for part in split(folder).unwrap().parts {
+        let replay = Replay::new(part, Options::default()).unwrap();
+        for process in &replay.processes {
+            let process = Rc::downgrade(process);
+            alive.push(Box::new(move || process.strong_count()));
+        }
+        for world in &replay.worlds {
+            let world = Rc::downgrade(world);
+            alive.push(Box::new(move || world.strong_count()));
+        }
+        let judge = Rc::downgrade(&replay.judge);
+        alive.push(Box::new(move || judge.strong_count()));
+        assert!(alive.iter().any(|alive| alive() > 0));
+        let replayed = replay.run();
+        assert_eq!(replayed.judge.misses, Vec::<String>::new());
+    }
+    let alive: Vec<usize> = alive.iter().map(|alive| alive()).collect();
+    assert_eq!(alive, vec![0; alive.len()]);
+}
