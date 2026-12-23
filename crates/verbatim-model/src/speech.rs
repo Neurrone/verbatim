@@ -496,8 +496,19 @@ pub enum Message {
     /// A recording that was asked for could not start: "Recording
     /// failed to start".
     RecordingFailed,
-    /// A recording stopped, asked for or ended early: "Recording stopped".
+    /// A recording ended early, with nobody asking: "Recording stopped".
     RecordingStopped,
+    /// A recording that was asked to stop, by a client or a quit, is being saved:
+    /// "Saving recording".
+    RecordingSaving,
+    /// A recording that stopped is saved, whole: "Recording saved".
+    RecordingSaved,
+    /// It is saved and lacks something: "Recording saved, but part of it is missing".
+    RecordingPartlySaved,
+    /// It is not saved: "Recording could not be saved".
+    RecordingNotSaved,
+    /// A quit waits for it no longer: "The recording is still being saved".
+    RecordingStillSaving,
 }
 
 /// One segment of an utterance, with an optional language override.

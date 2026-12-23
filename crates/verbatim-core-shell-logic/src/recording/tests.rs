@@ -1,20 +1,23 @@
 //! What each request and answer about a recording comes to in each state, over
 //! an outside that notes what it is asked.
 
-use verbatim_core_rewrite::{ChildKind, Input, LaunchTicket, ToChild};
-use verbatim_model::Pid;
+use verbatim_core_rewrite::{
+    ChildKind, Effect, Input, LaunchTicket, Span, Speech, SpeechProgress, ToChild,
+};
+use verbatim_model::{Message, Pid, UtteranceId};
 use verbatim_protocol::peer::recording::{
-    FromGuardian, ShortLog, Started, Stopped, ToReader, VideoOf,
+    FromGuardian, Named, ShortLog, Started, Stopped, ToReader, VideoOf,
 };
 use verbatim_protocol::peer::{ToAssignedOutpost, ToListener, ToUnassignedOutpost};
 use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{
-    Answered, NOT_RECORDING, RECORDING_ALREADY, RECORDING_STARTS, RECORDING_STOPS, Recording,
+    Answered, Began, LastWords, NOT_RECORDING, QUIT_WAITS, RECORDING_ALREADY, RECORDING_STARTS,
+    RECORDING_STOPS, Recording, STILL_SAVING, Then,
 };
 use crate::ExitRead;
-use crate::inbox::{Control, Item, LaunchedChild, Waking};
+use crate::inbox::{Control, Item, LaunchedChild, Stop, Waking};
 use crate::items::tests::{Noted, Noting, generation, reducer};
 use crate::outside::Defect;
 use crate::serve::Taken;
@@ -42,11 +45,14 @@ fn ready() -> Item<Noted> {
     Item::Guardian(Started::Ready(VideoOf::NotAsked).into())
 }
 
+/// The guardian sealed it, these lacking a part.
 fn sealed(short: Vec<ShortLog>) -> Item<Noted> {
-    Item::Guardian(Stopped::Sealed(short).into())
+    let named = short.into_iter().map(Named::Lacking);
+    Item::Guardian(Stopped::Sealed(named.collect()).into())
 }
 
-fn states() -> [Recording<(), ()>; 4] {
+/// Every state; the third is one Core was launched to make, the fifth one asked for.
+fn states() -> [Recording<(), ()>; 6] {
     let folder = folder();
     [
         Recording::Off,
@@ -56,27 +62,44 @@ fn states() -> [Recording<(), ()>; 4] {
         },
         Recording::On {
             folder: folder.clone(),
+            began: Began::Launched,
             copying: (),
         },
-        Recording::Stopping {
+        stopping(Then::Answer(())),
+        Recording::On {
             folder,
-            sound: None,
-            reply: Some(()),
+            began: Began::Asked,
+            copying: (),
         },
+        quitting(),
     ]
+}
+
+/// A quit whose last words, that the recording is saved, are not said yet.
+fn quitting() -> Recording<(), ()> {
+    Recording::Quitting(LastWords::Queued(Message::RecordingSaved))
+}
+
+/// A recording that stops, its rests being saved.
+fn stopping(then: Then<()>) -> Recording<(), ()> {
+    Recording::Stopping {
+        folder: folder(),
+        sound: None,
+        then,
+    }
+}
+
+fn named(state: &Recording<(), ()>) -> String {
+    format!("{state:?}")
 }
 
 /// A recording that stops with nobody asking, its rests being saved.
 fn stopping_itself() -> Recording<(), ()> {
-    Recording::Stopping {
-        folder: folder(),
-        sound: None,
-        reply: None,
-    }
+    stopping(Then::Nothing)
 }
 
 /// What `state` comes to as `item` is taken, what was asked meanwhile, and what
-/// the reducer is given to say then.
+/// the reducer is given then.
 fn takes(state: Recording<(), ()>, item: Item<Noted>) -> (String, Vec<String>) {
     let mut outside = Noting::new(ExitRead::Code(0), false);
     outside.recording = state;
@@ -84,24 +107,35 @@ fn takes(state: Recording<(), ()>, item: Item<Noted>) -> (String, Vec<String>) {
     let Ok(Taken::Inputs(inputs)) = taken else {
         panic!("no thread is lost");
     };
-    let said = inputs.iter().filter_map(|input| {
-        let Input::Say(message) = input else {
-            return None;
-        };
-        Some(format!("say {message:?}"))
-    });
     let mut seen = outside.seen();
-    seen.extend(said);
-    (format!("{:?}", outside.recording), seen)
+    seen.extend(inputs.iter().filter_map(given));
+    (named(&outside.recording), seen)
+}
+
+/// What the reducer is given of a recording.
+fn given(input: &Input) -> Option<String> {
+    if let Input::Say(message) = input {
+        Some(format!("say {message:?}"))
+    } else if let Input::Remind(within) = input {
+        Some(format!("remind {within:?}"))
+    } else if let Input::Quit(leaving) = input {
+        Some(format!("quit {leaving:?}"))
+    } else {
+        None
+    }
+}
+
+/// `asked`, as texts.
+fn seen<const N: usize>(asked: [&str; N]) -> Vec<String> {
+    asked.map(str::to_owned).to_vec()
 }
 
 /// Core begins its copying before it tells a reader, and answers last; a stop has
 /// every rest saved before it tells anyone.
 #[test]
 fn a_recording_starts_with_core_and_stops_after_its_rests() {
-    let [off, starting, on, stopping] = states();
-    let named = |state: &Recording<(), ()>| format!("{state:?}");
-    let [is_off, is_starting, is_on, is_stopping] = states().map(|state| named(&state));
+    let [off, starting, _, stopping, on, _] = states();
+    let [is_off, is_starting, _, is_stopping, is_on, _] = states().map(|state| named(&state));
     let (state, asked) = takes(off, start());
     assert_eq!(state, is_starting);
     let request = format!("StartRecording {{ level: Detailed, folder: {FOLDER:?} }}");
@@ -114,22 +148,25 @@ fn a_recording_starts_with_core_and_stops_after_its_rests() {
     let said = "say RecordingEnabled".to_owned();
     assert_eq!(asked, ["begin copying".to_owned(), told, answer, said]);
 
-    let (state, asked) = takes(on, stop());
-    assert_eq!(state, is_stopping);
-    assert_eq!(asked, ["save rests"]);
+    let [_, _, launched, ..] = states();
+    for on in [on, launched] {
+        let (state, asked) = takes(on, stop());
+        assert_eq!(state, is_stopping);
+        assert_eq!(asked, ["save rests"]);
+    }
     let (state, asked) = takes(stopping, Item::RestsSaved(None));
     assert_eq!(state, is_stopping);
     let told = ["tell StopRecording", "StopRecording"];
-    assert_eq!(asked, [told[0], told[1], "say RecordingStopped"]);
+    assert_eq!(asked, [told[0], told[1], "say RecordingSaving"]);
 
     let short = vec![ShortLog {
         log: "core-1-1".to_owned(),
         why: "cut".to_owned(),
     }];
-    let [.., stopping] = states();
-    let (state, asked) = takes(stopping, sealed(short.clone()));
+    let (state, asked) = takes(self::stopping(Then::Answer(())), sealed(short.clone()));
     assert_eq!(state, is_off);
-    assert_eq!(asked, [format!("{:?}", Answered::Stopped(folder(), short))]);
+    let answer = format!("{:?}", Answered::Stopped(folder(), short));
+    assert_eq!(asked, [answer, "say RecordingPartlySaved".to_owned()]);
 }
 
 /// A start with a video asks for one, and Core records its sound once it runs,
@@ -137,7 +174,7 @@ fn a_recording_starts_with_core_and_stops_after_its_rests() {
 /// the sound file lacks after what the guardian names.
 #[test]
 fn a_video_has_cores_sound_while_it_runs() {
-    let [off, starting, _, stopping] = states();
+    let [off, starting, _, stopping, ..] = states();
     let video = Item::Control(Control::StartRecording {
         folder: FOLDER.to_owned(),
         video: true,
@@ -189,11 +226,10 @@ fn a_start_says_what_became_of_its_video() {
 /// a client's stop was taken first, which says it once.
 #[test]
 fn a_recording_that_ends_early_stops_by_itself_and_is_said_once() {
-    let named = |state: &Recording<(), ()>| format!("{state:?}");
     for (at, state) in states().into_iter().enumerate() {
         let was = named(&state);
         let taken = takes(state, Item::CopyingEnded);
-        if at == 2 {
+        if [2, 4].contains(&at) {
             let asked = ["save rests", "say RecordingStopped"].map(str::to_owned);
             assert_eq!(taken, (named(&stopping_itself()), asked.to_vec()));
         } else {
@@ -212,16 +248,21 @@ fn a_recording_that_ends_early_stops_by_itself_and_is_said_once() {
     assert_eq!(state, named(&stopping_itself()));
     assert_eq!(asked, ["tell StopRecording", "StopRecording"]);
     let answers = [
-        (sealed(Vec::new()), Answered::Stopped(folder(), Vec::new())),
+        (
+            sealed(Vec::new()),
+            Answered::Stopped(folder(), Vec::new()),
+            "say RecordingSaved",
+        ),
         (
             Item::Guardian(Stopped::Unsealed("why".to_owned()).into()),
             Answered::Refused("why".to_owned()),
+            "say RecordingNotSaved",
         ),
     ];
-    for (item, logged) in answers {
+    for (item, logged, said) in answers {
         let (state, asked) = takes(stopping_itself(), item);
         assert_eq!(state, "Off");
-        assert_eq!(asked, [format!("log {logged:?}")]);
+        assert_eq!(asked, [format!("log {logged:?}"), said.to_owned()]);
     }
 }
 
@@ -235,6 +276,8 @@ fn a_request_out_of_its_state_is_refused() {
         RECORDING_STARTS,
         RECORDING_ALREADY,
         RECORDING_STOPS,
+        RECORDING_ALREADY,
+        RECORDING_STOPS,
     ];
     let refused = |why: &str| [format!("{:?}", Answered::Refused(why.to_owned()))];
     for (at, state) in states().into_iter().enumerate() {
@@ -245,19 +288,193 @@ fn a_request_out_of_its_state_is_refused() {
     }
     for (at, state) in states().into_iter().enumerate() {
         let was = format!("{state:?}");
-        if at != 2 {
+        if ![2, 4].contains(&at) {
             assert_eq!(takes(state, stop()), (was, refused(why[at]).to_vec()));
         }
     }
     let why = || "why".to_owned();
-    let [_, starting, _, stopping] = states();
+    let [_, starting, _, stopping, ..] = states();
     let off = "Off".to_owned();
     let ended = takes(starting, Item::Guardian(Started::Refused(why()).into()));
     let [answer] = refused("why");
     let said = "say RecordingFailed".to_owned();
     assert_eq!(ended, (off.clone(), vec![answer, said]));
     let ended = takes(stopping, Item::Guardian(Stopped::Unsealed(why()).into()));
-    assert_eq!(ended, (off, refused("why").to_vec()));
+    let [answer] = refused("why");
+    let said = "say RecordingNotSaved".to_owned();
+    assert_eq!(ended, (off, vec![answer, said]));
+}
+
+/// The user's two ways to exit, by the menu and by a client.
+fn exits() -> [Item<Noted>; 2] {
+    [Item::Quit, Item::Control(Control::Quit)]
+}
+
+/// The waits of a quit.
+fn remind() -> String {
+    format!("remind {QUIT_WAITS:?}")
+}
+
+/// What was seen but that Exit was chosen, which either exit does its own way.
+fn quits((state, mut asked): (String, Vec<String>)) -> (String, Vec<String>) {
+    asked.retain(|asked| asked != "ExitChosen");
+    (state, asked)
+}
+
+/// The user's exit stops a recording that was asked for, as a request does, and has what
+/// came of it said before Core quits; one that stops already is waited for, with its
+/// client answered. Every other exit quits at once: with no recording, one that starts,
+/// one Core was launched to make, and the second in a row.
+#[test]
+fn an_exit_saves_a_recording_that_was_asked_for_first() {
+    let at_once = |was: String| (was, seen(["stop keys", "quit Quit"]));
+    for which in [0, 1] {
+        let exit = || exits().into_iter().nth(which).expect("an exit");
+        for (at, state) in states().into_iter().enumerate() {
+            let was = named(&state);
+            let taken = quits(takes(state, exit()));
+            let then = |then, asked: &[String]| (named(&stopping(then)), asked.to_vec());
+            let expected = match at {
+                3 => then(Then::Quit(Some(())), &[remind()]),
+                4 => then(Then::Quit(None), &["save rests".to_owned(), remind()]),
+                _ => at_once(was),
+            };
+            assert_eq!(taken, expected, "{at}");
+        }
+        let taken = quits(takes(stopping_itself(), exit()));
+        assert_eq!(taken, (named(&stopping(Then::Quit(None))), vec![remind()]));
+        for reply in [None, Some(())] {
+            let was = named(&stopping(Then::Quit(reply)));
+            let taken = quits(takes(stopping(Then::Quit(reply)), exit()));
+            assert_eq!(taken, at_once(was));
+        }
+    }
+    // The guardian's word that Windows asks, and that a new Verbatim replaces this one.
+    for (why, quit) in [(Stop::Quit, "quit Quit"), (Stop::Replaced, "quit Replaced")] {
+        let [.., asked_for, _] = states();
+        let (_, asked) = takes(asked_for, Item::Stop(why));
+        assert_eq!(asked.last().map(String::as_str), Some(quit));
+        assert!(
+            !asked.iter().any(|asked| asked == "save rests"),
+            "{asked:?}"
+        );
+    }
+}
+
+/// A quit that waits says that the recording is being saved, then what came of it, and
+/// answers who asked for the stop before it.
+#[test]
+fn a_quit_says_what_came_of_the_recording() {
+    let (_, asked) = takes(stopping(Then::Quit(None)), Item::RestsSaved(None));
+    let told = ["tell StopRecording", "StopRecording", "say RecordingSaving"];
+    assert_eq!(asked, told);
+    let short = || ShortLog {
+        log: "core-1-1".to_owned(),
+        why: "why".to_owned(),
+    };
+    let sealed = |named| Stopped::Sealed(vec![named]);
+    for (stopped, said) in [
+        (Stopped::Sealed(Vec::new()), Message::RecordingSaved),
+        (sealed(Named::Whole(short())), Message::RecordingSaved),
+        (
+            sealed(Named::Lacking(short())),
+            Message::RecordingPartlySaved,
+        ),
+        (
+            Stopped::Unsealed("why".to_owned()),
+            Message::RecordingNotSaved,
+        ),
+    ] {
+        let answer = match &stopped {
+            Stopped::Sealed(named) => {
+                let short = named.iter().cloned().map(Named::log);
+                Answered::Stopped(folder(), short.collect())
+            }
+            Stopped::Unsealed(why) => Answered::Refused(why.clone()),
+        };
+        for (reply, answer) in [
+            (None, format!("log {answer:?}")),
+            (Some(()), format!("{answer:?}")),
+        ] {
+            let item = Item::Guardian(stopped.clone().into());
+            let (state, asked) = takes(stopping(Then::Quit(reply)), item);
+            assert_eq!(state, format!("Quitting(Queued({said:?}))"));
+            assert_eq!(asked, [answer, format!("say {said:?}"), remind()]);
+        }
+    }
+    // It waits no longer: the rests are still for the guardian to seal, unsaid.
+    let (_, asked) = takes(quitting(), Item::RestsSaved(None));
+    assert_eq!(asked, told[..2]);
+}
+
+/// Core quits as its last words end, and not as others do, whichever way they end; and
+/// where they do not, or the recording is not saved, once each has had its time.
+#[test]
+fn a_quit_ends_with_its_last_words_or_its_time() {
+    let mut outside = Noting::new(ExitRead::Code(0), false);
+    outside.recording = quitting();
+    let spoken = |outside: &mut Noting, number| {
+        let utterance = UtteranceId(number);
+        let ended = Item::Spoke(SpeechProgress::Ended { utterance });
+        let taken = crate::items::take(outside, Waking::Item(ended), &reducer(), &by());
+        let Ok(Taken::Inputs(inputs)) = taken else {
+            panic!("no thread is lost");
+        };
+        inputs.iter().filter_map(given).collect::<Vec<_>>()
+    };
+    let says = |message| Speech::from([Span::message(message)]);
+    super::saying(&mut outside, UtteranceId(1), &says(Message::NoCaret));
+    assert_eq!(spoken(&mut outside, 1), Vec::<String>::new());
+    super::saying(&mut outside, UtteranceId(2), &says(Message::RecordingSaved));
+    super::saying(&mut outside, UtteranceId(3), &says(Message::NoCaret));
+    assert_eq!(spoken(&mut outside, 3), Vec::<String>::new());
+    assert_eq!(spoken(&mut outside, 2), ["quit Quit"]);
+
+    let reminded = |state| {
+        let mut outside = Noting::new(ExitRead::Code(0), false);
+        outside.recording = state;
+        let mut inline = Vec::new();
+        let now = verbatim_protocol::peer::Time(0);
+        let applied =
+            crate::effects::apply(&mut outside, Effect::Reminded, now, &by(), &mut inline);
+        assert!(applied.is_ok(), "Core goes on");
+        let mut seen = outside.seen();
+        seen.retain(|seen| !seen.contains("effect of"));
+        seen.extend(inline.iter().filter_map(given));
+        (named(&outside.recording), seen)
+    };
+    let refused = Answered::Refused(STILL_SAVING.to_owned());
+    for (reply, answer) in [
+        (None, format!("log {refused:?}")),
+        (Some(()), format!("{refused:?}")),
+    ] {
+        let said = "say RecordingStillSaving".to_owned();
+        let quitting = "Quitting(Queued(RecordingStillSaving))".to_owned();
+        assert_eq!(
+            reminded(stopping(Then::Quit(reply))),
+            (quitting, vec![answer, said, remind()])
+        );
+    }
+    for (at, state) in states().into_iter().enumerate() {
+        let was = named(&state);
+        let asked = if at == 5 {
+            seen(["stop keys", "quit Quit"])
+        } else {
+            Vec::new()
+        };
+        assert_eq!(reminded(state), (was, asked), "{at}");
+    }
+}
+
+/// Each state is read back from a checkpoint as it was, its tokens left out.
+#[test]
+fn every_state_reads_back_from_a_checkpoint() {
+    let quits = stopping(Then::Quit(None));
+    for state in states().into_iter().chain([stopping_itself(), quits]) {
+        let written = serde_json::to_string(&state).expect("its text");
+        let read: Recording<(), ()> = serde_json::from_str(&written).expect(&written);
+        assert_eq!(named(&read), named(&state));
+    }
 }
 
 /// An answer, or rests, that nothing asked for change nothing, and are a defect.
@@ -267,13 +484,14 @@ fn what_nothing_asked_for_is_a_defect() {
         Started::Ready(VideoOf::NotAsked).into(),
         Stopped::Sealed(Vec::new()).into(),
     ];
-    // The state each is for.
-    for (answer, asked) in answers.into_iter().zip([1, 3]) {
+    // The states each is for.
+    for (answer, asked) in answers.into_iter().zip([&[1][..], &[3, 5]]) {
         for (at, state) in states().into_iter().enumerate() {
             let was = format!("{state:?}");
             let defect = format!("{:?}", Defect::UnaskedAnswer(answer.clone()));
             let taken = takes(state, Item::Guardian(answer.clone()));
-            assert_eq!(taken == (was, vec![defect]), at != asked, "{at}: {taken:?}");
+            let is_defect = taken == (was, vec![defect]);
+            assert_eq!(is_defect, !asked.contains(&at), "{at}: {taken:?}");
         }
     }
     let [off, ..] = states();
@@ -299,6 +517,8 @@ fn a_reader_that_was_starting_is_told_what_changed() {
         (Some(folder()), 3, stops),
         (None, 1, None),
         (None, 3, None),
+        (None, 4, starts()),
+        (Some(folder()), 5, Some(ToReader::StopRecording)),
     ] {
         let launched = LaunchedChild {
             pid: Pid::of::<9>(),

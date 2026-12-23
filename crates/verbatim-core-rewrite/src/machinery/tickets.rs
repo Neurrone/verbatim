@@ -140,6 +140,8 @@ pub(crate) enum Timed {
     Direct,
     /// Makes a delayed pump due.
     Pump,
+    /// Reminds Core's shell, as it asked.
+    Reminder,
 }
 
 /// The reducer's next wake, and whether it ends a job's sleep, which Core's
@@ -202,6 +204,13 @@ impl Timers {
         let number = TimerNumber(self.last);
         self.waiting.insert(number, (time, timed));
         number
+    }
+
+    /// Reminds Core's shell at `time`, and not when it asked before.
+    pub(super) fn remind(&mut self, time: Time) {
+        self.waiting
+            .retain(|_, (_, timed)| !matches!(timed, Timed::Reminder));
+        self.add(time, Timed::Reminder);
     }
 
     /// The earliest timer due by `now`, which leaves the table.

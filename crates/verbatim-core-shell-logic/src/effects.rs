@@ -13,6 +13,7 @@ use crate::Windows as _;
 use crate::act::Act;
 use crate::child::Carried;
 use crate::outside::{Defect, NotOpen, Outside, Told};
+use crate::recording;
 use crate::serve::ExitAsked;
 
 /// Applies one effect of the step made at `now`, as
@@ -132,6 +133,7 @@ fn applied<O: Outside>(
         Effect::Say(id, key, speech, unsaid) => {
             let path = unsaid.said(now);
             let said = (key, path.cause().trace());
+            recording::saying(outside, id.id(), &speech);
             let segments = speech.segments().to_vec();
             let handed = outside.renderer().say(id, segments, said);
             outside.say(handed, Some(path), by);
@@ -171,6 +173,7 @@ fn applied<O: Outside>(
                 released,
             });
         }
+        Effect::Reminded => inline.extend(recording::reminded(outside, by)),
         // No command presses a chord yet.
         Effect::Press(_) => {
             outside.defect(Defect::PressedChord);
@@ -235,6 +238,7 @@ pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
         | Effect::Profiles(_)
         | Effect::SendKeys(_)
         | Effect::ReleaseAtExit(_)
+        | Effect::Reminded
         | Effect::Press(_)
         | Effect::AbandonWork(_) => None,
     }

@@ -40,6 +40,7 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         | Effect::AnswerAfterSpeech(_)
         | Effect::ShowMenu
         | Effect::Exit(..)
+        | Effect::Reminded
         | Effect::Play(..)
         | Effect::Gesture(..)
         | Effect::Log(..) => None,

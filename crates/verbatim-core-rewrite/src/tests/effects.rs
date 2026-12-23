@@ -52,6 +52,7 @@ impl Rig {
                 "answer idle after speech".to_owned()
             }
             Effect::ShowMenu => "show menu".to_owned(),
+            Effect::Reminded => "reminded".to_owned(),
             Effect::Play(sound, trace) => {
                 self.played.push(trace);
                 format!("play {sound:?}")
@@ -375,6 +376,7 @@ impl Rig {
             | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu
             | Effect::Exit(..)
+            | Effect::Reminded
             | Effect::Play(..)
             | Effect::Gesture(..)
             | Effect::Log(..)) => panic!("{effect:?} is no effect on a child"),

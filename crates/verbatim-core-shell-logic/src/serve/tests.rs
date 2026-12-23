@@ -124,6 +124,7 @@ impl Shell for Recording {
             | Effect::StopAllSpeech
             | Effect::DropStaleSpeech(_)
             | Effect::SendKeys(_)
+            | Effect::Reminded
             | Effect::ReleaseAtExit(_)
             | Effect::Press(_)
             | Effect::Check(_)
@@ -310,6 +311,7 @@ fn refuses_a_send(input: &Input) -> Vec<Effect> {
         | Input::SpeechProgress(_)
         | Input::ErrorLogged(_)
         | Input::Say(_)
+        | Input::Remind(_)
         | Input::HarnessKey(_)
         | Input::Control(_)
         | Input::Quit(_)

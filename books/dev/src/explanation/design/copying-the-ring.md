@@ -59,12 +59,23 @@ Core asks the guardian, which makes the folder and starts the recording process.
 ## Stopping
 
 1. Core's dump thread has Core's copier look once more, for at most 1 second (`COPIED_WITHIN`), so that Core's file is there however soon the stop comes after the start. It then saves Core's own rest, then every live reader's. A reader stopped before its copier made its file has no log, and the answer names it. Core's sound file, where the recording has a video, is closed meanwhile by its own writer.
-2. When each rest is written or has failed and the sound file is closed, Core says "Recording stopped", tells each reader to stop, and sends the guardian `StopRecording`. Core's own thread waits for none of it.
-3. The guardian's dump thread saves the guardian's rest, then signals the recording process, which joins the video and seals. Core answers the client.
+2. When each rest is written or has failed and the sound file is closed, Core says "Saving recording", tells each reader to stop, and sends the guardian `StopRecording`. Core's own thread waits for none of it.
+3. The guardian's dump thread saves the guardian's rest, then signals the recording process, which joins the video and seals. Core answers the client and says what came of it.
 
 A stop always ends the recording. A rest that cannot be saved holds nothing up: its log is cut where its file ends, and the answer names it. A stuck disk delays the answer and nothing else. A reader's copier may append past its rest, which is no part of the log; one that hung goes on writing to a deleted file, which fails nothing.
 
 **A Core that ends during a stop** does not leave the next one recording (Dickson, 2026-12-22). The guardian acts on Core's `StopRecording` where it read one, and otherwise looks for `core-….stop` once the generation is gone, before it starts the next Core. That look has 1 second (`STOP_LOOK_LIMIT`), since speech waits for it. A Core that ended before its own rest was whole had stopped nothing, and the recording goes on.
+
+### What the user hears
+
+- **At a stop that was asked for**: "Saving recording", then "Recording saved", "Recording saved, but part of it is missing" or "Recording could not be saved". A log that holds all its process wrote, but nowhere to start a replay, is named to the client and is no missing part: the guardian's answer tells the two apart (`Named`, Claude, 2026-12-23).
+- **At an early end**: "Recording stopped" at once, then what came of it.
+- **At the user's exit**, by the menu or the control request `Quit`, during a recording that was asked for: Core stops it as a request would, with the same words, goes on reading what the user does, and quits once the last of them was spoken, or cut short by a key as any speech may be. After 10 seconds it says "The recording is still being saved" and quits, and the recording process, which outlives it, finishes. A second exit quits at once. An exit while a client's stop is under way waits for that stop (Dickson, 2026-12-23).
+- **At any other quit**, nothing, and nothing waits: during a recording Verbatim was launched to make, whose quit is part of what it records; while a recording is still starting, which is withdrawn; and at a replacement by a new Verbatim, a close that Windows asks for, a crash and Windows' shutdown. A folder that holds `recording.sqlite` is saved.
+
+The words themselves get 10 seconds too, so that speech that never ends cannot hold the quit. Both waits are one timer of Core's reducer, asked for by its shell. A Core that crashes meanwhile ends the recording as at any stop, and is started again though the user asked to exit.
+
+A Core started again after a crash takes the recording that goes on for one it was launched to make.
 
 ## Ends, crashes and hangs
 
@@ -89,7 +100,7 @@ Core names a folder that the guardian writes into, which any program of the same
 
 ## The states
 
-**Core's** are one value: off, starting, on and stopping. The rests written and the guardian's answer are two events within stopping. Whether its sound is recorded is kept only by the sound's tap. A client's request is answered once, by its responder, whose drop answers.
+**Core's** are one value: off, starting, on, which says whether Core was launched to make it or was asked, stopping, and quitting, where the last words are being said. The rests written and the guardian's answer are two events within stopping, which holds what follows it: nothing, a client's answer, or the quit. Whether its sound is recorded is kept only by the sound's tap. A client's request is answered once, by its responder, whose drop answers.
 
 **The guardian's** are off, preparing and on. Preparing and on hold the same one value: the folder, level, recording process and copier. Preparing holds also who asked and when the recording process is due to be ready; a launch's `--record` is the same preparing.
 

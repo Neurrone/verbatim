@@ -237,10 +237,12 @@ logs `host request` and `host audio` with each trace id.
 - `stop-recording` ends the recording, waits until it is sealed, and prints
   the path of its database, then a line for each log that is not whole or that
   no replay can start in, and for each part of the video that is missing, with
-  why.
+  why. Verbatim says "Saving recording", then what came of it.
 - `quit` asks Verbatim to exit cleanly through the control plane, prints
   "quitting", and waits for the connection's end, which comes once
-  Verbatim has written everything it sent before the quit.
+  Verbatim has written everything it sent before the quit. A recording that
+  `start-recording` began is saved first, for at most 10 seconds; a second
+  `quit` does not wait.
 
 Reading `watch`'s output: each `event` line names the trace id that the
 `speech` lines it causes share, so a working focus announcement is a `focus`

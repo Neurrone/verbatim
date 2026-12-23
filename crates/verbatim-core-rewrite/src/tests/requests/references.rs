@@ -486,6 +486,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::AnswerAfterSpeech(_)
         | Effect::ShowMenu
         | Effect::Exit(..)
+        | Effect::Reminded
         | Effect::Play(..)
         | Effect::Gesture(..)
         | Effect::Log(..) => None,

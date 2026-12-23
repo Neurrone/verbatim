@@ -2,7 +2,7 @@
 //! control pipe (`books/dev/src/explanation/design/copying-the-ring.md`).
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, RecvError, TryRecvError};
 use std::time::Instant;
 
 use verbatim_control::client::Client;
@@ -12,7 +12,7 @@ use verbatim_protocol::peer::recording::{ShortLog, VideoOf};
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::line::Exit;
 use verbatim_recording::load::{Ending, Folder, Log, startless};
-use verbatim_recording_db::DATABASE_PART;
+use verbatim_recording_db::{DATABASE, DATABASE_PART};
 
 use super::dumps::ask;
 use super::held::Held;
@@ -163,10 +163,17 @@ fn waits(what: &str, holds: impl Fn() -> bool) {
     }
 }
 
-/// Waits until the copier of `log`'s process has begun its file in `folder`.
+/// Waits until the copier of the process whose log's name begins with `log` has begun
+/// its file in `folder`.
 fn copied(folder: &Path, log: &str) {
-    let file = folder.join(LOGS).join(format!("{log}.frames"));
-    waits(log, || file.metadata().is_ok_and(|file| file.len() > 0));
+    waits(log, || {
+        let files = std::fs::read_dir(folder.join(LOGS)).into_iter().flatten();
+        files.flatten().any(|file| {
+            let name = file.file_name();
+            let named = name.to_str().is_some_and(|name| name.starts_with(log));
+            named && file.path().metadata().is_ok_and(|file| file.len() > 0)
+        })
+    });
 }
 
 /// Ends process `pid` at once, as from Task Manager.
@@ -205,7 +212,7 @@ fn unmakeable(parent: &Path) -> PathBuf {
 /// One run of Verbatim: a stop with nothing to stop is refused, and a start whose
 /// folder cannot be made. A recording starts, a second start is refused, a listener
 /// is killed and the next one launched into it, and it stops, sealed, each log that
-/// is not whole named, and replays. A quit ends a second one, whole.
+/// is not whole named, and replays.
 #[test]
 fn recordings_start_and_stop_while_verbatim_runs() {
     on_own_desktop!();
@@ -235,11 +242,13 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     assert_eq!(asker.refused(Asker::start_of(&second)), RECORDING_ALREADY);
     assert_eq!(heard(&said), "Recording enabled");
     asker.works(5);
+    copied(&first, &format!("listener-{listener}-1"));
     kill(listener);
     let next = launched_after(&mut guardian, LISTENER, 1);
     asker.works(20);
     let short = asker.stops();
-    assert_eq!(heard(&said), "Recording stopped");
+    assert_eq!(heard(&said), "Saving recording");
+    assert_eq!(heard(&said), "Recording saved");
     let whole = loaded(&first);
     assert!(!startless(of(&whole, &core)));
     assert_eq!(of(&whole, &core).ending, RAN_ON);
@@ -267,22 +276,37 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     each_form_is_missed_after_its_start(&started);
     passes(&"the first", whole);
 
-    let last = asker.starts("last");
-    guardian.expect_count(RECORDER, 2);
-    let started = guardian.log.iter().rfind(|line| line.contains(RECORDER));
-    let sealing = pid_of(started.expect("the last"));
-    let sealing = ProcessHandle::open(sealing, Access::Watch).expect("it opens");
+    guardian.end(&names);
+}
+
+/// A quit during a recording saves it first, says so once it is, and then ends Verbatim;
+/// it is whole, and replays.
+#[test]
+fn a_quit_saves_a_recording_first() {
+    let mut names = Names::new("asked-quit");
+    names.ring = COPIED_RING;
+    let mut guardian = Guardian::start(&names, &[], None);
+    let (mut asker, core) = Asker::of(&mut guardian, &names, 1);
+    let said = recordings_said(&names);
+    let folder = asker.starts("recording");
+    let sealing = recorder(&mut guardian);
     asker.works(20);
     quit(&names);
+    for words in ["Recording enabled", "Saving recording", "Recording saved"] {
+        assert_eq!(heard(&said), words);
+    }
+    let saved = folder.join(DATABASE).exists();
+    assert!(saved, "it was said before it was so");
     assert_eq!(guardian.exited(), 0);
-    let whole = seals(&sealing, &last);
+    let whole = seals(&sealing, &folder);
     assert_eq!(
         cuts(&whole),
         Vec::<String>::new(),
         "the guardian's among them"
     );
     of(&whole, "guardian");
-    passes(&"the last", whole);
+    assert_eq!(of(&whole, &format!("core-{core}-1")).ending, RAN_ON);
+    passes(&"the one of a quit", whole);
 }
 
 /// Recordings that cannot be whole. A listener killed before it read of one is named
@@ -297,6 +321,13 @@ fn a_stop_says_what_is_not_whole() {
     let (mut asker, core) = Asker::of(&mut guardian, &names, 1);
     let core = format!("core-{core}-1");
     let listener = launched_after(&mut guardian, LISTENER, 0);
+    let said = recordings_said(&names);
+    let says = |came| {
+        for words in ["Recording enabled", "Saving recording", came] {
+            assert_eq!(heard(&said), words);
+        }
+    };
+    let partly = "Recording saved, but part of it is missing";
 
     // One reader ends before it reads that there is a recording.
     // Once it serves: one that starts may be about to have a thread not held.
@@ -310,6 +341,7 @@ fn a_stop_says_what_is_not_whole() {
     let short = asker.stops();
     let why_not = why(&short, &format!("listener-{listener}-1"));
     assert!(why_not.contains("not recorded"), "{why_not}");
+    says(partly);
     passes(&"the second", loaded(&second));
 
     // Core's rest cannot be written.
@@ -323,6 +355,7 @@ fn a_stop_says_what_is_not_whole() {
         why_cut.contains("nothing holds what its ring had after"),
         "{why_cut}"
     );
+    says(partly);
     of(&loaded(&third), &core);
 
     // Another's file is in the way of the seal.
@@ -331,6 +364,7 @@ fn a_stop_says_what_is_not_whole() {
     std::fs::write(file, [7; 64]).expect("the file");
     let unsealed = asker.refused(Request::StopRecording);
     assert!(unsealed.contains("is not its file's mark"), "{unsealed}");
+    says("Recording could not be saved");
     guardian.end(&names);
 }
 
@@ -402,8 +436,10 @@ fn a_recording_whose_core_copies_no_more_stops_by_itself() {
             let folder = asker.starts(name);
             assert_eq!(heard(&said), "Recording enabled");
             assert_eq!(end(asker), "Recording stopped");
-            let sealed = guardian.expect("the recording that ended early");
+            let sealed = guardian.expect("a recording that no client stopped");
             assert!(sealed.contains("is sealed"), "{sealed}");
+            let partly = "Recording saved, but part of it is missing";
+            assert_eq!(heard(&said), partly);
             assert!(sealed.contains(&format!("core-{core}-1")), "{sealed}");
             of(&loaded(&folder), &format!("core-{core}-1"));
             assert_eq!(asker.refused(Request::StopRecording), NOT_RECORDING);
@@ -431,8 +467,9 @@ fn a_recording_whose_core_copies_no_more_stops_by_itself() {
     });
     asker.starts("last");
     assert_eq!(heard(&said), "Recording enabled");
-    asker.stops();
-    assert_eq!(heard(&said), "Recording stopped");
+    let faults = asker.stops();
+    assert_eq!(heard(&said), "Saving recording");
+    assert_eq!(heard(&said), "Recording saved", "{faults:?}");
     guardian.end(&names);
 }
 
@@ -463,6 +500,34 @@ fn a_recording_process_killed_as_it_follows_loses_nothing() {
     of(&whole, &format!("core-{core}-1"));
     assert_eq!(cuts(&whole), Vec::<String>::new());
     passes(&"the one finalized", whole);
+}
+
+/// A quit whose recording is not saved yet, its recording process held: Core goes on with
+/// its work, refuses another recording, and a second exit quits at once, with nothing
+/// more said. The recording process, let go, saves it once Verbatim is gone.
+#[test]
+fn a_second_exit_quits_while_the_recording_is_saved() {
+    let mut names = Names::new("asked-again");
+    names.ring = COPIED_RING;
+    let mut guardian = Guardian::start(&names, &[], None);
+    let (mut asker, _) = Asker::of(&mut guardian, &names, 1);
+    let said = recordings_said(&names);
+    let folder = asker.starts("recording");
+    let sealing = recorder(&mut guardian);
+    asker.works(5);
+    let held = Held::hold(sealing.pid().expect("its id"));
+    quit(&names);
+    assert_eq!(heard(&said), "Recording enabled");
+    assert_eq!(heard(&said), "Saving recording");
+    asker.works(1);
+    let refused = asker.refused(Asker::start_of(&asker.folder("other")));
+    assert_eq!(refused, "Verbatim is already stopping a recording");
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    assert_eq!(said.recv(), Err(RecvError), "nothing more is said");
+    assert!(!folder.join(DATABASE).exists());
+    drop(held);
+    seals(&sealing, &folder);
 }
 
 /// Whether the finalize command seals `folder`.

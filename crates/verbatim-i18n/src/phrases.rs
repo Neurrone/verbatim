@@ -59,6 +59,11 @@ pub fn message_text(loader: &FluentLanguageLoader, message: verbatim_model::Mess
         Message::RecordingVideoFailed => i18n_embed_fl::fl!(loader, "recording-video-failed"),
         Message::RecordingFailed => i18n_embed_fl::fl!(loader, "recording-failed"),
         Message::RecordingStopped => i18n_embed_fl::fl!(loader, "recording-stopped"),
+        Message::RecordingSaving => i18n_embed_fl::fl!(loader, "recording-saving"),
+        Message::RecordingSaved => i18n_embed_fl::fl!(loader, "recording-saved"),
+        Message::RecordingPartlySaved => i18n_embed_fl::fl!(loader, "recording-partly-saved"),
+        Message::RecordingNotSaved => i18n_embed_fl::fl!(loader, "recording-not-saved"),
+        Message::RecordingStillSaving => i18n_embed_fl::fl!(loader, "recording-still-saving"),
     }
 }
 

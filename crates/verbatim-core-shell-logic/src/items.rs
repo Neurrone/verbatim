@@ -87,11 +87,19 @@ fn item_taken<O: Outside, D: Steps>(
             effects::end_child(outside, generation, EndWhy::Unwanted, by);
             Vec::new()
         }
-        Item::Spoke(progress) => vec![Input::SpeechProgress(progress)],
+        Item::Spoke(progress) => {
+            let last = recording::spoken(outside, &progress);
+            let mut inputs = vec![Input::SpeechProgress(progress)];
+            if last {
+                inputs.extend(quit(outside, Leaving::Quit, by));
+            }
+            inputs
+        }
         Item::Hooked => vec![Input::Hooked],
         Item::Control(control) => controlled(outside, control, reducer, by)?,
         // A replaced Core leaves with no exit sound
-        // (`docs/parity/system.md`, "Replacing a running instance").
+        // (`docs/parity/system.md`, "Replacing a running instance"). Neither
+        // waits for a recording: the guardian ends a Core that outstays its limit.
         Item::Stop(stop) => {
             outside.tell(Told::StopAsked(stop));
             quit(
@@ -105,9 +113,9 @@ fn item_taken<O: Outside, D: Steps>(
         }
         Item::Quit => {
             outside.tell(Told::ExitChosen);
-            quit(outside, Leaving::Quit, by)
+            exit(outside, by)
         }
-        Item::Guardian(answer) => said(recording::guardian_answered(outside, answer, by)),
+        Item::Guardian(answer) => recording::guardian_answered(outside, answer, by),
         Item::RestsSaved(sound) => said(recording::rests_saved(outside, sound, by)),
         Item::CopyingEnded => said(recording::copying_ended(outside)),
         // Its taking is what makes Core's first checkpoint due.
@@ -123,9 +131,15 @@ fn said(message: Option<Message>) -> Vec<Input> {
     message.map(Input::Say).into_iter().collect()
 }
 
+/// The user's exit, by the menu or a client: a recording that was asked for is saved
+/// first.
+fn exit(outside: &mut impl Outside, by: &impl Hands) -> Vec<Input> {
+    recording::exit(outside).unwrap_or_else(|| quit(outside, Leaving::Quit, by))
+}
+
 /// Each quit: the hook stops before it is stepped, so that no key joins the
 /// unsent keys after it.
-fn quit(outside: &mut impl Outside, leaving: Leaving, by: &impl Hands) -> Vec<Input> {
+pub(crate) fn quit(outside: &mut impl Outside, leaving: Leaving, by: &impl Hands) -> Vec<Input> {
     let line = Act::StopKeys.told(by);
     outside.stop_keys(line);
     vec![Input::Quit(leaving)]
@@ -193,7 +207,7 @@ fn controlled<O: Outside, D: Steps>(
                 reply: outside.tree(reply),
             })]
         }
-        Control::Quit => quit(outside, Leaving::Quit, by),
+        Control::Quit => exit(outside, by),
         // As a click on the tray icon: at the pointer, without Core's queue
         // (`verbatim_control::protocol::Request::OpenMenu`).
         Control::OpenMenu(reply) => {

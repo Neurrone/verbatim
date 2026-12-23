@@ -263,6 +263,12 @@ recording-video-enabled = Recording with screen and audio capture enabled
 recording-video-failed = Screen and audio capture failed; recording without video
 recording-failed = Recording failed to start
 recording-stopped = Recording stopped
+# Said as a recording that was asked for stops, or Verbatim quits during one: first that it is being saved, then what came of it, or that Verbatim quits before that is known.
+recording-saving = Saving recording
+recording-saved = Recording saved
+recording-partly-saved = Recording saved, but part of it is missing
+recording-not-saved = Recording could not be saved
+recording-still-saving = The recording is still being saved
 message-activate = Activate
 message-no-action = No action
 message-invoke = invoke

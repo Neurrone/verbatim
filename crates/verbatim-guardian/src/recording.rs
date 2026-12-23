@@ -26,7 +26,7 @@ use verbatim_process::recording::link::RecorderLink;
 use verbatim_process::recording::start::{Build, Starting, start_over};
 use verbatim_process::signal::Signal;
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
-use verbatim_protocol::peer::recording::{ShortLog, Started, Stopped, VideoOf};
+use verbatim_protocol::peer::recording::{Named, ShortLog, Started, Stopped, VideoOf};
 use verbatim_recording::account::{ACCOUNT, Account, LogOutcome, Logs, Skipped};
 use verbatim_recording::copying::{LOGS, Rest, stop_saved};
 use verbatim_recording::ids::LogId;
@@ -335,7 +335,8 @@ fn sealed(recorder: &ProcessHandle, folder: &Path) -> Stopped {
     let exit = recorder.exit();
     let account = account(folder).map(|account| {
         let video = account.video_faults().into_iter();
-        let video = video.map(|Skipped { entry, why }| ShortLog { log: entry, why });
+        let video =
+            video.map(|Skipped { entry, why }| Named::Lacking(ShortLog { log: entry, why }));
         (video.collect::<Vec<_>>(), account)
     });
     match (account, exit) {
@@ -369,9 +370,14 @@ fn account(folder: &Path) -> io::Result<Account> {
 }
 
 /// The log `outcome` is of, where it is at fault.
-fn faulty(outcome: &LogOutcome) -> Option<ShortLog> {
+fn faulty(outcome: &LogOutcome) -> Option<Named> {
     let log = outcome.log.clone();
-    outcome.fault().map(|why| ShortLog { log, why })
+    let short = outcome.fault().map(|why| ShortLog { log, why })?;
+    Some(if outcome.whole() {
+        Named::Whole(short)
+    } else {
+        Named::Lacking(short)
+    })
 }
 
 /// What `look` gives within `bound`; none, logged, where it has not by then, as

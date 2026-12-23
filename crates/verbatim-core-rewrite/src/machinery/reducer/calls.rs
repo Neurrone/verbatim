@@ -68,6 +68,7 @@ impl Shared {
                 }
             }
             Timed::Pump => self.core.queue.pump_due(by),
+            Timed::Reminder => self.effects.push(Effect::Reminded),
         }
     }
 

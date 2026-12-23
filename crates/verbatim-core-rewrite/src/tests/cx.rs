@@ -221,6 +221,7 @@ mod sim {
             | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu
             | Effect::Exit(..)
+            | Effect::Reminded
             | Effect::Play(..)
             | Effect::Gesture(..)
             | Effect::Log(..) => None,

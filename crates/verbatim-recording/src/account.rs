@@ -182,6 +182,17 @@ pub struct Skipped {
 }
 
 impl LogOutcome {
+    /// Whether the log holds all its process wrote while it recorded, though it may be
+    /// one no replay can start in, which [`LogOutcome::fault`] names too.
+    #[must_use]
+    pub const fn whole(&self) -> bool {
+        match &self.outcome {
+            Outcome::Finalized { short, .. } => short.is_none(),
+            Outcome::Empty => true,
+            Outcome::NotRecorded | Outcome::Left(_) | Outcome::Refused(_) => false,
+        }
+    }
+
     /// Why the log is not whole or cannot be replayed; none for one that is and
     /// can.
     #[must_use]
@@ -449,6 +460,9 @@ mod tests {
                 unreachable!("made finished")
             };
             logs[0].outcome = outcome;
+            let whole = ["no checkpoint", "empty", "began 7 lines"];
+            let whole = whole.iter().any(|whole| problem.contains(whole));
+            assert_eq!(logs[0].whole(), whole, "{problem}");
             assert_eq!(lacking.problems(true), [problem]);
         }
         let mut asked_for = clean.clone();

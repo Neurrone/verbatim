@@ -176,7 +176,8 @@ pub enum Request {
     StopRecording,
     /// Asks Verbatim to exit cleanly. It has no reply: its one answer is
     /// the end of every connection as the process exits, after every frame
-    /// sent before it, and the exit code says how it went.
+    /// sent before it, and the exit code says how it went. A recording that was
+    /// asked for is saved first, for a bounded time; a second quit does not wait.
     Quit,
     /// Waits until Core is idle, and answers [`ReplyPayload::Idle`]: the
     /// harness's barrier, for asserting that nothing more was said. Idle

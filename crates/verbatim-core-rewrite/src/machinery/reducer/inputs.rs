@@ -1,5 +1,7 @@
 //! What one step of the reducer takes and what it gives.
 
+use std::time::Duration;
+
 use verbatim_input::RaisedGesture;
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{
@@ -90,6 +92,9 @@ pub enum Input {
     ErrorLogged(Option<TraceId>),
     /// The shell has this said, in turn with the queue's jobs.
     Say(verbatim_model::Message),
+    /// The shell is to be reminded after this long, by one [`Effect::Reminded`]: the
+    /// last asked for replaces one still to come.
+    Remind(Duration),
     /// Quit, in this way: every child is closed, and Core exits at the end
     /// of the step. A second quit does nothing.
     Quit(Leaving),
@@ -223,6 +228,8 @@ pub enum Effect {
     /// `Leaving::Quit`, on this trace, and with none for
     /// `Leaving::Replaced`. The last effect Core gives.
     Exit(Leaving, TraceId),
+    /// What the shell asked to be reminded of by [`Input::Remind`] is due.
+    Reminded,
     /// Play this sound, on this trace.
     Play(Earcon, TraceId),
     /// Log this gesture, which the user made, with the trace of what it

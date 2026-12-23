@@ -253,8 +253,8 @@ pub trait Outside {
     /// fails.
     fn save_rests(&mut self, folder: &Utf16, copying: Self::Copying) -> Self::Judged;
 
-    /// Answers a request about a recording; one that ended early, which nobody
-    /// asked, is only logged.
+    /// Answers a request about a recording; one that no client stopped, which
+    /// ended early or at a quit, is only logged.
     fn recording_told(
         &mut self,
         reply: Option<<Self::Parts as Parts>::Reply>,

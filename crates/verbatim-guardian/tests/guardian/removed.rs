@@ -10,14 +10,16 @@ use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
+use serde_json::Value;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     End, Exit, Kind, Line, Origin, Over, Part as Saved, Sent, StopWhy, Take, Unwritten,
 };
 use verbatim_recording::load::{Ending, Folder, Log, Numbered, load_sealed_log, start_points};
 use verbatim_scenario_replay::parts::{Part, split};
-use verbatim_scenario_replay::recording::{Process, Role};
+use verbatim_scenario_replay::recording::{Process, Role, hand_of};
 use verbatim_scenario_replay::report::{Verdict, verdict};
+use verbatim_scenario_replay::world::SPOKEN;
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
 /// A line of a log, by its place, for [`MAY_GO`].
@@ -84,7 +86,8 @@ impl Of<'_> {
         })
     }
 
-    /// Whether it ends an utterance after which another is heard.
+    /// Whether it ends an utterance that this log has Core say, after which another is
+    /// heard. What was said before a recording began is known to no replay.
     fn ends_before_another(&self) -> bool {
         let Kind::Speech(end) = self.kind() else {
             return false;
@@ -93,7 +96,16 @@ impl Of<'_> {
             line.n > self.numbered().n
                 && matches!(&line.line.kind, Kind::Speech(speech) if speech.what == "start")
         };
-        matches!(end.what.as_str(), "end" | "cut" | "failed") && self.log.lines.iter().any(started)
+        let value = |text: &str| serde_json::from_str::<Value>(text).unwrap_or_default();
+        let utterance = value(end.item.text())["utterance"].clone();
+        let says = |line: &Numbered| {
+            hand_of(&line.line.kind)
+                .is_some_and(|hand| value(hand).pointer(SPOKEN) == Some(&utterance))
+        };
+        let mut before = self.log.lines[..self.place].iter();
+        matches!(end.what.as_str(), "end" | "cut" | "failed")
+            && before.any(says)
+            && self.log.lines.iter().any(started)
     }
 
     /// Whether it takes the last hand-off taken of those its sender made on one

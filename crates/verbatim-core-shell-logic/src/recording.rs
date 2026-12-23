@@ -10,22 +10,30 @@
 //! the recording process then joins to the video. Core's own copying that ends early
 //! stops the recording the same way, with nobody to answer.
 //!
-//! What the user hears of it is each function's answer: a start and a stop when
-//! they are done, a start that failed, an early end at once; nothing of a request
-//! its state refuses.
+//! What the user hears of it is each function's answer: a start once it is done or
+//! failed, an early end at once, a stop that was asked for as it is being saved, and
+//! what came of either; nothing of a request its state refuses.
+//!
+//! The user's exit stops a recording that was asked for, and Core quits once what came
+//! of it was said ([`exit`]). Meanwhile Core goes on as before, and a second exit quits
+//! at once. Its two waits, for the recording and then for those words, each end by
+//! [`QUIT_WAITS`], one of the reducer's timers.
+
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use verbatim_core_rewrite::ToChild;
-use verbatim_model::Message;
+use verbatim_core_rewrite::{Input, Leaving, Speech, SpeechProgress, ToChild};
+use verbatim_model::{Message, SegmentContent, UtteranceId};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::recording::{
-    FromGuardian, RecordingLevel, ShortLog, Started, Stopped, ToGuardian, ToReader, VideoOf,
+    FromGuardian, Named, RecordingLevel, ShortLog, Started, Stopped, ToGuardian, ToReader, VideoOf,
 };
-use verbatim_windows_calls::api::Sends;
+use verbatim_windows_calls::api::{Hands, Sends};
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::effects;
 use crate::inbox::Parts;
+use crate::items;
 use crate::outside::{Defect, Outside};
 
 /// Whether this Core records: `C` is its own copying, and `R` a request's
@@ -48,6 +56,8 @@ pub enum Recording<C, R> {
     On {
         /// Its folder.
         folder: Utf16,
+        /// How it began.
+        began: Began,
         /// Core's copying.
         #[serde(skip)]
         copying: C,
@@ -58,18 +68,64 @@ pub enum Recording<C, R> {
         folder: Utf16,
         /// What Core's sound file lacks, once the rests are saved.
         sound: Option<ShortLog>,
-        /// Who asked; none where Core's own copying ended early, which was
-        /// said then.
-        #[serde(skip)]
-        reply: Option<R>,
+        /// What follows it.
+        then: Then<R>,
     },
+    /// What came of the recording a quit waited for is being said, and Core quits once
+    /// it has been.
+    Quitting(LastWords),
+}
+
+/// How a recording that runs began, which says what the user's exit does with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Began {
+    /// Core was launched to make it, so it holds Core's quit.
+    Launched,
+    /// A client of this Core's asked for it, so the exit saves it first.
+    Asked,
+}
+
+/// What follows a recording's stop.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(bound(serialize = "", deserialize = "R: Default"))]
+pub enum Then<R> {
+    /// Nothing: Core's own copying ended early, which was said then.
+    Nothing,
+    /// The answer to the client that asked for it.
+    Answer(#[serde(skip)] R),
+    /// Core's quit, after the answer to a client that had asked for the stop before.
+    Quit(#[serde(skip)] Option<R>),
+}
+
+impl<R> Then<R> {
+    /// Who is answered.
+    fn reply(self) -> Option<R> {
+        match self {
+            Self::Nothing => None,
+            Self::Answer(reply) => Some(reply),
+            Self::Quit(reply) => reply,
+        }
+    }
+}
+
+/// How far the last words of a quit are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LastWords {
+    /// They wait their turn in Core's queue.
+    Queued(Message),
+    /// This utterance says them.
+    Said(UtteranceId),
 }
 
 impl<C, R> Recording<C, R> {
     /// A Core's that its guardian launched to record into `folder`, or not to.
     #[must_use]
     pub fn launched(folder: Option<Utf16>, copying: C) -> Self {
-        folder.map_or(Self::Off, |folder| Self::On { folder, copying })
+        folder.map_or(Self::Off, |folder| Self::On {
+            folder,
+            began: Began::Launched,
+            copying,
+        })
     }
 
     /// The folder a process of this Core's records into now: none while a
@@ -78,7 +134,7 @@ impl<C, R> Recording<C, R> {
     pub const fn folder(&self) -> Option<&Utf16> {
         match self {
             Self::On { folder, .. } => Some(folder),
-            Self::Off | Self::Starting { .. } | Self::Stopping { .. } => None,
+            Self::Off | Self::Starting { .. } | Self::Stopping { .. } | Self::Quitting(_) => None,
         }
     }
 
@@ -88,7 +144,7 @@ impl<C, R> Recording<C, R> {
             Self::Off => NOT_RECORDING,
             Self::Starting { .. } => RECORDING_STARTS,
             Self::On { .. } => RECORDING_ALREADY,
-            Self::Stopping { .. } => RECORDING_STOPS,
+            Self::Stopping { .. } | Self::Quitting(_) => RECORDING_STOPS,
         };
         Answered::Refused(why.to_owned())
     }
@@ -114,6 +170,12 @@ pub const RECORDING_STARTS: &str = "Verbatim is already starting a recording, wh
 pub const RECORDING_ALREADY: &str = "Verbatim is recording already";
 /// What either request is answered while a recording stops.
 pub const RECORDING_STOPS: &str = "Verbatim is already stopping a recording";
+/// What a client's stop is answered where a quit waits for it no longer.
+pub const STILL_SAVING: &str = "Verbatim quits while the recording is still being saved; its folder holds recording.sqlite once it is";
+
+/// How long the user's exit waits for the recording to be saved, and then again for the
+/// words that say what came of it, so that no speech holds the quit.
+pub const QUIT_WAITS: Duration = Duration::from_secs(10);
 
 type Reply<O> = <<O as Outside>::Parts as Parts>::Reply;
 
@@ -141,43 +203,118 @@ pub(crate) fn start<O: Outside>(outside: &mut O, folder: String, video: bool, re
 
 /// A client asks for the recording's end.
 pub(crate) fn stop<O: Outside>(outside: &mut O, reply: Reply<O>) {
-    match std::mem::take(outside.recording()) {
-        Recording::On { folder, copying } => stopping(outside, folder, copying, Some(reply)),
-        other @ (Recording::Off | Recording::Starting { .. } | Recording::Stopping { .. }) => {
-            let refused = other.refuses();
-            *outside.recording() = other;
-            outside.recording_told(Some(reply), refused);
-        }
+    if let Some((folder, copying)) = running(outside) {
+        return stopping(outside, folder, copying, Then::Answer(reply));
     }
+    let refused = outside.recording().refuses();
+    outside.recording_told(Some(reply), refused);
+}
+
+/// The recording that runs, taken to be stopped; none, and nothing taken, where none
+/// does.
+fn running<O: Outside>(outside: &mut O) -> Option<(Utf16, O::Copying)> {
+    let recording = outside.recording();
+    recording.folder()?;
+    if let Recording::On {
+        folder, copying, ..
+    } = std::mem::take(recording)
+    {
+        return Some((folder, copying));
+    }
+    None
 }
 
 /// Core's own copying ended before Core: the recording stops, unless it has
 /// been asked to.
 pub(crate) fn copying_ended<O: Outside>(outside: &mut O) -> Option<Message> {
-    match std::mem::take(outside.recording()) {
-        Recording::On { folder, copying } => {
-            stopping(outside, folder, copying, None);
-            Some(Message::RecordingStopped)
+    let (folder, copying) = running(outside)?;
+    stopping(outside, folder, copying, Then::Nothing);
+    Some(Message::RecordingStopped)
+}
+
+/// The user's exit: what the reducer is given where a recording is saved first, one that
+/// was asked for or one that stops already. None where Core quits now: at a second exit,
+/// or with nothing to save, as a recording Core was launched to make holds its quit.
+pub(crate) fn exit<O: Outside>(outside: &mut O) -> Option<Vec<Input>> {
+    match outside.recording() {
+        Recording::On {
+            began: Began::Asked,
+            ..
+        } => {
+            let (folder, copying) = running(outside)?;
+            stopping(outside, folder, copying, Then::Quit(None));
         }
-        other @ (Recording::Off | Recording::Starting { .. } | Recording::Stopping { .. }) => {
-            *outside.recording() = other;
-            None
+        Recording::Stopping {
+            then: then @ (Then::Nothing | Then::Answer(_)),
+            ..
+        } => {
+            let reply = std::mem::replace(then, Then::Nothing).reply();
+            *then = Then::Quit(reply);
         }
+        Recording::Off
+        | Recording::Starting { .. }
+        | Recording::On { .. }
+        | Recording::Stopping { .. }
+        | Recording::Quitting(_) => return None,
+    }
+    Some(vec![Input::Remind(QUIT_WAITS)])
+}
+
+/// Has `message` said, after which Core quits.
+fn last_said(outside: &mut impl Outside, message: Message) -> Vec<Input> {
+    *outside.recording() = Recording::Quitting(LastWords::Queued(message));
+    vec![Input::Say(message), Input::Remind(QUIT_WAITS)]
+}
+
+/// Core says `speech` as `utterance`, which may be the last words of a quit.
+pub(crate) fn saying(outside: &mut impl Outside, utterance: UtteranceId, speech: &Speech) {
+    if let Recording::Quitting(last) = outside.recording()
+        && let LastWords::Queued(message) = *last
+        && (speech.segments().iter())
+            .any(|segment| segment.content == SegmentContent::Message(message))
+    {
+        *last = LastWords::Said(utterance);
     }
 }
 
-/// The recording into `folder` begins to stop, as `reply` asked, if any did.
-fn stopping<O: Outside>(
-    outside: &mut O,
-    folder: Utf16,
-    copying: O::Copying,
-    reply: Option<Reply<O>>,
-) {
+/// Whether `progress` is the end of the last words of a quit: spoken, or cut by a key as
+/// any others may be.
+pub(crate) fn spoken(outside: &mut impl Outside, progress: &SpeechProgress) -> bool {
+    matches!(
+        (outside.recording(), progress),
+        (Recording::Quitting(LastWords::Said(last)), SpeechProgress::Ended { utterance })
+            if last == utterance
+    )
+}
+
+/// The time a quit gave itself is over: for the recording, which its recording process
+/// goes on saving, or for its last words.
+pub(crate) fn reminded(outside: &mut impl Outside, by: &impl Hands) -> Vec<Input> {
+    match outside.recording() {
+        Recording::Stopping {
+            then: Then::Quit(reply),
+            ..
+        } => {
+            let reply = reply.take();
+            outside.recording_told(reply, Answered::Refused(STILL_SAVING.to_owned()));
+            last_said(outside, Message::RecordingStillSaving)
+        }
+        Recording::Quitting(_) => items::quit(outside, Leaving::Quit, by),
+        // Only a quit asks to be reminded, and none is taken back.
+        Recording::Off
+        | Recording::Starting { .. }
+        | Recording::On { .. }
+        | Recording::Stopping { .. } => Vec::new(),
+    }
+}
+
+/// The recording into `folder` begins to stop, which `then` follows.
+fn stopping<O: Outside>(outside: &mut O, folder: Utf16, copying: O::Copying, then: Then<Reply<O>>) {
     outside.save_rests(&folder, copying);
     *outside.recording() = Recording::Stopping {
         folder,
         sound: None,
-        reply,
+        then,
     };
 }
 
@@ -186,8 +323,8 @@ pub(crate) fn guardian_answered<O: Outside>(
     outside: &mut O,
     answer: FromGuardian,
     by: &impl Sends,
-) -> Option<Message> {
-    match (std::mem::take(outside.recording()), answer) {
+) -> Vec<Input> {
+    let said = match (std::mem::take(outside.recording()), answer) {
         (
             Recording::Starting { folder, reply },
             FromGuardian::RecordingStarted(Started::Ready(video)),
@@ -195,6 +332,7 @@ pub(crate) fn guardian_answered<O: Outside>(
             let (copying, _) = outside.begin_copying(&folder, by);
             *outside.recording() = Recording::On {
                 folder: folder.clone(),
+                began: Began::Asked,
                 copying,
             };
             // Only where the video runs, by whose start the sound is placed.
@@ -203,44 +341,59 @@ pub(crate) fn guardian_answered<O: Outside>(
             }
             tell_readers(outside, &ToReader::StartRecording(folder.clone()), by);
             outside.recording_told(Some(reply), Answered::Started(folder, video));
-            Some(match video {
+            match video {
                 VideoOf::NotAsked => Message::RecordingEnabled,
                 VideoOf::Running => Message::RecordingVideoEnabled,
                 VideoOf::Failed => Message::RecordingVideoFailed,
-            })
+            }
         }
         (
             Recording::Starting { reply, .. },
             FromGuardian::RecordingStarted(Started::Refused(why)),
         ) => {
             outside.recording_told(Some(reply), Answered::Refused(why));
-            Some(Message::RecordingFailed)
-        }
-        (
-            Recording::Stopping { reply, .. },
-            FromGuardian::RecordingStopped(Stopped::Unsealed(why)),
-        ) => {
-            outside.recording_told(reply, Answered::Refused(why));
-            None
+            Message::RecordingFailed
         }
         (
             Recording::Stopping {
                 folder,
                 sound,
-                reply,
+                then,
             },
-            FromGuardian::RecordingStopped(Stopped::Sealed(mut short)),
+            FromGuardian::RecordingStopped(stopped),
         ) => {
-            short.extend(sound);
-            outside.recording_told(reply, Answered::Stopped(folder, short));
-            None
+            let (answer, came) = match stopped {
+                Stopped::Unsealed(why) => (Answered::Refused(why), Message::RecordingNotSaved),
+                Stopped::Sealed(named) => {
+                    let lacks = |named: &Named| matches!(named, Named::Lacking(_));
+                    let came = if sound.is_some() || named.iter().any(lacks) {
+                        Message::RecordingPartlySaved
+                    } else {
+                        Message::RecordingSaved
+                    };
+                    let short = named.into_iter().map(Named::log).chain(sound);
+                    (Answered::Stopped(folder, short.collect()), came)
+                }
+            };
+            let quits = matches!(then, Then::Quit(_));
+            outside.recording_told(then.reply(), answer);
+            if quits {
+                return last_said(outside, came);
+            }
+            came
+        }
+        // It waited no longer, and said so.
+        (quitting @ Recording::Quitting(_), FromGuardian::RecordingStopped(_)) => {
+            *outside.recording() = quitting;
+            return Vec::new();
         }
         (recording, answer) => {
             *outside.recording() = recording;
             outside.defect(Defect::UnaskedAnswer(answer));
-            None
+            return Vec::new();
         }
-    }
+    };
+    vec![Input::Say(said)]
 }
 
 /// Every rest a stop saves is written or has failed, and Core's sound file is
@@ -250,15 +403,21 @@ pub(crate) fn rests_saved<O: Outside>(
     lacks: Option<ShortLog>,
     by: &impl Sends,
 ) -> Option<Message> {
-    let Recording::Stopping { reply, sound, .. } = outside.recording() else {
-        outside.defect(Defect::UnaskedRests);
-        return None;
+    let said = match outside.recording() {
+        Recording::Stopping { then, sound, .. } => {
+            *sound = lacks;
+            !matches!(then, Then::Nothing)
+        }
+        // A quit waited for them no longer: the recording is still to be sealed.
+        Recording::Quitting(_) => false,
+        Recording::Off | Recording::Starting { .. } | Recording::On { .. } => {
+            outside.defect(Defect::UnaskedRests);
+            return None;
+        }
     };
-    *sound = lacks;
-    let said = reply.is_some().then_some(Message::RecordingStopped);
     tell_readers(outside, &ToReader::StopRecording, by);
     outside.ask_guardian(ToGuardian::StopRecording);
-    said
+    said.then_some(Message::RecordingSaving)
 }
 
 /// The reader of `generation` started, launched to record into `launched`, or

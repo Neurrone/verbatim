@@ -98,9 +98,28 @@ pub enum VideoOf {
 pub enum Stopped {
     /// The recording is sealed. Each log that ends early, was not recorded or
     /// cannot be replayed is listed, then what its video lacks.
-    Sealed(Vec<ShortLog>),
+    Sealed(Vec<Named>),
     /// It is not, or none ran, with why.
     Unsealed(String),
+}
+
+/// What the answer to a stop names of a sealed recording.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Named {
+    /// It lacks a part of what was recorded: the user is told so.
+    Lacking(ShortLog),
+    /// A log that lacks nothing its process wrote, and has nowhere to start a replay.
+    Whole(ShortLog),
+}
+
+impl Named {
+    /// What is named.
+    #[must_use]
+    pub fn log(self) -> ShortLog {
+        match self {
+            Self::Lacking(log) | Self::Whole(log) => log,
+        }
+    }
 }
 
 /// A log of a recording that is not whole, or its video or a sound file of that.

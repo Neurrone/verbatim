@@ -458,7 +458,7 @@ mod turns;
 pub use turns::Turns;
 
 mod sends;
-pub(crate) use sends::SPOKEN;
+pub use sends::SPOKEN;
 
 mod runs;
 #[cfg(test)]

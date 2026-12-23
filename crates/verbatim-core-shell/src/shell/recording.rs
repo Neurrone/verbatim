@@ -241,19 +241,19 @@ impl Drop for Saving {
     }
 }
 
-/// Answers a client's request about a recording, or logs what became of one that
-/// ended early.
+/// Answers a client's request about a recording, or logs what became of one that no
+/// client stopped.
 pub(super) fn answer(reply: Option<Responder>, answered: Answered) {
     let Some(reply) = reply else {
         return match answered {
             Answered::Refused(why) => log::warning!(
                 Category::Recording,
-                %why, "the recording that ended early was not sealed"
+                %why, "a recording that no client stopped was not sealed"
             ),
             ended @ (Answered::Started(..) | Answered::Stopped(..)) => log::info!(
                 Category::Recording,
                 ?ended,
-                "the recording that ended early is sealed"
+                "a recording that no client stopped is sealed"
             ),
         };
     };
@@ -294,9 +294,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                  recording in {} sealed",
                 folder.lossy()
             ),
-            Recording::Off | Recording::Starting { .. } | Recording::On { .. } => {
-                "Verbatim's guardian did not answer".to_owned()
-            }
+            Recording::Off
+            | Recording::Starting { .. }
+            | Recording::On { .. }
+            | Recording::Quitting(_) => "Verbatim's guardian did not answer".to_owned(),
         };
         let answer = Asked::new(request, inbox, unanswered);
         self.guardian.ask(request, self.port.port(), answer);

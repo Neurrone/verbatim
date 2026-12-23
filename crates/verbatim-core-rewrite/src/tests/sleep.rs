@@ -89,6 +89,18 @@ fn a_sleeping_job_dropped_drops_its_timer() {
     rig.pass(SLEEP).nothing();
 }
 
+/// What the shell asked to be reminded of comes once, at the time it last asked for.
+#[test]
+fn the_shell_is_reminded_once_at_the_time_it_last_asked_for() {
+    let mut rig = Rig::new();
+    for _ in 0..2 {
+        rig.step(Input::Remind(SLEEP)).nothing();
+        rig.pass(BEFORE).nothing();
+    }
+    assert_eq!(rig.pass(TICK), ["reminded"]);
+    rig.pass(SLEEP).nothing();
+}
+
 /// The job's clock is the stamp of the step that resumed it, the same
 /// however often it is read in one turn.
 #[test]
