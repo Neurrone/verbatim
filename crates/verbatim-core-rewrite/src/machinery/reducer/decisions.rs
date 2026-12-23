@@ -23,7 +23,8 @@ use crate::machinery::what::On;
 /// A decision of the reducer's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Decision {
-    /// A peer's message was for a request Core no longer awaits.
+    /// A peer's message, or speech's answer, was for a request Core does not
+    /// await.
     Late(RequestNumber),
     /// A peer's message broke the protocol.
     Malformed(PeerGeneration, Option<Malformed>),

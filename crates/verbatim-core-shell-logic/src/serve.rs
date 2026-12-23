@@ -512,8 +512,8 @@ where
 }
 
 /// Core's end's first part, live and replayed, once its loop stopped for a
-/// lost thread, a panic of its own or a failed wait: its unsent keys sent, in
-/// order, with one `SendInput`, none when a panic tore them. `sending` hears
+/// lost thread, a panic of its own, a failed wait or want of a synthesizer: its
+/// unsent keys sent, in order, with one `SendInput`, none when a panic tore them. `sending` hears
 /// how many before they go. Gives its records back, to be held until the
 /// process ends, with what the send came to, where one was made.
 pub fn send_unsent<A: ShellApi + Witnessed>(
@@ -529,8 +529,9 @@ pub fn send_unsent<A: ShellApi + Witnessed>(
     (Some(acts.send_keys(&keys)), spent)
 }
 
-/// Serves `reducer` until Core exits, a wait fails, another thread's panic is
-/// taken or a panic on this thread unwinds out of the loop, then gives why,
+/// Serves `reducer` until Core exits, a wait fails, another thread's panic or
+/// the word that no synthesizer runs is taken, or a panic on this thread
+/// unwinds out of the loop, then gives why,
 /// its last turn closed, with the reducer. Core's end holds the reducer until
 /// the process ends, so no live child's open pipe is dropped and taken for a
 /// stray (`verbatim_core_rewrite::Open`).

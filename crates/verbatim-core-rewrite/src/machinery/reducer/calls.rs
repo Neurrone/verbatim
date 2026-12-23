@@ -156,8 +156,9 @@ impl Shared {
     /// it is about, so that a later commit drops it as stale; speech whose
     /// control is already stale is dropped unsaid, and logged
     /// (`Focus::mark`). With the setting `drop_stale_focus_speech` off it is
-    /// said as speech about nothing, so that only a key cuts it off, as NVDA
-    /// then gives it no command to cancel it by (`eventHandler.py` 296 to 309,
+    /// said as speech about nothing, so that only what stops all speech cuts
+    /// it, a key or a change of window, as NVDA then gives it no command to
+    /// cancel it by (`eventHandler.py` 296 to 309,
     /// `_getFocusLossCancellableSpeechCommand`).
     pub(in crate::machinery) fn say_about(
         &mut self,

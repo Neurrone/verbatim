@@ -399,7 +399,8 @@ impl Cx {
     /// `FocusLossCancellableSpeechCommand` (`eventHandler.py` 186 to 309).
     /// Speech about a control already stale by that test is dropped here,
     /// and logged, where NVDA's manager drops an utterance whose command is
-    /// cancelled as it reaches it (`speech/manager.py` 501).
+    /// cancelled as it reaches it (`speech/manager.py` 501). With the setting
+    /// `drop_stale_focus_speech` off, neither is dropped.
     pub fn say_about(&mut self, focus: &FocusHandle, speech: impl Into<Speech>) {
         let speech = speech.into();
         self.with_turn(true, |shared, turn| {

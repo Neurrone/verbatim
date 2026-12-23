@@ -161,7 +161,8 @@ pub struct SpeechConfig {
     pub synthesizer: Option<String>,
     /// NVDA's "Attempt to cancel speech for expired focus events", on by
     /// default: a focus's announcement is dropped once the focus has left it.
-    /// Off, only a key cuts it off (`nvda/source/speech/manager.py` 34 to 36,
+    /// Off, only what stops all speech cuts it, a key or a change of window
+    /// (`nvda/source/speech/manager.py` 34 to 36,
     /// `_shouldCancelExpiredFocusEvents`).
     pub drop_stale_focus_speech: bool,
     /// Per-synthesizer setting values, keyed by synthesizer id and then by

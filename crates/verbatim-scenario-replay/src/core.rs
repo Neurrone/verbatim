@@ -67,8 +67,9 @@ enum Stopped {
     Missed(Missed),
     /// What its thread took did not read back ([`State::Unread`]).
     Unread,
-    /// Its thread panicked, a wait of its failed, or another of Core's threads
-    /// was lost: its loop stopped, and its end sends its unsent keys.
+    /// Its thread panicked, a wait of its failed, another of Core's threads
+    /// was lost or no synthesizer could be started: its loop stopped, and its
+    /// end sends its unsent keys.
     Ends(CoreStop),
 }
 

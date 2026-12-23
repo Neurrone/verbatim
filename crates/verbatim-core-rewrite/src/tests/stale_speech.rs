@@ -24,13 +24,13 @@ use super::rig::Did;
 use super::rig::Rig;
 use crate::probe::{self, EntryScript};
 use crate::{
-    Cx, Decision, Ended, Entered, FocusHandle, Gained, Input, NotKept, On, Peer, SpeechProgress,
-    Verdict,
+    AncestorNode, Cx, Decision, Ended, Entered, FocusHandle, Gained, Input, NotKept, On, Peer,
+    SpeechProgress, Verdict,
 };
 
 /// What the probe's entry does of each focus and ancestor entered: keeps
-/// the focus's handle, which the default has said, and says an ancestor's
-/// name plain.
+/// the focus's handle, which the default has said, and an ancestor's, whose
+/// name it says plain.
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
 async fn announces(cx: &mut Cx, on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
     if data.downcast_ref::<Gained>().is_some() {
@@ -42,6 +42,9 @@ async fn announces(cx: &mut Cx, on: &On, data: &dyn Any) -> Result<Verdict, Ende
     let Some(ancestor) = data.downcast_ref::<Entered>() else {
         return Ok(Verdict::Pass);
     };
+    if let On::Ancestor(entered) = on {
+        ENTERED.with_borrow_mut(|kept| *kept = Some(entered.clone()));
+    }
     let name = ancestor.presented().name().and_then(|name| name.text());
     let name = name.unwrap_or_default().to_owned();
     cx.say(name);
@@ -51,6 +54,9 @@ async fn announces(cx: &mut Cx, on: &On, data: &dyn Any) -> Result<Verdict, Ende
 thread_local! {
     /// The last focus the probe's entry was lent.
     static HANDLE: RefCell<Option<FocusHandle>> = const { RefCell::new(None) };
+
+    /// The last ancestor entered the probe's entry was lent.
+    static ENTERED: RefCell<Option<AncestorNode>> = const { RefCell::new(None) };
 }
 
 /// A rig with the listener and the application up, nothing focused, and the
@@ -322,6 +328,15 @@ fn with_the_setting_off_a_focus_left_keeps_its_speech() {
         "say c6",
     ];
     assert_eq!(did, said);
+    // So is one about an ancestor entered: control 5, which the focus left.
+    let above = ENTERED
+        .with_borrow(Clone::clone)
+        .expect("an ancestor was lent");
+    assert_eq!(
+        rig.does(move |cx| cx.say_about_ancestor(&above, "late above")),
+        ["say late above"]
+    );
+    assert_eq!(kept(&rig), (0, 0));
 }
 
 /// The application's control `number` in window 1, which has no identity.
