@@ -2,6 +2,8 @@
 //! database, and reading it back into the logs it was sealed from.
 
 mod order;
+mod tables;
+mod views;
 
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
@@ -106,7 +108,8 @@ fn recorded_folder(folder: &Path, pid: u32) -> Folder {
             at: 1_765_300_000_000_001,
             padding: 480,
             frames: 960,
-            hash: 0xABCD,
+            // Its highest bit is set, which SQLite's integers have no room for.
+            hash: 0xFEDC_BA98_7654_3210,
             underrun: false,
             inputs: Json::of(&serde_json::json!([{"say": 1}])).unwrap(),
         }))
@@ -167,24 +170,18 @@ fn a_sealed_folder_reads_back_as_its_logs() {
     assert_eq!(video_of(folder.path()).unwrap(), Some(from_file));
 
     let db = Connection::open(&path).unwrap();
-    let count = |table: &str| -> i64 {
-        db.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-            row.get(0)
-        })
-        .unwrap()
+    let count = |of: &str| -> i64 {
+        let one = db.query_row(&format!("SELECT {of}"), [], |row| row.get(0));
+        one.unwrap()
     };
-    // Two reads, two shapes since their paths differ, one answer since
-    // both name the one blob, which is stored once.
-    assert_eq!(
-        (
-            count("call"),
-            count("shape"),
-            count("answer"),
-            count("blob")
-        ),
-        (2, 2, 1, 1)
-    );
-    assert_eq!(count("lines"), count("line"));
+    // Two reads: two arguments, since their paths differ, and one answer, since both
+    // name the one blob, which is stored once.
+    assert_eq!(count("COUNT(*) FROM calls"), 2);
+    let asked = "COUNT(DISTINCT line.text) FROM line JOIN kind ON kind.id = line.kind";
+    assert_eq!(count(&format!("{asked} WHERE kind.call IS NOT NULL")), 2);
+    assert_eq!(count(&format!("{asked} WHERE answers IS NOT NULL")), 1);
+    assert_eq!(count("COUNT(*) FROM blob"), 1);
+    assert_eq!(count("COUNT(*) FROM lines"), count("COUNT(*) FROM line"));
 
     // Sealed again, it is kept, and logs left behind are deleted.
     std::fs::create_dir(folder.path().join(LOGS)).unwrap();
@@ -357,17 +354,21 @@ fn a_folder_that_cannot_be_sealed_keeps_its_files() {
     logs.logs[0].lines.push(end);
     let mut other = logs.logs[0].clone();
     other.header.commit = "def".to_owned();
+    other.id = core(3);
+    for line in &mut other.lines {
+        line.line.p = other.id;
+    }
     logs.logs.push(other);
     assert!(matches!(
         seal_folder(folder.path(), &logs),
-        Err(SealFolderError::Headers(log)) if log == core(2)
+        Err(SealFolderError::Headers(log)) if log == core(3)
     ));
     // A write that fails when lines are in already.
     logs.logs.pop();
     logs.logs[0].lines.last_mut().unwrap().line.t = u64::MAX;
     assert!(matches!(
         seal_folder(folder.path(), &logs),
-        Err(SealFolderError::Range { .. })
+        Err(SealFolderError::Database(_))
     ));
     logs.logs.clear();
     assert!(matches!(
@@ -377,38 +378,6 @@ fn a_folder_that_cannot_be_sealed_keeps_its_files() {
     assert!(!folder.path().join(DATABASE).exists());
     assert!(!folder.path().join(DATABASE_PART).exists());
     assert!(folder.path().join(LOGS).join("core-2-1.frames").exists());
-}
-
-/// Each row the reader parses is checked: a line renumbered, a call whose
-/// arguments are no array and a blob whose bytes are not its hash's each
-/// fail the load, naming where.
-#[test]
-fn a_broken_row_fails_the_load() {
-    let folder = TempFolder::new("recording-db-broken");
-    let logs = recorded_folder(folder.path(), 4);
-    let path = seal_folder(folder.path(), &logs).unwrap();
-    let pristine = std::fs::read(&path).unwrap();
-    let broken = |sql: &str| -> String {
-        std::fs::write(&path, &pristine).unwrap();
-        let db = Connection::open(&path).unwrap();
-        assert!(db.execute(sql, []).unwrap() > 0, "{sql}");
-        drop(db);
-        load(&path).unwrap_err().to_string()
-    };
-    let renumbered = broken("UPDATE line SET n = n + 100 WHERE n = (SELECT MAX(n) FROM line)");
-    assert!(renumbered.contains("line, row core-4-1"), "{renumbered}");
-    let shape = broken("UPDATE shape SET args = '{}'");
-    assert!(shape.contains("no array"), "{shape}");
-    let blob = broken("UPDATE blob SET bytes = X'00'");
-    assert!(blob.contains("does not hold whole"), "{blob}");
-    let header = broken("INSERT INTO header (json) SELECT json FROM header");
-    assert!(header.contains("2 rows, not one"), "{header}");
-    std::fs::write(&path, &pristine).unwrap();
-    assert!(load(&path).is_ok());
-    assert!(matches!(
-        load(&folder.path().join("missing.sqlite")),
-        Err(LoadDbError::Database(_))
-    ));
 }
 
 /// A log that begins in its process's mid-run is sealed with what it lacks and
@@ -433,7 +402,7 @@ fn a_log_begun_in_mid_run_keeps_what_it_lacks() {
     assert_eq!(load(&path).unwrap(), logs);
     let db = Connection::open(&path).unwrap();
     for (sql, why) in [
-        ("UPDATE lacks SET count = -1", "no line's number and count"),
+        ("UPDATE lacks SET count = -1", "lacks, row log 1, first 3: "),
         ("DELETE FROM lacks", "the loader numbers it 3"),
     ] {
         assert_eq!(db.execute(sql, []).unwrap(), 1, "{sql}");
@@ -494,12 +463,10 @@ fn a_value_stored_twice_reads_back() {
     // Room for one short value at a time.
     let sealed = seal(unsealed(folder.path()), &logs, 100).unwrap();
     let db = Connection::open(sealed.database()).unwrap();
-    let again = |table: &str, of: &str| -> i64 {
-        let sql = format!("SELECT COUNT(*) - COUNT(DISTINCT {of}) FROM {table}");
-        db.query_row(&sql, [], |row| row.get(0)).unwrap()
-    };
-    assert!(again("kind", "name") > 0);
-    assert_eq!(again("answer", "json"), 1);
+    let sql = "SELECT COUNT(*) - COUNT(DISTINCT json) FROM text";
+    let again: i64 = db.query_row(sql, [], |row| row.get(0)).unwrap();
+    // The answer that two reads have.
+    assert_eq!(again, 1);
     assert_eq!(load(&sealed.database()).unwrap(), logs);
 }
 
@@ -579,36 +546,13 @@ fn a_broken_video_row_fails_the_read() {
     );
     assert_eq!(
         broken("INSERT INTO video_cut (bytes) VALUES (0)"),
-        "video_cut, row 0: no length"
+        "video_cut, row bytes 0: Integer 0 out of range at index 0"
     );
     let line = broken("INSERT INTO video (place, json) VALUES (1, '{}')");
     assert!(line.starts_with("video, row 1: "), "{line}");
 }
 
-/// A blob row whose name is no hash, and a log whose name names no log,
-/// fail the load, naming the row.
-#[test]
-fn a_misnamed_blob_or_log_fails_the_load() {
-    let folder = TempFolder::new("recording-db-names");
-    let logs = recorded_folder(folder.path(), 7);
-    let path = seal_folder(folder.path(), &logs).unwrap();
-    let pristine = std::fs::read(&path).unwrap();
-    let broken = |sql: &str| -> String {
-        std::fs::write(&path, &pristine).unwrap();
-        let db = Connection::open(&path).unwrap();
-        assert!(db.execute(sql, []).unwrap() > 0, "{sql}");
-        drop(db);
-        load(&path).unwrap_err().to_string()
-    };
-    assert_eq!(
-        broken("UPDATE blob SET hash = 'not-a-hash'"),
-        "blob, row not-a-hash: the name is no hash"
-    );
-    let log = broken("UPDATE log SET name = 'nobody-1'");
-    assert!(log.starts_with("log, row nobody-1: "), "{log}");
-}
-
-/// The view of the lines is printed one JSON object a line, by time, a line for each of the view's rows, with every column named.
+/// The view of the lines is printed one JSON object a line, by time, a line for each of the view's rows, with every column that holds something named.
 #[test]
 fn the_lines_view_prints_a_json_object_a_line() {
     let folder = TempFolder::new("recording-db-print");
@@ -622,26 +566,27 @@ fn the_lines_view_prints_a_json_object_a_line() {
     assert_eq!(i64::try_from(printed.len()).unwrap(), rows);
     let times = printed.iter().map(|line| line["t"].as_i64().unwrap());
     assert!(times.is_sorted(), "{printed:?}");
-    let columns = [
-        "process", "n", "thread", "t", "kind", "call", "content", "inputs", "answer", "answers",
-    ];
+    // Each names what it holds, and a pass its numbers besides.
+    let every = ["content", "kind", "n", "process", "t"];
+    let pass = ["at", "frames", "hash", "padding", "pass", "underrun"];
     for line in &printed {
-        let mut keys: Vec<&str> = line
-            .as_object()
-            .unwrap()
-            .keys()
-            .map(String::as_str)
-            .collect();
-        keys.sort_unstable();
-        let mut expected = columns.to_vec();
+        let line = line.as_object().unwrap();
+        let may = ["thread", "call", "answers"];
+        let held = line.keys().map(String::as_str);
+        let held: Vec<_> = held.filter(|key| !may.contains(key)).collect();
+        let more: &[&str] = if line["kind"] == "pass" { &pass } else { &[] };
+        let mut expected = [&every, more].concat();
         expected.sort_unstable();
-        assert_eq!(keys, expected);
+        assert_eq!(held, expected);
+        assert_eq!(line.contains_key("thread"), line["kind"] != "end");
+        assert_eq!(line.contains_key("answers"), line["kind"] == "returned");
     }
     let calls: Vec<&str> = printed
         .iter()
         .filter_map(|line| line["call"].as_str())
         .collect();
-    assert_eq!(calls, ["files read", "files read"]);
+    // Two calls, and the answer to each.
+    assert_eq!(calls, ["files read"; 4]);
 }
 
 /// The reasons a folder is not sealed read as the tool prints them.
@@ -672,9 +617,6 @@ fn a_refused_seal_says_why() {
             log: core(5),
             n: NonZeroU64::new(7).unwrap(),
         },
-        SealFolderError::Range {
-            what: "a line's time",
-        },
         SealFolderError::Io {
             path: path.to_owned(),
             error: std::io::Error::other("denied"),
@@ -687,7 +629,6 @@ fn a_refused_seal_says_why() {
             "the recording holds no log".to_owned(),
             "the database: Query returned no rows".to_owned(),
             "core-5-1, line 7: a call that does not begin with its kind".to_owned(),
-            "a line's time does not fit SQLite's integers".to_owned(),
             format!("{}: denied", path.display()),
         ]
     );

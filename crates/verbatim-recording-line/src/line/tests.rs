@@ -298,7 +298,8 @@ fn a_root_part_reads_back_as_written() {
 /// Each of `kinds`, written and read back equal.
 fn reads_back(kinds: Vec<Kind>) {
     for kind in kinds {
-        assert_eq!(key_of(kind.name()), Some(kind.key()), "{kind:?}");
+        let named = Kind::named(kind.name(), &kind.content().unwrap());
+        assert_eq!(named.unwrap().as_ref(), Some(&kind));
         let line = Line {
             p: core(),
             th: thread(2),

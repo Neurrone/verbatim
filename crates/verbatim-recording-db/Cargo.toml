@@ -8,8 +8,7 @@ license.workspace = true
 
 [dependencies]
 # The sealed recording's database, with SQLite compiled in.
-rusqlite = { version = "0.44", features = ["bundled"] }
-serde.workspace = true
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
 serde_json = { workspace = true, features = ["raw_value"] }
 verbatim-recording.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

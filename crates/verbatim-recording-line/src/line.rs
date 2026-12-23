@@ -18,6 +18,7 @@
 //! internally tagged, untagged or flattened enum, and a hand-off's item is
 //! kept as its JSON text ([`Json`]).
 
+mod kinds;
 mod spans;
 mod text;
 
@@ -35,14 +36,15 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use crate::ids::{LogId, ObjectId, PipePlace, RefId, ThreadNo};
 
+pub use kinds::Kind;
 pub use spans::{CoreStop, Due, Ended, Halt, Over, Refusal};
-pub use text::{Untimed, assemble, header_text, key_of};
+pub use text::{Untimed, assemble, header_text};
 
 /// The format's version, which the header carries. A change to any line
 /// kind, to what a hand-off, a message or a saved part in a line may hold,
 /// or to the sealed database's tables, changes it, since a replay reads
 /// each back; a recording of another version is not read.
-pub const VERSION: u32 = 29;
+pub const VERSION: u32 = 1;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,81 +147,6 @@ pub struct Line {
     pub t: u64,
     /// What it records.
     pub kind: Kind,
-}
-
-/// What a line records.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Kind {
-    /// The process's start: its log's first line after the header.
-    Process(ProcessStart),
-    /// A thread's first line.
-    Thread(ThreadStart),
-    /// A call across Verbatim's boundary, written before it is made.
-    Call(Call),
-    /// A call's raw answer, written after it returned.
-    Answer(Answer),
-    /// A reference to an object released.
-    Release(Release),
-    /// A hand-off given, or a pipe message about to be written.
-    Send(Sent),
-    /// A hand-off taken by its receiver's reducer.
-    Take(Take),
-    /// A pipe message read.
-    Receive(Receive),
-    /// A clock read a reducer is given.
-    Clock(Clock),
-    /// A panic.
-    Panic(Panic),
-    /// Lines lost.
-    Gap(Gap),
-    /// Recording stopped.
-    Stopped(Stopped),
-    /// Where the log ended mid-line, written by finalizing.
-    Cut(Cut),
-    /// The process's exit code, written by finalizing.
-    End(End),
-    /// A key the keyboard hook received, with its decision and what the
-    /// decision read.
-    Key(KeyRecord),
-    /// An utterance's start, mark, end or cut, as the speech side reports
-    /// it.
-    Speech(Recorded),
-    /// The synthesizer link: a command as written, or an answer as read.
-    Synth(Synth),
-    /// The audio device: an open with its format, or a device event.
-    Device(Recorded),
-    /// An audio pass that wrote frames or found an underrun.
-    Pass(Pass),
-    /// The guardian's: a Core generation's start or end.
-    Generation(GenerationLine),
-    /// The guardian's: the exit code of a process it learnt of.
-    Exit(ExitLine),
-    /// A call of a typed API, written before it is made.
-    Typed(Typed),
-    /// A typed call's answer, written after it returned.
-    Returned(Returned),
-    /// A new reference to an object, cloned from another reference.
-    Copy(Copied),
-    /// A typed callback, as its registration's sink received it.
-    Delivered(Delivered),
-    /// A counted call the worker's gate refused, written in place of the
-    /// call, or an event dropped with nothing read, written after its
-    /// `delivered` line.
-    Refused(Refused),
-    /// A reader's write to Core that failed, written by its main thread
-    /// where it learnt of the failure.
-    Unwritten(Unwritten),
-    /// A checkpoint's part, written by the thread whose state it holds at a
-    /// quiet turn (`docs/design/trace.md`, "3. Checkpoints").
-    Checkpoint(Checkpoint),
-    /// What ended a thread's root with no message and no item.
-    Halt(Halt),
-    /// A thread's own timer, stepped before the input just opened.
-    Due(Due),
-    /// A callback on a thread Windows owns returned.
-    Ended(Ended),
-    /// A thread's loop is over.
-    Over(Over),
 }
 
 /// A checkpoint's part: the state of the thread that wrote it, from which

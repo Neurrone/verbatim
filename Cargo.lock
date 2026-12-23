@@ -2572,7 +2572,6 @@ name = "verbatim-recording-db"
 version = "0.1.0"
 dependencies = [
  "rusqlite",
- "serde",
  "serde_json",
  "verbatim-recording",
  "verbatim-test-temp",

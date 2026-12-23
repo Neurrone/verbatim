@@ -47,6 +47,8 @@ downstream.
 - [The end-to-end suite](e2e.md): running scenarios here, on another
   machine and on GitHub, `cargo xtask park`, every environment variable,
   recording a video and reading a failure.
+- [Look inside a recording](recordings.md): opening one, and its views for
+  questions in SQL.
 - [Code coverage](coverage.md): `cargo xtask coverage` for the unit and
   fault tests on this machine, the CI workflow's coverage run, which
   adds the end-to-end suite, its reports, and what the end-to-end level

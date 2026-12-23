@@ -8,12 +8,14 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 use verbatim_recording::extra::{CrashDump, Extra};
 use verbatim_recording::load::{Entry, LoadError, Named};
 
 use crate::read::{LoadDbError, open};
-use crate::write::{SealFolderError, int};
+use crate::schema::{FileRow, LineRow};
+use crate::table::Table as _;
+use crate::write::SealFolderError;
 
 /// One extra file, as the folder held it at the seal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,9 +62,8 @@ pub(crate) fn found(folder: &Path) -> Result<Vec<ListedFile>, SealFolderError> {
         files.push(ListedFile {
             name: name.to_owned(),
             extra,
-            t: u64::try_from(made.as_micros()).map_err(|_past| SealFolderError::Range {
-                what: "a file's time",
-            })?,
+            t: u64::try_from(made.as_micros())
+                .map_err(|error| failed(&path, io::Error::other(error)))?,
             bytes: metadata.len(),
         });
     }
@@ -73,16 +74,14 @@ pub(crate) fn found(folder: &Path) -> Result<Vec<ListedFile>, SealFolderError> {
 /// Writes `files` into the table.
 pub(crate) fn write(db: &Connection, files: &[ListedFile]) -> Result<(), SealFolderError> {
     for file in files {
-        db.execute(
-            "INSERT INTO file (name, kind, process, t, bytes) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                file.name,
-                file.extra.kind(),
-                file.extra.process().map(|log| log.to_string()),
-                int(file.t, "a file's time")?,
-                int(file.bytes, "a file's size")?
-            ],
-        )?;
+        let row = FileRow {
+            name: file.name.clone(),
+            kind: file.extra.kind().to_owned(),
+            process: file.extra.process().map(|log| log.to_string()),
+            t: file.t,
+            bytes: file.bytes,
+        };
+        FileRow::insert(db, &[row])?;
     }
     Ok(())
 }
@@ -171,25 +170,21 @@ impl Files {
 /// or the database's folder cannot be listed.
 pub fn files(path: &Path) -> Result<Files, LoadDbError> {
     let db = open(path)?;
-    let start: Option<i64> = db.query_row("SELECT MIN(t) FROM line", [], |row| row.get(0))?;
-    let rows: Vec<(String, String, Option<String>, i64, i64)> = db
-        .prepare("SELECT name, kind, process, t, bytes FROM file ORDER BY name")?
-        .query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-            ))
-        })?
-        .collect::<Result<_, _>>()?;
+    let start = LineRow::select(&db, "ORDER BY t LIMIT 1")?;
+    let rows = FileRow::select(&db, "ORDER BY name")?;
     let folder = match path.parent() {
         Some(parent) if parent != Path::new("") => parent,
         Some(_) | None => Path::new("."),
     };
     let mut listed = Vec::with_capacity(rows.len());
-    for (name, kind, process, t, bytes) in rows {
+    for row in rows {
+        let FileRow {
+            name,
+            kind,
+            process,
+            t,
+            bytes,
+        } = row;
         let refuse = |why: &str| LoadDbError::Row {
             table: "file",
             row: name.clone(),
@@ -199,8 +194,6 @@ pub fn files(path: &Path) -> Result<Files, LoadDbError> {
         if extra.kind() != kind || extra.process().map(|log| log.to_string()) != process {
             return Err(refuse("its kind or its process is not what its name says"));
         }
-        let t = u64::try_from(t).map_err(|_negative| refuse("its time is negative"))?;
-        let bytes = u64::try_from(bytes).map_err(|_negative| refuse("its size is negative"))?;
         let beside = match fs::metadata(folder.join(&name)) {
             Ok(now) if now.len() == bytes => Beside::AsListed,
             Ok(now) => Beside::Resized(now.len()),
@@ -221,7 +214,7 @@ pub fn files(path: &Path) -> Result<Files, LoadDbError> {
         left_over: Vec::new(),
         unfinished: None,
         others: Vec::new(),
-        start: start.and_then(|t| u64::try_from(t).ok()),
+        start: start.first().map(|line| line.t),
     };
     files
         .look_beside(folder, path)

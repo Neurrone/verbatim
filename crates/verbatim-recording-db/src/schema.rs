@@ -1,101 +1,256 @@
-//! The sealed database's tables, indexes and view.
+//! The sealed database's tables, each declared once by its row, and its views.
 //!
-//! A distinct table carries no unique index: the writer finds each
-//! distinct value by its own map, so no value is stored a second time in
-//! an index; it empties the map as it fills, so a value may have several rows. A `line` row's `thread` is null for a line the finalizing
-//! wrote, which no thread did; its `body` is null for a call, whose
-//! content is its `call` row's shape, and for an answer, which its call's
-//! row holds. A `lacks` row is of a log that begins in its process's mid-run:
-//! how many lines come before it, after the process's first, and the number of
-//! the first of them. A `marker` row is a line of the runner's `markers.jsonl`, its
-//! `t` the line's counter placed on the lines' own scale. A `file` row is a
-//! file that lies beside the database: its
-//! `process` names the log of the process it is of and is null for the
-//! video's files, and its `t` is on the lines' own scale.
+//! No table of distinct values carries a unique index: the writer finds each distinct
+//! value by its own map, so no value is stored a second time in an index. It empties the
+//! texts' map as it fills, so a text may have several rows. Every time is in
+//! microseconds on the run's clock.
 
-/// The schema, run once on a new database.
-pub(crate) const SCHEMA: &str = "
-CREATE TABLE header (json TEXT NOT NULL);
-CREATE TABLE log (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-CREATE TABLE lacks (
-    log INTEGER PRIMARY KEY REFERENCES log (id),
-    first INTEGER NOT NULL,
-    count INTEGER NOT NULL
-);
-CREATE TABLE kind (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-CREATE TABLE shape (
-    id INTEGER PRIMARY KEY,
-    kind INTEGER NOT NULL REFERENCES kind (id),
-    args TEXT NOT NULL
-);
-CREATE TABLE answer (id INTEGER PRIMARY KEY, json TEXT NOT NULL);
-CREATE TABLE body (id INTEGER PRIMARY KEY, json TEXT NOT NULL);
-CREATE TABLE line (
-    log INTEGER NOT NULL REFERENCES log (id),
-    n INTEGER NOT NULL,
-    thread INTEGER,
-    t INTEGER NOT NULL,
-    kind INTEGER NOT NULL REFERENCES kind (id),
-    body INTEGER REFERENCES body (id),
-    inputs INTEGER REFERENCES body (id)
-);
-CREATE TABLE call (
-    log INTEGER NOT NULL REFERENCES log (id),
-    n INTEGER NOT NULL,
-    shape INTEGER NOT NULL REFERENCES shape (id),
-    answer_n INTEGER,
-    answer INTEGER REFERENCES answer (id)
-);
-CREATE TABLE video (place INTEGER PRIMARY KEY, json TEXT NOT NULL);
-CREATE TABLE video_cut (bytes INTEGER NOT NULL);
-CREATE TABLE marker (
-    place INTEGER PRIMARY KEY,
-    t INTEGER NOT NULL,
-    json TEXT NOT NULL
-);
-CREATE TABLE file (
-    name TEXT PRIMARY KEY,
-    kind TEXT NOT NULL,
-    process TEXT,
-    t INTEGER NOT NULL,
-    bytes INTEGER NOT NULL
-);
-CREATE TABLE blob (hash TEXT NOT NULL, bytes BLOB NOT NULL);
-";
+use std::num::{NonZeroU32, NonZeroU64};
 
-/// The indexes the reader's and the view's queries need, made after the
-/// rows are written, which is faster than keeping them while writing.
-pub(crate) const INDEXES: &str = "
-CREATE INDEX line_by_log ON line (log, n);
-CREATE INDEX call_by_log ON call (log, n);
-CREATE INDEX call_by_answer ON call (log, answer_n);
-";
+use rusqlite::Row;
+use rusqlite::types::{Assign, FromSql, FromSqlResult, ToSql, ValueRef};
 
-/// The view `lines`: each line whole, by time, a line of an earlier log first where two are equal. A call's row
-/// holds its kind, its arguments and its answer; an answer's row names the
-/// call it answers.
-pub(crate) const VIEW: &str = "
+use crate::table::{Column, Table, table};
+
+/// What marks an SQLite file as a Verbatim recording: "`VbtR`", in SQLite's
+/// `application_id`. No recording made before version 1 has it.
+pub(crate) const APPLICATION: i64 = 0x5662_7452;
+
+table! {
+    /// The recording's one header, less its line's end.
+    HeaderRow "header" (key "") {
+        /// The header's line.
+        json: String,
+    }
+}
+
+table! {
+    /// A process's log.
+    LogRow "log" (id: LogKey) {
+        /// Its process, as `verbatim_recording::ids::LogId` writes it.
+        name: String,
+    }
+}
+
+table! {
+    /// What a log lacks that begins in its process's mid-run.
+    LacksRow "lacks" (key "log") {
+        /// The log.
+        log: LogKey,
+        /// The number of the first line it lacks.
+        first: NonZeroU64,
+        /// How many it lacks.
+        count: u64,
+    }
+}
+
+table! {
+    /// A kind of line, or of one Windows call's lines.
+    KindRow "kind" (id: KindId) {
+        /// The line's kind (`verbatim_recording::line::Kind::name`).
+        name: String,
+        /// The Windows call, for a line of a call before it is made.
+        call: Option<String>,
+    }
+}
+
+table! {
+    /// JSON, stored once as long as the writer holds it: a call's arguments, an
+    /// answer, an audio pass's inputs, or any other line's whole content.
+    TextRow "text" (id: TextId) {
+        /// It, exactly as the line held it.
+        json: String,
+    }
+}
+
+table! {
+    /// A line of a log.
+    LineRow "line" (key "log, n") {
+        /// The log.
+        log: LogKey,
+        /// The line's number in it.
+        n: NonZeroU64,
+        /// The number of the thread that wrote it; none for finalizing's.
+        thread: Option<NonZeroU32>,
+        /// When.
+        t: u64,
+        /// Its kind.
+        kind: KindId,
+        /// The number of the call it answers, for an answer.
+        answers: Option<NonZeroU64>,
+        /// Its content, as [`TextRow`] says for its kind.
+        text: TextId,
+    }
+}
+
+table! {
+    /// What an audio pass's line holds besides its inputs.
+    PassRow "pass" (key "log, n") {
+        /// The line's log.
+        log: LogKey,
+        /// The line's number in it.
+        n: NonZeroU64,
+        /// The pass's number.
+        pass: u64,
+        /// When it ran.
+        at: u64,
+        /// The device's padding it read, in frames.
+        padding: u64,
+        /// The frames it wrote.
+        frames: u64,
+        /// The hash of the frames, its 64 bits as SQLite's signed integer.
+        hash: i64,
+        /// Whether the device had run out with sound waiting.
+        underrun: bool,
+    }
+}
+
+table! {
+    /// A line of the video's.
+    VideoRow "video" (key "place") {
+        /// Its place among them, from 1.
+        place: i64,
+        /// The line.
+        json: String,
+    }
+}
+
+table! {
+    /// That the video's last line was cut.
+    VideoCutRow "video_cut" (key "") {
+        /// The bytes left of it.
+        bytes: NonZeroU64,
+    }
+}
+
+table! {
+    /// A line of the runner's `markers.jsonl`.
+    MarkerRow "marker" (key "place") {
+        /// Its place among them, from 1.
+        place: i64,
+        /// Its counter, placed on the lines' clock.
+        t: u64,
+        /// The line.
+        json: String,
+    }
+}
+
+table! {
+    /// A file that lies beside the database.
+    FileRow "file" (key "name") {
+        /// Its name.
+        name: String,
+        /// What it is.
+        kind: String,
+        /// The process it is of; none for the video's.
+        process: Option<String>,
+        /// When it was last written.
+        t: u64,
+        /// Its size.
+        bytes: u64,
+    }
+}
+
+table! {
+    /// A large value that lines name by its hash.
+    BlobRow "blob" (key "") {
+        /// The hash, in hexadecimal.
+        hash: String,
+        /// The value.
+        bytes: Vec<u8>,
+    }
+}
+
+/// The statements that make the tables and the views.
+pub(crate) fn schema() -> String {
+    [
+        HeaderRow::create(),
+        LogRow::create(),
+        LacksRow::create(),
+        KindRow::create(),
+        TextRow::create(),
+        LineRow::create(),
+        PassRow::create(),
+        VideoRow::create(),
+        VideoCutRow::create(),
+        MarkerRow::create(),
+        FileRow::create(),
+        BlobRow::create(),
+        VIEWS.to_owned(),
+    ]
+    .concat()
+}
+
+/// The views, for people; SQLite keeps each one's text, so its comment stands in the
+/// file. `calls` reads the answers first and finds each one's call by its key: SQLite
+/// keeps the order of a `CROSS JOIN`, and of a plain one would read a log once for every
+/// call. `unanswered` reads the answers once, where a `NOT EXISTS` would read a log for
+/// every call.
+const VIEWS: &str = "
 CREATE VIEW lines AS
+-- Every line of every process, by time. An answer's line names the call it answers, in
+-- answers and call. An audio pass's has its numbers in columns and its inputs as content.
+-- Times are in microseconds since 1970.
+-- Example: SELECT t, process, content FROM lines WHERE kind = 'speech';
 SELECT
     log.name AS process,
     line.n AS n,
     line.thread AS thread,
     line.t AS t,
     kind.name AS kind,
-    called.name AS call,
-    COALESCE(shape.args, body.json) AS content,
-    inputs.json AS inputs,
-    answer.json AS answer,
-    answered.n AS answers
+    COALESCE(kind.call, called.call) AS call,
+    text.json AS content,
+    line.answers AS answers,
+    pass.pass AS pass,
+    pass.at AS at,
+    pass.padding AS padding,
+    pass.frames AS frames,
+    pass.hash AS hash,
+    pass.underrun AS underrun
 FROM line
 JOIN log ON log.id = line.log
 JOIN kind ON kind.id = line.kind
-LEFT JOIN body ON body.id = line.body
-LEFT JOIN body AS inputs ON inputs.id = line.inputs
-LEFT JOIN call ON call.log = line.log AND call.n = line.n
-LEFT JOIN shape ON shape.id = call.shape
-LEFT JOIN kind AS called ON called.id = shape.kind
-LEFT JOIN answer ON answer.id = call.answer
-LEFT JOIN call AS answered ON answered.log = line.log AND answered.answer_n = line.n
+JOIN text ON text.id = line.text
+LEFT JOIN pass ON pass.log = line.log AND pass.n = line.n
+LEFT JOIN line AS asked ON asked.log = line.log AND asked.n = line.answers
+LEFT JOIN kind AS called ON called.id = asked.kind
 ORDER BY line.t, line.log, line.n;
+
+CREATE VIEW calls AS
+-- Every Windows call that was answered: its arguments and answer, when it was made (t),
+-- when its answer was written (answered) and how long that took (took), in microseconds.
+-- Example: SELECT took, process, call, arguments FROM calls ORDER BY took DESC LIMIT 20;
+SELECT
+    log.name AS process,
+    asked.n AS n,
+    asked.thread AS thread,
+    kind.call AS call,
+    arguments.json AS arguments,
+    answer.json AS answer,
+    asked.t AS t,
+    given.t AS answered,
+    given.t - asked.t AS took
+FROM line AS given
+CROSS JOIN line AS asked ON asked.log = given.log AND asked.n = given.answers
+CROSS JOIN log ON log.id = asked.log
+CROSS JOIN kind ON kind.id = asked.kind
+CROSS JOIN text AS arguments ON arguments.id = asked.text
+CROSS JOIN text AS answer ON answer.id = given.text;
+
+CREATE VIEW unanswered AS
+-- Every Windows call with no answer: its process ended, or the recording did, during it.
+-- Example: SELECT process, thread, call, arguments FROM unanswered;
+SELECT
+    log.name AS process,
+    line.n AS n,
+    line.thread AS thread,
+    line.t AS t,
+    kind.call AS call,
+    text.json AS arguments
+FROM line
+JOIN log ON log.id = line.log
+JOIN kind ON kind.id = line.kind
+JOIN text ON text.id = line.text
+WHERE kind.call IS NOT NULL
+    AND (line.log, line.n) NOT IN (SELECT log, answers FROM line WHERE answers IS NOT NULL);
 ";

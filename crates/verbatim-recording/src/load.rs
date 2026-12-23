@@ -48,6 +48,7 @@ use crate::line::{Exit, Header, HeaderLine, Kind, Line, StopWhy, VERSION};
 use crate::markers::MARKERS;
 
 use check::check;
+pub use check::numbers;
 pub use dump::{Section, load_dump, load_dump_folder};
 pub use frames::{FramesLog, LogReader, frames_logs, load_frames, load_recorded, process_of};
 pub use start::{Unusable, start_points, startless, usable};

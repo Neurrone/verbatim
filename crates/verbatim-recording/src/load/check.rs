@@ -149,6 +149,23 @@ fn number_of(
     Ok(n)
 }
 
+/// The numbers that `id`'s process gave the lines of `kinds`, in order, where its log
+/// `lacks` what it does.
+///
+/// # Errors
+///
+/// They run past the last number.
+pub fn numbers<'a>(
+    id: LogId,
+    mut lacks: Option<Lacks>,
+    kinds: impl Iterator<Item = &'a Kind>,
+) -> Result<Vec<NonZeroU64>, LoadError> {
+    let (mut next, mut lost) = (NonZeroU64::MIN, Vec::new());
+    kinds
+        .map(|kind| number_of(id, kind, (&mut lacks, &mut next, &mut lost)))
+        .collect()
+}
+
 /// Numbers `lines` as `id`'s process numbered them, and holds them to the
 /// format's rules; the numbers of the lines it `lacks` are skipped where they
 /// begin, and counted lost as a `gap`'s are.

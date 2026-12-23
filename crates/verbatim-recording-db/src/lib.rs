@@ -42,6 +42,7 @@ mod files;
 mod read;
 mod schema;
 mod state;
+mod table;
 mod write;
 
 pub use files::{Beside, Files, ListedFile, files, print_files};

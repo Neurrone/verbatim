@@ -34,18 +34,14 @@ fn each_recordings_lines_by_time_keep_the_order_of_their_processes_and_pipes() {
     for path in kept {
         let db = Connection::open(&path).unwrap();
         let mut query = db
-            .prepare(
-                "SELECT line.log, line.n, kind.name, body.json FROM line \
-                 JOIN kind ON kind.id = line.kind LEFT JOIN body ON body.id = line.body \
-                 ORDER BY line.t, line.log, line.n",
-            )
+            .prepare("SELECT process, n, kind, content FROM lines")
             .unwrap();
         let mut rows = query.query([]).unwrap();
         let mut last = std::collections::BTreeMap::new();
         let mut received = BTreeSet::new();
         while let Some(row) = rows.next().unwrap() {
-            let (log, n): (i64, i64) = (row.get(0).unwrap(), row.get(1).unwrap());
-            let before = last.insert(log, n).unwrap_or(0);
+            let (log, n): (String, i64) = (row.get(0).unwrap(), row.get(1).unwrap());
+            let before = last.insert(log.clone(), n).unwrap_or(0);
             assert!(before < n, "{}: log {log}, line {n}", path.display());
             let kind: String = row.get(2).unwrap();
             if kind != "send" && kind != "receive" {
@@ -61,5 +57,19 @@ fn each_recordings_lines_by_time_keep_the_order_of_their_processes_and_pipes() {
             }
         }
         assert!(!received.is_empty(), "{}", path.display());
+    }
+}
+
+/// Each example of the views and of the guide's page finds something in some kept
+/// recording, but for calls with no answer, which a recording that ends well may lack.
+#[test]
+fn each_example_finds_something_in_a_kept_recording() {
+    let kept = kept();
+    let open = |path: &PathBuf| Connection::open(path).unwrap();
+    let kept: Vec<_> = kept.iter().map(open).collect();
+    for example in super::views::examples(&kept[0]) {
+        let finds = |db: &Connection| db.prepare(&example).unwrap().exists([]).unwrap();
+        let found = kept.iter().any(finds);
+        assert!(found || example.contains("unanswered"), "{example}");
     }
 }

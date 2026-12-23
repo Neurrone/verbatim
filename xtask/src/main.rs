@@ -327,10 +327,10 @@ fn usage() {
         "  ownership  check shared state against xtask/ownership-baseline/shared-state.txt, as ci does; --update-baseline rewrites it from the code"
     );
     eprintln!(
-        "  recording print  say which extra files a sealed recording has and whether each lies beside it, on the standard error, then write its lines, a scenario's markers among them by time, as JSON Lines, for jq (cargo xtask recording print <recording.sqlite or its folder>)"
+        "  recording print  say which extra files a sealed recording has and whether each lies beside it, on the standard error, then write its lines, a scenario's markers among them by time, as JSON Lines, for jq (cargo xtask recording print <recording.sqlite or its folder>); for questions in SQL see books/dev/src/how-to/recordings.md"
     );
     eprintln!(
-        "  recording open  say which extra files a sealed recording has, as recording print does, then replay it with the scenario replay's checks (cargo xtask recording open <recording.sqlite or its folder>)"
+        "  recording open  say which extra files a sealed recording has, as recording print does, then replay it with the scenario replay's checks (cargo xtask recording open <recording.sqlite or its folder>); to look inside it see books/dev/src/how-to/recordings.md"
     );
     eprintln!(
         "  scenario replay  replay scenarios' recordings of Verbatim's own runs, twice each, and fail on a miss or a departure, where the two replays differ, or where a recording's speech is not its scenario's snapshot (cargo xtask scenario replay [<name>...])"

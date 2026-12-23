@@ -15,6 +15,7 @@
   - [Running mockapp by hand](how-to/mockapp.md)
   - [Measuring](how-to/measuring.md)
   - [The end-to-end suite](how-to/e2e.md)
+  - [Look inside a recording](how-to/recordings.md)
   - [Code coverage](how-to/coverage.md)
   - [The NVDA transcript](how-to/nvda.md)
   - [Debugging other processes with cdb](how-to/debugging.md)
