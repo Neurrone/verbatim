@@ -18,6 +18,8 @@ verbatim-synth-onecore.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+serde_json.workspace = true
+verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-test-temp.workspace = true
 libtest-mimic.workspace = true
 verbatim-synth-hosted.workspace = true

@@ -54,7 +54,7 @@ pub use driver::{
     Boundary, CancelToken, CancelWake, IndexMark, SoundCue, SpeechItem, SpeechSequence,
     SynthDriver, SynthError, SynthSink, SynthTiming,
 };
-pub use events::SpeechEvents;
+pub use events::{SpeechEvents, SpeechFault};
 pub use host::{SettingsHost, SpeechSettingsStore};
 pub use inbox::{QueueItem, SpeechInbox, SpeechInboxTaker, channel_inbox};
 pub use manager::{
@@ -67,6 +67,7 @@ pub use settings::{
     Setting, SettingDescriptor, SettingId, SettingLabel, SettingValue, SynthChoice, SynthId,
 };
 pub use theme::ActiveTheme;
+pub use trim::quiet_frames;
 
 /// Takes the outcome of [`SpeechSettingsHost::switch_synthesizer`]: a
 /// responder, so that a path that drops the request still answers it, as

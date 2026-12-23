@@ -30,6 +30,9 @@ const RECORDS: usize = 1024;
 /// A key event as the hook received it, from its `KBDLLHOOKSTRUCT`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Raw {
+    /// The window message the hook was given: a system key's or another's,
+    /// pressed or released.
+    pub(crate) message: usize,
     /// The virtual key.
     pub(crate) vk: u32,
     /// The scan code.
@@ -180,6 +183,7 @@ fn record(raw: Raw, decided: Decided) -> Result<KeyRecord, serde_json::Error> {
     Ok(KeyRecord {
         seq,
         arrived,
+        message: raw.message,
         vk: raw.vk,
         scan: raw.scan,
         flags: raw.flags,
@@ -205,6 +209,7 @@ mod tests {
 
     fn raw(vk: u32) -> Raw {
         Raw {
+            message: 0x100,
             vk,
             scan: 0x48,
             flags: 1,
@@ -259,21 +264,21 @@ mod tests {
             [
                 (
                     "key",
-                    r#"{"seq":null,"arrived":9,"vk":38,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"read":{}}"#.to_owned()
+                    r#"{"seq":null,"arrived":9,"message":256,"vk":38,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"read":{}}"#.to_owned()
                 ),
                 (
                     "key",
-                    r#"{"seq":1,"arrived":9,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"swallow","act":"gesture"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":40,"counter":52}},"num_lock":true,"view":null,"window":7}}"#.to_owned()
+                    r#"{"seq":1,"arrived":9,"message":256,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"swallow","act":"gesture"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":40,"counter":52}},"num_lock":true,"view":null,"window":7}}"#.to_owned()
                 ),
                 ("gap", r#"{"lost":2}"#.to_owned()),
                 (
                     "key",
-                    r#"{"seq":null,"arrived":9,"vk":65,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"undecided"},"read":{}}"#.to_owned()
+                    r#"{"seq":null,"arrived":9,"message":256,"vk":65,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"undecided"},"read":{}}"#.to_owned()
                 ),
                 ("gap", r#"{"lost":3}"#.to_owned()),
                 (
                     "key",
-                    r#"{"seq":null,"arrived":9,"vk":66,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"read":{}}"#.to_owned()
+                    r#"{"seq":null,"arrived":9,"message":256,"vk":66,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"read":{}}"#.to_owned()
                 ),
             ]
         );

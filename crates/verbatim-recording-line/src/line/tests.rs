@@ -182,6 +182,7 @@ fn every_kind_reads_back_as_written() {
         Kind::Key(KeyRecord {
             seq: Some(4),
             arrived: 10,
+            message: 0x100,
             vk: 0x41,
             scan: 30,
             flags: 0x10,

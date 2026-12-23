@@ -35,6 +35,8 @@ use std::path::PathBuf;
 
 use verbatim_audio::PcmFormat;
 use verbatim_model::{Origin, SpeechMark, TraceId, UtteranceId};
+use verbatim_recording::ids::LogId;
+use verbatim_recording::memory::Memory;
 use verbatim_speech::{
     IndexMark, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver, SynthError,
     SynthId, SynthSink,
@@ -370,16 +372,17 @@ fn espeak_ng_speaks_from_a_folder_with_a_non_ascii_name() {
 }
 
 /// A host that died between utterances, and has exited, is found gone
-/// before the next request, which a new host speaks.
+/// before the next request, which a new host speaks, and the recording says
+/// when each was launched, when it ended and why.
 #[test]
 fn a_host_that_died_while_idle_is_replaced_before_the_next_utterance() {
-    let mut synth = HostedSynth::start(
-        host_exe(),
-        SynthId::new("espeak"),
-        verbatim_recording::recorder::unrecorded(),
-        None,
-    )
-    .expect("the host starts");
+    let memory = Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .expect("a recorder");
+    let mut synth = HostedSynth::start(host_exe(), SynthId::new("espeak"), memory.recorder, None)
+        .expect("the host starts");
     let first_pid = synth.process_id().expect("a host is running");
     kill(first_pid);
     assert!(
@@ -388,6 +391,29 @@ fn a_host_that_died_while_idle_is_replaced_before_the_next_utterance() {
     );
     let second_pid = synth.process_id().expect("a new host is running");
     assert_ne!(second_pid, first_pid);
+    drop(synth);
+    let mut lives = Vec::new();
+    for (_, line) in memory.written().expect("the lines read back") {
+        let line: serde_json::Value = serde_json::from_str(&line).expect("JSON");
+        if let Some(what @ ("host_started" | "host_ended")) = line["what"].as_str() {
+            assert_eq!(line["item"]["synth"], "espeak");
+            let why = line["item"]["why"].as_str().map(str::to_owned);
+            lives.push((what.to_owned(), line["item"]["pid"].clone(), why));
+        }
+    }
+    let whys: Vec<_> = lives.iter().filter_map(|(.., why)| why.clone()).collect();
+    let [lost, left] = <[String; 2]>::try_from(whys).expect("two ends");
+    assert!(lost.contains("host ended"), "{lost}");
+    let life = |what: &str, pid: u32, why| (what.to_owned(), serde_json::json!(pid), why);
+    assert_eq!(
+        lives,
+        [
+            life("host_started", first_pid, None),
+            life("host_ended", first_pid, Some(lost)),
+            life("host_started", second_pid, None),
+            life("host_ended", second_pid, Some(left)),
+        ]
+    );
 }
 
 /// Suspends every thread of process `pid`: the process stays alive, so a

@@ -282,6 +282,7 @@ fn decide_transition(
         .and_then(|pressed| KeyEvent::hooked(kbd.vkCode, kbd.scanCode, kbd.flags.0, pressed));
 
     let raw = || crate::records::Raw {
+        message: wparam.0,
         vk: kbd.vkCode,
         scan: kbd.scanCode,
         flags: kbd.flags.0,

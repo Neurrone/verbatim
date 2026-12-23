@@ -37,7 +37,7 @@ use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
     EarconHeard, EventSound, Handed, PreviewLane, QueueItem, SettingId, SettingValue, SpeakToken,
-    SpeechEvents, SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig,
+    SpeechEvents, SpeechFault, SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig,
     SpeechSettingsHost, SpeechSettingsStore, SynthId, SynthRegistry, SynthTiming,
 };
 use verbatim_synth_capture::CaptureSynth;
@@ -522,6 +522,10 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
             &json!({"indication": indication.id(), "at": played.0}),
         );
         self.report(Broadcast::sound(indication.id(), clock::ToldAt::now()));
+    }
+
+    fn fault(&self, fault: &SpeechFault<'_>) {
+        self.record("fault", fault);
     }
 
     fn speech_paused(&self, paused: bool, _: Instant) {

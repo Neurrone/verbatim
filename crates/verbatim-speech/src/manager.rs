@@ -64,7 +64,7 @@ use verbatim_recording::recorder::{Carrier, Hands, carrier};
 
 use crate::SettingsHost;
 use crate::driver::{SynthDriver, SynthError};
-use crate::events::SpeechEvents;
+use crate::events::{SpeechEvents, SpeechFault};
 use crate::host::{Mirror, SpeechSettingsStore};
 use crate::inbox::{self, SpeechInbox, SpeechInboxTaker};
 use crate::registry::SynthRegistry;
@@ -238,9 +238,13 @@ impl SpeechManager {
             std::thread::Builder::new()
                 .name("verbatim-synth".to_owned())
                 .spawn(move || {
-                    let Some(mut synth) =
-                        SynthThread::start(registry, &initial_synth, settings, &startup_tx)
-                    else {
+                    let Some(mut synth) = SynthThread::start(
+                        registry,
+                        &initial_synth,
+                        settings,
+                        &*events,
+                        &startup_tx,
+                    ) else {
                         return;
                     };
                     synth.run(&mut lane, &*events, &synth_rx, &*queue_tx);
@@ -376,6 +380,11 @@ impl SpeechManager {
             Err(error) => {
                 let event = &cue.indication;
                 log::warning!(Category::Speech, event, %error, "playing an earcon failed");
+                self.events.fault(&SpeechFault::SoundUnplayed {
+                    utterance: id,
+                    indication: event,
+                    why: error.to_string(),
+                });
                 if waited {
                     // Refused, so the mixer never ends it: it ends here.
                     self.waiters.ended(id);

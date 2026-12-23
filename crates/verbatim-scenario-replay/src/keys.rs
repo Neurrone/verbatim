@@ -210,6 +210,7 @@ pub(crate) mod tests {
         KeyRecord {
             seq: Some(seq),
             arrived: 1,
+            message: 0x100,
             vk: 0x14,
             scan: 0x3A,
             flags: 0,

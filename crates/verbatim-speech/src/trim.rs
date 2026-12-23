@@ -30,17 +30,21 @@ impl Trimmer {
             return samples;
         }
         let channels = usize::from(format.channels.get());
-        let first = samples
-            .chunks_exact(channels)
-            .position(|frame| frame.iter().any(|sample| sample.unsigned_abs() > QUIET));
-        match first.and_then(|frame| samples.get(frame.saturating_mul(channels)..)) {
-            Some(audible) => {
-                self.started = true;
-                audible
-            }
-            None => &[],
-        }
+        let quiet = quiet_frames(format, samples).saturating_mul(channels);
+        let audible = samples.get(quiet..).unwrap_or_default();
+        self.started = audible.len() >= channels;
+        if self.started { audible } else { &[] }
     }
+}
+
+/// How many frames `samples` begins with that are silence: what a [`Trimmer`]
+/// drops of an utterance's first piece, and a recording keeps of each piece.
+#[must_use]
+pub fn quiet_frames(format: PcmFormat, samples: &[i16]) -> usize {
+    samples
+        .chunks_exact(usize::from(format.channels.get()))
+        .take_while(|frame| frame.iter().all(|sample| sample.unsigned_abs() <= QUIET))
+        .count()
 }
 
 #[cfg(test)]
@@ -56,6 +60,7 @@ mod tests {
         out.extend(trimmer.push(MONO, &[0, 500, 600, 0, 0, 700, 0, 0]));
         out.extend(trimmer.push(MONO, &[0, 0]));
         assert_eq!(out, [500, 600, 0, 0, 700, 0, 0, 0, 0]);
+        assert_eq!(quiet_frames(MONO, &[0, 3, 500, 0]), 2);
     }
 
     #[test]

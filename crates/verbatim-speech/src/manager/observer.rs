@@ -10,7 +10,7 @@ use verbatim_config::Indication;
 use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
 use crate::driver::SynthTiming;
-use crate::events::SpeechEvents;
+use crate::events::{SpeechEvents, SpeechFault};
 
 /// An event's sound and words, to wait on until they have been heard.
 /// Sendable, so one thread can play it and another wait.
@@ -138,6 +138,10 @@ impl SpeechEvents for Observer {
 
     fn sound_played(&self, indication: Indication, at: Instant) {
         self.inner.sound_played(indication, at);
+    }
+
+    fn fault(&self, fault: &SpeechFault<'_>) {
+        self.inner.fault(fault);
     }
 
     fn speech_paused(&self, paused: bool, at: Instant) {

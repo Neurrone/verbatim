@@ -17,7 +17,7 @@ use crate::driver::{
     Boundary, CancelToken, CancelWake, IndexMark, SoundCue, SpeechItem, SpeechSequence,
     SynthDriver, SynthError, SynthSink, SynthTiming,
 };
-use crate::events::SpeechEvents;
+use crate::events::{SpeechEvents, SpeechFault};
 use crate::host::{Description, Mirror, SpeechSettingsStore};
 use crate::inbox::{self, SpeechInbox};
 use crate::registry::SynthRegistry;
@@ -76,9 +76,10 @@ impl SynthThread {
         registry: SynthRegistry,
         initial_synth: &SynthId,
         settings: Box<dyn SpeechSettingsStore>,
+        events: &dyn SpeechEvents,
         startup_tx: &Sender<Result<Arc<Mirror>, SynthError>>,
     ) -> Option<Self> {
-        let started = start_first_available(&registry, initial_synth, settings.as_ref())
+        let started = start_first_available(&registry, initial_synth, settings.as_ref(), events)
             .and_then(|driver| Ok((describe(&registry, driver.as_ref())?, driver)));
         let (description, driver) = match started {
             Ok(started) => started,
@@ -131,6 +132,7 @@ impl SynthThread {
                             Category::Synthesizers,
                             %id, %error, "applying setting failed"
                         );
+                        refused(events, self.driver.as_ref(), &id, &error);
                     }
                     self.applied = change;
                     self.answer();
@@ -143,12 +145,14 @@ impl SynthThread {
                                 Category::Synthesizers,
                                 %id, %error, "restoring setting failed"
                             );
+                            refused(events, self.driver.as_ref(), &id, &error);
                         }
                     }
                     self.answer();
                 }
                 SynthCommand::Switch { id, reply } => {
-                    let started = start_synth(&self.registry, &id, self.settings.as_ref(), None)
+                    let settings = self.settings.as_ref();
+                    let started = start_synth(&self.registry, &id, settings, events, None)
                         .map_err(|unstarted| unstarted.error)
                         .and_then(|driver| {
                             Ok((describe(&self.registry, driver.as_ref())?, driver))
@@ -224,6 +228,7 @@ fn start_first_available(
     registry: &SynthRegistry,
     preferred: &SynthId,
     settings: &dyn SpeechSettingsStore,
+    events: &dyn SpeechEvents,
 ) -> Result<Box<dyn SynthDriver>, SynthError> {
     let shared = Instant::now().checked_add(SYNTHS_START_LIMIT);
     let others = registry
@@ -241,7 +246,7 @@ fn start_first_available(
         } else {
             shared
         };
-        match start_synth(registry, &id, settings, give_up_at) {
+        match start_synth(registry, &id, settings, events, give_up_at) {
             Ok(driver) => {
                 if failures.is_empty() {
                     log::info!(Category::Synthesizers, synth = %id, "synthesizer started");
@@ -302,21 +307,46 @@ fn start_synth(
     registry: &SynthRegistry,
     id: &SynthId,
     settings: &dyn SpeechSettingsStore,
+    events: &dyn SpeechEvents,
     give_up_at: Option<Instant>,
 ) -> Result<Box<dyn SynthDriver>, Unstarted> {
-    let mut driver = registry.build(id, give_up_at).map_err(|error| Unstarted {
-        step: "starting".to_owned(),
-        error,
-        driver: None,
-    })?;
-    match apply_saved_settings(driver.as_mut(), &settings.saved(id), give_up_at) {
-        Ok(()) => Ok(driver),
-        Err((setting, error)) => Err(Unstarted {
-            step: format!("applying the saved setting {setting}"),
+    let unstarted = |step: String, error: SynthError, driver| {
+        events.fault(&SpeechFault::Unstarted {
+            synth: id,
+            step: &step,
+            why: error.to_string(),
+        });
+        Unstarted {
+            step,
             error,
-            driver: Some(driver),
-        }),
+            driver,
+        }
+    };
+    let mut driver = registry
+        .build(id, give_up_at)
+        .map_err(|error| unstarted("starting".to_owned(), error, None))?;
+    match apply_saved_settings(driver.as_mut(), &settings.saved(id), events, give_up_at) {
+        Ok(()) => Ok(driver),
+        Err((setting, error)) => Err(unstarted(
+            format!("applying the saved setting {setting}"),
+            error,
+            Some(driver),
+        )),
     }
+}
+
+/// Tells `events` that `driver` refused `setting`, which is logged.
+fn refused(
+    events: &dyn SpeechEvents,
+    driver: &dyn SynthDriver,
+    setting: &SettingId,
+    error: &SynthError,
+) {
+    events.fault(&SpeechFault::SettingRefused {
+        synth: driver.id(),
+        setting,
+        why: error.to_string(),
+    });
 }
 
 /// Applies saved values in the driver's descriptor order, which puts the
@@ -331,6 +361,7 @@ fn start_synth(
 fn apply_saved_settings(
     driver: &mut dyn SynthDriver,
     saved: &[(SettingId, SettingValue)],
+    events: &dyn SpeechEvents,
     give_up_at: Option<Instant>,
 ) -> Result<(), (SettingId, SynthError)> {
     for descriptor in driver.supported_settings() {
@@ -342,13 +373,16 @@ fn apply_saved_settings(
             .and_then(|()| driver.set_saved_setting(id, value.clone(), give_up_at));
         match applied {
             Ok(()) => {}
-            Err(error @ SynthError::Setting(_)) => log::warning!(
-                Category::Synthesizers,
-                synth = %driver.id(),
-                setting = %id,
-                %error,
-                "saved setting refused; keeping the synthesizer's own value"
-            ),
+            Err(error @ SynthError::Setting(_)) => {
+                log::warning!(
+                    Category::Synthesizers,
+                    synth = %driver.id(),
+                    setting = %id,
+                    %error,
+                    "saved setting refused; keeping the synthesizer's own value"
+                );
+                refused(events, driver, id, &error);
+            }
             Err(error) => return Err((id.clone(), error)),
         }
     }
@@ -431,14 +465,14 @@ fn run_job(
             Some(Boundary::Mark(mark)) => sink.index_reached(mark),
             Some(Boundary::Pitch(offset)) => {
                 if let Some(base) = base_pitch {
-                    set_pitch(driver, base.saturating_add(offset));
+                    set_pitch(driver, events, base.saturating_add(offset));
                 }
             }
             None => {}
         }
     }
     if let Some(base) = base_pitch {
-        set_pitch(driver, base);
+        set_pitch(driver, events, base);
     }
     match result {
         Ok(()) => sink.lane.finish(utterance),
@@ -484,9 +518,10 @@ static PITCH: std::sync::LazyLock<SettingId> = std::sync::LazyLock::new(|| Setti
 
 /// Sets the driver's pitch, within the 0 to 100 every numeric setting
 /// uses.
-fn set_pitch(driver: &mut dyn SynthDriver, pitch: i32) {
+fn set_pitch(driver: &mut dyn SynthDriver, events: &dyn SpeechEvents, pitch: i32) {
     if let Err(error) = driver.set_setting(&PITCH, SettingValue::Number(pitch.clamp(0, 100))) {
         log::warning!(Category::Synthesizers, %error, "changing pitch for a capital failed");
+        refused(events, driver, &PITCH, &error);
     }
 }
 
@@ -559,6 +594,11 @@ impl SynthSink for PipelineSink<'_> {
                 Category::Synthesizers,
                 utterance = %self.utterance, %error, "placing a sound failed"
             );
+            self.events.fault(&SpeechFault::SoundUnplayed {
+                utterance: self.utterance,
+                indication: &cue.indication,
+                why: error.to_string(),
+            });
         }
     }
 
@@ -576,6 +616,7 @@ mod tests {
     use std::sync::Mutex;
 
     use crossbeam_channel::unbounded;
+    use serde_json::json;
     use verbatim_audio::MixerBuilder;
     use verbatim_log::LineKind;
     use verbatim_model::{TraceId, UtteranceEnding};
@@ -618,10 +659,15 @@ mod tests {
         fn persist(&mut self, _: &SynthId, _: bool, _: &[(SettingId, SettingValue)]) {}
     }
 
-    /// Hears nothing.
-    struct NoEvents;
+    /// Hears nothing but the faults, each as a recording writes it.
+    #[derive(Default)]
+    struct Faults(Mutex<Vec<serde_json::Value>>);
 
-    impl SpeechEvents for NoEvents {
+    impl SpeechEvents for Faults {
+        fn fault(&self, fault: &SpeechFault<'_>) {
+            let fault = serde_json::to_value(fault).expect("JSON");
+            self.0.lock().unwrap().push(fault);
+        }
         fn utterance_queued(&self, _: UtteranceId, _: TraceId, _: &str, _: Instant) {}
         fn audio_started(&self, _: UtteranceId, _: TraceId, _: bool, _: Instant) {}
         fn utterance_ended(&self, _: UtteranceId, _: TraceId, _: &UtteranceEnding, _: Instant) {}
@@ -663,23 +709,25 @@ mod tests {
         }
     }
 
-    /// Has a rate and a pitch saved for every synthesizer.
-    struct RateAndPitch;
+    /// Has a rate and a pitch saved for every synthesizer, of this number.
+    struct RateAndPitch(i32);
 
     impl SpeechSettingsStore for RateAndPitch {
         fn saved(&self, _: &SynthId) -> Vec<(SettingId, SettingValue)> {
             ["rate", "pitch"]
-                .map(|id| (SettingId::new(id), SettingValue::Number(70)))
+                .map(|id| (SettingId::new(id), SettingValue::Number(self.0)))
                 .to_vec()
         }
         fn persist(&mut self, _: &SynthId, _: bool, _: &[(SettingId, SettingValue)]) {}
     }
 
     /// Starts the first of `synths`, each with the setting its host is lost
-    /// at: the one started, the settings asked for and the lines logged.
+    /// at and `saved` for its settings: the one started, the settings asked
+    /// for, the lines logged and the faults told.
     fn started_of(
         synths: &[(&'static str, Option<&'static str>)],
-    ) -> (SynthId, Vec<String>, Vec<Line>) {
+        saved: i32,
+    ) -> (SynthId, Vec<String>, Vec<Line>, Vec<serde_json::Value>) {
         let asked = Arc::new(Mutex::new(Vec::new()));
         let mut registry = SynthRegistry::new();
         for &(id, lost_at) in synths {
@@ -697,10 +745,12 @@ mod tests {
             );
         }
         let first = SynthId::new(synths[0].0);
-        let (driver, lines) = logged(|| start_first_available(&registry, &first, &RateAndPitch));
+        let faults = Faults::default();
+        let (driver, lines) =
+            logged(|| start_first_available(&registry, &first, &RateAndPitch(saved), &faults));
         let id = driver.expect("a synthesizer starts").id();
         let asked = asked.lock().unwrap().clone();
-        (id, asked, lines)
+        (id, asked, lines, faults.0.into_inner().unwrap())
     }
 
     /// The synthesizers tried as Core starts are given one time to give up
@@ -722,7 +772,12 @@ mod tests {
             );
         }
         let before = Instant::now();
-        let failed = start_first_available(&registry, &SynthId::new("first"), &NoStore);
+        let failed = start_first_available(
+            &registry,
+            &SynthId::new("first"),
+            &NoStore,
+            &Faults::default(),
+        );
         assert!(failed.is_err(), "none starts");
         let given = given.lock().unwrap().clone();
         let [(first, tried), (second, second_tried), (last, last_tried)] = given[..] else {
@@ -741,7 +796,7 @@ mod tests {
     /// what step and after how long.
     #[test]
     fn a_synthesizer_lost_at_a_saved_setting_is_given_up_for_the_next() {
-        let (id, asked, lines) = started_of(&[("lost", Some("rate")), ("next", None)]);
+        let (id, asked, lines, faults) = started_of(&[("lost", Some("rate")), ("next", None)], 70);
         assert_eq!(id, SynthId::new("next"));
         assert_eq!(asked, ["lost rate", "next rate", "next pitch"]);
         let failed = lines
@@ -757,6 +812,32 @@ mod tests {
         assert_eq!(field("synth"), Some("lost"));
         assert_eq!(field("step"), Some("applying the saved setting rate"));
         assert!(field("spent_ms").is_some(), "{failed:?}");
+        let why = SynthError::Synthesis("its host hung".to_owned()).to_string();
+        let step = "applying the saved setting rate";
+        assert_eq!(
+            faults,
+            [json!({"Unstarted": {"synth": "lost", "step": step, "why": why}})]
+        );
+    }
+
+    /// Each saved value that cannot be taken is told, with its synthesizer, and
+    /// none reaches it.
+    #[test]
+    fn a_saved_value_refused_is_told() {
+        let (_, asked, _, faults) = started_of(&[("only", None)], 700);
+        assert_eq!(asked, Vec::<String>::new());
+        let refused = |fault: &serde_json::Value| {
+            let refused = &fault["SettingRefused"];
+            (refused["synth"].clone(), refused["setting"].clone())
+        };
+        let refused: Vec<_> = faults.iter().map(refused).collect();
+        assert_eq!(
+            refused,
+            [
+                (json!("only"), json!("rate")),
+                (json!("only"), json!("pitch"))
+            ]
+        );
     }
 
     /// The last synthesizer left is kept when its host is lost at a saved
@@ -764,7 +845,7 @@ mod tests {
     /// is better than none.
     #[test]
     fn the_last_synthesizer_lost_at_a_saved_setting_is_kept() {
-        let (id, asked, _) = started_of(&[("lost", Some("rate")), ("last", Some("rate"))]);
+        let (id, asked, ..) = started_of(&[("lost", Some("rate")), ("last", Some("rate"))], 70);
         assert_eq!(id, SynthId::new("last"));
         assert_eq!(asked, ["lost rate", "last rate"]);
     }
@@ -784,6 +865,7 @@ mod tests {
             registry,
             &SynthId::new("failing"),
             Box::new(NoStore),
+            &Faults::default(),
             &started,
         )
         .expect("the synthesizer starts");
@@ -807,7 +889,8 @@ mod tests {
             assert!(commands.send(command).is_ok(), "the thread's end is here");
         }
         let (inbox, _queue) = inbox::channel_inbox(verbatim_recording::recorder::unrecorded());
-        let ((), lines) = logged(|| synth.run(&mut lane, &NoEvents, &taken, inbox.as_ref()));
+        let ((), lines) =
+            logged(|| synth.run(&mut lane, &Faults::default(), &taken, inbox.as_ref()));
         let failed: Vec<(LineKind, &str, Option<TraceId>)> = lines
             .iter()
             .map(|line: &Line| (line.kind, line.message.as_str(), line.trace))

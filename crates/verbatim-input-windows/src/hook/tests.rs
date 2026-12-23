@@ -211,6 +211,7 @@ fn a_keys_record_is_pushed_before_its_posts() {
     state.records = Some(ring);
     let escape = KeyEvent::new(0x1B, false, true).scanned(0x01);
     let raw = crate::records::Raw {
+        message: 0x100,
         vk: 0x1B,
         scan: 0x01,
         flags: 0,
@@ -267,6 +268,7 @@ fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
     state.records = Some(ring);
     let escape = |state: &mut HookState, pressed| {
         let raw = crate::records::Raw {
+            message: 0x100,
             vk: 0x1B,
             scan: 0x01,
             flags: if pressed { 0 } else { 0x80 },

@@ -86,7 +86,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use verbatim_log::{self as log, Category};
 use verbatim_recording::hash::fnv1a;
-use verbatim_recording::line::{Json, Synth};
+use verbatim_recording::line::{Json, Recorded, Synth};
 use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
 use verbatim_model::UtteranceId;
@@ -101,7 +101,7 @@ use verbatim_speech::hosting::{
 };
 use verbatim_speech::{
     SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
-    SynthFactory, SynthId, SynthSink, SynthTiming,
+    SynthFactory, SynthId, SynthSink, SynthTiming, quiet_frames,
 };
 
 /// How long a host may stay silent while it owes the driver a message (its
@@ -148,6 +148,51 @@ struct Host {
     contained: Contained,
     /// What writes its commands and answers to the process's recording.
     lines: Carrier<carrier::Speech>,
+    life: Life,
+}
+
+/// A host's launch and end in the process's recording, the end's line written
+/// as this is dropped with it.
+struct Life {
+    lines: Carrier<carrier::Speech>,
+    synth: SynthId,
+    pid: u32,
+    /// Why it ended: its driver was let go, where nothing went wrong.
+    why: String,
+}
+
+impl Life {
+    fn begins(recorder: &'static Recorder, synth: &SynthId, pid: u32) -> Self {
+        let life = Self {
+            lines: Carrier::of(recorder),
+            synth: synth.clone(),
+            pid,
+            why: "its driver was let go".to_owned(),
+        };
+        life.line("host_started", &json!({"synth": synth, "pid": pid}));
+        life
+    }
+
+    fn line(&self, what: &str, item: &serde_json::Value) {
+        self.lines
+            .observe(|| Recorded::of(what, item).map(Observed::Speech));
+    }
+
+    /// Notes `error` as why it ends.
+    fn fails(&mut self, error: SynthError) -> SynthError {
+        self.why = error.to_string();
+        error
+    }
+}
+
+impl Drop for Life {
+    fn drop(&mut self) {
+        let Self {
+            synth, pid, why, ..
+        } = self;
+        let ended = json!({"synth": synth, "pid": pid, "why": why});
+        self.line("host_ended", &ended);
+    }
 }
 
 /// What a wait for the host brought.
@@ -274,7 +319,7 @@ impl HostedSynth {
                             %id, %refusal, "the new synthesizer host refused a setting; it keeps its own value"
                         );
                     }
-                    Err(error) => return Err(error),
+                    Err(error) => return Err(host.life.fails(error)),
                 }
             }
             self.description.values = values;
@@ -305,7 +350,9 @@ impl HostedSynth {
             Category::Synthesizers,
             synth = %self.synth, %error, "ending the synthesizer host"
         );
-        self.host = None;
+        if let Some(mut host) = self.host.take() {
+            host.life.why = error.to_string();
+        }
     }
 }
 
@@ -367,6 +414,7 @@ impl Host {
             },
         )
         .map_err(unavailable)?;
+        let life = Life::begins(recorder, synth, contained.pid);
         let mut host = Self {
             commands: EventWriter::new(to_host).map_err(unavailable)?,
             replies: EventReader::new(
@@ -381,22 +429,22 @@ impl Host {
             silent_since: Instant::now(),
             contained,
             lines: Carrier::of(recorder),
+            life,
         };
-        match host.next(None, give_up_at) {
-            Ok(Next::Message(FromHost::Ready(description))) => Ok((host, description)),
-            Ok(Next::Message(FromHost::Unavailable(reason))) => {
-                Err(SynthError::Unavailable(reason))
+        let failed = match host.next(None, give_up_at) {
+            Ok(Next::Message(FromHost::Ready(description))) => return Ok((host, description)),
+            Ok(Next::Message(FromHost::Unavailable(reason))) => reason,
+            Ok(Next::Message(message)) => {
+                format!("the synthesizer host began with {message:?}")
             }
-            Ok(Next::Message(message)) => Err(SynthError::Unavailable(format!(
-                "the synthesizer host began with {message:?}"
-            ))),
             #[expect(
                 clippy::unreachable,
                 reason = "`next` with no cancel watches no cancel, so it never answers `Cancelled`"
             )]
             Ok(Next::Cancelled) => unreachable!("no cancel is watched"),
-            Err(lost) => Err(SynthError::Unavailable(lost.error().to_string())),
-        }
+            Err(lost) => lost.error().to_string(),
+        };
+        Err(host.life.fails(SynthError::Unavailable(failed)))
     }
 
     /// Writes `message` to the host, whole, returning the shared clock's
@@ -770,8 +818,8 @@ fn write_by(
     }
 }
 
-/// What the recording keeps of a host's answer: an audio chunk's sample count, format and a hash of its
-/// samples, never its audio, and every other answer whole.
+/// What the recording keeps of a host's answer: an audio chunk's sample count, format, how many quiet frames
+/// it begins with and a hash of its samples, never its audio, and every other answer whole.
 fn answer(message: &FromHost) -> serde_json::Value {
     match message {
         FromHost::Ready(description) => json!({"ready": description}),
@@ -784,6 +832,7 @@ fn answer(message: &FromHost) -> serde_json::Value {
             "rate": format.sample_rate,
             "channels": format.channels,
             "samples": samples.len(),
+            "quiet": quiet_frames(*format, samples),
             "hash": fnv1a(samples.iter().flat_map(|sample| sample.to_le_bytes())),
         }}),
         FromHost::Mark(utterance, mark) => json!({"mark": {"utterance": utterance, "mark": mark}}),
@@ -859,13 +908,14 @@ mod tests {
     fn an_answer_keeps_a_chunks_length_and_hash_not_its_audio() {
         let format = verbatim_audio::PcmFormat::mono(std::num::NonZeroU32::new(22_050).unwrap());
         assert_eq!(
-            answer(&FromHost::Pcm(UtteranceId(4), format, vec![1, -1])),
+            answer(&FromHost::Pcm(UtteranceId(4), format, vec![1, -100, 0])),
             json!({"pcm": {
                 "utterance": 4,
                 "rate": 22_050,
                 "channels": 1,
-                "samples": 2,
-                "hash": fnv1a([1, 0, 0xff, 0xff]),
+                "samples": 3,
+                "quiet": 1,
+                "hash": fnv1a([1, 0, 0x9c, 0xff, 0, 0]),
             }})
         );
         assert_eq!(

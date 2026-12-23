@@ -791,6 +791,8 @@ pub struct KeyRecord {
     /// When it arrived at the hook, on the run's clock: for a key the
     /// machine decided, the time it was decided by.
     pub arrived: u64,
+    /// The window message the hook was given with it.
+    pub message: usize,
     /// The virtual key.
     pub vk: u32,
     /// The scan code.
