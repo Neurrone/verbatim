@@ -745,6 +745,10 @@ fn a_keys_cut_silences_what_plays() {
         before += sounded.recv_timeout(BOUND).expect("speech goes on");
     }
     rig.post(ToSpeech::KeyPressed(KeySeq::new(2)));
+    rig.until(&Heard::Ended(UtteranceId(1)));
+    // What played before speech's thread took the key, however late a busy
+    // machine let it, is no fault of the cut's.
+    let _ = sounded.try_iter().count();
     rig.say(2, "next", 2);
     rig.completed(2);
     let cut = Heard::How(UtteranceId(1), UtteranceEnding::Cancelled);

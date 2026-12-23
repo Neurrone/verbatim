@@ -28,7 +28,7 @@ use crate::scenarios::{terminal, text_box};
 /// press, then about 30 a second.
 const REPEAT_DELAY: Duration = Duration::from_millis(500);
 const REPEAT_INTERVAL: Duration = Duration::from_millis(33);
-use crate::speech::{Heard, SpeechCollector};
+use crate::speech::{Heard, SpeechCollector, playing_limit};
 
 /// What Verbatim said in a live run, in the snapshot's layout, in its
 /// artifacts.
@@ -536,9 +536,7 @@ impl Live {
     ) -> Result<Vec<Heard>, String> {
         if end == StepEnd::End {
             heard.extend(scenario.take_to_the_end()?);
-            return self
-                .keep(step, &heard, Duration::ZERO, scenario)
-                .map(|()| heard);
+            return self.keep(step, &heard, end, scenario).map(|()| heard);
         }
         heard.extend(scenario.speech().take_collected());
         loop {
@@ -555,24 +553,28 @@ impl Live {
             });
         }
         heard.extend(scenario.take_until_idle());
-        self.keep(step, &heard, scenario.speech().bound(), scenario)
-            .map(|()| heard)
+        self.keep(step, &heard, end, scenario).map(|()| heard)
     }
 
     /// Holds what was `heard` at one step to the snapshot ([`Held::step`]),
-    /// each utterance's ending waited for up to `wait`, and keeps what the
-    /// run said so far among the artifacts.
+    /// each utterance's ending waited for unless the reader has exited, and
+    /// keeps what the run said so far among the artifacts.
     fn keep(
         &mut self,
         step: &Step,
         heard: &[Heard],
-        wait: Duration,
+        end: StepEnd,
         scenario: &mut ScenarioRun,
     ) -> Result<(), String> {
         let whole: Vec<Said> = heard
             .iter()
             .map(|heard| {
-                let ending = scenario.speech().ending_of(heard, wait);
+                let speech = scenario.speech();
+                let wait = match end {
+                    StepEnd::Idle => speech.bound().saturating_add(playing_limit(&heard.text)),
+                    StepEnd::End => Duration::ZERO,
+                };
+                let ending = speech.ending_of(heard, wait);
                 said(heard, ending, scenario.speech())
             })
             .collect();

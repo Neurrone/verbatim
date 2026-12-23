@@ -68,13 +68,23 @@ pub use failure::{FailurePoint, SpeechFailure};
 
 /// How long a run waits for each expected utterance to be queued, then for each
 /// to end, and for Verbatim to become idle: a bound on a hang, not a latency
-/// expectation. A step that passes waits only for its evidence, which in every
+/// expectation. Words that play are given their own time besides
+/// (`playing_limit`). A step that passes waits only for its evidence, which in every
 /// scenario comes within a few seconds, so the bound is 20 s: a step held up
 /// by one ask that runs to its handling deadline still passes, and a hang
 /// fails sooner. Each of the rewrite's jobs runs its asks as one chain under
 /// one handling deadline from its start; a step whose application makes several chains reach
 /// their deadlines, as an MSAA step's three can, fails as a hang.
 pub const REWRITE_BOUND: Duration = Duration::from_secs(20);
+
+/// The longest `text` takes to be said, which a wait for its end allows beyond
+/// [`REWRITE_BOUND`]: speech plays in real time, and the 1,000 characters of
+/// `long_line_in_text_box` alone take 18 s of that bound's 20.
+pub(crate) fn playing_limit(text: &str) -> Duration {
+    /// Over the 18 ms that eSpeak NG takes for one at the default rate.
+    const CHARACTER: Duration = Duration::from_millis(25);
+    CHARACTER.saturating_mul(u32::try_from(text.chars().count()).unwrap_or(u32::MAX))
+}
 
 // The rewrite's waits hold one chain of asks that runs to its deadline.
 const _: () = assert!(REWRITE_BOUND.as_micros() > verbatim_model::HANDLING_DEADLINE.as_micros());
