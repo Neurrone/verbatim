@@ -1,5 +1,6 @@
 //! A queue whose every item is one packet posted to an I/O completion
-//! port: how verbatim.exe's reducer takes its inputs.
+//! port, which files can join too: how verbatim.exe's reducer takes its
+//! inputs.
 //!
 //! Any thread posts an item with [`Poster::send`], one
 //! `PostQueuedCompletionStatus` that never waits, the item boxed and its
@@ -11,15 +12,22 @@
 //! thread takes up to 64 packets per wait, so a burst costs it one system
 //! call, not one per item.
 //!
+//! A file that joins the port ([`PortQueue::associate`]) has its operations'
+//! completions handed out in that same order, as [`Received::Io`]. A
+//! [`PortReader`](crate::transport::PortReader) reads one with `take_one`
+//! and `read_on`, so that an item is never behind more than one read a file.
+//!
 //! The module's rule for its `unsafe` code: a packet carrying an item is
-//! made only by [`Poster::send`], from a box it gives up, on a port no
-//! other code posts to, and each such packet is taken off the port exactly
+//! made only by [`Poster::send`], from a box it gives up; no other code can
+//! post to the port or join a file to it, so no file and no file's wake has
+//! an item's key; and each such packet is taken off the port exactly
 //! once, by [`PortQueue`] or, for those left when everything is dropped, by
 //! the queue's own drop, which turns it back into the box.
 
 use std::collections::VecDeque;
 use std::io;
 use std::marker::PhantomData;
+use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -27,7 +35,7 @@ use std::time::{Duration, Instant};
 use verbatim_log::{self as log, Category};
 use windows::Win32::System::IO::{OVERLAPPED, PostQueuedCompletionStatus};
 
-use crate::overlapped::{Completions, Port};
+use crate::overlapped::{Completion, Completions, Port, PortFile};
 
 /// The key of a packet carrying an item.
 const ITEM_KEY: usize = 1;
@@ -35,21 +43,30 @@ const ITEM_KEY: usize = 1;
 /// The key of the packet the last [`Poster`] posts as it is dropped.
 const CLOSED_KEY: usize = 2;
 
+/// The key of the first file associated, above the queue's own.
+const FIRST_FILE_KEY: usize = 3;
+
 /// How many packets one wait takes at most.
 const TAKEN_PER_WAIT: usize = 64;
 
 /// What a wait with a timeout ([`PortQueue::recv_timeout`]) came to.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Received<T> {
     /// The next item.
     Item(T),
-    /// The time ran out with no item; posters remain, so more may come.
+    /// A completion of an operation on one of the queue's files, or the wake
+    /// its reader posted ([`PortReader::read_on`]), under the file's key.
+    ///
+    /// [`PortReader::read_on`]: crate::transport::PortReader::read_on
+    Io(Completion),
+    /// The time ran out with nothing taken; posters remain, so more may come.
     /// A system wait can end up to a clock tick before the deadline
     /// measured by [`Instant`], so a caller with a deadline of its own
     /// checks it rather than taking this to mean the deadline has passed.
     TimedOut,
     /// Every [`Poster`] has gone and every item has been taken, or the
-    /// port can no longer be waited on: nothing more will come.
+    /// port can no longer be waited on: nothing more will come. An operation
+    /// on a file still in flight is not waited for.
     Closed,
 }
 
@@ -161,16 +178,25 @@ impl<T: Send + 'static> Poster<T> {
 pub struct PortQueue<T> {
     shared: Arc<Shared<T>>,
     completions: Completions,
-    /// Items taken off the port and not yet handed out, in order.
-    ready: VecDeque<T>,
+    /// What was taken off the port and not yet handed out, in order.
+    ready: VecDeque<Taken<T>>,
+    /// The key the next associated file takes; never used twice.
+    next_key: usize,
     /// Every poster has gone, and every item before the end was taken.
     closed: bool,
 }
 
+/// A packet taken off the port and not yet handed out.
+enum Taken<T> {
+    Item(T),
+    Io(Completion),
+}
+
 // SAFETY: the taker owns its room for completions outright; the pointers
 // in it are the items of packets already taken into `ready`, never read
-// again, so moving the taker to another thread moves nothing shared but
-// the `T`s, which are `Send`.
+// again, and those of a file's completions, there and in `ready`, are only
+// ever compared, so moving the taker to another thread moves nothing shared
+// but the `T`s, which are `Send`.
 unsafe impl<T: Send> Send for PortQueue<T> {}
 
 impl<T> Drop for PortQueue<T> {
@@ -206,43 +232,88 @@ pub fn port_queue<T: Send>() -> io::Result<(Poster<T>, PortQueue<T>)> {
             shared,
             completions: Completions::with_capacity(TAKEN_PER_WAIT),
             ready: VecDeque::new(),
+            next_key: FIRST_FILE_KEY,
             closed: false,
         },
     ))
 }
 
 impl<T: Send> PortQueue<T> {
-    /// The next item, waiting for one as long as it takes; `None` once
-    /// every [`Poster`] has gone and every item has been taken.
-    pub fn recv(&mut self) -> Option<T> {
-        match self.next(None) {
-            Received::Item(item) => Some(item),
-            Received::TimedOut | Received::Closed => None,
-        }
+    /// Associates `file`, opened for overlapped I/O, with the queue's port,
+    /// under a key no other file of this queue has had: its completions are
+    /// handed out by [`recv_timeout`](Self::recv_timeout), in the order the
+    /// port received them and the items.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the association fails; the file is dropped.
+    pub fn associate(&mut self, file: OwnedHandle) -> io::Result<PortFile> {
+        let key = self.next_key;
+        self.next_key = key
+            .checked_add(1)
+            .ok_or_else(|| io::Error::other("every port key has been given"))?;
+        self.shared.port.associate(file, key)
     }
 
-    /// The next item, waiting up to `timeout` for one, or what ended the
-    /// wait without one: the time running out, which leaves the queue open,
-    /// or the queue's end.
+    /// Posts a wake under `file`'s key, behind everything posted before it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error if the port refuses it, or if the key is none this
+    /// queue gave a file: another port's file may have the key of an item,
+    /// whose packet carries a box (the module's rule).
+    pub(crate) fn wake(&self, file: &PortFile) -> io::Result<()> {
+        if !(FIRST_FILE_KEY..self.next_key).contains(&file.key()) {
+            return Err(io::Error::other("a wake for a file of another port"));
+        }
+        self.shared.port.post(file.key())
+    }
+
+    /// The next item, waiting for one as long as it takes; `None` once
+    /// every [`Poster`] has gone and every item has been taken. For a queue
+    /// with no files: a file's completion is passed over as a defect.
+    pub fn recv(&mut self) -> Option<T> {
+        self.next_item(None)
+    }
+
+    /// The next item or file's completion, waiting up to `timeout` for one,
+    /// or what ended the wait without one: the time running out, which
+    /// leaves the queue open, or the queue's end.
     pub fn recv_timeout(&mut self, timeout: Duration) -> Received<T> {
         // A timeout too long to be a time waits for ever.
         self.next(Instant::now().checked_add(timeout))
     }
 
     /// The next item if one is already on the port, without waiting: a
-    /// zero-timeout dequeue.
+    /// zero-timeout dequeue. For a queue with no files, as
+    /// [`recv`](Self::recv) is.
     pub fn try_recv(&mut self) -> Option<T> {
-        match self.next(Some(Instant::now())) {
-            Received::Item(item) => Some(item),
-            Received::TimedOut | Received::Closed => None,
+        self.next_item(Some(Instant::now()))
+    }
+
+    /// The next item of a queue with no files, waiting until `deadline`, or
+    /// for ever when `None`.
+    fn next_item(&mut self, deadline: Option<Instant>) -> Option<T> {
+        loop {
+            match self.next(deadline) {
+                Received::Item(item) => return Some(item),
+                Received::Io(completion) => log::defect!(
+                    Category::Processes,
+                    key = completion.key,
+                    "a file's completion came to a wait for items alone"
+                ),
+                Received::TimedOut | Received::Closed => return None,
+            }
         }
     }
 
-    /// The next item, waiting until `deadline`, or for ever when `None`.
+    /// The next item or completion, waiting until `deadline`, or for ever when `None`.
     fn next(&mut self, deadline: Option<Instant>) -> Received<T> {
         loop {
-            if let Some(item) = self.ready.pop_front() {
-                return Received::Item(item);
+            match self.ready.pop_front() {
+                Some(Taken::Item(item)) => return Received::Item(item),
+                Some(Taken::Io(completion)) => return Received::Io(completion),
+                None => {}
             }
             if self.closed {
                 return Received::Closed;
@@ -263,7 +334,7 @@ impl<T: Send> PortQueue<T> {
         }
     }
 
-    /// Moves the items the last wait took into `ready`, in order.
+    /// Moves the items and completions the last wait took into `ready`, in order.
     fn take_completions(&mut self) {
         for completion in self.completions.iter() {
             match completion.key {
@@ -271,16 +342,20 @@ impl<T: Send> PortQueue<T> {
                     // SAFETY: an item packet's pointer is a box `send` gave
                     // up, taken off the port this once (the module's rule).
                     let item = unsafe { Box::from_raw(completion.pointer().cast::<T>()) };
-                    self.ready.push_back(*item);
+                    self.ready.push_back(Taken::Item(*item));
                 }
                 CLOSED_KEY if self.shared.posters.load(Ordering::SeqCst) == 0 => {
                     self.closed = true;
                 }
+                FIRST_FILE_KEY.. => self.ready.push_back(Taken::Io(completion)),
                 _ => {}
             }
         }
     }
 }
+
+#[cfg(test)]
+mod file_tests;
 
 #[cfg(test)]
 mod tests {
@@ -301,7 +376,7 @@ mod tests {
         let taken: Vec<String> = (0..3)
             .map(|_| match queue.recv_timeout(BOUND) {
                 Received::Item(item) => item,
-                other @ (Received::TimedOut | Received::Closed) => {
+                other @ (Received::Io(_) | Received::TimedOut | Received::Closed) => {
                     panic!("no item came: {other:?}")
                 }
             })
@@ -324,9 +399,15 @@ mod tests {
     #[test]
     fn a_wait_that_runs_out_is_told_from_the_queue_ending() {
         let (poster, mut queue) = port_queue::<u32>().expect("a queue");
-        assert_eq!(queue.recv_timeout(Duration::ZERO), Received::TimedOut);
+        assert!(matches!(
+            queue.recv_timeout(Duration::ZERO),
+            Received::TimedOut
+        ));
         drop(poster);
-        assert_eq!(queue.recv_timeout(Duration::ZERO), Received::Closed);
+        assert!(matches!(
+            queue.recv_timeout(Duration::ZERO),
+            Received::Closed
+        ));
     }
 
     #[test]

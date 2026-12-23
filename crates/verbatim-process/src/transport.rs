@@ -44,7 +44,7 @@ pub use frame::{
     EVENT_PIPE_BUFFER, MAX_FRAME_BYTES, OwnedFrame, Parts, put_frame, put_frame_with_raw,
     read_frame,
 };
-pub use port_reader::{PortReader, Reading};
+pub use port_reader::{PortReader, Reading, Took};
 pub use sender::{Backlog, SendError, Sender};
 
 #[cfg(test)]

@@ -7,9 +7,9 @@ use std::sync::Arc;
 use verbatim_log::{self as log, Category};
 
 use super::frame::Parts;
-use super::port_reader::{ReadSlot, frame_bounds, reading_ended, take_whole_frames};
+use super::port_reader::{frame_bounds, reading_ended, take_whole_frames};
 use crate::event::Event;
-use crate::overlapped::{EventFile, InFlight, PipeIo, Started, Writes};
+use crate::overlapped::{EventFile, InFlight, PipeIo, Reads, Started, Writes};
 
 /// An overlapped end read by a thread that waits on its event together
 /// with other events ([`crate::event::wait_any`]), one read in flight, each
@@ -28,11 +28,21 @@ use crate::overlapped::{EventFile, InFlight, PipeIo, Started, Writes};
 /// what lets a small pipe pace its writer.
 pub struct EventReader {
     file: EventFile,
-    slot: ReadSlot<EventFile>,
+    slot: ReadSlot,
     read_size: usize,
     /// Bytes read and not yet handed out: the start of a frame whose rest
     /// has not arrived.
     pending: Vec<u8>,
+}
+
+/// An [`EventReader`]'s one slot, by what it is doing.
+enum ReadSlot {
+    /// No read in flight.
+    Idle(PipeIo),
+    /// A read in flight.
+    Reading(InFlight<EventFile, Reads>),
+    /// The reading ended: the slot is dropped, and nothing more is read.
+    Ended,
 }
 
 /// What became of an [`EventReader`] in a call to

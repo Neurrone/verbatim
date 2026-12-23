@@ -46,7 +46,7 @@
 //! - Pipes have no name: a named pipe would need a descriptor, a label, the first-instance flag and a rule for the moment before the child opens its end, in which another process of the same user could connect first.
 //! - Both ends are overlapped and none is wrapped in a `std::fs::File`, which aborts on an overlapped handle; a buffer is always asked for, since a zero buffer makes every write wait for its reader.
 //! - A frame is written with one write and at most one write is in flight per pipe, so a frame never costs its reader a second wake and frames never interleave; a started frame is never cancelled, and a child never exits with a write in flight, since a frame cut part-way would make every later frame on a byte-mode pipe misread.
-//! - An operation on a port-served end that completes at once is handled where it was issued, so it costs no wake.
+//! - An operation on a port-served end that completes at once is handled where it was issued, so it costs no wake; `PortReader::read_on` alone posts one for it, so that what waits on a `PortQueue` goes first.
 //! - A thread that only moves messages, microseconds per wake, runs at `Highest` (`scheduling`), since a thread made ready at normal priority waits out a running normal-priority thread's quantum.
 //! - A launch's log folder keeps the newest ten launches and any older one still running; each child appends to one file named for it, so a crashed child and its replacement share it.
 
