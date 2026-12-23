@@ -246,14 +246,14 @@ pub enum Unwritten {
         /// The frame's place.
         at: PipePlace,
         /// Why.
-        error: IoFailure,
+        error: Box<IoFailure>,
     },
     /// A write in flight, or one queued behind it, failed as it completed,
     /// a wake of the main thread of its own: no frame from the one in
     /// flight on was written.
     Completing {
         /// Why.
-        error: IoFailure,
+        error: Box<IoFailure>,
     },
 }
 

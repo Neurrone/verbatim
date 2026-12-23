@@ -356,11 +356,7 @@ fn print_marker(placed: &PlacedMarker, out: &mut dyn Write) -> Result<(), LoadDb
 pub fn print_lines(path: &Path, out: &mut dyn Write) -> Result<(), LoadDbError> {
     let db = open(path)?;
     let mut query = db.prepare("SELECT * FROM lines")?;
-    let names: Vec<String> = query
-        .column_names()
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let names: Vec<String> = query.column_names().map(str::to_owned).collect();
     let mut rows = query.query([])?;
     let mut markers = markers_in(&db)?.into_iter().peekable();
     while let Some(row) = rows.next()? {

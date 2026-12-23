@@ -154,7 +154,7 @@ fn a_write_that_failed_as_it_was_made_stops_the_reader_there() {
         memory.recorder.pipe_send(FIRST);
         memory.recorder.unwritten(Unwritten::Sending {
             at: FIRST,
-            error: IoFailure::of(&closed()),
+            error: Box::new(IoFailure::of(&closed())),
         });
     });
     let mut bench = bench(&world);
@@ -233,7 +233,7 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
         lines,
     } = world_of(|memory| {
         memory.recorder.unwritten(Unwritten::Completing {
-            error: IoFailure::of(&closed()),
+            error: Box::new(IoFailure::of(&closed())),
         });
     });
     let (mut reader, _) = Reader::start(
@@ -247,7 +247,7 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
     .unwrap();
     assert!(!reader.ended());
     let completing = Kind::Unwritten(Unwritten::Completing {
-        error: IoFailure::of(&closed()),
+        error: Box::new(IoFailure::of(&closed())),
     });
     let written = reader.main((thread, *lines.last().unwrap()), &completing);
     assert!(written.is_empty(), "{written:?}");
@@ -262,7 +262,7 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
 /// that made it.
 #[test]
 fn only_a_write_failed_as_it_completed_begins_a_turn() {
-    let error = IoFailure::of(&closed());
+    let error = Box::new(IoFailure::of(&closed()));
     let completing = Kind::Unwritten(Unwritten::Completing {
         error: error.clone(),
     });
@@ -281,7 +281,7 @@ fn a_failed_write_the_replay_never_made_is_a_miss() {
             recorder.pipe_send(FIRST);
             recorder.unwritten(Unwritten::Sending {
                 at: FIRST,
-                error: IoFailure::of(&closed()),
+                error: Box::new(IoFailure::of(&closed())),
             });
         };
         let main = std::thread::Builder::new().name(verbatim_recording::threads::MAIN.to_owned());

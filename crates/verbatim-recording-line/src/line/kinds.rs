@@ -9,7 +9,8 @@ use super::{
     Release, Returned, Sent, Stopped, Synth, Take, ThreadStart, Typed, Unwritten, VERSION,
 };
 
-/// Declares [`Kind`] from its list. Two entries of one name, or of one key, are an
+/// Declares [`Kind`] from its list. A large content of a rare kind is boxed, since a
+/// loaded recording holds every line at the size of the largest. Two entries of one name, or of one key, are an
 /// arm that is never reached, which the compiler names.
 macro_rules! kinds {
     ($($(#[$doc:meta])* $kind:ident($content:ty) = $name:literal, $key:literal;)+) => {
@@ -83,7 +84,7 @@ macro_rules! kinds {
 
 kinds! {
     /// The process's start: its log's first line after the header.
-    Process(ProcessStart) = "process", "pr";
+    Process(Box<ProcessStart>) = "process", "pr";
     /// A thread's first line.
     Thread(ThreadStart) = "thread", "th";
     /// A call across Verbatim's boundary, written before it is made.
@@ -101,7 +102,7 @@ kinds! {
     /// A clock read a reducer is given.
     Clock(Clock) = "clock", "ck";
     /// A panic.
-    Panic(Panic) = "panic", "pn";
+    Panic(Box<Panic>) = "panic", "pn";
     /// Lines lost.
     Gap(Gap) = "gap", "gp";
     /// Recording stopped.

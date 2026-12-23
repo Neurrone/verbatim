@@ -36,7 +36,9 @@ fn rows(db: &Connection, sql: &str) -> Vec<String> {
         let values = (0..columns).map(|at| match row.get_ref(at).unwrap() {
             rusqlite::types::ValueRef::Integer(value) => value.to_string(),
             rusqlite::types::ValueRef::Text(text) => String::from_utf8_lossy(text).into_owned(),
-            _ => "null".to_owned(),
+            rusqlite::types::ValueRef::Null
+            | rusqlite::types::ValueRef::Real(_)
+            | rusqlite::types::ValueRef::Blob(_) => "null".to_owned(),
         });
         Ok(values.collect::<Vec<_>>().join(", "))
     };

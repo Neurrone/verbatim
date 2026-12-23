@@ -90,12 +90,12 @@ fn every_kind_reads_back_as_written() {
         place: NonZeroU32::new(3).unwrap(),
     };
     let kinds = vec![
-        Kind::Process(ProcessStart {
+        Kind::Process(Box::new(ProcessStart {
             pid: NonZeroU32::new(812).unwrap(),
             image: Utf16::from(r"C:\v\core.exe"),
             created: 133_800_000_000_000_000,
             start: verbatim_windows_calls::start::Start::Unreplayed,
-        }),
+        })),
         Kind::Thread(ThreadStart {
             name: Some("core".to_owned()),
             role: ThreadRole::Named("reducer".to_owned()),
@@ -147,16 +147,18 @@ fn every_kind_reads_back_as_written() {
         Kind::Clock(Clock { us: 99 }),
         Kind::Unwritten(Unwritten::Sending {
             at: pipe,
-            error: IoFailure::of(&std::io::Error::from(std::io::ErrorKind::BrokenPipe)),
+            error: Box::new(IoFailure::of(&std::io::Error::from(
+                std::io::ErrorKind::BrokenPipe,
+            ))),
         }),
         Kind::Unwritten(Unwritten::Completing {
-            error: IoFailure {
+            error: Box::new(IoFailure {
                 kind: "BrokenPipe".to_owned(),
                 code: Some(232),
                 text: "The pipe is being closed.".to_owned(),
-            },
+            }),
         }),
-        Kind::Panic(Panic {
+        Kind::Panic(Box::new(Panic {
             message: "boom".to_owned(),
             location: "a.rs:1:1".to_owned(),
             catch: PanicCatch::Caught {
@@ -164,7 +166,7 @@ fn every_kind_reads_back_as_written() {
             },
             backtrace: Backtrace::NotCaptured,
             input: NonZeroU64::new(7),
-        }),
+        })),
         Kind::Gap(Gap {
             lost: NonZeroU64::new(2).unwrap(),
         }),
@@ -392,4 +394,11 @@ fn a_line_made_before_its_time_reads_as_one_written_with_it() {
         sealed.contains(r#","h":"finalizer","t":5,"ct":{}}"#),
         "{sealed}"
     );
+}
+
+/// A line stays small in memory, since a loaded recording holds every one: a kind that
+/// makes it larger is boxed, or this figure is raised on purpose.
+#[test]
+fn a_line_stays_small_in_memory() {
+    assert_eq!(size_of::<Line>(), 128);
 }

@@ -13,3 +13,6 @@ say_all_in_notepad: needs say-all's commands (docs/roadmap/review.md)
 say_all_stopped: needs say-all's commands (docs/roadmap/review.md)
 terminal_in_use: needs the terminals (docs/roadmap/terminals.md)
 terminal_output: needs the terminals (docs/roadmap/terminals.md)
+#
+# New, to be recorded with the others in the format's version 1:
+capital_letter: its first live run, NVDA run and recording are still to be made

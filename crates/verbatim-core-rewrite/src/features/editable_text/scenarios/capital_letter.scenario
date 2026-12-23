@@ -1,0 +1,13 @@
+# The caret moved onto a capital letter and off it, in the Windows Forms text
+# box: the capital is said raised in pitch, and what follows it is not.
+fixture text-box text="a Bc"
+
+body
+press end
+  until caret 4
+press leftarrow
+  until caret 3
+press leftarrow
+  until caret 2
+press leftarrow
+  until caret 1

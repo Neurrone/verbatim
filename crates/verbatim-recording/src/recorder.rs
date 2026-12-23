@@ -268,7 +268,7 @@ impl Writes for Recorder {
 
     fn failed(&self, error: &std::io::Error, _: Only) {
         if let Self::On(log) = self {
-            let error = IoFailure::of(error);
+            let error = Box::new(IoFailure::of(error));
             log.write(&Kind::Unwritten(Unwritten::Completing { error }));
         }
     }
@@ -387,12 +387,12 @@ impl Recorder {
         // once it has written.
         let encoded = stored.and_then(|start| {
             let header = header_text(header).map_err(|error| error.to_string())?;
-            let process = Kind::Process(ProcessStart {
+            let process = Kind::Process(Box::new(ProcessStart {
                 pid,
                 image,
                 created,
                 start,
-            })
+            }))
             .content()
             .map_err(|error| error.to_string())?;
             let thread = Kind::Thread(starting.clone())
@@ -691,7 +691,7 @@ impl Recorder {
     /// with `error`.
     fn write_unwritten(&self, at: PipePlace, error: &std::io::Error) {
         if let Self::On(log) = self {
-            let error = IoFailure::of(error);
+            let error = Box::new(IoFailure::of(error));
             log.write(&Kind::Unwritten(Unwritten::Sending { at, error }));
         }
     }
@@ -745,13 +745,13 @@ impl Recorder {
         // The thread's last input line, the one its unfinished turn began
         // at, which a ring copies into a panic slot.
         let input = log.last_input();
-        let kind = Kind::Panic(Panic {
+        let kind = Kind::Panic(Box::new(Panic {
             message: message.to_owned(),
             location: location.to_owned(),
             catch,
             backtrace,
             input: input.map(|line| line.n),
-        });
+        }));
         let mut line = log.ready(&kind);
         let held = match waits {
             Waits::ForTheLock => Some(log.lock()),

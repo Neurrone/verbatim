@@ -237,7 +237,7 @@ fn finalizer(p: LogId, kind: Kind) -> Line {
 
 fn opening(p: LogId) -> Vec<Line> {
     vec![
-        line(p, 1, 0, Kind::Process(process_start())),
+        line(p, 1, 0, Kind::Process(Box::new(process_start()))),
         line(p, 1, 0, Kind::Thread(main_thread())),
     ]
 }

@@ -166,13 +166,16 @@ fn the_loader_refuses_lines_out_of_their_place() {
     foreign.push(clock_line(other, 1));
     assert!(refused(core, &foreign).contains("a line of outpost-52-1"));
 
-    let second = opened_with(core, vec![line(core, 1, 1, Kind::Process(process_start()))]);
+    let second = opened_with(
+        core,
+        vec![line(core, 1, 1, Kind::Process(Box::new(process_start())))],
+    );
     assert!(refused(core, &second).contains("a second process line"));
 
     let headless = vec![thread_line(core, 1)];
     assert!(refused(core, &headless).contains("does not begin with its process line"));
 
-    let not_first = vec![line(core, 2, 0, Kind::Process(process_start()))];
+    let not_first = vec![line(core, 2, 0, Kind::Process(Box::new(process_start())))];
     assert!(refused(core, &not_first).contains("not its first thread's"));
 
     let after_end = opened_with(

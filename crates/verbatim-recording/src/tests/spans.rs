@@ -376,7 +376,7 @@ fn an_ask_behind_the_registration_threads_panic_loads() {
         name: Some(crate::threads::REGISTRATIONS.to_owned()),
         ..main_thread()
     };
-    let panicked = Kind::Panic(crate::line::Panic {
+    let panicked = Kind::Panic(Box::new(crate::line::Panic {
         message: "on purpose".to_owned(),
         location: "here".to_owned(),
         catch: PanicCatch::Caught {
@@ -384,7 +384,7 @@ fn an_ask_behind_the_registration_threads_panic_loads() {
         },
         backtrace: Backtrace::NotCaptured,
         input: NonZeroU64::new(4),
-    });
+    }));
     loads(&opened_with(
         READER,
         vec![
