@@ -6,6 +6,10 @@
 //! (`verbatim_scenario_replay::alone`) and judges that the replay goes past
 //! the panic with no miss and no departure but the reader's end where the
 //! panic ended it, writing Core what the live reader wrote.
+//!
+//! The focus a case needs is a window of the child's own, whose element the
+//! child gives the listener's registered handler inside
+//! `AddFocusChangedEventHandler` ([`focus`]).
 
 use std::io::{BufReader, Read as _, Write as _};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -40,9 +44,12 @@ use verbatim_scenario_replay::alone::{ReaderReplayed, replay_reader};
 use verbatim_scenario_replay::recording::Process;
 use verbatim_scenario_replay::whole::{Listed, check};
 
+use self::focus::{Heard, told_focus};
 use super::{Shell, Started};
 use crate::reader::platform::Element;
 use crate::reader::worker::cancel::WorkerThread;
+
+pub(crate) mod focus;
 
 /// Set in a child to the case it runs.
 const CHILD: &str = "VERBATIM_TEST_CONTAINED_CHILD";
@@ -76,7 +83,8 @@ enum Case {
     /// No fault: Core asks a ping, and closes its end once it has read the
     /// focus's event.
     Plain,
-    /// The focus handler's invocation panics: Core asks a ping once it has.
+    /// The focus handler's first invocation panics: Core asks a ping once it
+    /// has, and closes its end once it has read a later focus's event.
     Callback,
     /// No fault: Core asks a read, and closes its end once it is answered.
     Read,
@@ -407,6 +415,7 @@ fn play_core(
 fn child(case: Case, folder: &Path) -> ! {
     verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
     let recorder = install_recorder(folder);
+    focus::make_own_window();
     let armed = match case {
         Case::Plain | Case::Read => None,
         // The root starts the plain reads' worker, 0, then the focus's
@@ -464,7 +473,7 @@ fn child(case: Case, folder: &Path) -> ! {
         }
         Case::Callback => Pacing {
             after: armed,
-            until_focus: false,
+            until_focus: true,
             exits: false,
         },
         Case::Job
@@ -598,12 +607,8 @@ struct Ran {
     read: Vec<serde_json::Value>,
     /// The child's exit code.
     code: Option<u32>,
-    /// How many callbacks the log holds delivered inside a call.
-    inside: usize,
-    /// How many callbacks the log holds, the child's end, what Core read and
-    /// the child's error output. They tell apart a registration that failed, a
-    /// focus that never came and one delivered outside the call.
-    heard: String,
+    /// The focuses its handler heard.
+    heard: Heard,
     /// How many `panic` lines the log holds.
     panics: usize,
 }
@@ -689,15 +694,7 @@ fn run(case: Case, test: &str) -> Ran {
     let recorded = record(case, test);
     let indexed = Process::of(recorded.log());
     let count = |is: fn(&Kind) -> bool| indexed.lines.iter().filter(|line| is(&line.kind)).count();
-    let inside =
-        count(|kind| matches!(kind, Kind::Delivered(delivered) if delivered.inside.is_some()));
-    let heard = count(|kind| matches!(kind, Kind::Delivered(_)));
-    let heard = format!(
-        "{heard} callbacks delivered, ended {:?}, Core read {:?}\n{}",
-        recorded.code.map(ReaderEnd::of_code),
-        recorded.read,
-        recorded.stderr
-    );
+    let heard = Heard::of(&indexed, &recorded);
     let panics = count(|kind| matches!(kind, Kind::Panic(_)));
     if panics == 1 {
         stops_at_its_panic(&recorded);
@@ -707,7 +704,6 @@ fn run(case: Case, test: &str) -> Ran {
         checked: recorded.checked(),
         read: recorded.read,
         code: recorded.code,
-        inside,
         heard,
         panics,
     }
@@ -720,15 +716,6 @@ fn answers(read: &[serde_json::Value]) -> Vec<String> {
         .filter_map(|message| message.get("Answer"))
         .map(ToString::to_string)
         .collect()
-}
-
-/// Whether Core read the focus's event.
-fn told_focus(read: &[serde_json::Value]) -> bool {
-    read.iter().any(|message| {
-        message
-            .get("Event")
-            .is_some_and(|event| event.get("UiaFocus").is_some())
-    })
 }
 
 /// The replay missed nothing and departed from nothing, wrote Core what the
@@ -750,22 +737,18 @@ fn went_past(ran: &Ran, past: Option<&str>) {
     assert_eq!(checked.notes, judge.notes);
 }
 
-/// UI Automation calls the focus handler with the focus as the listener
-/// registers it, on the registering thread inside
-/// `AddFocusChangedEventHandler`; the replay delivers it inside that call,
-/// so the registration's turn goes on whole, each later registration is
-/// answered, and the focus's event reaches Core as it did live.
+/// The focus handler is called as the listener registers it, on the
+/// registering thread inside `AddFocusChangedEventHandler`; the replay
+/// delivers it inside that call, so the registration's turn goes on whole,
+/// each later registration is answered, and the focus's event reaches Core as
+/// it did live.
 #[test]
 fn a_callback_delivered_inside_its_registration_call_replays_inside_it() {
     let ran = run(
         Case::Plain,
         "reader::shell::contained::a_callback_delivered_inside_its_registration_call_replays_inside_it",
     );
-    assert!(
-        ran.inside >= 1,
-        "the focus was not delivered inside its registration: {}",
-        ran.heard
-    );
+    ran.heard.inside();
     went_past(&ran, None);
     assert!(told_focus(&ran.read), "{:?}", ran.read);
     let answered = answers(&ran.read);
@@ -945,21 +928,23 @@ fn a_panic_in_the_clean_end_is_not_taken_for_the_last_turns() {
 
 /// The focus handler's panic, inside the listener's registration call,
 /// drops the focus's event in the replay as it did live, taking its event
-/// number, and the reader goes on: Core's ping is answered.
+/// number, and the reader goes on: Core's ping is answered, and the next
+/// focus's event reaches Core.
 #[test]
 fn a_contained_callback_panic_replays_past_it() {
     let ran = run(
         Case::Callback,
         "reader::shell::contained::a_contained_callback_panic_replays_past_it",
     );
-    assert!(
-        ran.inside >= 1,
-        "the focus was not delivered inside its registration: {}",
-        ran.heard
-    );
+    let panicked = ran.heard.inside();
     assert_eq!(ran.panics, 1);
     went_past(&ran, None);
-    assert!(!told_focus(&ran.read), "{:?}", ran.read);
+    let told = focus::told(&ran.read);
+    assert!(
+        !told.is_empty() && !told.contains(&panicked),
+        "{panicked} panicked: {:?}",
+        ran.read
+    );
     let answered = answers(&ran.read);
     assert_eq!(answered.len(), 1, "{:?}", ran.read);
     assert!(answered[0].contains("Pong"), "{:?}", ran.read);

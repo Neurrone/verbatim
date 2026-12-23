@@ -26,6 +26,19 @@ pub struct HandlerGroup(IUIAutomationEventHandlerGroup);
 #[derive(Clone, Debug)]
 pub struct FocusHandle(IUIAutomationFocusChangedEventHandler);
 
+impl FocusHandle {
+    /// Calls the handler with `sender` on this thread, a panic in it caught,
+    /// for a test that gives it a focus as UI Automation would. Local.
+    ///
+    /// # Errors
+    ///
+    /// The call's error the handler gives.
+    pub fn call(&self, sender: &ById) -> Call<()> {
+        // SAFETY: a live handler of this process, given a live element.
+        unsafe { self.0.HandleFocusChangedEvent(sender.element()) }.called()
+    }
+}
+
 impl Uia {
     /// `CreateEventHandlerGroup`. Local.
     ///

@@ -549,11 +549,14 @@ impl UiaEventApi for Live {
                 sink.deliver(made);
             }
         });
-        code(
-            self.uia
-                .add_focus_handler(&request.0, callback, logged(Route::Desktop))
-                .map(Focus),
-        )
+        let added = self
+            .uia
+            .add_focus_handler(&request.0, callback, logged(Route::Desktop));
+        #[cfg(test)]
+        if let Ok(focus) = &added {
+            crate::reader::shell::contained::focus::focus_own_window(&self.uia, &request.0, focus);
+        }
+        code(added.map(Focus))
     }
 
     fn remove_focus_handler(&mut self, focus: &Focus) -> Result<Result<(), i32>, Infallible> {
