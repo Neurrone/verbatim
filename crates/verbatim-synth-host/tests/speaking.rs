@@ -146,7 +146,7 @@ impl SynthDriver for Scripted {
                 }
                 "wait" => self.0.wait(),
                 // Three seconds, more than one read of its pipe holds.
-                "drone" if sink.push_pcm(format, &[1_000; 66_150]).is_break() => break,
+                "drone" if sink.push_pcm(format, &vec![1_000; 66_150]).is_break() => break,
                 "crash-when-idle" => {
                     let told = Arc::clone(&self.0);
                     std::thread::spawn(move || {

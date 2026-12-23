@@ -193,6 +193,10 @@ crates/verbatim-scenario-replay/src/reader.rs 1
 # reason: a replayed hook's sink, which the world keeps, names the world,
 # weakly, to read its answers there, and adds no state.
 crates/verbatim-scenario-replay/src/reader/hooks.rs 1
+# reason: Core's process's recorded lines, which speech's replayed thread
+# holds what it makes against while the scheduler places its turns and Core's
+# in the same record: the one process's, held once, reached from both.
+crates/verbatim-scenario-replay/src/speech.rs 1
 # reason: the one list of misses and departures, which every process's
 # answers add to as the replay runs; it is read once, at the end. And
 # `Turns`, the replayed APIs' source, the handle on a process's recorded

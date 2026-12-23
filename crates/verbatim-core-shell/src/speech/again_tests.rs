@@ -278,7 +278,7 @@ fn what_speech_told_core_on_either_side_of_its_part_has_one_source() {
     });
     let (before, after): (Vec<_>, Vec<_>) = ends.map(|line| line.n).partition(|n| *n < own.n);
     assert!(before.iter().any(|n| *n > root.n), "{before:?}");
-    assert!(!after.is_empty());
+    assert_ne!(after, Vec::new());
     let whole: Vec<_> = before.iter().chain(&after).copied().collect();
     assert_eq!(again(log.clone(), false).told, whole);
     assert_eq!(again(log.clone(), true).told, after);
