@@ -600,6 +600,10 @@ struct Ran {
     code: Option<u32>,
     /// How many callbacks the log holds delivered inside a call.
     inside: usize,
+    /// How many callbacks the log holds, the child's end, what Core read and
+    /// the child's error output. They tell apart a registration that failed, a
+    /// focus that never came and one delivered outside the call.
+    heard: String,
     /// How many `panic` lines the log holds.
     panics: usize,
 }
@@ -687,6 +691,13 @@ fn run(case: Case, test: &str) -> Ran {
     let count = |is: fn(&Kind) -> bool| indexed.lines.iter().filter(|line| is(&line.kind)).count();
     let inside =
         count(|kind| matches!(kind, Kind::Delivered(delivered) if delivered.inside.is_some()));
+    let heard = count(|kind| matches!(kind, Kind::Delivered(_)));
+    let heard = format!(
+        "{heard} callbacks delivered, ended {:?}, Core read {:?}\n{}",
+        recorded.code.map(ReaderEnd::of_code),
+        recorded.read,
+        recorded.stderr
+    );
     let panics = count(|kind| matches!(kind, Kind::Panic(_)));
     if panics == 1 {
         stops_at_its_panic(&recorded);
@@ -697,6 +708,7 @@ fn run(case: Case, test: &str) -> Ran {
         read: recorded.read,
         code: recorded.code,
         inside,
+        heard,
         panics,
     }
 }
@@ -751,7 +763,8 @@ fn a_callback_delivered_inside_its_registration_call_replays_inside_it() {
     );
     assert!(
         ran.inside >= 1,
-        "the focus was not delivered inside its registration"
+        "the focus was not delivered inside its registration: {}",
+        ran.heard
     );
     went_past(&ran, None);
     assert!(told_focus(&ran.read), "{:?}", ran.read);
@@ -941,7 +954,8 @@ fn a_contained_callback_panic_replays_past_it() {
     );
     assert!(
         ran.inside >= 1,
-        "the focus was not delivered inside its registration"
+        "the focus was not delivered inside its registration: {}",
+        ran.heard
     );
     assert_eq!(ran.panics, 1);
     went_past(&ran, None);
