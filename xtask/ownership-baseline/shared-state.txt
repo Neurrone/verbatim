@@ -8,10 +8,12 @@
 # `cargo xtask ownership --update-baseline` rewrites the counts, keeping
 # each entry's `#` lines.
 
+# reason: how often the default device has changed, raised on Windows' thread,
+# which may not wait, and read by the audio thread, whose pass may not lock.
+crates/verbatim-audio-wasapi/src/lib.rs 1
 crates/verbatim-audio/src/lib.rs 1
-crates/verbatim-audio/src/mixer/mod.rs 7
+crates/verbatim-audio/src/mixer/mod.rs 5
 crates/verbatim-audio/src/mixer/room_waits.rs 1
-crates/verbatim-audio/src/notices.rs 4
 crates/verbatim-audio/src/silent.rs 1
 crates/verbatim-audio/src/sound.rs 1
 # reason: whether the tap is on, set by Core's thread and loaded by the audio
