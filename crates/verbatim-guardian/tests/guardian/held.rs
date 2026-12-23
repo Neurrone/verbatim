@@ -2,15 +2,18 @@
 //! next step.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, HLOCAL, LocalFree, WAIT_OBJECT_0,
+    CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, HLOCAL, LocalFree, WAIT_OBJECT_0,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
+use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
 use windows::Win32::System::Threading::{
-    GetThreadDescription, OpenThread, ResumeThread, SuspendThread,
+    GetProcessTimes, GetThreadDescription, OpenProcess, OpenThread,
+    PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread, SuspendThread,
     THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, THREAD_SYNCHRONIZE,
     WaitForSingleObject,
 };
@@ -69,6 +72,33 @@ pub fn base_priority(pid: u32, name: &str) -> i32 {
 pub fn thread_names(pid: u32) -> Vec<String> {
     let threads = threads_of(pid).into_iter();
     threads.map(|id| name_of(id).unwrap_or_default()).collect()
+}
+
+/// Whether process `pid`'s own code has ended, for a failed wait to say. Windows
+/// sets a process's exit time as its last thread begins to exit, and signals the
+/// process once it has taken the rest of it down, in which none of its code runs.
+pub fn ending(pid: u32) -> String {
+    // SAFETY: opening a process by its id.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) };
+    let process = process.expect("the process opens");
+    let mut times = [FILETIME::default(); 4];
+    let [created, exited, kernel, user] = &mut times;
+    // SAFETY: a handle opened to be asked this, and four local out-parameters.
+    let read = unsafe { GetProcessTimes(process, created, exited, kernel, user) };
+    // SAFETY: the same handle, closed once.
+    let _ = unsafe { CloseHandle(process) };
+    read.expect("its times");
+    let ticks =
+        |time: FILETIME| u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime);
+    // SAFETY: a clock read, with no precondition.
+    let now = ticks(unsafe { GetSystemTimePreciseAsFileTime() });
+    match ticks(times[1]) {
+        0 => "its own code still runs".to_owned(),
+        exited => format!(
+            "its own code ended {:?} ago, and Windows has yet to finish ending it",
+            Duration::from_nanos(now.saturating_sub(exited) * 100)
+        ),
+    }
 }
 
 /// Thread `id`'s name; `None` for one that has ended.

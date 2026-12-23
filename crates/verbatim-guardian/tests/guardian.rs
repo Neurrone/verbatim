@@ -411,7 +411,8 @@ impl Guardian {
         if !process.wait_exit(bound()).expect("the wait") {
             self.log.extend(self.lines.try_iter());
             panic!(
-                "the guardian did not exit within the bound; its threads: {:?}; the log:\n{}",
+                "the guardian did not exit within the bound; {}; its threads: {:?}; the log:\n{}",
+                held::ending(self.child.id()),
                 held::thread_names(self.child.id()),
                 self.log.join("\n")
             );

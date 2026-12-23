@@ -34,10 +34,10 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 
 ## A guardian's exit seen seconds after its last line
 
-- Tests: `verbatim-guardian`'s `a_fast_fail_as_core_exits_stops_verbatim` and `a_killed_core_is_restarted`, locally, once each, in one whole run on 2026-12-23, beside other builds. Three later runs passed, as did three runs of each beside a `cargo check` of 12 jobs, in at most 3.4 s.
-- How: the guardians wrote "the log ends" at 11:34:31.4 and 11:34:33.0, and the tests' 10 s waits for their exit ran out.
-- Cause: not known. After that line the guardian waits only for its log's writer, at most 1.1 s, and returns from `main`. The machine did not stand still, since another worktree's build went on writing files, and no operation on F: took over 2.4 s in that hour (event 170 of the ReFS operational log).
-- Fix: none yet. The failure names the threads the guardian still has: none or an unnamed one means that only Windows had yet to end it.
+- Tests: `verbatim-guardian`'s that wait for the guardian's exit, seen in `a_fast_fail_as_core_exits_stops_verbatim` and `a_killed_core_is_restarted`, locally, once each in one whole run on 2026-12-23 beside other builds, and three more times that day in about 4,000 runs made to bring it back, 12 at once beside programs writing and flushing files.
+- How: the guardian wrote "the log ends", and the tests' 10 s wait for its exit ran out. In the runs that brought it back Windows signalled the exit 10.5, 14.6 and 43.8 s after that line.
+- Cause: outside Verbatim. Windows had set the guardian's exit time within 3 ms of its last line, which it does once a process's last thread begins to exit, so none of its code was left to run; a debugger could no longer attach. That thread stayed in one wait in the kernel, without one switch to it. In a shorter case, 0.45 s, caught with more facts, a request to a file was pending on it, its log file was still open, and 13 threads of Windows Defender, at priority 4, stood ready without a processor. So Windows most likely waited to close the log until Defender had looked at it; that is inferred, since seeing the wait itself needs administrator rights. It was not F: itself: no operation there took 10 s in that hour (event 170 of the ReFS operational log).
+- Fix: none in Verbatim. A recurrence is matched to this entry by the failure's words "its own code ended ... ago, and Windows has yet to finish ending it". The words "its own code still runs" mean another fault, Verbatim's own.
 
 ## A failed launch's copied guardian that cannot be removed
 
