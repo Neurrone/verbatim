@@ -330,10 +330,10 @@ fn usage() {
         "  recording print  say which extra files a sealed recording has and whether each lies beside it, on the standard error, then write its lines, a scenario's markers among them by time, as JSON Lines, for jq (cargo xtask recording print <recording.sqlite or its folder>); for questions in SQL see books/dev/src/how-to/recordings.md"
     );
     eprintln!(
-        "  recording open  say which extra files a sealed recording has, as recording print does, then replay it with the scenario replay's checks (cargo xtask recording open <recording.sqlite or its folder>); to look inside it see books/dev/src/how-to/recordings.md"
+        "  recording open  say which extra files a sealed recording has, as recording print does, then replay it as scenario replay does, for as long as it takes (cargo xtask recording open <recording.sqlite or its folder, or a dump's folder> [--checks]); to look inside it see books/dev/src/how-to/recordings.md"
     );
     eprintln!(
-        "  scenario replay  replay scenarios' recordings of Verbatim's own runs, twice each, and fail on a miss or a departure, where the two replays differ, or where a recording's speech is not its scenario's snapshot (cargo xtask scenario replay [<name>...])"
+        "  scenario replay  replay scenarios' recordings of Verbatim's own runs, four at once, and fail on a miss or a departure, or where a recording's speech is not its scenario's snapshot; --checks also restores Core and the readers from their own saved states, which must change nothing (cargo xtask scenario replay [<name>...] [--checks])"
     );
     #[cfg(windows)]
     eprintln!(

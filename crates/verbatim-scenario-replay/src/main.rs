@@ -6,6 +6,11 @@
 //! (`verbatim_scenario_replay::whole::check_dump`), and names each reader the
 //! replay lacks, failing for each that is a miss.
 //!
+//! Each recording or dump is replayed once and judged. `--checks`, anywhere among
+//! the arguments, also has Core and the readers go on from their own saved states
+//! (`verbatim_scenario_replay::checks`), which must change nothing; what
+//! `--check-dump` and `--keep` ask always includes it.
+//!
 //! `--check-dump <folder>`, which the end-to-end suite's `check dump` runs,
 //! replays the dump in `<folder>` so and fails too where the replay shows less
 //! than such a scenario asks (`DumpChecked::unshown`).
@@ -47,12 +52,15 @@ use std::time::{Duration, Instant};
 use verbatim_recording::load::Folder;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::Check;
+use verbatim_scenario_replay::checks::Restores;
 use verbatim_scenario_replay::heard::held_to;
 use verbatim_scenario_replay::keep::{Build, Candidate, awaited, no_longer_awaiting, refusals};
-use verbatim_scenario_replay::whole::{self, Checked, DumpChecked, Listed, Of};
+use verbatim_scenario_replay::whole::{self, Checked, Checks, DumpChecked, Listed, Of};
 
-/// How long one recording, or one dump, may take: loaded, replayed twice and
-/// from each of its checkpoints.
+/// The argument that asks for [`Checks::Restores`].
+const CHECKS: &str = "--checks";
+
+/// How long one recording, or one dump, may take: loaded, replayed and checked.
 const LIMIT: Duration = Duration::from_secs(30);
 
 /// The replay under way, told to the thread that ends the process at one past
@@ -99,7 +107,9 @@ fn overdue(begun: &Receiver<String>, limit: Duration) -> Option<String> {
 
 fn main() -> ExitCode {
     let watch = Watch::start();
-    match run(&std::env::args().skip(1).collect::<Vec<_>>(), &watch) {
+    let mut arguments: Vec<String> = std::env::args().skip(1).collect();
+    let checks = asked(&mut arguments);
+    match run(&arguments, checks, &watch) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
@@ -109,8 +119,20 @@ fn main() -> ExitCode {
     }
 }
 
-/// Does what `arguments` ask, under `watch`; whether all of it passed.
-fn run(arguments: &[String], watch: &Watch) -> Result<bool, String> {
+/// The checks `arguments` ask for, by [`CHECKS`], which is taken out of them.
+fn asked(arguments: &mut Vec<String>) -> Checks {
+    let given = arguments.len();
+    arguments.retain(|argument| argument != CHECKS);
+    if arguments.len() == given {
+        Checks::Plain
+    } else {
+        Checks::Restores
+    }
+}
+
+/// Does what `arguments` ask, by `checks`, under `watch`; whether all of it
+/// passed.
+fn run(arguments: &[String], checks: Checks, watch: &Watch) -> Result<bool, String> {
     if let Some((first, rest)) = arguments.split_first()
         && first == "--check-dump"
     {
@@ -128,7 +150,7 @@ fn run(arguments: &[String], watch: &Watch) -> Result<bool, String> {
             watch.begins(&keep.name);
             keep.run(&found)
         }
-        _ => replay_all(&found, arguments, watch),
+        _ => replay_all(&found, arguments, checks, watch),
     }
 }
 
@@ -201,10 +223,15 @@ fn named<'a>(found: &'a [Found], name: &str) -> Result<&'a Found, String> {
         .ok_or_else(|| format!("no scenario is named {name}"))
 }
 
-/// Replays the recordings `names` names, or every scenario's, each under
-/// `watch`; whether all passed. Of every scenario's, says how long each took,
+/// Replays the recordings `names` names, or every scenario's, by `checks`, each
+/// under `watch`; whether all passed. Of every scenario's, says how long each took,
 /// which `cargo xtask ci` shows.
-fn replay_all(found: &[Found], names: &[String], watch: &Watch) -> Result<bool, String> {
+fn replay_all(
+    found: &[Found],
+    names: &[String],
+    checks: Checks,
+    watch: &Watch,
+) -> Result<bool, String> {
     let every = names.is_empty();
     let chosen = chosen(found, names)?;
     for (name, why) in &chosen.awaiting {
@@ -219,7 +246,7 @@ fn replay_all(found: &[Found], names: &[String], watch: &Watch) -> Result<bool, 
         {
             print_files(path);
         }
-        if !replayed(&recording) {
+        if !replayed(&recording, checks) {
             passed = false;
             if let Some(again) = recording.again() {
                 println!("{again}");
@@ -274,17 +301,17 @@ fn says_its_snapshot(found: &Found, database: &Path, folder: &Folder) -> bool {
     held.is_ok()
 }
 
-/// Checks each Core of `recording`, and a scenario's speech, and prints what each did, under a
-/// heading for each Core where the recording was opened by its path or
+/// Checks each Core of `recording` by `checks`, and a scenario's speech, and
+/// prints what each did, under a heading for each Core where the recording was opened by its path or
 /// holds more than one. Whether all passed.
-fn replayed(recording: &Recorded) -> bool {
+fn replayed(recording: &Recorded, checks: Checks) -> bool {
     let (path, scenario) = match recording {
         Recorded::Scenario { found, path } => (path, Some(*found)),
         Recorded::Opened(path) => (path, None),
     };
     let name = recording.name();
     if is_dump(path) {
-        return dump_replayed(&name, path, Asks::Passed);
+        return dump_replayed(&name, path, Asks::Passed(checks));
     }
     let database = database_of(path);
     let of = scenario.map_or(Of::Opened, |_| Of::Scenario);
@@ -292,7 +319,7 @@ fn replayed(recording: &Recorded) -> bool {
         .map_err(|error| format!("{}: {error}", database.display()))
         .and_then(|folder| {
             let said = scenario.is_none_or(|found| says_its_snapshot(found, &database, &folder));
-            let checked = whole::check(folder, of).map_err(|error| error.to_string())?;
+            let checked = whole::check(folder, of, checks).map_err(|error| error.to_string())?;
             Ok((said, checked))
         });
     let (mut passed, checked) = match checked {
@@ -323,15 +350,20 @@ fn is_dump(path: &Path) -> bool {
 /// What a dump's replay is asked to do beyond passing its checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Asks {
-    /// Nothing.
-    Passed,
-    /// To show what a scenario's `check dump` asks (`--check-dump`).
+    /// Nothing, its checks these.
+    Passed(Checks),
+    /// To show what a scenario's `check dump` asks (`--check-dump`), a restore of
+    /// Core among it, and so checked by [`Checks::Restores`].
     Shown,
 }
 
 /// Checks the dump in `folder` and prints what it did; whether it passed.
 fn dump_replayed(name: &str, folder: &Path, asks: Asks) -> bool {
-    match whole::check_dump(folder) {
+    let checks = match asks {
+        Asks::Passed(checks) => checks,
+        Asks::Shown => Checks::Restores,
+    };
+    match whole::check_dump(folder, checks) {
         Ok(dump) => {
             let from = from(dump.checked.base);
             let Checked {
@@ -345,10 +377,11 @@ fn dump_replayed(name: &str, folder: &Path, asks: Asks) -> bool {
             }
             let failures = failures(&dump, asks);
             if let Ok(listed) = &dump.checked.outcome {
-                println!(
-                    "{} utterances, Core restored {} times and the readers {}",
-                    listed.utterances, listed.restores.core, listed.restores.readers
-                );
+                print!("{} utterances", listed.utterances);
+                if let Some(Restores { core, readers }) = listed.restores {
+                    print!(", Core restored {core} times and the readers {readers}");
+                }
+                println!();
             }
             let passed = printed(name, dump.checked.outcome);
             for failure in &failures {
@@ -373,7 +406,7 @@ fn failures(dump: &DumpChecked, asks: Asks) -> Vec<String> {
         .map(ToString::to_string)
         .collect();
     match asks {
-        Asks::Passed => {}
+        Asks::Passed(_) => {}
         Asks::Shown => failures.extend(dump.unshown().into_iter().map(str::to_owned)),
     }
     failures
@@ -601,7 +634,7 @@ mod tests {
     use verbatim_scenario::scenario::Scenario;
     use verbatim_scenario_replay::checks::Restores;
     use verbatim_scenario_replay::dump::{NotRun, PassedOver, WhyNotRun, WhyPassedOver};
-    use verbatim_scenario_replay::whole::{Checked, DumpChecked, Listed};
+    use verbatim_scenario_replay::whole::{Checked, Checks, DumpChecked, Listed};
 
     /// The scenarios of [`super::every`]'s cases: `recorded` and `waiting`.
     fn found() -> [Found; 2] {
@@ -622,6 +655,20 @@ mod tests {
     fn scenarios(found: &[Found; 2]) -> Vec<(&Found, PathBuf, bool)> {
         let [recorded, waiting] = found;
         vec![(recorded, "r".into(), true), (waiting, "w".into(), false)]
+    }
+
+    /// `--checks` is taken from among a run's names, wherever it stands.
+    #[test]
+    fn the_checks_are_asked_for_anywhere_among_the_names() {
+        let asked = |given: &[&str]| {
+            let mut arguments: Vec<String> = given.iter().map(ToString::to_string).collect();
+            let checks = super::asked(&mut arguments);
+            (checks, arguments.join(" "))
+        };
+        assert_eq!(asked(&["a", "b"]), (Checks::Plain, "a b".to_owned()));
+        for given in [["--checks", "a", "b"], ["a", "--checks", "b"]] {
+            assert_eq!(asked(&given), (Checks::Restores, "a b".to_owned()));
+        }
     }
 
     /// `--keep` takes a scenario and its run's folder, and beside the scenario
@@ -703,10 +750,10 @@ mod tests {
                     departures: Vec::new(),
                     notes: Vec::new(),
                     utterances: 4,
-                    restores: Restores {
+                    restores: Some(Restores {
                         core: 3,
                         readers: 1,
-                    },
+                    }),
                 }),
             },
             passed_over: vec![PassedOver {
@@ -721,12 +768,13 @@ mod tests {
             why: WhyNotRun::NotCopied("access denied".to_owned()),
         }];
         let not_run = format!("{reader} was not run: its section was not copied: access denied");
-        for asks in [super::Asks::Passed, super::Asks::Shown] {
+        let plain = super::Asks::Passed(Checks::Plain);
+        for asks in [plain, super::Asks::Shown] {
             assert_eq!(failures(&dump, asks), [not_run.as_str()], "{asks:?}");
         }
         dump.checked.not_run.clear();
         dump.checked.base = None;
-        assert_eq!(failures(&dump, super::Asks::Passed), Vec::<String>::new());
+        assert_eq!(failures(&dump, plain), Vec::<String>::new());
         let shown = failures(&dump, super::Asks::Shown);
         assert!(shown[0].contains("did not wrap"), "{shown:?}");
     }

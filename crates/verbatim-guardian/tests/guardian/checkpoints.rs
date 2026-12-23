@@ -20,7 +20,7 @@ use verbatim_recording::ids::{Dir, LogId, PipePlace};
 use verbatim_recording::line::{Kind, Sent, Take};
 use verbatim_recording::load::start_points;
 use verbatim_scenario_replay::checks::{Base, Side, breaks};
-use verbatim_scenario_replay::whole::check_dump;
+use verbatim_scenario_replay::whole::{Checks, check_dump};
 use verbatim_scenario_replay::{Options, dump as replay_dump, replay_with};
 
 use super::dumps::{Loaded, RING, ask, dump, load, mixed, spoil, until_whole};
@@ -278,7 +278,8 @@ fn a_dump_with_two_readers_sections_unusable_replays_the_rest() {
     let [damaged, uncopied] = spoiled;
     spoil(&folder, damaged, true);
     spoil(&folder, uncopied, false);
-    let checked = check_dump(&folder).expect("Core's section alone refuses a dump");
+    let checked =
+        check_dump(&folder, Checks::Restores).expect("Core's section alone refuses a dump");
     let not_run: BTreeSet<LogId> = checked
         .checked
         .not_run

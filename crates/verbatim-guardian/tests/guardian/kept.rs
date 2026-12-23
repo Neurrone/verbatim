@@ -21,7 +21,7 @@ use verbatim_scenario::scenario::Scenario;
 use verbatim_scenario::speech::{Expected, Steps};
 use verbatim_scenario_replay::heard::{Unheard, held_to};
 use verbatim_scenario_replay::keep::{Build, Candidate, Refusal, refusals};
-use verbatim_scenario_replay::whole::{Of, check};
+use verbatim_scenario_replay::whole::{Checks, Of, check};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::recorded::recorded;
@@ -399,7 +399,7 @@ fn departures_fail_by_who_made_them(whole: &Folder) {
         "another".clone_into(&mut log.header.commit);
     }
     let outcome = |folder: &Folder, of| {
-        let checked = check(folder.clone(), of).expect("one Core");
+        let checked = check(folder.clone(), of, Checks::Restores).expect("one Core");
         let [checked] = <[_; 1]>::try_from(checked).expect("one Core");
         checked.outcome.map(|listed| listed.departures.len())
     };

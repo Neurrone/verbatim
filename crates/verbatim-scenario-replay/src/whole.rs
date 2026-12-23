@@ -1,7 +1,8 @@
 //! A whole recording's checks, each run on each of its Cores' parts
-//! ([`split`]): the speech and the misses ([`verdict`]), the run-twice
-//! check, the checkpoint check and the start-at-each-checkpoint check
-//! ([`crate::checks`]). A dump's are the same, run on its one part from
+//! ([`split`]): the speech and the misses ([`verdict`]), and, where they are
+//! asked for ([`Checks::Restores`]), the run-twice check, the checkpoint check
+//! and the start-at-each-checkpoint check ([`crate::checks`]). A dump's are the
+//! same, run on its one part from
 //! Core's oldest root part a replay may start at where its ring wrapped
 //! ([`check_dump`]).
 
@@ -60,6 +61,16 @@ impl Of {
     }
 }
 
+/// What is asked of a recording beyond one replay that is judged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Checks {
+    /// Nothing.
+    Plain,
+    /// That Core and the readers go on alike when restored from their own saved
+    /// states ([`crate::checks`]).
+    Restores,
+}
+
 /// What the replay of a generation that passed listed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Listed {
@@ -69,8 +80,9 @@ pub struct Listed {
     pub notes: Vec<Note>,
     /// How many utterances its speech, held against the recording's, holds.
     pub utterances: usize,
-    /// How many times the checkpoint check restored Core and the readers.
-    pub restores: Restores,
+    /// How many times the checkpoint check restored Core and the readers; none
+    /// where it was not asked for.
+    pub restores: Option<Restores>,
 }
 
 /// A dump, checked.
@@ -98,7 +110,7 @@ impl DumpChecked {
                 "Core's ring did not wrap, so the replay started at Core's start, at none of its checkpoints",
             ),
             (
-                listed.restores.core == 0,
+                listed.restores.is_none_or(|restores| restores.core == 0),
                 "the checkpoint check restored Core nowhere",
             ),
             (
@@ -112,8 +124,8 @@ impl DumpChecked {
     }
 }
 
-/// Checks each generation the recording `folder` holds, `of` what it is, in order, a Core and
-/// each reader whose log begins in mid-run from its oldest root part a replay
+/// Checks each generation the recording `folder` holds, `of` what it is, in order, by
+/// `checks`, a Core and each reader whose log begins in mid-run from its oldest root part a replay
 /// may start at. One whose readers have no Core's log fails with the miss that
 /// names it, and so does one whose Core has no such part; a reader with none is
 /// left out and listed.
@@ -121,12 +133,12 @@ impl DumpChecked {
 /// # Errors
 ///
 /// When the recording holds no Core, or two of one generation.
-pub fn check(folder: Folder, of: Of) -> Result<Vec<Checked>, Unsplit> {
+pub fn check(folder: Folder, of: Of, checks: Checks) -> Result<Vec<Checked>, Unsplit> {
     let of_reader = |log: &Log| crate::is_reader(log.id);
     let (unrun, logs) =
         (folder.logs.into_iter()).partition::<Vec<Log>, _>(|log| of_reader(log) && startless(log));
     let split = split(Folder { logs })?;
-    let parts = split.parts.iter().map(|part| {
+    let parts = split.parts.into_iter().map(|part| {
         let generation = part.generation();
         let of_this = |log: &&Log| log.id.generation() == Some(generation);
         let not_run = unrun.iter().filter(of_this).map(|log| NotRun {
@@ -148,7 +160,7 @@ pub fn check(folder: Folder, of: Of) -> Result<Vec<Checked>, Unsplit> {
                     core.id
                 ))
             } else {
-                check_part(part, base, of)
+                check_part(part, base, (of, checks))
             },
         }
     });
@@ -167,45 +179,58 @@ pub fn check(folder: Folder, of: Of) -> Result<Vec<Checked>, Unsplit> {
 /// Checks the dump in `folder` ([`crate::dump::load`]) as [`check`] checks
 /// a recording's part, from Core's oldest root part a replay may start at
 /// where its ring wrapped ([`crate::dump::Dump::base`]), each wrapped reader
-/// from its oldest too. A reader the replay does not run leaves the rest
+/// from its oldest too, by `checks`. A reader the replay does not run leaves the rest
 /// checked, and is listed.
 ///
 /// # Errors
 ///
 /// The dump does not load.
-pub fn check_dump(folder: &Path) -> Result<DumpChecked, String> {
+pub fn check_dump(folder: &Path, checks: Checks) -> Result<DumpChecked, String> {
     let dump = crate::dump::load(folder)?;
     let base = dump.base();
-    let part = &dump.part;
+    let part = dump.part;
     Ok(DumpChecked {
         checked: Checked {
             generation: part.generation(),
             readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
             base,
-            outcome: check_part(part, base, Of::Opened),
+            outcome: check_part(part, base, (Of::Opened, checks)),
             not_run: dump.not_run,
         },
         passed_over: dump.passed_over,
     })
 }
 
-/// Replays `part` twice from Core's root part `base`, or its start: each
-/// must say what the recording said with no miss, and the two must do the
-/// same; then the two checks over its checkpoints, against the second,
-/// their base. A departure fails it where `of` says so. Gives what it listed.
-fn check_part(part: &Part, base: Option<NonZeroU64>, of: Of) -> Result<Listed, String> {
-    let first = replay_with(part.clone(), from(base)).map_err(|error| error.to_string())?;
+/// Replays `part` from Core's root part `base`, or its start: it must say what
+/// the recording said with no miss, and depart nowhere where `of` says that a
+/// departure fails it. By [`Checks::Restores`] it is replayed again, which must
+/// do the same, and held to the two checks over its checkpoints, against the
+/// second, their base. Gives what it listed.
+fn check_part(
+    part: Part,
+    base: Option<NonZeroU64>,
+    (of, checks): (Of, Checks),
+) -> Result<Listed, String> {
+    let fails_departures = of.fails_departures(&part.core().header);
+    let again = (checks == Checks::Restores).then(|| part.clone());
+    let first = replay_with(part, from(base)).map_err(|error| error.to_string())?;
     if let Verdict::Differs(text) = verdict(&first) {
         return Err(text);
     }
     let departures = &first.judge.departures;
-    if !departures.is_empty() && of.fails_departures(&part.core().header) {
+    if !departures.is_empty() && fails_departures {
         return Err(departures.join("\n"));
     }
-    let second = Base::of(part, base)?;
-    twice(&first, second.replayed())?;
-    let restores = second.restored_at_quiet_turns()?;
-    second.replay_from_each_checkpoint()?;
+    let restores = match &again {
+        None => None,
+        Some(part) => {
+            let second = Base::of(part, base)?;
+            twice(&first, second.replayed())?;
+            let restores = second.restored_at_quiet_turns()?;
+            second.replay_from_each_checkpoint()?;
+            Some(restores)
+        }
+    };
     let utterances = first
         .recorded
         .iter()
@@ -274,7 +299,7 @@ mod tests {
                     departures: Vec::new(),
                     notes: Vec::new(),
                     utterances,
-                    restores: Restores { core, readers: 1 },
+                    restores: Some(Restores { core, readers: 1 }),
                 }),
             },
             passed_over: Vec::new(),
@@ -299,6 +324,11 @@ mod tests {
                 "{lacks}: {unshown:?}"
             );
         }
+        let mut plain = passed(Some(90), 3, 4);
+        if let Ok(listed) = &mut plain.checked.outcome {
+            listed.restores = None;
+        }
+        assert!(plain.unshown()[0].contains("restored Core nowhere"));
         let mut differs = passed(None, 0, 0);
         differs.checked.outcome = Err("utterance 1".to_owned());
         assert_eq!(differs.unshown(), Vec::<&str>::new());

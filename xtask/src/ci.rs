@@ -587,7 +587,7 @@ pub(super) fn nextest_step(
 
 /// `ci`'s cargo steps on Windows: the workspace-hack checks, rustfmt, and
 /// clippy, the whole workspace's unit tests ([`unit_test_steps`]), the
-/// scenarios' replay ([`scenario_replay`]), then the doctests, which nextest does not run. The workspace-hack crate must
+/// scenarios' plain replay ([`scenario_replay`]), then the doctests, which nextest does not run. The workspace-hack crate must
 /// match what cargo-hakari would generate, and every package must depend on
 /// it, or commands that select different packages build dependencies apart
 /// again.
@@ -613,7 +613,7 @@ pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
         without_the_sim_feature(),
     ];
     steps.extend(unit_test_steps(programs, &["nextest", "run"]));
-    steps.push(scenario_replay());
+    steps.push(scenario_replay(&[]));
     steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
     steps
 }
@@ -638,7 +638,8 @@ pub(super) fn unit_test_steps(programs: &BTreeSet<String>, command: &[&str]) -> 
 }
 
 /// `ci`'s cargo steps on any other host: clippy (warnings denied, all
-/// targets) for [`LINUX_CRATES`] alone, and the scenarios' replay; the unit
+/// targets) for [`LINUX_CRATES`] alone, and the scenarios' replay with
+/// `--checks`, which one host's run is enough for; the unit
 /// tests of those crates run after them, as the coverage gate. rustfmt and the workspace-hack checks read source
 /// and metadata the same way on every host, and the Windows jobs run every
 /// crate's doctests, so the Windows jobs' run of them suffices.
@@ -653,17 +654,17 @@ fn other_host_steps() -> Vec<Step> {
     vec![
         ("clippy", clippy),
         without_the_sim_feature(),
-        scenario_replay(),
+        scenario_replay(&["--checks"]),
     ]
 }
 
 /// The replay of every scenario's recording, as `cargo xtask scenario replay`
-/// with no name runs it (`replay::command`), which fails too where a scenario
+/// with no name and with `options` runs it (`replay::command`), which fails too where a scenario
 /// has neither a recording nor a line in `awaiting-recording.txt`.
-fn scenario_replay() -> Step {
+fn scenario_replay(options: &[&str]) -> Step {
     (
         "scenario replay",
-        replay::command("verbatim-scenario-replay", &[]),
+        replay::command("verbatim-scenario-replay", &args(options)),
     )
 }
 
@@ -763,10 +764,15 @@ mod tests {
         }
     }
 
-    /// Both hosts replay every scenario's recording: with no name given.
+    /// Both hosts replay every scenario's recording, with no name given: Windows
+    /// plainly, and the other, GitHub's Linux job, with the checks of the saved
+    /// states.
     #[test]
     fn both_hosts_replay_every_recording() {
-        for steps in [windows_steps(&BTreeSet::new()), other_host_steps()] {
+        for (steps, options) in [
+            (windows_steps(&BTreeSet::new()), ""),
+            (other_host_steps(), " --checks"),
+        ] {
             let replays: Vec<_> = steps
                 .iter()
                 .filter(|(name, _)| *name == "scenario replay")
@@ -774,7 +780,9 @@ mod tests {
                 .collect();
             assert_eq!(
                 replays,
-                ["run --quiet --package verbatim-scenario-replay --"]
+                [format!(
+                    "run --quiet --package verbatim-scenario-replay --{options}"
+                )]
             );
         }
     }

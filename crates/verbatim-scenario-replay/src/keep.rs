@@ -17,7 +17,7 @@ use verbatim_scenario::scenario::Scenario;
 use verbatim_scenario::speech::{Expected, Steps};
 
 use crate::heard::{Unheard, held_to};
-use crate::whole::{self, Checked, Of};
+use crate::whole::{self, Checked, Checks, Of};
 
 /// The name of the recording process's account in its folder.
 const ACCOUNT: &str = "recorder.jsonl";
@@ -226,7 +226,7 @@ fn unlogged(folder: &Folder) -> impl Iterator<Item = Refusal> {
 
 /// Where `folder`'s Cores do not replay exactly.
 fn replayed(folder: &Folder) -> Vec<Refusal> {
-    let checked = match whole::check(folder.clone(), Of::Scenario) {
+    let checked = match whole::check(folder.clone(), Of::Scenario, Checks::Restores) {
         Ok(checked) => checked,
         Err(unsplit) => return vec![Refusal::Unsplit(unsplit.to_string())],
     };
