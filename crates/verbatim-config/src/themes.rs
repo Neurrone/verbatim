@@ -64,6 +64,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use verbatim_windows_calls::api::FilesApi;
+use verbatim_windows_calls::utf16::under;
 
 pub use edit::{add_sound, new_theme, remove_theme, rename_theme, save_theme, theme_id_for_name};
 pub use package::{export_theme, import_theme};
@@ -271,21 +272,16 @@ pub fn theme_to_toml(theme: &Theme) -> Result<String, toml::ser::Error> {
     toml::to_string_pretty(&manifest)
 }
 
-/// Where the sound file `file` may be: in `theme_dir`, or else in the shared
-/// `sounds_dir`; nowhere when the name is not a plain file name.
-fn sound_paths(
-    theme_dir: Option<&Path>,
-    sounds_dir: &Path,
+/// The folders the sound file `file` may be in: `theme_dir`, or else the shared
+/// `sounds_dir`; none when the name is not a plain file name.
+fn sound_folders<'a>(
+    theme_dir: Option<&'a Path>,
+    sounds_dir: &'a Path,
     file: &str,
-) -> impl Iterator<Item = PathBuf> {
-    let folders =
-        is_plain_file_name(file).then(|| theme_dir.into_iter().chain(std::iter::once(sounds_dir)));
-    let paths: Vec<PathBuf> = folders
-        .into_iter()
-        .flatten()
-        .map(|folder| folder.join(file))
-        .collect();
-    paths.into_iter()
+) -> impl Iterator<Item = &'a Path> {
+    let folders = theme_dir.into_iter().chain(std::iter::once(sounds_dir));
+    let named = is_plain_file_name(file);
+    folders.filter(move |_| named)
 }
 
 /// What `read` gives of the first file named `file` in the theme's folder and
@@ -297,9 +293,11 @@ fn read_sound<F: FilesApi, T, E>(
     file: &str,
     mut read: impl FnMut(&mut F, &Path) -> Result<Option<T>, E>,
 ) -> Option<Result<T, E>> {
-    sound_paths(theme_dir, sounds_dir, file).find_map(|path| match read(files, &path) {
-        Err(_) if files::is_folder(files, &path) => None,
-        read => read.transpose(),
+    sound_folders(theme_dir, sounds_dir, file).find_map(|folder| {
+        match read(files, &under(folder, file)) {
+            Err(_) if files::has_folder(files, folder, file) => None,
+            read => read.transpose(),
+        }
     })
 }
 
@@ -343,8 +341,8 @@ fn load_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
     themes_dir: &Path,
     id: &str,
 ) -> Result<LoadedTheme, ThemeError> {
-    let dir = themes_dir.join(id);
-    let path = dir.join(MANIFEST);
+    let dir = under(themes_dir, id);
+    let path = under(&dir, MANIFEST);
     let text = files::text(files, &path)
         .map_err(|error| ThemeError::Io(path.clone(), error))?
         .ok_or_else(|| ThemeError::NotFound(id.to_owned()))?;
@@ -553,10 +551,10 @@ mod tests {
         assert_eq!(listed(), Vec::new());
         let loaded = find_theme(&mut Disk, &themes, "proofreading").expect("loads");
         let places =
-            |file| -> Vec<PathBuf> { sound_paths(loaded.dir.as_deref(), &sounds, file).collect() };
-        let own = themes.join("proofreading").join("ding.wav");
-        assert_eq!(places("ding.wav"), [own, sounds.join("ding.wav")]);
-        assert_eq!(places("../ding.wav"), Vec::<PathBuf>::new());
+            |file| -> Vec<&Path> { sound_folders(loaded.dir.as_deref(), &sounds, file).collect() };
+        let own = themes.join("proofreading");
+        assert_eq!(places("ding.wav"), [own.as_path(), &sounds]);
+        assert_eq!(places("../ding.wav"), Vec::<&Path>::new());
     }
 
     #[test]

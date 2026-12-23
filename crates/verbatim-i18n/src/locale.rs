@@ -11,7 +11,7 @@ use i18n_embed::{AssetsMultiplexor, I18nAssets, I18nEmbedError, LanguageLoader};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use unic_langid::LanguageIdentifier;
-use verbatim_recording::utf16::Utf16;
+use verbatim_recording::utf16::{Utf16, under};
 use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderRead, Missed};
 
 /// English Fluent resources compiled into the binary.
@@ -232,7 +232,7 @@ impl LocaleDirAssets {
             let Some(language) = text(&language.name) else {
                 continue;
             };
-            let folder = base_dir.join(&language);
+            let folder = under(base_dir, &language);
             let Some(units) = Utf16::of_path(&folder) else {
                 continue;
             };
@@ -245,7 +245,7 @@ impl LocaleDirAssets {
                 let Some(name) = text(&file.name) else {
                     continue;
                 };
-                let path = folder.join(&name);
+                let path = under(&folder, &name);
                 let Some(units) = Utf16::of_path(&path) else {
                     continue;
                 };

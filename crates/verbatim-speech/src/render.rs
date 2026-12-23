@@ -21,6 +21,7 @@ use verbatim_model::{
 };
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{FilesApi, HandOff, Hands};
+use verbatim_windows_calls::utf16::under;
 
 use crate::driver::{SoundCue, SpeechSequence};
 use crate::theme::ActiveTheme;
@@ -185,7 +186,7 @@ impl Renderer {
         folder: &Path,
         settings: &Settings,
     ) -> Self {
-        let locale = folder.join(LOCALE_DIR);
+        let locale = under(folder, LOCALE_DIR);
         let language = settings.locale.as_deref().and_then(|requested| {
             Language::read(files, &locale, requested)
                 .inspect_err(|error| {
@@ -197,7 +198,7 @@ impl Renderer {
                 .ok()
         });
         let id = &settings.theme.id;
-        let themes = folder.join(ConfigStore::THEMES_DIR);
+        let themes = under(folder, ConfigStore::THEMES_DIR);
         let loaded = themes::find_theme(files, &themes, id).unwrap_or_else(|error| {
             log::warning!(
                 Category::Speech,
@@ -208,7 +209,7 @@ impl Renderer {
         for problem in &loaded.problems {
             log::warning!(Category::Speech, theme = %loaded.theme.id, %problem, "theme problem");
         }
-        let sounds = folder.join(ConfigStore::SOUNDS_DIR);
+        let sounds = under(folder, ConfigStore::SOUNDS_DIR);
         let theme = ActiveTheme::load(files, &loaded, &sounds, settings.theme.options);
         Self::new(theme, language)
     }

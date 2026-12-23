@@ -10,6 +10,7 @@
 //! reads those bytes back into code units with a decoder of its own.
 
 use std::fmt;
+use std::path::{Path, PathBuf};
 
 use serde::de::{self, Deserializer, Visitor};
 use serde::ser::{Error as _, Serializer};
@@ -44,7 +45,7 @@ impl Utf16 {
     /// system holds them, elsewhere its text, `None` for a path that is not
     /// text there.
     #[must_use]
-    pub fn of_path(path: &std::path::Path) -> Option<Self> {
+    pub fn of_path(path: &Path) -> Option<Self> {
         #[cfg(windows)]
         {
             use std::os::windows::ffi::OsStrExt as _;
@@ -59,7 +60,7 @@ impl Utf16 {
     /// The path these units name, [`of_path`](Self::of_path)'s inverse:
     /// `None` off Windows for units that are not text.
     #[must_use]
-    pub fn path(&self) -> Option<std::path::PathBuf> {
+    pub fn path(&self) -> Option<PathBuf> {
         #[cfg(windows)]
         {
             use std::os::windows::ffi::OsStringExt as _;
@@ -98,6 +99,18 @@ impl Utf16 {
 impl From<&str> for Utf16 {
     fn from(text: &str) -> Self {
         Self(text.encode_utf16().collect())
+    }
+}
+
+/// The path of `name`, a plain name, in `folder`. A folder a Windows run recorded
+/// keeps Windows' separator wherever its replay runs, so that the replay asks for
+/// the path the run read; [`Path::join`] would put its own host's.
+#[must_use]
+pub fn under(folder: &Path, name: &str) -> PathBuf {
+    let of_windows = |text: &&str| text.get(1..3) == Some(r":\") || text.starts_with(r"\\");
+    match folder.to_str().filter(of_windows) {
+        Some(text) => format!(r"{}\{name}", text.trim_end_matches('\\')).into(),
+        None => folder.join(name),
     }
 }
 
@@ -211,6 +224,22 @@ mod tests {
         let held = Utf16::of_path(&path).unwrap();
         assert_eq!(held.units(), units);
         assert_eq!(held.path().unwrap(), path);
+    }
+
+    /// A recorded Windows folder keeps Windows' separator on whichever host the
+    /// test runs, and the host's own folders are joined as it joins them.
+    #[test]
+    fn a_name_is_joined_as_its_folder_is_written() {
+        for (folder, path) in [
+            (r"F:\a b\stage", r"F:\a b\stage\sounds"),
+            (r"F:\", r"F:\sounds"),
+            (r"\\server\share", r"\\server\share\sounds"),
+        ] {
+            assert_eq!(under(Path::new(folder), "sounds").to_str(), Some(path));
+        }
+        for own in [Path::new("/tmp/stage"), Path::new("stage")] {
+            assert_eq!(under(own, "sounds"), own.join("sounds"));
+        }
     }
 
     #[test]

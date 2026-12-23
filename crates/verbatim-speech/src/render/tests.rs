@@ -1,5 +1,6 @@
 //! What a renderer hands on, and one read from a folder and read back.
 
+use std::convert::Infallible;
 use std::fs;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
@@ -10,6 +11,9 @@ use verbatim_model::{Message, Origin, Role, SegmentContent, TextFormat};
 use verbatim_recording::files::Disk;
 use verbatim_recording::recorder::testing::by;
 use verbatim_test_temp::TempFolder;
+use verbatim_windows_calls::api::{FolderRead, Objects};
+use verbatim_windows_calls::start::FileRead;
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::*;
 use crate::CoreCommand;
@@ -148,13 +152,44 @@ fn a_renderer_read_back_renders_alike() {
     }
 }
 
+/// The disk, but that another program holds the file at this path, so that it
+/// cannot be opened.
+struct Held<'a>(&'a Path);
+
+impl Objects for Held<'_> {
+    type Element = Infallible;
+    type Range = Infallible;
+    type Object = Infallible;
+    type Ia2 = Infallible;
+    type Process = Infallible;
+    type Request = Infallible;
+    type Walker = Infallible;
+    type Condition = Infallible;
+    type Pattern = Infallible;
+    type Ending = Infallible;
+    type Blob = Vec<u8>;
+    type Miss = Infallible;
+}
+
+impl FilesApi for Held<'_> {
+    fn read(&mut self, path: &Utf16) -> Result<FileRead<Vec<u8>>, Infallible> {
+        if Utf16::of_path(self.0).as_ref() == Some(path) {
+            // ERROR_SHARING_VIOLATION.
+            return Ok(FileRead::Code(32));
+        }
+        Disk.read(path)
+    }
+
+    fn list(&mut self, folder: &Utf16) -> Result<FolderRead, Infallible> {
+        Disk.list(folder)
+    }
+}
+
 /// The shared sound plays where the theme's folder has no file of the name, a
 /// folder of that name among them. A file there that cannot be read, or is no
 /// sound, is the theme's own all the same: its indication is spoken.
 #[test]
 fn the_shared_sound_plays_only_where_the_theme_has_no_such_file() {
-    use std::os::windows::fs::OpenOptionsExt as _;
-
     let folder = folder("own-or-shared", "message-no-caret = Kein\n");
     let shared = folder.join(ConfigStore::SOUNDS_DIR);
     fs::create_dir_all(&shared).expect("the shared folder is made");
@@ -174,9 +209,10 @@ fn the_shared_sound_plays_only_where_the_theme_has_no_such_file() {
     fs::write(&own, b"no sound").expect("written");
     assert!(!sounds(), "a file that is no sound");
     wav(&own, 7);
-    let mut alone = fs::OpenOptions::new();
-    let held = alone.read(true).share_mode(0).open(&own).expect("held");
-    assert!(!sounds(), "a file another program holds");
-    drop(held);
+    let held = said(&Renderer::read(&mut Held(&own), &folder, &settings())).0;
+    assert!(
+        !held.contains("sound: spelling-error"),
+        "a file another program holds"
+    );
     assert!(sounds(), "the theme's own");
 }
