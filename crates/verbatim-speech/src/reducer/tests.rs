@@ -4,7 +4,8 @@
 //! [`Bench`] is all three around it: it saves and restores the reducer after
 //! every step, so that every case also shows the saved form to be whole, and
 //! holds what no case may break: one end for each utterance, one read of a
-//! host at a time, each stretch asked back once.
+//! host at a time, each stretch asked back once, and the order of a step's
+//! effects ([`Bench::in_order`]).
 
 mod device;
 mod hosts;
@@ -121,6 +122,9 @@ struct Bench {
     /// The stretches asked back and not given back.
     rooms: VecDeque<RoomNumber>,
     ended: Vec<(u64, UtteranceEnding)>,
+    /// The controls as the audio thread has them.
+    lowest: OutputGeneration,
+    dropped: std::ops::Range<OutputGeneration>,
 }
 
 impl Bench {
@@ -132,6 +136,8 @@ impl Bench {
             reading: BTreeSet::new(),
             rooms: VecDeque::new(),
             ended: Vec::new(),
+            lowest: part(0),
+            dropped: part(0)..part(0),
         }
     }
 
@@ -146,6 +152,7 @@ impl Bench {
 
     fn step(&mut self, input: Input) -> Vec<Effect> {
         let effects = self.reducer.step(input, self.now);
+        self.in_order(&effects);
         for effect in &effects {
             match effect {
                 Effect::ReadOn(host) => {
@@ -167,6 +174,57 @@ impl Bench {
         assert_eq!(self.reducer.save().expect("saved"), saved);
         self.all.extend(effects.iter().cloned());
         effects
+    }
+
+    /// What is let go is dropped before anything new plays: no control comes
+    /// after a record of a part, or a message to a host about one, which is
+    /// live once the control is stored. A part let go may come before: a host
+    /// can fail in the read that brought its audio. And a part is registered
+    /// before its `Speak`.
+    fn in_order(&mut self, effects: &[Effect]) {
+        let mut given: Vec<OutputGeneration> = Vec::new();
+        let mut registered = Vec::new();
+        for effect in effects {
+            match effect {
+                Effect::Control(control) => {
+                    match control {
+                        Control::Lowest(lowest) => self.lowest = *lowest,
+                        Control::Dropped(range) => self.dropped = range.clone(),
+                        Control::Pause(_) => {}
+                    }
+                    let live = |part: &&OutputGeneration| {
+                        **part >= self.lowest && !self.dropped.contains(part)
+                    };
+                    let live = given.iter().find(live);
+                    assert_eq!(live, None, "{control:?} comes after a live part's");
+                }
+                Effect::Lane(record) => {
+                    if let Record::Register { generation, .. } = record {
+                        registered.push(*generation);
+                    }
+                    given.extend(match record {
+                        Record::Register { generation, .. }
+                        | Record::Frames { generation, .. }
+                        | Record::Mark { generation, .. }
+                        | Record::Sound { generation, .. }
+                        | Record::Finish { generation } => Some(*generation),
+                        Record::Room(_) => None,
+                    });
+                }
+                Effect::Host(_, message) => {
+                    if let ToHost::Speak { generation, .. } = message {
+                        assert!(registered.contains(generation), "{message:?} unregistered");
+                    }
+                    given.extend(match message {
+                        ToHost::Speak { generation, .. } | ToHost::Cancel(generation) => {
+                            Some(*generation)
+                        }
+                        ToHost::SetSetting { .. } => None,
+                    });
+                }
+                _ => {}
+            }
+        }
     }
 
     fn item(&mut self, item: ToSpeech) -> Vec<Effect> {

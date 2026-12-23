@@ -16,8 +16,9 @@
 //! - **Taking back** what was handed on is one function, `drop_from`; ending
 //!   everything is another, `stop`.
 //! - **Every utterance ends once**: `UtteranceEnd` is the duty to say so.
-//! - **Order.** In a step's effects the controls come before the records made
-//!   after them, and the lowest live generation before the pause.
+//! - **Order.** In a step's effects a control comes before every part made
+//!   after it, a part's registering before its `Speak`, and the lowest live
+//!   generation before the pause.
 //! - What the audio thread did comes back only as [`Played`]. The number of
 //!   its records and the audio that have not come back is one count, never
 //!   reset, by which a host is read on.
@@ -64,7 +65,7 @@ use feeding::{Device, Unreturned};
 use handing::HandedOn;
 use hosts::{Ending, Synth};
 use latency::Records;
-use utterance::{Dropped, Utterance, UtteranceEnd};
+use utterance::{Traced, Utterance, UtteranceEnd};
 
 /// Whether speech is held where it is. Never on with nothing held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,13 +74,14 @@ enum Pause {
     On,
 }
 
-/// All that the reducer holds, as data.
+/// All that the reducer holds, as data. `E` is what each utterance holds of
+/// its end, as [`Utterance`] says.
 #[derive(Debug, Serialize, Deserialize)]
-struct State {
+struct State<E = UtteranceEnd> {
     /// What waits.
-    queue: VecDeque<Utterance>,
+    queue: VecDeque<Utterance<E>>,
     /// What the host and the audio thread have, in order.
-    handed: VecDeque<HandedOn>,
+    handed: VecDeque<HandedOn<E>>,
     pause: Pause,
     /// The lowest live generation, as the audio thread's control has it.
     lowest: OutputGeneration,
@@ -109,8 +111,8 @@ struct State {
 pub struct SpeechReducer {
     state: State,
     /// Where an utterance let go of without its end being told says so.
-    ends: Receiver<Dropped>,
-    drops: Sender<Dropped>,
+    ends: Receiver<Traced>,
+    drops: Sender<Traced>,
     _not_send: PhantomData<*const ()>,
 }
 
@@ -163,11 +165,12 @@ impl SpeechReducer {
             step.set_pause(Pause::Off);
         }
         step.read_on();
-        while let Ok(Dropped { utterance, trace }) = self.ends.try_recv() {
-            log::under(SpanKind::Speech, trace, || {
+        while let Ok(dropped) = self.ends.try_recv() {
+            log::under(SpanKind::Speech, dropped.trace, || {
+                let utterance = dropped.utterance;
                 log::defect!(Category::Speech, %utterance, "an utterance was let go of unended");
             });
-            step.tell_end((utterance, trace), UtteranceEnding::Cancelled, now);
+            step.tell_end(dropped, UtteranceEnding::Cancelled, now);
         }
         step.effects
     }
@@ -186,7 +189,7 @@ impl SpeechReducer {
 /// One step: the state, the time and the effects so far.
 struct Step<'a> {
     state: &'a mut State,
-    drops: &'a Sender<Dropped>,
+    drops: &'a Sender<Traced>,
     now: Time,
     effects: Vec<Effect>,
 }
@@ -249,8 +252,7 @@ impl Step<'_> {
         if let Some(measured) = measured {
             self.state.latency.queued(id, measured, text, self.now);
         }
-        let end = UtteranceEnd::new(id, trace, self.drops.clone());
-        let utterance = Utterance::new(sequence, end);
+        let utterance = Utterance::new(sequence, self.drops.clone());
         if matches!(self.state.device, Device::Absent) {
             self.end(utterance, no_device(), self.now);
         } else if handed.key.is_some() && handed.key < self.state.latest_key {
@@ -283,12 +285,7 @@ impl Step<'_> {
         self.tell_end(told, ending, at);
     }
 
-    fn tell_end(
-        &mut self,
-        (utterance, trace): (verbatim_model::UtteranceId, verbatim_model::TraceId),
-        ending: UtteranceEnding,
-        at: Time,
-    ) {
+    fn tell_end(&mut self, Traced { utterance, trace }: Traced, ending: UtteranceEnding, at: Time) {
         let latency = self.state.latency.ended(utterance);
         self.finish_latency(latency);
         self.give(Effect::Plane(ToPlane::Ended {

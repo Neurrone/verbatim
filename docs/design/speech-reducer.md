@@ -97,7 +97,7 @@ One queue, first in, first out. `Say` carries no priority, since Core sends none
 
 - **`hand_on` runs at the end of every step**, and is the one function that makes a part: for a first handing-on, a next piece and whatever was handed back. It acts when the device has a format, the host owes no `Speak`, and fewer than 32 parts are handed on, half of what a source tracks (`TRACKED`). It takes the rest of the last utterance handed on, else the front of the queue. If the host is gone, it starts it again instead. A pause does not stop it.
 - **A part** starts with the pitch in force at its place and keeps the sequence's language, the only other voice command a `SpeechSequence` has, as NVDA restores its parameters (`nvda/source/speech/manager.py` 448 to 456). `hand_on` mints its generation, registers it in the lane, then writes `Speak`. A part with no words is not given to the host: its marks and sounds and its `Finish` are pushed at once, behind the part before, which the host has given whole.
-- **A cut** looks only at the next 1,000 characters (Unicode scalar values) of the text, spaces after a cut going with the piece before. `verbatim-text`'s `Segmenter` is given that window alone, and the window's last sentence or word range is no end, since the text goes on past it. A clause ends at a comma, semicolon or colon followed by white space, or its full-width form. A grapheme longer than the window is cut at the 1,000th character, so every piece makes progress. No cut falls inside a mark, a sound or a pitch change.
+- **A cut** looks only at the next 1,000 characters (Unicode scalar values) of the text, spaces after a cut going with the piece before. `verbatim-text`'s `Segmenter` is given that window alone, and the window's last sentence or word range is no end, since the text goes on past it. A clause ends at a comma, semicolon or colon followed by white space, or its full-width form. A word ends by ICU's rules, in Chinese too, since jieba's dictionary, which other words in Chinese come from, took 80 ms to load on this thread and ICU's under 1 ms (Claude, 2026-12-23). A grapheme longer than the window is cut at the 1,000th character, so every piece makes progress. No cut falls inside a mark, a sound or a pitch change.
 - **The latest key.** A `Say` whose key is older than the newest `KeyPressed` ends at once, unspoken; one that no key caused is not judged. `KeyPressed` also stops everything held. The hook posts it before it tells Core of the key, so no later `Say` overtakes it.
 - **Stopping** ends each utterance held with one `Ended`, raises the lowest live generation past every part, writes `Cancel` for the part the host owes, and ends a pause.
 - **Dropping from a part on** is the one way to take back part of what is handed on (Claude, 2026-12-23):
@@ -107,7 +107,7 @@ One queue, first in, first out. `Say` carries no priority, since Core sends none
 - **Stale speech.** `DropStaleSpeech` removes the named utterances waiting and drops from the first part of the first one handed on; each named ends, and the rest are handed on again. So a valid utterance playing in front is never touched, as in NVDA, which judges each utterance at its turn (481 to 510, 565 to 580).
 - **A failed synthesis**, `Failed(generation)`, drops from its utterance's first part and ends it; what was unheard is not heard, as today.
 - **Pause** is a fact of its own, not of what is handed on, so it survives everything that hands speech back. Shift sets it while anything waits or is handed on, and clears it. A `Say` while paused stops everything first (`nvda/source/speech/speech.py` 1159 to 1160). A step that leaves nothing waiting and nothing handed on clears it.
-- **Marks and endings.** A mark reached is posted with the audio thread's time and moves the utterance's place. At the last part's end the last mark, if unreached, is posted and then `Ended`. A failed or stopped utterance gets `Ended` alone. An event of a generation no longer held is dropped.
+- **Marks and endings.** A mark reached is posted with the audio thread's time and moves the utterance's place. At the last part's end the utterance's last mark is posted if it stands in that part and was not reached, and then `Ended`; one in an earlier part, which playback skipped, is not told. A failed or stopped utterance gets `Ended` alone. An event of a generation no longer held is dropped.
 - **An utterance's start** is told once, at its first part's.
 
 ## Feeding the audio thread
@@ -143,7 +143,7 @@ The lane never answers the reducer and never makes it wait. What the audio threa
 - **None left**: `NoSpeech(tried)`.
 - **An exit told before its pipe's end** is kept as `Ending::Exited`: what the host had sent is still read, and at the pipe's end no exit is waited for.
 - **A running host ends** when its read ends, a write fails, a frame is malformed or out of turn, or it is hung. The part it owed is dropped from there on and handed back. What it had already sent whole plays on, so nothing heard is said twice.
-- **It is started again** when `hand_on` next has something for it, as today, with the values it ran. The start has `LAST_SYNTH_START_LIMIT` in all (Claude, 2026-12-23) and answers no request. If it fails or passes its limit, the utterance it was started for ends as failed, and the next one tries again; no other synthesizer is tried. An utterance outlives one host's end: at a second while its part is owed, it ends as failed.
+- **It is started again** when `hand_on` next has something for it, as today, with the values it ran. The start has `LAST_SYNTH_START_LIMIT` in all (Claude, 2026-12-23) and answers no request. If it fails or passes its limit, the utterance it was started for ends as failed, and the next one tries again, without the setting the host was lost at and those after it; no other synthesizer is tried. An utterance outlives one host's end: at a second while its part is owed, it ends as failed.
 - **Hung** means that `HANG_TIMEOUT` (10 seconds) has passed since the later of the issue of the read in flight and the time the host first owed something. While the reducer holds back its next read, no clock runs.
 - **Closing.** On `ClosePipe` the reducer's shell closes its writer, cancels the read in flight (`PortReader::cancel`) and keeps the reader until that read's completion has come (`settle`), when it drops both ends. Core's shell starts the wait for the exit, which comes as `Exited`; not within a second, `EndChild`.
 - **In Core's shell** a host is a second kind of child in its table: launched on a launch thread like a reader's (`launch.rs`), its pipe's ends handed to the reducer, its exit waited for and its code read as a reader's is. It is no `Peer` of Core's reducer.
@@ -216,8 +216,8 @@ The reducer's thread is a replayed thread on the same `Turns` as Core's (`crates
 ## Types
 
 ```rust
-struct SpeechReducer { queue: VecDeque<Utterance>, handed: VecDeque<Handed>, pause: Pause, lowest: OutputGeneration, dropped: Option<Range<OutputGeneration>>, next: OutputGeneration, unreturned: Unreturned, latest_key: Option<KeySeq>, synth: Synth, ending: BTreeMap<HostNumber, Ending>, device: Device, latency: Records, ends: Receiver<UtteranceId>, _not_send: NotSend }
-struct Utterance { end: UtteranceEnd, sequence: SpeechSequence, from: Place, started: Started, handed_back: HandedBack }
+struct SpeechReducer { queue: VecDeque<Utterance>, handed: VecDeque<Handed>, pause: Pause, lowest: OutputGeneration, dropped: Option<Range<OutputGeneration>>, next: OutputGeneration, unreturned: Unreturned, latest_key: Option<KeySeq>, synth: Synth, ending: BTreeMap<HostNumber, Ending>, device: Device, latency: Records, ends: Receiver<Traced>, _not_send: NotSend }
+struct Utterance { end: UtteranceEnd, language: Option<String>, items: Vec<SpeechItem>, from: Place, started: Started, handed_back: HandedBack }
 struct Handed { utterance: Utterance, parts: NonEmpty<Part>, rest: Option<Place> }
 struct Part { generation: OutputGeneration, from: Place }
 enum Pause { Off, On }
@@ -227,10 +227,10 @@ struct Closed { stretch: Stretch, at: Time }
 enum Watch { Since(Time), Logged }
 enum Synth { Unasked, Starting(Attempt), Running(Running), Failed }
 struct Attempt { request: RequestNumber, trying: Wanted, left: VecDeque<Wanted>, tried: Vec<Unstarted>, due: Time, link: StartingLink }
-struct Running { synthesizer: SynthId, settings: Vec<SettingDescriptor>, values: Values, host: Host }
+struct Running { synthesizer: SynthId, values: Values, host: Host }
 enum Host { Up(Up), Gone, Restarting { due: Time, link: StartingLink } }
 enum StartingLink { Launching(HostNumber), Awaiting(Up), Applying(Applying) }
-struct Applying { up: Up, settings: Vec<SettingDescriptor>, values: Values }
+struct Applying { up: Up, description: HostDescription }
 struct Up { host: HostNumber, read: Read, owes: Owes }
 enum Read { InFlight { since: Time }, HeldBack }
 enum Owes { Nothing, Since { first: Time, owed: NonEmpty<Owed> } }
@@ -241,7 +241,7 @@ enum Device { Opening(Option<Opened>), Playing(Opened), Absent }
 struct Opened { format: DeviceFormat, epoch: Epoch }
 ```
 
-- **`UtteranceEnd`** is the duty to post one `Ended`, not `Clone`, consumed as it is posted. Its drop sends its utterance on the channel the reducer holds as `ends`, as Core's `Ticket` sends its `Notice` (`crates/verbatim-core-rewrite/src/machinery/tickets.rs`). The step drains `ends` last, posts each `Ended` and logs a defect. The sender is saved as nothing and restored as the reducer's new one, as in `saved::notices`.
+- **`UtteranceEnd`** is the duty to post one `Ended`, not `Clone`, consumed as it is posted. Its drop sends its utterance on the channel the reducer holds as `ends`, as Core's `Ticket` sends its `Notice` (`crates/verbatim-core-rewrite/src/machinery/tickets.rs`). The step drains `ends` last, posts each `Ended` and logs a defect. The sender is not saved, so what is read back is a state of another type, whose utterances hold their number and trace alone; `State::restored` makes the reducer's state of it with the reducer's new sender.
 - `HostNumber` names a pipe the reducer's shell holds. The reducer holds no handle, so its whole state is data and any turn's end can be saved.
 - The reducer is a pure step, `step(ToSpeech or frame or time) -> Vec<Effect>`, in `verbatim-speech`, a logic crate. Its shell, with the port, pipes and lane, is in `verbatim-core-shell`.
 
@@ -255,7 +255,7 @@ struct Opened { format: DeviceFormat, epoch: Epoch }
 | Whether speech is paused | the reducer, `pause` | its step | its step; the pass, as a control |
 | The newest key whose cut speech took | the reducer, `latest_key` | `KeyPressed` | the `Say`'s judgement |
 | The newest key as something was said | Core | its keys | the `Say` |
-| What the host runs: synthesizer, settings, values | the reducer, `Running` | the host's answers | a restarted host; Core and the plane through its messages |
+| What the host runs: synthesizer, values | the reducer, `Running` | the host's answers | a restarted host; Core and the plane through its messages |
 | Which synthesizer runs, as answered `Status` | the control plane | the reducer's post | `Status` |
 | What has not come back from the audio thread | the reducer, `unreturned` | its pushes; `Room` | reading the host on; the five-second check |
 | Which generations are live | the reducer; the audio thread applies them | the reducer | the pass |

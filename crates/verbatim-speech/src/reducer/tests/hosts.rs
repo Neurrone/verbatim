@@ -218,6 +218,41 @@ fn a_host_that_ends_is_replaced_and_its_part_said_again_once() {
     );
 }
 
+/// An engine that dies at a setting the start left out ends one utterance,
+/// not each: the next start goes without it, and the one kept is given.
+#[test]
+fn a_host_lost_at_a_setting_as_it_starts_again_is_not_given_it_twice() {
+    let mut bench = Bench::new();
+    bench.device(DeviceState::Playing(opened(1)));
+    bench.apply(vec![wanted("espeak", &[("rate", 70), ("pitch", 40)])]);
+    let rate = || vec![applied(&[("rate", 70), ("pitch", 50)])];
+    for host in [1, 2] {
+        bench.item(ToSpeech::Launched(HostNumber(host)));
+        bench.read(host, vec![ready()]);
+        bench.read(host, rate());
+        if host == 1 {
+            bench.lost(1);
+        }
+    }
+    bench.lost(2);
+    bench.say(1, "one");
+    bench.say(2, "two");
+    bench.item(ToSpeech::Launched(HostNumber(3)));
+    bench.read(3, vec![ready()]);
+    bench.read(3, rate());
+    let effects = bench.lost(3);
+    assert_eq!(bench.ends(), [(1, false)]);
+    assert_eq!(to_hosts(&effects)[1], launch(4, "espeak"));
+    bench.item(ToSpeech::Launched(HostNumber(4)));
+    let effects = bench.read(4, vec![ready()]);
+    let set = effects.iter().filter_map(|effect| match effect {
+        Effect::Host(_, ToHost::SetSetting { id, .. }) => Some(id.0.as_str()),
+        _ => None,
+    });
+    assert_eq!(set.collect::<Vec<_>>(), ["rate"]);
+    assert_eq!(words(&bench.read(4, rate())), said(0, "two"));
+}
+
 /// An idle host that dies is started again when there is something for it,
 /// and each start that fails ends the utterance it was for.
 #[test]

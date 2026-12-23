@@ -12,51 +12,40 @@ use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
 /// The most characters a synthesizer is given at once.
 pub const PIECE: NonZeroUsize = NonZeroUsize::new(1_000).unwrap();
 
-/// An utterance and its trace, whose [`UtteranceEnd`] was dropped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Dropped {
+/// An utterance and its trace, which its end is told with.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub(super) struct Traced {
     pub(super) utterance: UtteranceId,
     pub(super) trace: TraceId,
 }
 
 /// The duty to tell an utterance's one end, given up as it is told
 /// ([`told`](Self::told)). It cannot be copied, and dropping it has the
-/// reducer tell the end, which is a defect.
-#[derive(Debug, Serialize, Deserialize)]
+/// reducer tell the end, which is a defect. It is saved as its [`Traced`]
+/// alone and cannot be read back: only [`new`](Self::new) makes one, with
+/// where its drop is told.
+#[derive(Debug, Serialize)]
+#[serde(transparent)]
 #[must_use]
 pub(super) struct UtteranceEnd {
-    utterance: UtteranceId,
-    trace: TraceId,
+    of: Traced,
     /// Where a drop says so; none once the end is told.
-    #[serde(with = "super::saved::ends")]
-    drops: Option<Sender<Dropped>>,
+    #[serde(skip)]
+    drops: Option<Sender<Traced>>,
 }
 
 impl UtteranceEnd {
-    pub(super) const fn new(
-        utterance: UtteranceId,
-        trace: TraceId,
-        drops: Sender<Dropped>,
-    ) -> Self {
+    const fn new(of: Traced, drops: Sender<Traced>) -> Self {
         Self {
-            utterance,
-            trace,
+            of,
             drops: Some(drops),
         }
     }
 
-    pub(super) const fn utterance(&self) -> UtteranceId {
-        self.utterance
-    }
-
-    pub(super) const fn trace(&self) -> TraceId {
-        self.trace
-    }
-
     /// The end is being told.
-    pub(super) fn told(mut self) -> (UtteranceId, TraceId) {
+    pub(super) fn told(mut self) -> Traced {
         self.drops = None;
-        (self.utterance, self.trace)
+        self.of
     }
 }
 
@@ -64,10 +53,7 @@ impl Drop for UtteranceEnd {
     fn drop(&mut self) {
         if let Some(drops) = &self.drops {
             // With the reducer gone there is no one to tell.
-            let _ = drops.send(Dropped {
-                utterance: self.utterance,
-                trace: self.trace,
-            });
+            let _ = drops.send(self.of);
         }
     }
 }
@@ -79,11 +65,6 @@ impl Drop for UtteranceEnd {
 pub(super) struct Place {
     item: usize,
     offset: usize,
-}
-
-impl Place {
-    /// The start of any sequence.
-    pub(super) const START: Self = Self { item: 0, offset: 0 };
 }
 
 /// Whether an utterance's start has been told.
@@ -101,11 +82,15 @@ pub(super) enum HandedBack {
     Once,
 }
 
-/// An utterance held.
+/// An utterance held, with the duty to end it. As read back from its saved
+/// form it is an `Utterance<Traced>`, which nothing but
+/// [`restored`](Utterance::restored) takes.
 #[derive(Debug, Serialize, Deserialize)]
-pub(super) struct Utterance {
-    pub(super) end: UtteranceEnd,
-    sequence: SpeechSequence,
+pub(super) struct Utterance<E = UtteranceEnd> {
+    pub(super) end: E,
+    /// Its sequence's language and items.
+    language: Option<String>,
+    items: Vec<SpeechItem>,
     /// The last place reached: its start, a piece's end or a mark.
     from: Place,
     pub(super) started: Started,
@@ -122,23 +107,45 @@ pub(super) struct Piece {
     pub(super) rest: Option<Place>,
 }
 
+impl Utterance<Traced> {
+    /// The utterance saved as this one, its drop told to `drops`.
+    pub(super) fn restored(self, drops: Sender<Traced>) -> Utterance {
+        Utterance {
+            end: UtteranceEnd::new(self.end, drops),
+            language: self.language,
+            items: self.items,
+            from: self.from,
+            started: self.started,
+            handed_back: self.handed_back,
+        }
+    }
+}
+
 impl Utterance {
-    pub(super) const fn new(sequence: SpeechSequence, end: UtteranceEnd) -> Self {
+    /// The utterance that says `sequence`, its drop told to `drops`.
+    pub(super) fn new(sequence: SpeechSequence, drops: Sender<Traced>) -> Self {
+        let SpeechSequence {
+            utterance,
+            trace_id: trace,
+            language,
+            items,
+        } = sequence;
         Self {
-            end,
-            sequence,
-            from: Place::START,
+            end: UtteranceEnd::new(Traced { utterance, trace }, drops),
+            language,
+            items,
+            from: Place { item: 0, offset: 0 },
             started: Started::No,
             handed_back: HandedBack::Never,
         }
     }
 
     pub(super) const fn id(&self) -> UtteranceId {
-        self.end.utterance()
+        self.end.of.utterance
     }
 
     pub(super) const fn trace(&self) -> TraceId {
-        self.end.trace()
+        self.end.of.trace
     }
 
     /// The last place reached.
@@ -154,7 +161,7 @@ impl Utterance {
     /// `mark` was reached.
     pub(super) fn reached_mark(&mut self, mark: SpeechMark) {
         let of = SpeechItem::Mark(IndexMark::Speech(mark));
-        if let Some(item) = self.sequence.items.iter().position(|item| *item == of) {
+        if let Some(item) = self.items.iter().position(|item| *item == of) {
             self.reached(Place {
                 item: item.saturating_add(1),
                 offset: 0,
@@ -164,7 +171,7 @@ impl Utterance {
 
     /// Its last mark, if it was not reached.
     pub(super) fn last_mark_unreached(&self) -> Option<SpeechMark> {
-        let items = self.sequence.items.iter().enumerate().rev();
+        let items = self.items.iter().enumerate().rev();
         let mut marks = items.filter_map(|(at, item)| match item {
             SpeechItem::Mark(IndexMark::Speech(mark)) => Some((at, *mark)),
             SpeechItem::Mark(IndexMark::Sound(_))
@@ -178,7 +185,7 @@ impl Utterance {
 
     /// The sound at the place [`Piece::sequence`] gives the mark `index`.
     pub(super) fn sound(&self, index: u32) -> Option<&SoundCue> {
-        let sounds = self.sequence.items.iter().filter_map(|item| match item {
+        let sounds = self.items.iter().filter_map(|item| match item {
             SpeechItem::Sound(cue) => Some(cue),
             SpeechItem::Text(_) | SpeechItem::Mark(_) | SpeechItem::Pitch(_) => None,
         });
@@ -196,7 +203,7 @@ impl Utterance {
             items.push(SpeechItem::Pitch(pitch));
         }
         let mut sound: u32 = 0;
-        for (at, item) in self.sequence.items.iter().enumerate() {
+        for (at, item) in self.items.iter().enumerate() {
             let starts = if at == from.item { from.offset } else { 0 };
             let ends = rest.filter(|rest| rest.item == at);
             let within = at >= from.item
@@ -219,9 +226,9 @@ impl Utterance {
         }
         Piece {
             sequence: SpeechSequence {
-                utterance: self.sequence.utterance,
-                trace_id: self.sequence.trace_id,
-                language: self.sequence.language.clone(),
+                utterance: self.id(),
+                trace_id: self.trace(),
+                language: self.language.clone(),
                 items,
             },
             rest,
@@ -230,7 +237,7 @@ impl Utterance {
 
     /// The pitch change in force at `place`, none for the configured pitch.
     fn pitch_at(&self, place: Place) -> Option<i32> {
-        let before = self.sequence.items.get(..place.item)?;
+        let before = self.items.get(..place.item)?;
         let pitch = before.iter().rev().find_map(|item| match item {
             SpeechItem::Pitch(pitch) => Some(*pitch),
             SpeechItem::Text(_) | SpeechItem::Mark(_) | SpeechItem::Sound(_) => None,
@@ -246,7 +253,7 @@ impl Utterance {
         let mut window = String::new();
         let mut texts = Vec::new();
         let mut left = PIECE.get().saturating_add(1);
-        for (at, item) in self.sequence.items.iter().enumerate().skip(from.item) {
+        for (at, item) in self.items.iter().enumerate().skip(from.item) {
             let SpeechItem::Text(text) = item else {
                 continue;
             };
@@ -260,11 +267,11 @@ impl Utterance {
                 break;
             }
         }
-        let language = self.sequence.language.as_deref();
+        let language = self.language.as_deref();
         let end = Segmenter::new().piece_end(&window, PIECE, language)?;
         let (item, starts, within) = texts.into_iter().rev().find(|(.., at)| *at < end)?;
         let offset = starts.saturating_add(end.saturating_sub(within));
-        let whole = matches!(self.sequence.items.get(item),
+        let whole = matches!(self.items.get(item),
             Some(SpeechItem::Text(text)) if offset >= text.len());
         Some(if whole {
             Place {

@@ -7,9 +7,9 @@ use verbatim_model::{UtteranceEnding, UtteranceId};
 
 use super::feeding::Device;
 use super::hosts::{Host, Synth};
-use super::messages::{Control, Effect, OutputGeneration, Record, ToHost};
+use super::messages::{Control, Effect, Epoch, OutputGeneration, Record, ToHost};
 use super::non_empty::NonEmpty;
-use super::utterance::{HandedBack, Place, Utterance};
+use super::utterance::{HandedBack, Place, Utterance, UtteranceEnd};
 use super::{Pause, State, Step};
 use crate::driver::{IndexMark, SpeechItem};
 
@@ -19,8 +19,8 @@ const MOST_PARTS: usize = 32;
 
 /// An utterance with parts that the audio thread has and has not finished.
 #[derive(Debug, Serialize, Deserialize)]
-pub(super) struct HandedOn {
-    pub(super) utterance: Utterance,
+pub(super) struct HandedOn<E = UtteranceEnd> {
+    pub(super) utterance: Utterance<E>,
     pub(super) parts: NonEmpty<Part>,
     /// Where its next part starts, on the last one handed on alone.
     pub(super) rest: Option<Place>,
@@ -48,11 +48,8 @@ impl State {
 
     /// Whether there is anything to hand on.
     fn waits(&self) -> bool {
-        self.rest().is_some() || !self.queue.is_empty()
-    }
-
-    fn rest(&self) -> Option<Place> {
-        self.handed.back().and_then(|on| on.rest)
+        let last = self.handed.back();
+        last.is_some_and(|on| on.rest.is_some()) || !self.queue.is_empty()
     }
 }
 
@@ -64,27 +61,26 @@ impl Step<'_> {
     pub(super) fn hand_on(&mut self) {
         while self.state.waits() {
             let handed = self.state.handed.iter().map(|on| on.parts.len());
-            if self.state.device.opened().is_none() || handed.sum::<usize>() >= MOST_PARTS {
+            if handed.sum::<usize>() >= MOST_PARTS {
                 return;
             }
-            let Synth::Running(running) = &self.state.synth else {
+            let (Some(opened), Synth::Running(running)) =
+                (self.state.device.opened(), &self.state.synth)
+            else {
                 return;
             };
             match &running.host {
-                Host::Up(up) if !up.speaks() => self.hand_on_part(),
+                Host::Up(up) if up.speaking().is_none() => self.hand_on_part(opened.epoch),
                 Host::Up(_) | Host::Restarting { .. } => return,
                 Host::Gone => return self.start_again(),
             }
         }
     }
 
-    /// Hands on the next part: registers it in the lane, then asks the host
-    /// for it. One with nothing to say has its marks and sounds placed where
+    /// Hands on the next part: registers it in the lane as converted for
+    /// `epoch`, then asks the host for it. One with nothing to say has its marks and sounds placed where
     /// it stands, and the host is not asked.
-    fn hand_on_part(&mut self) {
-        let Some(epoch) = self.state.device.opened().map(|opened| opened.epoch) else {
-            return;
-        };
+    fn hand_on_part(&mut self, epoch: Epoch) {
         let generation = self.state.next;
         self.state.next = generation.next();
         let on = match self.state.handed.back_mut() {
@@ -152,7 +148,7 @@ impl Step<'_> {
         self.raise(self.state.next);
         self.set_pause(Pause::Off);
         let handed = std::mem::take(&mut self.state.handed);
-        self.let_go_of_output(OutputGeneration(0));
+        self.let_go_of_output();
         let queue = std::mem::take(&mut self.state.queue);
         for utterance in handed.into_iter().map(|on| on.utterance).chain(queue) {
             self.end(utterance, ending.clone(), self.now);
@@ -252,7 +248,7 @@ impl Step<'_> {
             self.give(Effect::Control(Control::Dropped(range)));
             from
         };
-        self.let_go_of_output(from);
+        self.let_go_of_output();
         while let Some(mut on) = self.state.handed.pop_back() {
             if on.parts.first().generation >= from {
                 self.state.queue.push_front(on.utterance);
@@ -274,15 +270,12 @@ impl Step<'_> {
         }
     }
 
-    /// The part being synthesized is let go, if it is `from` or later:
-    /// what was pushed of it is closed, so that it comes back, and
-    /// its host told.
-    fn let_go_of_output(&mut self, from: OutputGeneration) {
-        let open = self.state.unreturned.open();
-        if open.is_some_and(|generation| generation >= from) {
-            self.close_stretch();
-        }
-        if let Some((host, generation)) = self.state.synth.cancel(from) {
+    /// The part being synthesized is let go, if there is one: what was pushed
+    /// of it is closed, so that it comes back, and its host told. It is the
+    /// newest, so whatever is taken back holds it.
+    fn let_go_of_output(&mut self) {
+        self.close_stretch();
+        if let Some((host, generation)) = self.state.synth.cancel() {
             self.give(Effect::Host(host, ToHost::Cancel(generation)));
         }
     }

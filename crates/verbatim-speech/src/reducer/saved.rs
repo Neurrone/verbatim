@@ -1,22 +1,18 @@
 //! The reducer's saved form: its whole state as JSON.
 //!
-//! All of it is plain data but the sender that an
-//! [`UtteranceEnd`](super::utterance::UtteranceEnd) tells its drop by, which
-//! is saved as nothing and restored as the restored reducer's own, in a scope
-//! of this thread's, as Core restores its tickets
-//! (`crates/verbatim-core-rewrite/src/machinery/saved.rs`). Outside a restore
-//! an utterance cannot be read back.
+//! All of it is plain data but where an utterance's
+//! [`UtteranceEnd`](super::utterance::UtteranceEnd) tells its drop, which is
+//! not saved. So what is read is a `State<Traced>`, and only
+//! [`State::restored`] makes the reducer's own state of it, giving each
+//! utterance the restored reducer's channel: an utterance read and not given
+//! one is of another type, which no step takes.
 
-use std::cell::RefCell;
 use std::fmt;
 use std::sync::mpsc::Sender;
 
-use super::utterance::Dropped;
+use super::handing::HandedOn;
+use super::utterance::Traced;
 use super::{SpeechReducer, State};
-
-thread_local! {
-    static ENDS: RefCell<Option<Sender<Dropped>>> = const { RefCell::new(None) };
-}
 
 /// Why the reducer was not saved, or not restored.
 #[derive(Debug)]
@@ -47,47 +43,36 @@ impl SpeechReducer {
     ///
     /// [`Unsaved`], where `saved` is no reducer's.
     pub fn restore(saved: &str) -> Result<Self, Unsaved> {
-        /// Clears the scope, even as a read unwinds.
-        struct Clear;
-        impl Drop for Clear {
-            fn drop(&mut self) {
-                ENDS.take();
-            }
-        }
+        let read: State<Traced> = serde_json::from_str(saved).map_err(Unsaved)?;
         let mut reducer = Self::new();
-        ENDS.set(Some(reducer.drops.clone()));
-        let clear = Clear;
-        reducer.state = serde_json::from_str::<State>(saved).map_err(Unsaved)?;
-        drop(clear);
+        reducer.state = read.restored(&reducer.drops);
         Ok(reducer)
     }
 }
 
-/// The sender an utterance's end holds.
-pub(super) mod ends {
-    use serde::de::Error as _;
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    use super::{Dropped, ENDS, Sender};
-
-    #[expect(
-        clippy::ref_option,
-        reason = "serde's `with` passes the field by reference"
-    )]
-    pub(in crate::reducer) fn serialize<S: Serializer>(
-        _: &Option<Sender<Dropped>>,
-        serializer: S,
-    ) -> Result<S::Ok, S::Error> {
-        serializer.serialize_unit()
-    }
-
-    pub(in crate::reducer) fn deserialize<'de, D: Deserializer<'de>>(
-        deserializer: D,
-    ) -> Result<Option<Sender<Dropped>>, D::Error> {
-        <()>::deserialize(deserializer)?;
-        let drops = ENDS.with_borrow(Clone::clone);
-        drops
-            .map(Some)
-            .ok_or_else(|| D::Error::custom("an utterance is restored only by its reducer"))
+impl State<Traced> {
+    /// The state saved as this one, each utterance's drop told to `drops`.
+    fn restored(self, drops: &Sender<Traced>) -> State {
+        let handed = self.handed.into_iter().map(|on| HandedOn {
+            utterance: on.utterance.restored(drops.clone()),
+            parts: on.parts,
+            rest: on.rest,
+        });
+        let queue = self.queue.into_iter();
+        State {
+            queue: queue.map(|waits| waits.restored(drops.clone())).collect(),
+            handed: handed.collect(),
+            pause: self.pause,
+            lowest: self.lowest,
+            dropped: self.dropped,
+            next: self.next,
+            unreturned: self.unreturned,
+            latest_key: self.latest_key,
+            synth: self.synth,
+            next_host: self.next_host,
+            ending: self.ending,
+            device: self.device,
+            latency: self.latency,
+        }
     }
 }

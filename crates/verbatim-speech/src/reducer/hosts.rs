@@ -15,7 +15,7 @@ use super::messages::{
 };
 use super::non_empty::NonEmpty;
 use super::{State, Step, after};
-use crate::settings::{SettingDescriptor, SettingId, SynthId};
+use crate::settings::{SettingId, SynthId};
 
 /// How long a host may owe a message, with a read of it in flight, before it
 /// is judged hung. A synthesizer produces audio many times faster than real
@@ -51,11 +51,11 @@ pub(super) struct Attempt {
     link: StartingLink,
 }
 
-/// The synthesizer that runs, as its host last told.
+/// The synthesizer that runs, with the values its next host is given: those
+/// its host last told, less any that a host was lost at as it started again.
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Running {
     synthesizer: SynthId,
-    settings: Vec<SettingDescriptor>,
     values: Values,
     pub(super) host: Host,
 }
@@ -86,8 +86,8 @@ pub(super) enum StartingLink {
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Applying {
     up: Up,
-    settings: Vec<SettingDescriptor>,
-    values: Values,
+    /// Its values as of its last answer.
+    description: HostDescription,
 }
 
 /// A host with a pipe.
@@ -160,13 +160,8 @@ enum LetGo {
 }
 
 impl Up {
-    /// Whether it owes a part.
-    pub(super) fn speaks(&self) -> bool {
-        self.speaking().is_some()
-    }
-
     /// The part it owes.
-    fn speaking(&self) -> Option<OutputGeneration> {
+    pub(super) fn speaking(&self) -> Option<OutputGeneration> {
         self.owed().find_map(|owed| match owed {
             Owed::Speak { generation, .. } => Some(*generation),
             Owed::Ready | Owed::Setting(_) | Owed::Drain(_) => None,
@@ -302,23 +297,20 @@ impl Synth {
         }
     }
 
-    /// The part the host owes, if it is `from` or later, is cancelled: its
-    /// host, to tell.
-    pub(super) fn cancel(
-        &mut self,
-        from: OutputGeneration,
-    ) -> Option<(HostNumber, OutputGeneration)> {
+    /// The part the host owes, if it owes one, is cancelled: its host, to
+    /// tell.
+    pub(super) fn cancel(&mut self) -> Option<(HostNumber, OutputGeneration)> {
         let up = self.up_mut()?;
         let Owes::Since { owed, .. } = &mut up.owes else {
             return None;
         };
         owed.iter_mut().find_map(|owed| match owed {
-            Owed::Speak { generation, .. } if *generation >= from => {
+            Owed::Speak { generation, .. } => {
                 let generation = *generation;
                 *owed = Owed::Drain(generation);
                 Some((up.host, generation))
             }
-            Owed::Ready | Owed::Setting(_) | Owed::Speak { .. } | Owed::Drain(_) => None,
+            Owed::Ready | Owed::Setting(_) | Owed::Drain(_) => None,
         })
     }
 }
@@ -552,10 +544,13 @@ impl Step<'_> {
             Synth::Starting(attempt) => self.give_up(attempt, why, how),
             Synth::Running(mut running) => {
                 let host = std::mem::replace(&mut running.host, Host::Gone);
-                self.state.synth = Synth::Running(running);
                 if let Host::Restarting { link, .. } = host {
                     self.let_go(&link, how);
+                    // As at a start: the next goes without them.
+                    let unanswered = link.unanswered();
+                    running.values.retain(|(id, _)| !unanswered.contains(id));
                 }
+                self.state.synth = Synth::Running(running);
                 // What it was started for ends, and the next utterance tries
                 // again.
                 let why = format!("the synthesizer host did not start again: {why}");
@@ -752,24 +747,20 @@ impl Step<'_> {
     /// range is left out, and the host keeps its own.
     fn ready(&mut self, description: HostDescription) {
         self.answered();
-        let HostDescription { settings, values } = description;
-        let (synthesizer, wanted) = match &self.state.synth {
-            Synth::Starting(attempt) => (
-                attempt.trying.synthesizer.clone(),
-                attempt.trying.settings.clone(),
-            ),
-            Synth::Running(running) => (running.synthesizer.clone(), running.values.clone()),
+        let wanted = match &self.state.synth {
+            Synth::Starting(attempt) => attempt.trying.settings.clone(),
+            Synth::Running(running) => running.values.clone(),
             Synth::Unasked | Synth::Failed => return,
         };
         let mut given = Vec::new();
-        for descriptor in &settings {
+        for descriptor in &description.settings {
             let id = descriptor.id();
             let Some((id, value)) = wanted.iter().find(|(wanted, _)| wanted == id) else {
                 continue;
             };
             match crate::host::validate(std::iter::once(descriptor), id, value) {
                 Ok(()) => given.push((id.clone(), value.clone())),
-                Err(why) => self.refused(synthesizer.clone(), id.clone(), why.to_string()),
+                Err(why) => self.refused(id.clone(), why.to_string()),
             }
         }
         let now = self.now;
@@ -784,18 +775,20 @@ impl Step<'_> {
         for (id, _) in &given {
             up.owe(Owed::Setting(id.clone()), now);
         }
-        *link = StartingLink::Applying(Applying {
-            up,
-            settings,
-            values,
-        });
+        *link = StartingLink::Applying(Applying { up, description });
         for (id, value) in given {
             self.give(Effect::Host(host, ToHost::SetSetting { id, value }));
         }
         self.run_if_applied();
     }
 
-    fn refused(&mut self, synthesizer: SynthId, setting: SettingId, why: String) {
+    /// The synthesizer keeps its own value of `setting`, for `why`.
+    fn refused(&mut self, setting: SettingId, why: String) {
+        let synthesizer = match &self.state.synth {
+            Synth::Starting(attempt) => attempt.trying.synthesizer.clone(),
+            Synth::Running(running) => running.synthesizer.clone(),
+            Synth::Unasked | Synth::Failed => return,
+        };
         log::warning!(
             Category::Synthesizers,
             synth = %synthesizer,
@@ -814,15 +807,10 @@ impl Step<'_> {
     fn applied(&mut self, id: SettingId, refused: Option<String>, values: Values) {
         self.answered();
         if let Some(why) = refused {
-            let synthesizer = match &self.state.synth {
-                Synth::Starting(attempt) => attempt.trying.synthesizer.clone(),
-                Synth::Running(running) => running.synthesizer.clone(),
-                Synth::Unasked | Synth::Failed => return,
-            };
-            self.refused(synthesizer, id, why);
+            self.refused(id, why);
         }
         if let Some(StartingLink::Applying(applying)) = self.state.synth.link_mut() {
-            applying.values = values;
+            applying.description.values = values;
         }
         self.run_if_applied();
     }
@@ -860,21 +848,17 @@ impl Step<'_> {
                     return;
                 }
             };
-        let StartingLink::Applying(Applying {
-            up,
-            settings,
-            values,
-        }) = link
-        else {
+        let StartingLink::Applying(Applying { up, description }) = link else {
             return;
         };
+        let HostDescription { settings, values } = description;
         log::info!(Category::Synthesizers, synth = %synthesizer, "synthesizer started");
         if let Some(request) = request {
             self.give(Effect::Core(ToCore::SpeechApplied {
                 request,
                 running: RunningSynth {
                     synthesizer: synthesizer.clone(),
-                    settings: settings.clone(),
+                    settings,
                     values: values.clone(),
                 },
             }));
@@ -882,7 +866,6 @@ impl Step<'_> {
         }
         self.state.synth = Synth::Running(Running {
             synthesizer,
-            settings,
             values,
             host: Host::Up(up),
         });
@@ -907,27 +890,25 @@ impl Step<'_> {
             }
             Synth::Running(_) | Synth::Starting(_) | Synth::Unasked | Synth::Failed => {}
         }
-        let late: Vec<(HostNumber, bool)> = (self.state.ending.iter())
-            .filter_map(|(host, ending)| match ending {
-                Ending::Finishing { due: at } if due(*at) => Some((*host, true)),
-                Ending::Closing { due: at } if due(*at) => Some((*host, false)),
+        for (host, ending) in &mut self.state.ending {
+            let host = *host;
+            let why = match ending {
+                Ending::Finishing { due: at } if due(*at) => {
+                    let close = ToHosts::ClosePipe(host);
+                    self.effects.push(Effect::Hosts(close));
+                    "it was given up and did not start"
+                }
+                Ending::Closing { due: at } if due(*at) => {
+                    "its pipe was closed and it did not exit"
+                }
                 Ending::Finishing { .. }
                 | Ending::Closing { .. }
                 | Ending::Ended
-                | Ending::Exited => None,
-            })
-            .collect();
-        for (host, open) in late {
-            if open {
-                self.give(Effect::Hosts(ToHosts::ClosePipe(host)));
-            }
-            let why = if open {
-                "it was given up and did not start"
-            } else {
-                "its pipe was closed and it did not exit"
+                | Ending::Exited => continue,
             };
-            self.give(Effect::Hosts(ToHosts::EndChild { host, why }));
-            self.state.ending.insert(host, Ending::Ended);
+            let end = ToHosts::EndChild { host, why };
+            self.effects.push(Effect::Hosts(end));
+            *ending = Ending::Ended;
         }
     }
 }

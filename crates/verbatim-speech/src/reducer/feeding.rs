@@ -93,11 +93,6 @@ impl Unreturned {
         }
     }
 
-    /// The part whose stretch is open.
-    pub(super) fn open(&self) -> Option<OutputGeneration> {
-        self.open.map(|open| open.generation)
-    }
-
     /// Something came back, or speech was resumed.
     pub(super) fn moved(&mut self, now: Time) {
         self.watch = Watch::Since(now);
@@ -303,8 +298,9 @@ impl Step<'_> {
     }
 
     /// The part `generation` played to its end: its utterance ends if it was
-    /// the last, its last mark told first if playback skipped it. One with
-    /// nothing handed on and a rest to come waits at the front of the queue.
+    /// the last, and its last mark is told first if it stands in that part and
+    /// playback skipped it. One with nothing handed on and a rest to come
+    /// waits at the front of the queue.
     fn finished(&mut self, generation: OutputGeneration, at: Time) {
         // Parts end in order, so it is the first held or none.
         let first = self.state.handed.front();
