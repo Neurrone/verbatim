@@ -58,6 +58,18 @@ pub fn folders<F: FilesApi>(files: &mut F, folder: &Path) -> Vec<String> {
         .collect()
 }
 
+/// Whether `path` is a folder, by the list of the folder it is in.
+pub fn is_folder<F: FilesApi>(files: &mut F, path: &Path) -> bool {
+    let (Some(parent), Some(name)) = (
+        path.parent(),
+        path.file_name().and_then(|name| name.to_str()),
+    ) else {
+        return false;
+    };
+    let named = |folder: &String| folder.eq_ignore_ascii_case(name);
+    folders(files, parent).iter().any(named)
+}
+
 fn units(path: &Path) -> io::Result<Utf16> {
     Utf16::of_path(path).ok_or_else(|| io::Error::other("the path is not text on this system"))
 }

@@ -45,9 +45,8 @@ impl ThemePanel {
         let sound = match source {
             SoundSource::Tone(tone) => Sound::tone(tone.frequency_hz, tone.duration_ms),
             SoundSource::File(file) => {
-                let sound = current
-                    .sound_paths(file, &self.sounds_dir())
-                    .find_map(|path| Sound::from_wav_file(&mut Disk, &path).transpose());
+                let sound =
+                    current.read_sound(&mut Disk, &self.sounds_dir(), file, Sound::from_wav_file);
                 match sound {
                     Some(sound) => sound,
                     None => return,

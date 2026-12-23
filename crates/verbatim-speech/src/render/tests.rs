@@ -147,3 +147,36 @@ fn a_renderer_read_back_renders_alike() {
         );
     }
 }
+
+/// The shared sound plays where the theme's folder has no file of the name, a
+/// folder of that name among them. A file there that cannot be read, or is no
+/// sound, is the theme's own all the same: its indication is spoken.
+#[test]
+fn the_shared_sound_plays_only_where_the_theme_has_no_such_file() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    let folder = folder("own-or-shared", "message-no-caret = Kein\n");
+    let shared = folder.join(ConfigStore::SOUNDS_DIR);
+    fs::create_dir_all(&shared).expect("the shared folder is made");
+    wav(&shared.join("ding.wav"), 9);
+    let own = folder
+        .join(ConfigStore::THEMES_DIR)
+        .join("marked")
+        .join("ding.wav");
+    let sounds = || {
+        let (text, _) = said(&Renderer::read(&mut Disk, &folder, &settings()));
+        text.contains("sound: spelling-error")
+    };
+    assert!(sounds(), "the theme has none");
+    fs::create_dir(&own).expect("a folder of its name");
+    assert!(sounds(), "a folder is no file");
+    fs::remove_dir(&own).expect("it goes");
+    fs::write(&own, b"no sound").expect("written");
+    assert!(!sounds(), "a file that is no sound");
+    wav(&own, 7);
+    let mut alone = fs::OpenOptions::new();
+    let held = alone.read(true).share_mode(0).open(&own).expect("held");
+    assert!(!sounds(), "a file another program holds");
+    drop(held);
+    assert!(sounds(), "the theme's own");
+}

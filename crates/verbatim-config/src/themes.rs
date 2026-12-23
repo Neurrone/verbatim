@@ -101,10 +101,16 @@ impl LoadedTheme {
         }
     }
 
-    /// Where the sound file `file` of this theme may be, in the order it is
-    /// looked for: [`sound_paths`].
-    pub fn sound_paths(&self, file: &str, sounds_dir: &Path) -> impl Iterator<Item = PathBuf> {
-        sound_paths(self.dir.as_deref(), sounds_dir, file)
+    /// What `read` gives of this theme's sound file `file`: its own, or else
+    /// the one in the shared `sounds_dir`; none when neither has it.
+    pub fn read_sound<F: FilesApi, T, E>(
+        &self,
+        files: &mut F,
+        sounds_dir: &Path,
+        file: &str,
+        read: impl FnMut(&mut F, &Path) -> Result<Option<T>, E>,
+    ) -> Option<Result<T, E>> {
+        read_sound(files, (self.dir.as_deref(), sounds_dir), file, read)
     }
 }
 
@@ -266,9 +272,8 @@ pub fn theme_to_toml(theme: &Theme) -> Result<String, toml::ser::Error> {
 }
 
 /// Where the sound file `file` may be: in `theme_dir`, or else in the shared
-/// `sounds_dir`; nowhere when the name is not a plain file name. The first
-/// that reads as a file is the one.
-pub fn sound_paths(
+/// `sounds_dir`; nowhere when the name is not a plain file name.
+fn sound_paths(
     theme_dir: Option<&Path>,
     sounds_dir: &Path,
     file: &str,
@@ -281,6 +286,21 @@ pub fn sound_paths(
         .map(|folder| folder.join(file))
         .collect();
     paths.into_iter()
+}
+
+/// What `read` gives of the first file named `file` in the theme's folder and
+/// the shared one. A folder of that name, which `read` fails on, is no file and
+/// is passed over; a file that cannot be read is the one.
+fn read_sound<F: FilesApi, T, E>(
+    files: &mut F,
+    (theme_dir, sounds_dir): (Option<&Path>, &Path),
+    file: &str,
+    mut read: impl FnMut(&mut F, &Path) -> Result<Option<T>, E>,
+) -> Option<Result<T, E>> {
+    sound_paths(theme_dir, sounds_dir, file).find_map(|path| match read(files, &path) {
+        Err(_) if files::is_folder(files, &path) => None,
+        read => read.transpose(),
+    })
 }
 
 /// The problems with `theme` that can be found without decoding its
@@ -297,8 +317,7 @@ pub fn validate_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
     for (indication, setting) in &theme.indications {
         if let Some(SoundSource::File(file)) = &setting.sound
             && is_plain_file_name(file)
-            && sound_paths(theme_dir, sounds_dir, file)
-                .all(|path| matches!(files::read(files, &path), Ok(None)))
+            && read_sound(files, (theme_dir, sounds_dir), file, files::read).is_none()
         {
             problems.push(ThemeProblem::MissingSound {
                 indication: *indication,
@@ -533,7 +552,8 @@ mod tests {
         fs::write(sounds.join("ding.wav"), b"shared").expect("write a shared sound");
         assert_eq!(listed(), Vec::new());
         let loaded = find_theme(&mut Disk, &themes, "proofreading").expect("loads");
-        let places = |file| -> Vec<PathBuf> { loaded.sound_paths(file, &sounds).collect() };
+        let places =
+            |file| -> Vec<PathBuf> { sound_paths(loaded.dir.as_deref(), &sounds, file).collect() };
         let own = themes.join("proofreading").join("ding.wav");
         assert_eq!(places("ding.wav"), [own, sounds.join("ding.wav")]);
         assert_eq!(places("../ding.wav"), Vec::<PathBuf>::new());

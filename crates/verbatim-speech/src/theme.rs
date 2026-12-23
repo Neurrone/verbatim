@@ -122,11 +122,8 @@ impl ActiveTheme {
         sounds_dir: &Path,
         options: ThemeOptions,
     ) -> Self {
-        let sound_file = |file: &str| {
-            loaded
-                .sound_paths(file, sounds_dir)
-                .find_map(|path| Sound::from_wav_file(files, &path).transpose())
-        };
+        let sound_file =
+            |file: &str| loaded.read_sound(files, sounds_dir, file, Sound::from_wav_file);
         Self::new(loaded.theme.clone(), sound_file, options)
     }
 
