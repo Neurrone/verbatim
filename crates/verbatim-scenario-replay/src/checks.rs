@@ -22,8 +22,12 @@
 //! of the hand-offs taken after it ("Content before a start point"); only
 //! the turns before each thread's start point are not run. Both hold their
 //! replays against one replay from the base ([`Base`]), and run over
-//! each sealed recording the replay runs (`main.rs`, `tests/broken.rs`),
-//! and over real dumps in `verbatim-guardian`'s checkpoint tests.
+//! each recording replayed by [`Checks::Restores`], and over real dumps in
+//! `verbatim-guardian`'s checkpoint tests. A run is recorded with no checkpoint
+//! unless it is recorded from mid-run, so the second does nothing over a
+//! scenario's recording.
+//!
+//! [`Checks::Restores`]: crate::whole::Checks::Restores
 
 use std::num::NonZeroU64;
 
@@ -341,8 +345,7 @@ pub fn reader_points(part: &Part) -> Vec<(LogId, NonZeroU64)> {
             continue;
         }
         let mut each = start_points(log);
-        let wrapped = Process::of(log.clone()).window_start().is_some();
-        if wrapped && !each.is_empty() {
+        if log.lacks.is_some() && !each.is_empty() {
             each.remove(0);
         }
         points.extend(each.into_iter().map(|point| (log.id, point)));
