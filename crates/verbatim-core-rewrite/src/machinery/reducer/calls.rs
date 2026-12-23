@@ -19,14 +19,15 @@ use super::inputs::Effect;
 use super::requests::tell_held;
 use super::{PROBED_FOR, Shared};
 use crate::features::Job;
+use crate::machinery::as_of::AsOf;
 use crate::machinery::commands::Chord;
 use crate::machinery::failure::NeverSent;
-use crate::machinery::focus::{AncestorNode, FocusHandle};
+use crate::machinery::focus::{AncestorNode, Focus, FocusHandle};
 use crate::machinery::keys::KeyState;
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Life, Owner, Pair, Paired, Posed, Watcher};
 use crate::machinery::queue::{SharedTurn, Turn, Waits};
-use crate::machinery::speech::{Marked, Speech};
+use crate::machinery::speech::{Announced, Marked, Speech};
 use crate::machinery::thing::Thing;
 use crate::machinery::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, after};
 
@@ -154,14 +155,27 @@ impl Shared {
     /// Speaks the announcement of the focus `focus`, keeping which control
     /// it is about, so that a later commit drops it as stale; speech whose
     /// control is already stale is dropped unsaid, and logged
-    /// (`Focus::mark`).
+    /// (`Focus::mark`). With the setting `drop_stale_focus_speech` off it is
+    /// said as speech about nothing, so that only a key cuts it off, as NVDA
+    /// then gives it no command to cancel it by (`eventHandler.py` 296 to 309,
+    /// `_getFocusLossCancellableSpeechCommand`).
     pub(in crate::machinery) fn say_about(
         &mut self,
         turn: &Turn,
         focus: &FocusHandle,
         speech: Speech,
     ) {
-        let Some(subject) = self.core.focus.mark(focus) else {
+        let subject = self.core.focus.mark(focus);
+        self.say_of(turn, subject, speech);
+    }
+
+    /// Speaks `speech` about `subject`, none when the focus has left it.
+    fn say_of(&mut self, turn: &Turn, subject: Option<AsOf<Focus, Announced>>, speech: Speech) {
+        if !self.core.settings.drops_stale_speech() {
+            self.say(turn, speech);
+            return;
+        }
+        let Some(subject) = subject else {
             self.log_of(turn.trace(), Decision::NotFocused(NotKept::Speech));
             return;
         };
@@ -177,12 +191,8 @@ impl Shared {
         ancestor: &AncestorNode,
         speech: Speech,
     ) {
-        let Some(subject) = self.core.focus.mark_entry(ancestor) else {
-            self.log_of(turn.trace(), Decision::NotFocused(NotKept::Speech));
-            return;
-        };
-        let utterance = self.say(turn, speech);
-        self.core.utterances.about(utterance, subject);
+        let subject = self.core.focus.mark_entry(ancestor);
+        self.say_of(turn, subject, speech);
     }
 
     /// Stops all speech, and stops say-all, as NVDA's `cancelSpeech` stops

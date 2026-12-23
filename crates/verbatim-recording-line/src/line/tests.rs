@@ -275,6 +275,7 @@ fn what_bounds_a_span_reads_back_as_written() {
         Kind::Over(Over::Stopped(CoreStop::WaitFailed)),
         Kind::Over(Over::Stopped(CoreStop::ThreadLost)),
         Kind::Over(Over::Stopped(CoreStop::GuiEnded)),
+        Kind::Over(Over::Stopped(CoreStop::NoSpeech)),
         Kind::Over(Over::Stopped(CoreStop::Panicked)),
     ]);
 }

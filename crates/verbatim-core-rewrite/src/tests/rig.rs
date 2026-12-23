@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::objects::FollowGroup;
+use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{KeySeq, Pid, ReaderSettings, TraceId, TraceIds, WindowHandle};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::ChildEnd;
@@ -36,6 +37,18 @@ pub(super) const fn run(pid: u32) -> ProcessRun {
         pid: Pid::known(pid).expect("a process"),
         created: 1,
     }
+}
+
+/// Core's ask for its synthesizers with no speech settings.
+const ASKS_SPEECH: &str = "apply speech espeak, onecore";
+
+/// What the shell does of Core's ask for its synthesizers.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Synthesizer {
+    /// Answers at once that the first asked for runs.
+    RunsAtOnce,
+    /// Leaves the answer to the test.
+    Awaited,
 }
 
 /// Core with its shell and its peers scripted.
@@ -142,6 +155,8 @@ pub(super) struct Rig {
     /// The last step's time, which the next may not precede, as no clock's
     /// can.
     stepped: Time,
+    /// What the shell does of Core's ask for its synthesizers.
+    pub(super) synthesizer: Synthesizer,
     /// What is in use.
     pub(super) front: Option<InUse>,
     /// What the shell answers the foreground steps' read of the window in
@@ -164,9 +179,20 @@ impl Rig {
     /// The same, Core's shell having read Core's own integrity level as
     /// `own` at its start.
     pub(super) fn at_level(own: crate::Integrity) -> Self {
-        let mut rig = Self::starting(own);
+        Self::speaking_at(own, SpeechSettings::default())
+    }
+
+    /// The same, with speech's settings `speech`.
+    fn speaking_at(own: crate::Integrity, speech: SpeechSettings) -> Self {
+        let mut rig = Self::starting(own, speech);
         rig.unopenable.insert(OWN.pid.get());
-        let did = ["play Start", "launch Listener", "open 7", WATCHES_OWN];
+        let did = [
+            ASKS_SPEECH,
+            "play Start",
+            "launch Listener",
+            "open 7",
+            WATCHES_OWN,
+        ];
         assert_eq!(rig.step(Input::Time), did);
         let own = Decision::NotOpened(
             Peer::Outpost(OWN),
@@ -190,7 +216,13 @@ impl Rig {
     /// The same, with the listener up before the outposts.
     #[track_caller]
     pub(super) fn listening_with(apps: &[AppOutpost]) -> Self {
-        let mut rig = Self::new();
+        Self::speaking_with(SpeechSettings::default(), apps)
+    }
+
+    /// The same, with speech's settings `speech`.
+    #[track_caller]
+    pub(super) fn speaking_with(speech: SpeechSettings, apps: &[AppOutpost]) -> Self {
+        let mut rig = Self::speaking_at(crate::Integrity::Level(super::INTEGRITY), speech);
         rig.listening();
         for app in apps {
             rig.up(*app);
@@ -232,8 +264,21 @@ impl Rig {
     /// Core as it starts, its own outpost and its two outposts with no
     /// program up, each ready as it is launched.
     pub(super) fn pooled() -> Self {
-        let mut rig = Self::starting(crate::Integrity::Level(super::INTEGRITY));
+        Self::starting_pooled(SpeechSettings::default()).pool_up(ASKS_SPEECH)
+    }
+
+    /// Core before its first step, with speech's settings `speech`.
+    pub(super) fn starting_pooled(speech: SpeechSettings) -> Self {
+        Self::starting(crate::Integrity::Level(super::INTEGRITY), speech)
+    }
+
+    /// Core's first step, which asks speech for its synthesizers as `asks`
+    /// says before all else, and once.
+    #[track_caller]
+    pub(super) fn pool_up(self, asks: &str) -> Self {
+        let mut rig = self;
         let did = [
+            asks,
             "play Start",
             "launch Listener",
             "open 7",
@@ -248,11 +293,11 @@ impl Rig {
         rig
     }
 
-    fn starting(own: crate::Integrity) -> Self {
+    fn starting(own: crate::Integrity, speech: SpeechSettings) -> Self {
         Self {
             reducer: Reducer::new(
                 Time(0),
-                &ReaderSettings::default(),
+                (&ReaderSettings::default(), speech),
                 OWN,
                 NonZeroU32::MIN,
                 own,
@@ -303,6 +348,7 @@ impl Rig {
             tells: TraceIds::new(fixtures::TRACE.origin()),
             told: Vec::new(),
             stepped: Time(0),
+            synthesizer: Synthesizer::RunsAtOnce,
             front: None,
             in_front: Some(crate::machinery::work::FocusWindowRead::Gone),
             no_foreground: Vec::new(),

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_model::synth::{RunningSynth, SynthId, Wanted};
 use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, Pid, SpeechMark, TraceId, UtteranceId, WindowHandle,
 };
@@ -82,6 +83,14 @@ pub enum Input {
     Time,
     /// What speech reached, posted by the speech root.
     SpeechProgress(SpeechProgress),
+    /// The answer of [`Effect::ApplySpeech`]: the synthesizer that runs. With
+    /// none, no input comes: Core's shell ends Core.
+    SpeechApplied {
+        /// The request it answers.
+        request: RequestNumber,
+        /// What runs.
+        running: RunningSynth,
+    },
     /// The harness's key of this number reached Core, after every
     /// transition of its stroke.
     HarnessKey(HarnessNumber),
@@ -151,10 +160,10 @@ pub enum SpeechProgress {
     /// Speech started with another synthesizer than the one chosen in the
     /// settings, which could not be started: told before anything is said.
     FellBack {
-        /// The chosen one's name, or its id where none has that id.
-        chosen: String,
-        /// The name of the one that speaks.
-        used: String,
+        /// The chosen one.
+        chosen: SynthId,
+        /// The one that speaks.
+        used: SynthId,
     },
 }
 
@@ -184,6 +193,15 @@ pub enum Effect {
     /// applies this, Core's shell posts the control plane the utterance's
     /// speech frame, so one is posted ahead of whatever a later effect posts.
     Say(CallerUtteranceId, KeySeq, Speech, Unsaid, SeenKey),
+    /// Have speech run the first of these synthesizers that starts, with its
+    /// settings: Core's first effect, sent once, answered by one
+    /// [`Input::SpeechApplied`].
+    ApplySpeech {
+        /// The number its answer repeats.
+        request: RequestNumber,
+        /// The synthesizers to try, in order.
+        synthesizers: Vec<Wanted>,
+    },
     /// Tell the speech root the profile stack, which changed here, in order
     /// with speech.
     Profiles(Stack),

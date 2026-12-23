@@ -64,7 +64,7 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 - [ ] Setting `presentation/progressBarUpdates.speechPercentageInterval`, `integer(default=10)`. `nvda/source/config/configSpec.py:149`. port: progress bars. Generated.
 - [ ] Setting `presentation/progressBarUpdates.beepPercentageInterval`, `integer(default=1)`. `nvda/source/config/configSpec.py:150`. covered: audio themes' sounds. Legacy: "Themes and sounds". Generated.
 - [ ] Setting `presentation/progressBarUpdates.beepMinHZ`, `integer(default=110)`. `nvda/source/config/configSpec.py:151`. covered: audio themes' sounds. Legacy: "Themes and sounds". Generated.
-- [ ] Setting `featureFlag.cancelExpiredFocusSpeech`, `integer(0, 2, default=0)`. `nvda/source/config/configSpec.py:370`. port: dropping stale focus speech; its settings-file key is an on/off key, on by default.: Verbatim always drops stale speech. Generated.
+- [x] Setting `featureFlag.cancelExpiredFocusSpeech`, `integer(0, 2, default=0)`. `nvda/source/config/configSpec.py:370`. port: dropping stale focus speech; its settings-file key, `drop_stale_focus_speech`, is an on/off key, on by default. Generated.
 
 ### Verbatim's work
 
@@ -119,6 +119,6 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 
 ## Progress
 
-Parity: 2 of 71 NVDA items in scope done, with 1 more ruled not applicable.
+Parity: 3 of 71 NVDA items in scope done, with 1 more ruled not applicable.
 
 Out of scope: 0 rows.

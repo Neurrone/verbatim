@@ -27,7 +27,7 @@ use crate::serve::{Steps, Taken};
 pub const EXIT_LIMIT: Duration = Duration::from_secs(2);
 
 /// The inputs `woken` comes to for `reducer`, or the thread of Core's it
-/// says is lost; what taking it hands on to other threads, by `by`.
+/// says is lost, or that no synthesizer runs; what taking it hands on to other threads, by `by`.
 ///
 /// # Errors
 ///
@@ -95,6 +95,10 @@ fn item_taken<O: Outside, D: Steps>(
             }
             inputs
         }
+        Item::SpeechApplied { request, running } => {
+            vec![Input::SpeechApplied { request, running }]
+        }
+        Item::NoSpeech(tried) => return Ok(Taken::NoSpeech(tried)),
         Item::Hooked => vec![Input::Hooked],
         Item::Control(control) => controlled(outside, control, reducer, by)?,
         // A replaced Core leaves with no exit sound

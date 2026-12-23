@@ -384,10 +384,10 @@ pub enum Phrase {
     /// NG could not be started. Using Windows `OneCore` voices.". NVDA has
     /// none.
     SynthesizerNotStarted {
-        /// The chosen one's name.
-        chosen: String,
-        /// The name of the one that speaks.
-        used: String,
+        /// The chosen one, which Verbatim may not have.
+        chosen: crate::synth::SynthId,
+        /// The one that speaks.
+        used: crate::synth::SynthId,
     },
 }
 

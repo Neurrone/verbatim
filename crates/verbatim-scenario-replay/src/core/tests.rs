@@ -349,7 +349,10 @@ fn listener_pipe(core: &Core) -> Open {
     };
     let mut reducer = Reducer::new(
         Time(0),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         own,
         NonZeroU32::MIN,
         Integrity::Unreadable,

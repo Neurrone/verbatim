@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use verbatim_model::ReaderSettings;
+use verbatim_model::synth::SpeechSettings;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Time, fixtures};
 
@@ -74,7 +75,13 @@ fn core_restored_at_a_quiet_turn_saves_the_same_and_goes_on_as_the_core_it_was_s
 fn a_job_queued_refuses_quiet() {
     let integrity = Integrity::Level(INTEGRITY);
     let settings = ReaderSettings::default();
-    let reducer = Reducer::new(Time(0), &settings, OWN, NonZeroU32::MIN, integrity);
+    let reducer = Reducer::new(
+        Time(0),
+        (&settings, SpeechSettings::default()),
+        OWN,
+        NonZeroU32::MIN,
+        integrity,
+    );
     let refused = reducer.quiet().expect_err("its first job is queued");
     assert_eq!(refused.busy(), [Busy::Queued]);
 }

@@ -4,6 +4,7 @@ use verbatim_core_rewrite::Integrity;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::MenuHandle;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
+use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{Message, ReaderSettings};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, Stamped, carrier};
@@ -65,7 +66,7 @@ impl Start {
     #[must_use]
     pub fn new(
         recorder: &'static Recorder,
-        settings: ReaderSettings,
+        (settings, spoken): (ReaderSettings, SpeechSettings),
         launcher: Launcher,
         ignored: IgnoredProcesses,
         (own, own_integrity, announcement): (ProcessRun, Integrity, Option<Message>),
@@ -80,6 +81,7 @@ impl Start {
         let before = Carrier::of(recorder);
         let reducing = before.send(Reducing {
             settings,
+            speech: spoken,
             own,
             own_integrity,
             announcement,

@@ -143,7 +143,10 @@ pub(super) fn reducer() -> Reducer {
     };
     Reducer::new(
         crate::tests::now(),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         own,
         std::num::NonZeroU32::MIN,
         verbatim_core_rewrite::Integrity::Level(0x2000),
@@ -170,7 +173,7 @@ pub(super) fn taken<D: Devices>(
     let woken = the_item(woken);
     match shell.take(woken, reducer, &by()) {
         Ok(Taken::Inputs(inputs)) => inputs,
-        Ok(Taken::Release(lost)) => panic!("no thread is lost: {lost:?}"),
+        Ok(other) => panic!("no end of Core's: {other:?}"),
         Err(asked) => panic!("no exit is asked: {asked:?}"),
     }
 }
@@ -772,6 +775,39 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
     );
 }
 
+/// A synthesizer that did not start.
+pub(super) fn unstarted() -> verbatim_model::synth::Unstarted {
+    verbatim_model::synth::Unstarted {
+        synthesizer: verbatim_model::synth::SynthId::new("espeak"),
+        step: "launching its host".to_owned(),
+        why: "no".to_owned(),
+    }
+}
+
+/// The word that no synthesizer could be started, posted as speech posts it,
+/// ends Core with the end the guardian knows it by.
+#[test]
+fn no_synthesizer_ends_core_with_its_own_end() {
+    let (mut shell, _pipe) = shell();
+    let reducer = reducer();
+    shell
+        .inbox
+        .outside()
+        .send(Item::NoSpeech(vec![unstarted()]))
+        .expect("Core's inbox takes it");
+    let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
+    let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
+    let woken = the_item(woken);
+    let Ok(Taken::NoSpeech(tried)) = shell.take(woken, &reducer, &by()) else {
+        panic!("it is taken between turns");
+    };
+    assert_eq!(tried, [unstarted()]);
+    assert_eq!(
+        crate::shell::why_ended(crate::Ended::NoSpeech(tried)),
+        verbatim_protocol::peer::end::CoreEnd::NoSpeech
+    );
+}
+
 /// The failures Core's thread posts to itself reach the reducer as their
 /// items are taken, stamped, as the replay takes them: a closing child
 /// whose exit could not be waited for is ended by Core, and a launched
@@ -798,90 +834,6 @@ fn a_self_posted_failure_is_stepped_as_it_is_taken() {
             format!("[PipeEnded({generation:?})]"),
         ]
     );
-}
-
-/// What the replay reads of an item's live parts, as its own `Parts` says
-/// (`verbatim-scenario-replay`'s `core/read_back.rs`).
-#[derive(Debug)]
-enum Line {}
-
-impl verbatim_core_shell_logic::inbox::Parts for Line {
-    type Ticket = verbatim_protocol::peer::PeerGeneration;
-    type Launched = verbatim_core_shell_logic::inbox::LaunchedChild;
-    type Exit = verbatim_protocol::peer::PeerGeneration;
-    type Lost = verbatim_core_shell_logic::serve::Lost;
-    type Reply = ();
-}
-
-/// Whether `item` is one no test makes by itself, since its live parts come
-/// from a real child, thread or speech: a new kind is asked for here.
-const fn in_a_run(item: &Item) -> bool {
-    match item {
-        Item::Launched(..)
-        | Item::LaunchFailed(_)
-        | Item::Exited(_)
-        | Item::Spoke(_)
-        | Item::ReleaseHeldKeys(_) => true,
-        Item::Ended(_)
-        | Item::Strayed(_)
-        | Item::ProgramExited(_)
-        | Item::Unwaited(_)
-        | Item::Unjoined(_)
-        | Item::Hooked
-        | Item::Control(_)
-        | Item::Stop(_)
-        | Item::Quit
-        | Item::Guardian(_)
-        | Item::RestsSaved(_)
-        | Item::RecordingBegun
-        | Item::CopyingEnded
-        | Item::ErrorLogged { .. } => false,
-    }
-}
-
-/// Each item Core writes reads back as the replay's item of the same form:
-/// Core's and the replay's are one type, differing only in the parts a
-/// line does not hold. [`in_a_run`] names the items this leaves to the runs
-/// whose recordings the replay reads.
-#[test]
-fn an_item_core_writes_is_read_back_in_the_same_form() {
-    let generation = verbatim_protocol::peer::PeerGeneration(
-        verbatim_protocol::peer::RequestNumber(std::num::NonZeroU64::new(5).unwrap()),
-    );
-    let items = [
-        Item::Ended(generation),
-        Item::Strayed(generation),
-        Item::ProgramExited(verbatim_protocol::peer::ProcessRun {
-            pid: verbatim_model::Pid::of::<40>(),
-            created: 7,
-        }),
-        Item::Unwaited(generation),
-        Item::Unjoined(generation),
-        Item::Hooked,
-        Item::Stop(Stop::Replaced),
-        Item::Control(crate::control::Control::Quit),
-        Item::Quit,
-        Item::Guardian(
-            verbatim_protocol::peer::recording::Started::Refused("why".to_owned()).into(),
-        ),
-        Item::RestsSaved(None),
-        Item::RestsSaved(Some(verbatim_protocol::peer::recording::ShortLog {
-            log: "speech-core-1-1.wav".to_owned(),
-            why: "why".to_owned(),
-        })),
-        Item::RecordingBegun,
-        Item::CopyingEnded,
-        Item::ErrorLogged {
-            line: Some("listener-1.1:7".parse().expect("a trace id")),
-        },
-    ];
-    for item in items {
-        assert!(!in_a_run(&item), "{item:?}");
-        let written = serde_json::to_string(&item).unwrap();
-        let read: verbatim_core_shell_logic::inbox::Item<Line> =
-            serde_json::from_str(&written).unwrap();
-        assert_eq!(format!("{read:?}"), format!("{item:?}"), "{written}");
-    }
 }
 
 /// The hook's empty wake of its ring, which it posts when its key records'

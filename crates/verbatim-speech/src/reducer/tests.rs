@@ -29,6 +29,7 @@ use super::*;
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
 use crate::render::Handed;
 use crate::{SettingDescriptor, SettingId, SettingValue, SynthId};
+use verbatim_model::synth::{Values, Wanted};
 
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 const SECOND: u64 = 1_000_000;

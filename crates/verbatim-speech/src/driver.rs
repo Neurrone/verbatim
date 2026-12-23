@@ -21,7 +21,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_audio::{PcmFormat, Sound, SoundId};
 use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
-use crate::settings::{SettingDescriptor, SettingId, SettingValue, SynthId};
+use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue, SynthId};
 
 /// A place in a speech sequence a driver reports as its audio reaches it:
 /// one of the utterance's own marks, or the place of a sound.

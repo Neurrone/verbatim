@@ -183,6 +183,16 @@ fn applied<O: Outside>(
         Effect::Gesture(_, raised) => tell(outside, Told::Gesture(raised)),
         Effect::OutpostEnded(program, end) => tell(outside, Told::OutpostEnded(program, end)),
         Effect::Started(started) => tell(outside, Told::Started(started)),
+        Effect::ApplySpeech {
+            request,
+            synthesizers,
+        } => tell(
+            outside,
+            Told::ApplySpeech {
+                request,
+                synthesizers,
+            },
+        ),
         Effect::Profiles(stack) => tell(outside, Told::Profiles(stack)),
     }
     Ok(())
@@ -235,6 +245,7 @@ pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
         | Effect::StopAllSpeech
         | Effect::DropStaleSpeech(_)
         | Effect::Profiles(_)
+        | Effect::ApplySpeech { .. }
         | Effect::SendKeys(_)
         | Effect::ReleaseAtExit(_)
         | Effect::Reminded

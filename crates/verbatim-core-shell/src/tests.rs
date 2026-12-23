@@ -92,7 +92,10 @@ impl Wiring {
             machine: DecisionMachine::new(DecisionConfig::default(), tables.gesture_map()),
             reducer: Reducer::new(
                 Time(1_000),
-                &ReaderSettings::default(),
+                (
+                    &ReaderSettings::default(),
+                    verbatim_model::synth::SpeechSettings::default(),
+                ),
                 own,
                 std::num::NonZeroU32::MIN,
                 verbatim_core_rewrite::Integrity::Level(0x2000),
@@ -612,7 +615,10 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
     };
     let mut reducer = Reducer::new(
         Time(1_000),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         OWN,
         std::num::NonZeroU32::MIN,
         Integrity::Level(CORES_LEVEL),

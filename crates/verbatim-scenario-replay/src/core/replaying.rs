@@ -464,6 +464,7 @@ impl Outside for Replaying {
             | Told::OutpostEnded(..)
             | Told::Started(_)
             | Told::Profiles(_)
+            | Told::ApplySpeech { .. }
             | Told::Opened(..)
             | Told::Ready
             | Told::ReadySet(..)

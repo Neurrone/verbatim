@@ -15,7 +15,7 @@ use verbatim_protocol::peer::{
 use super::decisions::{Decision, Defect, Dropped};
 use super::inputs::{Effect, Unopened};
 use super::requests::unsent;
-use super::{POOL, Readiness, SILENT_FOR, Shared};
+use super::{POOL, Readiness, SILENT_FOR, Shared, SpeechAnswer};
 use crate::machinery::focus;
 use crate::machinery::links::{
     Bound, Child, ChildKind, ChildState, Closing, Deadline, Ending, GenerationRecord, Halt,
@@ -104,6 +104,7 @@ impl Shared {
     /// checked at the end of every step, since children come up out of turn.
     pub(super) fn say_ready(&mut self) {
         if self.core.reducer.readiness == Readiness::Focusing
+            && self.core.reducer.speech_answer == SpeechAnswer::Taken
             && self.up()
             && self.core.focus.committed()
         {

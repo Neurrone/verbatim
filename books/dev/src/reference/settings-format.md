@@ -79,7 +79,11 @@
   supervisor, which passes `--classic-uia` to each outpost when it is off.
 - `SpeechConfig`, `ConfigValue` — active synthesizer plus per-synthesizer
   setting values, keyed by synth id then setting id so switching synths
-  never loses the other synth's values.
+  never loses the other synth's values. `drop_stale_focus_speech`, on by
+  default, drops a focus's announcement once the focus has left it; off,
+  only what stops all speech cuts it, as with NVDA's "Attempt to cancel
+  speech for expired focus events" off. Verbatim saves none of this
+  section: a value a synthesizer refuses is logged, and the file keeps it.
 - `ThemeConfig` — the `[theme]` section (the theme's `id`, `default` for
   the built-in default theme, and the `ThemeOptions` flattened beside it).
 

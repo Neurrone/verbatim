@@ -5,6 +5,7 @@
 use std::marker::PhantomData;
 use std::num::{NonZeroU32, NonZeroU64};
 
+use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{Backend, Origin, ReaderSettings, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
 use verbatim_protocol::peer::{ProcessRun, RequestNumber, Time};
@@ -69,7 +70,7 @@ pub struct Core {
     /// Core's own process, whose outpost runs from Core's start.
     pub(crate) own: ProcessRun,
     /// The reducer's own facts of Core's life: its integrity level, its
-    /// readiness, whether it quits, the check, the stack speech was told
+    /// readiness, speech's answer, whether it quits, the check, the stack speech was told
     /// and the messages of its start owed.
     pub(crate) reducer: ReducerFacts,
     /// The harness's records: its keys, its idle waiters and their round.
@@ -77,15 +78,19 @@ pub struct Core {
     last_request: NonZeroU64,
 }
 
+/// The number of Core's first request, the one Core starts with: the
+/// synthesizers speech is to run. Every later one is minted after it.
+pub(crate) const SPEECH_REQUEST: RequestNumber = RequestNumber(NonZeroU64::MIN);
+
 impl Core {
     pub(crate) fn new(
         now: Time,
         timers: Timers,
-        file: &ReaderSettings,
+        (file, speech): (&ReaderSettings, SpeechSettings),
         (own, generation): (ProcessRun, NonZeroU32),
         own_integrity: Integrity,
     ) -> Self {
-        let settings = Settings::new(file);
+        let settings = Settings::new(file, speech);
         let features = Features::default();
         let focus = Focus::default();
         // The speech root starts with the stack Core starts with.
@@ -110,7 +115,7 @@ impl Core {
             own,
             reducer: ReducerFacts::new(own_integrity, told_stack),
             harness: Harness::default(),
-            last_request: NonZeroU64::MIN,
+            last_request: SPEECH_REQUEST.0,
         }
     }
 

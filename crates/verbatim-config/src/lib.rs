@@ -154,14 +154,29 @@ pub enum ConfigValue {
 }
 
 /// Speech configuration within the base or a profile.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SpeechConfig {
     /// Active synthesizer id, such as `onecore`.
     pub synthesizer: Option<String>,
+    /// NVDA's "Attempt to cancel speech for expired focus events", on by
+    /// default: a focus's announcement is dropped once the focus has left it.
+    /// Off, only a key cuts it off (`nvda/source/speech/manager.py` 34 to 36,
+    /// `_shouldCancelExpiredFocusEvents`).
+    pub drop_stale_focus_speech: bool,
     /// Per-synthesizer setting values, keyed by synthesizer id and then by
     /// setting id, so switching synths never loses the other synth's values.
     pub synth_settings: BTreeMap<String, BTreeMap<String, ConfigValue>>,
+}
+
+impl Default for SpeechConfig {
+    fn default() -> Self {
+        Self {
+            synthesizer: None,
+            drop_stale_focus_speech: true,
+            synth_settings: BTreeMap::new(),
+        }
+    }
 }
 
 /// The theme in use and the settings that go with it, the `[theme]`
@@ -464,6 +479,7 @@ mod tests {
         settings.keyboard.layout = KeyboardLayout::Laptop;
         settings.keyboard.speech_interrupt_for_enter = false;
         settings.speech.synthesizer = Some("onecore".into());
+        settings.speech.drop_stale_focus_speech = false;
         settings.speech.synth_settings.insert(
             "onecore".into(),
             BTreeMap::from([
@@ -593,7 +609,9 @@ mod tests {
         // A file written before these settings existed reads them as the
         // defaults.
         let old: Settings =
-            toml::from_str("[keyboard]\nlayout = \"laptop\"\n").expect("parses an older file");
+            toml::from_str("[keyboard]\nlayout = \"laptop\"\n[speech]\nsynthesizer = \"espeak\"\n")
+                .expect("parses an older file");
+        assert!(old.speech.drop_stale_focus_speech);
         assert!(old.keyboard.speech_interrupt_for_enter);
         assert_eq!(old.reader.speak_typed_characters, TypingEcho::EditControls);
     }

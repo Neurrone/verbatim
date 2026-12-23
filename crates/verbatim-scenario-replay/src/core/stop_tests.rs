@@ -92,7 +92,10 @@ pub(super) fn running_to(
     core.world().borrow_mut().from_start(thread);
     core.state = State::Running(Box::new(Reducer::new(
         Time(0),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         ProcessRun {
             pid: Pid::of::<7>(),
             created: 1,
@@ -163,6 +166,23 @@ fn a_lost_threads_word_ends_core() {
         assert_eq!(judge.misses.len(), usize::from(reads), "{judge:?}");
         assert_eq!(judge.departures, Vec::<String>::new());
     }
+}
+
+/// The word that no synthesizer could be started ends Core as it ended the
+/// live one, with nothing listed.
+#[test]
+fn no_synthesizer_ends_core() {
+    use verbatim_recording::line::{CoreStop, Over};
+    let (mut core, judge) = running_to(false, |recorder| {
+        let tried = serde_json::json!([{ "synthesizer": "espeak", "step": "a step", "why": "no" }]);
+        taken(recorder, serde_json::json!({ "NoSpeech": tried }));
+        recorder.line(&Kind::Over(Over::Stopped(CoreStop::NoSpeech)));
+    });
+    core.shell.view = None;
+    wake(&mut core);
+    assert!(matches!(core.state, State::Exited), "{:?}", core.state);
+    core.world().borrow_mut().every_line_used();
+    assert_eq!(*judge.borrow(), Judge::default());
 }
 
 /// A failed wait, Core's last input, ends the replayed Core as it ended the

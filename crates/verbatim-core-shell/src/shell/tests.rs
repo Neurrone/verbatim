@@ -301,7 +301,7 @@ fn inputs_of(
         };
         match crate::Shell::take(shell, item, &NoSteps, &by()) {
             Ok(crate::Taken::Inputs(taken)) => inputs.extend(taken),
-            Ok(crate::Taken::Release(lost)) => panic!("no thread is lost: {lost:?}"),
+            Ok(other) => panic!("no end of Core's: {other:?}"),
             Err(asked) => panic!("no exit is asked: {asked:?}"),
         }
     }

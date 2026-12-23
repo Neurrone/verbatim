@@ -297,18 +297,24 @@ fn a_marks_job_names_the_trace_its_utterance_was_said_on() {
 fn started() -> Reducer {
     Reducer::new(
         Time(0),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         OWN,
         NonZeroU32::MIN,
         crate::Integrity::Level(super::INTEGRITY),
     )
 }
 
-/// Core plays the start sound before anything else it does.
+/// Core asks for its synthesizer before anything else, then plays the start
+/// sound before anything else it plays or says.
 #[test]
-fn the_start_sound_is_the_first_effect() {
+fn the_synthesizer_is_asked_for_first_and_then_the_start_sound() {
     let effects = started().step(Input::Time, Time(0));
-    let first = effects.first().expect("an effect");
+    let [Effect::ApplySpeech { .. }, first, ..] = &effects[..] else {
+        panic!("{effects:?}");
+    };
     let started = matches!(first, Effect::Play(Earcon::Start, trace) if trace.origin() == CORE);
     assert!(started, "{effects:?}");
 }

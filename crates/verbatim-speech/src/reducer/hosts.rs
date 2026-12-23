@@ -10,12 +10,14 @@ use verbatim_model::{LAST_SYNTH_START_LIMIT, SYNTHS_START_LIMIT};
 use verbatim_protocol::peer::{RequestNumber, Time};
 
 use super::messages::{
-    Effect, FromHost, HostDescription, HostNumber, OutputGeneration, RunningSynth, ToCore, ToHost,
-    ToHosts, ToPlane, Unstarted, Values, Wanted,
+    Effect, FromHost, HostDescription, HostNumber, OutputGeneration, ToCore, ToHost, ToHosts,
+    ToPlane,
 };
 use super::non_empty::NonEmpty;
 use super::{State, Step, after};
-use crate::settings::{SettingId, SynthId};
+use verbatim_model::synth::{
+    RunningSynth, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted,
+};
 
 /// How long a host may owe a message, with a read of it in flight, before it
 /// is judged hung. A synthesizer produces audio many times faster than real
@@ -363,6 +365,12 @@ fn leave_out(synthesizer: &SynthId, values: &mut Values, dropped: &[SettingId]) 
         "the synthesizer's next start goes without these settings"
     );
     values.retain(|(id, _)| !dropped.contains(id));
+}
+
+/// The value of `id` among `values`.
+fn value_of(id: &SettingId, values: &Values) -> Option<SettingValue> {
+    let found = values.iter().find(|(of, _)| of == id);
+    found.map(|(_, value)| value.clone())
 }
 
 impl Step<'_> {
@@ -786,7 +794,10 @@ impl Step<'_> {
             };
             match crate::host::validate(std::iter::once(descriptor), id, value) {
                 Ok(()) => given.push((id.clone(), value.clone())),
-                Err(why) => self.refused(id.clone(), why.to_string()),
+                Err(why) => {
+                    let runs = value_of(id, &description.values);
+                    self.refused(id.clone(), why.to_string(), runs.as_ref());
+                }
             }
         }
         let now = self.now;
@@ -808,8 +819,8 @@ impl Step<'_> {
         self.run_if_applied();
     }
 
-    /// The synthesizer keeps its own value of `setting`, for `why`.
-    fn refused(&mut self, setting: SettingId, why: String) {
+    /// The synthesizer keeps its own value of `setting`, `runs`, for `why`.
+    fn refused(&mut self, setting: SettingId, why: String, runs: Option<&SettingValue>) {
         let synthesizer = match &self.state.synth {
             Synth::Starting(attempt) => attempt.trying.synthesizer.clone(),
             Synth::Running(running) => running.synthesizer.clone(),
@@ -820,6 +831,7 @@ impl Step<'_> {
             synth = %synthesizer,
             %setting,
             why,
+            ?runs,
             "saved setting refused; keeping the synthesizer's own value"
         );
         self.give(Effect::Plane(ToPlane::SettingRefused {
@@ -833,7 +845,8 @@ impl Step<'_> {
     fn applied(&mut self, id: SettingId, refused: Option<String>, values: Values) {
         self.answered();
         if let Some(why) = refused {
-            self.refused(id, why);
+            let runs = value_of(&id, &values);
+            self.refused(id, why, runs.as_ref());
         }
         if let Some(StartingLink::Applying(applying)) = self.state.synth.link_mut() {
             applying.description.values = values;

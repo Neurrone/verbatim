@@ -163,7 +163,10 @@ fn a_root_part_restores_core_to_the_same_saved_form() {
     };
     let mut reducer = Reducer::new(
         Time(1_000),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         own,
         NonZeroU32::MIN,
         verbatim_core_rewrite::Integrity::Level(0x2000),
@@ -274,7 +277,10 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
     let mut failing = Failing {
         reducer: Reducer::new(
             Time(1_000),
-            &ReaderSettings::default(),
+            (
+                &ReaderSettings::default(),
+                verbatim_model::synth::SpeechSettings::default(),
+            ),
             own,
             NonZeroU32::MIN,
             verbatim_core_rewrite::Integrity::Level(0x2000),

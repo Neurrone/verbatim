@@ -4,6 +4,7 @@
 use crate::messages;
 use crate::names::character_name;
 use i18n_embed::fluent::FluentLanguageLoader;
+use verbatim_model::synth::{SynthId, ids};
 
 /// The localized wording of a fixed reader message — a navigation edge and
 /// its siblings — used by the speech pipeline when it renders
@@ -212,9 +213,22 @@ pub fn phrase_text(loader: &FluentLanguageLoader, phrase: &verbatim_model::Phras
         Phrase::ShellItemClickFailed(name) => {
             i18n_embed_fl::fl!(loader, "tray-list-failed", name = name)
         }
-        Phrase::SynthesizerNotStarted { chosen, used } => {
-            i18n_embed_fl::fl!(loader, "synth-not-started", chosen = chosen, used = used)
-        }
+        Phrase::SynthesizerNotStarted { chosen, used } => i18n_embed_fl::fl!(
+            loader,
+            "synth-not-started",
+            chosen = synthesizer_name(loader, chosen),
+            used = synthesizer_name(loader, used)
+        ),
+    }
+}
+
+/// The name of the synthesizer `id`; one Verbatim has not is said as the
+/// settings write it.
+fn synthesizer_name(loader: &FluentLanguageLoader, id: &SynthId) -> String {
+    match id.0.as_str() {
+        ids::ONECORE => i18n_embed_fl::fl!(loader, "synth-name-onecore"),
+        ids::ESPEAK => i18n_embed_fl::fl!(loader, "synth-name-espeak"),
+        written => written.to_owned(),
     }
 }
 

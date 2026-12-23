@@ -12,7 +12,7 @@ use verbatim_config::Indication;
 use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
 use crate::driver::SynthTiming;
-use crate::settings::{SettingId, SynthId};
+use verbatim_model::synth::{SettingId, SynthId};
 
 /// Why speech is not all that was asked for, where only the log said so.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]

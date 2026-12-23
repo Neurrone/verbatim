@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::stroke::SentTransition;
+use verbatim_model::synth::{RunningSynth, SynthId, Wanted};
 use verbatim_model::{SegmentContent, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Activate, Batch, Op, Results, Vitals};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
@@ -19,7 +20,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::inputs::{reasons, vitals, watched};
-use super::rig::{Did, Rig, number, stray};
+use super::rig::{Did, Rig, Synthesizer, number, stray};
 use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::machinery::settings::{ProfileName, Stack};
 use crate::probe::{self, Job};
@@ -68,6 +69,17 @@ impl Rig {
                 return None;
             }
             Effect::DropStaleSpeech(utterances) => dropped_stale(&utterances),
+            Effect::ApplySpeech {
+                request,
+                synthesizers,
+            } => {
+                let applied = applied(&synthesizers);
+                if self.synthesizer == Synthesizer::RunsAtOnce {
+                    let first = synthesizers.into_iter().next().expect("one is asked for");
+                    self.shell.push_back(runs(request, &first.synthesizer.0));
+                }
+                applied
+            }
             Effect::Profiles(stack) => profiles(&stack),
             Effect::Say(_, latest_key, speech, unsaid, last_key) => {
                 self.latest_key = latest_key;
@@ -358,6 +370,7 @@ impl Rig {
             | Effect::Watch(_)
             | Effect::Say(..)
             | Effect::Profiles(_)
+            | Effect::ApplySpeech { .. }
             | Effect::StopAllSpeech
             | Effect::DropStaleSpeech(_)
             | Effect::SendKeys(_)
@@ -409,6 +422,33 @@ impl Rig {
         did.nothing();
         result.try_recv().expect("the read was made")
     }
+}
+
+/// Speech's answer to `request`: `synthesizer` runs.
+pub(super) fn runs(request: RequestNumber, synthesizer: &str) -> Input {
+    Input::SpeechApplied {
+        request,
+        running: RunningSynth {
+            synthesizer: SynthId::new(synthesizer),
+            settings: Vec::new(),
+            values: Vec::new(),
+        },
+    }
+}
+
+/// The synthesizers asked for, in order, each with its settings.
+fn applied(synthesizers: &[Wanted]) -> String {
+    let one = |wanted: &Wanted| {
+        let settings = wanted.settings.iter();
+        let settings = settings.map(|(id, value)| format!("{id} {value:?}"));
+        let id = wanted.synthesizer.0.clone();
+        std::iter::once(id)
+            .chain(settings)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let asked: Vec<_> = synthesizers.iter().map(one).collect();
+    format!("apply speech {}", asked.join(", "))
 }
 
 /// A decision Core logged, as a line: a peer by its name, a job that gave

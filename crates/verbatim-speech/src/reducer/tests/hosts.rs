@@ -66,7 +66,14 @@ fn a_start_gives_the_saved_settings_and_answers_with_what_runs() {
         [launch(1, "espeak")]
     );
     bench.item(ToSpeech::Launched(HostNumber(1)));
-    let effects = bench.read(1, vec![ready()]);
+    let (effects, lines) = verbatim_test_log::logged(|| bench.read(1, vec![ready()]));
+    // A refusal is logged with the value that runs.
+    let runs = |lines: &[verbatim_test_log::Line]| {
+        let fields = lines.iter().flat_map(|line| line.fields.clone());
+        let runs = fields.filter(|(name, _)| *name == "runs");
+        runs.map(|(_, value)| value).collect::<Vec<_>>()
+    };
+    assert_eq!(runs(&lines), ["Some(Number(50))"]);
     let refused = |effects: &[Effect]| {
         let refused = effects.iter().filter_map(|effect| match effect {
             Effect::Plane(ToPlane::SettingRefused { setting, .. }) => Some(setting.0.clone()),
@@ -85,7 +92,8 @@ fn a_start_gives_the_saved_settings_and_answers_with_what_runs() {
         refused: Some("no".to_owned()),
         values: values(&[("rate", 55), ("pitch", 45)]),
     };
-    let effects = bench.read(1, vec![answer]);
+    let (effects, lines) = verbatim_test_log::logged(|| bench.read(1, vec![answer]));
+    assert_eq!(runs(&lines), ["Some(Number(55))"]);
     assert_eq!(refused(&effects), ["rate"]);
     let runs = values(&[("rate", 55), ("pitch", 45)]);
     assert_eq!(running(&effects), Some(("espeak".to_owned(), runs)));

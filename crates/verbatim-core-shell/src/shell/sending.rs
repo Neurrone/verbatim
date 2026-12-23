@@ -129,7 +129,10 @@ mod tests {
         };
         Reducer::new(
             Time(1_000),
-            &ReaderSettings::default(),
+            (
+                &ReaderSettings::default(),
+                verbatim_model::synth::SpeechSettings::default(),
+            ),
             own,
             NonZeroU32::MIN,
             verbatim_core_rewrite::Integrity::Level(0x2000),

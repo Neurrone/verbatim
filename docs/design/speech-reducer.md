@@ -122,7 +122,9 @@ One completion port carries everything the reducer takes: `PortQueue<ToSpeech>` 
 
 | To | Item |
 |---|---|
-| Core's inbox, `Item::Spoke` | `Mark { utterance, mark, reached }`, `Ended { utterance }`, `SpeechApplied { request, running }`, `NoSpeech(tried)` |
+| Core's inbox, `Item::Spoke` | `Mark { utterance, mark, reached }`, `Ended { utterance }` |
+| Core's inbox, `Item::SpeechApplied` | the request; what runs |
+| Core's inbox, `Item::NoSpeech` | each synthesizer tried, with why; taken between turns, as `ReleaseHeldKeys` is, and never stepped, since it ends Core (Claude, 2026-12-23) |
 | Core's inbox, `Item::Host` | `Launch { host, synthesizer }`, `ClosePipe(host)`, `EndChild(host, why)`, which Core's shell acts on and Core's reducer never sees |
 | A host, `ToHost` | `Speak { generation, sequence }`, `Cancel(generation)`, `SetSetting { id, value }` |
 | The audio thread | through the lane and its controls, below |
@@ -523,7 +525,7 @@ The steps up to "The device as NVDA handles it" change nothing a committed recor
    | The reducer's `speech_waits_for_the_device_to_open_first`, `a_device_back_in_another_format_has_speech_again_from_its_last_mark`, `speech_with_no_device_is_lost` | the cases of `Lost` |
 
    Changed and kept: `devices.rs`'s `a_failed_device_is_reopened_and_the_utterance_completes_only_once_heard`, which then sees the wait; the rest of `absent.rs`, `each_change_of_the_devices_state_is_recorded_once_with_its_reason` and `what_became_of_the_device_is_logged_once_each` among them; `a_sound_is_converted_to_the_device_format_once`, now to `MIX`; `with_no_device_speech_and_sounds_fail_and_what_is_said_after_one_opens_is_heard`. Run: these, the pass's measurement, and `sounds_in_notepads_dialog`.
-9. **Core's side of speech's settings.** [The settings design](settings-owner.md), "Speech", lists it: `verbatim-model`, `verbatim-config`, `verbatim-core-rewrite`, `verbatim-core-shell-logic`; 16 files. Core's shell logs `ApplySpeech`, and `FellBack` stays the live answer until the next step.
+9. **Core's side of speech's settings.** Built, as [the settings design](settings-owner.md), "Speech", says. Until the next step nothing answers `ApplySpeech`, which Core's shell only logs: `FellBack` stays the live answer, and `Reducer::speech_already_started`, called by `Reducing::reducer`, takes speech as started so that Core's `Ready` waits for no answer. The next step deletes both, with `ReadOnly` and `SpeechStart`'s settings.
 10. **Speech runs on the reducer.** `verbatim-audio` (the lane), `verbatim-speech` (`manager*` and `inbox.rs` deleted, `hosting.rs`), `verbatim-core-shell` (`speech/`, `launch.rs`, `shell/`), `verbatim-core-shell-logic`, with `verbatim-synth-hosted` and `verbatim-synth-capture` deleted and small edits in `verbatim-synth-host`, `verbatim-guardian` and `xtask`; 34 files, 16 of them deleted. A sound inside an utterance that cannot be converted is told as `SoundUnplayed`, and a sound's line is written once it is known to have played. A reader dropped with a kept read leaves its posted wake behind, which comes for no reader and is ignored. Only `recv_timeout` is used on a queue with files, since `recv` and `try_recv` pass over a completion. Run: `dialog_in_notepad`, `switching_windows`, `sounds_in_notepads_dialog`, `verbatim_menu_exit`, `quit_with_the_verbatim_menu_open`; the measurements.
 11. **The replay runs the reducer.** `verbatim-scenario-replay`, `verbatim-recording-line`, `verbatim-recording`, `verbatim-core-shell` (`shell/checkpoint.rs`); 16 files. Each fault that `commands.rs`'s deleted checks catch is first shown to be caught by the replay. Run: two scenarios recorded and replayed with their checks, one from a checkpoint.
 12. **The scenarios recorded again**, once, with the two new ones.

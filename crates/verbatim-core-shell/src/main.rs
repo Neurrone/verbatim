@@ -205,7 +205,8 @@ fn main() -> ExitCode {
     };
     let record = sound_file(arguments.generation, &arguments.recording);
     let ready = ReadyEvent::parse(read.variable(harness::READY_EVENT));
-    let speech = SpeechStart::new(&settings, &folder, (audio, record));
+    let spoken = verbatim_core_shell_logic::start::speech_settings(&settings.speech);
+    let speech = SpeechStart::new(spoken.clone(), &folder, (audio, record));
     let renderer = renderer(&settings, &folder, recorder);
     // Both ends of the GUI's channel are made before Core's thread, which
     // uses the handle, so a command it posts before the GUI runs is taken
@@ -213,7 +214,7 @@ fn main() -> ExitCode {
     let (menu, menu_loop) = verbatim_gui::menu();
     let start = Start::new(
         recorder,
-        settings.reader,
+        (settings.reader, spoken),
         launcher,
         ignored,
         (own, own_integrity, announcement(&arguments.recording)),

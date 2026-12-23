@@ -255,6 +255,17 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             Told::Started(started) => {
                 let _ = self.frames.post(crate::control::job_frame(started));
             }
+            // Today's speech started its synthesizer before Core's reducer
+            // was made; the speech reducer takes this.
+            Told::ApplySpeech {
+                request,
+                synthesizers,
+            } => verbatim_log::debug!(
+                Category::Speech,
+                ?request,
+                ?synthesizers,
+                "today's speech has started its synthesizer already"
+            ),
             // Today's speech speaks under the settings it started with:
             // configuration profiles come with the speech reducer.
             Told::Profiles(stack) => verbatim_log::debug!(

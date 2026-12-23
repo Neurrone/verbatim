@@ -66,6 +66,8 @@ pub enum CoreStop {
     ThreadLost,
     /// The GUI's loop ended unasked, as the item it took last says.
     GuiEnded,
+    /// No synthesizer could be started, as the item it took last says.
+    NoSpeech,
     /// It panicked.
     Panicked,
 }

@@ -24,7 +24,10 @@ fn an_events_element_is_let_go_of_once_its_job_has_run() {
     let level = Integrity::Level(0x2000);
     let mut core = Reducer::new(
         Time(0),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         own,
         NonZeroU32::MIN,
         level,

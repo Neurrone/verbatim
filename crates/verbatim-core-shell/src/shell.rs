@@ -272,6 +272,23 @@ pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
             verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
             CoreEnd::Panicked
         }
+        Ended::NoSpeech(tried) => {
+            for one in &tried {
+                verbatim_log::error!(
+                    Category::Synthesizers,
+                    synth = %one.synthesizer, step = one.step, why = one.why,
+                    "a synthesizer could not be started"
+                );
+            }
+            verbatim_log::error!(
+                Category::Processes,
+                "no synthesizer could be started; the process ends"
+            );
+            report_error!("Core could start no synthesizer");
+            // As at the GUI's end: no panic, so the log's writer is healthy.
+            verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
+            CoreEnd::NoSpeech
+        }
         // The panic hook logged it.
         Ended::Panicked(_) => CoreEnd::Panicked,
         Ended::Exited(never) => match never {},
@@ -487,6 +504,10 @@ fn start_io(core: OutsideInbox) -> std::io::Result<Inbox<ReadControl<FromChild>>
 #[cfg(test)]
 #[path = "control_tests.rs"]
 mod control_tests;
+
+#[cfg(test)]
+#[path = "item_tests.rs"]
+mod item_tests;
 
 #[cfg(test)]
 mod crash_tests;

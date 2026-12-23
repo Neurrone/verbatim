@@ -793,7 +793,10 @@ mod tests {
                 machine: DecisionMachine::new(DecisionConfig::default(), map),
                 reducer: Reducer::new(
                     Time(1_000),
-                    &ReaderSettings::default(),
+                    (
+                        &ReaderSettings::default(),
+                        verbatim_model::synth::SpeechSettings::default(),
+                    ),
                     own,
                     NonZeroU32::MIN,
                     crate::Integrity::Level(0x2000),

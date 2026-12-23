@@ -1,11 +1,11 @@
 //! The bridge between Core and today's speech pipeline: what it tells Core
 //! of what speech reached, and the settings it gives a synthesizer.
 
-use std::collections::BTreeMap;
 use verbatim_recording::recorder::{Carrier, unrecorded};
 
 use std::sync::Mutex;
-use verbatim_config::{ConfigValue, Indication, SpeechConfig};
+use verbatim_config::Indication;
+use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{
     CallerUtteranceId, Earcon, SpeechMark, TraceId, UtteranceEnding, UtteranceId,
 };
@@ -184,9 +184,9 @@ fn a_finished_record_is_told_before_the_frame_it_comes_with() {
 /// capture synthesizer alone starts, whatever `synthesizer` is.
 fn configured(synthesizer: &str) -> super::SpeechStart {
     super::SpeechStart {
-        section: SpeechConfig {
-            synthesizer: Some(synthesizer.to_owned()),
-            ..SpeechConfig::default()
+        settings: SpeechSettings {
+            chosen: Some(SynthId::new(synthesizer)),
+            ..SpeechSettings::default()
         },
         host: std::path::PathBuf::new(),
         audio: crate::harness::Audio::Silent,
@@ -196,7 +196,7 @@ fn configured(synthesizer: &str) -> super::SpeechStart {
 
 /// A start with another synthesizer than the configured one, which failed or
 /// has no such id, is told to Core before anything else, once, with their
-/// names, in the form its line holds; a start with the configured one tells
+/// ids, in the form its line holds; a start with the configured one tells
 /// nothing.
 #[test]
 fn a_start_with_another_synthesizer_than_the_configured_one_is_told_to_core() {
@@ -236,11 +236,11 @@ fn a_start_with_another_synthesizer_than_the_configured_one_is_told_to_core() {
             .collect::<Vec<_>>()
     };
     let fell_back = |chosen: &str| SpeechProgress::FellBack {
-        chosen: chosen.to_owned(),
-        used: "Capture (test audio)".to_owned(),
+        chosen: SynthId::new(chosen),
+        used: SynthId::new("capture"),
     };
     assert_eq!(told("capture"), []);
-    assert_eq!(told("espeak"), [fell_back("eSpeak NG")]);
+    assert_eq!(told("espeak"), [fell_back("espeak")]);
     assert_eq!(told("absent"), [fell_back("absent")]);
 }
 
@@ -376,53 +376,16 @@ fn what_speech_reached_of_the_pipelines_own_utterance_is_not_told() {
     );
 }
 
-/// The speech section, holding one synthesizer's `settings`.
-fn section(settings: &[(&str, ConfigValue)]) -> ReadOnly {
-    let held = settings
-        .iter()
-        .map(|(id, value)| ((*id).to_owned(), value.clone()));
-    let synth_settings = BTreeMap::from([("espeak".to_owned(), held.collect())]);
-    ReadOnly(SpeechConfig {
-        synth_settings,
-        ..SpeechConfig::default()
-    })
-}
-
+/// The pipeline gives a synthesizer its own settings, and one with none, none.
 #[test]
-fn a_synthesizers_saved_settings_are_given_as_their_kinds() {
-    let read = section(&[
-        ("rate", ConfigValue::Integer(40)),
-        ("variant", ConfigValue::Text("max".to_owned())),
-        ("rate_boost", ConfigValue::Flag(true)),
-    ]);
-    // In the order of their ids.
-    assert_eq!(
-        read.saved(&SynthId::new("espeak")),
-        [
-            (SettingId::new("rate"), SettingValue::Number(40)),
-            (SettingId::new("rate_boost"), SettingValue::Toggle(true)),
-            (
-                SettingId::new("variant"),
-                SettingValue::Choice("max".to_owned())
-            ),
-        ]
-    );
+fn a_synthesizer_is_given_its_own_settings() {
+    let rate = (SettingId::new("rate"), SettingValue::Number(40));
+    let read = ReadOnly(SpeechSettings {
+        synths: [(SynthId::new("espeak"), [rate.clone()].into())].into(),
+        ..SpeechSettings::default()
+    });
+    assert_eq!(read.saved(&SynthId::new("espeak")), [rate]);
     assert_eq!(read.saved(&SynthId::new("onecore")), []);
-}
-
-/// A number the settings file holds beyond what a synthesizer's setting
-/// takes is left out, and the synthesizer keeps its own value; the others
-/// are given.
-#[test]
-fn a_saved_number_out_of_range_is_left_out() {
-    let read = section(&[
-        ("pitch", ConfigValue::Integer(i64::from(i32::MAX) + 1)),
-        ("rate", ConfigValue::Integer(i64::from(i32::MIN))),
-    ]);
-    assert_eq!(
-        read.saved(&SynthId::new("espeak")),
-        [(SettingId::new("rate"), SettingValue::Number(i32::MIN))]
-    );
 }
 
 /// Each utterance's queueing, start, mark and end is written as a

@@ -3,12 +3,25 @@
 //! `DriverSetting` and its kinds; `nvda/source/gui/settingsDialogs.py` 1546 to 1576,
 //! `AutoSettingsMixin.updateDriverSettings`) so the settings GUI
 //! generates its controls from descriptors and future synths get controls
-//! for free.
+//! for free. Beside them is what Core and the speech reducer tell each other of
+//! synthesizers: Core's settings of them, those it asks for, the one that
+//! runs, and one that did not start.
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+/// The ids of the synthesizers Verbatim has: a synthesizer host runs each.
+pub mod ids {
+    /// Windows `OneCore` voices.
+    pub const ONECORE: &str = "onecore";
+
+    /// eSpeak NG.
+    pub const ESPEAK: &str = "espeak";
+}
+
 /// Stable identifier of a synthesizer, used in config and the synth list.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SynthId(pub String);
 
@@ -26,21 +39,12 @@ impl std::fmt::Display for SynthId {
     }
 }
 
-/// One entry in the synthesizer list: id plus display name.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SynthChoice {
-    /// Stable identifier.
-    pub id: SynthId,
-    /// Human-readable name shown in the Select Synthesizer dialog.
-    pub display_name: String,
-}
-
 /// Stable identifier of one driver setting, such as `rate` or `voice`.
 ///
 /// The conventional ids — `voice`, `variant`, `rate`, `rate-boost`, `pitch`,
 /// `inflection`, `volume` — match NVDA's factory settings so persisted
 /// values stay portable across drivers.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SettingId(pub String);
 
@@ -147,6 +151,65 @@ impl SettingDescriptor {
             | Self::Toggle { label_key, .. } => label_key,
         }
     }
+}
+
+/// Settings with their values.
+pub type Values = Vec<(SettingId, SettingValue)>;
+
+/// The settings file's speech section as Core holds it: what the user wrote,
+/// whatever runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpeechSettings {
+    /// The synthesizer the user chose, which Verbatim may not have; none
+    /// for the default.
+    pub chosen: Option<SynthId>,
+    /// Each synthesizer's own settings.
+    pub synths: BTreeMap<SynthId, BTreeMap<SettingId, SettingValue>>,
+    /// Whether a focus's announcement still waiting or playing is dropped
+    /// once the focus has left it: NVDA's `cancelExpiredFocusSpeech`
+    /// (`nvda/source/config/configSpec.py` 371), on by default.
+    pub drop_stale_focus_speech: bool,
+}
+
+impl Default for SpeechSettings {
+    fn default() -> Self {
+        Self {
+            chosen: None,
+            synths: BTreeMap::new(),
+            drop_stale_focus_speech: true,
+        }
+    }
+}
+
+/// A synthesizer to try, with the settings to give it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Wanted {
+    /// The synthesizer.
+    pub synthesizer: SynthId,
+    /// Its settings. One it does not have is ignored.
+    pub settings: Values,
+}
+
+/// A synthesizer as it runs.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunningSynth {
+    /// The synthesizer.
+    pub synthesizer: SynthId,
+    /// Its settings, in display order.
+    pub settings: Vec<SettingDescriptor>,
+    /// The value of each.
+    pub values: Values,
+}
+
+/// Why a synthesizer did not start.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unstarted {
+    /// The synthesizer.
+    pub synthesizer: SynthId,
+    /// What it was doing.
+    pub step: String,
+    /// What went wrong.
+    pub why: String,
 }
 
 #[cfg(test)]

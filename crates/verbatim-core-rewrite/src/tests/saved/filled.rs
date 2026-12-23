@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use verbatim_model::objects::MsaaIds;
+use verbatim_model::synth::{SpeechSettings, SynthId};
 use verbatim_model::{KeySeq, SpeechMark, UtteranceId};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
@@ -346,8 +347,8 @@ fn the_messages_owed_and_core_ready() {
             .announce_recording(verbatim_model::Message::RecordingVideoEnabled);
         rig.listening();
         rig.step(Input::SpeechProgress(SpeechProgress::FellBack {
-            chosen: "eSpeak NG".to_owned(),
-            used: "Windows OneCore voices".to_owned(),
+            chosen: SynthId::new("espeak"),
+            used: SynthId::new("onecore"),
         }))
         .nothing();
         rig
@@ -359,6 +360,23 @@ fn the_messages_owed_and_core_ready() {
     let (mut kept, mut restored) = twins(owed, &both);
     let hooked = alike(kept.step(Input::Hooked), restored.step(Input::Hooked));
     assert_eq!(hooked, ["work FocusWindow(Focus)"]);
+    ends_alike(&mut kept, &mut restored);
+    // The answer to come is kept too: Core is ready once it comes.
+    let unanswered = || {
+        let mut rig = Rig::starting_pooled(SpeechSettings::default());
+        rig.synthesizer = crate::tests::rig::Synthesizer::Awaited;
+        let mut rig = rig.pool_up("apply speech espeak, onecore");
+        rig.listening();
+        assert_eq!(rig.step(Input::Hooked), ["work FocusWindow(Focus)"]);
+        crate::tests::startup::finds_none(&mut rig);
+        let commit = |core: &mut crate::Core| core.commit_focus_fixture(None, fixtures::window(1));
+        rig.change(commit).nothing();
+        rig
+    };
+    let (mut kept, mut restored) = twins(unanswered, &[r#""speech_answer":{"Awaited":1}"#]);
+    let answer = || crate::tests::effects::runs(fixtures::request(1), "espeak");
+    let did = alike(kept.step(answer()), restored.step(answer()));
+    assert_eq!(did, ["ready"]);
     ends_alike(&mut kept, &mut restored);
     let ready = || {
         let mut rig = Rig::pooled();

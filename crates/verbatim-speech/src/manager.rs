@@ -65,9 +65,10 @@ use crate::events::{SpeechEvents, SpeechFault};
 use crate::host::SpeechSettingsStore;
 use crate::inbox::{self, SpeechInbox, SpeechInboxTaker};
 use crate::reducer::Say;
+use crate::registry::SynthChoice;
 use crate::registry::SynthRegistry;
 use crate::render::EventSound;
-use crate::settings::{SynthChoice, SynthId};
+use verbatim_model::synth::SynthId;
 
 pub(crate) use control::QueueEvent;
 pub use control::{CoreCommand, SpeechControl};

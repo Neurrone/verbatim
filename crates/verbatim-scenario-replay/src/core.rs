@@ -398,6 +398,7 @@ impl Core {
             match serve::turn(reducer.as_mut(), &mut self.shell, &mut self.turns, woken) {
                 Ok(()) => Ok(()),
                 Err(serve::Stop::Exited(stopped)) => Err(stopped),
+                Err(serve::Stop::NoSpeech(_)) => Err(Stopped::Ends(CoreStop::NoSpeech)),
                 Err(serve::Stop::Released(lost)) => Err(Stopped::Ends(match lost {
                     Lost::Panicked { .. } => CoreStop::ThreadLost,
                     Lost::GuiLoopEnded => CoreStop::GuiEnded,

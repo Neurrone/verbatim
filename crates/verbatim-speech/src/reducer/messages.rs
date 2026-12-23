@@ -16,7 +16,9 @@ use verbatim_protocol::peer::{RequestNumber, Time};
 use crate::driver::{IndexMark, SoundCue, SpeechSequence};
 use crate::hosting::HostTiming;
 use crate::render::Handed;
-use crate::settings::{SettingDescriptor, SettingId, SettingValue, SynthId};
+use verbatim_model::synth::{
+    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted,
+};
 
 /// The number each part of an utterance gets as it is handed on, never
 /// reused: 32 bits, so that a range of them fits one atomic value of the
@@ -133,18 +135,6 @@ pub struct Measured {
     pub last_key: SeenKey,
 }
 
-/// A synthesizer to try, with the settings to give it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Wanted {
-    /// The synthesizer.
-    pub synthesizer: SynthId,
-    /// Its settings. One it does not have is ignored.
-    pub settings: Values,
-}
-
-/// Settings with their values.
-pub type Values = Vec<(SettingId, SettingValue)>;
-
 /// What the audio thread did, each with the time of the pass that did it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Played {
@@ -237,28 +227,6 @@ pub enum ToCore {
     },
     /// None of the synthesizers started: these were tried.
     NoSpeech(Vec<Unstarted>),
-}
-
-/// A synthesizer as it runs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RunningSynth {
-    /// The synthesizer.
-    pub synthesizer: SynthId,
-    /// Its settings, in display order.
-    pub settings: Vec<SettingDescriptor>,
-    /// The value of each.
-    pub values: Values,
-}
-
-/// Why a synthesizer did not start.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Unstarted {
-    /// The synthesizer.
-    pub synthesizer: SynthId,
-    /// What it was doing.
-    pub step: String,
-    /// What went wrong.
-    pub why: String,
 }
 
 /// What Core's shell does for a host.

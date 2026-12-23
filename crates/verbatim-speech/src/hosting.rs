@@ -25,7 +25,7 @@ use verbatim_audio::PcmFormat;
 use verbatim_model::UtteranceId;
 
 use crate::driver::{IndexMark, SpeechSequence};
-use crate::settings::{SettingDescriptor, SettingId, SettingValue};
+use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue};
 
 /// A message from Core to a synthesizer host.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,13 +154,7 @@ enum Wire {
 
 /// The ids of the synthesizers a synthesizer host can run, shared by Core,
 /// which asks for one by id, and the host, which builds it.
-pub mod synth_ids {
-    /// Windows `OneCore` voices.
-    pub const ONECORE: &str = "onecore";
-
-    /// eSpeak NG.
-    pub const ESPEAK: &str = "espeak";
-}
+pub use verbatim_model::synth::ids as synth_ids;
 
 /// Appends the body of a message to a host to `body`: its JSON.
 ///

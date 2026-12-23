@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use unic_langid::LanguageIdentifier;
+use verbatim_model::synth::SynthId;
 
 use super::*;
 use crate::locale_tests::Folders;
@@ -506,14 +507,30 @@ fn shell_phrases_are_worded() {
         phrase_text(loader(), &Phrase::ShellItemClickFailed("Clock".to_owned())),
         "Could not click Clock, try again"
     );
-    let (chosen, used) = (
-        crate::t!("synth-name-onecore"),
-        crate::t!("synth-name-espeak"),
-    );
-    assert_eq!(
-        phrase_text(loader(), &Phrase::SynthesizerNotStarted { chosen, used }),
-        "Windows OneCore voices could not be started. Using eSpeak NG."
-    );
+    for (chosen, used, said) in [
+        (
+            "onecore",
+            "espeak",
+            "Windows OneCore voices could not be started. Using eSpeak NG.",
+        ),
+        (
+            "espeak",
+            "onecore",
+            "eSpeak NG could not be started. Using Windows OneCore voices.",
+        ),
+        // One Verbatim has not is said as written.
+        (
+            "absent",
+            "espeak",
+            "absent could not be started. Using eSpeak NG.",
+        ),
+    ] {
+        let (chosen, used) = (SynthId::new(chosen), SynthId::new(used));
+        assert_eq!(
+            phrase_text(loader(), &Phrase::SynthesizerNotStarted { chosen, used }),
+            said
+        );
+    }
 }
 
 #[test]

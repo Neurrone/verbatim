@@ -10,7 +10,6 @@ Waiting for Dickson:
 
 - The walkthrough of change 11's messages not yet walked through: setting changes, the hook's cut and pause, the hosts' messages, `NoSpeech`, the settings dialog's requests and `Latency`.
 - A long utterance's piece size, a latency budget; what Verbatim does when the first OneCore activation after logon passes the start's limit (`SYNTHS_START_LIMIT`); today it says so and speaks with eSpeak NG until it starts again.
-- The key that turns off dropping stale focus speech, NVDA's `cancelExpiredFocusSpeech`, an on/off key, on by default.
 
 ## Order of the work
 

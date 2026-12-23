@@ -18,7 +18,6 @@ use std::time::Instant;
 use serde::Serialize;
 use serde_json::json;
 use verbatim_audio::{MixerBuilder, PassRecorder, SoundRecorder};
-use verbatim_config::{ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox};
 use verbatim_control::protocol::LatencyRecord;
 use verbatim_core_rewrite::SpeechProgress;
@@ -34,6 +33,7 @@ use verbatim_recording::recorder::{Carrier, Hands, Observed, Recorder, SpeechLin
 use verbatim_config::Indication;
 use verbatim_live::core_shell::door::link::{PortQueue, Poster};
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
+use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::reducer::Say;
@@ -61,9 +61,9 @@ pub fn sound_file(folder: &Path, generation: NonZeroU32) -> PathBuf {
 
 /// What speech is started with, read from the settings at start.
 pub struct SpeechStart {
-    /// The speech section, read only: the new shell saves no settings
-    /// until the rewrite decides who writes `settings.toml`.
-    section: SpeechConfig,
+    /// The settings file's speech section, as Core holds it. Nothing is
+    /// saved.
+    settings: SpeechSettings,
     /// The synthesizer host's executable.
     host: PathBuf,
     /// Where speech is played.
@@ -83,17 +83,17 @@ impl std::fmt::Debug for SpeechStart {
 }
 
 impl SpeechStart {
-    /// Speech as `settings` configure it, with the synthesizer host in
+    /// Speech as `settings`, the file's speech section, configure it, with the synthesizer host in
     /// `folder`. It plays on `audio`, and records to `record` at a recording's
     /// `video` level.
     #[must_use]
     pub fn new(
-        settings: &Settings,
+        settings: SpeechSettings,
         folder: &Path,
         (audio, record): (Audio, Option<PathBuf>),
     ) -> Self {
         Self {
-            section: settings.speech.clone(),
+            settings,
             host: folder.join(SYNTH_HOST_EXE),
             audio,
             record,
@@ -142,7 +142,7 @@ impl Speech {
     ) -> std::io::Result<Self> {
         let recorder = core.recorder();
         let SpeechStart {
-            section,
+            settings,
             host,
             audio,
             record,
@@ -157,10 +157,8 @@ impl Speech {
             let factory = verbatim_synth_hosted::factory(host.clone(), SynthId::new(id), recorder);
             registry.register(SynthId::new(id), name, factory);
         }
-        let initial_synth = section
-            .synthesizer
-            .as_deref()
-            .map_or_else(|| SynthId::new(synth_ids::ESPEAK), SynthId::new);
+        let chosen = settings.chosen.clone();
+        let initial_synth = chosen.unwrap_or_else(|| SynthId::new(synth_ids::ESPEAK));
         let mut mixer = match audio {
             Audio::Device => {
                 verbatim_audio_wasapi::mixer(recorder).map_err(std::io::Error::other)?
@@ -202,13 +200,11 @@ impl Speech {
         let (posts, waiting) = queue;
         let started = plane.clone();
         let told = core.clone();
-        let chosen = registry.choice(&initial_synth);
-        let chosen = chosen.map_or_else(|| initial_synth.0.clone(), |choice| choice.display_name);
-        let configured = initial_synth.clone();
+        let chosen = initial_synth.clone();
         let (manager, token) = SpeechManager::new(SpeechManagerConfig {
             registry,
             initial_synth,
-            settings: Box::new(ReadOnly(section)),
+            settings: Box::new(ReadOnly(settings)),
             mixer,
             events: Arc::new(ToCoreEvents {
                 lines: Carrier::of(recorder),
@@ -225,15 +221,15 @@ impl Speech {
         if let Some(path) = record {
             sound.start(path);
         }
-        let active = manager.synthesizer().clone();
-        if active.id != configured {
-            let used = active.display_name;
+        let used = manager.synthesizer().id.clone();
+        let running = used.0.clone();
+        if used != chosen {
             // Core gone means the process is ending.
             let _ = told.send(Item::Spoke(SpeechProgress::FellBack { chosen, used }));
         }
         // The product changes synthesizer only as it starts. A plane gone
         // means the process is ending.
-        let _ = started.synthesizer(active.id.0);
+        let _ = started.synthesizer(running);
         Ok(Self {
             manager,
             token,
@@ -337,33 +333,12 @@ impl SpeechEffect {
 
 /// The speech section, read only: the values it holds are applied as a
 /// synthesizer starts, and nothing is saved.
-struct ReadOnly(SpeechConfig);
+struct ReadOnly(SpeechSettings);
 
 impl SpeechSettingsStore for ReadOnly {
     fn saved(&self, synth: &SynthId) -> Vec<(SettingId, SettingValue)> {
-        self.0
-            .synth_settings
-            .get(&synth.0)
-            .into_iter()
-            .flatten()
-            .filter_map(|(id, value)| {
-                let value = match value {
-                    ConfigValue::Integer(number) => {
-                        let Ok(number) = i32::try_from(*number) else {
-                            log::warning!(
-                                Category::Speech,
-                                %synth, setting = id, number, "a saved number is out of range; the synthesizer keeps its own value"
-                            );
-                            return None;
-                        };
-                        SettingValue::Number(number)
-                    }
-                    ConfigValue::Text(option) => SettingValue::Choice(option.clone()),
-                    ConfigValue::Flag(flag) => SettingValue::Toggle(*flag),
-                };
-                Some((SettingId::new(id.clone()), value))
-            })
-            .collect()
+        let own = self.0.synths.get(synth).into_iter().flatten();
+        own.map(|(id, value)| (id.clone(), value.clone())).collect()
     }
 }
 

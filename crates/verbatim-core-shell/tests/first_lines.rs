@@ -64,6 +64,7 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
         Route::CoreStart,
         Reducing {
             settings: settings.reader,
+            speech: verbatim_model::synth::SpeechSettings::default(),
             own,
             own_integrity: verbatim_core_rewrite::Integrity::Level(0x2000),
             announcement: None,

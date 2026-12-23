@@ -14,6 +14,7 @@
 //! - `TraceId` has one text form, which serde writes too, so one search finds a trace in every log, message and recording.
 //! - A limit a slow application is waited for by lives in `limits`, each longer than everything inside it plus a margin, with a compile-time assertion for each nesting; the readers keep no deadline of their own.
 //! - A request answered in process is a `Responder`, whose drop answers "gone", so no request is lost; across processes a killed child runs no drop, so Core's request table answers.
+//! - What Core and speech tell each other of synthesizers is `synth`'s, since neither's crate can hold it for the other: Core keeps no Windows or audio dependency, and speech depends on Core.
 //! - A length of time a person reads is shown through `Tenths`; data keeps its microseconds.
 
 #![forbid(unsafe_code)]
@@ -54,6 +55,7 @@ mod shell;
 mod speech;
 pub mod steps;
 pub mod stroke;
+pub mod synth;
 mod tenths;
 mod terminal;
 mod text;

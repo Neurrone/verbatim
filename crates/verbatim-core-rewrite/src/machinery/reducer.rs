@@ -22,11 +22,12 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use verbatim_model::stroke::SentTransition;
+use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{Earcon, HookForeground, Pid, ReaderSettings, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Backwards;
 use verbatim_protocol::peer::{
-    NonEmpty, PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time, Unanswered,
+    NonEmpty, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, ServedBy, Time, Unanswered,
 };
 
 #[cfg(any(test, feature = "sim"))]
@@ -38,7 +39,7 @@ use super::queue::Jobs;
 use super::settings::Stack;
 use super::tickets::{Notice, Timers, Wake, after};
 use super::{applications, message};
-use crate::core::{Core, NotSend};
+use crate::core::{Core, NotSend, SPEECH_REQUEST};
 
 pub(crate) use self::verdicts::Verdicts;
 
@@ -109,6 +110,9 @@ pub(crate) struct ReducerFacts {
     /// Whether Core has said it is ready, and the facts of its readiness
     /// that only an input gives.
     pub(super) readiness: Readiness,
+    /// The answer to [`Effect::ApplySpeech`], which Core's readiness waits
+    /// for.
+    pub(super) speech_answer: SpeechAnswer,
     /// Whether Core quits.
     pub(super) lifetime: Lifetime,
     /// What Core says of its start, in order: the recording's message of its
@@ -132,6 +136,7 @@ impl ReducerFacts {
                 hooked: false,
                 registered: false,
             },
+            speech_answer: SpeechAnswer::Awaited(SPEECH_REQUEST),
             lifetime: Lifetime::Running,
             owed: Vec::new(),
             _not_send: NotSend::default(),
@@ -163,6 +168,15 @@ pub(crate) enum Readiness {
     Focusing,
     /// It has.
     Said,
+}
+
+/// What has become of Core's one [`Effect::ApplySpeech`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum SpeechAnswer {
+    /// Its answer, of this number, is to come.
+    Awaited(RequestNumber),
+    /// A synthesizer runs.
+    Taken,
 }
 
 /// How Core leaves when it quits.
@@ -264,15 +278,16 @@ impl std::fmt::Debug for Reducer {
 }
 
 impl Reducer {
-    /// Core as it starts, its own process `own`, the Core its guardian ran
+    /// Core as it starts, with the settings file's reader and speech
+    /// settings, its own process `own`, the Core its guardian ran
     /// as `generation`, its own integrity level as its shell read it at its
-    /// start `own_integrity`: it plays the start sound, before anything
-    /// else it plays or says, launches the listener, and opens its own
+    /// start `own_integrity`: it asks for its synthesizer, plays the start
+    /// sound, before anything else it plays or says, launches the listener, and opens its own
     /// program's outpost, which is recorded as any other.
     #[must_use]
     pub fn new(
         now: Time,
-        settings: &ReaderSettings,
+        settings: (&ReaderSettings, SpeechSettings),
         own: ProcessRun,
         generation: NonZeroU32,
         own_integrity: Integrity,
@@ -288,6 +303,10 @@ impl Reducer {
             #[cfg(feature = "sim")]
             calls: 0,
         };
+        shared.effects.push(Effect::ApplySpeech {
+            request: SPEECH_REQUEST,
+            synthesizers: shared.core.settings.synthesizers(),
+        });
         let started = shared.own_cause().trace();
         shared.effects.push(Effect::Play(Earcon::Start, started));
         shared.core.peers.served(Peer::UnassignedOutpost, now);
@@ -306,6 +325,13 @@ impl Reducer {
     pub fn announce_recording(&mut self, said: verbatim_model::Message) {
         let owed = &mut self.shared.borrow_mut().core.reducer.owed;
         owed.push(SegmentContent::Message(said));
+    }
+
+    /// Takes speech as started: today's pipeline has its synthesizer before
+    /// Core's reducer is made, and answers no [`Effect::ApplySpeech`]. It goes
+    /// as speech runs on its reducer, whose answer readiness then waits for.
+    pub fn speech_already_started(&mut self) {
+        self.shared.borrow_mut().core.reducer.speech_answer = SpeechAnswer::Taken;
     }
 
     /// The generation that serves `peer`, whose pipe carries its messages.
@@ -531,6 +557,7 @@ impl Shared {
             Input::Worked(answered) => self.worked(answered),
             Input::Time => {}
             Input::SpeechProgress(progress) => self.speech_progress(progress),
+            Input::SpeechApplied { request, running } => self.speech_applied(request, running),
             Input::HarnessKey(number) => self.harness_key(number),
             Input::Control(input) => self.control(input),
             // One sound, and nothing that can log an error, so that an
@@ -539,7 +566,9 @@ impl Shared {
                 let trace = line.unwrap_or_else(|| self.own_cause().trace());
                 self.effects.push(Effect::Play(Earcon::Error, trace));
             }
-            Input::Say(message) => self.queue(message::Job(message).into()),
+            Input::Say(message) => {
+                self.queue(message::Job(SegmentContent::Message(message)).into());
+            }
             Input::Remind(within) => self.core.timers.remind(after(self.core.now, within)),
             Input::Quit(leaving) => self.quit(leaving),
             #[cfg(any(test, feature = "sim"))]

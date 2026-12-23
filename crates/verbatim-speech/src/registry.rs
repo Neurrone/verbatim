@@ -6,8 +6,10 @@
 
 use std::time::Instant;
 
+use serde::{Deserialize, Serialize};
+
 use crate::driver::{SynthDriver, SynthError};
-use crate::settings::{SynthChoice, SynthId};
+use verbatim_model::synth::SynthId;
 
 /// Builds a fresh driver instance on demand.
 ///
@@ -22,6 +24,15 @@ use crate::settings::{SynthChoice, SynthId};
 /// initialized.
 pub type SynthFactory =
     Box<dyn Fn(Option<Instant>) -> Result<Box<dyn SynthDriver>, SynthError> + Send>;
+
+/// One entry in the synthesizer list: id plus display name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SynthChoice {
+    /// Stable identifier.
+    pub id: SynthId,
+    /// Human-readable name shown in the Select Synthesizer dialog.
+    pub display_name: String,
+}
 
 struct RegisteredSynth {
     id: SynthId,

@@ -1,6 +1,7 @@
 //! What the readers tell: each event judged, and queued or refused.
 
 use verbatim_model::objects::{MsaaIds, objid};
+use verbatim_model::synth::{RunningSynth, SynthId};
 use verbatim_model::{Phrase, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause, Check};
 use verbatim_protocol::peer::batch::{MOST_ABANDONED, Malformed};
@@ -13,7 +14,7 @@ use super::decisions::{Decision, Defect, Refusal};
 use super::inputs::SpeechProgress;
 use super::launches::{EndedBy, ending};
 use super::requests::NotTaken;
-use super::{SILENT_FOR, Shared};
+use super::{SILENT_FOR, Shared, SpeechAnswer};
 use crate::features::Job;
 use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
 use crate::machinery::acceptance::{Background, Requested};
@@ -24,6 +25,7 @@ use crate::machinery::focus;
 use crate::machinery::keys::HeldKey;
 use crate::machinery::kinds::{Kind, Teller};
 use crate::machinery::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
+use crate::machinery::message;
 use crate::machinery::pump::{PUMP_MAX_DELAY, Urgency};
 use crate::machinery::queue::Placed;
 use crate::machinery::queue::last_focus::Joining;
@@ -214,10 +216,33 @@ impl Shared {
             }
             // The jobs of the marks it reached stay in the queue.
             SpeechProgress::Ended { utterance } => self.core.utterances.ended(utterance),
-            SpeechProgress::FellBack { chosen, used } => {
-                let said = Phrase::SynthesizerNotStarted { chosen, used };
-                self.core.reducer.owed.push(SegmentContent::Phrase(said));
-            }
+            SpeechProgress::FellBack { chosen, used } => self.fell_back(chosen, used),
+        }
+    }
+
+    /// Takes the answer to `request`, that `running` runs. One not awaited is
+    /// late, and changes nothing.
+    pub(super) fn speech_applied(&mut self, request: RequestNumber, running: RunningSynth) {
+        if self.core.reducer.speech_answer != SpeechAnswer::Awaited(request) {
+            self.log_own(Decision::Late(request));
+            return;
+        }
+        self.core.reducer.speech_answer = SpeechAnswer::Taken;
+        let first = self.core.settings.first_synthesizer();
+        if running.synthesizer != first {
+            self.fell_back(first, running.synthesizer);
+        }
+    }
+
+    /// Has it said that `used` speaks since `chosen` could not be started:
+    /// owed to the first focus, whose commit cuts what was said before it, or
+    /// once one is committed in the queue's turn.
+    fn fell_back(&mut self, chosen: SynthId, used: SynthId) {
+        let said = SegmentContent::Phrase(Phrase::SynthesizerNotStarted { chosen, used });
+        if self.core.focus.committed() {
+            self.queue(message::Job(said).into());
+        } else {
+            self.core.reducer.owed.push(said);
         }
     }
 

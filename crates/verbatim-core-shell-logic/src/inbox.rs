@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber, SpeechProgress};
 use verbatim_input::FromHook;
 use verbatim_model::TraceId;
+use verbatim_model::synth::{RunningSynth, Unstarted};
 use verbatim_protocol::peer::recording::{FromGuardian, ShortLog};
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, UndecodedFrame};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, UndecodedFrame};
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::child::FromChild;
@@ -83,6 +84,16 @@ pub enum Item<P: Parts> {
     Strayed(PeerGeneration),
     /// What speech reached of an utterance Core said.
     Spoke(SpeechProgress),
+    /// The answer to Core's ask for its synthesizers: what runs.
+    SpeechApplied {
+        /// The request it answers.
+        request: RequestNumber,
+        /// What runs.
+        running: RunningSynth,
+    },
+    /// No synthesizer Core asked for could be started, each with why: Core
+    /// ends. Taken between turns, never stepped.
+    NoSpeech(Vec<Unstarted>),
     /// The keyboard hook is installed, a fact of Core's readiness, posted
     /// once as it starts.
     Hooked,
@@ -120,7 +131,9 @@ pub enum Item<P: Parts> {
 impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
     fn route(&self) -> verbatim_windows_calls::api::route::Route {
         match self {
-            Self::Spoke(_) => verbatim_windows_calls::api::route::Route::SpeechToCore,
+            Self::Spoke(_) | Self::SpeechApplied { .. } | Self::NoSpeech(_) => {
+                verbatim_windows_calls::api::route::Route::SpeechToCore
+            }
             Self::Hooked => verbatim_windows_calls::api::route::Route::CoreStart,
             Self::Launched(..)
             | Self::LaunchFailed(_)

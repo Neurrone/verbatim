@@ -53,7 +53,7 @@ fn came(input: Input) -> Untaken<Woke> {
 }
 
 /// A clock that stands still.
-struct Still;
+pub(crate) struct Still;
 
 impl ClockApi for Still {
     type Unread = Infallible;
@@ -64,7 +64,7 @@ impl ClockApi for Still {
 }
 
 /// Runs `body` in the turn of this thread's start, with nothing recorded.
-fn started<R>(body: impl FnOnce(Turn<'_, LiveTurns<Still>>) -> R) -> R {
+pub(crate) fn started<R>(body: impl FnOnce(Turn<'_, LiveTurns<Still>>) -> R) -> R {
     let mut turns =
         LiveTurns::of_thread(Still, Carrier::of(&Recorder::Off)).expect("the thread's one");
     let Ok(((), turn)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
@@ -121,6 +121,7 @@ impl Shell for Recording {
             | Effect::EndChild(..)
             | Effect::Say(..)
             | Effect::Profiles(_)
+            | Effect::ApplySpeech { .. }
             | Effect::StopAllSpeech
             | Effect::DropStaleSpeech(_)
             | Effect::SendKeys(_)
@@ -249,7 +250,10 @@ fn ping(number: RequestNumber) -> ToChild {
 fn the_listeners_launch_is_applied_before_the_first_wait() {
     let mut reducer = Reducer::new(
         Time(1_000),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         ProcessRun {
             pid: Pid::of::<4>(),
             created: 1,
@@ -308,6 +312,7 @@ fn refuses_a_send(input: &Input) -> Vec<Effect> {
         | Input::Checked(..)
         | Input::Worked(..)
         | Input::SpeechProgress(_)
+        | Input::SpeechApplied { .. }
         | Input::ErrorLogged(_)
         | Input::Say(_)
         | Input::Remind(_)
@@ -443,7 +448,10 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
     };
     let reducer = Reducer::new(
         Time(1_000),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         ProcessRun {
             pid: Pid::of::<4>(),
             created: 1,
@@ -468,7 +476,7 @@ impl From<Infallible> for Exits {
 /// A shell whose one wake hands back another thread's `ReleaseHeldKeys`,
 /// for the thread it names, and that exits when Core does.
 struct Releasing {
-    lost: Option<Lost>,
+    lost: Option<Taken>,
 }
 
 impl super::sealed::Sealed for Releasing {}
@@ -499,7 +507,7 @@ impl Shell for Releasing {
         _: &impl Hands,
     ) -> Result<Taken, Self::Exited> {
         Ok(match self.lost.take() {
-            Some(lost) => Taken::Release(lost),
+            Some(taken) => taken,
             None => Taken::Inputs(vec![woken]),
         })
     }
@@ -526,11 +534,36 @@ fn a_lost_threads_release_stops_the_loop() {
         due: None,
     };
     let mut shell = Releasing {
-        lost: Some(lost.clone()),
+        lost: Some(Taken::Release(lost.clone())),
     };
     let ended = started(|turn| serve(&mut reducer, &mut shell, turn));
     assert!(
         matches!(&ended, Ended::Released(released) if *released == lost),
+        "{ended:?}"
+    );
+    assert_eq!(reducer.taken, ["Time"]);
+}
+
+/// The word that no synthesizer could be started stops Core's loop with what
+/// was tried, before anything else of that wake is stepped.
+#[test]
+fn no_synthesizer_stops_the_loop_with_what_was_tried() {
+    let tried = vec![verbatim_model::synth::Unstarted {
+        synthesizer: verbatim_model::synth::SynthId::new("espeak"),
+        step: "launching its host".to_owned(),
+        why: "no".to_owned(),
+    }];
+    let mut reducer = Scripted {
+        script: |_: &Input| Vec::new(),
+        taken: Vec::new(),
+        due: None,
+    };
+    let mut shell = Releasing {
+        lost: Some(Taken::NoSpeech(tried.clone())),
+    };
+    let ended = started(|turn| serve(&mut reducer, &mut shell, turn));
+    assert!(
+        matches!(&ended, Ended::NoSpeech(said) if *said == tried),
         "{ended:?}"
     );
     assert_eq!(reducer.taken, ["Time"]);
@@ -664,7 +697,10 @@ fn a_panic_with_controls_release_deferred_sends_it() {
     };
     let reducer = Reducer::new(
         Time(1_000),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         ProcessRun {
             pid: Pid::of::<4>(),
             created: 1,

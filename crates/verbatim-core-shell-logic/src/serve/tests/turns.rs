@@ -87,7 +87,10 @@ impl Steps for Noted {
 fn a_reducer() -> Reducer {
     Reducer::new(
         Time(1_000),
-        &ReaderSettings::default(),
+        (
+            &ReaderSettings::default(),
+            verbatim_model::synth::SpeechSettings::default(),
+        ),
         ProcessRun {
             pid: Pid::of::<4>(),
             created: 1,

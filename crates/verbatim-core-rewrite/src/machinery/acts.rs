@@ -29,6 +29,7 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         | Effect::EndChild(..)
         | Effect::Say(..)
         | Effect::Profiles(_)
+        | Effect::ApplySpeech { .. }
         | Effect::StopAllSpeech
         | Effect::DropStaleSpeech(_)
         | Effect::Check(_)

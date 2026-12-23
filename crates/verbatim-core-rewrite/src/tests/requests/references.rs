@@ -471,6 +471,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::EndChild(..)
         | Effect::Say(..)
         | Effect::Profiles(_)
+        | Effect::ApplySpeech { .. }
         | Effect::StopAllSpeech
         | Effect::DropStaleSpeech(_)
         | Effect::SendKeys(_)

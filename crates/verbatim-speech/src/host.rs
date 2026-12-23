@@ -3,7 +3,7 @@
 //! takes. This crate never reads the settings file.
 
 use crate::driver::SynthError;
-use crate::settings::{SettingDescriptor, SettingId, SettingValue, SynthId};
+use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue, SynthId};
 
 /// The speech section of the settings: what a synthesizer starts with.
 pub trait SpeechSettingsStore: Send {

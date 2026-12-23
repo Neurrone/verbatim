@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use crate::tests::inputs::NodeRead;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{Role, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
@@ -55,7 +56,11 @@ thread_local! {
 /// A rig with the listener and the application up, nothing focused, and the
 /// probe's entries announcing what they are lent.
 fn rig() -> Rig {
-    let rig = Rig::listening_with(&[APP]);
+    announcing(Rig::listening_with(&[APP]))
+}
+
+/// `rig` with the probe's entries announcing what they are lent.
+fn announcing(rig: Rig) -> Rig {
     let announce: EntryScript = |cx, on, data| Box::pin(announces(cx, on, data));
     probe::script([announce; 32]);
     rig
@@ -79,6 +84,12 @@ fn kept(rig: &Rig) -> (usize, usize) {
 /// then the probe says the ancestors plain, outermost first, as utterances
 /// 1 and 2, and the default says the focus about itself, as utterance 3.
 fn first(rig: &mut Rig) {
+    opens(rig);
+    assert_eq!(kept(rig), (1, 1));
+}
+
+/// The same, whatever Core keeps of what it said.
+fn opens(rig: &mut Rig) {
     let did = gains(rig, 1, (&[2, 3], ReaderCrossingWalkEnd::Exhausted), 1);
     let said = [
         "ask Listener Read Ancestors",
@@ -91,7 +102,6 @@ fn first(rig: &mut Rig) {
         "say c1",
     ];
     assert_eq!(did, said);
-    assert_eq!(kept(rig), (1, 1));
 }
 
 /// A commit that meets the ancestry: its read and watch, its drop of stale
@@ -276,6 +286,42 @@ fn empty_speech_and_speech_about_a_control_the_focus_left_are_not_said() {
         super::effects::lines(&[Decision::NotFocused(NotKept::Speech)])
     );
     assert_eq!(kept(&rig), (3, 3));
+}
+
+/// With the setting off, no focus's announcement is dropped: neither one
+/// waiting or playing, nor one made about a control the focus has left; and a
+/// window switch still cuts, as NVDA's `event_foreground` does whatever
+/// `cancelExpiredFocusSpeech` is.
+#[test]
+fn with_the_setting_off_a_focus_left_keeps_its_speech() {
+    let speech = SpeechSettings {
+        drop_stale_focus_speech: false,
+        ..SpeechSettings::default()
+    };
+    let mut rig = announcing(Rig::speaking_with(speech, &[APP]));
+    opens(&mut rig);
+    let older = HANDLE
+        .with_borrow(Clone::clone)
+        .expect("the focus was lent");
+    let did = gains(&mut rig, 4, (&[5], ReaderCrossingWalkEnd::Before(1)), 4);
+    assert_eq!(did, joined(None, &["say c5", "say c4"]));
+    // Control 1 is no longer in the ancestry 4, 5, 2, 3.
+    assert_eq!(
+        rig.does(move |cx| cx.say_about(&older, "late")),
+        ["say late"]
+    );
+    assert_eq!(kept(&rig), (0, 0));
+    let did = gains(&mut rig, 6, (&[], ReaderCrossingWalkEnd::Exhausted), 6);
+    let said = [
+        "ask Listener Read Ancestors",
+        "ask 40 Read",
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c6",
+    ];
+    assert_eq!(did, said);
 }
 
 /// The application's control `number` in window 1, which has no identity.

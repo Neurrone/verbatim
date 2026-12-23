@@ -7,6 +7,7 @@ mod told;
 use std::time::Duration;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::synth::{SettingId, SettingValue, SpeechSettings, SynthId, ids};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, Results, StepOutcome};
@@ -193,8 +194,8 @@ fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
         .announce_recording(verbatim_model::Message::RecordingEnabled);
     rig.listening();
     rig.step(Input::SpeechProgress(crate::SpeechProgress::FellBack {
-        chosen: "eSpeak NG".to_owned(),
-        used: "Windows OneCore voices".to_owned(),
+        chosen: SynthId::new("espeak"),
+        used: SynthId::new("onecore"),
     }))
     .nothing();
     let did = rig.step(Input::Hooked);
@@ -211,11 +212,117 @@ fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
             "ready",
             "stop all speech",
             "say RecordingEnabled",
-            "say SynthesizerNotStarted { chosen: \"eSpeak NG\", used: \"Windows OneCore voices\" }",
+            "say SynthesizerNotStarted { chosen: SynthId(\"espeak\"), used: SynthId(\"onecore\") }",
             "say c20"
         ]
     );
     assert!(rig.read(|core| core.reducer.owes_nothing()));
+}
+
+/// Speech's settings with `chosen`, each named synthesizer with a rate.
+fn choosing(chosen: Option<&str>, rates: &[(&str, i32)]) -> SpeechSettings {
+    let rate = |rate| (SettingId::new("rate"), SettingValue::Number(rate));
+    let synths = rates
+        .iter()
+        .map(|(id, set)| (SynthId::new(*id), [rate(*set)].into()));
+    SpeechSettings {
+        chosen: chosen.map(SynthId::new),
+        synths: synths.collect(),
+        ..SpeechSettings::default()
+    }
+}
+
+/// Core asks once, before all else, for the chosen synthesizer, or eSpeak NG
+/// when none is chosen, then eSpeak NG and `OneCore`, each once with its own
+/// settings, one Verbatim has not among them.
+#[test]
+fn core_asks_first_and_once_for_the_chosen_synthesizer_and_the_two_it_falls_back_to() {
+    let rates = [("absent", 10), ("espeak", 20), ("onecore", 30)];
+    for (chosen, asks) in [
+        (
+            None,
+            "apply speech espeak rate Number(20), onecore rate Number(30)",
+        ),
+        (
+            Some(ids::ESPEAK),
+            "apply speech espeak rate Number(20), onecore rate Number(30)",
+        ),
+        (
+            Some(ids::ONECORE),
+            "apply speech onecore rate Number(30), espeak rate Number(20)",
+        ),
+        (
+            Some("absent"),
+            "apply speech absent rate Number(10), espeak rate Number(20), onecore rate Number(30)",
+        ),
+    ] {
+        let mut rig = Rig::starting_pooled(choosing(chosen, &rates)).pool_up(asks);
+        rig.step(Input::Time).nothing();
+    }
+}
+
+/// Core with `OneCore` chosen, whose ask for it is not yet answered.
+fn unanswered() -> Rig {
+    let mut rig = Rig::starting_pooled(choosing(Some(ids::ONECORE), &[]));
+    rig.synthesizer = super::rig::Synthesizer::Awaited;
+    rig.pool_up("apply speech onecore, espeak")
+}
+
+/// What Core says when `OneCore` was chosen and eSpeak NG runs.
+const FELL_BACK: &str =
+    "say SynthesizerNotStarted { chosen: SynthId(\"onecore\"), used: SynthId(\"espeak\") }";
+
+/// An answer that names another synthesizer than the first asked for is said:
+/// owed to the first focus when none is committed yet, and once one is, in the
+/// queue's turn, cutting nothing. The one asked for says nothing.
+#[test]
+fn a_synthesizer_fallen_back_to_is_said_before_the_first_focus_or_in_turn_after_it() {
+    for (before, runs, said) in [
+        (true, ids::ESPEAK, true),
+        (true, ids::ONECORE, false),
+        (false, ids::ESPEAK, true),
+        (false, ids::ONECORE, false),
+    ] {
+        let mut rig = unanswered();
+        let answer = super::effects::runs(fixtures::request(1), runs);
+        rig.listening();
+        let mut answer = Some(answer);
+        if before {
+            rig.step(answer.take().expect("once")).nothing();
+            assert_eq!(rig.read(|core| core.reducer.owes_nothing()), !said);
+        }
+        assert_eq!(rig.step(Input::Hooked), [READS]);
+        assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+        rig.read.take().expect("a read was asked");
+        let did = draws(&mut rig, 20, super::drain::ids(9, -4, 0));
+        let mut expected = vec!["work FocusWindow(Foreground)"];
+        // Core is not ready before its synthesizer runs.
+        expected.extend(before.then_some("ready"));
+        expected.push("stop all speech");
+        expected.extend((before && said).then_some(FELL_BACK));
+        expected.push("say c20");
+        assert_eq!(did, expected, "{runs}");
+        if let Some(answer) = answer {
+            assert_eq!(rig.step(answer), ["ready"]);
+            let turn = rig.pass(Duration::from_millis(10));
+            let expected: Vec<_> = said.then_some(FELL_BACK).into_iter().collect();
+            assert_eq!(turn, expected, "{runs}");
+        }
+    }
+}
+
+/// An answer to no request Core awaits, of another number or a second one, is
+/// late and says nothing.
+#[test]
+fn an_answer_about_speech_that_core_does_not_await_is_late() {
+    let mut rig = unanswered();
+    let answer = |of| super::effects::runs(fixtures::request(of), ids::ESPEAK);
+    rig.step(answer(9)).nothing();
+    assert_eq!(rig.decided(), ["late 9"]);
+    assert!(rig.read(|core| core.reducer.owes_nothing()));
+    rig.step(answer(1)).nothing();
+    rig.step(answer(1)).nothing();
+    assert_eq!(rig.decided(), ["late 1"]);
 }
 
 /// What the shell has said is said by a job of its own, in the queue's turn and

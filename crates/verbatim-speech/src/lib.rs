@@ -49,7 +49,6 @@ mod manager;
 pub mod reducer;
 mod registry;
 mod render;
-mod settings;
 pub mod ssml;
 mod theme;
 mod trim;
@@ -64,8 +63,8 @@ pub use inbox::{QueueItem, SpeechInbox, SpeechInboxTaker, channel_inbox};
 pub use manager::{
     CoreCommand, EarconHeard, SpeakToken, SpeechControl, SpeechManager, SpeechManagerConfig,
 };
-pub use registry::{SynthFactory, SynthRegistry};
+pub use registry::{SynthChoice, SynthFactory, SynthRegistry};
 pub use render::{Event, EventSound, Handed, Renderer};
-pub use settings::{SettingDescriptor, SettingId, SettingValue, SynthChoice, SynthId};
 pub use theme::ActiveTheme;
 pub use trim::quiet_frames;
+pub use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue, SynthId};

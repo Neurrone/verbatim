@@ -8,10 +8,11 @@ use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, Started, ToChild,
 };
 use verbatim_input::RaisedGesture;
+use verbatim_model::synth::Wanted;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::recording::{FromGuardian, ToGuardian};
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_speech::reducer::Say;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
@@ -326,6 +327,13 @@ pub enum Told {
     OutpostEnded(ProcessRun, ChildEnd),
     /// An entry's job starts running.
     Started(Started),
+    /// Speech is to run the first of these synthesizers that starts.
+    ApplySpeech {
+        /// The number the answer repeats.
+        request: RequestNumber,
+        /// The synthesizers to try, in order.
+        synthesizers: Vec<Wanted>,
+    },
     /// The profile stack changed.
     Profiles(Stack),
     /// What the opening of a program for the outpost of this generation

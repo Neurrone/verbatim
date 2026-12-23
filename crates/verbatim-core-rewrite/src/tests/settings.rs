@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::tests::inputs::NodeRead;
+use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
 use verbatim_protocol::peer::batch::{Done, ReaderCaretAt, ReaderChunk, ReaderChunks, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
@@ -166,7 +167,7 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
         speak_typed_words: TypingEcho::EditControls,
         ..ReaderSettings::default()
     };
-    let mut settings = Settings::new(&file);
+    let mut settings = Settings::new(&file, SpeechSettings::default());
     let ancestry = [told("notepad"), told("explorer")];
     let read = |settings: &Settings, say_all| {
         let words = settings.get::<SpeakTypedWords>(say_all, ancestry.iter());
@@ -216,7 +217,7 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
 
 #[test]
 fn a_choice_replaces_the_one_before_and_a_trigger_moves_to_its_new_profile() {
-    let mut settings = Settings::new(&ReaderSettings::default());
+    let mut settings = Settings::new(&ReaderSettings::default(), SpeechSettings::default());
     let ancestry = [told("notepad")];
     let read = |settings: &Settings| settings.stack(false, ancestry.iter());
     settings.add(name("first"), words(TypingEcho::Off), vec![app("notepad")]);
@@ -273,7 +274,10 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
             (base.clone(), profiles, core.setting::<SpeakTypedWords>())
         })
     };
-    let base = Settings::new(&ReaderSettings::default()).values().0.clone();
+    let base = Settings::new(&ReaderSettings::default(), SpeechSettings::default())
+        .values()
+        .0
+        .clone();
     let mut profiles = BTreeMap::from([
         (name("mine"), Profile::default()),
         (name("notepad"), words(TypingEcho::Always)),
@@ -643,7 +647,7 @@ fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_ancestry() {
 
 #[test]
 fn say_alls_trigger_is_held_the_same_way() {
-    let mut settings = Settings::new(&ReaderSettings::default());
+    let mut settings = Settings::new(&ReaderSettings::default(), SpeechSettings::default());
     settings.add(
         name("reading"),
         words(TypingEcho::Always),
@@ -661,7 +665,7 @@ fn say_alls_trigger_is_held_the_same_way() {
     assert_eq!(settings.hold(), &held);
     assert_eq!(settings.stack(false, verbatim.iter()), stack(&["reading"]));
     // And it did not: it stays out though say-all has since begun.
-    let mut settings = Settings::new(&ReaderSettings::default());
+    let mut settings = Settings::new(&ReaderSettings::default(), SpeechSettings::default());
     settings.add(
         name("reading"),
         words(TypingEcho::Always),

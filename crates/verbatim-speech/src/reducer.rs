@@ -55,8 +55,7 @@ use verbatim_protocol::peer::Time;
 pub use feeding::{LARGEST_READ, RING};
 pub use messages::{
     Chunk, Control, Effect, FromHost, HostDescription, HostNumber, Input, Measured,
-    OutputGeneration, Played, Record, RoomNumber, RunningSynth, Say, ToCore, ToHost, ToHosts,
-    ToPlane, ToSpeech, Unstarted, Values, Wanted,
+    OutputGeneration, Played, Record, RoomNumber, Say, ToCore, ToHost, ToHosts, ToPlane, ToSpeech,
 };
 pub use saved::Unsaved;
 pub use utterance::PIECE;

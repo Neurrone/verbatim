@@ -15,6 +15,7 @@ use verbatim_core_rewrite::{
     Committed, Effect, Input, Leaving, QueueReport, Reducer, Saved, Spent, Status, Unsaved, Wake,
 };
 use verbatim_input::HookedKey;
+use verbatim_model::synth::Unstarted;
 use verbatim_model::{HookForeground, TraceId};
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::carrier::AfterTurns;
@@ -257,9 +258,10 @@ pub trait Waits: Shell {
     fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Untaken<Self::Woken>>;
 }
 
-/// What a thing a wait brought comes to: inputs to step, or a thread of
-/// Core's lost, which Core's loop takes between turns as a shell command,
-/// never as an input of the reducer's (ADR 0010, "The guardian").
+/// What a thing a wait brought comes to: inputs to step, or what ends Core,
+/// a thread of its own lost or no synthesizer, which Core's loop takes between
+/// turns as a shell command, never as an input of the reducer's (ADR 0010,
+/// "The guardian").
 #[derive(Debug)]
 pub enum Taken {
     /// Inputs to step, in order.
@@ -267,6 +269,8 @@ pub enum Taken {
     /// Another thread of Core's is lost and asks Core to release its held
     /// keys and end.
     Release(Lost),
+    /// No synthesizer could be started, each with why.
+    NoSpeech(Vec<Unstarted>),
 }
 
 /// A thread, as a panic names it.
@@ -343,6 +347,8 @@ pub enum Ended<X> {
     WaitFailed(std::io::Error),
     /// Another thread's `ReleaseHeldKeys` was taken.
     Released(Lost),
+    /// No synthesizer could be started, each with why.
+    NoSpeech(Vec<Unstarted>),
     /// A panic on Core's thread unwound out of the loop.
     Panicked(Box<dyn Any + Send>),
     /// Core exits ([`Shell::Exited`]).
@@ -356,6 +362,7 @@ impl<X> Ended<X> {
             Self::WaitFailed(_) => Over::Stopped(CoreStop::WaitFailed),
             Self::Released(Lost::Panicked { .. }) => Over::Stopped(CoreStop::ThreadLost),
             Self::Released(Lost::GuiLoopEnded) => Over::Stopped(CoreStop::GuiEnded),
+            Self::NoSpeech(_) => Over::Stopped(CoreStop::NoSpeech),
             Self::Panicked(_) => Over::Stopped(CoreStop::Panicked),
             Self::Exited(_) => Over::Exit,
         }
@@ -376,6 +383,7 @@ impl Ended<ExitAsked> {
         match self {
             Self::WaitFailed(error) => Ended::WaitFailed(error),
             Self::Released(lost) => Ended::Released(lost),
+            Self::NoSpeech(tried) => Ended::NoSpeech(tried),
             Self::Panicked(panic) => Ended::Panicked(panic),
             // What `leave` borrows is not used again after a panic but to end
             // the process.
@@ -394,6 +402,8 @@ impl Ended<ExitAsked> {
 pub enum Stop<X> {
     /// Another thread's `ReleaseHeldKeys` was taken.
     Released(Lost),
+    /// No synthesizer could be started, each with why.
+    NoSpeech(Vec<Unstarted>),
     /// Core exits ([`Shell::Exited`]).
     Exited(X),
 }
@@ -402,6 +412,7 @@ impl<X> From<Stop<X>> for Ended<X> {
     fn from(stop: Stop<X>) -> Self {
         match stop {
             Stop::Released(lost) => Self::Released(lost),
+            Stop::NoSpeech(tried) => Self::NoSpeech(tried),
             Stop::Exited(exited) => Self::Exited(exited),
         }
     }
@@ -409,8 +420,8 @@ impl<X> From<Stop<X>> for Ended<X> {
 
 /// Runs Core's loop on this thread: first [`begin`] in `start`, the turn of
 /// Core's start, then, for each wait, a [`turn`] with what it brought.
-/// Returns only when a wait fails, a lost thread's `ReleaseHeldKeys` is
-/// taken or Core exits.
+/// Returns only when a wait fails, a lost thread's `ReleaseHeldKeys` or the
+/// word that no synthesizer runs is taken, or Core exits.
 pub fn serve<D: Steps, S: Waits, T: Turns>(
     reducer: &mut D,
     shell: &mut S,
@@ -465,8 +476,8 @@ where
 ///
 /// # Errors
 ///
-/// A lost thread's `ReleaseHeldKeys` was taken, Core exited, or a replayed
-/// read missed.
+/// A lost thread's `ReleaseHeldKeys` or the word that no synthesizer runs was
+/// taken, Core exited, or a replayed read missed.
 pub fn turn<D: Steps, S: Shell, T: Turns>(
     reducer: &mut D,
     shell: &mut S,
@@ -492,6 +503,7 @@ where
                         steps(reducer, shell, &mut turn, inputs).map_err(Stop::Exited)?;
                     }
                     Taken::Release(lost) => return Err(Stop::Released(lost)),
+                    Taken::NoSpeech(tried) => return Err(Stop::NoSpeech(tried)),
                 }
             }
         }
@@ -572,4 +584,4 @@ where
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

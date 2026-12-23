@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
+use verbatim_model::synth::{SpeechSettings, SynthId, Wanted, ids};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
 
@@ -207,7 +208,8 @@ pub(crate) enum Hold {
 }
 
 /// The settings: the base, the profiles with their triggers, the user's
-/// choice and the hold. Only `Core::setting` reads them.
+/// choice and the hold, which only `Core::setting` reads; and speech's, which
+/// no profile changes yet.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     /// The settings file's values, under every profile.
@@ -223,6 +225,8 @@ pub struct Settings {
     chosen: Option<Key>,
     /// Whether the application names are held.
     hold: Hold,
+    /// The settings file's speech section.
+    speech: SpeechSettings,
     _not_send: NotSend,
 }
 
@@ -321,7 +325,7 @@ pub(crate) struct NoProfile(pub(crate) ProfileName);
 
 impl Settings {
     /// The settings file's values, with no profile.
-    pub(crate) fn new(file: &ReaderSettings) -> Self {
+    pub(crate) fn new(file: &ReaderSettings, speech: SpeechSettings) -> Self {
         Self {
             base: Profile::base(file),
             profiles: Profiles::default(),
@@ -329,8 +333,38 @@ impl Settings {
             say_all: None,
             chosen: None,
             hold: Hold::FromAncestry,
+            speech,
             _not_send: NotSend::default(),
         }
+    }
+
+    /// The synthesizer the user chose, or eSpeak NG.
+    pub(crate) fn first_synthesizer(&self) -> SynthId {
+        let chosen = self.speech.chosen.clone();
+        chosen.unwrap_or_else(|| SynthId::new(ids::ESPEAK))
+    }
+
+    /// The synthesizers to try, in order: the first, eSpeak NG and Windows
+    /// `OneCore`, each once with its own settings.
+    pub(crate) fn synthesizers(&self) -> Vec<Wanted> {
+        let first = self.first_synthesizer();
+        let others = [ids::ESPEAK, ids::ONECORE].map(SynthId::new);
+        let others = others.into_iter().filter(|id| *id != first);
+        let mut tried: Vec<SynthId> = others.collect();
+        tried.insert(0, first);
+        let wanted = tried.into_iter().map(|synthesizer| {
+            let own = self.speech.synths.get(&synthesizer).into_iter().flatten();
+            Wanted {
+                settings: own.map(|(id, value)| (id.clone(), value.clone())).collect(),
+                synthesizer,
+            }
+        });
+        wanted.collect()
+    }
+
+    /// Whether a focus's announcement is dropped once the focus has left it.
+    pub(crate) const fn drops_stale_speech(&self) -> bool {
+        self.speech.drop_stale_focus_speech
     }
 
     /// Adds the profile `name` with `values`, entered by each of

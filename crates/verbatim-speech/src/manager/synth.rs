@@ -19,9 +19,10 @@ use crate::driver::{
 use crate::events::{SpeechEvents, SpeechFault};
 use crate::host::SpeechSettingsStore;
 use crate::inbox::{self, SpeechInbox};
+use crate::registry::SynthChoice;
 use crate::registry::SynthRegistry;
-use crate::settings::{SettingId, SettingValue, SynthChoice, SynthId};
 use crate::trim::Trimmer;
+use verbatim_model::synth::{SettingId, SettingValue, SynthId};
 
 /// Commands the synth thread accepts from the queue thread.
 pub(super) enum SynthCommand {
