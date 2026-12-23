@@ -573,3 +573,38 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     );
     drop(gate);
 }
+
+/// An event's sound is mixed at the volume its line has, not at its file's own,
+/// whether or not anything waits for it.
+#[test]
+fn an_events_sound_plays_at_the_volume_of_its_line() {
+    for waited in [false, true] {
+        let mut harness = harness();
+        let (_folder, wav) = loud_wav("quiet");
+        let mut theme = Theme::builtin_default();
+        theme.gain = 50;
+        harness.renderer.switch(ActiveTheme::new(
+            theme,
+            |_| Sound::from_wav_file(&mut Disk, &wav).transpose(),
+            ThemeOptions::default(),
+        ));
+        let event = harness.renderer.event(Earcon::Exit, TRACE, &by());
+        let sound = event.sound.expect("a sound");
+        let line = serde_json::to_value(&sound).expect("plain data");
+        let gain = line["gain"].as_f64().expect("its volume");
+        assert!(gain < 0.9, "it is quieter than its file: {gain}");
+        let mut heard = harness.manager.heard();
+        let manager = &harness.manager;
+        manager.play(&mut harness.token, sound, waited.then_some(&mut heard));
+        let sounded = |frame: &&f32| **frame != 0.0;
+        let frames = harness.tap.frames.wait_until("the whole sound", |frames| {
+            frames.iter().filter(sounded).count() >= SOUND_FRAMES
+        });
+        let loudest = frames.into_iter().fold(0.0, f32::max);
+        let expected = f64::from(LOUD) / 32_768.0 * gain;
+        assert!(
+            (f64::from(loudest) - expected).abs() < 1e-3,
+            "waited for, {waited}: heard at {loudest}, its line says {expected}"
+        );
+    }
+}
