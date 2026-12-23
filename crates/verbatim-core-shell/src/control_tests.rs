@@ -5,8 +5,7 @@
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use verbatim_recording::recorder::testing::by;
-use verbatim_recording::recorder::{Carrier, Stamp, Stamped};
+use verbatim_recording::recorder::{Carrier, Stamp, Stamped, testing::by};
 use verbatim_windows_calls::api::{Hands, LiveTurns, MenuAt, MenuEnded, MenuPosted, Turn};
 
 use crate::windows::IgnoredProcesses;
@@ -455,7 +454,7 @@ fn an_entrys_start_reaches_an_event_subscriber() {
 }
 
 /// What Core's shell asked of the devices, in order.
-type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+pub(super) type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
 /// Devices that note what Core's shell asks of them, whose menu takes every
 /// post, and that do nothing else; with a channel a dump's answer is told
@@ -568,6 +567,7 @@ impl Devices for Noting {
     }
 
     fn passes(&self) -> Option<verbatim_audio::PassRecorder> {
+        self.note("passes".to_owned());
         None
     }
 
@@ -587,7 +587,7 @@ impl Devices for Noting {
 
 /// A shell with devices that note what they are asked, serving a pipe of
 /// the test's own, that pipe's name and what the devices noted.
-fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
+pub(super) fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
     sounding_shell(ExitSound::Heard)
 }
 

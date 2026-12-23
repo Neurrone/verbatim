@@ -201,15 +201,20 @@ fn calls_with_the_same_arguments_read_back_by_their_names() {
     let path = Utf16::of_path(folder.path()).unwrap();
     let Ok(_) = disk.list(&path);
     let Ok(_) = disk.read(&path);
-    let logs = Folder {
-        logs: vec![memory.log().unwrap()],
+    memory.recorder.quits();
+    let whole = verbatim_recording::finalize::Recorded {
+        log: memory.log().unwrap(),
+        short: None,
     };
+    let log = finalize(whole, Exit::Code(0), 1_765_300_000_000_009).log;
+    let logs = Folder { logs: vec![log] };
     std::fs::create_dir(folder.path().join(LOGS)).unwrap();
     std::fs::write(folder.path().join(LOGS).join(frames_file(id)), b"its ring").unwrap();
     let path = seal_folder(folder.path(), &logs).unwrap();
     assert_eq!(load(&path).unwrap().logs[0].lines, logs.logs[0].lines);
     let db = Connection::open(&path).unwrap();
-    let texts = "SELECT COUNT(DISTINCT text) FROM line WHERE answers IS NULL";
+    let texts = "SELECT COUNT(DISTINCT line.text) FROM line JOIN kind ON kind.id = line.kind
+        WHERE kind.call IS NOT NULL";
     let texts: i64 = db.query_row(texts, [], |row| row.get(0)).unwrap();
     assert_eq!(texts, 1);
 }

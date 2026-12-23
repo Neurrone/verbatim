@@ -788,6 +788,17 @@ fn an_exit_that_came_is_taken_past_the_bound() {
     assert!(!shell.table.awaiting(), "the exit settled its child");
 }
 
+/// A recording's stop has the hook's keys and the audio passes so far written.
+#[test]
+fn a_recordings_stop_asks_for_the_keys_and_the_passes_so_far() {
+    let (mut shell, _, noted) = super::control_tests::noted_shell();
+    let folder = verbatim_windows_calls::utf16::Utf16::of_path(std::path::Path::new("none"));
+    shell.save(&folder.expect("a path"), None);
+    let noted = noted.lock().expect("noted");
+    let asked = ["drain keys; a dump answered first: None", "passes"];
+    assert_eq!(noted[noted.len() - 2..], asked);
+}
+
 /// Gives `shell` a child whose pipe Core has closed and whose exit its inbox
 /// holds, and gives the child's pipes.
 fn exited<W: Windows<Miss = std::convert::Infallible>, D: super::Devices>(
