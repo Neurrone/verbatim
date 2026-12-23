@@ -6,7 +6,7 @@
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{
@@ -125,13 +125,23 @@ pub fn wait_any(events: &[&Event], timeout: Option<Duration>) -> io::Result<Opti
         ));
     }
     let handles: Vec<HANDLE> = events.iter().map(|event| event.raw()).collect();
-    let milliseconds = timeout.map_or(INFINITE, wait_milliseconds);
-    // SAFETY: every handle is an event the caller's references keep open
-    // across the call.
-    let waited = unsafe { WaitForMultipleObjects(&handles, false, milliseconds) };
-    if waited == WAIT_TIMEOUT {
-        return Ok(None);
-    }
+    let began = Instant::now();
+    let mut left = timeout;
+    let waited = loop {
+        let milliseconds = left.map_or(INFINITE, wait_milliseconds);
+        // SAFETY: every handle is an event the caller's references keep open
+        // across the call.
+        let waited = unsafe { WaitForMultipleObjects(&handles, false, milliseconds) };
+        if waited != WAIT_TIMEOUT {
+            break waited;
+        }
+        // The system may end a wait up to a clock tick before its time, so
+        // what is left is waited too.
+        left = timeout.map(|timeout| timeout.saturating_sub(began.elapsed()));
+        if left.is_none_or(|left| left.is_zero()) {
+            return Ok(None);
+        }
+    };
     if waited == WAIT_FAILED {
         return Err(io::Error::last_os_error());
     }
@@ -153,6 +163,28 @@ pub fn wait_any(events: &[&Event], timeout: Option<Duration>) -> io::Result<Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A wait whose time runs out has had all of it, though one system wait
+    /// in a hundred or so ends early: thousands of them, on many threads so
+    /// that they take a second.
+    #[test]
+    fn a_wait_that_runs_out_had_all_its_time() {
+        let event = Event::new().unwrap();
+        std::thread::scope(|scope| {
+            for thread in 0..64_u64 {
+                let event = &event;
+                scope.spawn(move || {
+                    for more in 0..40 {
+                        let timeout = Duration::from_millis(1 + (thread + more) % 40);
+                        let began = Instant::now();
+                        assert_eq!(wait_any(&[event], Some(timeout)).unwrap(), None);
+                        let took = began.elapsed();
+                        assert!(took >= timeout, "{took:?} of {timeout:?}");
+                    }
+                });
+            }
+        });
+    }
 
     #[test]
     fn a_wait_returns_the_lowest_event_set_and_none_when_the_time_runs_out() {

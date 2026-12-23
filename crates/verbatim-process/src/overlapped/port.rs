@@ -135,10 +135,11 @@ impl Port {
     }
 }
 
-/// `timeout` in the whole milliseconds a system wait takes, rounded up, so
-/// a wait for a deadline never ends before it: rounded down, a wait of
-/// less than a millisecond would be none, and a caller looping to a
-/// deadline would spin. Capped below `INFINITE`, which would wait for ever.
+/// `timeout` in the whole milliseconds a system wait takes, rounded up:
+/// rounded down, a wait of less than a millisecond would be none, and a
+/// caller looping to a deadline would spin. The system may still end a wait
+/// up to a clock tick early, which [`crate::event::wait_any`] waits out.
+/// Capped below `INFINITE`, which would wait for ever.
 pub(crate) fn wait_milliseconds(timeout: Duration) -> u32 {
     u32::try_from(timeout.as_micros().div_ceil(1_000)).unwrap_or(u32::MAX - 1)
 }
