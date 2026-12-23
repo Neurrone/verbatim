@@ -129,7 +129,7 @@ The replay and the loader say nothing where one of these is missing, since nothi
 
 - An object's `copy` or `release`: a call names the object, not the reference.
 - Audio's and the guardian's own lines, a host's process started or ended, and a sound that was not played, which no replay makes.
-- The `over` of a worker, the registration thread or the event thread, whose loop ends as its channel closes: without it, the recording ends there.
+- The `over` of a worker, the registration thread or the event thread, whose loop ends as its channel closes, and of speech's thread: without it, the recording ends there. A recording is kept for a scenario only with speech's (`Refusal::SpeechUnended`, `crates/verbatim-scenario-replay/src/keep.rs`).
 - The last `ended` of a thread of Windows', with nothing after it, for the same reason.
 - On a thread the replay does not run, a clock read, and the answer of its last call where no span or loop's end follows.
 - In a log begun in mid-run, the first opener after the start of a thread that began before it and has written no part since: what it opened then reads as begun before the log, and is not run.

@@ -9,7 +9,7 @@ use std::path::Path;
 use verbatim_recording::account::Account;
 use verbatim_recording::finalize::Told;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Header, Kind, Profile, StopWhy};
+use verbatim_recording::line::{Header, Kind, Origin, Profile, StopWhy};
 use verbatim_recording::load::{Ending, Folder};
 use verbatim_recording::markers::PlacedMarker;
 use verbatim_recording_db::DATABASE;
@@ -17,6 +17,7 @@ use verbatim_scenario::scenario::Scenario;
 use verbatim_scenario::speech::{Expected, Steps};
 
 use crate::heard::{Unheard, held_to};
+use crate::recording::{Process, Role};
 use crate::whole::{self, Checked, Checks, Of};
 
 /// The name of the recording process's account in its folder.
@@ -71,6 +72,10 @@ pub enum Refusal {
     /// This log says that its process quit, and the thread that says so did not
     /// end its loop, which it does first.
     Unended(LogId),
+    /// This log says that its process quit, and its speech's thread, which has
+    /// lines, did not end its loop: what the replay's does past them would be a
+    /// note alone.
+    SpeechUnended(LogId),
     /// Lines are missing from this log, before the line of this number.
     Lost(LogId, u64, u64),
     /// This log, of a process another names, or the guardian's, is not held.
@@ -98,6 +103,10 @@ impl Display for Refusal {
             Self::Unended(log) => {
                 write!(f, "{log} says that it quit, but not that its loop was over")
             }
+            Self::SpeechUnended(log) => write!(
+                f,
+                "{log} says that it quit, but not that its speech's thread was over"
+            ),
             Self::Lost(log, n, lost) => write!(f, "{log}, line {n}: {lost} lines lost before it"),
             Self::Unlogged(log) => write!(f, "it holds no log of {log}"),
             Self::Unsplit(why) => f.write_str(why),
@@ -188,18 +197,19 @@ fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
             refused.push(Refusal::Cut(log.id));
         }
         let mut over = Vec::new();
+        let mut quit = false;
         for numbered in &log.lines {
             let n = numbered.n.get();
             let kind = &numbered.line.kind;
             if matches!(kind, Kind::Over(_)) {
                 over.push(numbered.line.th);
             }
-            // The guardian has no such loop.
-            if matches!(kind, Kind::Stopped(stopped) if stopped.why == StopWhy::Quit)
-                && log.id != LogId::Guardian
-                && !over.contains(&numbered.line.th)
-            {
-                refused.push(Refusal::Unended(log.id));
+            if matches!(kind, Kind::Stopped(stopped) if stopped.why == StopWhy::Quit) {
+                quit = true;
+                // The guardian has no such loop.
+                if log.id != LogId::Guardian && !over.contains(&numbered.line.th) {
+                    refused.push(Refusal::Unended(log.id));
+                }
             }
             if let Kind::Gap(gap) = kind {
                 refused.push(Refusal::Lost(log.id, n, gap.lost.get()));
@@ -209,6 +219,10 @@ fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
             {
                 refused.push(Refusal::Stopped(log.id, why.clone()));
             }
+        }
+        let speech = Process::of(log.clone()).thread_as(Role::Speech);
+        if quit && speech.is_some_and(|speech| !over.contains(&Origin::Thread(speech))) {
+            refused.push(Refusal::SpeechUnended(log.id));
         }
     }
     refused

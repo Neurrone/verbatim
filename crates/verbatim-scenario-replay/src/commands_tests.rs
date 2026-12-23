@@ -31,8 +31,10 @@ use crate::recording::Process;
 enum Step {
     /// Core said a button, whose role is a sound, and a word.
     Said(u64),
-    /// The synthesizer was given it.
+    /// The synthesizer was given it, whole.
     Given(u64),
+    /// What it was given is to be dropped, and given again.
+    Dropped,
     /// This happened to it.
     Was(&'static str, u64),
     /// Core reported its start, by a sound.
@@ -42,7 +44,7 @@ enum Step {
     /// The sound of the event of this number, from the first, was not played.
     Unplayed(u64),
 }
-use Step::{Given, Played, Said, Started, Unplayed, Was};
+use Step::{Dropped, Given, Played, Said, Started, Unplayed, Was};
 
 const WORDS: &str = "Save";
 
@@ -69,6 +71,7 @@ fn log(steps: &[Step]) -> Vec<String> {
     .unwrap();
     let lines = Carrier::<carrier::Speech>::of(memory.recorder);
     let events = Carrier::<carrier::Start>::of(memory.recorder);
+    let mut parts = 0;
     for step in steps {
         match *step {
             Said(id) => {
@@ -85,8 +88,9 @@ fn log(steps: &[Step]) -> Vec<String> {
                 let _ = memory.recorder.send(Route::ToSpeech, content);
             }
             Given(id) => {
+                parts += 1;
                 let given = ToHost::Speak {
-                    generation: OutputGeneration(1),
+                    generation: OutputGeneration(parts),
                     sequence: SpeechSequence {
                         utterance: UtteranceId(id),
                         trace_id: trace,
@@ -99,6 +103,10 @@ fn log(steps: &[Step]) -> Vec<String> {
                 };
                 let given = Json::of(&json!({"Host": [1, given]})).unwrap();
                 let _ = memory.recorder.send(Route::SpeechToHost, given);
+            }
+            Dropped => {
+                let lowest = json!({"Control": {"Lowest": parts + 1}});
+                let _ = memory.recorder.send(Route::SpeechToAudio, lowest);
             }
             Was(what, id) => lines
                 .observe(|| Recorded::of(what, &json!({"utterance": id})).map(Observed::Speech)),
@@ -134,11 +142,12 @@ fn log(steps: &[Step]) -> Vec<String> {
 fn an_utterance_with_no_end_or_no_synthesizer_is_noticed() {
     let first = [Said(1), Said(2), Given(1), Was("start", 1)];
     let after = |then: &[Step]| log(&[&first, then].concat());
-    // The second is given twice, as to a host started after the first ended.
+    // The second is given again, as to a host started after the first ended.
     let sound: [&[Step]; 3] = [
         &[
             Was("end", 1),
             Given(2),
+            Dropped,
             Given(2),
             Was("start", 2),
             Was("failed", 2),

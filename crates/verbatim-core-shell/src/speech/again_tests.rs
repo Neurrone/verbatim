@@ -2,6 +2,7 @@
 //! eSpeak NG's real host and the mixer, from its start and from a checkpoint in
 //! the middle; and each way that recording can be broken, which the replay tells.
 
+use verbatim_model::SegmentContent;
 use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName, Sent, Take};
 use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::carrier::HookStamp;
@@ -31,7 +32,7 @@ fn told(judge: &Judge) -> Vec<&String> {
 }
 
 /// A run of speech that meets each kind of input but a refused launch: a host that
-/// cannot start, speech to its end, a checkpoint while a long text is spoken,
+/// cannot start, three utterances that waited for one that can, speech to its end, a checkpoint while a long text is spoken,
 /// a key's cut, what is said too late for it, a pause, stale speech, everything
 /// stopped, a host that ends and is started again, and an exit with its sound.
 fn run() -> Log {
@@ -64,9 +65,32 @@ fn run() -> Log {
         let stamped = HookStamp.stamp(seq, 0, item);
         assert!(posts.send(stamped.into()).is_ok());
     };
+    // Three wait together, one of them of several items, for the host to come.
+    let mark = UtteranceSegment::new(SegmentContent::Mark(SpeechMark(1)));
+    let marked = vec![
+        UtteranceSegment::text("before"),
+        mark,
+        UtteranceSegment::text("after"),
+    ];
+    let handed = Renderer::builtin().say(next(), marked, (KeySeq::new(1), trace(17)));
+    let measured = None;
+    let marked = ToSpeech::Say(Box::new(Say { handed, measured }));
+    for waits in [marked, say(next(), "second"), say(next(), "third")] {
+        rig.speech.hand(waits, &by);
+    }
     rig.speech
         .hand(asking(request(1), &["absent", "espeak"]), &by);
     assert!(matches!(rig.item(), Item::SpeechApplied { .. }));
+    // In any order, which is the replay's to hold.
+    let (mut marks, mut ends) = (0, 0);
+    while ends < 3 {
+        match rig.item() {
+            Item::Spoke(SpeechProgress::Mark { .. }) => marks += 1,
+            Item::Spoke(SpeechProgress::Ended { .. }) => ends += 1,
+            other => panic!("neither a mark nor an end: {other:?}"),
+        }
+    }
+    assert_eq!(marks, 1);
     rig.speech.hand(say(next(), "hello"), &by);
     ended(&mut rig);
 

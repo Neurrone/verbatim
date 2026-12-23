@@ -30,6 +30,7 @@ use verbatim_speech::reducer::{
 use verbatim_windows_calls::api::{ReplayedTurns, Stamp, Stamped, Untaken};
 
 use crate::caught::catching;
+use crate::commands;
 use crate::core::{Item, Line};
 use crate::judge::Judge;
 use crate::recording::{Process, Role};
@@ -265,7 +266,8 @@ pub struct Alone {
 
 /// Replays speech's thread of Core's log `log` alone, from its start or from its
 /// part of the root part numbered `root`, for a test that runs a real one with no
-/// Core: what Core's turns gave it is taken from its lines.
+/// Core: what Core's turns gave it is taken from its lines. What no step can tell
+/// is held too, over the whole log ([`commands::unlike`]).
 ///
 /// # Errors
 ///
@@ -286,6 +288,9 @@ pub fn replay_alone(log: Log, root: Option<NonZeroU64>) -> Result<Alone, &'stati
         }
     }
     world.borrow_mut().every_line_used();
+    for what in commands::unlike(&process) {
+        judge.borrow_mut().wrong(&process.id, what);
+    }
     let judge = std::mem::take(&mut *judge.borrow_mut());
     let told = speech.told().map(|(number, _)| number).collect();
     Ok(Alone {

@@ -4,7 +4,8 @@
 //!
 //! A host is held before speech is told that it was launched, so whatever the
 //! reducer then asks finds it. Its exit is waited for from the time its pipe
-//! is closed, which the reducer asks before every end.
+//! is closed, which the reducer asks before every end. What speech cannot be
+//! told once Core's exit has ended its thread is no defect.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -183,12 +184,7 @@ impl HostChildren {
             },
         );
         let told = ForSpeech::launched(host, ends, &self.by);
-        if self.speech.send(told).is_err() {
-            log::defect!(
-                Category::Processes,
-                ?host,
-                "speech could not be told of a launched host"
-            );
+        if !told_of(&self.speech, told, "that a host was launched") {
             self.held.remove(&host);
         }
     }
@@ -262,19 +258,28 @@ impl HostChildren {
     }
 
     fn tell(&self, item: ToSpeech) {
-        if self
-            .speech
-            .send(ForSpeech::outside(item, &self.by))
-            .is_err()
-        {
-            log::defect!(Category::Processes, "speech could not be told of a host");
-        }
+        let item = ForSpeech::outside(item, &self.by);
+        told_of(&self.speech, item, "that a host exited");
     }
 
     fn line(&self, what: &str, item: &serde_json::Value) {
         self.lines
             .observe(|| Recorded::of(what, item).map(Observed::Speech));
     }
+}
+
+/// Tells `speech` `item`, which says `what`; whether it was told. Its thread
+/// gone means that Core is ending, and is no defect.
+fn told_of(speech: &Poster<ForSpeech>, item: ForSpeech, what: &'static str) -> bool {
+    let told = speech.send(item).is_ok();
+    if !told && speech.is_open() {
+        log::defect!(
+            Category::Processes,
+            what,
+            "speech's port refused what came of a host"
+        );
+    }
+    told
 }
 
 /// A launch's failure, told to speech once where the launch gave no host.
@@ -303,13 +308,7 @@ impl Drop for Reply {
         };
         let host = self.host;
         let failed = ForSpeech::outside(ToSpeech::LaunchFailed { host, why }, &self.by);
-        if self.speech.send(failed).is_err() {
-            log::defect!(
-                Category::Processes,
-                ?host,
-                "speech could not be told of a failed launch"
-            );
-        }
+        told_of(&self.speech, failed, "that a launch failed");
     }
 }
 
@@ -339,4 +338,31 @@ fn start(exe: &Path, synthesizer: SynthId) -> io::Result<LaunchedHost> {
         ends: HostEnds::new(commands, messages),
         synthesizer,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A launch that fails, and a host that exits, once Core's exit has ended
+    /// speech's thread log nothing, since a defect plays the error sound.
+    #[test]
+    fn what_comes_of_a_host_after_speechs_end_is_no_defect() {
+        let recorder = verbatim_recording::recorder::unrecorded();
+        let (speech, queue) = crate::speech::reducing::port().unwrap();
+        let hosts = HostChildren::new(PathBuf::new(), Arc::new(|_| {}), speech.clone(), recorder);
+        let host = HostNumber(1);
+        let reply = Reply {
+            host,
+            speech,
+            by: Carrier::of(recorder),
+            unanswered: None,
+        };
+        drop(queue);
+        let ((), lines) = verbatim_test_log::logged(|| {
+            reply.failed("on purpose".to_owned());
+            hosts.tell(ToSpeech::Exited { host, code: None });
+        });
+        assert!(lines.is_empty(), "{lines:?}");
+    }
 }

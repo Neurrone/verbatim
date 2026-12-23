@@ -1,7 +1,7 @@
 //! A committed recording, each of its lines that a case names changed in the
 //! test, replays otherwise than it says: a read's answer, a held key as Core
-//! sends it, what speech reached of an utterance that was cut, and a caret that
-//! was seen to move. Each case first holds that the recording as it was made
+//! sends it, a cut as speech took it from the hook, what speech reached of an
+//! utterance that was cut, and a caret that was seen to move. Each case first holds that the recording as it was made
 //! replays the same.
 //!
 //! A line taken out is the removal test's
@@ -113,6 +113,20 @@ fn another_held_key_sent_on_is_noticed() {
                     r#"{"Held":{"stroke":{"vk":37,"#,
                 )
             })?
+        },
+    );
+}
+
+/// A cut that the hook told Core of and never posted to speech is noticed, though
+/// speech does the same without it: here speech takes another key's instead.
+#[test]
+fn a_cut_that_speech_never_took_is_noticed() {
+    noticed(
+        "editable_text/scenarios/notepad_caret",
+        "speech never took the Cancel of key 1,",
+        |_, line, text| {
+            let takes = matches!(line.kind, Kind::Take(_));
+            takes.then(|| instead(text, r#"{"KeyPressed":1}"#, r#"{"KeyPressed":0}"#))?
         },
     );
 }

@@ -348,6 +348,9 @@ impl Speech {
     /// Waits until every event reported since [`Self::await_events`] has
     /// ended, or `until`; whether they all have. Then speech's thread ends, so
     /// that the recording says that it did nothing after its last line.
+    ///
+    /// Limit: a stuck speech thread uses up all that is left until `until`, and
+    /// the last audio passes, which are written after this, may then not be.
     #[expect(
         clippy::disallowed_methods,
         reason = "what is left of the exit's bound, after Core's last step"

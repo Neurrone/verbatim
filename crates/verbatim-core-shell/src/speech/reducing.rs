@@ -17,8 +17,9 @@
 //!   `speech` line. Its state is in a checkpoint, at Core's word.
 //! - The delivery thread's post that the port refuses, as only a system out
 //!   of memory has it do, is kept and posted ahead of the next.
-//! - The port ends once every poster has gone, which only the process's end
-//!   and a test do. A read then still in flight leaks its slot.
+//! - The port ends at Core's exit, once its last sound was heard
+//!   ([`ForSpeech::over`]), or once every poster has gone, which only a test and
+//!   the process's end do. A read then still in flight leaks its slot.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;

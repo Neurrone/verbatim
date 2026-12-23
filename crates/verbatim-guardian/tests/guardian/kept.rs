@@ -16,6 +16,7 @@ use verbatim_recording::line::{Cut, Gap, Json, Kind, Profile, Recorded, Sent, St
 use verbatim_recording::load::{Ending, Folder, Log, Numbered};
 use verbatim_recording::markers::{Did, MARKERS, Marker};
 use verbatim_recording::start::Start;
+use verbatim_recording::threads::SPEECH;
 use verbatim_scenario::held::{Held, Level, Run, Said};
 use verbatim_scenario::scenario::Scenario;
 use verbatim_scenario::speech::{Expected, Steps};
@@ -359,6 +360,20 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
                 place += 1;
                 place <= over || line.line.th != core || is_stopped(&line.line.kind)
             });
+        },
+    );
+    expect(
+        &[("speech's loop has no end, though Core quit", |refusal| {
+            matches!(refusal, Refusal::SpeechUnended(LogId::Core { .. }))
+        })],
+        &|made| {
+            let lines = &mut log(made, is_core).lines;
+            let speaks = |kind: &Kind| matches!(kind, Kind::Thread(start) if start.name.as_deref() == Some(SPEECH));
+            let speech = lines.iter().find(|line| speaks(&line.line.kind));
+            let speech = speech.expect("speech's thread").line.th;
+            let whole = lines.len();
+            lines.retain(|line| line.line.th != speech || !matches!(line.line.kind, Kind::Over(_)));
+            assert_eq!(lines.len() + 1, whole, "speech's loop ended once");
         },
     );
     expect(
