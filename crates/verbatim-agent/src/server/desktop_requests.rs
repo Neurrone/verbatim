@@ -105,6 +105,7 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
         | Request::WriteStdin { .. }
         | Request::KillProcess { .. }
         | Request::CrashProcess { .. }
+        | Request::SuspendProcess { .. }
         | Request::EndLaunched { .. }
         | Request::EndLaunch { .. }
         | Request::EndLaunchedProcess { .. }
@@ -197,6 +198,7 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
         | Request::WriteStdin { .. }
         | Request::KillProcess { .. }
         | Request::CrashProcess { .. }
+        | Request::SuspendProcess { .. }
         | Request::EndLaunched { .. }
         | Request::EndLaunch { .. }
         | Request::EndLaunchedProcess { .. }

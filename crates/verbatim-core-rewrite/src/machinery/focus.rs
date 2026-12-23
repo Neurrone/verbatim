@@ -449,6 +449,7 @@ enum Kind {
     Reattach(ProcessRun),
     Initial,
     Fake,
+    Retake,
 }
 
 impl KeptElement for EventElement {
@@ -491,6 +492,12 @@ impl Job {
     pub(in crate::machinery) const fn fake() -> Self {
         Self(Kind::Fake)
     }
+
+    /// The focus read again, which the reducer queues once a listener that
+    /// replaced another is registered (ADR 0003, "Limits").
+    pub(in crate::machinery) const fn retake() -> Self {
+        Self(Kind::Retake)
+    }
 }
 
 impl From<Job> for features::Job {
@@ -506,6 +513,7 @@ impl Entry for Job {
             Kind::Reattach(_) => "reattach",
             Kind::Initial => "initial focus",
             Kind::Fake => "fake focus",
+            Kind::Retake => "focus retake",
         }
     }
 
@@ -515,7 +523,7 @@ impl Entry for Job {
             Kind::Drawn(node, event) => (*event, StartedPlace::of_node(node)),
             Kind::Reattach(run) => (None, StartedPlace::Program(ProcessKey::Run(*run))),
             // Each finds the focus at its turn.
-            Kind::Initial | Kind::Fake => (None, StartedPlace::Nowhere),
+            Kind::Initial | Kind::Fake | Kind::Retake => (None, StartedPlace::Nowhere),
         }
     }
 
@@ -526,6 +534,7 @@ impl Entry for Job {
             Kind::Reattach(run) => Box::pin(reattach(cx, run)),
             Kind::Initial => Box::pin(with_focus::initial(cx)),
             Kind::Fake => Box::pin(with_focus::fake(cx)),
+            Kind::Retake => Box::pin(with_focus::retake(cx)),
         }
     }
 }

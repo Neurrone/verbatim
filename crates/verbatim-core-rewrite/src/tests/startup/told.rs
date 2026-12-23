@@ -8,8 +8,8 @@ use std::time::Duration;
 use verbatim_model::Role;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Done;
-use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::{ListenerTell, PropertyChange, UiaProperty};
 
 use super::super::rig::{Did, Rig};
 use super::super::{drain, inputs, msaa};
@@ -17,7 +17,7 @@ use super::{FAKE, FOCUS_READ, READS, answered, menu_ended, program, started};
 use crate::Input;
 
 /// The focus job's read by the listener.
-const LISTENER_READ: &str = "ask Listener Read Ancestors";
+pub(super) const LISTENER_READ: &str = "ask Listener Read Ancestors";
 
 /// The control whose focus is told, in window [`WINDOW`].
 const TOLD: u64 = 7;
@@ -25,7 +25,7 @@ const WINDOW: u64 = 1;
 
 /// The readers answer the read of [`TOLD`]'s focus job: what Core then did.
 #[track_caller]
-fn reads_told(rig: &mut Rig) -> Did {
+pub(super) fn reads_told(rig: &mut Rig) -> Did {
     let end = ReaderCrossingWalkEnd::Exhausted;
     assert_eq!(inputs::hears(rig, TOLD, WINDOW, &[], end), ["ask 40 Read"]);
     inputs::finds(rig, TOLD, WINDOW)
@@ -225,7 +225,7 @@ fn a_focus_told_after_the_fake_focus_joined_is_said_after_it() {
 /// The application answers the read of the object with the focus, the UI
 /// Automation element [`TOLD`]: what Core then did.
 #[track_caller]
-fn told_read(rig: &mut Rig) -> Did {
+pub(super) fn told_read(rig: &mut Rig) -> Did {
     rig.read.take().expect("a read was asked");
     let role = PropertyValue::Role(Role::Button);
     let given = [inputs::has(PropertyId::Role, role)];
@@ -237,46 +237,33 @@ fn told_read(rig: &mut Rig) -> Did {
 /// The application answers the job of the object read, the element
 /// [`TOLD`], with no ancestors walked: what Core then did.
 #[track_caller]
-fn told_object(rig: &mut Rig) -> Did {
+pub(super) fn told_object(rig: &mut Rig) -> Did {
     let read = inputs::identified(TOLD, WINDOW, inputs::control_of(TOLD, []));
     let walk = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
     msaa::answers(rig, vec![inputs::committed_read(read), walk])
 }
 
-/// [`TOLD`] told as the focus once the object read, the same element, is the
-/// last queued focus, is said again, then told once more is a repeat.
-#[track_caller]
-fn said_once_more(rig: &mut Rig) {
-    assert_eq!(inputs::focuses(rig, TOLD, WINDOW), [LISTENER_READ]);
-    assert_eq!(
-        reads_told(rig),
-        [
-            "ask 40 Follow",
-            "work FocusWindow(Foreground)",
-            "cancel 40 Withdrawn",
-            "stop all speech",
-            "say c7"
-        ]
-    );
-    assert_eq!(rig.decided(), [""; 0]);
+/// The tell of a UI Automation focus on control `number` of window `window`,
+/// named `name`, which has the keyboard focus.
+pub(super) fn focused(number: u64, window: u64, name: &str) -> ListenerTell {
     let mut checked = inputs::checked(None);
-    let token = fixtures::sent(TOLD, WINDOW);
-    checked.kept = std::iter::once((token, Ok(true))).collect();
-    let again = inputs::focus_tell(TOLD, WINDOW, Some(checked));
-    rig.heard(again).nothing();
-    assert_eq!(rig.decided(), ["refused Repeat"]);
+    checked.keyboard_focus = Some(Ok(true));
+    let ListenerTell::UiaFocus(mut tell) = inputs::focus_tell(number, window, Some(checked)) else {
+        panic!("a UI Automation focus is told");
+    };
+    let name = Ok(Some(PropertyValue::Text(name.to_owned())));
+    let property = UiaProperty::of(PropertyId::Name).expect("UI Automation tells it");
+    let named = PropertyChange::new(property, name).expect("a name is text");
+    tell.cached = tell.cached.with(&named);
+    ListenerTell::UiaFocus(tell)
 }
 
-/// The element the startup job reads, told as the focus during the read and
-/// again after it, is said three times. NVDA says it twice: its last queued
-/// focus is then the object it read, whose element it compares with the
-/// sender and reads for its keyboard focus (`UIAHandler/__init__.py` 902 to
-/// 922). The listener holds no element of the object Core read, so nothing
-/// answers whether that one still has the keyboard focus, and the focus is
-/// taken as new (`docs/parity/focus-events.md`, "A focus told again on the
-/// object Core read itself").
+/// The element the startup job reads, told as the focus during the read, is
+/// said twice, and told once more it is a repeat, as in NVDA: its last queued
+/// focus is then the object it read, whose element it compares with the sender
+/// and reads for its keyboard focus (`UIAHandler/__init__.py` 902 to 922).
 #[test]
-fn a_focus_told_again_on_the_element_read_at_startup_is_said_a_third_time() {
+fn a_focus_told_again_on_the_element_read_at_startup_is_a_repeat() {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
@@ -303,13 +290,12 @@ fn a_focus_told_again_on_the_element_read_at_startup_is_said_a_third_time() {
             "say c7"
         ]
     );
-    said_once_more(&mut rig);
+    rig.heard(focused(TOLD, WINDOW, "c7")).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"]);
 }
 
-/// The element the startup job read, first told as the focus after it joined,
-/// is said twice where NVDA says it once, for the same reason.
-#[test]
-fn a_focus_first_told_after_its_element_was_read_at_startup_is_said_twice() {
+/// [`TOLD`] read at startup and said.
+pub(super) fn read_at_startup() -> Rig {
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
@@ -324,5 +310,48 @@ fn a_focus_first_told_after_its_element_was_read_at_startup_is_said_twice() {
             "say c7"
         ]
     );
-    said_once_more(&mut rig);
+    rig
+}
+
+/// The element the startup job read, first told as the focus after it, is said
+/// once, as in NVDA, for the same reason.
+#[test]
+fn a_focus_first_told_after_its_element_was_read_at_startup_is_said_once() {
+    let mut rig = read_at_startup();
+    rig.heard(focused(TOLD, WINDOW, "c7")).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"]);
+}
+
+/// A new element with the runtime id of the one read, which File Explorer
+/// destroyed, is said, known by its name. NVDA says it since a read of the
+/// destroyed element's keyboard focus fails.
+#[test]
+fn another_element_with_the_runtime_id_of_the_one_read_is_said() {
+    let mut rig = read_at_startup();
+    let did = rig.heard(focused(TOLD, WINDOW, "another"));
+    assert_eq!(did, [LISTENER_READ]);
+}
+
+/// A focus told on the element read before that is said is said again, where
+/// NVDA says it once (`docs/parity/focus-events.md`, "A focus told again on the
+/// object Core read itself").
+#[test]
+fn a_focus_told_before_the_element_read_is_said_is_said_again() {
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    assert_eq!(told_read(&mut rig), ["ask 40 Read Ancestors"]);
+    rig.heard(focused(TOLD, WINDOW, "c7")).nothing();
+    let did = told_object(&mut rig);
+    assert_eq!(
+        did,
+        [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            "say c7",
+            LISTENER_READ
+        ]
+    );
 }

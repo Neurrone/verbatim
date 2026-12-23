@@ -260,6 +260,15 @@ impl Windows {
         speaking: &mut dyn FnMut(&mut ScenarioRun) -> io::Result<()>,
     ) -> io::Result<()> {
         scenario.mark_step(step)?;
+        // The application shows it did the step before the listener is
+        // crashed, so nothing of it is left for the new one to hear.
+        if let Action::Unheard(unheard) = &step.action {
+            self.in_front(scenario)?;
+            scenario.suspend_listener()?;
+            self.act(unheard, scenario)?;
+            held(&step.until, scenario)?;
+            return scenario.crash_readers(verbatim_scenario::scenario::ReaderCrash::Listener);
+        }
         self.act(&step.action, scenario)?;
         for action in &step.then {
             speaking(scenario)?;
@@ -286,6 +295,7 @@ impl Windows {
                     Fault::Reader(crash) => scenario.crash_readers(*crash),
                 }
             }
+            Action::Unheard(_) => Err(io::Error::other("unheard is a step's first action")),
             Action::Press(keys) => {
                 self.may_send(keys.iter().all(Keys::is_gesture), scenario)?;
                 let keys: Vec<String> = keys.iter().map(Keys::pressed).collect();

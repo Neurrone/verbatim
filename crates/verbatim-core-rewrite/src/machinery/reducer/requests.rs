@@ -13,6 +13,7 @@ use super::decisions::{Decision, Defect, PlanFault, Unsendable, WatchEnd};
 use super::inputs::Effect;
 use super::launches::EndedBy;
 use super::{Readiness, Shared};
+use crate::machinery::focus;
 use crate::machinery::links::{
     Asking, Child, ChildState, Deliver, Delivered, Ending, GenerationRecord, Halt, Out, Owner,
     Pair, Paired, Peer, Posed, Replied, Unsent, most_held,
@@ -122,8 +123,12 @@ impl Shared {
             }
             Owner::Ping(probed) => self.judge(probed, asked, &ending),
             Owner::Registration(_) if matches!(ending, Ok(Replied::Idle)) => {
-                if let Readiness::Waiting { registered, .. } = &mut self.core.reducer.readiness {
-                    *registered = true;
+                match &mut self.core.reducer.readiness {
+                    Readiness::Waiting { registered, .. } => *registered = true,
+                    // The startup's read is behind: this listener replaced one.
+                    Readiness::Focusing | Readiness::Said => {
+                        self.queue(focus::Job::retake().into());
+                    }
                 }
             }
             Owner::Registration(listener) => self.registration_failed(listener, asked, &ending),

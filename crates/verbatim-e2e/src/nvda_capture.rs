@@ -136,6 +136,7 @@ impl Log {
             | Action::Close
             | Action::StartReader
             | Action::QuitReader
+            | Action::Unheard(_)
             | Action::Fault(_) => 0,
         });
         // Only for some objects does a typed character come from NVDA's hook;
@@ -151,6 +152,7 @@ impl Log {
                 | Action::Close
                 | Action::StartReader
                 | Action::QuitReader
+                | Action::Unheard(_)
                 | Action::Fault(_) => true,
             });
         let event = match &step.until {

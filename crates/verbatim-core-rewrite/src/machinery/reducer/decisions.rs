@@ -105,7 +105,8 @@ pub enum Decision {
     Capped,
     /// A focus repeated the last queued focus: valid, and nothing queued.
     Repeat,
-    /// A focus older than the one the drain took, never tried.
+    /// A focus older than the one the drain took, never tried, or than one
+    /// told while the focus was read again.
     Skipped,
     /// A menu or switch end with no valid focus in its drain: the object
     /// with the focus is read 50 ms later unless another control is

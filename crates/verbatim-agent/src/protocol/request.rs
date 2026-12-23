@@ -134,6 +134,12 @@ pub enum Request {
         /// The OS process id.
         pid: u32,
     },
+    /// Suspends every thread a process has, by pid, so that it hears and
+    /// answers nothing until it is ended. Answered as `CrashProcess` is.
+    SuspendProcess {
+        /// The OS process id.
+        pid: u32,
+    },
     /// Terminates every process this agent launched that is still running,
     /// with everything each one started (its job object), and reports how
     /// many were running: the pre-launch sweep a test runs, so a process an

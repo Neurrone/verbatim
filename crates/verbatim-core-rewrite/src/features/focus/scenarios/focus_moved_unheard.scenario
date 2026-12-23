@@ -1,0 +1,20 @@
+# The focus listener crashed after the focus moved, or stayed, while it was
+# suspended and so told nothing: between windows read through UI Automation
+# (Notepad, File Explorer) and through MSAA (the text box), and inside one
+# window. Core reads the focus itself once the new listener is registered.
+# NVDA has no process of this kind, so the speech is Verbatim's own.
+reference none Verbatim's own replacement of a crashed listener, which NVDA has no counterpart of (docs/design/containment.md, section 1.6)
+local-only it needs Windows 11 Notepad, which GitHub's Windows Server runner lacks (books/dev/src/reference/testing.md, One target, one code path)
+fixture notepad text="alpha beta"
+fixture text-box text="gamma delta"
+fixture explorer-folder files=items
+
+body
+unheard press downarrow
+  until focus alpha
+unheard front text-box
+  until caret 0
+unheard front notepad
+  until focus Text editor
+press rightarrow
+  until caret 1

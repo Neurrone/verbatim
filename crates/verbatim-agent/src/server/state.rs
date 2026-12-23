@@ -125,6 +125,7 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
         | Request::WriteStdin { .. }
         | Request::KillProcess { .. }
         | Request::CrashProcess { .. }
+        | Request::SuspendProcess { .. }
         | Request::EndLaunched { .. }
         | Request::EndLaunch { .. }
         | Request::EndLaunchedProcess { .. }

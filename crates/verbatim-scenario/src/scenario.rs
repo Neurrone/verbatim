@@ -240,6 +240,10 @@ pub enum Action {
     /// `fault`: raises a fault in one of Verbatim's processes, which ends
     /// it, and waits for what replaces it.
     Fault(Fault),
+    /// `unheard`: does this action while Verbatim's focus listener is
+    /// suspended, waits for the step's evidence, then crashes the listener,
+    /// so that no listener ever tells Core of it.
+    Unheard(Box<Self>),
 }
 
 /// A fault a `fault` step raises, written as the step names it.
@@ -367,8 +371,27 @@ impl Action {
             "close" if rest.is_empty() => Ok(Self::Close),
             "start-reader" if rest.is_empty() => Ok(Self::StartReader),
             "quit-reader" if rest.is_empty() => Ok(Self::QuitReader),
+            "unheard" => match Self::parse(rest, fixtures)? {
+                act @ (Self::Front(_) | Self::Press(_)) => Ok(Self::Unheard(Box::new(act))),
+                Self::Hold(..)
+                | Self::Type(_)
+                | Self::Close
+                | Self::StartReader
+                | Self::QuitReader
+                | Self::Fault(_)
+                | Self::Unheard(_) => Err(format!("{rest:?} is not a front or a press")),
+            },
             "fault" => Fault::parse(rest).map(Self::Fault),
             _ => Err(format!("{line:?} is no step")),
+        }
+    }
+
+    /// What it does to the applications: an `unheard` step's own action.
+    fn heard_or_not(&self) -> &Self {
+        if let Self::Unheard(act) = self {
+            act
+        } else {
+            self
         }
     }
 
@@ -384,6 +407,7 @@ impl Action {
             Self::StartReader => "start-reader",
             Self::QuitReader => "quit-reader",
             Self::Fault(_) => "fault",
+            Self::Unheard(_) => "unheard",
         }
     }
 }
@@ -399,6 +423,7 @@ impl fmt::Display for Action {
             Self::Type(typed) => write!(formatter, " {}", text::write(typed)),
             Self::Front(fixture) => write!(formatter, " {fixture}"),
             Self::Fault(fault) => write!(formatter, " {}", fault.word()),
+            Self::Unheard(act) => write!(formatter, " {act}"),
             Self::Close | Self::StartReader | Self::QuitReader => Ok(()),
         }
     }
@@ -650,7 +675,7 @@ impl Scenario {
         let mut front = self.fixtures.last();
         for step in &self.steps {
             let in_text = matches!(front, Some(Fixture::Notepad(_) | Fixture::TextBox(_)));
-            let caret_keys = match &step.action {
+            let caret_keys = match step.action.heard_or_not() {
                 Action::Press(keys) => keys.iter().all(Keys::is_caret_key),
                 Action::Hold(key, _) => key.is_caret_key(),
                 Action::Type(_)
@@ -658,6 +683,7 @@ impl Scenario {
                 | Action::Close
                 | Action::StartReader
                 | Action::QuitReader
+                | Action::Unheard(_)
                 | Action::Fault(_) => false,
             };
             if in_text && caret_keys && step.then.is_empty() && step.until == Evidence::Handled {
@@ -666,7 +692,7 @@ impl Scenario {
                     step.heading()
                 ));
             }
-            for action in step.actions() {
+            for action in step.actions().map(Action::heard_or_not) {
                 match action {
                     Action::Front(name) => {
                         front = self.fixtures.iter().find(|fixture| fixture.name() == *name);
@@ -677,6 +703,7 @@ impl Scenario {
                     | Action::Type(_)
                     | Action::StartReader
                     | Action::QuitReader
+                    | Action::Unheard(_)
                     | Action::Fault(_) => {}
                 }
             }
@@ -694,9 +721,11 @@ impl Scenario {
     /// reader before the body and opens a fixture, whose window the focus
     /// spoken again is in. Such a scenario neither starts nor quits the
     /// reader in its body ([`Scenario::starts_and_quits_in_its_place`]),
-    /// so the restart's generations count from one launch.
+    /// so the restart's generations count from one launch. The same holds of an
+    /// `unheard` step, which crashes the listener, but that it ends on the
+    /// agent's evidence, since no reader hears what it does.
     fn faults_in_their_place(&self) -> Result<(), String> {
-        let faulted = |action: &Action| matches!(action, Action::Fault(_));
+        let faulted = |action: &Action| matches!(action, Action::Fault(_) | Action::Unheard(_));
         for step in &self.steps {
             if step.then.iter().any(faulted) {
                 return Err(format!(
@@ -707,7 +736,14 @@ impl Scenario {
             if !faulted(&step.action) {
                 continue;
             }
-            if !step.then.is_empty() || step.until != Evidence::Handled {
+            let unheard = matches!(step.action, Action::Unheard(_));
+            if unheard && (!step.then.is_empty() || step.until == Evidence::Handled) {
+                return Err(format!(
+                    "{}: no reader hears an unheard step, so it ends alone, on the agent's evidence",
+                    step.heading()
+                ));
+            }
+            if !unheard && (!step.then.is_empty() || step.until != Evidence::Handled) {
                 return Err(format!(
                     "{}: a fault sends no input, so it ends until handled alone",
                     step.heading()
@@ -735,7 +771,7 @@ impl Scenario {
         // The fixture opened last is in front.
         let mut front = self.fixtures.last().map(Fixture::name);
         for step in &self.steps {
-            for action in step.actions() {
+            for action in step.actions().map(Action::heard_or_not) {
                 match action {
                     Action::Front(fixture) => front = Some(fixture),
                     Action::Close if front == Some("notepad") => {
@@ -750,6 +786,7 @@ impl Scenario {
                     | Action::Type(_)
                     | Action::StartReader
                     | Action::QuitReader
+                    | Action::Unheard(_)
                     | Action::Fault(_) => {}
                 }
             }
@@ -762,7 +799,8 @@ impl Scenario {
     /// none of its items has the focus.
     fn focuses_no_item_by_front(&self) -> Result<(), String> {
         let waits = |step: &&Step| {
-            step.actions().last() == Some(&Action::Front("explorer-folder"))
+            step.actions().last().map(Action::heard_or_not)
+                == Some(&Action::Front("explorer-folder"))
                 && matches!(step.until, Evidence::Focus(_))
         };
         self.steps.iter().find(waits).map_or(Ok(()), |step| {

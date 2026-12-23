@@ -1,0 +1,313 @@
+//! The focus read once a listener that ended has been replaced: a focus that
+//! moved while no listener heard is said, and one that stayed is not said
+//! again.
+
+use std::time::Duration;
+
+use verbatim_model::WindowHandle;
+use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+
+use super::super::rig::{Did, Rig};
+use super::super::{drain, inputs, msaa};
+use super::{
+    FOCUS_READ, READS, answered, draws, plain_candidate, plain_read, program, started, told,
+};
+use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+use crate::machinery::work::FocusWindowRead;
+use crate::{Input, Peer};
+
+/// Core ready, its focus the object 20, child 5 of window 9's client, which the
+/// startup read found through the window's API: MSAA's for an `Edit`.
+fn ready() -> Rig {
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program("Edit")), FOCUS_READ);
+    rig.read.take().expect("a read was asked");
+    let did = draws(&mut rig, 20, drain::ids(9, -4, 5));
+    let said = [
+        "work FocusWindow(Foreground)",
+        "ready",
+        "stop all speech",
+        "say c20",
+    ];
+    assert_eq!(did, said);
+    rig
+}
+
+/// The listener ends, and the next is launched.
+#[track_caller]
+fn relaunched(rig: &mut Rig) {
+    let listener = rig.generation(Peer::Listener);
+    assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
+    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
+}
+
+/// The listener ends, and the next has its hooks in and its registration made,
+/// as which Core reads the window with the focus.
+#[track_caller]
+fn replaced(rig: &mut Rig) {
+    relaunched(rig);
+    rig.listening_asking([READS]);
+    let decided = rig.decided();
+    assert!(
+        decided
+            .iter()
+            .all(|it| it.contains("ended") || it.contains("exited")),
+        "{decided:?}"
+    );
+}
+
+/// The focus is read again once the new listener is registered, by the read
+/// the start makes, and the object found, not the focus held, is said.
+#[test]
+fn a_focus_that_moved_while_no_listener_heard_is_said() {
+    let mut rig = ready();
+    replaced(&mut rig);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let moved = drain::ids(9, -4, 6);
+    let candidate = vec![Done::Read(msaa::candidate(21, moved, true))];
+    assert_eq!(
+        msaa::answers(&mut rig, candidate),
+        ["ask 40 Read Ancestors"]
+    );
+    let said = ["work FocusWindow(Foreground)", "stop all speech", "say c21"];
+    assert_eq!(drain::answers_object(&mut rig, 21, moved), said);
+}
+
+/// Core ready, with element 1 told, committed and said.
+fn on_an_element() -> Rig {
+    let mut rig = told::read_at_startup();
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    let said = [
+        told::LISTENER_READ,
+        "ask 40 Read",
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c1",
+    ];
+    assert_eq!(inputs::gains(&mut rig, 1, (&[], end), 1), said);
+    rig
+}
+
+/// Core with element 1 committed and said, and its listener then replaced: the
+/// focus is read again.
+fn replaced_on_an_element() -> Rig {
+    let mut rig = on_an_element();
+    replaced(&mut rig);
+    rig
+}
+
+/// What Core does as the element 7 is read, then found.
+const SAID: [&str; 4] = [
+    "ask 40 Follow",
+    "work FocusWindow(Foreground)",
+    "stop all speech",
+    "say c7",
+];
+
+/// The same, replacing a focus whose watch was sent.
+const SAID_NEXT: [&str; 5] = [
+    "ask 40 Follow",
+    "work FocusWindow(Foreground)",
+    "cancel 40 Withdrawn",
+    "stop all speech",
+    "say c7",
+];
+
+/// The application answers the read of the object with the focus with the
+/// object `ids`, as node `number`: what Core then did.
+#[track_caller]
+fn found(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> Did {
+    rig.read.take().expect("a read was asked");
+    msaa::answers(rig, vec![Done::Read(msaa::candidate(number, ids, true))])
+}
+
+/// A UI Automation focus the new listener tells again, as UI Automation gives
+/// the present focus as the listener registers, is not said again.
+#[test]
+fn a_ui_automation_focus_told_again_by_the_new_listener_is_not_said() {
+    let mut rig = replaced_on_an_element();
+    rig.heard(told::focused(1, 1, "c1")).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"]);
+}
+
+/// A focus that stayed is found and kept: nothing is said, cut or asked.
+#[test]
+fn a_focus_that_stayed_is_kept_in_silence() {
+    let mut rig = ready();
+    let held = rig.read(|core| core.queue.last_focus().shown());
+    // A focus queued since, and never committed.
+    rig.change(|core| {
+        let lost = QueuedObject::unnamed(WindowHandle::of::<8>(), None, CaretTarget::Takes);
+        LastQueuedFocus::set(core, lost);
+    })
+    .nothing();
+    replaced(&mut rig);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    found(&mut rig, 21, drain::ids(9, -4, 5)).nothing();
+    assert_eq!(rig.decided(), ["repeat"]);
+    assert!(rig.idle());
+    // It is the last queued focus again, so the lost one refuses nothing.
+    assert_eq!(rig.read(|core| core.queue.last_focus().shown()), held);
+}
+
+/// A ghost, which has no identity, is known again by its window: one that
+/// stayed is kept in silence, and another is read.
+#[test]
+fn a_ghost_that_stayed_in_front_is_kept_in_silence() {
+    let ghost = |window: WindowHandle| FocusWindowRead::Ghost {
+        window,
+        stands_for: WindowHandle::of::<9>(),
+    };
+    let front = WindowHandle::of::<2>();
+    for (now, did, decided) in [
+        (front, vec![], vec!["repeat"]),
+        (WindowHandle::of::<3>(), vec![told::LISTENER_READ], vec![]),
+    ] {
+        let (mut rig, reads) = started();
+        assert_eq!(reads, [READS]);
+        assert_eq!(answered(&mut rig, ghost(front)), ["ask Listener Read"]);
+        let asked = rig.answer(Peer::Listener, plain_candidate(2, "Ghost"));
+        assert_eq!(asked, [told::LISTENER_READ]);
+        let said = rig.answer(Peer::Listener, plain_read(2, "Ghost", "Notepad"));
+        let expected = [
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            "say Notepad Window",
+        ];
+        assert_eq!(said, expected);
+        replaced(&mut rig);
+        assert_eq!(answered(&mut rig, ghost(now)), ["ask Listener Read"]);
+        let candidate = plain_candidate(now.get(), "Ghost");
+        assert_eq!(rig.answer(Peer::Listener, candidate), did);
+        assert_eq!(rig.decided(), decided);
+    }
+}
+
+/// A focus told while the focus is read again is the newer: it alone is said.
+#[test]
+fn a_focus_told_during_the_read_is_said_alone() {
+    let mut rig = ready();
+    replaced(&mut rig);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    inputs::focuses(&mut rig, 7, 1).nothing();
+    let did = found(&mut rig, 21, drain::ids(9, -4, 6));
+    assert_eq!(did, [told::LISTENER_READ]);
+    assert_eq!(rig.decided(), ["skipped"]);
+    let did = told::reads_told(&mut rig);
+    assert_eq!(did, SAID);
+    assert!(rig.idle());
+}
+
+/// An element the read found and said is a repeat when it is told after it.
+#[test]
+fn a_moved_focus_told_after_it_was_read_is_said_once() {
+    let mut rig = replaced_on_an_element();
+    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), ["ask 40 Read"]);
+    assert_eq!(told::told_read(&mut rig), ["ask 40 Read Ancestors"]);
+    let did = told::told_object(&mut rig);
+    assert_eq!(did, SAID_NEXT);
+    rig.heard(told::focused(7, 1, "c7")).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"]);
+}
+
+/// A hung window is not asked and nothing is said; and since the focus is then
+/// not known, the one held is said when it is told again, as when the user comes
+/// back to it from the window that hung.
+#[test]
+fn a_hung_window_is_not_asked_and_the_next_focus_is_said() {
+    let mut rig = replaced_on_an_element();
+    let hung = FocusWindowRead::Hung(WindowHandle::of::<9>());
+    answered(&mut rig, hung).nothing();
+    assert_eq!(rig.decided(), ["no object Hung"]);
+    let did = rig.heard(told::focused(1, 1, "c1"));
+    assert_eq!(did, [told::LISTENER_READ]);
+}
+
+/// A listener that ends before its registration has nothing read; the next
+/// one's covers it, and a third, on a focus that stayed, is silent.
+#[test]
+fn a_listener_ended_before_its_registration_has_no_focus_read() {
+    let mut rig = ready();
+    relaunched(&mut rig);
+    let second = rig.generation(Peer::Listener);
+    rig.doing(|cx| cx.serve(Peer::Listener));
+    rig.step(Input::PipeEnded(second)).nothing();
+    assert_eq!(rig.pass(Duration::from_secs(1)), ["launch Listener"]);
+    rig.listening_asking([READS]);
+    rig.decided();
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    found(&mut rig, 21, drain::ids(9, -4, 5)).nothing();
+    assert_eq!(rig.decided(), ["repeat"]);
+}
+
+/// A focus queued whose read its listener's end lost was never said, so it is
+/// no repeat when the next listener tells it.
+#[test]
+fn a_focus_lost_with_its_listener_is_said_when_told_again() {
+    let mut rig = on_an_element();
+    assert_eq!(rig.heard(told::focused(7, 1, "c7")), [told::LISTENER_READ]);
+    relaunched(&mut rig);
+    assert!(!rig.read(|core| core.queue.last_focus().is_set()));
+    rig.listening_asking([READS]);
+    rig.heard(told::focused(7, 1, "c7")).nothing();
+    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), ["ask 40 Read"]);
+    assert_eq!(told::told_read(&mut rig), [told::LISTENER_READ]);
+    let did = told::reads_told(&mut rig);
+    assert_eq!(did, SAID_NEXT);
+    let decided = rig.decided();
+    assert!(decided.contains(&"skipped".to_owned()), "{decided:?}");
+}
+
+/// A listener replaced during the start leaves the start's own read, the only
+/// one.
+#[test]
+fn a_listener_replaced_during_the_start_leaves_one_read() {
+    let mut rig = Rig::pooled();
+    rig.listening();
+    relaunched(&mut rig);
+    rig.listening();
+    rig.decided();
+    assert_eq!(rig.step(Input::Hooked), [READS]);
+    super::finds_none(&mut rig);
+    rig.pass(Duration::from_secs(1)).nothing();
+}
+
+/// A focus drawn by a read begun before the listener ended can be older than
+/// where the focus is now: it is said, and the focus is read behind it.
+#[test]
+fn a_focus_drawn_by_an_older_read_does_not_stand_for_the_focus_now() {
+    let mut rig = ready();
+    let end = drain::win(EventKind::MenuEnd, drain::ids(9, -4, 0));
+    assert_eq!(rig.heard_pumped(end), [drain::reads(&[9])]);
+    assert_eq!(drain::accepts(&mut rig, &[9]), ["watch 40 created 1"]);
+    relaunched(&mut rig);
+    rig.doing(|cx| cx.serve(Peer::Listener));
+    let next = rig.generation(Peer::Listener);
+    // The fake focus of the menu's end begins its read while none hears.
+    assert_eq!(rig.pass(super::FAKE), [READS]);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let launched = rig.launched(next);
+    rig.step(launched).nothing();
+    rig.decided();
+    let older = drain::ids(9, -4, 7);
+    assert_eq!(found(&mut rig, 21, older), ["ask 40 Read Ancestors"]);
+    let did = drain::answers_object(&mut rig, 21, older);
+    assert_eq!(
+        did.and(rig.pass(Duration::from_millis(20))),
+        [
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c21",
+            READS
+        ]
+    );
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    let now = drain::ids(9, -4, 6);
+    assert_eq!(found(&mut rig, 22, now), ["ask 40 Read Ancestors"]);
+}

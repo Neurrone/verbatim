@@ -352,3 +352,47 @@ fn a_fault_is_a_step_of_its_own_in_a_scenario_of_verbatim_alone() {
         assert_eq!(Scenario::parse("x", &text), Err(error.to_owned()), "{text}");
     }
 }
+
+/// An unheard step holds what it does, crashes the listener and so keeps a
+/// fault's places; its own act moves the front and the caret as the act alone
+/// would; and it ends on what the agent reads, since no reader hears it.
+#[test]
+fn an_unheard_step_is_a_crash_of_the_listener_that_ends_on_the_agents_evidence() {
+    const HEAD: &str =
+        "reference none a crash\nfixture notepad text=a.txt\nfixture text-box text=b\nbody\n";
+    let written = "unheard front notepad\n  until focus Text editor";
+    let scenario = Scenario::parse("x", &format!("{HEAD}{written}")).expect("parses");
+    let front = Action::Front("notepad");
+    assert_eq!(scenario.steps[0].action, Action::Unheard(Box::new(front)));
+    assert_eq!(scenario.headings(), ["step 1: unheard front notepad"]);
+    let unheard = "no reader hears an unheard step, so it ends alone, on the agent's evidence";
+    let refused = [
+        (
+            format!("{HEAD}unheard type \"a\"\n  until caret 1"),
+            "line 5: \"type \\\"a\\\"\" is not a front or a press".to_owned(),
+        ),
+        (
+            format!("{HEAD}unheard press end\n  until handled"),
+            "step 1: unheard press end: a caret key's step waits until caret, the agent's evidence, not until handled".to_owned(),
+        ),
+        (
+            format!("{HEAD}unheard press tab\n  until handled"),
+            format!("step 1: unheard press tab: {unheard}"),
+        ),
+        (
+            format!("{HEAD}unheard press end\n  then press home\n  until caret 0"),
+            format!("step 1: unheard press end, then press home: {unheard}"),
+        ),
+        (
+            format!("{HEAD}{written}\nclose\n  until focus b"),
+            "step 2: close: Notepad may show another of its tabs as one closes, and the reader would say that".to_owned(),
+        ),
+        (
+            "fixture text-box text=b\nbody\nunheard press end\n  until caret 1".to_owned(),
+            "step 1: unheard press end: NVDA has no counterpart of Verbatim's own processes, so a fault's scenario says reference none".to_owned(),
+        ),
+    ];
+    for (text, error) in refused {
+        assert_eq!(Scenario::parse("x", &text), Err(error), "{text}");
+    }
+}

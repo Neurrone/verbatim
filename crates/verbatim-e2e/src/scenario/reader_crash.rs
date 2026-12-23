@@ -55,6 +55,27 @@ const fn image(crash: ReaderCrash) -> &'static str {
 }
 
 impl ScenarioRun {
+    /// Suspends Core's focus listener, so that it hears nothing more until
+    /// it is crashed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if Core runs no listener or it cannot be suspended.
+    pub(crate) fn suspend_listener(&mut self) -> io::Result<()> {
+        let core = self.core("suspend the listener of (unheard)")?;
+        let mut children = self.agent.child_processes(core)?.into_iter();
+        let listener = children
+            .find(|child| child.image.eq_ignore_ascii_case(REWRITE_LISTENER))
+            .ok_or_else(|| io::Error::other("Core runs no listener to suspend"))?;
+        self.timeline.push_action("unheard", "suspend-listener");
+        match self.agent.suspend_process(listener.pid)? {
+            KillOutcome::Terminated => Ok(()),
+            KillOutcome::AlreadyExited => Err(io::Error::other(
+                "the listener exited before it was suspended",
+            )),
+        }
+    }
+
     /// Crashes every running reader of `crash`'s kind, waits for each to
     /// exit with `STATUS_ACCESS_VIOLATION`, then for one reader of the kind
     /// that is none of them to join Verbatim's job per reader crashed. The

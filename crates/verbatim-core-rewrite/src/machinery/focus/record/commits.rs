@@ -3,13 +3,15 @@
 use std::collections::BTreeMap;
 use std::iter;
 
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Known;
+use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
-    Identity, NodeRef, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
+    Cached, Identity, NodeApi, NodeRef, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
 };
 
-use super::ancestry::AncestryEntry;
+use super::ancestry::{AncestryEntry, HeldAncestry};
 use super::kept_facts::{FocusCommit, Handled, Held, Next, Place, Reattach, Walk};
 use super::{Ancestry, Focus, Kept, Live, Now, Reach, SEAL};
 use crate::features::FocusSlot;
@@ -363,8 +365,44 @@ impl Focus {
         };
     }
 
+    /// Whether `object`, just read, is the committed focus: by NVDA's `==`,
+    /// or, for a plain window, which has no identity, by its handle.
+    pub(in crate::machinery) fn is_object<S>(&self, object: &Found<S>) -> bool {
+        let plain = NodeApi::of_held(&object.node) == NodeApi::Window;
+        let held = self.ancestry().map(HeldAncestry::focus);
+        let same_window = held.is_some_and(|held| {
+            held.api == NodeApi::Window && held.window.handle == object.window.handle
+        });
+        self.is_focus(object.identity.as_ref()) || (plain && same_window)
+    }
+
+    /// Whether the element `identity`, told with the values `cached`, is the
+    /// committed focus and reads as it did: its role and its name. File Explorer
+    /// gives a new item the runtime id of one it destroyed, so the id alone does
+    /// not tell (`books/dev/src/reference/uia-bugs.md`, "File Explorer reuses a
+    /// destroyed element's runtime ID").
+    pub(in crate::machinery) fn reads_as(&self, identity: &Identity, cached: &Cached) -> bool {
+        let Some(ancestry) = self.ancestry() else {
+            return false;
+        };
+        let read = &ancestry.focus().read;
+        let role = read
+            .role()
+            .map(|role| role.copied().map(PropertyValue::Role));
+        let name = read
+            .name()
+            .map(|name| name.cloned().map(PropertyValue::Text));
+        let same = |id, held: Option<_>| {
+            let told = cached.answer(id).and_then(|told| told.value.clone().ok());
+            held.is_some() && told == held
+        };
+        self.is_focus(Some(identity))
+            && same(PropertyId::Role, role.ok())
+            && same(PropertyId::Name, name.ok())
+    }
+
     /// Whether `identity` is the committed focus's, by NVDA's `==`.
-    pub(super) fn is_focus(&self, identity: Option<&Identity>) -> bool {
+    pub(in crate::machinery) fn is_focus(&self, identity: Option<&Identity>) -> bool {
         let held = self
             .ancestry()
             .and_then(|ancestry| ancestry.focus().identity.as_ref());

@@ -14,19 +14,19 @@ use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
-    CoreRef, EventKind, Identity, Kept, NodeRef, PeerGeneration, Token, Told, UiaFocusTell,
+    CoreRef, EventKind, Identity, NodeRef, PeerGeneration, Token, Told, UiaFocusTell,
 };
 
 use crate::core::Core;
 use crate::features::{CandidateRead, CaretRead};
 use crate::machinery::acceptance::{Background, Requested};
 use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::focus::{FocusCommit, Job};
+use crate::machinery::focus::{Focus, FocusCommit, Job};
 use crate::machinery::kinds::Kind;
 use crate::machinery::reducer::{Decision, Refusal, Shared};
 
-/// The last queued focus: `None` at start and after the listener whose
-/// token it held ended. A foreground never empties it, as NVDA's never does.
+/// The last queued focus: `None` at start, after a listener ended before
+/// its focus was committed, and after a retake that found none. A foreground never empties it, as NVDA's never does.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct LastQueuedFocus(
     #[serde(with = "crate::machinery::saved::held")] Option<(FocusCommit, QueuedFocus)>,
@@ -41,6 +41,7 @@ enum QueuedFocus {
     Element {
         #[serde(with = "crate::machinery::saved::held")]
         token: CoreRef<Token>,
+        identity: Identity,
         root: WindowHandle,
         caret: CaretTarget,
     },
@@ -50,8 +51,8 @@ enum QueuedFocus {
 
 /// An object Core read, to be queued as a focus: an MSAA focus, a menu
 /// start's menu or a foreground the drain chose, or the object with the
-/// focus, of either API, that the startup, the fake focus or the desktop's
-/// return read.
+/// focus, of either API, that the startup, the fake focus, the desktop's
+/// return or the retake read; or a UI Automation focus whose listener ended.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct QueuedObject {
     /// Its identity as its read gave it, after the list redirect, `None`
@@ -218,7 +219,8 @@ impl LastQueuedFocus {
                     return Err(Decision::Refused(Refusal::Followed));
                 };
                 let token = token.clone();
-                let queued = arrival::judge(last, (&tell, &token), background, &requested)?;
+                let queued =
+                    arrival::judge((last, &core.focus), (&tell, &token), background, &requested)?;
                 (queued, Job::of_focus(tell, token))
             }
             Joining::Drawn {
@@ -258,23 +260,63 @@ impl LastQueuedFocus {
     }
 
     /// The listener of `generation` ended: a token of it goes, so no record
-    /// names an ended generation's id.
-    pub(crate) fn listener_ended(&mut self, generation: PeerGeneration) {
-        if let Some(QueuedFocus::Element { token, .. }) = self.focus()
-            && token.object().of() == generation
-        {
-            self.0 = None;
+    /// names an ended generation's id. The committed focus stays, as an
+    /// object with its identity, so that the next listener's tell of it is a
+    /// repeat; one never committed goes, since its job may have lost its read
+    /// with the listener, and is said when told again.
+    pub(in crate::machinery) fn listener_ended(core: &mut Core, generation: PeerGeneration) {
+        let Some((after, focus)) = &core.queue.last_focus.0 else {
+            return;
+        };
+        let QueuedFocus::Element {
+            token,
+            identity,
+            root,
+            caret,
+        } = focus
+        else {
+            return;
+        };
+        if token.object().of() != generation {
+            return;
         }
+        let object = QueuedObject {
+            identity: Some(identity.clone()),
+            root: *root,
+            role: None,
+            caret: *caret,
+        };
+        let committed = core.focus.is_focus(Some(identity));
+        core.queue.last_focus.0 = committed.then(|| (after.clone(), QueuedFocus::Object(object)));
     }
 
-    /// Whether a UI Automation focus whose tell found `kept` repeats it:
-    /// it is an element that still has the keyboard focus
-    /// (`UIAHandler/__init__.py` 902 to 922). A read with no answer is no
-    /// repeat, as NVDA's `COMError` drops nothing.
-    fn uia_repeat(&self, kept: &Kept) -> bool {
+    /// The focus was read again and nothing queued: `object`, the committed
+    /// focus, is the last queued focus, or none is when none was found.
+    pub(in crate::machinery) fn retaken(core: &mut Core, object: Option<QueuedObject>) {
+        let after = core.focus.this_commit();
+        let last = object.map(|object| (after, QueuedFocus::Object(object)));
+        core.queue.last_focus.0 = last;
+    }
+
+    /// Whether the UI Automation focus `tell` repeats it: it is an element
+    /// that still has the keyboard focus (`UIAHandler/__init__.py` 902 to
+    /// 922). A read with no answer is no repeat, as NVDA's `COMError` drops
+    /// nothing. Of an object Core read the listener keeps no element, so the
+    /// tell's own keyboard focus answers, once that object is committed and
+    /// while it reads the same (`docs/parity/focus-events.md`, "A focus told
+    /// again on the object Core read itself").
+    fn uia_repeat(&self, tell: &UiaFocusTell, committed: &Focus) -> bool {
         match self.focus() {
-            Some(QueuedFocus::Element { token, .. }) => kept.of(token) == Some(Ok(true)),
-            None | Some(QueuedFocus::Object(_)) => false,
+            Some(QueuedFocus::Element { token, .. }) => {
+                tell.checked.kept.of(token) == Some(Ok(true))
+            }
+            Some(QueuedFocus::Object(object)) => {
+                let told = tell.element.identity();
+                object.identity.as_ref().is_some_and(|last| last.is(&told))
+                    && tell.checked.keyboard_focus == Some(Ok(true))
+                    && committed.reads_as(&told, &tell.cached)
+            }
+            None => false,
         }
     }
 

@@ -14,13 +14,14 @@ use super::{CaretTarget, LastQueuedFocus, QueuedFocus};
 use crate::features::CaretRead;
 use crate::machinery::acceptance::{Acceptance, Background, Named, Requested, should_accept};
 use crate::machinery::event;
+use crate::machinery::focus::Focus;
 use crate::machinery::reducer::{Decision, Defect, Refusal};
 
 /// What `tell`, a listener's UI Automation focus on the element of `token`,
-/// queues, judged against the last queued focus `last` in NVDA's order
+/// queues, judged against the last queued focus `last` and the committed focus `focus` in NVDA's order
 /// (`UIAHandler/__init__.py` 874 to 958); `Err` is why nothing is queued.
 pub(super) fn judge(
-    last: &LastQueuedFocus,
+    (last, focus): (&LastQueuedFocus, &Focus),
     (tell, token): (&UiaFocusTell, &CoreRef<Token>),
     background: Background,
     requested: &Requested,
@@ -28,7 +29,7 @@ pub(super) fn judge(
     if !native(tell) {
         return Err(Decision::Refused(Refusal::NotNative));
     }
-    if last.uia_repeat(&tell.checked.kept) {
+    if last.uia_repeat(tell, focus) {
         return Err(Decision::Refused(Refusal::Repeat));
     }
     let facts = &*tell.window;
@@ -43,6 +44,7 @@ pub(super) fn judge(
     match caret_target(tell, facts) {
         Ok(caret) => Ok(QueuedFocus::Element {
             token: token.clone(),
+            identity: tell.element.identity(),
             root: facts.root.handle,
             caret,
         }),

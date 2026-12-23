@@ -91,6 +91,7 @@ fn launch_process_without_stderr_to_deserializes_as_none() {
         | Request::WriteStdin { .. }
         | Request::KillProcess { .. }
         | Request::CrashProcess { .. }
+        | Request::SuspendProcess { .. }
         | Request::EndLaunched { .. }
         | Request::EndLaunch { .. }
         | Request::EndLaunchedProcess { .. }

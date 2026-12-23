@@ -30,6 +30,19 @@ A desktop switch is drained in its place among the MSAA events and runs at the f
 
 At its start, and at the return from a secure desktop and the fake focus, Core reads the object with the focus as NVDA's `objectWithFocus` does (`NVDAObjects/__init__.py` 351 to 368; `machinery/focus/with_focus.rs`): the foreground window, else the desktop window; its thread's focus window; that window's API, or a plain window for the desktop window, a ghost or a hung window; then the object, UI Automation's focused element or MSAA's client object followed by `accFocus`. The startup read is skipped when a focus has already joined, as `_setInitialFocus` does (`core.py` 422 to 435).
 
+## The focus after the listener is replaced
+
+A focus that moved while no listener heard was told by no one. So once a listener that replaced another has answered that its registration is made, Core reads the object with the focus again, by the startup's read (`retake`, `machinery/focus/with_focus.rs`). NVDA has one process and no such moment.
+
+- The committed object is kept in silence, with no cut and no new commit: the user has lost nothing. A plain window, which has no identity, is known by its handle.
+- Any other object is said as a focus move.
+- A focus told during the read is newer, so it alone is said. One queued before the read can be older, drawn by a read begun before the listener ended, so the job runs behind it.
+- Where no object is found, such as in a hung window, nothing is said, and the last queued focus is emptied, so the next focus told is said whatever it is on.
+
+A listener's end takes its token out of the last queued focus. The committed focus stays there by its identity, so the new listener's tell of it is a repeat, but one never committed goes, since its read may have ended with the listener.
+
+A UI Automation focus told on an object Core read itself, here, at startup, after a menu or on the desktop's return, is a repeat while it has the keyboard focus, has the committed focus's runtime id and reads the same role and name. The runtime id alone does not tell, since File Explorer gives a new item the id of one it destroyed.
+
 ## Objects no application serves
 
 The desktop window and a ghost are read as NVDA's plain `Window`, with calls to Windows alone, by the focus listener in a slot of its own whose one thread runs only plain reads. Core decides when one is read. So every object NVDA makes is a reader's node, Core holds no copy of facts Windows owns, and no hung application can hold the read. As in NVDA, the read that finds a ghost keeps no watch of the hung window behind it.
@@ -60,6 +73,9 @@ Two outposts are kept started and waiting, and one is given to an application wh
 
 ## Limits
 
+- What else a replaced listener's gap held is not asked for: the names, states and values of MSAA objects, and destroyed windows.
+- The read after a replacement finds the program's focused element, so on a Start menu search result, whose program reports its search box, it says the search box.
+- An item of an MSAA list is known by its place, so one that took a deleted item's place during the gap is not said. One whose focus the new listener hears just before the read is said twice, as NVDA says such an item told twice.
 - The moment an event reaches Core is the listener's pipe's, not NVDA's message loop's.
 - `requestEvents`, Excel's duplicate allowance, the Chromium rule, acceptance's UI Automation rule 13, and the web and app-module overrides of `isPresentableFocusAncestor` and `presentationType` wait for their phases, each a `TODO(port)`.
 - Of NVDA's object properties, only those Verbatim reads are spoken.

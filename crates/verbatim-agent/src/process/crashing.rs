@@ -9,8 +9,8 @@ use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, HANDLE};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Threading::{
     CreateRemoteThread, LPTHREAD_START_ROUTINE, OpenProcess, PROCESS_CREATE_THREAD,
-    PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_OPERATION,
-    PROCESS_VM_READ, PROCESS_VM_WRITE,
+    PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME,
+    PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
 use windows::core::{s, w};
 
@@ -77,6 +77,51 @@ pub fn crash(pid: u32) -> io::Result<KillOutcome> {
     };
     close(handle);
     outcome
+}
+
+/// Suspends every thread process `pid` has, by `ntdll`'s `NtSuspendProcess`,
+/// so that it hears and answers nothing. A thread started in it later, as
+/// [`crash`] starts one, runs. It stays so until it is ended.
+///
+/// # Errors
+///
+/// When the process exists but cannot be opened, or Windows refuses.
+pub fn suspend(pid: u32) -> io::Result<KillOutcome> {
+    // SAFETY: `OpenProcess` fails safely on any pid; a handle it returns
+    // is closed below.
+    let handle = opened(pid, unsafe {
+        OpenProcess(PROCESS_SUSPEND_RESUME, false, pid)
+    })?;
+    let Some(handle) = handle else {
+        return Ok(KillOutcome::AlreadyExited);
+    };
+    let suspended = suspend_process().and_then(|suspend| {
+        // SAFETY: `NtSuspendProcess` takes the handle alone, open with the
+        // access it needs, and gives an `NTSTATUS`.
+        let status = unsafe { suspend(handle) };
+        windows::Win32::Foundation::NTSTATUS(status)
+            .ok()
+            .map_err(io::Error::other)
+    });
+    close(handle);
+    suspended.map(|()| KillOutcome::Terminated)
+}
+
+/// `NtSuspendProcess`.
+type SuspendProcess = unsafe extern "system" fn(HANDLE) -> i32;
+
+/// `ntdll`'s `NtSuspendProcess`.
+fn suspend_process() -> io::Result<SuspendProcess> {
+    // SAFETY: `ntdll` is loaded in every process; the name is a valid
+    // string.
+    let ntdll = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.map_err(io::Error::other)?;
+    // SAFETY: a loaded module and a valid name.
+    let function = unsafe { GetProcAddress(ntdll, s!("NtSuspendProcess")) }
+        .ok_or_else(|| io::Error::other("ntdll exports no NtSuspendProcess"))?;
+    // SAFETY: the function's own signature.
+    Ok(unsafe {
+        std::mem::transmute::<unsafe extern "system" fn() -> isize, SuspendProcess>(function)
+    })
 }
 
 /// What opening process `pid` answered: its handle, `None` when the pid

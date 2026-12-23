@@ -1,7 +1,7 @@
 //! NVDA's `objectWithFocus` (`NVDAObjects/__init__.py` 351 to 368), which the
 //! startup focus and the return to the user's desktop read the focus by, and
-//! the startup focus job, NVDA's `_setInitialFocus` (`core.py` 422 to 435).
-//! Each reads the object alone; its ancestors are read at its job's turn.
+//! the startup focus job, NVDA's `_setInitialFocus` (`core.py` 422 to 435),
+//! and the retake, once a listener is replaced. Each reads the object alone; its ancestors are read at its job's turn.
 
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Backend, WindowHandle};
@@ -9,11 +9,12 @@ use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
 use verbatim_protocol::peer::step::Found;
 
-use super::{Thing, Unforced, unforced, window_api};
+use super::{Job, Thing, Unforced, unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
-use crate::machinery::queue::last_focus::{CaretTarget, QueuedObject};
+use crate::machinery::queue::Jobs;
+use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 
@@ -59,6 +60,45 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
         }
     }
     cx.queue_focus(queued, object.node);
+    Ok(())
+}
+
+/// The focus read again once a listener that replaced another is registered,
+/// since a focus that moved while none heard was told by no one (ADR 0003,
+/// "Limits"). The committed object is kept in silence (ADR 0001, "One ordered focus
+/// queue"),
+/// and any other is queued as a focus. A focus told during the read is newer and
+/// wins. One queued before it can be older, drawn by a read begun before the
+/// listener ended, so this runs behind it.
+pub(super) async fn retake(mut cx: Cx) -> Result<(), GaveUp> {
+    if cx.queued(Jobs::focus_waits) {
+        cx.queue(Job::retake());
+        return Ok(());
+    }
+    let read = object_with_focus(&mut cx).await;
+    if cx.queued(Jobs::focus_waits) {
+        cx.note(Decision::Skipped);
+        return Ok(());
+    }
+    match read {
+        Ok((object, queued, _)) => {
+            if cx.with(false, |shared| shared.core.focus.is_object(&object)) {
+                cx.with(false, |shared| {
+                    LastQueuedFocus::retaken(&mut shared.core, Some(queued));
+                });
+                cx.note(Decision::Repeat);
+            } else {
+                cx.queue_focus(queued, object.node);
+            }
+        }
+        // Where the focus is now is not known, so no later one repeats it.
+        Err(none) => {
+            cx.with(false, |shared| {
+                LastQueuedFocus::retaken(&mut shared.core, None);
+            });
+            cx.note(Decision::NoObject(none));
+        }
+    }
     Ok(())
 }
 

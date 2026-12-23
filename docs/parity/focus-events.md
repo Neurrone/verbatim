@@ -35,7 +35,10 @@ Verbatim, in the rewrite's Core: makes the same tests, but queues the document's
 
 NVDA reads the object with the focus itself at startup, 50 ms after a menu's end that no focus followed, and 200 ms after a return to the user's desktop, and makes it the last queued focus. When that object is a UI Automation element and a focus is told on it, NVDA drops that focus if the last queued focus's element is the same and still has the keyboard focus (`UIAHandler/__init__.py` 902 to 922). So an "OK" button told as the focus during the read, found by it, and told once more after it is said twice. Told only after it, it is said once.
 
-Verbatim, in the rewrite's Core: holds the runtime id of the object it read, but not whether that element still has the keyboard focus, since the listener, which checks focus events, holds no element of it. It takes the first focus told on it after the read as new, and a later one as a repeat. It says "OK button" three times in the first case and twice in the second, each time cutting the one before. **Approved** (Dickson, 2026-12-17).
+Verbatim, in the rewrite's Core: the listener, which checks focus events, holds no element of the object Core read, so nothing answers whether that one still has the keyboard focus. Core drops the focus told when it has the keyboard focus and the object's runtime id, and the object is by then committed with the same role and name. The names are compared because File Explorer gives a new item the runtime id of one it destroyed ([the experiment](../../experiments/file-explorer-reuses-a-destroyed-items-runtime-id/readme.md)); NVDA's read of the destroyed element fails, so it says the new one. In both cases above Verbatim says "OK button" as often as NVDA. What differs, **Pending** (Claude, 2026-12-23):
+
+- The focus is told after the object is read but before it is said, or its name or role changed since: Verbatim says it again, cutting the first, where NVDA says it once.
+- A new element takes the runtime id, role and name of the object read, with no focus told in between: Verbatim says nothing, where NVDA says it.
 
 ### While a focus is pending
 
