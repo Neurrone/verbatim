@@ -79,7 +79,7 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
         let place = |id: u64| handed.iter().rposition(|said| said.id == id);
         if let Kind::Synth(Synth::Command(command)) = &line.kind {
             let command = serde_json::from_str::<Value>(command.text()).unwrap_or_default();
-            let Some(speak) = command.get("Speak") else {
+            let Some(speak) = command.pointer("/Speak/sequence") else {
                 continue;
             };
             commands = true;

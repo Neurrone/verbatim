@@ -316,22 +316,8 @@ impl Synth {
     }
 }
 
-impl FromHost {
-    /// The part it is about.
-    const fn part(&self) -> Option<OutputGeneration> {
-        match self {
-            Self::FirstAudio(part, _)
-            | Self::Pcm(part, _)
-            | Self::Mark(part, _)
-            | Self::Done(part)
-            | Self::Failed(part, _) => Some(*part),
-            Self::Ready(_) | Self::Unavailable(_) | Self::SettingApplied { .. } => None,
-        }
-    }
-
-    fn out_of_turn(&self) -> String {
-        format!("it sent {self:?} out of turn")
-    }
+fn out_of_turn(frame: &FromHost) -> String {
+    format!("it sent {frame:?} out of turn")
 }
 
 impl State {
@@ -662,7 +648,7 @@ impl Step<'_> {
     fn take_frame(&mut self, message: usize, frame: FromHost) -> Result<(), String> {
         let up = self.state.synth.up_mut();
         let Some(owed) = up.and_then(|up| up.owed().next().cloned()) else {
-            return Err(frame.out_of_turn());
+            return Err(out_of_turn(&frame));
         };
         match (owed, frame) {
             (Owed::Ready, FromHost::Ready(description)) => self.ready(description),
@@ -684,7 +670,7 @@ impl Step<'_> {
             ) if frame.part() == Some(generation) => {
                 self.feed(generation, leading, message, frame);
             }
-            (_, frame) => return Err(frame.out_of_turn()),
+            (_, frame) => return Err(out_of_turn(&frame)),
         }
         Ok(())
     }

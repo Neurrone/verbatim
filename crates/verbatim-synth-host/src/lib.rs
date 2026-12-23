@@ -60,9 +60,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
 
-use verbatim_audio::PcmFormat;
+use verbatim_audio::{OutputGeneration, PcmFormat};
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::UtteranceId;
+use verbatim_model::synth::Values;
 use verbatim_process::clock::now_us;
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::transport::{EventReader, EventWriter, Taken, put_frame, put_frame_with_raw};
@@ -133,10 +133,9 @@ pub fn serve(
         };
         let reply = match command {
             Command::Skip(utterance) => FromHost::Done(utterance),
-            Command::Speak(sequence, received) => {
-                let utterance = sequence.utterance;
+            Command::Speak(utterance, sequence, received) => {
                 let result = log::under(SpanKind::Synthesis, sequence.trace_id, || {
-                    speak(&host, driver.as_mut(), &sequence, received)
+                    speak(&host, driver.as_mut(), (utterance, &sequence), received)
                 });
                 if host.broken.get() {
                     return ExitCode::FAILURE;
@@ -146,12 +145,13 @@ pub fn serve(
                     Err(error) => FromHost::Failed(utterance, error.to_string()),
                 }
             }
-            Command::SetSetting(id, value) => FromHost::SettingApplied(
-                driver
-                    .set_setting(&id, value)
-                    .err()
-                    .map(|error| error.to_string()),
-            ),
+            Command::SetSetting(id, value) => {
+                let refused = driver.set_setting(&id, value).err();
+                FromHost::SettingApplied {
+                    refused: refused.map(|error| error.to_string()),
+                    values: values(driver.as_ref()),
+                }
+            }
         };
         if !host.send(&[&reply]) {
             return ExitCode::FAILURE;
@@ -170,14 +170,14 @@ pub fn serve(
 fn speak(
     host: &Host,
     driver: &mut dyn SynthDriver,
-    sequence: &SpeechSequence,
+    (utterance, sequence): (OutputGeneration, &SpeechSequence),
     received: Received,
 ) -> Result<(), SynthError> {
     log::debug!(Category::Synthesizers, stage = "host request");
-    host.commands.borrow_mut().begin(sequence.utterance);
+    host.commands.borrow_mut().begin(utterance);
     let mut sink = PipeSink {
         host,
-        utterance: sequence.utterance,
+        utterance,
         audio: false,
         received,
     };
@@ -189,18 +189,19 @@ fn speak(
 /// What the host's synthesizer is, for Core.
 fn describe(driver: &dyn SynthDriver) -> HostDescription {
     HostDescription {
-        places_marks: driver.places_marks(),
-        changes_pitch: driver.changes_pitch(),
         settings: driver.supported_settings(),
-        values: driver
-            .supported_settings()
-            .iter()
-            .filter_map(|descriptor| {
-                let id = descriptor.id().clone();
-                driver.setting(&id).map(|value| (id, value))
-            })
-            .collect(),
+        values: values(driver),
     }
+}
+
+/// The value of each setting `driver` has.
+fn values(driver: &dyn SynthDriver) -> Values {
+    let settings = driver.supported_settings();
+    let values = settings.iter().filter_map(|descriptor| {
+        let id = descriptor.id().clone();
+        driver.setting(&id).map(|value| (id, value))
+    });
+    values.collect()
 }
 
 /// The transport's framing, appending each frame to one buffer.
@@ -285,7 +286,7 @@ impl Host {
     fn send_pcm(
         &self,
         first: Option<&FromHost>,
-        utterance: UtteranceId,
+        utterance: OutputGeneration,
         format: PcmFormat,
         samples: &[i16],
     ) -> bool {
@@ -365,10 +366,10 @@ impl Received {
 /// A command waiting its turn.
 enum Command {
     /// Speak this, taken in at this time.
-    Speak(SpeechSequence, Received),
+    Speak(OutputGeneration, SpeechSequence, Received),
     /// This utterance was cancelled before its turn: it is answered with
     /// `Done`, unspoken.
-    Skip(UtteranceId),
+    Skip(OutputGeneration),
     /// Change this setting.
     SetSetting(SettingId, SettingValue),
 }
@@ -379,7 +380,7 @@ struct Commands {
     reader: EventReader,
     waiting: VecDeque<Command>,
     /// The utterance being spoken.
-    current: Option<UtteranceId>,
+    current: Option<OutputGeneration>,
     /// Its cancel has been read.
     cancelled: bool,
     /// The waker its driver registered ([`SynthSink::on_cancel`]).
@@ -415,13 +416,16 @@ impl Commands {
                         // One still waiting is skipped; one already ended
                         // needs nothing.
                         if let Some(command) = waiting.iter_mut().find(|command| {
-                            matches!(command, Command::Speak(sequence, _) if sequence.utterance == utterance)
+                            matches!(command, Command::Speak(waits, ..) if *waits == utterance)
                         }) {
                             *command = Command::Skip(utterance);
                         }
                     }
-                    ToHost::Speak(sequence) => {
-                        waiting.push_back(Command::Speak(sequence, Received::now()));
+                    ToHost::Speak {
+                        generation,
+                        sequence,
+                    } => {
+                        waiting.push_back(Command::Speak(generation, sequence, Received::now()));
                     }
                     ToHost::SetSetting { id, value } => {
                         waiting.push_back(Command::SetSetting(id, value));
@@ -471,7 +475,7 @@ impl Commands {
         }
     }
 
-    fn begin(&mut self, utterance: UtteranceId) {
+    fn begin(&mut self, utterance: OutputGeneration) {
         self.current = Some(utterance);
         self.cancelled = false;
         self.wake = None;
@@ -494,7 +498,7 @@ impl Commands {
 struct PipeSink<'a> {
     host: &'a Host,
     /// The utterance being spoken.
-    utterance: UtteranceId,
+    utterance: OutputGeneration,
     /// The driver has given audio, for the stage log.
     audio: bool,
     /// When the request was read, for the first audio's timing.

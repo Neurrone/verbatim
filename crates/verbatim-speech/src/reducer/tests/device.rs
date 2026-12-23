@@ -98,7 +98,7 @@ fn a_read_of_marks_alone_fits_what_is_kept_free() {
     }
 
     const PIPE_BUFFER: usize = 4_096;
-    let mark = hosting::FromHost::Mark(UtteranceId(0), IndexMark::Speech(SpeechMark(0)));
+    let mark = hosting::FromHost::Mark(OutputGeneration(0), IndexMark::Speech(SpeechMark(0)));
     let mut bodies = Bodies(Vec::new());
     hosting::put_from_host(&mark, &mut bodies).unwrap();
     let frame = "Content-Length: 1\r\n\r\n".len() + bodies.0.len();

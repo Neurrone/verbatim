@@ -19,6 +19,7 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
 use verbatim_speech::hosting::ToHost;
+use verbatim_speech::reducer::OutputGeneration;
 use verbatim_speech::reducer::Say;
 use verbatim_speech::{
     ActiveTheme, CoreCommand, IndexMark, Renderer, SpeechFault, SpeechItem, SpeechSequence,
@@ -98,15 +99,18 @@ fn log_lacking(steps: &[Step], count: usize) -> Vec<String> {
                 let _ = memory.recorder.send(Route::ToSpeech, content);
             }
             Given(id, place) => {
-                let given = ToHost::Speak(SpeechSequence {
-                    utterance: UtteranceId(id),
-                    trace_id: trace,
-                    language: None,
-                    items: vec![
-                        SpeechItem::Mark(IndexMark::Sound(place)),
-                        SpeechItem::Text(WORDS.to_owned()),
-                    ],
-                });
+                let given = ToHost::Speak {
+                    generation: OutputGeneration(1),
+                    sequence: SpeechSequence {
+                        utterance: UtteranceId(id),
+                        trace_id: trace,
+                        language: None,
+                        items: vec![
+                            SpeechItem::Mark(IndexMark::Sound(place)),
+                            SpeechItem::Text(WORDS.to_owned()),
+                        ],
+                    },
+                };
                 lines.observe(|| Json::of(&given).map(|it| Observed::Synth(Synth::Command(it))));
             }
             Was(what, id) => lines

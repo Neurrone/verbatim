@@ -11,33 +11,35 @@
 //! as little-endian `i16`s, the body giving their place there, since a
 //! synthesizer streams far more of them than of anything else.
 //!
-//! Cancellation names the utterance it cancels, so a cancel that crosses
-//! the utterance's own ending on the pipe can never cancel the next one;
-//! and everything the host says about an utterance names it, so Core can
-//! ask for the next utterance right behind a cancel and drop the cancelled
-//! one's last frames as they come.
+//! What is spoken is a part, named by its [`OutputGeneration`]: a cancel
+//! names the part it cancels, so one that crosses the part's own ending on
+//! the pipe can never cancel the next one; and everything the host says
+//! about a part names it, so Core can ask for the next right behind a cancel
+//! and drop the cancelled one's last frames as they come.
 
 use std::io;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use verbatim_audio::PcmFormat;
-use verbatim_model::UtteranceId;
+use verbatim_audio::{OutputGeneration, PcmFormat};
 
 use crate::driver::{IndexMark, SpeechSequence};
-use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue};
+use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue, Values};
 
 /// A message from Core to a synthesizer host.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ToHost {
-    /// Speak this sequence; the host answers with PCM and marks, then
-    /// [`FromHost::Done`] or [`FromHost::Failed`], each naming its
-    /// utterance.
-    Speak(SpeechSequence),
-    /// Stop speaking this utterance as soon as possible; it still ends with
-    /// [`FromHost::Done`]. A cancel of an utterance already ended does
-    /// nothing.
-    Cancel(UtteranceId),
+    /// Speak this part; the host answers with PCM and marks, then
+    /// [`FromHost::Done`] or [`FromHost::Failed`], each naming the part.
+    Speak {
+        /// The part.
+        generation: OutputGeneration,
+        /// What it says, each sound the mark of its place.
+        sequence: SpeechSequence,
+    },
+    /// Stop speaking this part as soon as possible; it still ends as it
+    /// would. A cancel of a part already ended does nothing.
+    Cancel(OutputGeneration),
     /// Change one setting; the host answers with
     /// [`FromHost::SettingApplied`].
     SetSetting {
@@ -51,64 +53,85 @@ pub enum ToHost {
 /// What a host's synthesizer is, sent once when it is ready.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostDescription {
-    /// Whether it places index marks itself
-    /// ([`SynthDriver::places_marks`](crate::SynthDriver::places_marks)).
-    pub places_marks: bool,
-    /// Whether it speaks pitch changes itself
-    /// ([`SynthDriver::changes_pitch`](crate::SynthDriver::changes_pitch)).
-    pub changes_pitch: bool,
     /// Its settings, in display order.
     pub settings: Vec<SettingDescriptor>,
     /// Their current values.
-    pub values: Vec<(SettingId, SettingValue)>,
+    pub values: Values,
 }
 
-/// A message from a synthesizer host to Core. Everything said about an
-/// utterance names it, so Core can tell a cancelled utterance's last
-/// frames, still on their way when the next utterance is asked for, from
-/// the next utterance's, and drop them unread.
+/// The audio of a [`FromHost::Pcm`] as its frame carries it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FromHost {
+pub struct Samples {
+    /// Their format.
+    pub format: PcmFormat,
+    /// Interleaved.
+    pub samples: Vec<i16>,
+}
+
+/// A message from a synthesizer host to Core. Everything said about a part
+/// names it, so Core can tell a cancelled part's last frames, still on their
+/// way when the next is asked for, from the next one's. `Audio` is what is
+/// held of a chunk: its samples, or, as the reducer takes it, its measure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FromHost<Audio = Samples> {
     /// The synthesizer started; the first message a host sends.
     Ready(HostDescription),
     /// The synthesizer could not start; the host exits after sending it.
     Unavailable(String),
-    /// Sent just before an utterance's first audio: when the host took in
-    /// its request and when it wrote this, and how long its synthesizer
-    /// took to the first chunk, for the latency ledger.
-    FirstAudio(UtteranceId, HostTiming),
-    /// Audio of an utterance.
-    Pcm(UtteranceId, PcmFormat, Vec<i16>),
-    /// The utterance's audio sent so far reaches this mark.
-    Mark(UtteranceId, IndexMark),
-    /// The utterance's synthesis ended, completely or because it was
-    /// cancelled.
-    Done(UtteranceId),
-    /// The utterance's synthesis failed.
-    Failed(UtteranceId, String),
-    /// The answer to [`ToHost::SetSetting`]: `None`, or why it was refused.
-    SettingApplied(Option<String>),
+    /// Sent just before a part's first audio: when the host took in its
+    /// request and when it wrote this, and how long its synthesizer took to
+    /// the first chunk, for the latency records.
+    FirstAudio(OutputGeneration, HostTiming),
+    /// Audio of a part.
+    Pcm(OutputGeneration, Audio),
+    /// The part's audio sent so far reaches this mark.
+    Mark(OutputGeneration, IndexMark),
+    /// The part's synthesis ended, completely or because it was cancelled.
+    Done(OutputGeneration),
+    /// The part's synthesis failed.
+    Failed(OutputGeneration, String),
+    /// The answer to [`ToHost::SetSetting`].
+    SettingApplied {
+        /// Why it was refused, if it was.
+        refused: Option<String>,
+        /// Every value the host now runs.
+        values: Values,
+    },
 }
 
-impl FromHost {
-    /// The utterance the message is about; `None` for `Ready`,
-    /// `Unavailable` and `SettingApplied`.
-    #[must_use]
-    pub fn utterance(&self) -> Option<UtteranceId> {
+impl<Audio> FromHost<Audio> {
+    /// The part the message is about; `None` for `Ready`, `Unavailable` and
+    /// `SettingApplied`.
+    pub const fn part(&self) -> Option<OutputGeneration> {
         match self {
-            Self::FirstAudio(utterance, _)
-            | Self::Pcm(utterance, _, _)
-            | Self::Mark(utterance, _)
-            | Self::Done(utterance)
-            | Self::Failed(utterance, _) => Some(*utterance),
-            Self::Ready(_) | Self::Unavailable(_) | Self::SettingApplied(_) => None,
+            Self::FirstAudio(part, _)
+            | Self::Pcm(part, _)
+            | Self::Mark(part, _)
+            | Self::Done(part)
+            | Self::Failed(part, _) => Some(*part),
+            Self::Ready(_) | Self::Unavailable(_) | Self::SettingApplied { .. } => None,
         }
     }
 
-    /// Whether the message ends its utterance: `Done` or `Failed`.
-    #[must_use]
-    pub fn ends_utterance(&self) -> bool {
+    /// Whether the message ends its part: `Done` or `Failed`.
+    pub const fn ends_part(&self) -> bool {
         matches!(self, Self::Done(_) | Self::Failed(..))
+    }
+
+    /// The message with `hold` of its audio in the audio's place.
+    pub fn map_audio<Held>(self, hold: impl FnOnce(Audio) -> Held) -> FromHost<Held> {
+        match self {
+            Self::Ready(description) => FromHost::Ready(description),
+            Self::Unavailable(why) => FromHost::Unavailable(why),
+            Self::FirstAudio(part, timing) => FromHost::FirstAudio(part, timing),
+            Self::Pcm(part, audio) => FromHost::Pcm(part, hold(audio)),
+            Self::Mark(part, mark) => FromHost::Mark(part, mark),
+            Self::Done(part) => FromHost::Done(part),
+            Self::Failed(part, why) => FromHost::Failed(part, why),
+            Self::SettingApplied { refused, values } => {
+                FromHost::SettingApplied { refused, values }
+            }
+        }
     }
 }
 
@@ -134,10 +157,10 @@ pub struct HostTiming {
 #[derive(Serialize, Deserialize)]
 enum Wire {
     Ready(HostDescription),
-    FirstAudio(UtteranceId, HostTiming),
+    FirstAudio(OutputGeneration, HostTiming),
     Unavailable(String),
     Pcm {
-        utterance: UtteranceId,
+        generation: OutputGeneration,
         /// Parsed at the decode: a frame naming no rate or no channels is
         /// malformed.
         sample_rate: std::num::NonZeroU32,
@@ -146,10 +169,13 @@ enum Wire {
         /// many bytes they take: always the whole section.
         samples: (usize, usize),
     },
-    Mark(UtteranceId, IndexMark),
-    Done(UtteranceId),
-    Failed(UtteranceId, String),
-    SettingApplied(Option<String>),
+    Mark(OutputGeneration, IndexMark),
+    Done(OutputGeneration),
+    Failed(OutputGeneration, String),
+    SettingApplied {
+        refused: Option<String>,
+        values: Values,
+    },
 }
 
 /// The ids of the synthesizers a synthesizer host can run, shared by Core,
@@ -209,23 +235,26 @@ pub trait Framing {
 /// Returns the encoding's error, or `frame`'s.
 pub fn put_from_host(message: &FromHost, frame: &mut impl Framing) -> io::Result<()> {
     let wire = match message {
-        FromHost::Pcm(utterance, format, samples) => {
-            return put_pcm(*utterance, *format, samples, frame);
+        FromHost::Pcm(generation, Samples { format, samples }) => {
+            return put_pcm(*generation, *format, samples, frame);
         }
         FromHost::Ready(description) => Wire::Ready(description.clone()),
-        FromHost::FirstAudio(utterance, timing) => Wire::FirstAudio(*utterance, *timing),
+        FromHost::FirstAudio(generation, timing) => Wire::FirstAudio(*generation, *timing),
         FromHost::Unavailable(reason) => Wire::Unavailable(reason.clone()),
-        FromHost::Mark(utterance, mark) => Wire::Mark(*utterance, *mark),
-        FromHost::Done(utterance) => Wire::Done(*utterance),
-        FromHost::Failed(utterance, reason) => Wire::Failed(*utterance, reason.clone()),
-        FromHost::SettingApplied(refusal) => Wire::SettingApplied(refusal.clone()),
+        FromHost::Mark(generation, mark) => Wire::Mark(*generation, *mark),
+        FromHost::Done(generation) => Wire::Done(*generation),
+        FromHost::Failed(generation, reason) => Wire::Failed(*generation, reason.clone()),
+        FromHost::SettingApplied { refused, values } => Wire::SettingApplied {
+            refused: refused.clone(),
+            values: values.clone(),
+        },
     };
     frame.body(|body| serde_json::to_writer(body, &wire).map_err(io::Error::other))
 }
 
-/// Appends the frame of [`FromHost::Pcm`] for `utterance`'s `samples`
+/// Appends the frame of [`FromHost::Pcm`] for the part `generation`'s `samples`
 /// through `frame`, as [`put_from_host`] does, without copying the samples
-/// into a message first: a body giving the utterance, the format, and the
+/// into a message first: a body giving the part, the format, and the
 /// samples' place in the raw section, then the samples as the raw section,
 /// little-endian `i16`s, copied once.
 ///
@@ -233,13 +262,13 @@ pub fn put_from_host(message: &FromHost, frame: &mut impl Framing) -> io::Result
 ///
 /// Returns the encoding's error, or `frame`'s.
 pub fn put_pcm(
-    utterance: UtteranceId,
+    generation: OutputGeneration,
     format: PcmFormat,
     samples: &[i16],
     frame: &mut impl Framing,
 ) -> io::Result<()> {
     let wire = Wire::Pcm {
-        utterance,
+        generation,
         sample_rate: format.sample_rate,
         channels: format.channels,
         samples: (0, size_of_val(samples)),
@@ -267,7 +296,7 @@ pub fn put_pcm(
 pub fn decode_from_host(body: &[u8], raw: Option<&[u8]>) -> io::Result<FromHost> {
     let message = match parse_json::<Wire>(body)? {
         Wire::Pcm {
-            utterance,
+            generation,
             sample_rate,
             channels,
             samples,
@@ -276,15 +305,16 @@ pub fn decode_from_host(body: &[u8], raw: Option<&[u8]>) -> io::Result<FromHost>
                 sample_rate,
                 channels,
             };
-            return Ok(FromHost::Pcm(utterance, format, pcm_samples(samples, raw)?));
+            let samples = pcm_samples(samples, raw)?;
+            return Ok(FromHost::Pcm(generation, Samples { format, samples }));
         }
         Wire::Ready(description) => FromHost::Ready(description),
-        Wire::FirstAudio(utterance, timing) => FromHost::FirstAudio(utterance, timing),
+        Wire::FirstAudio(generation, timing) => FromHost::FirstAudio(generation, timing),
         Wire::Unavailable(reason) => FromHost::Unavailable(reason),
-        Wire::Mark(utterance, mark) => FromHost::Mark(utterance, mark),
-        Wire::Done(utterance) => FromHost::Done(utterance),
-        Wire::Failed(utterance, reason) => FromHost::Failed(utterance, reason),
-        Wire::SettingApplied(refusal) => FromHost::SettingApplied(refusal),
+        Wire::Mark(generation, mark) => FromHost::Mark(generation, mark),
+        Wire::Done(generation) => FromHost::Done(generation),
+        Wire::Failed(generation, reason) => FromHost::Failed(generation, reason),
+        Wire::SettingApplied { refused, values } => FromHost::SettingApplied { refused, values },
     };
     if raw.is_some() {
         return Err(invalid(
@@ -324,7 +354,7 @@ fn invalid(detail: &str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use std::num::{NonZeroU32, NonZeroU64};
-    use verbatim_model::{Origin, SpeechMark, TraceId};
+    use verbatim_model::{Origin, SpeechMark, TraceId, UtteranceId};
 
     use super::*;
 
@@ -335,16 +365,19 @@ mod tests {
     #[test]
     fn every_message_survives_encoding_and_decoding() {
         let to_host = vec![
-            ToHost::Speak(SpeechSequence {
-                utterance: UtteranceId(3),
-                trace_id: TRACE,
-                language: Some("en".to_owned()),
-                items: vec![
-                    SpeechItem::Text("one".to_owned()),
-                    SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
-                ],
-            }),
-            ToHost::Cancel(UtteranceId(3)),
+            ToHost::Speak {
+                generation: OutputGeneration(3),
+                sequence: SpeechSequence {
+                    utterance: UtteranceId(9),
+                    trace_id: TRACE,
+                    language: Some("en".to_owned()),
+                    items: vec![
+                        SpeechItem::Text("one".to_owned()),
+                        SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
+                    ],
+                },
+            },
+            ToHost::Cancel(OutputGeneration(3)),
             ToHost::SetSetting {
                 id: SettingId::new("rate"),
                 value: SettingValue::Number(70),
@@ -352,28 +385,31 @@ mod tests {
         ];
         let from_host = vec![
             FromHost::Ready(HostDescription {
-                places_marks: true,
-                changes_pitch: false,
                 settings: vec![SettingDescriptor::standard_numeric("rate", "setting-rate")],
                 values: vec![(SettingId::new("rate"), SettingValue::Number(50))],
             }),
             FromHost::Pcm(
-                UtteranceId(u64::MAX - 1),
-                PcmFormat::parse(22_050, 1).expect("a usable format"),
-                vec![1, -2, i16::MAX, i16::MIN],
+                OutputGeneration(u32::MAX - 1),
+                Samples {
+                    format: PcmFormat::parse(22_050, 1).expect("a usable format"),
+                    samples: vec![1, -2, i16::MAX, i16::MIN],
+                },
             ),
             FromHost::FirstAudio(
-                UtteranceId(3),
+                OutputGeneration(3),
                 HostTiming {
                     received_at_us: 1_000,
                     first_chunk_us: 2_500,
                     sent_at_us: 3_600,
                 },
             ),
-            FromHost::Mark(UtteranceId(3), IndexMark::Speech(SpeechMark(1))),
-            FromHost::Done(UtteranceId(3)),
-            FromHost::Failed(UtteranceId(4), "no".to_owned()),
-            FromHost::SettingApplied(Some("out of range".to_owned())),
+            FromHost::Mark(OutputGeneration(3), IndexMark::Speech(SpeechMark(1))),
+            FromHost::Done(OutputGeneration(3)),
+            FromHost::Failed(OutputGeneration(4), "no".to_owned()),
+            FromHost::SettingApplied {
+                refused: Some("out of range".to_owned()),
+                values: vec![(SettingId::new("rate"), SettingValue::Number(50))],
+            },
             FromHost::Unavailable("missing".to_owned()),
         ];
 
@@ -421,10 +457,10 @@ mod tests {
     fn a_pcm_frames_body_names_its_samples_place_and_they_follow_as_little_endian() {
         let mut frame = Parts::default();
         let format = PcmFormat::parse(22_050, 1).expect("a usable format");
-        put_pcm(UtteranceId(7), format, &[1, -2], &mut frame).unwrap();
+        put_pcm(OutputGeneration(7), format, &[1, -2], &mut frame).unwrap();
         assert_eq!(
             String::from_utf8(frame.body).unwrap(),
-            r#"{"Pcm":{"utterance":7,"sample_rate":22050,"channels":1,"samples":[0,4]}}"#
+            r#"{"Pcm":{"generation":7,"sample_rate":22050,"channels":1,"samples":[0,4]}}"#
         );
         assert_eq!(frame.raw, Some(vec![1, 0, 0xFE, 0xFF]));
     }
@@ -433,7 +469,7 @@ mod tests {
     fn a_malformed_pcm_frame_is_refused() {
         let pcm = |samples: &str| {
             format!(
-                r#"{{"Pcm":{{"utterance":1,"sample_rate":22050,"channels":1,"samples":{samples}}}}}"#
+                r#"{{"Pcm":{{"generation":1,"sample_rate":22050,"channels":1,"samples":{samples}}}}}"#
             )
         };
         let done = br#"{"Done":1}"#;

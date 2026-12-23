@@ -14,12 +14,11 @@ use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::latency::LatencyRecord;
 use verbatim_protocol::peer::{RequestNumber, Time};
 
-use crate::driver::{IndexMark, SoundCue, SpeechSequence};
-use crate::hosting::HostTiming;
+use crate::driver::SoundCue;
+use crate::hosting::{self, Samples};
+pub use crate::hosting::{HostDescription, ToHost};
 use crate::render::Handed;
-use verbatim_model::synth::{
-    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted,
-};
+use verbatim_model::synth::{RunningSynth, SettingId, SynthId, Unstarted, Wanted};
 
 /// The number of a host the reducer asked for, never reused. Its process is
 /// Core's shell's, its pipe the reducer's shell's.
@@ -189,65 +188,9 @@ pub enum ToHosts {
     },
 }
 
-/// A message to a host. [`hosting`](crate::hosting) has today's, keyed by the
-/// utterance.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ToHost {
-    /// Speak this part. The host answers with its audio and marks, then
-    /// [`FromHost::Done`] or [`FromHost::Failed`].
-    Speak {
-        /// The part.
-        generation: OutputGeneration,
-        /// What it says, each sound the mark of its place.
-        sequence: SpeechSequence,
-    },
-    /// Stop speaking this part, which still ends as it would.
-    Cancel(OutputGeneration),
-    /// Change a setting. The host answers with
-    /// [`FromHost::SettingApplied`].
-    SetSetting {
-        /// The setting.
-        id: SettingId,
-        /// Its new value.
-        value: SettingValue,
-    },
-}
-
-/// What a host's synthesizer is.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HostDescription {
-    /// Its settings, in display order.
-    pub settings: Vec<SettingDescriptor>,
-    /// Their values.
-    pub values: Values,
-}
-
 /// A host's message as the reducer takes it: audio by its measure alone, its
 /// samples staying with the reducer's shell.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FromHost {
-    /// The synthesizer started; the first message a host sends.
-    Ready(HostDescription),
-    /// The synthesizer could not start.
-    Unavailable(String),
-    /// Sent just before a part's first audio.
-    FirstAudio(OutputGeneration, HostTiming),
-    /// Audio of a part.
-    Pcm(OutputGeneration, Chunk),
-    /// A part's audio sent so far reaches this mark.
-    Mark(OutputGeneration, IndexMark),
-    /// A part's synthesis ended, completely or because it was cancelled.
-    Done(OutputGeneration),
-    /// A part's synthesis failed.
-    Failed(OutputGeneration, String),
-    /// The answer to [`ToHost::SetSetting`].
-    SettingApplied {
-        /// Why it was refused, if it was.
-        refused: Option<String>,
-        /// Every value the host now runs.
-        values: Values,
-    },
-}
+pub type FromHost = hosting::FromHost<Chunk>;
 
 /// The measure of a chunk of audio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -259,6 +202,21 @@ pub struct Chunk {
     /// How many of them, from its start, are silence
     /// ([`quiet_frames`](crate::quiet_frames)).
     pub quiet: u32,
+}
+
+impl Chunk {
+    /// The measure of `audio`.
+    #[must_use]
+    pub fn of(audio: &Samples) -> Self {
+        let channels = usize::from(audio.format.channels.get()).max(1);
+        let frames = u32::try_from(audio.samples.len() / channels).unwrap_or(u32::MAX);
+        let quiet = crate::quiet_frames(audio.format, &audio.samples);
+        Self {
+            sample_rate: audio.format.sample_rate,
+            frames,
+            quiet: u32::try_from(quiet).unwrap_or(u32::MAX),
+        }
+    }
 }
 
 /// A record of the audio thread's lane.

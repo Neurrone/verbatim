@@ -88,7 +88,7 @@ use verbatim_recording::hash::fnv1a;
 use verbatim_recording::line::{Json, Recorded, Synth};
 use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
-use verbatim_model::UtteranceId;
+use verbatim_audio::OutputGeneration;
 use verbatim_process::clock::now_us;
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::log::ProcessName;
@@ -96,7 +96,7 @@ use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{EventReader, EventWriter, Taken, put_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained};
 use verbatim_speech::hosting::{
-    FromHost, HostDescription, HostTiming, ToHost, decode_from_host, encode_to_host,
+    FromHost, HostDescription, HostTiming, Samples, ToHost, decode_from_host, encode_to_host,
 };
 use verbatim_speech::{
     SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
@@ -137,7 +137,9 @@ struct Host {
     ended: Option<String>,
     /// Utterances cancelled whose `Done` or `Failed` has not been read:
     /// every frame of theirs is dropped as it is read.
-    draining: VecDeque<UtteranceId>,
+    draining: VecDeque<OutputGeneration>,
+    /// The number of the next utterance asked of it.
+    next: OutputGeneration,
     /// Since when the host has owed a message and sent none: the latest of
     /// the last frame read from it, the sink handing back after the last
     /// message relayed, and the request written while it owed nothing. It
@@ -425,6 +427,7 @@ impl Host {
             read: VecDeque::new(),
             ended: None,
             draining: VecDeque::new(),
+            next: OutputGeneration(1),
             silent_since: Instant::now(),
             contained,
             lines: Carrier::of(recorder),
@@ -492,7 +495,7 @@ impl Host {
 
     /// Cancels `utterance`, whose `Speak` was written, and notes it as
     /// draining.
-    fn cancel(&mut self, utterance: UtteranceId) -> Result<(), Lost> {
+    fn cancel(&mut self, utterance: OutputGeneration) -> Result<(), Lost> {
         self.send(&ToHost::Cancel(utterance), None)?;
         self.draining.push_back(utterance);
         Ok(())
@@ -542,10 +545,10 @@ impl Host {
     fn next(&mut self, cancel: Option<&Event>, give_up_at: Option<Instant>) -> Result<Next, Lost> {
         loop {
             while let Some(message) = self.read.pop_front() {
-                if let Some(utterance) = message.utterance()
+                if let Some(utterance) = message.part()
                     && let Some(at) = self.draining.iter().position(|d| *d == utterance)
                 {
-                    if message.ends_utterance() {
+                    if message.ends_part() {
                         self.draining.remove(at);
                     }
                     continue;
@@ -586,12 +589,12 @@ impl Host {
         loop {
             if let Some(message) = self.read.front() {
                 let draining = message
-                    .utterance()
+                    .part()
                     .and_then(|utterance| self.draining.iter().position(|d| *d == utterance));
                 let Some(at) = draining else {
                     return Err(Lost::OutOfTurn(format!("{message:?}")));
                 };
-                if message.ends_utterance() {
+                if message.ends_part() {
                     self.draining.remove(at);
                 }
                 self.read.pop_front();
@@ -624,10 +627,11 @@ impl Host {
             .send(&change, give_up_at)
             .and_then(|_| self.next(None, give_up_at));
         match answer {
-            Ok(Next::Message(FromHost::SettingApplied(None))) => Ok(()),
-            Ok(Next::Message(FromHost::SettingApplied(Some(refusal)))) => {
-                Err(SynthError::Setting(refusal))
-            }
+            Ok(Next::Message(FromHost::SettingApplied { refused: None, .. })) => Ok(()),
+            Ok(Next::Message(FromHost::SettingApplied {
+                refused: Some(refusal),
+                ..
+            })) => Err(SynthError::Setting(refusal)),
             Ok(Next::Message(message)) => Err(SynthError::Synthesis(format!(
                 "the synthesizer host answered a setting with {message:?}"
             ))),
@@ -679,11 +683,11 @@ impl SynthDriver for HostedSynth {
     }
 
     fn places_marks(&self) -> bool {
-        self.description.places_marks
+        true
     }
 
     fn changes_pitch(&self) -> bool {
-        self.description.changes_pitch
+        true
     }
 
     fn speak(
@@ -730,9 +734,14 @@ fn speak_with(
     sink: &mut dyn SynthSink,
     relayed: &mut bool,
 ) -> Result<Result<(), SynthError>, Lost> {
-    let utterance = sequence.utterance;
+    let utterance = host.next;
+    host.next = utterance.next();
     let asked_at_us = now_us();
-    let sent_at_us = host.send(&ToHost::Speak(sequence.clone()), None)?;
+    let speak = ToHost::Speak {
+        generation: utterance,
+        sequence: sequence.clone(),
+    };
+    let sent_at_us = host.send(&speak, None)?;
     // The cancel sets this utterance's own event, which the wait below
     // watches with the pipe, so the host is told at once, even before it
     // has sent any audio, and nothing wakes at intervals to look. A waker
@@ -753,7 +762,7 @@ fn speak_with(
             Next::Message(message) => message,
             Next::Cancelled => continue,
         };
-        if message.utterance() != Some(utterance) {
+        if message.part() != Some(utterance) {
             return Err(Lost::OutOfTurn(format!("{message:?}")));
         }
         match message {
@@ -768,7 +777,7 @@ fn speak_with(
                     timing,
                 ));
             }
-            FromHost::Pcm(_, format, samples) => {
+            FromHost::Pcm(_, Samples { format, samples }) => {
                 *relayed = true;
                 if sink.push_pcm(format, &samples).is_break() {
                     host.cancel(utterance)?;
@@ -783,7 +792,7 @@ fn speak_with(
             FromHost::Failed(_, reason) => return Ok(Err(SynthError::Synthesis(reason))),
             other @ (FromHost::Ready(_)
             | FromHost::Unavailable(_)
-            | FromHost::SettingApplied(_)) => {
+            | FromHost::SettingApplied { .. }) => {
                 return Err(Lost::OutOfTurn(format!("{other:?}")));
             }
         }
@@ -824,22 +833,24 @@ fn answer(message: &FromHost) -> serde_json::Value {
         FromHost::Ready(description) => json!({"ready": description}),
         FromHost::Unavailable(why) => json!({"unavailable": why}),
         FromHost::FirstAudio(utterance, timing) => {
-            json!({"first_audio": {"utterance": utterance, "timing": timing}})
+            json!({"first_audio": {"generation": utterance, "timing": timing}})
         }
-        FromHost::Pcm(utterance, format, samples) => json!({"pcm": {
-            "utterance": utterance,
+        FromHost::Pcm(utterance, Samples { format, samples }) => json!({"pcm": {
+            "generation": utterance,
             "rate": format.sample_rate,
             "channels": format.channels,
             "samples": samples.len(),
             "quiet": quiet_frames(*format, samples),
             "hash": fnv1a(samples.iter().flat_map(|sample| sample.to_le_bytes())),
         }}),
-        FromHost::Mark(utterance, mark) => json!({"mark": {"utterance": utterance, "mark": mark}}),
+        FromHost::Mark(utterance, mark) => json!({"mark": {"generation": utterance, "mark": mark}}),
         FromHost::Done(utterance) => json!({"done": utterance}),
         FromHost::Failed(utterance, why) => {
-            json!({"failed": {"utterance": utterance, "why": why}})
+            json!({"failed": {"generation": utterance, "why": why}})
         }
-        FromHost::SettingApplied(refused) => json!({"setting_applied": refused}),
+        FromHost::SettingApplied { refused, values } => {
+            json!({"setting_applied": {"refused": refused, "values": values}})
+        }
     }
 }
 
@@ -907,9 +918,15 @@ mod tests {
     fn an_answer_keeps_a_chunks_length_and_hash_not_its_audio() {
         let format = verbatim_audio::PcmFormat::mono(std::num::NonZeroU32::new(22_050).unwrap());
         assert_eq!(
-            answer(&FromHost::Pcm(UtteranceId(4), format, vec![1, -100, 0])),
+            answer(&FromHost::Pcm(
+                OutputGeneration(4),
+                Samples {
+                    format,
+                    samples: vec![1, -100, 0]
+                }
+            )),
             json!({"pcm": {
-                "utterance": 4,
+                "generation": 4,
                 "rate": 22_050,
                 "channels": 1,
                 "samples": 3,
@@ -919,12 +936,15 @@ mod tests {
         );
         assert_eq!(
             answer(&FromHost::Mark(
-                UtteranceId(4),
+                OutputGeneration(4),
                 verbatim_speech::IndexMark::Speech(verbatim_model::SpeechMark(2))
             )),
-            json!({"mark": {"utterance": 4, "mark": {"Speech": 2}}})
+            json!({"mark": {"generation": 4, "mark": {"Speech": 2}}})
         );
-        assert_eq!(answer(&FromHost::Done(UtteranceId(4))), json!({"done": 4}));
+        assert_eq!(
+            answer(&FromHost::Done(OutputGeneration(4))),
+            json!({"done": 4})
+        );
     }
 
     /// The split of a start asked for at 900, whose request's write began
