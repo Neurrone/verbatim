@@ -99,7 +99,7 @@ fn overdue(begun: &Receiver<String>, limit: Duration) -> Option<String> {
 
 fn main() -> ExitCode {
     let watch = Watch::start();
-    match run(std::env::args().skip(1).collect(), &watch) {
+    match run(&std::env::args().skip(1).collect::<Vec<_>>(), &watch) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
@@ -110,7 +110,7 @@ fn main() -> ExitCode {
 }
 
 /// Does what `arguments` ask, under `watch`; whether all of it passed.
-fn run(arguments: Vec<String>, watch: &Watch) -> Result<bool, String> {
+fn run(arguments: &[String], watch: &Watch) -> Result<bool, String> {
     if let Some((first, rest)) = arguments.split_first()
         && first == "--check-dump"
     {
@@ -204,9 +204,9 @@ fn named<'a>(found: &'a [Found], name: &str) -> Result<&'a Found, String> {
 /// Replays the recordings `names` names, or every scenario's, each under
 /// `watch`; whether all passed. Of every scenario's, says how long each took,
 /// which `cargo xtask ci` shows.
-fn replay_all(found: &[Found], names: Vec<String>, watch: &Watch) -> Result<bool, String> {
+fn replay_all(found: &[Found], names: &[String], watch: &Watch) -> Result<bool, String> {
     let every = names.is_empty();
-    let chosen = chosen(found, &names)?;
+    let chosen = chosen(found, names)?;
     for (name, why) in &chosen.awaiting {
         println!("{name}: awaiting its recording: {why}");
     }

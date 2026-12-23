@@ -396,7 +396,7 @@ fn departures_fail_by_who_made_them(whole: &Folder) {
     departs(&mut own);
     let mut others = own.clone();
     for log in &mut others.logs {
-        log.header.commit = "another".to_owned();
+        "another".clone_into(&mut log.header.commit);
     }
     let outcome = |folder: &Folder, of| {
         let checked = check(folder.clone(), of).expect("one Core");

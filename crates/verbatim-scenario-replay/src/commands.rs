@@ -70,54 +70,50 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
             handed.push(Handed::new(id, &hand));
             continue;
         }
-        let place = |id: u64| handed.iter().position(|said| said.id == id);
-        match &line.kind {
-            Kind::Synth(Synth::Command(command)) => {
-                let command = serde_json::from_str::<Value>(command.text()).unwrap_or_default();
-                let Some(speak) = command.get("Speak") else {
-                    continue;
-                };
-                commands = true;
-                let id = speak.get("utterance").and_then(Value::as_u64);
-                let Some(at) = id.and_then(place) else {
-                    if process.window_start().is_none() {
-                        found.push(format!(
-                            "the synthesizer was given what Core never said: {speak}"
-                        ));
-                    }
-                    continue;
-                };
-                if at < last {
+        let place = |id: u64| handed.iter().rposition(|said| said.id == id);
+        if let Kind::Synth(Synth::Command(command)) = &line.kind {
+            let command = serde_json::from_str::<Value>(command.text()).unwrap_or_default();
+            let Some(speak) = command.get("Speak") else {
+                continue;
+            };
+            commands = true;
+            let id = speak.get("utterance").and_then(Value::as_u64);
+            let Some(at) = id.and_then(place) else {
+                if process.window_start().is_none() {
                     found.push(format!(
-                        "the synthesizer was given out of its order: {speak}"
+                        "the synthesizer was given what Core never said: {speak}"
                     ));
                 }
-                last = last.max(at);
-                if let Some(said) = handed.get_mut(at) {
-                    said.commanded = true;
-                    if said.command != *speak {
-                        found.push(format!(
-                            "the synthesizer was given {speak}, where Core said {}",
-                            said.command
-                        ));
-                    }
+                continue;
+            };
+            if at < last {
+                found.push(format!(
+                    "the synthesizer was given out of its order: {speak}"
+                ));
+            }
+            last = last.max(at);
+            if let Some(said) = handed.get_mut(at) {
+                said.commanded = true;
+                if said.command != *speak {
+                    found.push(format!(
+                        "the synthesizer was given {speak}, where Core said {}",
+                        said.command
+                    ));
                 }
             }
-            Kind::Speech(speech) => {
-                let item = serde_json::from_str::<Value>(speech.item.text()).unwrap_or_default();
-                let id = item.get("utterance").and_then(Value::as_u64);
-                let Some(at) = id.and_then(place) else {
-                    continue;
-                };
-                match (speech.what.as_str(), handed.get_mut(at)) {
-                    ("start", _) => {
-                        heard.insert(at);
-                    }
-                    ("end" | "cut" | "failed", Some(said)) => said.ends.push(speech.what.clone()),
-                    _ => {}
+        } else if let Kind::Speech(speech) = &line.kind {
+            let item = serde_json::from_str::<Value>(speech.item.text()).unwrap_or_default();
+            let id = item.get("utterance").and_then(Value::as_u64);
+            let Some(at) = id.and_then(place) else {
+                continue;
+            };
+            match (speech.what.as_str(), handed.get_mut(at)) {
+                ("start", _) => {
+                    heard.insert(at);
                 }
+                ("end" | "cut" | "failed", Some(said)) => said.ends.push(speech.what.clone()),
+                _ => {}
             }
-            _ => {}
         }
     }
     for (at, said) in handed.iter().enumerate() {
