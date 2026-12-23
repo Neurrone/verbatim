@@ -48,6 +48,7 @@ mod again;
 pub mod alone;
 mod caught;
 pub mod checks;
+mod commands;
 pub mod core;
 pub mod dump;
 pub mod heard;
@@ -703,6 +704,11 @@ fn lost(processes: &[Rc<Process>], judge: &mut Judge) {
         }
         for what in passed_over(process) {
             judge.wrong(&process.id, what);
+        }
+        if matches!(process.id, LogId::Core { .. }) {
+            for what in commands::unlike(process) {
+                judge.wrong(&process.id, what);
+            }
         }
     }
 }

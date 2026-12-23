@@ -84,6 +84,18 @@ impl Of<'_> {
         })
     }
 
+    /// Whether it ends an utterance after which another is heard.
+    fn ends_before_another(&self) -> bool {
+        let Kind::Speech(end) = self.kind() else {
+            return false;
+        };
+        let started = |line: &Numbered| {
+            line.n > self.numbered().n
+                && matches!(&line.line.kind, Kind::Speech(speech) if speech.what == "start")
+        };
+        matches!(end.what.as_str(), "end" | "cut" | "failed") && self.log.lines.iter().any(started)
+    }
+
     /// Whether it takes the last hand-off taken of those its sender made on one
     /// route: what follows it, if anything, waits still.
     fn last_taken(&self) -> bool {
@@ -132,14 +144,17 @@ const MAY_GO: [(&str, Is); 12] = [
     ("a reference's copy or release", |of| {
         matches!(of.kind(), Kind::Copy(_) | Kind::Release(_))
     }),
-    ("speech's, audio's and the guardian's own", |of| {
-        let guards = matches!(of.kind(), Kind::Generation(_) | Kind::Exit(_));
-        let speaks = matches!(
-            of.kind(),
-            Kind::Speech(_) | Kind::Synth(_) | Kind::Device(_) | Kind::Pass(_)
-        );
-        guards || speaks
-    }),
+    (
+        "speech's, audio's and the guardian's own, but an utterance's end",
+        |of| {
+            let guards = matches!(of.kind(), Kind::Generation(_) | Kind::Exit(_));
+            let speaks = matches!(
+                of.kind(),
+                Kind::Speech(_) | Kind::Synth(_) | Kind::Device(_) | Kind::Pass(_)
+            );
+            guards || speaks && !of.ends_before_another()
+        },
+    ),
     ("the end of a loop that its channel's close ends", |of| {
         matches!(of.kind(), Kind::Over(Over::Ended))
     }),

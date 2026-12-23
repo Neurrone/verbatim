@@ -1,0 +1,150 @@
+//! What Core's process asked of its synthesizer and what became of each
+//! utterance, held against what Core's thread handed speech, by the log alone.
+//!
+//! No replay runs the speech queue or the synthesizer's thread, so this is all
+//! that says a recording's speech after the hand-off is whole. The speech
+//! reducer's replay, which makes the commands again, replaces it
+//! (`docs/design/speech-reducer.md`).
+
+use std::collections::BTreeSet;
+
+use serde_json::{Value, json};
+use verbatim_recording::line::{Kind, Synth};
+
+use crate::recording::{Process, hand_of};
+use crate::world::SPOKEN;
+
+/// An utterance handed to speech.
+struct Handed {
+    id: u64,
+    /// The command that has it spoken: its sequence, each sound a mark of its
+    /// place.
+    command: Value,
+    commanded: bool,
+    /// What each line of its end says.
+    ends: Vec<String>,
+}
+
+impl Handed {
+    fn new(id: u64, hand: &Value) -> Self {
+        let mut command = hand.pointer("/Speak/sequence").cloned().unwrap_or_default();
+        let items = command.get_mut("items").and_then(Value::as_array_mut);
+        let sounds = items
+            .into_iter()
+            .flatten()
+            .filter(|item| item.get("Sound").is_some());
+        for (index, sound) in sounds.enumerate() {
+            *sound = json!({"Mark": {"Sound": index}});
+        }
+        Self {
+            id,
+            command,
+            commanded: false,
+            ends: Vec::new(),
+        }
+    }
+
+    fn has_text(&self) -> bool {
+        let items = self.command.get("items").and_then(Value::as_array);
+        items.is_some_and(|items| items.iter().any(|item| item.get("Text").is_some()))
+    }
+}
+
+/// Each way in which `process`'s commands to its synthesizer, or the ends of its
+/// utterances, are not those of what was handed to speech: a command of another
+/// sequence, or out of the order handed on, but for a resend; an utterance that
+/// ended twice, that ended with later speech heard and no end of its own, or that
+/// was spoken to its end uncommanded, where the synthesizer takes commands. What
+/// was handed on before the log's first line is unknown, and passed over.
+pub(crate) fn unlike(process: &Process) -> Vec<String> {
+    let mut handed: Vec<Handed> = Vec::new();
+    let mut found = Vec::new();
+    let mut last = 0;
+    let mut heard = BTreeSet::new();
+    let mut commands = false;
+    for line in &process.lines {
+        if let Some(hand) = hand_of(&line.kind)
+            && let Ok(hand) = serde_json::from_str::<Value>(hand)
+            && let Some(id) = hand.pointer(SPOKEN).and_then(Value::as_u64)
+        {
+            handed.push(Handed::new(id, &hand));
+            continue;
+        }
+        let place = |id: u64| handed.iter().position(|said| said.id == id);
+        match &line.kind {
+            Kind::Synth(Synth::Command(command)) => {
+                let command = serde_json::from_str::<Value>(command.text()).unwrap_or_default();
+                let Some(speak) = command.get("Speak") else {
+                    continue;
+                };
+                commands = true;
+                let id = speak.get("utterance").and_then(Value::as_u64);
+                let Some(at) = id.and_then(place) else {
+                    if process.window_start().is_none() {
+                        found.push(format!(
+                            "the synthesizer was given what Core never said: {speak}"
+                        ));
+                    }
+                    continue;
+                };
+                if at < last {
+                    found.push(format!(
+                        "the synthesizer was given out of its order: {speak}"
+                    ));
+                }
+                last = last.max(at);
+                if let Some(said) = handed.get_mut(at) {
+                    said.commanded = true;
+                    if said.command != *speak {
+                        found.push(format!(
+                            "the synthesizer was given {speak}, where Core said {}",
+                            said.command
+                        ));
+                    }
+                }
+            }
+            Kind::Speech(speech) => {
+                let item = serde_json::from_str::<Value>(speech.item.text()).unwrap_or_default();
+                let id = item.get("utterance").and_then(Value::as_u64);
+                let Some(at) = id.and_then(place) else {
+                    continue;
+                };
+                match (speech.what.as_str(), handed.get_mut(at)) {
+                    ("start", _) => {
+                        heard.insert(at);
+                    }
+                    ("end" | "cut" | "failed", Some(said)) => said.ends.push(speech.what.clone()),
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    for (at, said) in handed.iter().enumerate() {
+        let id = said.id;
+        match said.ends.as_slice() {
+            [] if heard.range(at.saturating_add(1)..).next().is_some() => {
+                found.push(format!(
+                    "utterance {id} never ended, though a later one was heard"
+                ));
+            }
+            [] => {}
+            [end] => {
+                if commands && end == "end" && said.has_text() && !said.commanded {
+                    found.push(format!(
+                        "utterance {id} was heard, but no synthesizer was given it"
+                    ));
+                }
+            }
+            [..] => found.push(format!(
+                "utterance {id} ended more than once: {:?}",
+                said.ends
+            )),
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+#[path = "commands_tests.rs"]
+mod tests;
