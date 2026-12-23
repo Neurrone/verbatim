@@ -65,7 +65,7 @@ pub struct Process {
     pub numbers: Vec<u64>,
     /// Each line's place, by its number.
     by_number: HashMap<u64, usize>,
-    /// The place of its `receive` of each message, by the message's on its pipe.
+    /// The place of its `receive` of each message, by the message's place on its pipe.
     received: HashMap<PipePlace, usize>,
     /// The place of its `send` of each message.
     sent: HashMap<PipePlace, usize>,

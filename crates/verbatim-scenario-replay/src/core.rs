@@ -103,8 +103,8 @@ impl std::convert::From<serve::ExitAsked> for Stopped {
     }
 }
 
-/// Something heard of Core, or that its speech effects did, in order, as the run-twice check
-/// compares them.
+/// Something heard of Core, or that its speech effects did, in order, as the checks
+/// ([`crate::checks`]) compare them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spoken {
     /// An utterance said: its id, and its `Speak` hand-off's content, whole.
