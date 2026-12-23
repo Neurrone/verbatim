@@ -86,8 +86,9 @@ impl Of<'_> {
         })
     }
 
-    /// Whether it ends an utterance that this log has Core say, after which another is
-    /// heard. What was said before a recording began is known to no replay.
+    /// Whether it ends an utterance after which another is heard, but for one that a log
+    /// begun in mid-run has nobody say: what was said before it began is known to no
+    /// replay.
     fn ends_before_another(&self) -> bool {
         let Kind::Speech(end) = self.kind() else {
             return false;
@@ -104,7 +105,7 @@ impl Of<'_> {
         };
         let mut before = self.log.lines[..self.place].iter();
         matches!(end.what.as_str(), "end" | "cut" | "failed")
-            && before.any(says)
+            && (self.log.lacks.is_none() || before.any(says))
             && self.log.lines.iter().any(started)
     }
 
