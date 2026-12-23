@@ -54,7 +54,7 @@ pub(crate) struct PassRecord {
     pub(crate) hash: u64,
     /// The device ran dry with an utterance under way.
     pub(crate) underrun: bool,
-    /// Each source's cancel generation and pause, as the pass decided on
+    /// Each source's lowest live part and pause, as the pass decided on
     /// them.
     pub(crate) sources: Sources,
     /// Whether the outbound ring had room at the pass's end.
@@ -66,7 +66,7 @@ pub(crate) struct PassRecord {
 const RECORDED_SOURCES: usize = 8;
 
 /// The sources of a pass record: the first [`RECORDED_SOURCES`], each its
-/// cancel generation and pause, and the count of the rest.
+/// lowest live part and pause, and the count of the rest.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Sources {
     first: [(u64, bool); RECORDED_SOURCES],
@@ -199,7 +199,7 @@ impl PassWriter {
                 let sources: Vec<_> = pass
                     .sources
                     .recorded()
-                    .map(|&(cancel, paused)| json!({"cancel": cancel, "paused": paused}))
+                    .map(|&(lowest, paused)| json!({"lowest": lowest, "paused": paused}))
                     .collect();
                 self.lines.observe(|| {
                     let inputs = verbatim_recording::line::Json::of(&json!({

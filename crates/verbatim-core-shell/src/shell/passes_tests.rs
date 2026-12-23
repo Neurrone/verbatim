@@ -3,13 +3,13 @@
 //! stop each have written.
 
 use std::num::NonZeroU32;
-use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
 use verbatim_audio::{AudioTap, MIX, Mixer, MixerBuilder, PassRecorder, PcmFormat, Sound};
 use verbatim_core_rewrite::Leaving;
 use verbatim_core_shell_logic::serve::ExitAsked;
+use verbatim_model::UtteranceId;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
@@ -60,7 +60,7 @@ fn amid_a_sound() -> (Mixer, PassRecorder, Memory, u64) {
     let mut builder = MixerBuilder::silent();
     let passes = builder.record(memory.recorder, |_| 7).expect("an event");
     builder.tap(Box::new(Played(tell)));
-    let source = builder.source(Arc::new(|_, _| {})).expect("a source");
+    let source = builder.source(Box::new(|_| {}));
     #[expect(
         clippy::disallowed_methods,
         reason = "the test's own mixer, whose sound is no event's and is in no recording that is replayed"
@@ -71,7 +71,7 @@ fn amid_a_sound() -> (Mixer, PassRecorder, Memory, u64) {
     let second = rate.get();
     let quiet = vec![1; second as usize * 10];
     let sound = Sound::from_pcm(PcmFormat::mono(rate), quiet).expect("a sound");
-    lane.play(&sound, 1.0).expect("it plays");
+    lane.play(UtteranceId(1), &sound, 1.0).expect("it plays");
     let mut played = 0;
     while played <= logged(&memory) + u64::from(second / 10) {
         played += told.recv_timeout(BOUND).expect("the sound plays");

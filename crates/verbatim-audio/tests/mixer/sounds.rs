@@ -1,9 +1,10 @@
-//! Sounds: their place in an utterance, over speech, cut off and reopened.
+//! Sounds: their place in a part, over speech, rewound and reopened, and the end
+//! of each outside a part told once.
 
 use verbatim_audio::Sound;
-use verbatim_model::UtteranceEnding;
+use verbatim_model::UtteranceEnding::Completed;
 
-use crate::rig::{PCM, ended, harness, samples, started, utterance};
+use crate::rig::{PCM, SPOKEN, finished, frames, harness, part, samples, started};
 
 /// A sound of `frames` frames, every sample `value`, in the test's PCM
 /// format.
@@ -27,142 +28,78 @@ pub(super) fn assert_frames(actual: &[f32], expected: &[f32]) {
 }
 
 #[test]
-fn a_sound_in_an_utterance_starts_at_its_place_and_plays_over_what_follows() {
+fn a_sound_in_a_part_starts_at_its_place_and_plays_over_what_follows() {
     let mut harness = harness();
-    let trace = harness.register(1);
-    let _ = harness.write(1, 3);
-    harness
-        .lane
-        .sound(utterance(1), &sound(5, 2_000), 1.0)
-        .expect("the sound converts");
-    let _ = harness.write(1, 4);
-    harness.lane.finish(utterance(1));
+    harness.register(1);
+    harness.audio(1, 3, 1_000);
+    let placed = harness.lane.sound(part(1), &sound(5, 2_000), 1.0);
+    placed.expect("the sound converts");
+    harness.audio(1, 4, 1_000);
+    harness.finish(1);
 
     harness.play(1);
-    assert_eq!(harness.next(), started(1, trace));
+    assert_eq!(harness.next(), started(1));
     harness.play(6);
-    // The utterance's own audio has played; the sound plays on past it,
-    // without holding back the ending.
-    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Completed));
+    // The part's own audio has played; the sound plays on past it,
+    // without holding back the end.
+    assert_eq!(harness.next(), finished(1));
     harness.play(1);
-    let (speech, both, alone) = (level(1_000), level(1_000) + level(2_000), level(2_000));
-    assert_frames(
-        &harness.device.written(),
-        &[speech, speech, speech, both, both, both, both, alone],
-    );
+    let both = vec![level(1_000) + level(2_000); 4];
+    let expected = [frames(3, 1_000), both, frames(1, 2_000)].concat();
+    assert_frames(&harness.device.written(), &expected);
 }
 
 #[test]
-fn a_sound_is_mixed_only_with_its_utterances_audio_until_the_utterance_is_finished() {
+fn a_sound_is_mixed_only_with_its_parts_audio_until_the_part_is_finished() {
     let mut harness = harness();
-    let trace = harness.register(1);
-    // Ten frames, enough to start the device while the utterance is still
+    harness.register(1);
+    // Ten frames, enough to start the device while the part is still
     // being written.
-    let _ = harness.write(1, 10);
-    harness
-        .lane
-        .sound(utterance(1), &sound(25, 2_000), 1.0)
-        .expect("the sound converts");
+    harness.audio(1, 10, 1_000);
+    let placed = harness.lane.sound(part(1), &sound(25, 2_000), 1.0);
+    placed.expect("the sound converts");
     harness.play(10);
-    assert_eq!(harness.next(), started(1, trace));
+    assert_eq!(harness.next(), started(1));
     // Playback has reached the sound's place, and the next word has not
     // been written: nothing more is mixed, the sound alone included.
     harness.device.settle();
-    let speech = level(1_000);
-    let (both, alone) = (level(1_000) + level(2_000), level(2_000));
-    assert_frames(&harness.device.written(), &[speech; 10]);
+    let both = level(1_000) + level(2_000);
+    assert_frames(&harness.device.written(), &[SPOKEN; 10]);
 
     // Part of the next word, enough to start the device again: the sound
     // starts with it, and goes no further than it while the rest has not
     // been written.
-    let _ = harness.write(1, 10);
+    harness.audio(1, 10, 1_000);
     harness.play(10);
     harness.device.settle();
-    let mut expected = vec![speech; 10];
+    let mut expected = vec![SPOKEN; 10];
     expected.extend([both; 10]);
     assert_frames(&harness.device.written(), &expected);
 
     // The rest of the word is heard under the sound too, and once the
-    // utterance is finished the sound plays on past it.
-    let _ = harness.write(1, 10);
-    harness.lane.finish(utterance(1));
+    // part is finished the sound plays on past it.
+    harness.audio(1, 10, 1_000);
+    harness.finish(1);
     harness.play(10);
-    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Completed));
+    assert_eq!(harness.next(), finished(1));
     harness.play(5);
     expected.extend([both; 10]);
-    expected.extend([alone; 5]);
+    expected.extend([level(2_000); 5]);
     assert_frames(&harness.device.written(), &expected);
     harness.nothing_more();
-}
-
-#[test]
-fn a_sound_is_cancelled_with_its_utterance() {
-    let mut harness = harness();
-    let trace = harness.register(1);
-    let _ = harness.write(1, 3);
-    harness
-        .lane
-        .sound(utterance(1), &sound(40, 2_000), 0.5)
-        .expect("the sound converts");
-    let _ = harness.write(1, 30);
-    harness.lane.finish(utterance(1));
-    harness.play(5);
-    assert_eq!(harness.next(), started(1, trace));
-
-    harness.control.cancel();
-    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Cancelled));
-    harness.device.settle();
-    let cut = harness.device.written().len();
-
-    // What follows the cut is the next utterance alone: the sound went with
-    // the utterance it belonged to.
-    let next = harness.speak(2, 4);
-    harness.play(1);
-    assert_eq!(harness.next(), started(2, next));
-    harness.play(3);
-    assert_eq!(harness.next(), ended(2, next, UtteranceEnding::Completed));
-    assert_frames(&harness.device.written()[cut..], &[level(1_000); 4]);
-}
-
-#[test]
-fn a_sound_not_yet_reached_is_dropped_when_its_utterance_is_cancelled() {
-    let mut harness = harness();
-    let trace = harness.register(1);
-    let _ = harness.write(1, 30);
-    harness
-        .lane
-        .sound(utterance(1), &sound(3, 2_000), 1.0)
-        .expect("the sound converts");
-    harness.lane.finish(utterance(1));
-    harness.play(2);
-    assert_eq!(harness.next(), started(1, trace));
-    harness.control.cancel();
-    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Cancelled));
-    harness.nothing_more();
-    let speech = level(1_000);
-    assert!(
-        harness
-            .device
-            .written()
-            .iter()
-            .all(|frame| (frame - speech).abs() < 1e-6),
-        "the sound was never mixed"
-    );
 }
 
 #[test]
 fn a_sound_played_at_once_is_mixed_over_speech_from_another_source() {
     let mut harness = harness();
-    let trace = harness.speak(1, 30);
+    harness.say(1, 30);
     harness.play(5);
-    assert_eq!(harness.next(), started(1, trace));
+    assert_eq!(harness.next(), started(1));
 
-    harness
-        .earcons
-        .play(&sound(3, 2_000), 1.0)
-        .expect("the sound converts");
+    harness.play_sound(100, &sound(3, 2_000), 1.0);
     harness.play(25);
-    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Completed));
+    assert_eq!(harness.next(), finished(1));
+    harness.sound_ends(100, Completed);
 
     let written = harness.device.written();
     let both = level(1_000) + level(2_000);
@@ -184,15 +121,12 @@ fn a_sound_played_at_once_is_mixed_over_speech_from_another_source() {
 fn a_sound_played_into_an_idle_mixer_is_mixed_at_once() {
     let mut harness = harness();
     harness.device.settle();
-    harness
-        .sounds
-        .play(&sound(4, 2_000), 2.0)
-        .expect("the sound converts");
+    harness.play_sound(100, &sound(4, 2_000), 2.0);
     harness
         .device
         .wait_written(4, "the sound is written at once");
     harness.play(4);
-    harness.nothing_more();
+    harness.sound_ends(100, Completed);
     assert_frames(&harness.device.written(), &[level(2_000) * 2.0; 4]);
 }
 
@@ -202,10 +136,7 @@ fn a_partly_heard_sound_goes_on_where_it_was_after_the_device_reopens() {
     // Ten frames, the device's whole queue, each a different level.
     let ramp: Vec<i16> = (1..=10).map(|frame| frame * 100).collect();
     let ramp_sound = Sound::from_pcm(PCM, ramp.clone()).expect("a usable sound");
-    harness
-        .sounds
-        .play(&ramp_sound, 1.0)
-        .expect("the sound converts");
+    harness.play_sound(100, &ramp_sound, 1.0);
     harness.play(4);
 
     // Six frames were queued when the device asked to be reopened; the
@@ -215,8 +146,26 @@ fn a_partly_heard_sound_goes_on_where_it_was_after_the_device_reopens() {
         .device
         .wait_written(16, "the unplayed frames are written again");
     harness.play(6);
+    harness.sound_ends(100, Completed);
     let expected: Vec<f32> = ramp.iter().map(|value| level(*value)).collect();
     let written = harness.device.written();
     assert_frames(&written[..10], &expected);
     assert_frames(&written[10..], &expected[4..]);
+}
+
+/// The pass that finds a sound's last frame played also takes the device's queue
+/// back for a pause of speech: the sound's end is told all the same.
+#[test]
+fn a_sound_whose_last_frame_played_as_speech_was_paused_has_its_end_told() {
+    let mut harness = harness();
+    harness.hold();
+    harness.say(1, 30);
+    harness.play_sound(100, &sound(5, 2_000), 1.0);
+    harness.device.release();
+    harness.device.wait_written(10, "both are with the device");
+    harness.hold();
+    harness.device.play(5);
+    harness.control.pause(true);
+    harness.device.release();
+    harness.sound_ends(100, Completed);
 }

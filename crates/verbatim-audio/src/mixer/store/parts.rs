@@ -6,12 +6,11 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use rtrb::Producer;
-use verbatim_model::{SpeechMark, UtteranceEnding};
+use verbatim_model::SpeechMark;
 
-use super::{EVENTS, Kind, Owner, Pending, SourceState, Tracked, VoiceState};
-use crate::PlaybackEvent;
+use super::{EVENTS, Kind, Owner, Pending, SourceState, Tracked, Voice, VoiceState};
 use crate::mixer::part_lane::{OutputGeneration, Played, Read, RoomNumber};
-use crate::mixer::records::{Key, Outbound};
+use crate::mixer::records::{Outbound, SoundEnd};
 
 /// Which parts are live, as this thread last read the controls and as streams
 /// that did not open have lost them.
@@ -38,16 +37,11 @@ impl Live {
         }
     }
 
-    /// Whether what `key` names is kept: a part only while it is live.
-    fn keeps(&self, key: Key) -> bool {
-        match key {
-            Key::Part(part) => {
-                part >= self.lowest
-                    && !self.dropped.contains(&part)
-                    && self.lost.is_none_or(|lost| part > lost)
-            }
-            Key::Utterance(_) => true,
-        }
+    /// Whether `part` is kept: only while it is live.
+    fn keeps(&self, part: OutputGeneration) -> bool {
+        part >= self.lowest
+            && !self.dropped.contains(&part)
+            && self.lost.is_none_or(|lost| part > lost)
     }
 }
 
@@ -58,18 +52,17 @@ impl SourceState {
         self.live.dropped = read.dropped.clone();
     }
 
-    /// Whether what `key` names is taken from a lane only to be let go of.
-    pub(crate) fn lets_go_of(&self, key: Key) -> bool {
-        !self.live.keeps(key)
+    /// Whether what is of `part` is taken from the lane only to be let go of.
+    pub(crate) fn lets_go_of(&self, part: OutputGeneration) -> bool {
+        !self.live.keeps(part)
     }
 
     /// The part `part` comes next.
-    pub(crate) fn register_part(&mut self, part: OutputGeneration) {
+    pub(crate) fn register(&mut self, part: OutputGeneration) {
         self.live.latest = Some(part);
-        if self.live.keeps(Key::Part(part)) {
+        if self.live.keeps(part) {
             self.tracked.push(Tracked {
-                owner: Owner::Part(part),
-                generation: 0,
+                part,
                 start: self.write_end,
                 writing: true,
                 started: false,
@@ -86,19 +79,19 @@ impl SourceState {
     /// Asks `room` back, of the part taken last.
     pub(crate) fn room(&mut self, room: RoomNumber) {
         let live = &self.live;
-        match live.latest.filter(|part| live.keeps(Key::Part(*part))) {
+        match live.latest.filter(|part| live.keeps(*part)) {
             Some(part) => self.events.push_back(Pending {
                 position: self.write_end,
-                owner: Owner::Part(part),
+                part,
                 kind: Kind::Room(room),
             }),
             None => self.returned.push_back(room),
         }
     }
 
-    /// Whether `owner` has not ended.
-    pub(super) fn tracks(&self, owner: Owner) -> bool {
-        self.tracked.iter().any(|tracked| tracked.owner == owner)
+    /// Whether `part` has not ended.
+    pub(super) fn tracks(&self, part: OutputGeneration) -> bool {
+        self.tracked.iter().any(|tracked| tracked.part == part)
     }
 
     /// Where the audio of what is tracked at `index` ends.
@@ -113,11 +106,16 @@ impl SourceState {
         tracked.any(|(index, tracked)| {
             let start = tracked.start.max(self.data_start);
             let end = self.end_of(index).min(self.mixed_end);
-            self.lets_go_of(tracked.owner.key()) && start < end
-        }) || self.voices.iter().any(|voice| {
-            matches!(voice.state, VoiceState::Playing { .. })
-                && voice.key.is_some_and(|key| self.lets_go_of(key))
-        })
+            self.lets_go_of(tracked.part) && start < end
+        }) || self
+            .voices
+            .iter()
+            .any(|voice| matches!(voice.state, VoiceState::Playing { .. }) && self.is_dead(voice))
+    }
+
+    /// Whether `voice` is of a part that is not live.
+    fn is_dead(&self, voice: &Voice) -> bool {
+        matches!(voice.owner, Owner::Part(part) if self.lets_go_of(part))
     }
 
     /// Drops every part that is not live, after the device's queue was
@@ -129,7 +127,7 @@ impl SourceState {
         for index in (0..self.tracked.len()).rev() {
             let to = self.end_of(index);
             let dead = self.tracked.get(index);
-            let dead = dead.filter(|tracked| self.lets_go_of(tracked.owner.key()));
+            let dead = dead.filter(|tracked| self.lets_go_of(tracked.part));
             let Some(from) = dead.map(|dead| dead.start.max(self.mixed_end)) else {
                 continue;
             };
@@ -141,15 +139,15 @@ impl SourceState {
         let live = &self.live;
         let returned = &mut self.returned;
         self.events.retain(|pending| {
-            let kept = live.keeps(pending.owner.key());
+            let kept = live.keeps(pending.part);
             if !kept && let Kind::Room(room) = pending.kind {
                 returned.push_back(room);
             }
             kept
         });
         for voice in &mut self.voices {
-            if voice.key.is_some_and(|key| !live.keeps(key)) {
-                voice.state = VoiceState::Retired;
+            if matches!(voice.owner, Owner::Part(part) if !live.keeps(part)) {
+                voice.retire(SoundEnd::Cancelled, &mut self.ended);
             }
         }
     }
@@ -160,7 +158,6 @@ impl SourceState {
         let removed = to.saturating_sub(from);
         let samples = self.sample_index(from)..self.sample_index(to);
         self.data.drain(samples);
-        self.release_count(removed);
         let starts = self.tracked.iter_mut().map(|tracked| &mut tracked.start);
         let events = self.events.iter_mut().map(|pending| &mut pending.position);
         let voices = self.voices.iter_mut();
@@ -177,8 +174,7 @@ impl SourceState {
     /// Loses every part held, and all taken up to the newest, since no stream
     /// opened to play them.
     pub(crate) fn lose_parts(&mut self) {
-        let mut tracked = self.tracked.iter();
-        if tracked.any(|tracked| matches!(tracked.owner, Owner::Part(_))) {
+        if !self.tracked.is_empty() {
             self.live.lost = self.live.latest;
             self.live.untold = self.live.latest;
             self.drop_dead();
@@ -204,7 +200,7 @@ impl SourceState {
     }
 }
 
-/// What playback did with an utterance or a part.
+/// What playback did with a part.
 pub(super) enum Reached {
     Started {
         clocked: bool,
@@ -216,54 +212,24 @@ pub(super) enum Reached {
 }
 
 impl Reached {
-    /// What the delivery thread is told of it.
-    pub(super) fn of(self, source: usize, owner: Owner, at: Instant) -> Outbound {
-        match owner {
-            Owner::Part(generation) => {
-                let played = match self {
-                    Self::Started { clocked } => Played::Started {
-                        generation,
-                        at,
-                        clocked,
-                    },
-                    Self::Heard(ago) => Played::Heard {
-                        generation,
-                        at: at.checked_sub(ago),
-                    },
-                    Self::Mark(mark) => Played::Mark {
-                        generation,
-                        mark,
-                        at,
-                    },
-                    Self::Finished => Played::Finished { generation, at },
-                };
-                Outbound::Played { source, played }
-            }
-            Owner::Utterance(utterance, trace_id) => {
-                let event = match self {
-                    Self::Started { clocked } => PlaybackEvent::Started {
-                        utterance,
-                        trace_id,
-                        clocked,
-                    },
-                    Self::Heard(ago) => PlaybackEvent::Heard {
-                        utterance,
-                        trace_id,
-                        ago,
-                    },
-                    Self::Mark(mark) => PlaybackEvent::Mark {
-                        utterance,
-                        trace_id,
-                        mark,
-                    },
-                    Self::Finished => PlaybackEvent::Ended {
-                        utterance,
-                        trace_id,
-                        ending: UtteranceEnding::Completed,
-                    },
-                };
-                Outbound::Event { source, event, at }
-            }
+    /// What is told of it: `generation`'s, in the pass of `at`.
+    pub(super) fn of(self, generation: OutputGeneration, at: Instant) -> Played {
+        match self {
+            Self::Started { clocked } => Played::Started {
+                generation,
+                at,
+                clocked,
+            },
+            Self::Heard(ago) => Played::Heard {
+                generation,
+                at: at.checked_sub(ago),
+            },
+            Self::Mark(mark) => Played::Mark {
+                generation,
+                mark,
+                at,
+            },
+            Self::Finished => Played::Finished { generation, at },
         }
     }
 }

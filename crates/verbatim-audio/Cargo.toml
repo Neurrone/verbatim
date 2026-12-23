@@ -18,11 +18,6 @@ verbatim-recording.workspace = true
 serde_json.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
-[features]
-# The observation point of a producer's wait for room, for the mixer tests
-# that check a producer stays blocked; only `cargo xtask faults` turns it on.
-faults = []
-
 [dev-dependencies]
 verbatim-test-log.workspace = true
 serde_json.workspace = true

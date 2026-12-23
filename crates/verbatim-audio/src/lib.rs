@@ -3,12 +3,12 @@
 //! Everything Verbatim makes audible goes through one [`Mixer`]: each
 //! stream of audio is a source, built with the mixer before it starts
 //! ([`MixerBuilder`]), and each thread that plays on a source has a lane of
-//! its own ([`Lane`], [`SpeechLane`]) through which the audio thread takes
+//! its own ([`Lane`], [`PartLane`]) through which the audio thread takes
 //! its records. The audio thread converts nothing and takes no lock: it
 //! sums the sources and writes them to an [`AudioDevice`]. It keeps a
 //! source's audio until the device reports it played, so it knows when each
-//! utterance and index mark is heard and reports that as a
-//! [`PlaybackEvent`], whichever synthesizer produced the audio, through a
+//! part of an utterance and index mark is heard and reports that as
+//! [`Played`], whichever synthesizer produced the audio, through a
 //! delivery thread of its own.
 //!
 //! The WASAPI device lives in `verbatim-audio-wasapi`, so nothing here
@@ -22,9 +22,9 @@
 //! Tier: vocabulary. The audio thread is the mixer's, and its delivery thread reports playback events; each thread that plays on a source has a lane of its own. Start reading at `mixer`, then [`AudioDevice`].
 //!
 //! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. Only where a stream opens or fails, on the recovery path, does that thread allocate.
-//! - Everything audible, speech and sounds alike, goes through the one mixer, so each utterance and index mark is reported as heard whichever synthesizer made it.
+//! - Everything audible, speech and sounds alike, goes through the one mixer, so each part and index mark is reported as heard whichever synthesizer made it.
 //! - Nothing is ever told as heard that was not: a stream is opened only when something wants to play, once, and what one that does not open leaves unheard ends as failed, with no mark reached (`mixer`, "The device").
-//! - Only the audio thread waits for the device, and nothing waits for the audio thread without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. A producer waits only for room, and is released by what plays, by a loss, by a cancel and by the mixer's stop.
+//! - Only the audio thread waits for the device, and nothing waits for the audio thread without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. No push into a lane waits: one that finds it full is refused.
 //! - A failed wait of the audio thread's or the delivery thread's panics, which has Core started again. A call into the device that takes over 50 ms is logged.
 //! - What is played is recorded to a file by a tap that a [`SoundRecorder`] turns on and off while the audio thread runs, for a recording's video. Off, it costs the audio thread an atomic load or two a pass; the file is opened, written and closed on a thread of its own.
 //! - `PcmFormat` refuses a zero sample rate or channel count where it is parsed, so no later code checks either.
@@ -63,8 +63,8 @@ use std::time::Duration;
 
 pub use mixer::{
     AudioTap, Lane, Mixer, MixerBuilder, NotPushed, OutputGeneration, PartControl, PartLane,
-    PassRecorder, PlaybackEvent, PlaybackListener, Played, PlayedListener, RING, RoomNumber,
-    SourceControl, SourceKey, SpeechLane, records_of,
+    PassRecorder, Played, PlayedListener, RING, RoomNumber, SoundEnded, SoundListener, SourceKey,
+    records_of,
 };
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};
@@ -214,7 +214,7 @@ pub trait DeviceEvents: Send + Sync {
     fn waker(&self) -> Waker;
 
     /// A new event of the device's kind, for the mixer's other threads to
-    /// wait on: a producer waiting for room, the delivery thread, a tap's
+    /// wait on: the delivery thread, a tap's
     /// writer. A [`CondvarSignal`] by default.
     ///
     /// # Errors
@@ -299,7 +299,7 @@ pub trait AudioDevice {
     /// ([`clock_position`](Self::clock_position)); `false` by default. The
     /// mixer asks as each start plays, and tells the start whether the
     /// clock is to report it
-    /// ([`PlaybackEvent::Started`](crate::PlaybackEvent::Started)).
+    /// ([`Played::Started`]).
     fn has_clock(&self) -> bool {
         false
     }

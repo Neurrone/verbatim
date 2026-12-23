@@ -441,7 +441,6 @@ pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
 /// The crates with a `faults` feature, each linted with it on.
 #[cfg(windows)]
 const FAULT_CRATES: &[&str] = &[
-    "verbatim-audio",
     "verbatim-uia",
     "mockapp",
     "verbatim-reader-rules-rewrite",
@@ -451,13 +450,10 @@ const FAULT_CRATES: &[&str] = &[
 
 /// The fault tests, each its package's and cargo's arguments naming them:
 /// test targets with `required-features = ["faults"]`, which the ordinary
-/// steps skip, `verbatim-audio`'s `mixer`, whose tests that wait on the
-/// mixer's observation point are compiled only with the feature, and
-/// `verbatim-live`'s contained-panic tests, one of which arms the replay's
-/// fault point.
+/// steps skip, and `verbatim-live`'s contained-panic tests, one of which arms
+/// the replay's fault point.
 #[cfg(windows)]
 const FAULT_TESTS: &[(&str, &[&str])] = &[
-    ("verbatim-audio", &["--test", "mixer"]),
     ("mockapp", &["--test", "failure_paths"]),
     ("mockapp", &["--test", "time_limits"]),
     ("verbatim-live", &["--lib", "reader::shell::contained"]),

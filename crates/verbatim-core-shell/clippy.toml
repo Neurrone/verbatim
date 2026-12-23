@@ -13,7 +13,6 @@ disallowed-methods = [
     { path = "std::time::Instant::now", reason = "a time reaches a reducer only by its turn (docs/design/replay-by-types.md, 'The raw clock'): a wait's bound says so in an `#[expect]`" },
     { path = "std::time::SystemTime::now", reason = "a time reaches a reducer only by its turn (docs/design/replay-by-types.md, 'The raw clock'): a wait's bound says so in an `#[expect]`" },
     { path = "verbatim_audio::MixerBuilder::lane", reason = "a sound is played only by `Speech::play`, whose `EventSound` has written the line its replay is held against" },
-    { path = "verbatim_audio::MixerBuilder::speech_lane", reason = "speech is played only from what `Renderer` rendered, whose line the replay is held against" },
 ]
 
 # One way to log.

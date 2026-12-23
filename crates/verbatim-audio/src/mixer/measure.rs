@@ -3,19 +3,18 @@
 //! `cargo test -p verbatim-audio --release --lib -- --ignored --nocapture audio_pass`.
 //!
 //! The worst case is the mixer's one format ([`MIX`]) on a 40 ms device queue
-//! with the speech source full: every pass
-//! drains a lane holding as many frames as the source has room for, copies
+//! with the speech source holding all it may: every pass
+//! drains a lane holding as many frames as it plays, copies
 //! them into the store, and mixes and writes a whole device queue, since
 //! the device here plays everything between passes. It is measured with no
 //! tap, and with the sound file's off and on. A pass that a cut has empty the
 //! reducer's full ring is measured beside it.
 
-use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::Arc;
+use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
 use rtrb::RingBuffer;
-use verbatim_model::{Origin, Tenths, TraceId, UtteranceId};
+use verbatim_model::Tenths;
 
 use super::builder::audio_loop;
 use super::records::Outbound;
@@ -25,9 +24,6 @@ use super::{
     MixerBuilder, OUTBOUND, OutputGeneration, Played, RING, RoomNumber, recover, source_capacity,
 };
 use crate::{AudioDevice, AudioError, DeviceEvents, MIX, SilentWake};
-
-/// The trace of every utterance here: no test reads it.
-const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
 /// The device's queue: 40 ms.
 const BUFFER: NonZeroU32 = NonZeroU32::new(1_920).unwrap();
@@ -86,8 +82,7 @@ fn the_audio_pass_fits_a_device_period_at_its_worst() {
 fn fits(sound: Sound) {
     let events = SilentWake::default();
     let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, move || Box::new(Drained));
-    let speech = builder.source(Arc::new(|_, _| {})).expect("a source");
-    let mut lane = builder.speech_lane(speech);
+    let (mut lane, _control) = builder.parts(Box::new(|_| {}));
     let folder = verbatim_test_temp::TempFolder::new("audio-measure");
     let recorder = (sound != Sound::NoTap).then(|| builder.record_sound(|_| 7).expect("a tap"));
     let (out, mut ring) = RingBuffer::new(OUTBOUND);
@@ -106,28 +101,26 @@ fn fits(sound: Sound) {
         recorder.start(folder.join("speech.wav"));
     }
 
-    let capacity = source_capacity(MIX);
+    let capacity = usize::try_from(source_capacity(MIX)).unwrap();
+    let buffer = usize::try_from(BUFFER.get()).unwrap();
     let channels = usize::from(MIX.channels.get());
-    let full = vec![1_000_i16; usize::try_from(capacity).unwrap() * channels];
+    let full = vec![1_000_i16; capacity * channels];
+    let mut part = OutputGeneration(0);
     let mut times = Vec::with_capacity(usize::try_from(PASSES).unwrap());
-    for id in 0..=PASSES {
-        let utterance = UtteranceId(id);
-        lane.register(utterance, TRACE, 0);
-        let released = lane
-            .lane
-            .source
-            .released
-            .load(std::sync::atomic::Ordering::Acquire);
-        let room = capacity - (lane.pushed - released);
-        let samples = usize::try_from(room).unwrap() * channels;
-        assert!(lane.write(utterance, MIX, &full[..samples]).is_continue());
-        lane.finish(utterance);
+    for number in 0..=PASSES {
+        // The first fills the source, and each after it makes good what played.
+        let frames = if number == 0 { capacity } else { buffer };
+        lane.register(part).expect("room");
+        let given = lane.frames(part, MIX, &full[..frames * channels]);
+        given.expect("room");
+        lane.finish(part).expect("room");
+        part = part.next();
 
         let at = Instant::now();
         let pass = audio.pass(&mut device);
         let took = at.elapsed();
         assert!(matches!(pass, Pass::Wait(_)), "the pass ends in a wait");
-        if id > 0 {
+        if number > 0 {
             times.push(took);
         }
         while ring.pop().is_ok() {}
@@ -146,7 +139,7 @@ fn a_cut_fits() {
     const PARTS: u32 = 32;
     let events = SilentWake::default();
     let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, move || Box::new(Drained));
-    let (mut lane, control) = builder.parts(Box::new(|_| {})).expect("a source");
+    let (mut lane, control) = builder.parts(Box::new(|_| {}));
     let (out, mut ring) = RingBuffer::new(OUTBOUND);
     let delivery = events.signal().expect("an event");
     let MixerBuilder {

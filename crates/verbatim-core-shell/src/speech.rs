@@ -167,8 +167,8 @@ impl Speech {
             prioritize_role("the audio events delivery", ThreadPriority::Highest);
         }));
         let (played, sounds_played) = reducing::listeners(&posts);
-        let parts = mixer.parts(played).map_err(io::Error::other)?;
-        let source = mixer.source(sounds_played).map_err(io::Error::other)?;
+        let parts = mixer.parts(played);
+        let source = mixer.source(sounds_played);
         let sounds = mixer.lane(source);
         let mixer = mixer.start().map_err(io::Error::other)?;
         // Nothing has played.
@@ -287,7 +287,7 @@ impl Speech {
         if self.posts.send(sounding).is_err() && self.posts.is_open() {
             log::defect!(Category::Speech, "speech's port refused a sound's name");
         }
-        match (self.sounds).play_to_end(id, sound.trace(), &cue.sound, cue.gain) {
+        match self.sounds.play(id, &cue.sound, cue.gain) {
             Ok(()) => {
                 self.awaits(id);
                 (self.lines).sound(&cue.indication, clock::ToldAt::now(), &self.told);

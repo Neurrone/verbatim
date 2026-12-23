@@ -1,185 +1,23 @@
 //! The speech reducer's parts: played in order, dropped from the middle, cut,
 //! held and lost, each room asked back given back once.
 
-use std::sync::mpsc::{self, Receiver};
-use std::time::{Duration, Instant};
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
-use verbatim_audio::{
-    ClockReading, Lane, MixerBuilder, NotPushed, OutputGeneration, PartControl, PartLane, Played,
-    RING, RoomNumber,
-};
+use verbatim_audio::{ClockReading, NotPushed, Played, RING, RoomNumber};
 use verbatim_model::SpeechMark;
 
-use crate::rig::{Bounded, ManualDevice, PCM, WAIT, listener, samples, trace, utterance};
+use crate::rig::{
+    ManualDevice, PCM, SPOKEN, Told, WAIT, finished, frames, harness, harness_on, lost, marked,
+    no_device, part, room, samples, started,
+};
 use crate::sounds::{assert_frames, level, sound};
-
-/// What was told, its times left out: they are the passes' own.
-type Told = Played<()>;
-
-/// The mixer with the source of parts, and one of sounds outside them.
-struct Parts {
-    device: ManualDevice,
-    lane: PartLane,
-    control: PartControl,
-    told: Receiver<Told>,
-    sounds: Lane,
-    _mixer: Bounded,
-}
-
-fn part(number: u32) -> OutputGeneration {
-    OutputGeneration(number)
-}
-
-fn untimed(played: Played) -> Told {
-    match played {
-        Played::Started {
-            generation,
-            at: _,
-            clocked,
-        } => Played::Started {
-            generation,
-            at: (),
-            clocked,
-        },
-        Played::Heard { generation, at } => Played::Heard {
-            generation,
-            at: at.map(|_| ()),
-        },
-        Played::Mark {
-            generation,
-            mark,
-            at: _,
-        } => Played::Mark {
-            generation,
-            mark,
-            at: (),
-        },
-        Played::Finished { generation, at: _ } => Played::Finished { generation, at: () },
-        Played::Room(room) => Played::Room(room),
-        Played::SoundEnded(sound) => Played::SoundEnded(sound),
-        Played::Lost { through } => Played::Lost { through },
-    }
-}
-
-fn started(number: u32) -> Told {
-    Played::Started {
-        generation: part(number),
-        at: (),
-        clocked: false,
-    }
-}
-
-fn finished(number: u32) -> Told {
-    Played::Finished {
-        generation: part(number),
-        at: (),
-    }
-}
-
-fn room(number: u32) -> Told {
-    Played::Room(RoomNumber(u64::from(number)))
-}
-
-fn parts() -> Parts {
-    parts_on(ManualDevice {
-        clockless: true,
-        ..ManualDevice::default()
-    })
-}
-
-fn parts_on(device: ManualDevice) -> Parts {
-    let made = device.clone();
-    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, move || Box::new(made));
-    let (tell, told) = mpsc::channel();
-    let (lane, control) = builder
-        .parts(Box::new(move |played| {
-            let _ = tell.send(untimed(played));
-        }))
-        .expect("the source of parts");
-    let (sound_listener, _) = listener();
-    let source = builder.source(sound_listener).expect("a source");
-    let sounds = builder.lane(source);
-    Parts {
-        device,
-        lane,
-        control,
-        told,
-        sounds,
-        _mixer: Bounded::of(builder),
-    }
-}
-
-impl Parts {
-    /// Gives the part `number` whole, and asks the room of its number back.
-    fn speak(&mut self, number: u32, frames: usize, value: i16) {
-        self.lane.register(part(number)).unwrap();
-        self.audio(number, frames, value);
-        self.end(number);
-    }
-
-    fn audio(&mut self, number: u32, frames: usize, value: i16) {
-        let samples = samples(frames, value);
-        self.lane.frames(part(number), PCM, &samples).unwrap();
-    }
-
-    fn end(&mut self, number: u32) {
-        self.lane.finish(part(number)).unwrap();
-        self.lane.room(RoomNumber(u64::from(number))).unwrap();
-    }
-
-    /// Keeps the mixer from its next pass until the device is released, so
-    /// that one pass takes all that is given meanwhile. Returns its waits so far.
-    fn hold(&self) -> u64 {
-        self.device.settle();
-        self.device.hold();
-        self.device.waits()
-    }
-
-    fn next(&self) -> Told {
-        self.told
-            .recv_timeout(WAIT)
-            .expect("something is told of the parts")
-    }
-
-    /// Plays all that is given until `last` is told: everything told till then.
-    fn play_until(&self, last: Told) -> Vec<Told> {
-        let deadline = Instant::now() + WAIT;
-        let mut told = Vec::new();
-        loop {
-            assert!(
-                Instant::now() < deadline,
-                "{last:?} is told; so far {told:?}"
-            );
-            self.device.play(10);
-            while let Ok(next) = self.told.recv_timeout(Duration::from_millis(1)) {
-                told.push(next);
-                if next == last {
-                    return told;
-                }
-            }
-        }
-    }
-
-    fn nothing_more(&self) {
-        self.device.settle();
-        assert_eq!(self.told.try_recv(), Err(mpsc::TryRecvError::Empty));
-    }
-
-    fn stops(&self) -> u32 {
-        self.device.state.0.lock().unwrap().stops
-    }
-}
-
-/// `count` frames of `value` as the device is given them.
-fn frames(count: usize, value: i16) -> Vec<f32> {
-    vec![level(value); count]
-}
 
 /// A part's start, mark, end and rooms are told in the order they play, and a
 /// room asked amid its audio comes back before its end.
 #[test]
 fn parts_play_in_order_and_each_room_comes_back_once_all_before_it_has_played() {
-    let mut parts = parts();
+    let mut parts = harness();
     parts.lane.register(part(1)).unwrap();
     parts.audio(1, 15, 1_000);
     parts.lane.mark(part(1), SpeechMark(4)).unwrap();
@@ -189,14 +27,9 @@ fn parts_play_in_order_and_each_room_comes_back_once_all_before_it_has_played() 
     parts.speak(2, 12, 2_000);
 
     let told = parts.play_until(room(2));
-    let mark = Played::Mark {
-        generation: part(1),
-        mark: SpeechMark(4),
-        at: (),
-    };
     let expected = [
         started(1),
-        mark,
+        marked(1, 4),
         room(9),
         finished(1),
         room(1),
@@ -218,7 +51,7 @@ fn a_part_is_heard_once_the_devices_clock_has_passed_its_start() {
         frames: 5,
         age: Duration::ZERO,
     });
-    let mut parts = parts_on(device);
+    let mut parts = harness_on(device, None);
     parts.speak(1, 30, 1_000);
     parts.device.wait_written(10, "the part starts");
     parts.device.play(5);
@@ -241,7 +74,7 @@ fn a_part_is_heard_once_the_devices_clock_has_passed_its_start() {
 /// after it follows that.
 #[test]
 fn a_range_dropped_from_the_middle_leaves_what_plays_in_front_untouched() {
-    let mut parts = parts();
+    let mut parts = harness();
     parts.speak(1, 30, 1_000);
     parts.device.wait_written(10, "the first part starts");
     parts.speak(2, 20, 2_000);
@@ -273,7 +106,7 @@ fn a_range_dropped_from_the_middle_leaves_what_plays_in_front_untouched() {
 /// and the part in front is given to it again from where it had played.
 #[test]
 fn a_dropped_part_the_device_holds_is_taken_back_from_it() {
-    let mut parts = parts();
+    let mut parts = harness();
     let before = parts.hold();
     parts.speak(1, 5, 1_000);
     parts.speak(2, 20, 2_000);
@@ -301,7 +134,7 @@ fn a_dropped_part_the_device_holds_is_taken_back_from_it() {
 /// and gives each room back once; what is said next plays.
 #[test]
 fn a_full_ring_that_is_cut_is_emptied_in_one_pass() {
-    let mut parts = parts();
+    let mut parts = harness();
     let waits = parts.hold();
     parts.lane.register(part(1)).unwrap();
     let pairs = RING / 2 - 1;
@@ -325,7 +158,7 @@ fn a_full_ring_that_is_cut_is_emptied_in_one_pass() {
 /// of what was stopped be heard.
 #[test]
 fn a_pause_ended_with_a_stop_plays_nothing_of_what_it_held() {
-    let mut parts = parts();
+    let mut parts = harness();
     parts.speak(1, 40, 1_000);
     parts.device.wait_written(10, "the part starts");
     parts.control.pause(true);
@@ -353,7 +186,7 @@ fn an_open_that_fails_loses_all_given_and_the_next_part_tries_again() {
         ..ManualDevice::held_opening()
     };
     device.refuse_opens(1);
-    let mut parts = parts_on(device);
+    let mut parts = harness_on(device, None);
     parts.speak(1, 10, 1_000);
     parts
         .device
@@ -364,8 +197,7 @@ fn an_open_that_fails_loses_all_given_and_the_next_part_tries_again() {
     parts.audio(3, 10, 1_000);
     parts.device.let_open();
     let told = [parts.next(), parts.next(), parts.next()];
-    let through = part(3);
-    assert_eq!(told, [room(1), room(2), Played::Lost { through }]);
+    assert_eq!(told, [room(1), room(2), lost(3)]);
 
     parts.audio(3, 10, 1_000);
     parts.end(3);
@@ -386,14 +218,11 @@ fn an_open_that_fails_loses_all_given_and_the_next_part_tries_again() {
 /// try: the part is lost, and the next opens once for itself.
 #[test]
 fn a_stream_that_fails_before_it_has_played_is_opened_once_for_each_part() {
-    use std::sync::atomic::Ordering::SeqCst;
-    let mut parts = parts();
+    let mut parts = harness();
     for id in 1..=3 {
-        parts.device.fail_write.store(true, SeqCst);
+        parts.device.fail_write.store(true, Ordering::SeqCst);
         parts.speak(id, 10, 1_000);
-        let through = part(id);
-        let told = [parts.next(), parts.next()];
-        assert_eq!(told, [room(id), Played::Lost { through }]);
+        assert_eq!([parts.next(), parts.next()], [room(id), lost(id)]);
         parts.nothing_more();
         assert_eq!(parts.device.opens(), id);
     }
@@ -406,18 +235,14 @@ fn a_stream_that_fails_before_it_has_played_is_opened_once_for_each_part() {
 /// once resumed.
 #[test]
 fn paused_parts_are_kept_through_a_failed_open() {
-    let mut parts = parts();
+    let mut parts = harness();
     parts.device.refuse_opens(1);
     parts.control.pause(true);
     parts.speak(1, 10, 1_000);
     parts.nothing_more();
     assert_eq!(parts.device.opens(), 0);
-    let earcon = sound(5, 3_000);
-    let played = parts
-        .sounds
-        .play_to_end(utterance(7), trace(7), &earcon, 1.0);
-    played.unwrap();
-    parts.device.wait_opened(1, "the sound tries an open");
+    parts.play_sound(7, &sound(5, 3_000), 1.0);
+    parts.sound_ends(7, no_device());
     parts.nothing_more();
 
     parts.control.pause(false);
@@ -432,16 +257,15 @@ fn paused_parts_are_kept_through_a_failed_open() {
 /// go on from where they stopped, with nothing lost.
 #[test]
 fn parts_go_on_where_they_stopped_on_the_stream_after_one_that_failed() {
-    let mut parts = parts();
+    let mut parts = harness();
     parts.speak(1, 30, 1_000);
     parts.device.wait_written(10, "the part starts");
     parts.device.play(4);
     assert_eq!(parts.next(), started(1));
     parts.device.settle();
     parts.device.between_passes(|_| {
-        use std::sync::atomic::Ordering::SeqCst;
-        parts.device.fail.store(true, SeqCst);
-        parts.device.changed.store(true, SeqCst);
+        parts.device.fail.store(true, Ordering::SeqCst);
+        parts.device.changed.store(true, Ordering::SeqCst);
     });
     let told = parts.play_until(room(1));
     assert_eq!(told, [finished(1), room(1)]);
@@ -451,7 +275,7 @@ fn parts_go_on_where_they_stopped_on_the_stream_after_one_that_failed() {
 /// A sound that plays, and one still to come, go with their part.
 #[test]
 fn a_dropped_parts_sounds_are_not_heard() {
-    let mut parts = parts();
+    let mut parts = harness();
     parts.lane.register(part(1)).unwrap();
     for _ in 0..2 {
         let sound = sound(40, 1_000);
@@ -474,7 +298,7 @@ fn a_dropped_parts_sounds_are_not_heard() {
 /// A room is not given back before all in front of it has played.
 #[test]
 fn a_room_waits_for_the_audio_before_it() {
-    let mut parts = parts();
+    let mut parts = harness();
     parts.lane.register(part(1)).unwrap();
     parts.audio(1, 15, 1_000);
     parts.lane.room(RoomNumber(9)).unwrap();
@@ -491,7 +315,7 @@ fn a_room_waits_for_the_audio_before_it() {
 /// it: the audio thread may have taken it before it saw the range.
 #[test]
 fn what_stands_behind_a_dropped_part_moves_up_with_its_mark_and_sound() {
-    let mut parts = parts();
+    let mut parts = harness();
     parts.speak(1, 20, 1_000);
     parts.device.wait_written(10, "the first part starts");
     parts.speak(2, 20, 2_000);
@@ -504,17 +328,12 @@ fn what_stands_behind_a_dropped_part_moves_up_with_its_mark_and_sound() {
     parts.device.settle();
     parts.control.dropped(&(part(2)..part(3)));
     assert_eq!(parts.next(), room(2));
-    let mark = Played::Mark {
-        generation: part(3),
-        mark: SpeechMark(1),
-        at: (),
-    };
     let expected = [
         started(1),
         finished(1),
         room(1),
         started(3),
-        mark,
+        marked(3, 1),
         finished(3),
         room(3),
     ];
@@ -529,7 +348,7 @@ fn what_stands_behind_a_dropped_part_moves_up_with_its_mark_and_sound() {
 /// dropped one still stands in the ring.
 #[test]
 fn a_drop_while_paused_gives_every_room_back_at_once() {
-    let mut parts = parts();
+    let mut parts = harness();
     parts.control.pause(true);
     parts.speak(1, 90, 1_000);
     parts.lane.register(part(2)).unwrap();
@@ -546,7 +365,7 @@ fn a_drop_while_paused_gives_every_room_back_at_once() {
 /// waiting.
 #[test]
 fn a_full_ring_refuses_the_next_record() {
-    let mut parts = parts();
+    let mut parts = harness();
     parts.hold();
     parts.lane.register(part(1)).unwrap();
     for _ in 1..RING {
@@ -555,4 +374,155 @@ fn a_full_ring_refuses_the_next_record() {
     let refused = parts.lane.mark(part(1), SpeechMark(1));
     assert_eq!(refused, Err(NotPushed::Full));
     parts.device.release();
+}
+
+/// A part is told as finished with its last frame, and its mark as reached with
+/// the frame before it, neither a frame sooner.
+#[test]
+fn a_mark_and_the_end_are_told_only_once_the_frame_before_them_has_played() {
+    let mut parts = harness();
+    parts.register(1);
+    parts.audio(1, 7, 1_000);
+    parts.mark(1, 42);
+    parts.audio(1, 13, 1_000);
+    parts.finish(1);
+    parts.nothing_more();
+
+    parts.play(1);
+    assert_eq!(parts.next(), started(1));
+    parts.play(5);
+    parts.nothing_more();
+    parts.play(1);
+    assert_eq!(parts.next(), marked(1, 42));
+    parts.play(12);
+    parts.nothing_more();
+    parts.play(1);
+    assert_eq!(parts.next(), finished(1));
+}
+
+#[test]
+fn a_part_without_audio_finishes_once_the_audio_before_it_has_played() {
+    let mut parts = harness();
+    parts.say(1, 10);
+    parts.register(2);
+    parts.finish(2);
+
+    parts.play(1);
+    assert_eq!(parts.next(), started(1));
+    parts.play(8);
+    parts.nothing_more();
+    parts.play(1);
+    assert_eq!([parts.next(), parts.next()], [finished(1), finished(2)]);
+}
+
+/// A cut drops all that is unheard, what the device holds and what is still to
+/// come of it among them, and spares what follows.
+#[test]
+fn a_cut_drops_all_that_is_unheard_and_spares_what_follows() {
+    let mut parts = harness();
+    parts.say(1, 20);
+    parts.register(2);
+    parts.play(5);
+    assert_eq!(parts.next(), started(1));
+    // Five frames played, and the mixer filled the device's queue again.
+    parts.device.settle();
+    assert_eq!(parts.device.written(), [SPOKEN; 15]);
+
+    parts.control.lowest(part(3));
+    parts.audio(2, 5, 1_000);
+    parts.finish(2);
+    parts.speak(3, 4, 2_000);
+    parts.device.settle();
+    parts.play(4);
+    let told = [parts.next(), parts.next(), parts.next()];
+    assert_eq!(told, [started(3), finished(3), room(3)]);
+    parts.nothing_more();
+    let written = [frames(15, 1_000), frames(4, 2_000)].concat();
+    assert_frames(&parts.device.written(), &written);
+}
+
+/// The controls are read before the lane, so a part cut and then finished, both
+/// taken by one pass, is not told as finished.
+#[test]
+fn an_empty_part_finished_after_a_cut_in_one_pass_is_not_told_as_finished() {
+    let mut parts = harness();
+    parts.hold();
+    parts.register(1);
+    parts.control.lowest(part(2));
+    parts.end(1);
+    parts.device.release();
+    assert_eq!(parts.next(), room(1));
+    parts.nothing_more();
+}
+
+/// A finished part shorter than the start's 10 ms starts the device
+/// though the next is still being written, taken in the same pass: the
+/// hold waits only on audio whose part is unfinished.
+#[test]
+fn a_short_finished_part_starts_the_device_though_the_next_is_still_written() {
+    let mut parts = harness();
+    parts.hold();
+    parts.say(1, 3);
+    parts.register(2);
+    parts.audio(2, 2, 1_000);
+    parts.device.release();
+    parts.play(1);
+    assert_eq!(parts.next(), started(1));
+    parts.play(2);
+    assert_eq!(parts.next(), finished(1));
+}
+
+/// A drop that takes the device's queue back rewinds every source to what
+/// played: parts on the first source, queued and not played, are written again
+/// after a drop on a later one.
+#[test]
+fn a_drop_on_a_later_source_rewinds_an_earlier_one() {
+    let mut parts = harness();
+    parts.hold();
+    parts.say(1, 10);
+    parts.probe.lane.register(part(1)).unwrap();
+    let probed = parts.probe.lane.frames(part(1), PCM, &samples(10, 2_000));
+    probed.unwrap();
+    parts.device.release();
+    parts.play(4);
+    assert_eq!(parts.next(), started(1));
+    parts.device.settle();
+    let both = vec![level(1_000) + level(2_000); 10];
+    assert_frames(&parts.device.written(), &both);
+
+    parts.probe.control.lowest(part(2));
+    parts.device.wait_written(16, "the parts are written again");
+    parts.play(6);
+    assert_eq!(parts.next(), finished(1));
+    parts.nothing_more();
+    assert_frames(&parts.device.written()[10..], &frames(6, 1_000));
+}
+
+/// As above, the other way round.
+#[test]
+fn a_drop_on_an_earlier_source_rewinds_a_later_one() {
+    let mut parts = harness();
+    parts.hold();
+    parts.say(1, 10);
+    parts.probe.lane.register(part(1)).unwrap();
+    let probed = parts.probe.lane.frames(part(1), PCM, &samples(10, 2_000));
+    probed.unwrap();
+    parts.probe.lane.finish(part(1)).unwrap();
+    parts.device.release();
+    parts.play(4);
+    assert_eq!(parts.next(), started(1));
+    parts.device.settle();
+
+    parts.control.lowest(part(2));
+    parts
+        .device
+        .wait_written(16, "the probe's is written again");
+    parts.play(6);
+    let probe = [
+        parts.probe.told.recv_timeout(WAIT),
+        parts.probe.told.recv_timeout(WAIT),
+    ];
+    assert_eq!(probe, [Ok(started(1)), Ok(finished(1))]);
+    parts.nothing_more();
+    assert_frames(&parts.device.written()[10..], &frames(6, 2_000));
 }

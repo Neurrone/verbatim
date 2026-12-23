@@ -6,11 +6,9 @@
 use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
-use verbatim_model::UtteranceEnding;
-
+use super::records::SoundEnd;
 use super::run::AudioLoop;
 use super::state::{Change, DeviceReport, Stream};
-use super::store::Kind;
 use super::timed::Timed;
 use crate::{AudioDevice, AudioError};
 
@@ -101,18 +99,16 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32) {
 /// All that the sources not paused hold is lost, and what stands in their lanes
 /// with it, or each would try an open of its own. The cuts and pauses made while
 /// the open ran are carried out first, as a pass does, so what a key has cut ends
-/// by the key and what is paused is kept. The pass that follows at once wakes each
-/// producer waiting for room.
+/// by the key and what is paused is kept.
 fn lose(audio: &mut AudioLoop, device: &mut Timed) {
     let mut queued = 0;
     loop {
         audio.read_part_controls(device, &mut queued);
-        audio.drain(device, &mut queued);
-        audio.read_controls(device, &mut queued);
+        audio.drain();
         for run in &mut audio.sources {
             if !run.store.paused {
                 run.store.lose_parts();
-                run.store.end_all(|| Kind::Unplayable);
+                run.store.end_all(SoundEnd::Unplayable);
             }
         }
         audio.fire(false, Instant::now());
@@ -144,17 +140,15 @@ pub(crate) fn wait(device: &mut Timed, timeout: Duration) {
     }
 }
 
-/// Stops at shutdown: the device stops, every utterance still registered
+/// Stops at shutdown: the device stops, every sound still playing
 /// ends cancelled, and every ending and every voice leaves through the
 /// outbound ring, waiting on the device between tries while the delivery
-/// thread makes room. Every producer waiting for room is woken, to find the
-/// mixer stopped.
+/// thread makes room.
 pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
     device.stop();
     audio.queue.device = audio.queue.device.stopped();
     for run in &mut audio.sources {
-        run.store
-            .end_all(|| Kind::Ended(UtteranceEnding::Cancelled));
+        run.store.end_all(SoundEnd::Cancelled);
     }
     loop {
         audio.fire(device.has_clock(), Instant::now());
@@ -162,35 +156,32 @@ pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
         let done = audio
             .sources
             .iter()
-            .all(|run| run.store.nothing_retired() && !run.store.events_pending());
+            .all(|run| run.store.nothing_left_to_tell());
         if done {
             break;
         }
         // The delivery thread wakes it once it has taken half the ring.
         wait(device, Duration::MAX);
     }
-    for run in &audio.sources {
-        run.control.room.set();
-    }
     audio.delivery.set();
 }
 
 #[cfg(test)]
 mod tests {
-    use std::num::{NonZeroU32, NonZeroU64};
+    use std::num::NonZeroU32;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-
-    use rtrb::{Consumer, RingBuffer};
-    use verbatim_model::{Origin, TraceId, UtteranceId};
 
     use super::super::builder::audio_loop;
     use super::super::records::Outbound;
     use super::super::run::Pass;
     use super::super::timed::REPORTS;
-    use super::super::{MixerBuilder, OUTBOUND, SourceControl, SpeechLane};
+    use super::super::{
+        MixerBuilder, OUTBOUND, OutputGeneration, PartControl, PartLane, Played, RoomNumber,
+    };
     use super::*;
     use crate::{DeviceEvents, MIX, SilentDevice, SilentWake};
+    use rtrb::{Consumer, RingBuffer};
 
     /// What a test sees and says of its device.
     #[derive(Default)]
@@ -234,17 +225,17 @@ mod tests {
         }
     }
 
-    /// An audio thread's state run by hand, with an utterance half written.
+    /// An audio thread's state run by hand, with a part half written.
     struct Bench {
         audio: AudioLoop,
         device: Timed,
         told: Arc<Told>,
-        lane: SpeechLane,
-        control: SourceControl,
+        lane: PartLane,
+        control: PartControl,
         out: Consumer<Outbound>,
     }
 
-    const SPOKEN: UtteranceId = UtteranceId(1);
+    const SPOKEN: OutputGeneration = OutputGeneration(1);
 
     impl Bench {
         /// One whose stream has been used.
@@ -253,9 +244,7 @@ mod tests {
             let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, || {
                 Box::new(SilentDevice::new())
             });
-            let source = builder.source(Arc::new(|_, _| {})).unwrap();
-            let mut lane = builder.speech_lane(source);
-            let control = builder.control(source);
+            let (mut lane, control) = builder.parts(Box::new(|_| {}));
             let (out, ring) = RingBuffer::new(OUTBOUND);
             let (reports, _) = RingBuffer::new(REPORTS);
             let delivery = events.signal().unwrap();
@@ -265,10 +254,8 @@ mod tests {
             let (audio, _listeners) = audio_loop(&shared, sources, out, &delivery, None);
             let told = Arc::new(Told::default());
             let counted = Box::new(Counted(SilentDevice::new(), Arc::clone(&told)));
-            let trace = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
-            lane.register(SPOKEN, trace, 0);
-            let samples = vec![1_000; 1_920];
-            assert!(lane.write(SPOKEN, MIX, &samples).is_continue());
+            lane.register(SPOKEN).unwrap();
+            lane.frames(SPOKEN, MIX, &[1_000; 1_920]).unwrap();
             Self {
                 audio,
                 device: Timed::new(counted, reports, delivery),
@@ -297,7 +284,7 @@ mod tests {
 
         /// The stream fails while it plays, with `due` this far off.
         fn fail_as_it_plays(&mut self, due: Duration) {
-            assert!(self.pass(), "opened for the utterance");
+            assert!(self.pass(), "opened for the part");
             assert!(!self.pass(), "it plays");
             self.audio.stream = self.audio.stream.used();
             let error = AudioError::Device("unplugged".to_owned());
@@ -317,7 +304,7 @@ mod tests {
     fn no_other_wake_opens_a_stream_that_is_to_be_opened_again() {
         let mut bench = Bench::new();
         bench.fail_as_it_plays(FAR);
-        assert!(bench.lane.write(SPOKEN, MIX, &[1_000; 96]).is_continue());
+        bench.lane.frames(SPOKEN, MIX, &[1_000; 96]).unwrap();
         for _ in 0..3 {
             let Pass::Wait(limit) = bench.audio.pass(&mut bench.device) else {
                 panic!("a wake that is neither opened a stream");
@@ -368,39 +355,29 @@ mod tests {
         bench.audio.stream = Stream::Reopening {
             due: Instant::now(),
         };
-        bench.control.cancel();
+        bench.control.lowest(SPOKEN.next());
         assert!(!bench.pass());
         assert_eq!(bench.audio.stream, Stream::Closed);
         assert_eq!(bench.opens(), 2);
     }
 
-    /// A cut made while an open that fails runs ends the speech, not the failure.
+    /// A cut made while an open that fails runs drops the speech, which is then
+    /// told as given back and not as lost.
     #[test]
     fn a_cut_made_while_an_open_fails_ends_what_it_cut() {
         let mut bench = Bench::new();
         bench.told.refuses.store(true, Ordering::SeqCst);
         assert!(matches!(bench.audio.pass(&mut bench.device), Pass::Open));
-        bench.control.cancel();
+        bench.lane.room(RoomNumber(1)).unwrap();
+        bench.control.lowest(SPOKEN.next());
         open(&mut bench.audio, &mut bench.device);
-        let mut ends = Vec::new();
+        let mut told = Vec::new();
         while let Ok(sent) = bench.out.pop() {
-            match sent {
-                Outbound::Event { event, .. } => ends.push(event),
-                Outbound::Unplayable { .. } => panic!("the key ended it"),
-                Outbound::Played { .. } => panic!("no part was given"),
-                Outbound::Underrun(_) | Outbound::Sound(_) | Outbound::Reason(_) => {}
+            if let Outbound::Played { played, .. } = sent {
+                told.push(played);
             }
         }
-        assert!(
-            matches!(
-                ends[..],
-                [crate::PlaybackEvent::Ended {
-                    ending: UtteranceEnding::Cancelled,
-                    ..
-                }]
-            ),
-            "{ends:?}"
-        );
+        assert_eq!(told, [Played::Room(RoomNumber(1))], "and no loss");
         assert!(!bench.pass());
         assert_eq!(bench.opens(), 1);
     }

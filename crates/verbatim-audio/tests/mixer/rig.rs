@@ -4,18 +4,20 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::num::{NonZeroU32, NonZeroU64};
-use std::ops::ControlFlow;
+use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use verbatim_audio::{
     AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, Lane, Mixer, MixerBuilder,
-    PassRecorder, PcmFormat, PlaybackEvent, SoundRecorder, SourceControl, SpeechLane, Waker,
+    OutputGeneration, PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber,
+    SoundEnded, SoundRecorder, Waker,
 };
-use verbatim_model::{Origin, TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{SpeechMark, UtteranceEnding, UtteranceId};
+
+use crate::sounds::{assert_frames, level};
 
 /// Counts every allocation and free made on each thread, so the audio
 /// thread's own can be read on it ([`ManualDevice`] copies them at each
@@ -308,7 +310,7 @@ impl ManualDevice {
         let (state, condvar) = &*self.state;
         let mut state = state.lock().unwrap();
         let target = state.waits + 2;
-        let deadline = std::time::Instant::now() + WAIT;
+        let deadline = Instant::now() + WAIT;
         loop {
             let waiting = state.in_wait && !state.woken;
             if waiting && state.waits >= target {
@@ -318,7 +320,7 @@ impl ManualDevice {
                 state.woken = true;
                 condvar.notify_all();
             }
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            let remaining = deadline.saturating_duration_since(Instant::now());
             assert!(
                 !remaining.is_zero(),
                 "the mixer made no whole pass within {WAIT:?}"
@@ -424,27 +426,32 @@ impl AudioDevice for ManualDevice {
     }
 }
 
-/// A mixer on a manual device with three sources: speech, with the synth
-/// thread's lane, a lane of sounds and the queue thread's control; events,
-/// with a lane of sounds; and a probe, a second source of speech. A fourth, cut
-/// before the mixer starts, tells when the delivery thread has delivered
-/// everything sent before: what is registered on it from before the cut ends at
-/// once, whatever the device does.
+/// What was told of the parts, its times left out: they are the passes' own.
+pub(super) type Told = Played<()>;
+
+/// A source of parts: its lane, its controls and what is told of it.
+pub(super) struct Source {
+    pub(super) lane: PartLane,
+    pub(super) control: PartControl,
+    pub(super) told: Receiver<Told>,
+}
+
+/// A mixer on a manual device with the source of parts, and one of sounds outside
+/// them. A probe is a second source of parts, behind them. A last one, on which
+/// no part is registered, tells when the delivery thread has delivered everything
+/// sent before: a room asked back on it is given back at once, whatever the device
+/// does.
 pub(super) struct Harness {
     pub(super) device: ManualDevice,
-    pub(super) lane: SpeechLane,
+    pub(super) lane: PartLane,
+    pub(super) control: PartControl,
+    told: Receiver<Told>,
+    /// Everything taken from `told`, for the failure messages.
+    taken: RefCell<Vec<Told>>,
     pub(super) sounds: Lane,
-    pub(super) control: SourceControl,
-    events: Receiver<PlaybackEvent>,
-    /// Every event [`next`](Self::next) has taken, for its failure message.
-    received: RefCell<Vec<PlaybackEvent>>,
-    pub(super) earcons: Lane,
-    pub(super) earcon_events: Receiver<PlaybackEvent>,
-    pub(super) probe: SpeechLane,
-    pub(super) probed: Receiver<UtteranceId>,
-    cut: SpeechLane,
-    ended_cut: Receiver<PlaybackEvent>,
-    cuts: u64,
+    sounds_ended: Receiver<SoundEnded>,
+    pub(super) probe: Source,
+    fence: Source,
     /// What records the played sound to a file: the mixer's tap, unless the test
     /// gave one of its own.
     pub(super) sound: SoundRecorder,
@@ -483,20 +490,59 @@ impl Drop for Bounded {
     }
 }
 
-/// A listener that sends every event to the receiver returned with it.
-pub(super) fn listener() -> (verbatim_audio::PlaybackListener, Receiver<PlaybackEvent>) {
-    let (sender, events) = mpsc::channel();
-    let sender = Mutex::new(sender);
-    (
-        Arc::new(move |event, _| {
-            let _ = sender.lock().unwrap().send(event);
-        }),
-        events,
-    )
+fn untimed(played: Played) -> Told {
+    match played {
+        Played::Started {
+            generation,
+            at: _,
+            clocked,
+        } => Played::Started {
+            generation,
+            at: (),
+            clocked,
+        },
+        Played::Heard { generation, at } => Played::Heard {
+            generation,
+            at: at.map(|_| ()),
+        },
+        Played::Mark {
+            generation,
+            mark,
+            at: _,
+        } => Played::Mark {
+            generation,
+            mark,
+            at: (),
+        },
+        Played::Finished { generation, at: _ } => Played::Finished { generation, at: () },
+        Played::Room(room) => Played::Room(room),
+        Played::SoundEnded(sound) => Played::SoundEnded(sound),
+        Played::Lost { through } => Played::Lost { through },
+    }
+}
+
+fn source(builder: &mut MixerBuilder) -> Source {
+    let (tell, told) = mpsc::channel();
+    let (lane, control) = builder.parts(Box::new(move |played| {
+        let _ = tell.send(untimed(played));
+    }));
+    Source {
+        lane,
+        control,
+        told,
+    }
+}
+
+/// A device without a clock, as the silent device is.
+pub(super) fn clockless() -> ManualDevice {
+    ManualDevice {
+        clockless: true,
+        ..ManualDevice::default()
+    }
 }
 
 pub(super) fn harness() -> Harness {
-    harness_on(ManualDevice::default(), None)
+    harness_on(clockless(), None)
 }
 
 pub(super) fn harness_on(device: ManualDevice, tap: Option<Box<dyn AudioTap>>) -> Harness {
@@ -516,57 +562,42 @@ pub(super) fn harness_recorded(
             .record(recorder, |_| 7)
             .expect("the delivery thread's event")
     });
-    let (speech_listener, events) = listener();
-    let speech = builder.source(speech_listener).expect("a source");
-    let control = builder.control(speech);
-    let lane = builder.speech_lane(speech);
-    let sounds = builder.lane(speech);
-    let (earcon_listener, earcon_events) = listener();
-    let earcon_source = builder.source(earcon_listener).expect("a source");
-    let earcons = builder.lane(earcon_source);
-    let (probe_tx, probed) = mpsc::channel();
-    let probe_tx = Mutex::new(probe_tx);
-    let probe_source = builder
-        .source(Arc::new(move |event, _| {
-            if let PlaybackEvent::Ended { utterance, .. } = event {
-                let _ = probe_tx.lock().unwrap().send(utterance);
-            }
-        }))
-        .expect("a source");
-    let probe = builder.speech_lane(probe_source);
-    let (cut_listener, ended_cut) = listener();
-    let cut_source = builder.source(cut_listener).expect("a source");
-    let cut = builder.speech_lane(cut_source);
-    builder.control(cut_source).cancel();
+    let Source {
+        lane,
+        control,
+        told,
+    } = source(&mut builder);
+    let (ended, sounds_ended): (Sender<SoundEnded>, _) = mpsc::channel();
+    let sounds = builder.source(Box::new(move |sound| {
+        let _ = ended.send(sound);
+    }));
+    let sounds = builder.lane(sounds);
+    let probe = source(&mut builder);
+    let fence = source(&mut builder);
     let sound = builder
         .record_sound(|_| 7)
         .expect("the sound file's thread");
     if let Some(tap) = tap {
         builder.tap(tap);
     }
-    let mixer = Bounded::of(builder);
     Harness {
         device,
         lane,
-        sounds,
         control,
-        events,
-        received: RefCell::default(),
-        earcons,
-        earcon_events,
+        told,
+        taken: RefCell::default(),
+        sounds,
+        sounds_ended,
         probe,
-        probed,
-        cut,
-        ended_cut,
-        cuts: 0,
+        fence,
         sound,
         passes,
-        mixer,
+        mixer: Bounded::of(builder),
     }
 }
 
-pub(super) fn utterance(id: u64) -> UtteranceId {
-    UtteranceId(id)
+pub(super) fn part(number: u32) -> OutputGeneration {
+    OutputGeneration(number)
 }
 
 /// Samples whose value tells which frame of the test they are.
@@ -574,100 +605,168 @@ pub(super) fn samples(count: usize, value: i16) -> Vec<i16> {
     vec![value; count]
 }
 
-/// The device sample [`Harness::speak`] writes: 1,000 as 16-bit audio.
+/// `count` frames of `value` as the device is given them.
+pub(super) fn frames(count: usize, value: i16) -> Vec<f32> {
+    vec![level(value); count]
+}
+
+/// The device sample [`Harness::say`] writes: 1,000 as 16-bit audio.
 pub(super) const SPOKEN: f32 = 1_000.0 / 32_768.0;
 
-/// The trace tests number `number`.
-pub(super) fn trace(number: u64) -> TraceId {
-    let number = NonZeroU64::new(number).expect("a trace's number is not zero");
-    TraceId::new(Origin::Core(NonZeroU32::MIN), number)
+pub(super) fn started(number: u32) -> Told {
+    Played::Started {
+        generation: part(number),
+        at: (),
+        clocked: false,
+    }
+}
+
+pub(super) fn marked(number: u32, mark: u32) -> Told {
+    Played::Mark {
+        generation: part(number),
+        mark: SpeechMark(mark),
+        at: (),
+    }
+}
+
+pub(super) fn finished(number: u32) -> Told {
+    Played::Finished {
+        generation: part(number),
+        at: (),
+    }
+}
+
+pub(super) fn room(number: u32) -> Told {
+    Played::Room(RoomNumber(u64::from(number)))
+}
+
+pub(super) fn lost(through: u32) -> Told {
+    Played::Lost {
+        through: part(through),
+    }
 }
 
 impl Harness {
-    /// Registers utterance `id`, on the trace of its number, under the source's cancel generation now.
-    pub(super) fn register(&mut self, id: u64) -> TraceId {
-        let trace = trace(id);
-        let generation = self.control.generation();
-        self.lane.register(utterance(id), trace, generation);
-        trace
+    pub(super) fn register(&mut self, number: u32) {
+        self.lane.register(part(number)).unwrap();
     }
 
-    pub(super) fn write(&mut self, id: u64, frames: usize) -> ControlFlow<()> {
-        self.write_at(id, frames, 1_000)
+    pub(super) fn audio(&mut self, number: u32, frames: usize, value: i16) {
+        let samples = samples(frames, value);
+        self.lane.frames(part(number), PCM, &samples).unwrap();
     }
 
-    /// Writes `frames` frames of the sample `value`. A write still waiting for room
-    /// at [`WAIT`] is cut, which lets it return, and fails the test.
-    pub(super) fn write_at(&mut self, id: u64, frames: usize, value: i16) -> ControlFlow<()> {
-        let control = &self.control;
-        let (done, returned) = mpsc::channel::<()>();
-        std::thread::scope(|scope| {
-            let late = scope.spawn(move || {
-                let late = returned.recv_timeout(WAIT) == Err(RecvTimeoutError::Timeout);
-                if late {
-                    control.cancel();
-                }
-                late
-            });
-            let flow = self.lane.write(utterance(id), PCM, &samples(frames, value));
-            drop(done);
-            let late = late.join().expect("the watch ends");
-            assert!(!late, "{id} is written within {WAIT:?}");
-            flow
-        })
+    pub(super) fn mark(&mut self, number: u32, mark: u32) {
+        self.lane.mark(part(number), SpeechMark(mark)).unwrap();
     }
 
-    pub(super) fn speak(&mut self, id: u64, frames: usize) -> TraceId {
-        self.speak_at(id, frames, 1_000)
+    pub(super) fn finish(&mut self, number: u32) {
+        self.lane.finish(part(number)).unwrap();
     }
 
-    /// Speaks `frames` frames of the 16-bit sample `value`.
-    pub(super) fn speak_at(&mut self, id: u64, frames: usize, value: i16) -> TraceId {
-        let trace = self.register(id);
-        assert!(self.write_at(id, frames, value).is_continue());
-        self.lane.finish(utterance(id));
-        trace
+    /// Finishes the part, and asks the room of its number back.
+    pub(super) fn end(&mut self, number: u32) {
+        self.finish(number);
+        self.lane.room(RoomNumber(u64::from(number))).unwrap();
     }
 
-    /// The next speech event. Fails at [`WAIT`] with the device's state
-    /// and every event taken before, so the failure says how far playback
-    /// got.
-    pub(super) fn next(&self) -> PlaybackEvent {
-        let event = self.events.recv_timeout(WAIT).unwrap_or_else(|error| {
+    /// Gives the part `number` whole.
+    pub(super) fn say(&mut self, number: u32, frames: usize) {
+        self.register(number);
+        self.audio(number, frames, 1_000);
+        self.finish(number);
+    }
+
+    /// Gives the part `number` whole, and asks the room of its number back.
+    pub(super) fn speak(&mut self, number: u32, frames: usize, value: i16) {
+        self.register(number);
+        self.audio(number, frames, value);
+        self.end(number);
+    }
+
+    /// The part `number` is given, and heard whole.
+    pub(super) fn is_heard(&mut self, number: u32) {
+        let before = self.device.written().len();
+        self.speak(number, 10, 2_000);
+        self.play(10);
+        let told = [self.next(), self.next(), self.next()];
+        assert_eq!(told, [started(number), finished(number), room(number)]);
+        self.nothing_more();
+        assert_frames(&self.device.written()[before..], &frames(10, 2_000));
+    }
+
+    /// Plays `sound` outside every part as the sound `id`.
+    pub(super) fn play_sound(&mut self, id: u64, sound: &verbatim_audio::Sound, gain: f32) {
+        let played = self.sounds.play(UtteranceId(id), sound, gain);
+        played.expect("the lane takes it");
+    }
+
+    /// The next sound's end is `id`'s, as `ending`.
+    pub(super) fn sound_ends(&self, id: u64, ending: UtteranceEnding) {
+        let sound = UtteranceId(id);
+        let told = self.sounds_ended.recv_timeout(WAIT);
+        assert_eq!(told, Ok(SoundEnded { sound, ending }));
+    }
+
+    /// Keeps the mixer from its next pass until the device is released, so
+    /// that one pass takes all that is given meanwhile. Returns its waits so far.
+    pub(super) fn hold(&self) -> u64 {
+        self.device.settle();
+        self.device.hold();
+        self.device.waits()
+    }
+
+    /// What is told next of the parts. Fails at [`WAIT`] with the device's state
+    /// and all told before, so the failure says how far playback got.
+    pub(super) fn next(&self) -> Told {
+        let told = self.told.recv_timeout(WAIT).unwrap_or_else(|error| {
             let device = self.device.state.0.lock().unwrap().describe();
             panic!(
-                "a playback event arrives: {error:?}; device: {device}; events so far: {:?}",
-                self.received.borrow()
+                "something is told of the parts: {error:?}; device: {device}; so far: {:?}",
+                self.taken.borrow()
             )
         });
-        self.received.borrow_mut().push(event.clone());
-        event
+        self.taken.borrow_mut().push(told);
+        told
+    }
+
+    /// Plays all that is given until `last` is told: everything told till then.
+    pub(super) fn play_until(&self, last: Told) -> Vec<Told> {
+        let deadline = Instant::now() + WAIT;
+        let mut told = Vec::new();
+        loop {
+            assert!(
+                Instant::now() < deadline,
+                "{last:?} is told; so far {told:?}"
+            );
+            self.device.play(10);
+            while let Ok(next) = self.told.recv_timeout(Duration::from_millis(1)) {
+                told.push(next);
+                if next == last {
+                    return told;
+                }
+            }
+        }
     }
 
     /// Returns once the delivery thread has delivered everything the mixer
-    /// sent before now: the ending of an utterance cut already, told in the pass
-    /// that takes it, is delivered after all of it.
-    fn delivered(&mut self) {
-        self.cuts += 1;
-        let trace = trace(self.cuts);
-        self.cut.register(utterance(self.cuts), trace, 0);
-        assert_eq!(
-            self.ended_cut.recv_timeout(WAIT),
-            Ok(ended(self.cuts, trace, UtteranceEnding::Cancelled)),
-            "the cut utterance's ending is delivered"
-        );
+    /// sent before now.
+    pub(super) fn delivered(&mut self) {
+        self.fence.lane.room(RoomNumber(0)).unwrap();
+        let back = self.fence.told.recv_timeout(WAIT);
+        assert_eq!(back, Ok(room(0)), "the fence's room is given back");
     }
 
     /// Asserts that the mixer, having done everything the test asked of it
-    /// so far, reported nothing more.
+    /// so far, told nothing more of the parts.
     pub(super) fn nothing_more(&mut self) {
         self.device.settle();
         self.delivered();
-        assert_eq!(
-            self.events.try_recv().ok(),
-            None,
-            "no further playback event"
-        );
+        assert_eq!(self.told.try_recv(), Err(mpsc::TryRecvError::Empty));
+    }
+
+    pub(super) fn stops(&self) -> u32 {
+        self.device.state.0.lock().unwrap().stops
     }
 
     pub(super) fn play(&self, frames: u32) {
@@ -701,23 +800,7 @@ pub(super) fn play(device: &ManualDevice, frames: u32) {
     }
 }
 
-pub(super) fn ended(id: u64, trace: TraceId, ending: UtteranceEnding) -> PlaybackEvent {
-    PlaybackEvent::Ended {
-        utterance: utterance(id),
-        trace_id: trace,
-        ending,
-    }
-}
-
-/// The ending of what no device could play.
+/// The ending of a sound no device could play.
 pub(super) fn no_device() -> UtteranceEnding {
     UtteranceEnding::Failed("no audio device can play".to_owned())
-}
-
-pub(super) fn started(id: u64, trace: TraceId) -> PlaybackEvent {
-    PlaybackEvent::Started {
-        utterance: utterance(id),
-        trace_id: trace,
-        clocked: true,
-    }
 }

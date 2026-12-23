@@ -1,7 +1,7 @@
 //! Sounds: short recorded sounds decoded
 //! once from WAV files, and tones generated in code. A sound is mixed by the
 //! mixer like speech (decision D16), either at its place in an utterance
-//! ([`SpeechLane::sound`](crate::SpeechLane::sound)) or at once
+//! ([`PartLane::sound`](crate::PartLane::sound)) or at once
 //! ([`Lane::play`](crate::Lane::play)), and is converted to the
 //! mixer's format the first time it is played.
 

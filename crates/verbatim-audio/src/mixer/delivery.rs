@@ -1,6 +1,5 @@
 //! The delivery thread: it takes the audio thread's records from the outbound ring,
-//! runs each source's playback listener with the time the audio thread
-//! read, logs the underrun warning and what became of the device, and frees
+//! runs each source's listener, logs the underrun warning and what became of the device, and frees
 //! what the audio thread is done with, so that none of this runs on the audio thread.
 
 use rtrb::Consumer;
@@ -10,9 +9,9 @@ use verbatim_model::UtteranceEnding;
 
 use super::builder::Listener;
 use super::passes::PassWriter;
-use super::records::Outbound;
+use super::records::{Outbound, SoundEnd};
 use super::state::DeviceReport;
-use crate::{PlaybackEvent, Signal, Waker};
+use crate::{Signal, SoundEnded, Waker};
 
 /// Runs the delivery thread until the audio thread has stopped and every
 /// record has been taken, the passes' and the device's reports included.
@@ -22,7 +21,7 @@ use crate::{PlaybackEvent, Signal, Waker};
 /// holds events back only when it finds the ring full, and the drain that
 /// empties a full ring takes all of it. A failed wait, which only an event
 /// handle that is not live causes, is a defect that would leave every
-/// utterance without its end, so it panics: Core ends, and is started again.
+/// part without its end, so it panics: Core ends, and is started again.
 #[expect(
     clippy::panic,
     reason = "a panic on the delivery thread is what has Core started again"
@@ -67,30 +66,21 @@ pub(crate) fn run(
 
 fn deliver(record: Outbound, listeners: &mut [Listener]) {
     match record {
-        Outbound::Event { source, event, at } => {
-            if let Some(Listener::Utterances(listener)) = listeners.get(source) {
-                listener(event, at);
+        Outbound::Ended { source, sound, how } => {
+            if let Some(Listener::Sounds(listener)) = listeners.get_mut(source) {
+                let ending = match how {
+                    SoundEnd::Completed => UtteranceEnding::Completed,
+                    SoundEnd::Cancelled => UtteranceEnding::Cancelled,
+                    SoundEnd::Unplayable => {
+                        UtteranceEnding::Failed("no audio device can play".to_owned())
+                    }
+                };
+                listener(SoundEnded { sound, ending });
             }
         }
         Outbound::Played { source, played } => {
             if let Some(Listener::Parts(listener)) = listeners.get_mut(source) {
                 listener(played);
-            }
-        }
-        Outbound::Unplayable {
-            source,
-            utterance,
-            trace_id,
-            at,
-        } => {
-            if let Some(Listener::Utterances(listener)) = listeners.get(source) {
-                let ending = UtteranceEnding::Failed("no audio device can play".to_owned());
-                let event = PlaybackEvent::Ended {
-                    utterance,
-                    trace_id,
-                    ending,
-                };
-                listener(event, at);
             }
         }
         Outbound::Underrun(underruns) => log::warning!(
@@ -100,7 +90,6 @@ fn deliver(record: Outbound, listeners: &mut [Listener]) {
         ),
         // Freed here, off the audio thread.
         Outbound::Sound(sound) => drop(sound),
-        Outbound::Reason(reason) => drop(reason),
     }
 }
 

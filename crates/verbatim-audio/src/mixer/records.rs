@@ -4,21 +4,11 @@
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use std::time::Instant;
 
-use verbatim_model::{SpeechMark, TraceId, UtteranceId};
+use verbatim_model::{SpeechMark, UtteranceId};
 
 use super::part_lane::{OutputGeneration, Played, RoomNumber};
-use crate::PlaybackEvent;
 use crate::numbers::count_u64;
-
-/// What a record's audio, mark or sound belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Key {
-    Utterance(UtteranceId),
-    /// A part of the speech reducer's.
-    Part(OutputGeneration),
-}
 
 /// One request from a producing thread, in its lane, in the order made.
 #[expect(
@@ -26,44 +16,35 @@ pub(crate) enum Key {
     reason = "a block of frames travels by value, so the audio thread has nothing to free; the lane's ring is allocated once"
 )]
 pub(crate) enum Record {
-    /// An utterance that will be written next, registered under the
-    /// source's cancel generation the queue thread gave it.
-    Register {
-        utterance: UtteranceId,
-        trace_id: TraceId,
-        generation: u64,
-    },
     /// A part that comes next.
-    RegisterPart(OutputGeneration),
-    /// A block of `key`'s frames, in the mixer's format.
-    Frames { key: Key, block: Block },
-    /// An index mark at the current end of `key`'s audio.
-    Mark { key: Key, mark: SpeechMark },
-    /// A sound placed at the current end of `key`'s audio.
-    Sound { key: Key, voice: NewVoice },
-    /// A sound played at once.
-    Play { voice: NewVoice },
-    /// A sound played at once as the utterance `utterance`, which ends when
-    /// the sound has played to its end: an event's sound, the exit's among them.
-    PlayToEnd {
-        utterance: UtteranceId,
-        trace_id: TraceId,
+    Register(OutputGeneration),
+    /// A block of `part`'s frames, in the mixer's format.
+    Frames {
+        part: OutputGeneration,
+        block: Block,
+    },
+    /// An index mark at the current end of `part`'s audio.
+    Mark {
+        part: OutputGeneration,
+        mark: SpeechMark,
+    },
+    /// A sound placed at the current end of `part`'s audio.
+    Sound {
+        part: OutputGeneration,
         voice: NewVoice,
     },
-    /// `key` has written all its audio.
-    Finish { key: Key },
+    /// The sound `sound` outside every part, played at once: an event's, the
+    /// exit's among them.
+    Play { sound: UtteranceId, voice: NewVoice },
+    /// `part` has written all its audio.
+    Finish { part: OutputGeneration },
     /// To be given back once all before it has played, or its part, the one
     /// registered last, is dropped or lost.
     Room(RoomNumber),
-    /// `utterance` failed, for `reason`.
-    Fail {
-        utterance: UtteranceId,
-        reason: String,
-    },
 }
 
 /// Samples a block holds: 10 ms of a 48 kHz mono voice. In a format
-/// whose one frame is larger, no utterance can be written
+/// whose one frame is larger, no part can be written
 /// ([`Framing::of`]).
 pub(crate) const BLOCK: usize = 480;
 
@@ -154,33 +135,34 @@ pub(crate) struct NewVoice {
     pub(crate) gain: f32,
 }
 
+/// How a sound outside every part ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SoundEnd {
+    /// It played to its end.
+    Completed,
+    /// The mixer stopped.
+    Cancelled,
+    /// No device could play it. The delivery thread writes the reason, so the
+    /// audio thread allocates nothing for it.
+    Unplayable,
+}
+
 /// What the audio thread hands the delivery thread: a report, or memory it
 /// is done with, which the delivery thread frees so the audio thread never
 /// does.
 pub(crate) enum Outbound {
-    /// A playback event of source `source`, with the time the audio thread
-    /// read in the pass that reported it.
-    Event {
+    /// The sound `sound` of source `source` ended.
+    Ended {
         source: usize,
-        event: PlaybackEvent,
-        at: Instant,
+        sound: UtteranceId,
+        how: SoundEnd,
     },
     /// What was done with the parts of source `source`.
     Played { source: usize, played: Played },
-    /// Utterance `utterance` of source `source` was lost, since no device could
-    /// play it; the delivery thread reports it ended, writing the reason.
-    Unplayable {
-        source: usize,
-        utterance: UtteranceId,
-        trace_id: TraceId,
-        at: Instant,
-    },
-    /// The device ran dry in the middle of an utterance; the count so far.
+    /// The device ran dry in the middle of a part; the count so far.
     Underrun(u64),
     /// A voice's sound, done with.
     Sound(Arc<[f32]>),
-    /// A failure's reason, for an utterance already ended.
-    Reason(String),
 }
 
 #[cfg(test)]

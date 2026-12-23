@@ -17,13 +17,12 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
-use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use verbatim_audio::{NotPushed, PartControl, PartLane, PlaybackEvent, PlaybackListener};
-use verbatim_audio::{Played, PlayedListener};
+use verbatim_audio::{NotPushed, PartControl, PartLane, Played, PlayedListener};
+use verbatim_audio::{SoundEnded, SoundListener};
 use verbatim_live::core_shell::door::link::{PortQueue, Poster, Received, port_queue};
 use verbatim_live::core_shell::door::run::{ThreadPriority, ToldAt, at_us, prioritize_role};
 use verbatim_log::{self as log, Category};
@@ -158,7 +157,7 @@ impl Delivered {
 /// of the speech source's parts, and of the sounds outside an utterance. A
 /// sound's end the port refuses is not told, and who waits for it goes on at its
 /// bound.
-pub fn listeners(speech: &Poster<ForSpeech>) -> (PlayedListener, PlaybackListener) {
+pub fn listeners(speech: &Poster<ForSpeech>) -> (PlayedListener, SoundListener) {
     let mut to = Delivered {
         speech: speech.clone(),
         refused: VecDeque::new(),
@@ -166,15 +165,10 @@ pub fn listeners(speech: &Poster<ForSpeech>) -> (PlayedListener, PlaybackListene
     let sounds = speech.clone();
     (
         Box::new(move |played| to.post(on_the_runs_clock(played))),
-        Arc::new(move |event, _| {
-            if let PlaybackEvent::Ended {
-                utterance, ending, ..
-            } = event
-            {
-                let ended = ForSpeech::sound_ended(utterance, ending);
-                if sounds.send(ended).is_err() && sounds.is_open() {
-                    log::defect!(Category::Speech, "speech's port refused a sound's end");
-                }
+        Box::new(move |SoundEnded { sound, ending }| {
+            let ended = ForSpeech::sound_ended(sound, ending);
+            if sounds.send(ended).is_err() && sounds.is_open() {
+                log::defect!(Category::Speech, "speech's port refused a sound's end");
             }
         }),
     )
@@ -449,7 +443,7 @@ mod tests {
     ) -> (SpeechShell, MixerBuilder, std::sync::mpsc::Receiver<String>) {
         let (_, queue) = port().unwrap();
         let mut mixer = MixerBuilder::silent();
-        let (lane, control) = mixer.parts(played).unwrap();
+        let (lane, control) = mixer.parts(played);
         let (told, noted) = std::sync::mpsc::channel();
         let recorder = verbatim_recording::recorder::unrecorded();
         let shell = SpeechShell {

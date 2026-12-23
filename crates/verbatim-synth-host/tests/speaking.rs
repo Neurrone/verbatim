@@ -24,8 +24,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioTap, MIX, Mixer, MixerBuilder, PcmFormat, PlaybackEvent,
-    PlaybackListener, SilentDevice, SilentWake,
+    AudioDevice, AudioError, AudioTap, MIX, Mixer, MixerBuilder, PcmFormat, SilentDevice,
+    SilentWake, SoundEnded, SoundListener,
 };
 use verbatim_control::plane::Broadcast;
 use verbatim_control::protocol::LatencyRecord;
@@ -322,7 +322,7 @@ impl Told for Teller {
 /// alone.
 struct Rig {
     speech: Poster<ForSpeech>,
-    sounds: PlaybackListener,
+    sounds: SoundListener,
     heard: Receiver<Heard>,
     /// Everything taken from `heard`.
     all: Vec<Heard>,
@@ -339,7 +339,7 @@ impl Rig {
     fn with(exe: PathBuf, mut mixer: MixerBuilder, hold: Option<Receiver<()>>) -> Self {
         let (speech, queue) = reducing::port().expect("a port");
         let (parts, sounds) = reducing::listeners(&speech);
-        let lane = mixer.parts(parts).expect("the lane");
+        let lane = mixer.parts(parts);
         let (hosts, items) = channel();
         let inbox: HostInbox = {
             let hosts = hosts.clone();
@@ -718,19 +718,18 @@ fn a_flood_of_keys_as_a_host_writes_ends_each_utterance_once() {
 /// no utterance of Core's.
 fn the_end_of_a_sound_is_told_to_who_waits_to_quit() {
     let mut rig = Rig::new();
-    let ended = |utterance| PlaybackEvent::Ended {
-        utterance,
-        trace_id: TRACE,
+    let ended = |sound| SoundEnded {
+        sound,
         ending: UtteranceEnding::Completed,
     };
     let sound = |number| UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number);
-    (rig.sounds)(ended(sound(1)), Instant::now());
+    (rig.sounds)(ended(sound(1)));
     let (told, waits) = channel();
     rig.speech.send(ForSpeech::quitting(told)).expect("posted");
     rig.apply(&[&synth("good")]);
     rig.say(1, "one", 1);
     rig.completed(1);
-    (rig.sounds)(ended(sound(2)), Instant::now());
+    (rig.sounds)(ended(sound(2)));
     assert_eq!(waits.recv_timeout(BOUND), Ok(sound(2)));
     assert!(waits.try_recv().is_err());
 }

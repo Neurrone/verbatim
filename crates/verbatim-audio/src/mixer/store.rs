@@ -1,8 +1,8 @@
 //! The audio thread's store: each source's frames, pending events,
-//! utterances and voices, allocated before the audio thread starts and
+//! parts and voices, allocated before the audio thread starts and
 //! never grown on it.
 //! The audio thread takes a record from a lane only when the store has
-//! room for it ([`SourceState::admits`](SourceState::admits)), and nothing here allocates or
+//! room for it (`run.rs`, `admits`), and nothing here allocates or
 //! frees: memory the store is done with leaves through the outbound ring.
 //!
 //! Positions. Each source numbers its frames from zero as they arrive
@@ -15,7 +15,7 @@
 //!
 //! Retention. A source keeps its frames until they have played, not merely
 //! until they were written to the device. So when the device's queue must
-//! be discarded (a cancel, a pause, a failure, a device that failed or asks
+//! be discarded (a cut, a pause, a device that failed or asks
 //! to be reopened) the mixer rewinds to what was played and mixes the other
 //! sources again from there, and nothing they had queued is lost.
 
@@ -28,19 +28,18 @@ use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
-use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
+use verbatim_model::{SpeechMark, UtteranceId};
 
 use self::parts::Live;
 use super::part_lane::{OutputGeneration, RoomNumber};
-use super::records::Key;
+use super::records::SoundEnd;
 use crate::PcmFormat;
 use crate::numbers::count_u64;
 
-/// Utterances a source tracks at once.
+/// Parts a source tracks at once.
 pub(crate) const TRACKED: usize = 64;
 
-/// Pending events a source takes records for; it holds up to [`TRACKED`]
-/// more, for the endings a cancel or a failure adds at once.
+/// Pending events a source takes records for.
 pub(crate) const EVENTS: usize = 1_024;
 
 /// Voices a source mixes at once.
@@ -56,26 +55,10 @@ const SEGMENTS: usize = 1_024;
 /// played ones go.
 const RESERVE_MS: u32 = super::CAPACITY_MS + 10;
 
-/// Whose audio it is, with what its events say.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Owner {
-    Utterance(UtteranceId, TraceId),
-    Part(OutputGeneration),
-}
-
-impl Owner {
-    fn key(self) -> Key {
-        match self {
-            Self::Utterance(utterance, _) => Key::Utterance(utterance),
-            Self::Part(part) => Key::Part(part),
-        }
-    }
-}
-
-/// One frame of one source's pending events.
+/// What is to be told once playback has reached a place in a part.
 pub(crate) struct Pending {
     position: u64,
-    owner: Owner,
+    part: OutputGeneration,
     kind: Kind,
 }
 
@@ -91,20 +74,11 @@ pub(crate) enum Kind {
     /// Fires when every frame before the position has played, on an open
     /// stream, or once its part has ended.
     Room(RoomNumber),
-    /// Fires at once: an ending a cancel, a failure or a sound's end made.
-    Ended(UtteranceEnding),
-    /// Fires at once: the utterance was lost for want of a device to play it
-    /// on. The delivery thread writes the reason, so the audio thread
-    /// allocates nothing for it.
-    Unplayable,
 }
 
-/// One utterance or part registered and not yet ended.
+/// One part registered and not yet ended.
 struct Tracked {
-    owner: Owner,
-    /// The cancel generation it was registered under: 0 for a part, which
-    /// [`Live`] judges.
-    generation: u64,
+    part: OutputGeneration,
     /// Source position of its first frame.
     start: u64,
     /// Still accepting frames.
@@ -122,19 +96,37 @@ struct Segment {
     len: u64,
 }
 
+/// Whose a sound is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Owner {
+    /// A part's, ended with it.
+    Part(OutputGeneration),
+    /// A sound of its own, played at once, whose end is told.
+    Sound(UtteranceId),
+}
+
 /// A sound mixed over a source's audio.
 struct Voice {
-    /// What it belongs to, ended with it; `None` for a sound played at once.
-    key: Option<Key>,
-    /// Its utterance ends when it has played to its end
-    /// ([`Record::PlayToEnd`](super::records::Record::PlayToEnd)).
-    ends: bool,
+    owner: Owner,
     /// The source position it starts at.
     trigger: u64,
     /// Interleaved frames in the mixer's format.
     frames: Arc<[f32]>,
     gain: f32,
     state: VoiceState,
+}
+
+impl Voice {
+    /// Is done with it, `ended` taking the end of one whose end is told.
+    fn retire(&mut self, how: SoundEnd, ended: &mut VecDeque<(UtteranceId, SoundEnd)>) {
+        if self.state == VoiceState::Retired {
+            return;
+        }
+        self.state = VoiceState::Retired;
+        if let Owner::Sound(sound) = self.owner {
+            ended.push_back((sound, how));
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,21 +167,15 @@ pub(crate) struct SourceState {
     resumed: bool,
     /// Sounds mixed over the source's audio, until they have played.
     voices: Vec<Voice>,
+    /// Sounds that ended, to be told.
+    ended: VecDeque<(UtteranceId, SoundEnd)>,
     /// Which of the reducer's parts are live.
     live: Live,
     /// Rooms of parts dropped or lost, to be told.
     returned: VecDeque<RoomNumber>,
-    /// What has a start that has played, with the mix position of their
+    /// The parts whose start has played, with the mix position of their
     /// first frame, until the device's clock passes it.
-    awaiting_clock: Vec<(Owner, u64)>,
-    /// The source's cancel generation as this thread last read it.
-    pub(crate) generation: u64,
-    /// Frames of the source's lane let go of, played or discarded, in the
-    /// lane's own count: what the producer compares its count with.
-    released: u64,
-    /// Frames were let go of since [`take_release`](Self::take_release)
-    /// last published the count.
-    released_now: bool,
+    awaiting_clock: Vec<(OutputGeneration, u64)>,
 }
 
 impl SourceState {
@@ -214,28 +200,27 @@ impl SourceState {
             write_end: 0,
             mixed_end: 0,
             segments: VecDeque::with_capacity(SEGMENTS),
-            events: VecDeque::with_capacity(EVENTS + TRACKED + 1),
+            events: VecDeque::with_capacity(EVENTS),
             tracked: Vec::with_capacity(TRACKED),
             paused: false,
             resumed: false,
             voices: Vec::with_capacity(VOICES),
+            // Every voice may end while as many ends wait.
+            ended: VecDeque::with_capacity(VOICES * 2),
             awaiting_clock: Vec::with_capacity(TRACKED),
             live: Live::new(),
             returned: VecDeque::with_capacity(if takes_frames { EVENTS } else { 0 }),
-            generation: 0,
-            released: 0,
-            released_now: false,
         }
     }
 
-    /// The generation a recorded pass shows: the cancel generation of a source
-    /// of utterances, the lowest live part of one of parts, the other being 0.
-    pub(crate) fn shown_generation(&self) -> u64 {
-        self.generation.max(u64::from(self.live.lowest.0))
+    /// The lowest live part, which a recorded pass shows: 0 for a source of
+    /// sounds.
+    pub(crate) fn lowest(&self) -> OutputGeneration {
+        self.live.lowest
     }
 
-    /// Whether it wants to play: it is not paused, and holds an utterance or a
-    /// sound. An utterance does from its registering, so that a stream opens
+    /// Whether it wants to play: it is not paused, and holds a part or a
+    /// sound. A part does from its registering, so that a stream opens
     /// beside its synthesis.
     pub(crate) fn wants_to_play(&self) -> bool {
         !self.paused
@@ -244,11 +229,6 @@ impl SourceState {
                     .voices
                     .iter()
                     .any(|voice| voice.state != VoiceState::Retired))
-    }
-
-    /// Frames held, written and not yet played.
-    pub(crate) fn held(&self) -> u64 {
-        self.write_end.saturating_sub(self.data_start)
     }
 
     /// Whether the store has room for what a record of each kind adds.
@@ -268,6 +248,11 @@ impl SourceState {
 
     pub(crate) fn admits_voice(&self) -> bool {
         self.voices.len() < VOICES
+    }
+
+    /// Whether a sound whose end is told fits, with that end.
+    pub(crate) fn admits_play(&self) -> bool {
+        self.admits_voice() && self.ended.len() < VOICES
     }
 }
 

@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use verbatim_model::{SpeechMark, UtteranceId};
 
 use super::lane::{Lane, Refused};
-use super::records::{Block, Framing, Key, Record};
+use super::records::{Block, Framing, Record};
 use super::{Shared, source_capacity};
 use crate::convert::Converter;
 use crate::numbers::count_u64;
@@ -128,7 +128,7 @@ impl From<Refused> for NotPushed {
     fn from(refused: Refused) -> Self {
         match refused {
             Refused::Stopped => Self::Stopped,
-            Refused::Full(_) => Self::Full,
+            Refused::Full => Self::Full,
         }
     }
 }
@@ -165,7 +165,7 @@ impl PartLane {
         if let Some(converter) = &mut self.converter {
             converter.finish(&mut Vec::new());
         }
-        self.push(Record::RegisterPart(generation))
+        self.push(Record::Register(generation))
     }
 
     /// Pushes `samples` of `generation`, interleaved in `format`.
@@ -214,8 +214,8 @@ impl PartLane {
                 return Ok(());
             }
             frames = frames.get(taken..).unwrap_or_default();
-            let key = Key::Part(generation);
-            self.push(Record::Frames { key, block })?;
+            let part = generation;
+            self.push(Record::Frames { part, block })?;
         }
         Ok(())
     }
@@ -232,8 +232,8 @@ impl PartLane {
         generation: OutputGeneration,
         mark: SpeechMark,
     ) -> Result<(), NotPushed> {
-        let key = Key::Part(generation);
-        self.push(Record::Mark { key, mark })
+        let part = generation;
+        self.push(Record::Mark { part, mark })
     }
 
     /// Places `sound` there, at `gain`: it starts as playback reaches the
@@ -251,8 +251,8 @@ impl PartLane {
         gain: f32,
     ) -> Result<(), NotPushed> {
         let voice = self.lane.voice(sound, gain)?;
-        let key = Key::Part(generation);
-        self.push(Record::Sound { key, voice })
+        let part = generation;
+        self.push(Record::Sound { part, voice })
     }
 
     /// The part `generation` has no more.
@@ -266,8 +266,7 @@ impl PartLane {
             converter.finish(&mut tail);
         }
         self.blocks(generation, &tail)?;
-        let key = Key::Part(generation);
-        self.push(Record::Finish { key })
+        self.push(Record::Finish { part: generation })
     }
 
     /// Asks `room` back once all pushed so far has played, or its part is

@@ -1,6 +1,6 @@
 //! A source's frames and sounds mixed into what the device is given.
 
-use super::{SEGMENTS, Segment, SourceState, Voice, VoiceState, voice_len, voice_len_of};
+use super::{Owner, SEGMENTS, Segment, SourceState, Voice, VoiceState, voice_len, voice_len_of};
 
 impl SourceState {
     /// Frames written and not yet mixed.
@@ -8,24 +8,25 @@ impl SourceState {
         self.write_end.saturating_sub(self.mixed_end)
     }
 
-    /// Whether `voice`'s utterance is still being written. Until it is
-    /// not, the voice is mixed only alongside the utterance's own audio, so
+    /// Whether `voice`'s part is still being written. Until it is
+    /// not, the voice is mixed only alongside the part's own audio, so
     /// every frame of that audio is heard at its place under the sound,
     /// whenever it was synthesized: a sound placed between words starts
     /// with the next word, and the word does not slip past the sound's end
     /// because playback reached the sound before the word was written. Once
-    /// the utterance has written all its audio, the sound plays on past it.
+    /// the part has written all its audio, the sound plays on past it.
     fn still_written(&self, voice: &Voice) -> bool {
-        voice.key.is_some_and(|key| {
-            self.tracked
-                .iter()
-                .any(|tracked| tracked.owner.key() == key && tracked.writing)
-        })
+        let Owner::Part(part) = voice.owner else {
+            return false;
+        };
+        self.tracked
+            .iter()
+            .any(|tracked| tracked.part == part && tracked.writing)
     }
 
     /// Frames that may be mixed now, with the next mix written at mix
     /// position `written`: the audio written and not yet mixed, or further
-    /// while a voice it has reached plays on and its utterance has written
+    /// while a voice it has reached plays on and its part has written
     /// all its audio ([`Self::still_written`]); none while paused, or while
     /// it keeps track of as many runs as it can.
     pub(crate) fn mixable(&self, written: u64) -> u64 {
@@ -58,8 +59,8 @@ impl SourceState {
             .fold(self.unmixed(), u64::max)
     }
 
-    /// Whether the next frame to mix is of an utterance still being
-    /// written: the one registered last at or before it, as an utterance's
+    /// Whether the next frame to mix is of a part still being
+    /// written: the one registered last at or before it, as a part's
     /// frames follow the one registered before it.
     pub(crate) fn next_still_written(&self) -> bool {
         self.tracked
@@ -73,7 +74,7 @@ impl SourceState {
     /// the source's own audio to mix position `written` onward: a voice
     /// resuming starts with the first of them, and a waiting voice where its
     /// place is among them, or at their end when that is all the audio
-    /// written and its utterance has no more to write
+    /// written and its part has no more to write
     /// ([`Self::still_written`]).
     fn start_voices(&mut self, written: u64, data: u64) {
         let (mixed_end, write_end) = (self.mixed_end, self.write_end);
@@ -189,11 +190,11 @@ impl SourceState {
         self.paused = paused;
     }
 
-    /// Whether an utterance is in the middle of playing: some of its frames
+    /// Whether a part is in the middle of playing: some of its frames
     /// have already gone to the device, and more are still being written or
-    /// waiting to be mixed. An utterance whose first frames have not been
+    /// waiting to be mixed. A part whose first frames have not been
     /// mixed yet is starting, not in the middle.
-    pub(crate) fn mid_utterance(&self) -> bool {
+    pub(crate) fn mid_part(&self) -> bool {
         if self.paused || self.resumed {
             return false;
         }

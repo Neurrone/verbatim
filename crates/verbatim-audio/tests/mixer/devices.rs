@@ -4,44 +4,39 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::MixerBuilder;
-use verbatim_model::UtteranceEnding;
 
-use crate::rig::{Bounded, ManualDevice, PCM, SPOKEN, WAIT, ended, harness, started};
+use crate::rig::{Bounded, ManualDevice, PCM, SPOKEN, WAIT, finished, harness, started};
 
-/// The device running dry in the middle of an utterance stops it, and once
-/// more of that utterance plays, the gap is counted as an underrun.
+/// The device running dry in the middle of a part stops it, and once
+/// more of that part plays, the gap is counted as an underrun.
 #[test]
-fn a_device_stopped_dry_mid_utterance_counts_an_underrun_when_more_plays() {
+fn a_device_stopped_dry_in_mid_part_counts_an_underrun_when_more_plays() {
     let mut harness = harness();
     harness.register(1);
-    assert!(harness.write(1, 10).is_continue());
+    harness.audio(1, 10, 1_000);
     harness
         .device
         .wait_written(10, "the mixer fills the device's queue");
     harness.play(10);
     harness.device.settle();
-    assert_eq!(
-        harness.device.state.0.lock().unwrap().stops,
-        1,
-        "the device stopped, dry"
-    );
+    assert_eq!(harness.stops(), 1, "the device stopped, dry");
     assert_eq!(harness.mixer.underruns(), 0);
 
-    assert!(harness.write(1, 20).is_continue());
+    harness.audio(1, 20, 1_000);
     harness
         .device
-        .wait_written(20, "the rest of the utterance is written");
+        .wait_written(20, "the rest of the part is written");
     harness.device.settle();
     assert_eq!(harness.mixer.underruns(), 1);
 }
 
-/// A gap is counted once, when more of the utterance is about to play,
+/// A gap is counted once, when more of the part is about to play,
 /// even when that write fails and the device is reopened to write it again.
 #[test]
 fn a_write_that_fails_after_a_dry_stop_counts_the_underrun_once() {
     let mut harness = harness();
     harness.register(1);
-    assert!(harness.write(1, 10).is_continue());
+    harness.audio(1, 10, 1_000);
     harness
         .device
         .wait_written(10, "the mixer fills the device's queue");
@@ -50,13 +45,13 @@ fn a_write_that_fails_after_a_dry_stop_counts_the_underrun_once() {
     assert_eq!(harness.mixer.underruns(), 0);
 
     harness.device.fail_write.store(true, Ordering::SeqCst);
-    assert!(harness.write(1, 20).is_continue());
+    harness.audio(1, 20, 1_000);
     harness
         .device
         .wait_opened(2, "the device is reopened after its write failed");
     harness
         .device
-        .wait_written(20, "the rest of the utterance is written after the reopen");
+        .wait_written(20, "the rest of the part is written after the reopen");
     harness.device.settle();
     assert_eq!(harness.mixer.underruns(), 1);
 }
@@ -64,20 +59,20 @@ fn a_write_that_fails_after_a_dry_stop_counts_the_underrun_once() {
 #[test]
 fn a_reopened_device_is_given_again_what_had_not_played() {
     let mut harness = harness();
-    let trace = harness.speak(1, 10);
+    harness.say(1, 10);
     harness.play(4);
-    assert_eq!(harness.next(), started(1, trace));
+    assert_eq!(harness.next(), started(1));
 
     // Six frames were queued when the device asked to be reopened; they
-    // must be written again, so the utterance is still heard in full.
+    // must be written again, so the part is still heard in full.
     harness.device.change_default();
     harness
         .device
         .wait_written(16, "the unplayed frames are written again");
     harness.nothing_more();
     harness.play(6);
-    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Completed));
-    assert_eq!(harness.device.written()[10..], [1_000.0 / 32_768.0; 6]);
+    assert_eq!(harness.next(), finished(1));
+    assert_eq!(harness.device.written()[10..], [SPOKEN; 6]);
 }
 
 /// What the application runs on the audio thread runs there once, before the
@@ -111,7 +106,7 @@ fn the_audio_threads_start_runs_on_it_before_its_device_is_made() {
 #[test]
 fn a_mixer_whose_device_wait_failed_still_ends() {
     let mut harness = harness();
-    harness.speak(1, 10);
+    harness.say(1, 10);
     harness.device.settle();
     harness.device.fail_wait.store(true, Ordering::SeqCst);
     let waits = harness.device.waits();
@@ -132,11 +127,11 @@ fn a_mixer_whose_device_wait_failed_still_ends() {
 }
 
 #[test]
-fn a_failed_device_is_reopened_and_the_utterance_completes_only_once_heard() {
+fn a_failed_device_is_reopened_and_the_part_finishes_only_once_heard() {
     let mut harness = harness();
-    let trace = harness.speak(1, 10);
+    harness.say(1, 10);
     harness.play(4);
-    assert_eq!(harness.next(), started(1, trace));
+    assert_eq!(harness.next(), started(1));
     // The mixer has seen the four frames play.
     harness.device.settle();
 
@@ -153,7 +148,7 @@ fn a_failed_device_is_reopened_and_the_utterance_completes_only_once_heard() {
     harness.play(5);
     harness.nothing_more();
     harness.play(1);
-    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Completed));
+    assert_eq!(harness.next(), finished(1));
     harness.nothing_more();
     assert_eq!(harness.device.written(), [SPOKEN; 16]);
 }
@@ -164,7 +159,7 @@ fn a_failed_device_is_reopened_and_the_utterance_completes_only_once_heard() {
 #[test]
 fn a_device_reopened_between_polls_is_not_given_again_what_it_played() {
     let mut harness = harness();
-    harness.speak(1, 10);
+    harness.say(1, 10);
     harness.device.wait_written(10, "the frames are written");
     // Four frames play and the device asks to be reopened, so the mixer sees
     // both at its next poll.
