@@ -8,6 +8,7 @@ use std::time::Duration;
 use verbatim_input::HoldPermit;
 use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::{GestureId, KeySeq};
+use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::{ListenerTell, WinEvent};
@@ -154,7 +155,13 @@ fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
     let mut rig = Rig::with(&[APP]);
     let press = |key| {
         Input::Pressed(
-            Press::new(KeySeq::new(key), None, Time(0), KeySpeech::Untouched, false),
+            Press::new(
+                KeySeq::new(key),
+                None,
+                Time(key),
+                KeySpeech::Untouched,
+                false,
+            ),
             Resolved::Refused(Refused::Unbound),
         )
     };
@@ -163,6 +170,21 @@ fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
     rig.step(press(2)).nothing();
     assert_eq!(rig.answer(APP, activated()), ["say Ok(None)"]);
     assert_eq!(rig.latest_key, KeySeq::new(1));
+    // The latency line's is the last Core took, as it is said.
+    assert_eq!(rig.last_key, SeenKey::Pressed(Time(2)));
+}
+
+/// What is said before any press has no last key.
+#[test]
+fn speech_before_any_key_has_no_last_key() {
+    let mut rig = Rig::with(&[APP]);
+    assert_eq!(
+        rig.does(|cx| {
+            cx.say("first");
+        }),
+        ["say first"]
+    );
+    assert_eq!(rig.last_key, SeenKey::NoneYet);
 }
 
 #[test]

@@ -21,8 +21,8 @@ for any other version.
   a read that fails partway through a line loses the part already read.
   `MessageReader` keeps a partly received message across a timeout, as the
   end-to-end suite's tunnels need, so each message is decoded exactly once.
-- **Speech.** An utterance is announced by one `SpeechQueued` frame as it is
-  queued, then a `SpeechStarted` if it plays, then exactly one `SpeechEnded`
+- **Speech.** An utterance is announced by one `SpeechQueued` frame, which
+  Core's thread posts as it says it, before speech is handed it, then a `SpeechStarted` if it plays, then exactly one `SpeechEnded`
   (decision D17). Only `SpeechQueued` carries text, so no other frame competes with
   it as a matchable utterance. `Sound` reports a sound played at once for an
   event, outside any utterance; a sound in the speech stream is named in its
@@ -78,8 +78,8 @@ for any other version.
   has the rest.
 - **`AwaitIdle`.** Idle is the reducer's
   (the `verbatim-core-rewrite` crate's harness). The
-  answer follows every utterance Core queued before it, so on a speech
-  connection those arrive first. `NotIdle` says what was outstanding, read
+  answer and the frame of every utterance said before it are posted by one
+  thread, in that order, so on a speech connection the frames arrive first. `NotIdle` says what was outstanding, read
   from Core's records. `verbatim-input`'s root docs describe the numbered input it can wait for.
 - **`DumpFocus`.** The committed focus with its ancestors, nearest first, each
   with the API Core read it through (`NodeApi`: UIA, MSAA, `IAccessible2`, or

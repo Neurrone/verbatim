@@ -2,17 +2,16 @@
 //! allow, with the times each callback reads.
 
 use std::cell::RefCell;
-use std::sync::Arc;
 
 use verbatim_control::protocol::{LatencyRecord, LatencyStageKind as Kind};
 use verbatim_core_rewrite::{Path, Unsaid};
-use verbatim_input_windows::LastKey;
 use verbatim_live::core_shell::door::run::Unplaced;
 use verbatim_log::LineKind;
 use verbatim_model::{TraceId, UtteranceId};
-use verbatim_protocol::cause::{Began, Cause, Check};
+use verbatim_protocol::cause::{Began, Cause, Check, SeenKey};
 use verbatim_protocol::peer::{Time, Worked};
 use verbatim_speech::SynthTiming;
+use verbatim_speech::reducer::Measured;
 
 use super::{CAPACITY, Ledger, MEASURED, Record};
 
@@ -28,10 +27,14 @@ fn lines() -> Vec<(TraceId, String)> {
     LINES.take()
 }
 
-fn ledger() -> (Ledger, Arc<LastKey>) {
-    let last_key = Arc::new(LastKey::new());
-    let ledger = Ledger::with(Arc::clone(&last_key), record_line);
-    (ledger, last_key)
+fn ledger() -> Ledger {
+    Ledger::with(record_line)
+}
+
+/// `path`, with no key taken before it was said.
+const fn keyless(path: Path) -> Measured {
+    let last_key = SeenKey::NoneYet;
+    Measured { path, last_key }
 }
 
 fn trace(number: u64) -> TraceId {
@@ -54,8 +57,7 @@ fn key_path(number: u64) -> Path {
 /// 10,600, gives the mixer its audio at 10,700 and the device takes it at
 /// 12,700; what that finishes.
 fn speaks(ledger: &Ledger, utterance: UtteranceId, clocked: bool) -> Option<LatencyRecord> {
-    let observed = ledger.queued(utterance, "Voice combo box", Time(9_900));
-    assert_eq!(observed, Some(Time(1_000)));
+    ledger.queued(utterance, "Voice combo box", Time(9_900));
     ledger.synthesis_started(utterance, Time(10_000));
     ledger.synthesizer_audio(utterance, Time(10_600));
     ledger.audio_to_mixer(utterance, Time(10_700));
@@ -74,9 +76,9 @@ fn defects(run: impl FnOnce()) -> usize {
 /// record leaves.
 #[test]
 fn the_line_is_written_as_the_device_takes_the_first_frame() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     let utterance = UtteranceId(1);
-    ledger.said(utterance, key_path(17));
+    ledger.said(utterance, keyless(key_path(17)));
     speaks(&ledger, utterance, false);
     assert_eq!(lines(), [(trace(17), LINE.to_owned())]);
     assert_eq!(ledger.records().live.len(), 0);
@@ -87,9 +89,9 @@ fn the_line_is_written_as_the_device_takes_the_first_frame() {
 /// With a device clock, the line waits for its report, and lists it.
 #[test]
 fn with_a_clock_the_line_waits_for_its_report() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     let utterance = UtteranceId(1);
-    ledger.said(utterance, key_path(17));
+    ledger.said(utterance, keyless(key_path(17)));
     assert_eq!(speaks(&ledger, utterance, true), None);
     assert_eq!(lines(), []);
     let record = ledger.audio_heard(utterance, Ok(Time(13_000)));
@@ -107,9 +109,9 @@ fn with_a_clock_the_line_waits_for_its_report() {
 /// line, with a warning on its trace and no error.
 #[test]
 fn a_device_time_that_cannot_be_placed_writes_no_line() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     let utterance = UtteranceId(1);
-    ledger.said(utterance, key_path(17));
+    ledger.said(utterance, keyless(key_path(17)));
     speaks(&ledger, utterance, true);
     let unplaced = || ledger.audio_heard(utterance, Err(Unplaced::Later));
     let (record, logged) = verbatim_test_log::logged(unplaced);
@@ -124,9 +126,9 @@ fn a_device_time_that_cannot_be_placed_writes_no_line() {
 /// end.
 #[test]
 fn an_utterance_ended_before_the_clocks_report_has_its_line_then() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     let utterance = UtteranceId(1);
-    ledger.said(utterance, key_path(17));
+    ledger.said(utterance, keyless(key_path(17)));
     assert_eq!(speaks(&ledger, utterance, true), None);
     let record = ledger.ended(utterance);
     assert_eq!(record.expect("a record").trace_id, trace(17));
@@ -137,22 +139,21 @@ fn an_utterance_ended_before_the_clocks_report_has_its_line_then() {
 /// An utterance cut before its first frame writes no line.
 #[test]
 fn an_utterance_cut_before_its_first_frame_writes_none() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     let utterance = UtteranceId(1);
-    ledger.said(utterance, key_path(17));
+    ledger.said(utterance, keyless(key_path(17)));
     ledger.queued(utterance, "cut", Time(9_900));
     assert_eq!(ledger.ended(utterance), None);
     assert_eq!(ledger.audio_started(utterance, false, Time(12_000)), None);
     assert_eq!(lines(), []);
 }
 
-/// A trace's later utterances write no line of their own, and their frame
-/// still has the trace's event time.
+/// A trace's later utterances write no line of their own.
 #[test]
 fn one_line_per_trace() {
-    let (ledger, _) = ledger();
-    ledger.said(UtteranceId(1), key_path(17));
-    ledger.said(UtteranceId(2), key_path(17));
+    let ledger = ledger();
+    ledger.said(UtteranceId(1), keyless(key_path(17)));
+    ledger.said(UtteranceId(2), keyless(key_path(17)));
     speaks(&ledger, UtteranceId(1), false);
     speaks(&ledger, UtteranceId(2), false);
     assert_eq!(lines().len(), 1);
@@ -162,9 +163,9 @@ fn one_line_per_trace() {
 /// numbers of two traces says which spoke first.
 #[test]
 fn a_trace_spoken_after_a_later_one_has_its_line() {
-    let (ledger, _) = ledger();
-    ledger.said(UtteranceId(1), key_path(18));
-    ledger.said(UtteranceId(2), key_path(17));
+    let ledger = ledger();
+    ledger.said(UtteranceId(1), keyless(key_path(18)));
+    ledger.said(UtteranceId(2), keyless(key_path(17)));
     speaks(&ledger, UtteranceId(1), false);
     speaks(&ledger, UtteranceId(2), false);
     let traces: Vec<TraceId> = lines().into_iter().map(|(trace, _)| trace).collect();
@@ -174,9 +175,9 @@ fn a_trace_spoken_after_a_later_one_has_its_line() {
 /// The traces measured are remembered to a bound, and no further.
 #[test]
 fn the_traces_measured_are_bounded() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     for number in 1..=(MEASURED as u64 + 1) {
-        ledger.said(UtteranceId(number), key_path(number));
+        ledger.said(UtteranceId(number), keyless(key_path(number)));
     }
     let records = ledger.records();
     assert_eq!(records.measured.len(), MEASURED);
@@ -194,24 +195,26 @@ fn a_latency_line_is_written_on_its_trace() {
     assert_eq!(logged, [("a line", Some(trace(17)))]);
 }
 
-/// The last key before the queue ends the line with the time from it; one
-/// the hook saw after the queue is left out.
+/// The last key an utterance was said with ends its line with the time from
+/// it; one said before any key has none.
 #[test]
-fn the_last_key_counts_only_before_the_queue() {
-    let (ledger, last_key) = ledger();
-    last_key.saw(900, false);
-    ledger.said(UtteranceId(1), key_path(17));
+fn the_last_key_said_with_it_ends_the_line() {
+    let ledger = ledger();
+    let measured = Measured {
+        path: key_path(17),
+        last_key: SeenKey::Pressed(Time(900)),
+    };
+    ledger.said(UtteranceId(1), measured);
     speaks(&ledger, UtteranceId(1), false);
     let [(_, line)] = &lines()[..] else {
         panic!("one line")
     };
     assert!(
-        line.ends_with(" From the last key to speech 9.0, a key that typed nothing."),
+        line.ends_with(" From the last key to speech 9.0."),
         "{line}"
     );
-    let (ledger, last_key) = self::ledger();
-    last_key.saw(9_950, true);
-    ledger.said(UtteranceId(1), key_path(18));
+    let ledger = self::ledger();
+    ledger.said(UtteranceId(1), keyless(key_path(18)));
     speaks(&ledger, UtteranceId(1), false);
     let [(_, line)] = &lines()[..] else {
         panic!("one line")
@@ -222,9 +225,9 @@ fn the_last_key_counts_only_before_the_queue() {
 /// Past its capacity of live records, the oldest leaves unwritten.
 #[test]
 fn past_its_capacity_the_oldest_record_leaves() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     for number in 1..=(CAPACITY as u64 + 1) {
-        ledger.said(UtteranceId(number), key_path(number));
+        ledger.said(UtteranceId(number), keyless(key_path(number)));
     }
     let records = ledger.records();
     assert_eq!(records.live.len(), CAPACITY);
@@ -239,9 +242,9 @@ fn past_its_capacity_the_oldest_record_leaves() {
 /// A stamp out of order leaves the line out, with a defect.
 #[test]
 fn a_stamp_out_of_order_writes_no_line() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     let utterance = UtteranceId(1);
-    ledger.said(utterance, key_path(17));
+    ledger.said(utterance, keyless(key_path(17)));
     // Speech queues it before Core said it.
     ledger.queued(utterance, "early", Time(9_000));
     let count = defects(|| assert_eq!(ledger.audio_started(utterance, false, Time(12_000)), None));
@@ -250,13 +253,12 @@ fn a_stamp_out_of_order_writes_no_line() {
 }
 
 /// Speech queuing an utterance of Core's the ledger was never given, a
-/// callback before its `said`, is a defect, and gives no event time.
+/// callback before its `said`, is a defect.
 #[test]
 fn a_callback_before_said_is_a_defect() {
-    let (ledger, _) = ledger();
-    let mut observed = Some(Time(0));
-    let count = defects(|| observed = ledger.queued(UtteranceId(1), "early", Time(9_900)));
-    assert_eq!((count, observed), (1, None));
+    let ledger = ledger();
+    let count = defects(|| ledger.queued(UtteranceId(1), "early", Time(9_900)));
+    assert_eq!(count, 1);
 }
 
 /// A path that began as `began`, taken at 2,000: it joined at 2,000, ran at
@@ -285,8 +287,8 @@ fn checked() -> Began {
 
 /// What `path` finishes as once spoken: its line and its record.
 fn finishes(path: Path) -> (String, LatencyRecord) {
-    let (ledger, _) = ledger();
-    ledger.said(UtteranceId(1), path);
+    let ledger = ledger();
+    ledger.said(UtteranceId(1), keyless(path));
     let record = speaks(&ledger, UtteranceId(1), false).expect("a record");
     let [(_, line)] = &lines()[..] else {
         panic!("one line")
@@ -367,9 +369,9 @@ fn an_unchecked_event_has_no_listeners_stage() {
 /// counts neither to speech nor to sound.
 #[test]
 fn a_wait_behind_earlier_speech_is_the_records_and_the_lines() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     let utterance = UtteranceId(1);
-    ledger.said(utterance, key_path(17));
+    ledger.said(utterance, keyless(key_path(17)));
     ledger.queued(utterance, "x", Time(9_900));
     ledger.synthesis_started(utterance, Time(15_000));
     let record = ledger.audio_started(utterance, false, Time(17_000));
@@ -396,9 +398,9 @@ fn a_wait_behind_earlier_speech_is_the_records_and_the_lines() {
 /// record: all the time from the queue is to sound.
 #[test]
 fn an_utterance_whose_synthesis_never_started_has_no_known_wait() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     let utterance = UtteranceId(1);
-    ledger.said(utterance, key_path(17));
+    ledger.said(utterance, keyless(key_path(17)));
     ledger.queued(utterance, "x", Time(9_900));
     let record = ledger.audio_started(utterance, false, Time(17_000));
     let [(_, line)] = &lines()[..] else {
@@ -419,9 +421,9 @@ fn an_utterance_whose_synthesis_never_started_has_no_known_wait() {
 #[test]
 fn speech_stamps_out_of_order_leave_neither() {
     for (started, played) in [(9_800, 12_000), (15_000, 14_000)] {
-        let (ledger, _) = ledger();
+        let ledger = ledger();
         let utterance = UtteranceId(1);
-        ledger.said(utterance, key_path(17));
+        ledger.said(utterance, keyless(key_path(17)));
         ledger.queued(utterance, "x", Time(9_900));
         ledger.synthesis_started(utterance, Time(started));
         let count =
@@ -444,9 +446,9 @@ fn every_wait_and_the_hosts_parts_are_stages() {
         [40, 60, 70, 80],
     )
     .said(Time(9_700));
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     let utterance = UtteranceId(1);
-    ledger.said(utterance, path);
+    ledger.said(utterance, keyless(path));
     ledger.queued(utterance, "x", Time(9_900));
     ledger.synthesis_started(utterance, Time(10_000));
     let timing = SynthTiming {
@@ -497,8 +499,8 @@ fn every_wait_and_the_hosts_parts_are_stages() {
 #[test]
 fn each_other_cause_has_its_own_first_stage() {
     let first = |path| {
-        let (ledger, _) = ledger();
-        ledger.said(UtteranceId(1), path);
+        let ledger = ledger();
+        ledger.said(UtteranceId(1), keyless(path));
         ledger.queued(UtteranceId(1), "x", Time(9_900));
         let record = ledger
             .audio_started(UtteranceId(1), false, Time(12_700))
@@ -519,10 +521,10 @@ fn each_other_cause_has_its_own_first_stage() {
 /// or whose device time cannot be placed.
 #[test]
 fn an_utterance_with_no_line_gives_no_record() {
-    let (ledger, _) = ledger();
+    let ledger = ledger();
     let ids = [1, 2, 3, 4, 5, 6, 7].map(UtteranceId);
     for (utterance, number) in ids.into_iter().zip([1, 2, 3, 4, 4, 6, 7]) {
-        ledger.said(utterance, key_path(number));
+        ledger.said(utterance, keyless(key_path(number)));
     }
     let [said, queued, started, first, later, early, unplaced] = ids;
     assert_eq!(ledger.ended(said), None);

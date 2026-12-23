@@ -296,18 +296,6 @@ impl Answer {
     }
 }
 
-/// An `Idle` answer, which the shell gives once speech has taken in every
-/// utterance Core said before it.
-#[derive(Debug)]
-pub struct IdleAnswer(Reply<Idleness>);
-
-impl IdleAnswer {
-    /// Gives it.
-    pub fn give(self) {
-        self.0.answer(Idleness::Idle);
-    }
-}
-
 /// The reducer's records of the harness's requests.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Harness {
@@ -594,11 +582,7 @@ impl Shared {
 
     fn answer(&mut self, waiter: Waiter, idleness: Idleness) {
         let Waiter { reply, .. } = waiter;
-        self.effects.push(match idleness {
-            Idleness::Idle => Effect::AnswerAfterSpeech(IdleAnswer(reply)),
-            idleness @ Idleness::NotIdle(_) => {
-                Effect::Answer(Answer(Given::Idleness(reply, idleness)))
-            }
-        });
+        let answer = Answer(Given::Idleness(reply, idleness));
+        self.effects.push(Effect::Answer(answer));
     }
 }

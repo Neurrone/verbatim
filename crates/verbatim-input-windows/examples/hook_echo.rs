@@ -28,12 +28,11 @@
 
 #[cfg(windows)]
 fn main() {
-    use std::sync::Arc;
     use std::time::{Duration, Instant};
 
     use verbatim_input::state::DecisionConfig;
     use verbatim_input::{KeyboardLayout, Tables};
-    use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, LastKey};
+    use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts};
     use verbatim_model::GestureId;
     use verbatim_process::link::{RootPort, Woke};
     use verbatim_process::port_queue::port_queue;
@@ -52,7 +51,7 @@ fn main() {
         DecisionConfig::default(),
         tables.gesture_map(),
         (
-            KeyPorts::to_core(ring, speech, Arc::new(LastKey::new())),
+            KeyPorts::to_core(ring, speech),
             // No view is published, so no key is held.
             ForegroundView::new().1,
             // No Core's thread stamps it, so it always reads waiting.

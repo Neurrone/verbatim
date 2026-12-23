@@ -47,10 +47,9 @@ impl Sink for Heard {
 
 /// The events, telling and reporting to a record of both.
 fn told() -> ToCoreEvents<Heard> {
-    let last_key = std::sync::Arc::new(verbatim_input_windows::LastKey::new());
     ToCoreEvents {
         sink: Heard::default(),
-        ledger: std::sync::Arc::new(crate::latency::Ledger::new(last_key)),
+        ledger: std::sync::Arc::new(crate::latency::Ledger::default()),
         lines: Carrier::of(unrecorded()),
     }
 }
@@ -99,8 +98,8 @@ fn a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order() {
     );
 }
 
-/// Every utterance's speech is reported to the plane, the pipeline's own
-/// too, with its text, and its start.
+/// Every utterance's start is reported to the plane, the pipeline's own
+/// too; that it was queued is not, since Core's shell has posted its frame.
 #[test]
 fn speech_is_reported_to_the_plane() {
     let events = told();
@@ -113,24 +112,25 @@ fn speech_is_reported_to_the_plane() {
     let reported: Vec<_> = reported.iter().map(|frame| strip_times(frame)).collect();
     assert_eq!(
         reported,
-        [
-            format!(
-                "frame SpeechQueued {{ utterance: {own:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at: None, queued_at: Time(_) }}"
-            ),
-            format!("frame SpeechStarted {{ utterance: {own:?}, at: Time(_) }}"),
-        ]
+        [format!(
+            "frame SpeechStarted {{ utterance: {own:?}, at: Time(_) }}"
+        )]
     );
 }
 
-/// The path of trace `number`, whose key was pressed at 5,000,000.
-fn key_path(number: u64) -> verbatim_core_rewrite::Path {
-    use verbatim_protocol::cause::{Began, Cause};
+/// What an utterance of trace `number`, whose key was pressed at 5,000,000,
+/// is measured from.
+pub(crate) fn key_measured(number: u64) -> verbatim_speech::reducer::Measured {
+    use verbatim_protocol::cause::{Began, Cause, SeenKey};
     use verbatim_protocol::peer::Time;
 
     let cause = Cause::new(trace(number), Began::Key(Time(5_000_000)), Time(5_000_100));
     let ran = (Time(5_000_100), Time(5_000_100));
-    verbatim_core_rewrite::Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4])
-        .said(Time(5_000_200))
+    let path =
+        verbatim_core_rewrite::Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4])
+            .said(Time(5_000_200));
+    let last_key = SeenKey::Pressed(Time(5_000_000));
+    verbatim_speech::reducer::Measured { path, last_key }
 }
 
 /// The record a callback finishes is told to the plane before the frame of
@@ -157,7 +157,7 @@ fn a_finished_record_is_told_before_the_frame_it_comes_with() {
         .expect("the machine is up");
     let ids = [1, 2, 3].map(UtteranceId);
     for (utterance, number) in ids.into_iter().zip(1..) {
-        events.ledger.said(utterance, key_path(number));
+        events.ledger.said(utterance, key_measured(number));
         events.utterance_queued(utterance, trace(number), "hello", queued);
     }
     let [unclocked, clocked, unreported] = ids;
@@ -178,24 +178,6 @@ fn a_finished_record_is_told_before_the_frame_it_comes_with() {
         "told Ended",
     ];
     assert_eq!(kinds(&events), ended);
-}
-
-/// The frame of Core's utterance carries the time its key was pressed, which
-/// the ledger read from its path.
-#[test]
-fn cores_speech_frame_carries_its_keys_time() {
-    let events = told();
-    events.ledger.said(CORES, key_path(17));
-    let trace = trace(17);
-    events.utterance_queued(CORES, trace, "hello", crate::tests::instant());
-    let reported = taken(&events);
-    let reported: Vec<_> = reported.iter().map(|frame| strip_times(frame)).collect();
-    assert_eq!(
-        reported,
-        [format!(
-            "frame SpeechQueued {{ utterance: {CORES:?}, trace_id: {trace:?}, text: \"hello\", event_observed_at: Some(Time(5000000)), queued_at: Time(_) }}"
-        )]
-    );
 }
 
 /// Speech's start with silent audio and no synthesizer host, so that the
@@ -228,8 +210,7 @@ fn a_start_with_another_synthesizer_than_the_configured_one_is_told_to_core() {
     let told = |synthesizer: &str| {
         let mut port = RootPort::<ToCore>::new().expect("Core's port");
         let core = CoreInbox::new(port.inbox(), unrecorded());
-        let last_key = std::sync::Arc::new(verbatim_input_windows::LastKey::new());
-        let ledger = std::sync::Arc::new(crate::latency::Ledger::new(last_key));
+        let ledger = std::sync::Arc::new(crate::latency::Ledger::default());
         let queue = port_queue().expect("speech's port");
         let inboxes = (core.outside(), plane.inbox());
         let _speech =
@@ -292,8 +273,7 @@ fn over_the_plane<R: Send + 'static>(
         .expect("the plane");
     let port = RootPort::<crate::shell::ToCore>::new().expect("Core's port");
     let core = crate::shell::CoreInbox::new(port.inbox(), unrecorded());
-    let last_key = std::sync::Arc::new(verbatim_input_windows::LastKey::new());
-    let ledger = std::sync::Arc::new(crate::latency::Ledger::new(last_key));
+    let ledger = std::sync::Arc::new(crate::latency::Ledger::default());
     let queue = port_queue().expect("speech's port");
     let inboxes = (core.outside(), plane.inbox());
     let mut speech =
@@ -317,12 +297,15 @@ fn started_speechs_records_are_the_planes_answer() {
 
     let says = |speech: &mut super::Speech| {
         let words = vec![UtteranceSegment::text("hello".to_owned())];
-        let said = verbatim_speech::Renderer::builtin().say(
+        let handed = verbatim_speech::Renderer::builtin().say(
             CallerUtteranceId::FIRST,
             words,
             (KeySeq::new(1), trace(17)),
         );
-        let effect = super::SpeechEffect::say(said, Some(key_path(17)));
+        let effect = super::SpeechEffect::say(verbatim_speech::reducer::Say {
+            handed,
+            measured: Some(key_measured(17)),
+        });
         speech.apply(effect, &Carrier::<carrier::Start>::of(unrecorded()));
     };
     let answer = over_the_plane("capture", says, |mut client| {
@@ -366,16 +349,14 @@ fn the_synthesizer_that_started_is_the_planes_answer() {
     }
 }
 
-/// `frame` with the time of its own moment, its `at` or `queued_at`, written
-/// as `_`.
+/// `frame` with the time of its own moment, its `at`, written as `_`.
 fn strip_times(frame: &str) -> String {
-    for field in [" at: Time(", " queued_at: Time("] {
-        if let Some((before, after)) = frame.split_once(field)
-            && let Some((us, rest)) = after.split_once(')')
-        {
-            assert!(us.parse::<u64>().is_ok(), "{frame}");
-            return format!("{before}{field}_){rest}");
-        }
+    let field = " at: Time(";
+    if let Some((before, after)) = frame.split_once(field)
+        && let Some((us, rest)) = after.split_once(')')
+    {
+        assert!(us.parse::<u64>().is_ok(), "{frame}");
+        return format!("{before}{field}_){rest}");
     }
     frame.to_owned()
 }

@@ -218,7 +218,6 @@ mod sim {
             | Effect::OutpostEnded(..)
             | Effect::Started(_)
             | Effect::Answer(_)
-            | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu
             | Effect::Exit(..)
             | Effect::Reminded

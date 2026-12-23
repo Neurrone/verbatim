@@ -375,7 +375,10 @@ fn starts(recorder: &'static Recorder) {
         trace,
         &Carrier::<carrier::Start>::of(recorder),
     );
-    let words = verbatim_speech::CoreCommand::speak(start.words.unwrap());
+    let words = verbatim_speech::CoreCommand::speak(verbatim_speech::reducer::Say {
+        handed: start.words.unwrap(),
+        measured: None,
+    });
     let _ = recorder.send(Route::ToSpeech, words.content().unwrap());
     launches(recorder, 2, ChildKind::Listener);
 }

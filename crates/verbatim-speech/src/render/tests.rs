@@ -17,6 +17,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::*;
 use crate::CoreCommand;
+use crate::reducer::Say;
 
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
@@ -73,7 +74,12 @@ fn said(renderer: &Renderer) -> (String, serde_json::Value) {
     ];
     let handed = renderer.say(CallerUtteranceId::FIRST, segments, (KeySeq::new(3), TRACE));
     let text = handed.sequence.text();
-    let line = CoreCommand::speak(handed).content().expect("plain data");
+    let line = CoreCommand::speak(Say {
+        handed,
+        measured: None,
+    })
+    .content()
+    .expect("plain data");
     (text, line)
 }
 
@@ -215,4 +221,42 @@ fn the_shared_sound_plays_only_where_the_theme_has_no_such_file() {
         "a file another program holds"
     );
     assert!(sounds(), "the theme's own");
+}
+
+/// What an utterance's latency is measured from is in its line beside its
+/// sequence, and an event's words, which are not measured, say so.
+#[test]
+fn an_utterances_line_holds_what_it_is_measured_from() {
+    use verbatim_core_rewrite::Unsaid;
+    use verbatim_protocol::cause::{Began, Cause, SeenKey};
+    use verbatim_protocol::peer::Time;
+
+    use crate::reducer::Measured;
+
+    let cause = Cause::new(TRACE, Began::Key(Time(1_000)), Time(1_100));
+    let ran = (Time(1_100), Time(1_100));
+    let path = Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4]).said(Time(9_700));
+    let last_key = SeenKey::Pressed(Time(1_200));
+    let line = |measured| {
+        let segments = vec![UtteranceSegment::text("words")];
+        let said = (KeySeq::new(3), TRACE);
+        let handed = Renderer::builtin().say(CallerUtteranceId::FIRST, segments, said);
+        let said = CoreCommand::speak(Say { handed, measured });
+        said.content().expect("plain data")
+    };
+    let of_key = line(Some(Measured { path, last_key }));
+    let at = |line: &serde_json::Value, pointer| line.pointer(pointer).cloned();
+    assert_eq!(at(&of_key, "/Speak/sequence/utterance"), Some(1.into()));
+    assert_eq!(
+        at(&of_key, "/Speak/measured/last_key/Pressed"),
+        Some(1_200.into())
+    );
+    assert_eq!(
+        at(&of_key, "/Speak/measured/path"),
+        Some(serde_json::to_value(path).expect("plain data"))
+    );
+    assert_eq!(
+        at(&line(None), "/Speak/measured"),
+        Some(serde_json::Value::Null)
+    );
 }

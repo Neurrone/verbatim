@@ -71,6 +71,18 @@ impl Handed {
     pub const fn id(&self) -> UtteranceId {
         self.sequence.utterance
     }
+
+    /// Its trace.
+    #[must_use]
+    pub const fn trace(&self) -> TraceId {
+        self.sequence.trace_id
+    }
+
+    /// Its text, as a speech frame gives it.
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.sequence.text()
+    }
 }
 
 /// An event as the theme reports it: a sound to play at once, words to say,

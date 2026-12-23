@@ -12,6 +12,7 @@ use std::time::Duration;
 use verbatim_input::RaisedGesture;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{KeySeq, Pid, ReaderSettings, TraceId, TraceIds, WindowHandle};
+use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::{self, Of, Side, focus_subject};
 use verbatim_protocol::peer::step::{self, Found};
@@ -119,6 +120,8 @@ pub(super) struct Rig {
     pub(super) stalled: bool,
     /// The last utterance's `latest_key`.
     pub(super) latest_key: KeySeq,
+    /// Its last key, as the latency line times it.
+    pub(super) last_key: SeenKey,
     /// What each utterance's saying job handed speech, in order.
     pub(super) unsaid: Vec<crate::Unsaid>,
     /// Each decision logged with its trace, in order.
@@ -290,6 +293,7 @@ impl Rig {
             work: None,
             stalled: false,
             latest_key: KeySeq::NONE_YET,
+            last_key: SeenKey::NoneYet,
             unsaid: Vec::new(),
             logged: Vec::new(),
             played: Vec::new(),

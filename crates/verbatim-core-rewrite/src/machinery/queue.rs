@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::sync::mpsc::Sender;
 
 use verbatim_model::{KeySeq, Origin, TraceId, TraceIds};
-use verbatim_protocol::cause::{Began, Cause};
+use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{Backwards, PeerGeneration, Time};
 
@@ -109,7 +109,8 @@ pub struct Queue {
     pub(super) last_focus: LastQueuedFocus,
     /// The direct table, its ready jobs in the order their times came.
     direct: Vec<Direct>,
-    newest_key: KeySeq,
+    /// The newest press Core took, by its number; none before the first.
+    newest_press: Option<(KeySeq, Time)>,
     _not_send: NotSend,
 }
 
@@ -133,7 +134,7 @@ impl Queue {
             order: Order::default(),
             last_focus: LastQueuedFocus::default(),
             direct: Vec::new(),
-            newest_key: KeySeq::default(),
+            newest_press: None,
             _not_send: NotSend::default(),
         }
     }
@@ -408,7 +409,7 @@ impl Queue {
         Some(Waiting {
             id: self.next_id(),
             kind: Kind::Other,
-            latest_key: self.newest_key,
+            latest_key: self.newest_key(),
             key: None,
             of: None,
             job,
@@ -423,7 +424,7 @@ impl Queue {
         Waiting {
             id: self.next_id(),
             kind: Kind::Other,
-            latest_key: self.newest_key,
+            latest_key: self.newest_key(),
             key: None,
             of: None,
             job,
@@ -449,9 +450,23 @@ impl Queue {
             .count()
     }
 
-    /// A key was pressed: what arrives from now on is fenced by it.
-    pub(super) fn pressed(&mut self, key: KeySeq) {
-        self.newest_key = self.newest_key.max(key);
+    /// Key `key` was pressed at `at`: what arrives from now on is fenced by
+    /// it, and what is said from now on is timed from it.
+    pub(super) fn pressed(&mut self, key: KeySeq, at: Time) {
+        if key >= self.newest_key() {
+            self.newest_press = Some((key, at));
+        }
+    }
+
+    /// The newest key press Core took, which what arrives now is fenced by.
+    fn newest_key(&self) -> KeySeq {
+        self.newest_press.map_or(KeySeq::NONE_YET, |(key, _)| key)
+    }
+
+    /// The same press, as the latency line has it.
+    pub(super) fn last_key(&self) -> SeenKey {
+        self.newest_press
+            .map_or(SeenKey::NoneYet, |(_, at)| SeenKey::Pressed(at))
     }
 }
 
@@ -469,7 +484,7 @@ impl Jobs {
         let waiting = Waiting {
             id: queue.next_id(),
             kind,
-            latest_key: queue.newest_key,
+            latest_key: queue.newest_key(),
             key,
             of,
             job,

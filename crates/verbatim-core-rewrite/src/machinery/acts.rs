@@ -37,7 +37,6 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         | Effect::OutpostEnded(..)
         | Effect::Started(_)
         | Effect::Answer(_)
-        | Effect::AnswerAfterSpeech(_)
         | Effect::ShowMenu
         | Effect::Exit(..)
         | Effect::Reminded

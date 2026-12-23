@@ -19,6 +19,7 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
 use verbatim_speech::hosting::ToHost;
+use verbatim_speech::reducer::Say;
 use verbatim_speech::{
     ActiveTheme, CoreCommand, IndexMark, Renderer, SpeechFault, SpeechItem, SpeechSequence,
 };
@@ -87,8 +88,13 @@ fn log_lacking(steps: &[Step], count: usize) -> Vec<String> {
                     UtteranceSegment::text(WORDS),
                 ];
                 let id = UtteranceId(id).caller().unwrap();
-                let said = renderer.say(id, segments, (KeySeq::new(1), trace));
-                let content = CoreCommand::speak(said).content().unwrap();
+                let handed = renderer.say(id, segments, (KeySeq::new(1), trace));
+                let content = CoreCommand::speak(Say {
+                    handed,
+                    measured: None,
+                })
+                .content()
+                .unwrap();
                 let _ = memory.recorder.send(Route::ToSpeech, content);
             }
             Given(id, place) => {

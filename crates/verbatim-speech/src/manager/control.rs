@@ -8,15 +8,14 @@ use verbatim_recording::recorder::Hands;
 
 use crate::driver::SpeechSequence;
 use crate::inbox::{self, SpeechInbox};
-use crate::render::Handed;
+use crate::reducer::Say;
 
 /// Commands the queue thread accepts, from the manager and (as
-/// `SynthFinished`) the synth thread itself. A closure is no content of its
-/// line.
+/// `SynthFinished`) the synth thread itself.
 #[derive(serde::Serialize)]
 pub(crate) enum QueueEvent {
     /// Speak an utterance ([`SpeechManager::say`](super::SpeechManager::say)).
-    Speak(Box<Handed>),
+    Speak(Box<Say>),
     SynthFinished,
     /// Cancel everything, as a key press does; the key press's number, when
     /// a key press cancels, fences off speech earlier presses cause that
@@ -29,8 +28,6 @@ pub(crate) enum QueueEvent {
     Drop(Vec<UtteranceId>),
     /// The mixer ended an utterance it had been handed, as `ending` says.
     Ended(UtteranceId, UtteranceEnding),
-    /// Run this once every event sent before it has been handled.
-    AfterQueued(#[serde(skip)] Box<dyn FnOnce() + Send>),
     Shutdown,
 }
 
@@ -49,7 +46,7 @@ pub struct CoreCommand(pub(crate) QueueEvent);
 impl CoreCommand {
     /// Speaks `said` ([`SpeechManager::say`](super::SpeechManager::say)).
     #[must_use]
-    pub fn speak(said: Handed) -> Self {
+    pub fn speak(said: Say) -> Self {
         Self(QueueEvent::Speak(Box::new(said)))
     }
 
@@ -64,13 +61,6 @@ impl CoreCommand {
     #[must_use]
     pub const fn drop_utterances(ids: Vec<UtteranceId>) -> Self {
         Self(QueueEvent::Drop(ids))
-    }
-
-    /// Runs `done` once everything given before it is taken in
-    /// ([`SpeechManager::after_queued`](super::SpeechManager::after_queued)).
-    #[must_use]
-    pub fn after_queued(done: impl FnOnce() + Send + 'static) -> Self {
-        Self(QueueEvent::AfterQueued(Box::new(done)))
     }
 
     /// Its content, as its `send` line holds it.

@@ -5,9 +5,7 @@
 use std::convert::Infallible;
 
 use verbatim_control::plane::{Broadcast, Responder};
-use verbatim_core_rewrite::{
-    ChildKind, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, ToChild,
-};
+use verbatim_core_rewrite::{ChildKind, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild};
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
@@ -21,7 +19,8 @@ use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
-use verbatim_speech::{EventSound, Handed, Renderer};
+use verbatim_speech::reducer::Say;
+use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
     Hands, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
 };
@@ -149,8 +148,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         &mut self.renderer
     }
 
-    fn say(&mut self, said: Handed, path: Option<Path>, by: &impl Hands) {
-        self.devices.speak(SpeechEffect::say(said, path), by);
+    /// The frame first: speech's threads post its start and its end, which
+    /// may come before this returns. A plane gone means the process is
+    /// ending.
+    fn say(&mut self, said: Say, by: &impl Hands) {
+        let _ = self.frames.post(crate::control::speech_frame(&said));
+        self.devices.speak(SpeechEffect::say(said), by);
     }
 
     fn stop_speech(&mut self, by: &impl Hands) {
@@ -159,10 +162,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
 
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands) {
         self.devices.speak(SpeechEffect::drop_stale(ids), by);
-    }
-
-    fn after_speech(&mut self, answer: IdleAnswer, by: &impl Hands) {
-        self.devices.after_speech(answer, by);
     }
 
     fn play(&mut self, sound: EventSound) {

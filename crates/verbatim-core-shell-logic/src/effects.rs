@@ -6,6 +6,7 @@ use verbatim_model::{Earcon, TraceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
 use verbatim_speech::Event;
+use verbatim_speech::reducer::{Measured, Say};
 use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
 use verbatim_windows_calls::json::Body;
 
@@ -61,8 +62,9 @@ pub fn report<O: Outside>(outside: &mut O, earcon: Earcon, trace: TraceId, by: &
     if let Some(sound) = sound {
         outside.play(sound);
     }
-    if let Some(words) = words {
-        outside.say(words, None, by);
+    if let Some(handed) = words {
+        let measured = None;
+        outside.say(Say { handed, measured }, by);
     }
 }
 
@@ -130,13 +132,14 @@ fn applied<O: Outside>(
         // Every `Work` is answered at once.
         Effect::AbandonWork(_) => {}
         // Stamped by the step's own time, so that no clock is read for it.
-        Effect::Say(id, key, speech, unsaid) => {
+        Effect::Say(id, key, speech, unsaid, last_key) => {
             let path = unsaid.said(now);
             let said = (key, path.cause().trace());
             recording::saying(outside, id.id(), &speech);
             let segments = speech.segments().to_vec();
             let handed = outside.renderer().say(id, segments, said);
-            outside.say(handed, Some(path), by);
+            let measured = Some(Measured { path, last_key });
+            outside.say(Say { handed, measured }, by);
         }
         Effect::StopAllSpeech => {
             outside.stop_speech(by);
@@ -148,9 +151,6 @@ fn applied<O: Outside>(
             report(outside, earcon, trace, by);
         }
         Effect::Answer(answer) => answer.give(),
-        Effect::AnswerAfterSpeech(answer) => {
-            outside.after_speech(answer, by);
-        }
         Effect::Ready => {
             outside.tell(Told::Ready);
             if let Some(name) = outside.ready_event() {
@@ -217,7 +217,7 @@ pub(crate) fn end_child(
 pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
     match effect {
         Effect::Log(trace, _) | Effect::Gesture(trace, _) => *trace,
-        Effect::Say(_, _, _, unsaid) => Some(unsaid.trace()),
+        Effect::Say(_, _, _, unsaid, _) => Some(unsaid.trace()),
         Effect::Work(work) => Some(work.trace()),
         Effect::Started(started) => Some(started.trace()),
         Effect::Play(_, trace) | Effect::Exit(_, trace) => Some(*trace),
@@ -231,7 +231,6 @@ pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
         | Effect::Ready
         | Effect::OutpostEnded(..)
         | Effect::Answer(_)
-        | Effect::AnswerAfterSpeech(_)
         | Effect::ShowMenu
         | Effect::StopAllSpeech
         | Effect::DropStaleSpeech(_)

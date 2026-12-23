@@ -10,7 +10,7 @@ use verbatim_windows_calls::api::{Hands, LiveTurns, MenuAt, MenuEnded, MenuPoste
 
 use crate::windows::IgnoredProcesses;
 use verbatim_control::client::Client;
-use verbatim_control::plane::ABANDONED;
+use verbatim_control::plane::{ABANDONED, Broadcast, PlaneInbox};
 use verbatim_control::protocol::{
     Frame, OutpostState, OutpostStatus, ReplyPayload, Request, StatusInfo,
 };
@@ -129,14 +129,14 @@ fn start_with<D: Devices>(
 }
 
 /// A shell serving a pipe of the test's own, and that pipe's name.
-fn shell() -> (CoreShell<NoWindows, Detached>, String) {
+pub(super) fn shell() -> (CoreShell<NoWindows, Detached>, String) {
     let pipe = test_pipe();
     let shell = start(&pipe).expect("the shell starts");
     (shell, pipe)
 }
 
 /// A reducer as Core's thread makes it.
-fn reducer() -> Reducer {
+pub(super) fn reducer() -> Reducer {
     let own = ProcessRun {
         pid: Pid::known(std::process::id()).expect("this process"),
         created: 1,
@@ -161,7 +161,10 @@ fn the_item(woken: verbatim_windows_calls::api::Untaken<super::Woken>) -> super:
 
 /// What Core's thread takes from its next wake, which must come by the
 /// bound.
-fn taken<D: Devices>(shell: &mut CoreShell<NoWindows, D>, reducer: &Reducer) -> Vec<Input> {
+pub(super) fn taken<D: Devices>(
+    shell: &mut CoreShell<NoWindows, D>,
+    reducer: &Reducer,
+) -> Vec<Input> {
     let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     let woken = the_item(woken);
@@ -384,88 +387,21 @@ fn an_outposts_end_reaches_an_event_subscriber() {
     );
 }
 
-/// An entry's start is posted once to the plane, which writes it to an event
-/// subscriber with every field.
-#[test]
-fn an_entrys_start_reaches_an_event_subscriber() {
-    use verbatim_control::protocol::JobPlace;
-    use verbatim_core_rewrite::{Started, StartedPlace};
-    use verbatim_model::WindowHandle;
-    use verbatim_protocol::peer::{EventKind, NoAnswer, ProcessKey, ServedBy, Time};
-
-    let (mut shell, pipe) = shell();
-    let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
-    client
-        .request(Request::SubscribeEvents)
-        .expect("subscribed");
-    let program = ProcessKey::Unopenable(Pid::of::<40>());
-    let served = ServedBy::Process(program);
-    let window = WindowHandle::of::<9>();
-    let why = NoAnswer::Gone;
-    let trace: TraceId = "listener-1.1:7".parse().expect("a trace id");
-    let kind = EventKind::UiaFocus;
-    let rows = [
-        (
-            Some(kind),
-            StartedPlace::Window {
-                program: served,
-                window,
-            },
-            JobPlace::Window {
-                served_by: served,
-                window,
-            },
-        ),
-        (
-            None,
-            StartedPlace::Program(program),
-            JobPlace::Program(program),
-        ),
-        (
-            Some(kind),
-            StartedPlace::WindowUnread { program, why },
-            JobPlace::WindowUnread { program, why },
-        ),
-        (None, StartedPlace::Nowhere, JobPlace::Nowhere),
-    ];
-    for (event, place, written) in rows {
-        let started = Started::fixture((trace, Time(5)), "a job", event, place);
-        let effect = Effect::Started(started);
-        assert_eq!(
-            verbatim_core_shell_logic::effects::trace_of(&effect),
-            Some(trace)
-        );
-        let mut inline = Vec::new();
-        shell
-            .apply(effect, crate::tests::now(), &by(), &mut inline)
-            .expect("Core goes on");
-        assert!(inline.is_empty());
-        assert_eq!(
-            client.next_frame().expect("a frame"),
-            Frame::JobStarted {
-                trace_id: trace,
-                at: Time(5),
-                job: "a job".to_owned(),
-                event: event.map(|_| "UI Automation focus".to_owned()),
-                place: written,
-            }
-        );
-    }
-}
-
 /// What Core's shell asked of the devices, in order.
 pub(super) type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
 /// Devices that note what Core's shell asks of them, whose menu takes every
 /// post, and that do nothing else; with a channel a dump's answer is told
 /// on, their drain of the hook's ring waits a second for it, and notes
-/// whether it came; with a ring's taker, they take each of its wakes; and
-/// whose exit sound does what [`ExitSound`] says.
+/// whether it came; with a ring's taker, they take each of its wakes; whose
+/// exit sound does what [`ExitSound`] says; and with the plane's inbox, each
+/// utterance starts as they are handed it, as on speech's own threads.
 pub(super) struct Noting(
     Noted,
     Option<std::sync::mpsc::Receiver<()>>,
     Option<HookRing>,
     ExitSound,
+    Option<PlaneInbox>,
 );
 
 /// What the exit sound of [`Noting`] does.
@@ -489,7 +425,11 @@ impl Noting {
 impl Devices for Noting {
     type MenuEnding = ();
 
-    fn speak(&mut self, _: crate::speech::SpeechEffect, _: &impl Hands) {}
+    fn speak(&mut self, effect: crate::speech::SpeechEffect, _: &impl Hands) {
+        if let (Some(plane), Some(said)) = (&self.4, effect.says()) {
+            let _ = plane.post(Broadcast::speech_started(said, Time(0)));
+        }
+    }
 
     fn drain_keys(&mut self) {
         let answered = self
@@ -507,10 +447,6 @@ impl Devices for Noting {
         let taken = ring.take();
         self.note(format!("keys taken: {}", taken.len()));
         Some(taken)
-    }
-
-    fn after_speech(&self, answer: verbatim_core_rewrite::IdleAnswer, _: &impl Hands) {
-        answer.give();
     }
 
     /// Always another view than Core's before its first foreground, so that
@@ -591,6 +527,18 @@ pub(super) fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
     sounding_shell(ExitSound::Heard)
 }
 
+/// A shell whose devices start each utterance as they are handed it, and its
+/// pipe's name.
+pub(super) fn starting_shell() -> (CoreShell<NoWindows, Noting>, String) {
+    let pipe = test_pipe();
+    let noted = Noted::default();
+    let shell = start_with(&pipe, Dumps::untraced(), |_, (_, plane)| {
+        let plane = Some(plane.clone());
+        Ok(Noting(noted, None, None, ExitSound::Heard, plane))
+    });
+    (shell.expect("the shell starts"), pipe)
+}
+
 /// A shell whose exit sound is not heard by its bound.
 pub(super) fn unheard_shell() -> CoreShell<NoWindows, Noting> {
     let (shell, _, _) = sounding_shell(ExitSound::NotHeard);
@@ -600,7 +548,7 @@ pub(super) fn unheard_shell() -> CoreShell<NoWindows, Noting> {
 /// [`noted_shell`], its exit sound as `sound` says.
 fn sounding_shell(sound: ExitSound) -> (CoreShell<NoWindows, Noting>, String, Noted) {
     let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted), None, None, sound);
+    let devices = Noting(std::sync::Arc::clone(&noted), None, None, sound, None);
     let pipe = test_pipe();
     let shell = start_with(&pipe, Dumps::untraced(), |_, _| Ok(devices)).expect("the shell starts");
     (shell, pipe, noted)
@@ -631,6 +579,7 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
         Some(told),
         None,
         ExitSound::Heard,
+        None,
     );
     let pipe = test_pipe();
     let dumps = Dumps::of(folder.to_path_buf(), None, Some(own));
@@ -947,7 +896,7 @@ fn an_empty_wake_of_the_hooks_ring_is_taken_and_brings_no_turn() {
     let mut shell = start_with(&pipe, Dumps::untraced(), move |port, _| {
         let (poster, taker) = port.ring(4)?;
         give.send(poster).expect("the test takes the poster");
-        Ok(Noting(devices, None, Some(taker), ExitSound::Heard))
+        Ok(Noting(devices, None, Some(taker), ExitSound::Heard, None))
     })
     .expect("the shell starts");
     let poster: verbatim_live::core_shell::door::link::RingPoster<
@@ -969,7 +918,13 @@ fn an_empty_wake_of_the_hooks_ring_is_taken_and_brings_no_turn() {
 #[test]
 fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
     let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted), None, None, ExitSound::Panics);
+    let devices = Noting(
+        std::sync::Arc::clone(&noted),
+        None,
+        None,
+        ExitSound::Panics,
+        None,
+    );
     let pipe = test_pipe();
     let mut shell =
         start_with(&pipe, Dumps::untraced(), |_, _| Ok(devices)).expect("the shell starts");

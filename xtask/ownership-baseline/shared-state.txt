@@ -69,10 +69,6 @@ crates/verbatim-i18n/src/locale.rs 1
 # its own; it copies no fact.
 crates/verbatim-ia2/src/sink_hook.rs 1
 crates/verbatim-input-windows/src/hook.rs 1
-# reason: the last key moved here from the latency ledger, which reads it as
-# speech is queued; the hook thread cannot wait on the ledger, and its one
-# lock-free word is the hand-off.
-crates/verbatim-input-windows/src/ports.rs 1
 # reason: the table of registrars on verbatim-uia's registering
 # thread, a thread-local that thread alone reads, holds each reader's
 # registrar between the work items queued to it, which are boxed closures

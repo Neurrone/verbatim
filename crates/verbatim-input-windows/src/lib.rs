@@ -117,7 +117,7 @@ mod records;
 pub use records::KeyRecords;
 mod typed;
 
-pub use ports::{KeyPorts, LastKey, SeenKey};
+pub use ports::KeyPorts;
 
 use std::io;
 use std::marker::PhantomData;

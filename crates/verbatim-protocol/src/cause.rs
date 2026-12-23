@@ -33,6 +33,16 @@ impl Began {
             Self::Key(at) | Self::Event { at, .. } | Self::Mark(at) | Self::Core(at) => at,
         }
     }
+
+    /// When what began it was observed outside Core: a key's or a reader's
+    /// event's time, as a speech frame gives it.
+    #[must_use]
+    pub const fn observed(&self) -> Option<Time> {
+        match *self {
+            Self::Key(at) | Self::Event { at, .. } => Some(at),
+            Self::Mark(_) | Self::Core(_) => None,
+        }
+    }
 }
 
 /// Whether the listener checked an event, with the worker job that did.
@@ -83,17 +93,13 @@ impl Cause {
     }
 }
 
-/// The last key pressed before something was said, which the latency line
-/// times the speech after it from.
+/// The last key Core took before it said something, which the latency line
+/// times the speech after it from. A key still on its way to Core is not
+/// counted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SeenKey {
     /// No key yet.
     NoneYet,
-    /// A key pressed at `at`, which typed text when `typed`.
-    Pressed {
-        /// When the hook saw it, on the run's clock.
-        at: Time,
-        /// Whether it typed text.
-        typed: bool,
-    },
+    /// A key the hook saw at this time, on the run's clock.
+    Pressed(Time),
 }

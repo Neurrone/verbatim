@@ -14,6 +14,9 @@ use verbatim_core_rewrite::{
 };
 use verbatim_core_shell_logic::inbox;
 use verbatim_live::core_shell::door::process::this_process;
+use verbatim_live::core_shell::door::run::ToldAt;
+use verbatim_protocol::peer::Time;
+use verbatim_speech::reducer::Say;
 use verbatim_windows_calls::api::{MenuPosted, TestFault};
 
 use crate::Steps;
@@ -258,6 +261,16 @@ fn outstanding_reply(outstanding: Outstanding) -> protocol::Outstanding {
         utterances,
         dues,
     }
+}
+
+/// The frame that tells speech subscribers `said` is said, stamped as it is
+/// told. Its event time is its cause's, for a key or a reader's event.
+#[must_use]
+pub fn speech_frame(said: &Say) -> Broadcast {
+    let Say { handed, measured } = said;
+    let observed = measured.and_then(|measured| measured.path.cause().began().observed());
+    let now = Time(ToldAt::now().micros());
+    Broadcast::speech_queued(handed.id(), handed.trace(), handed.text(), observed, now)
 }
 
 /// The frame that tells event subscribers an entry started.

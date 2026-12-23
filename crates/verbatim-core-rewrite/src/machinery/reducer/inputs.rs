@@ -7,6 +7,7 @@ use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, Pid, SpeechMark, TraceId, UtteranceId, WindowHandle,
 };
+use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{
     FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time,
@@ -18,7 +19,7 @@ use super::decisions::Decision;
 #[cfg(any(test, feature = "sim"))]
 use crate::features::probe;
 use crate::machinery::commands::{Chord, Resolved};
-use crate::machinery::harness::{self, ControlInput, HarnessNumber, IdleAnswer};
+use crate::machinery::harness::{self, ControlInput, HarnessNumber};
 use crate::machinery::keys::Press;
 use crate::machinery::links::{ChildKind, Integrity, LaunchTicket, Open, Sending};
 use crate::machinery::queue::Unsaid;
@@ -179,8 +180,10 @@ pub enum Effect {
     EndChild(PeerGeneration, EndWhy),
     /// Speak, with what the saying job hands speech: its cause, times and
     /// figures, which Core's shell completes as it applies this
-    /// (ADR 0011, "Logging and latency").
-    Say(CallerUtteranceId, KeySeq, Speech, Unsaid),
+    /// (ADR 0011, "Logging and latency"), and the last key Core took. As it
+    /// applies this, Core's shell posts the control plane the utterance's
+    /// speech frame, so one is posted ahead of whatever a later effect posts.
+    Say(CallerUtteranceId, KeySeq, Speech, Unsaid, SeenKey),
     /// Tell the speech root the profile stack, which changed here, in order
     /// with speech.
     Profiles(Stack),
@@ -218,9 +221,6 @@ pub enum Effect {
     Started(Started),
     /// Answer a control request now.
     Answer(harness::Answer),
-    /// Answer that Core is idle once speech has taken in every utterance
-    /// said before.
-    AnswerAfterSpeech(IdleAnswer),
     /// Open Verbatim's menu at the desktop's centre, as NVDA's `showGui`
     /// does (`gui/__init__.py` 202 to 207).
     ShowMenu,

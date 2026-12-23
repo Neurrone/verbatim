@@ -67,11 +67,15 @@ impl QueueThread {
         while let Some(QueueItem(event)) = taker.take() {
             match by.take(event) {
                 QueueEvent::Speak(said)
-                    if said.key.is_some_and(|key| key < self.cancelled_through) =>
+                    if said
+                        .handed
+                        .key
+                        .is_some_and(|key| key < self.cancelled_through) =>
                 {
-                    self.fenced_off(&said.sequence);
+                    self.fenced_off(&said.handed.sequence);
                 }
                 QueueEvent::Speak(said) => {
+                    let said = said.handed;
                     self.speak(said.utterance.priority, said.sequence);
                 }
                 QueueEvent::SynthFinished => {
@@ -109,7 +113,6 @@ impl QueueThread {
                         self.unpause_if_nothing_is_held();
                     }
                 }
-                QueueEvent::AfterQueued(done) => done(),
                 QueueEvent::Shutdown => {
                     self.cancel_everything();
                     let _ = self.synth_tx.send(SynthCommand::Shutdown);

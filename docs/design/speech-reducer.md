@@ -205,8 +205,8 @@ Today `Speech::start` runs on Core's thread, before the hook is installed and be
 ## Quit, idle and latency
 
 - **Quit** keeps its order (`CoreShell::wind_down`), all within `EXIT_LIMIT`, 2 seconds. As it starts, the shell makes a channel, posts one end in `Quitting`, then plays the exit sound or, where the theme gives words, posts a `Say`, and notes the id. From `Quitting` on the reducer's shell sends each ending of an utterance that is not Core's, and each `SoundEnded`, on that channel; Core's shell waits, until its bound, for the id it noted, so the end of an earlier sound is no answer. A sound refused is not waited for. This replaces `EarconHeard` and its lock. Hosts end with Core's job.
-- **Idle.** The harness needs every utterance's `Speech` frame before the answer. Core's shell posts that frame itself as it applies `Effect::Say`, so `Effect::AnswerAfterSpeech` becomes an ordinary `Effect::Answer` and `after_queued` goes.
-- **Latency.** The ledger's records live in the reducer with no lock ([ADR 0011](../../books/dev/src/reference/adr/0011-logging-and-latency.md)). The line's last key is today an atomic the hook writes, `LastKey`, which no line of the reducer holds. It becomes the last key Core took, carried in the `Say`; a key still on its way to Core is not counted (Claude, 2026-12-23). The host's request is made and written in the step that asks for it, so the stage `SynthRequest` goes and its time is in `ToHost`. A `Heard` whose time cannot be placed on the run's clock carries none, and leaves the utterance no line.
+- **Idle.** The harness needs every utterance's `Speech` frame before the answer. Core's shell posts that frame itself as it applies `Effect::Say`, before it hands speech the utterance, and idle is an ordinary `Effect::Answer` behind it on the plane's one inbox. An utterance the port refuses has its frame and then its failed end.
+- **Latency.** The ledger's records live in the reducer with no lock ([ADR 0011](../../books/dev/src/reference/adr/0011-logging-and-latency.md)). The line's last key is the last Core took, carried in the `Say`, which its `send` line holds. The host's request is made and written in the step that asks for it, so the stage `SynthRequest` goes and its time is in `ToHost`. A `Heard` whose time cannot be placed on the run's clock carries none, and leaves the utterance no line.
 
 ## Sequences
 
@@ -345,7 +345,7 @@ enum Ending { Finishing { due: Time }, Closing { due: Time }, Ended, Exited }
 | The dropped range | none for time: it keeps a valid utterance playing in front whole |
 | `Reopening`'s wait before a stream that failed as it played is opened again | no speed: the failure that comes before the next default, and the device ready after 60 ms ("The audio device") |
 
-Removed: the synth thread, the cancel token, the room event, `Fallback`, the settings mirror's locks, `Waiters`, the ledger's lock, `after_queued`; the wait for a device, its retry, its format and its epochs.
+Removed: the synth thread, the cancel token, the room event, `Fallback`, the settings mirror's locks, `Waiters`, the ledger's lock; the wait for a device, its retry, its format and its epochs.
 
 ### States
 
@@ -499,7 +499,7 @@ The steps up to "The device as NVDA handles it" change nothing a committed recor
 4. **The control plane keeps the finished latency records and the synthesizer's name.** Built: `PlaneInbox::latency` and `PlaneInbox::synthesizer`, which today's pipeline posts to until the reducer does. A record is posted before the frame of the event that finished it.
 5. **The reducer's decisions.** Built, with their cases, in `verbatim-speech` (`reducer/`) and `verbatim-text` (`pieces.rs`). Nothing calls them until speech runs on the reducer.
 6. **The GUI owns its settings host.** Built: the trait and its answers are in `verbatim-gui`, and the old pipeline has no settings lane, change, commit, revert, `settle` or switch. It tells only which synthesizer started (`SpeechManager::synthesizer`). What was deleted is in [the phase file](../roadmap/speech-reducer.md), "Moved from the skeleton".
-7. **Core's shell posts the `Speech` frame and answers idle, and the `Say` carries the last key.** `verbatim-core-rewrite`, `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-input-windows`; 20 files. On the old pipeline. Deletes `after_queued` and `LastKey`.
+7. **Core's shell posts the `Speech` frame and answers idle, and the `Say` carries the last key.** Built, on the old pipeline, which takes the reducer's `Say` and writes it whole as its `send` line. The queue thread still writes each utterance's `queued` line, which `verbatim-scenario-replay` (`heard.rs`) and the guardian's tests read.
 8. **The device as NVDA handles it.** Built, with `Lost` told to the reducer only once it runs. "The audio device" above, on today's pipeline, about 35 files with the documents. In this order, each compiling:
    1. `verbatim-audio`: `MIX`; `MixerBuilder::new` takes the format, so the rig keeps its 1 kHz mono; the store's and the sources' capacity from it (90 and 80 ms). `lane.rs`, `speech_lane.rs`, `records.rs`, `sound.rs`, `convert.rs`, `wav.rs`, `silent.rs` and `mixer/store*` lose the device's format. A sound file is made when it is asked for, and no format change ends one.
    2. `AudioDevice::open` takes nothing and returns the buffer's frames; `needs_reopen` returns whether the default changed. `mixer/state.rs`, `recover.rs` and `run.rs` hold the stream and its rules; `notices.rs` is deleted; `delivery.rs`, `timed.rs`, `passes.rs`, `builder.rs` and `measure.rs` follow, the last measuring `MIX` alone.

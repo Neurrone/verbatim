@@ -4,8 +4,8 @@
 use std::convert::Infallible;
 
 use verbatim_core_rewrite::{
-    ChildKind, DumpAnswer, FocusWindowRead, IdleAnswer, Idleness, InUse, Input, LaunchTicket,
-    Leaving, Path, Reply, StartWindow, ToChild, WindowRead,
+    ChildKind, DumpAnswer, FocusWindowRead, Idleness, InUse, Input, LaunchTicket, Leaving, Reply,
+    StartWindow, ToChild, WindowRead,
 };
 use verbatim_input::FromHook;
 use verbatim_model::stroke::{SentTransition, Stroke};
@@ -15,7 +15,8 @@ use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::unrecorded;
-use verbatim_speech::{EventSound, Handed, Renderer};
+use verbatim_speech::reducer::Say;
+use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
     Hands, Injected, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi, Signalled, TestFault,
 };
@@ -323,8 +324,8 @@ impl Outside for Noting {
         &mut self.renderer
     }
 
-    fn say(&mut self, said: Handed, _: Option<Path>, _: &impl Hands) {
-        self.see(said.id());
+    fn say(&mut self, said: Say, _: &impl Hands) {
+        self.see(said.handed.id());
     }
 
     fn stop_speech(&mut self, _: &impl Hands) {
@@ -333,10 +334,6 @@ impl Outside for Noting {
 
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) {
         self.see(ids);
-    }
-
-    fn after_speech(&mut self, _: IdleAnswer, _: &impl Hands) {
-        self.see(format_args!("after speech"));
     }
 
     fn play(&mut self, sound: EventSound) {

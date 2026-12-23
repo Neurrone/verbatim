@@ -7,10 +7,9 @@ use std::time::{Duration, Instant};
 
 use verbatim_audio::{PassRecorder, SoundClosed};
 use verbatim_control::plane::PlaneInbox;
-use verbatim_core_rewrite::IdleAnswer;
 use verbatim_gui::MenuHandle;
 use verbatim_input::FromHook;
-use verbatim_input_windows::{ForegroundView, InputHook, KeyRecords, LastKey, ViewPublisher};
+use verbatim_input_windows::{ForegroundView, InputHook, KeyRecords, ViewPublisher};
 use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort, port_queue};
 use verbatim_log::{self as log, Category};
@@ -53,10 +52,6 @@ pub trait Devices {
     /// Writes the key records the keyboard hook has pushed, before a dump or
     /// a recording's stop, so that Core's ring holds every key decided so far.
     fn drain_keys(&mut self);
-
-    /// Gives `answer` once speech has taken everything said before it, asked
-    /// as [`Devices::speak`] asks.
-    fn after_speech(&self, answer: IdleAnswer, by: &impl Hands);
 
     /// The view the keyboard hook has, as [`Devices::publish`] gave it.
     fn published(&self) -> Option<HookForeground>;
@@ -232,8 +227,7 @@ impl Attached {
         before: &Carrier<carrier::Start>,
     ) -> std::io::Result<Self> {
         let (cuts, queue) = port_queue()?;
-        let last_key = Arc::new(LastKey::new());
-        let ledger = Arc::new(Ledger::new(Arc::clone(&last_key)));
+        let ledger = Arc::new(Ledger::default());
         let speech = Speech::start(
             speech,
             (cuts.clone(), queue),
@@ -244,12 +238,8 @@ impl Attached {
         let (view, reader) = ForegroundView::new();
         let hook = match keyboard {
             Keyboard::Hooked => {
-                let (held, records) = crate::keys::start(
-                    keys,
-                    (ring, cuts),
-                    (last_key, reader, stamp),
-                    core.recorder(),
-                )?;
+                let (held, records) =
+                    crate::keys::start(keys, (ring, cuts), (reader, stamp), core.recorder())?;
                 Hook::Installed { held, records }
             }
             Keyboard::Unhooked => {
@@ -299,10 +289,6 @@ impl Devices for Attached {
 
     fn drain_keys(&mut self) {
         self.hook.drain();
-    }
-
-    fn after_speech(&self, answer: IdleAnswer, by: &impl Hands) {
-        self.speech.after_queued(answer, by);
     }
 
     fn published(&self) -> Option<HookForeground> {
@@ -406,11 +392,6 @@ impl Devices for Detached {
     }
 
     fn drain_keys(&mut self) {}
-
-    /// With no speech, nothing was said before it.
-    fn after_speech(&self, answer: IdleAnswer, _: &impl Hands) {
-        answer.give();
-    }
 
     fn published(&self) -> Option<HookForeground> {
         self.view.published()

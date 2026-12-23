@@ -483,7 +483,6 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::OutpostEnded(..)
         | Effect::Started(_)
         | Effect::Answer(_)
-        | Effect::AnswerAfterSpeech(_)
         | Effect::ShowMenu
         | Effect::Exit(..)
         | Effect::Reminded

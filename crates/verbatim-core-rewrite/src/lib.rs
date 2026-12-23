@@ -779,7 +779,7 @@ pub use machinery::focus::{
 };
 pub use machinery::focus::{Committed, ReportedAncestry, ReportedEntry, ReportedFocus};
 pub use machinery::harness::{
-    Answer, Answered, ControlInput, HarnessNumber, IdleAnswer, Idleness, Outstanding, Reply,
+    Answer, Answered, ControlInput, HarnessNumber, Idleness, Outstanding, Reply,
 };
 pub use machinery::keys::{KeySpeech, KeyState, Press, UnsentKeys, hooked};
 pub use machinery::kinds::Teller;

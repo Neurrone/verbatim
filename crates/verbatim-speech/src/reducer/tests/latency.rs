@@ -139,10 +139,7 @@ fn with_a_clock_the_line_waits_for_its_report() {
     let playing = || {
         let mut bench = waiting();
         bench.now = Time(9_900);
-        let last_key = SeenKey::Pressed {
-            at: Time(900),
-            typed: false,
-        };
+        let last_key = SeenKey::Pressed(Time(900));
         say(&mut bench, 1, key_path(17), last_key);
         assert_eq!(record(&speaks(&mut bench, 1, None, true)), None);
         bench
@@ -158,7 +155,7 @@ fn with_a_clock_the_line_waits_for_its_report() {
     assert!(record(&effects).is_some());
     let (line, _) = line(&lines).expect("a line");
     assert!(
-        line.ends_with("mixer and device 2.0, device clock 0.3. From the last key to speech 9.0, a key that typed nothing."),
+        line.ends_with("mixer and device 2.0, device clock 0.3. From the last key to speech 9.0."),
         "{line}"
     );
     let mut bench = playing();

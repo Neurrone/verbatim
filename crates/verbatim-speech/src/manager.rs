@@ -64,8 +64,9 @@ use crate::driver::{SynthDriver, SynthError};
 use crate::events::{SpeechEvents, SpeechFault};
 use crate::host::SpeechSettingsStore;
 use crate::inbox::{self, SpeechInbox, SpeechInboxTaker};
+use crate::reducer::Say;
 use crate::registry::SynthRegistry;
-use crate::render::{EventSound, Handed};
+use crate::render::EventSound;
 use crate::settings::{SynthChoice, SynthId};
 
 pub(crate) use control::QueueEvent;
@@ -286,15 +287,6 @@ impl SpeechManager {
         Ok((manager, token))
     }
 
-    /// Runs `done` on the speech queue's thread once it has taken in every
-    /// utterance given to it before this call, each announced as queued to
-    /// the speech events: the end-to-end harness's barrier, which then knows
-    /// that everything said so far has been announced. Non-blocking. Its
-    /// line is written by `by`.
-    pub fn after_queued(&self, done: impl FnOnce() + Send + 'static, by: &impl Hands) {
-        let _ = inbox::post(&*self.inbox, CoreCommand::after_queued(done).0, by);
-    }
-
     /// Hands `said` to the speech queue, its line written by `by`, and has
     /// `heard`, if there is one, wait until it has been spoken. When a key
     /// press later than the one that caused it has cancelled speech before it
@@ -308,19 +300,19 @@ impl SpeechManager {
     pub fn say(
         &self,
         _token: &SpeakToken,
-        said: Handed,
+        said: Say,
         heard: Option<&mut EarconHeard>,
         by: &impl Hands,
     ) {
         if let Some(heard) = heard {
-            heard.wait_for(said.id());
+            heard.wait_for(said.handed.id());
         }
         let Err(QueueEvent::Speak(refused)) =
             inbox::post(&*self.inbox, QueueEvent::Speak(Box::new(said)), by)
         else {
             return;
         };
-        let (id, sequence) = (refused.id(), refused.sequence);
+        let (id, sequence) = (refused.handed.id(), refused.handed.sequence);
         let now = Instant::now();
         let ending = UtteranceEnding::Failed("the speech queue refused the utterance".to_owned());
         self.events

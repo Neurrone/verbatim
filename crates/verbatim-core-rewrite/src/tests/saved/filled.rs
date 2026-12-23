@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::{KeySeq, SpeechMark, UtteranceId};
+use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::step::Caret;
-use verbatim_protocol::peer::{EventKind, Executable, fixtures};
+use verbatim_protocol::peer::{EventKind, Executable, Time, fixtures};
 
 use super::{alike, ends_alike, restore_into, restoring};
-use crate::commands::{Resolved, SayAllMode};
+use crate::commands::{Refused, Resolved, SayAllMode};
 use crate::features::gui;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::settings::{Profile, ProfileName, Trigger};
@@ -149,6 +150,30 @@ fn a_timed_job_and_a_direct_job_holding_presses() {
         fired.and(rig.pass(PUMP_MAX_DELAY))
     };
     assert_eq!(alike(timed(&mut kept), timed(&mut restored)), ["show menu"]);
+    ends_alike(&mut kept, &mut restored);
+}
+
+/// The newest press is saved with its time, so that what the restored Core
+/// says is timed from it.
+#[test]
+fn the_newest_press_with_its_time() {
+    let make = || {
+        let mut rig = Rig::with(&[APP]);
+        let press = Press::new(KeySeq::new(3), None, Time(7), KeySpeech::Untouched, false);
+        let unbound = Resolved::Refused(Refused::Unbound);
+        rig.step(Input::Pressed(press, unbound)).nothing();
+        rig
+    };
+    let (mut kept, mut restored) = twins(make, &[r#""newest_press":[3,7]"#]);
+    let says = |rig: &mut Rig| {
+        rig.does(|cx| {
+            cx.say("said");
+        })
+    };
+    alike(says(&mut kept), says(&mut restored)).clear();
+    for rig in [&kept, &restored] {
+        assert_eq!(rig.last_key, SeenKey::Pressed(Time(7)));
+    }
     ends_alike(&mut kept, &mut restored);
 }
 

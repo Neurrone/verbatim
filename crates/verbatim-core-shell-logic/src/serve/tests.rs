@@ -134,7 +134,6 @@ impl Shell for Recording {
             | Effect::OutpostEnded(..)
             | Effect::Started(_)
             | Effect::Answer(_)
-            | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu
             | Effect::Exit(..)
             | Effect::Play(..)

@@ -5,15 +5,15 @@
 
 use verbatim_core_rewrite::settings::Stack;
 use verbatim_core_rewrite::{
-    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, Started,
-    ToChild,
+    ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, Started, ToChild,
 };
 use verbatim_input::RaisedGesture;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::recording::{FromGuardian, ToGuardian};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
-use verbatim_speech::{EventSound, Handed, Renderer};
+use verbatim_speech::reducer::Say;
+use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
     Hands, Injected, MenuAt, MenuPosted, Sends, ShellApi, Signalled, TestFault, Witnessed,
 };
@@ -180,18 +180,16 @@ pub trait Outside {
     /// What renders all that Core says and plays.
     fn renderer(&mut self) -> &mut Renderer;
 
-    /// Hands speech `said`, with the `path` it took to be said if it is an
-    /// utterance of Core's own, and none for an event's words.
-    fn say(&mut self, said: Handed, path: Option<Path>, by: &impl Hands) -> Self::Judged;
+    /// Posts the control plane the speech frame of `said`, and hands it to
+    /// speech: what is posted to the plane after this, by any thread that
+    /// follows it, is behind the frame.
+    fn say(&mut self, said: Say, by: &impl Hands) -> Self::Judged;
 
     /// Has speech stop all it says.
     fn stop_speech(&mut self, by: &impl Hands) -> Self::Judged;
 
     /// Has speech drop each of these utterances it still holds.
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands) -> Self::Judged;
-
-    /// Gives `answer` once speech has taken everything said before it.
-    fn after_speech(&mut self, answer: IdleAnswer, by: &impl Hands) -> Self::Judged;
 
     /// Plays an event's sound, whose line is written.
     fn play(&mut self, sound: EventSound) -> Self::Judged;

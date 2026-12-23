@@ -47,10 +47,6 @@ impl Rig {
                 answer.give();
                 said
             }
-            Effect::AnswerAfterSpeech(answer) => {
-                answer.give();
-                "answer idle after speech".to_owned()
-            }
             Effect::ShowMenu => "show menu".to_owned(),
             Effect::Reminded => "reminded".to_owned(),
             Effect::Play(sound, trace) => {
@@ -73,8 +69,9 @@ impl Rig {
             }
             Effect::DropStaleSpeech(utterances) => dropped_stale(&utterances),
             Effect::Profiles(stack) => profiles(&stack),
-            Effect::Say(_, latest_key, speech, unsaid) => {
+            Effect::Say(_, latest_key, speech, unsaid, last_key) => {
                 self.latest_key = latest_key;
+                self.last_key = last_key;
                 self.unsaid.push(unsaid);
                 format!("say {}", text(&speech))
             }
@@ -373,7 +370,6 @@ impl Rig {
             | Effect::OutpostEnded(..)
             | Effect::Started(_)
             | Effect::Answer(_)
-            | Effect::AnswerAfterSpeech(_)
             | Effect::ShowMenu
             | Effect::Exit(..)
             | Effect::Reminded

@@ -19,6 +19,7 @@ use verbatim_protocol::peer::Time;
 use verbatim_recording::line::Kind;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
+use verbatim_speech::reducer::Say;
 use verbatim_speech::{ActiveTheme, CoreCommand, Renderer};
 use verbatim_windows_calls::api::route::Route;
 
@@ -124,10 +125,18 @@ fn trace() -> TraceId {
     "core-1:1".parse().unwrap()
 }
 
-fn said(renderer: &Renderer, content: SegmentContent) -> verbatim_speech::Handed {
+/// `handed` as an event's words are said.
+const fn unmeasured(handed: verbatim_speech::Handed) -> Say {
+    Say {
+        handed,
+        measured: None,
+    }
+}
+
+fn said(renderer: &Renderer, content: SegmentContent) -> Say {
     let segments = vec![UtteranceSegment::new(content), UtteranceSegment::text("it")];
     let key = KeySeq::new(1);
-    renderer.say(CallerUtteranceId::FIRST, segments, (key, trace()))
+    unmeasured(renderer.say(CallerUtteranceId::FIRST, segments, (key, trace())))
 }
 
 /// The verdict on a replay that reports `done`, rendered by `with`, over a
@@ -145,7 +154,7 @@ fn judged(
         recorder.input();
         for each in of {
             let words = match cause(each) {
-                Cause::Event(earcon) => renderer.event(earcon, trace(), &by).words,
+                Cause::Event(earcon) => renderer.event(earcon, trace(), &by).words.map(unmeasured),
                 Cause::Span(content) => Some(said(&renderer, content)),
             };
             if let Some(words) = words {
@@ -197,7 +206,7 @@ fn does(core: &mut Core, indication: Indication) {
         }
         Cause::Span(content) => {
             let said = said(&core.shell.renderer, content);
-            core.shell.say(said, None, &core.turns);
+            core.shell.say(said, &core.turns);
         }
     }
 }

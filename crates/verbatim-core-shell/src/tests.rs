@@ -7,9 +7,8 @@ use std::convert::Infallible;
 
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
-    ChildKind, DumpAnswer, Effect, FocusWindowRead, IdleAnswer, Idleness, InUse, Input, Integrity,
-    KeySpeech, LaunchTicket, Path, Peer, Press, Reducer, Reply, StartWindow, ToChild, WindowRead,
-    sim,
+    ChildKind, DumpAnswer, Effect, FocusWindowRead, Idleness, InUse, Input, Integrity, KeySpeech,
+    LaunchTicket, Peer, Press, Reducer, Reply, StartWindow, ToChild, WindowRead, sim,
 };
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::child::FromChild;
@@ -41,7 +40,8 @@ use verbatim_protocol::peer::{
     FromListener, ListenerTell, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
 };
 use verbatim_recording::recorder::{Carrier, Recorder, unrecorded};
-use verbatim_speech::{EventSound, Handed, Renderer};
+use verbatim_speech::reducer::Say;
+use verbatim_speech::{EventSound, Renderer};
 use verbatim_test_log::{Line, logged};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{
@@ -472,13 +472,11 @@ impl Outside for Commits {
         &mut self.renderer
     }
 
-    fn say(&mut self, _: Handed, _: Option<Path>, _: &impl Hands) {}
+    fn say(&mut self, _: Say, _: &impl Hands) {}
 
     fn stop_speech(&mut self, _: &impl Hands) {}
 
     fn drop_speech(&mut self, _: Vec<UtteranceId>, _: &impl Hands) {}
-
-    fn after_speech(&mut self, _: IdleAnswer, _: &impl Hands) {}
 
     fn play(&mut self, _: EventSound) {}
 

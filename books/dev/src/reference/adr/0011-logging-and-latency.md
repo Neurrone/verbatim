@@ -23,6 +23,7 @@ Every process must log without a thread on the event or speech path ever waiting
 - **The log folder** is `logs\<guardian's pid>` beside the executables, made by the guardian, which keeps the last ten launches and any older one still running (its pid says so; Claude, 2026-12-22), and handed to each process in `VERBATIM_LOG_FOLDER` as `folder:` and its path, or `unmade` (Claude, 2026-12-10). A process's log has no limit of size or age.
 - **Deliberate ends only** drain queued lines: `log::finish()` waits for them, at most 1.1 seconds (Claude, 2026-12-10).
 - **Latency stages**: the `LatencyStageKind`s with a count on a stage, in control protocol version 8 (2026-12-07 and 2026-12-17); the control plane keeps the last 100 finished records, with no spoken text, and answers `Latency` itself (2026-12-17, 2026-12-18 and 2026-12-23).
+- **The last key** a latency line gives is the last Core took as it said the utterance, carried with it, so the hook shares no word with speech and a recording holds the figure. A key still on its way to Core is not counted, and the line does not say whether the key typed text, which Core is not told (Claude, 2026-12-23).
 - **Scope** (2026-12-17): the trace written beside a dump of Core is the trace's ring item's, and the measurement of the 1-second silence across a restart is containment's, with `InjectFault`.
 
 ## Limits

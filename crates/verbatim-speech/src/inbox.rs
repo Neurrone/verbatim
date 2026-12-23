@@ -63,7 +63,6 @@ impl QueueItem {
             | QueueEvent::TogglePause
             | QueueEvent::Drop(_)
             | QueueEvent::Ended(..)
-            | QueueEvent::AfterQueued(_)
             | QueueEvent::Shutdown => None,
         }
     }
@@ -73,13 +72,12 @@ impl QueueItem {
     #[must_use]
     pub fn speaks(&self) -> Option<verbatim_model::UtteranceId> {
         match self.0.item() {
-            QueueEvent::Speak(said) => Some(said.id()),
+            QueueEvent::Speak(said) => Some(said.handed.id()),
             QueueEvent::SynthFinished
             | QueueEvent::Cancel(_)
             | QueueEvent::TogglePause
             | QueueEvent::Drop(_)
             | QueueEvent::Ended(..)
-            | QueueEvent::AfterQueued(_)
             | QueueEvent::Shutdown => None,
         }
     }

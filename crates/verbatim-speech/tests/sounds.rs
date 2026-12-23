@@ -35,6 +35,7 @@ use verbatim_model::{
     UtteranceEnding, UtteranceId, UtteranceSegment,
 };
 use verbatim_recording::files::Disk;
+use verbatim_speech::reducer::Say;
 use verbatim_speech::{
     ActiveTheme, EarconHeard, Renderer, SettingId, SettingValue, SpeakToken, SpeechEvents,
     SpeechFault, SpeechItem, SpeechManager, SpeechManagerConfig, SpeechSettingsStore, SynthDriver,
@@ -230,7 +231,11 @@ impl Harness {
     fn say(&mut self, utterance: Utterance) -> UtteranceId {
         let handed = self.renderer.speak(utterance, None);
         let id = handed.id();
-        self.manager.say(&self.token, handed, None, &by());
+        let said = Say {
+            handed,
+            measured: None,
+        };
+        self.manager.say(&self.token, said, None, &by());
         id
     }
 
@@ -241,9 +246,10 @@ impl Harness {
         if let Some(sound) = event.sound {
             self.manager.play(&mut self.token, sound, Some(&mut heard));
         }
-        if let Some(words) = event.words {
-            self.manager
-                .say(&self.token, words, Some(&mut heard), &by());
+        if let Some(handed) = event.words {
+            let measured = None;
+            let said = Say { handed, measured };
+            self.manager.say(&self.token, said, Some(&mut heard), &by());
         }
         heard
     }
@@ -386,7 +392,11 @@ fn an_event_without_a_sound_to_play_is_spoken_instead() {
     let event = harness.renderer.event(Earcon::BrowseMode, TRACE, &by());
     assert_eq!(event.sound, None);
     let words = event.words.expect("it is spoken");
-    harness.manager.say(&harness.token, words, None, &by());
+    let said = Say {
+        handed: words,
+        measured: None,
+    };
+    harness.manager.say(&harness.token, said, None, &by());
     let endings = harness
         .recorder
         .endings

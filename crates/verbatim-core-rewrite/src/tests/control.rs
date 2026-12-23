@@ -49,8 +49,7 @@ pub(super) fn answered(answers: &Receiver<Answered<Idleness>>) -> Option<Answere
 const LONG: Duration = Duration::from_secs(60);
 
 /// A round asks the listener and each assigned outpost up, and no outpost
-/// with no program; once each has answered, the waiter is answered idle,
-/// after speech.
+/// with no program; once each has answered, the waiter is answered idle.
 #[test]
 fn a_round_asks_each_reader_up_and_answers_idle_once_each_answers() {
     let mut rig = Rig::listening_with(&[APP]);
@@ -58,7 +57,7 @@ fn a_round_asks_each_reader_up_and_answers_idle_once_each_answers() {
     assert_eq!(rig.step(input), ["ask Listener Barrier", "ask 40 Barrier"]);
     rig.answer(Peer::Listener, Said::Idle).nothing();
     assert_eq!(answered(&answers), None);
-    assert_eq!(rig.answer(APP, Said::Idle), ["answer idle after speech"]);
+    assert_eq!(rig.answer(APP, Said::Idle), ["answer Idle"]);
     assert_eq!(answered(&answers), Some(Answered::Given(Idleness::Idle)));
 }
 
@@ -73,7 +72,7 @@ fn an_outpost_with_no_program_is_not_asked() {
     rig.answer(Peer::Listener, Said::Idle).nothing();
     assert_eq!(
         rig.answer(Peer::Outpost(super::OWN), Said::Idle),
-        ["answer idle after speech"]
+        ["answer Idle"]
     );
     assert_eq!(answered(&answers), Some(Answered::Given(Idleness::Idle)));
 }
@@ -91,7 +90,7 @@ fn a_waiter_waits_for_its_numbered_key() {
         ["ask Listener Barrier", "ask 40 Barrier"]
     );
     rig.answer(Peer::Listener, Said::Idle).nothing();
-    assert_eq!(rig.answer(APP, Said::Idle), ["answer idle after speech"]);
+    assert_eq!(rig.answer(APP, Said::Idle), ["answer Idle"]);
     assert_eq!(answered(&answers), Some(Answered::Given(Idleness::Idle)));
 }
 
@@ -121,7 +120,7 @@ fn work_sent_during_a_round_makes_a_later_round_answer() {
     assert_eq!(answered(&answers), None);
     rig.answer(Peer::Listener, Said::Idle).nothing();
     rig.answer(APP, Said::Idle).nothing();
-    assert_eq!(rig.answer(OTHER, Said::Idle), ["answer idle after speech"]);
+    assert_eq!(rig.answer(OTHER, Said::Idle), ["answer Idle"]);
     assert_eq!(answered(&answers), Some(Answered::Given(Idleness::Idle)));
 }
 
@@ -143,10 +142,7 @@ fn a_waiter_arriving_mid_round_is_answered_by_a_later_round() {
     );
     assert_eq!(answered(&first_answers), None);
     rig.answer(Peer::Listener, Said::Idle).nothing();
-    assert_eq!(
-        rig.answer(APP, Said::Idle),
-        ["answer idle after speech", "answer idle after speech"]
-    );
+    assert_eq!(rig.answer(APP, Said::Idle), ["answer Idle", "answer Idle"]);
     assert_eq!(
         answered(&first_answers),
         Some(Answered::Given(Idleness::Idle))
@@ -251,10 +247,7 @@ fn a_child_starting_keeps_idle_back() {
     assert_eq!(answered(&answers), None);
     // The listener up, with its watch asked, the round starts at once.
     rig.listening_asking(["ask Listener Barrier"]);
-    assert_eq!(
-        rig.answer(Peer::Listener, Said::Idle),
-        ["answer idle after speech"]
-    );
+    assert_eq!(rig.answer(Peer::Listener, Said::Idle), ["answer Idle"]);
     assert_eq!(answered(&answers), Some(Answered::Given(Idleness::Idle)));
 }
 
@@ -469,7 +462,7 @@ fn an_outpost_up_mid_round_makes_a_later_round_answer() {
     assert_eq!(answered(&answers), None);
     rig.answer(Peer::Listener, Said::Idle).nothing();
     rig.answer(APP, Said::Idle).nothing();
-    assert_eq!(rig.answer(OTHER, Said::Idle), ["answer idle after speech"]);
+    assert_eq!(rig.answer(OTHER, Said::Idle), ["answer Idle"]);
     assert_eq!(answered(&answers), Some(Answered::Given(Idleness::Idle)));
 }
 

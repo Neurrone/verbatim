@@ -183,9 +183,8 @@ pub enum Request {
     /// means Core has handled the input numbered `after_input`, when given
     /// (the number the end-to-end agent puts on each key it injects, which
     /// the keyboard hook reads), and everything sent to it before this
-    /// request, its queues are empty, no request to an outpost is
-    /// outstanding, and the speech queue has taken in every utterance Core
-    /// gave it. Every utterance queued before the reply is announced on
+    /// request, its queues are empty, and no request to an outpost is
+    /// outstanding. Every utterance said before the reply is announced on
     /// this connection before it, when the connection is subscribed to
     /// speech. Answered by [`ReplyPayload::NotIdle`] when Core is not idle
     /// within `timeout_us` on its own clock, or a reader did not answer
@@ -303,7 +302,7 @@ pub enum Frame {
         /// as the startup announcement.
         #[serde(deserialize_with = "verbatim_model::required::present")]
         event_observed_at: Option<Time>,
-        /// When the utterance was queued.
+        /// When Core said it, which queues it.
         queued_at: Time,
     },
     /// An utterance's first audio frame has played (subscription frame).

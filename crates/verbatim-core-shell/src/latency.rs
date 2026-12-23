@@ -2,7 +2,8 @@
 //! one record of each utterance Core says, from its `Say` until its line is
 //! written or it ends.
 //!
-//! Core's shell hands it each utterance's path as it applies the `Say`,
+//! Core's shell hands it what each utterance is measured from, its path and
+//! the last key Core took, as it applies the `Say`,
 //! before it hands speech the utterance, so the record is there before any
 //! of speech's callbacks; those come on speech's threads, each a short
 //! lock. One line per trace, for its first utterance, once its stages are known: when the device's clock
@@ -17,17 +18,16 @@
 
 use std::collections::VecDeque;
 use std::fmt::{self, Write as _};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use verbatim_control::protocol::{LatencyRecord, LatencyStage, LatencyStageKind as Kind};
-use verbatim_core_rewrite::Path;
-use verbatim_input_windows::{LastKey, SeenKey};
 use verbatim_live::core_shell::door::run::Unplaced;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{Tenths, TraceId, UtteranceId};
-use verbatim_protocol::cause::{Began, Check};
+use verbatim_protocol::cause::{Began, Check, SeenKey};
 use verbatim_protocol::peer::{Backwards, Time};
 use verbatim_speech::SynthTiming;
+use verbatim_speech::reducer::Measured;
 
 /// The most live records kept: utterances said and not yet ended.
 pub const CAPACITY: usize = 256;
@@ -41,7 +41,7 @@ const MEASURED: usize = 256;
 #[derive(Debug)]
 enum Record {
     /// Core said it; speech has not queued it.
-    Said { path: Path },
+    Said { measured: Measured },
     /// Speech queued it.
     Queued { heard: Heard },
     /// Its synthesis began.
@@ -52,19 +52,17 @@ enum Record {
         speech: Option<Synthesis>,
         played: Time,
     },
-    /// A later utterance of a measured trace: no line, and the trace's
-    /// event time for its frame.
-    Unmeasured { observed: Option<Time> },
+    /// A later utterance of a measured trace: no line.
+    Unmeasured,
 }
 
-/// What a queued utterance's line needs from before speech: its path, its
-/// text, when speech queued it, and the last key then.
+/// What a queued utterance's line needs from before speech: its way there,
+/// its text, and when speech queued it.
 #[derive(Debug)]
 struct Heard {
-    path: Path,
+    measured: Measured,
     text: String,
     queued: Time,
-    last_key: SeenKey,
 }
 
 /// The synthesis stamps of an utterance, from when synthesis began.
@@ -86,13 +84,12 @@ struct Records {
     measured: VecDeque<TraceId>,
 }
 
-/// The ledger: its records and the hook's last key.
+/// The ledger's records.
 ///
 /// Each callback hands it the time it read once for its event, on the
 /// run's clock.
 pub struct Ledger {
     records: Mutex<Records>,
-    last_key: Arc<LastKey>,
     /// Where each line goes: the log, or a test's list.
     lines: fn(TraceId, &str),
 }
@@ -116,17 +113,17 @@ enum Stamp {
     ToMixer(Time),
 }
 
-impl Ledger {
-    /// A ledger reading `last_key`, the hook's.
-    #[must_use]
-    pub fn new(last_key: Arc<LastKey>) -> Self {
-        Self::with(last_key, log_line)
+/// A ledger with no record yet, whose lines go to the log.
+impl Default for Ledger {
+    fn default() -> Self {
+        Self::with(log_line)
     }
+}
 
-    fn with(last_key: Arc<LastKey>, lines: fn(TraceId, &str)) -> Self {
+impl Ledger {
+    fn with(lines: fn(TraceId, &str)) -> Self {
         Self {
             records: Mutex::new(Records::default()),
-            last_key,
             lines,
         }
     }
@@ -136,21 +133,19 @@ impl Ledger {
         self.records.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Core said `utterance` with `path`: its record begins, measured
-    /// unless its trace was measured already.
-    pub fn said(&self, utterance: UtteranceId, path: Path) {
-        let trace = path.cause().trace();
+    /// Core said `utterance`, `measured` so: its record begins, unless its
+    /// trace was measured already.
+    pub fn said(&self, utterance: UtteranceId, measured: Measured) {
+        let trace = measured.path.cause().trace();
         let mut records = self.records();
         let record = if records.measured.contains(&trace) {
-            Record::Unmeasured {
-                observed: observed(&path),
-            }
+            Record::Unmeasured
         } else {
             records.measured.push_back(trace);
             if records.measured.len() > MEASURED {
                 records.measured.pop_front();
             }
-            Record::Said { path }
+            Record::Said { measured }
         };
         records.live.push_back((utterance, record));
         if records.live.len() > CAPACITY {
@@ -158,11 +153,8 @@ impl Ledger {
         }
     }
 
-    /// Speech queued `utterance`, whose text is `text`, at `queued`, the
-    /// time its speech frame gives too: when its trace's event was
-    /// observed, for a key's or a reader's event, as the frame gives it.
-    pub fn queued(&self, utterance: UtteranceId, text: &str, queued: Time) -> Option<Time> {
-        let last_key = self.last_key.read();
+    /// Speech queued `utterance`, whose text is `text`, at `queued`.
+    pub fn queued(&self, utterance: UtteranceId, text: &str, queued: Time) {
         let mut records = self.records();
         let Some(record) = find(&mut records.live, utterance) else {
             log::defect!(
@@ -170,25 +162,19 @@ impl Ledger {
                 ?utterance,
                 "speech queued an utterance of Core's the ledger was not given"
             );
-            return None;
+            return;
         };
-        match std::mem::replace(record, Record::Unmeasured { observed: None }) {
-            Record::Said { path } => {
-                let observed = observed(&path);
+        match std::mem::replace(record, Record::Unmeasured) {
+            Record::Said { measured } => {
                 let text = text.to_owned();
                 let heard = Heard {
-                    path,
+                    measured,
                     text,
                     queued,
-                    last_key,
                 };
                 *record = Record::Queued { heard };
-                observed
             }
-            unmeasured @ Record::Unmeasured { observed } => {
-                *record = unmeasured;
-                observed
-            }
+            Record::Unmeasured => {}
             again @ (Record::Queued { .. } | Record::Started { .. } | Record::Playing { .. }) => {
                 *record = again;
                 log::defect!(
@@ -196,7 +182,6 @@ impl Ledger {
                     ?utterance,
                     "speech queued an utterance twice"
                 );
-                None
             }
         }
     }
@@ -209,9 +194,7 @@ impl Ledger {
         };
         match (record, stamp) {
             (record @ Record::Queued { .. }, Stamp::Synthesis(began)) => {
-                let Record::Queued { heard } =
-                    std::mem::replace(record, Record::Unmeasured { observed: None })
-                else {
+                let Record::Queued { heard } = std::mem::replace(record, Record::Unmeasured) else {
                     return;
                 };
                 let speech = Synthesis {
@@ -237,7 +220,7 @@ impl Ledger {
                 | Record::Queued { .. }
                 | Record::Started { .. }
                 | Record::Playing { .. }
-                | Record::Unmeasured { .. },
+                | Record::Unmeasured,
                 Stamp::Synthesis(_) | Stamp::Audio(_) | Stamp::Timing(_) | Stamp::ToMixer(_),
             ) => {}
         }
@@ -274,11 +257,10 @@ impl Ledger {
     ) -> Option<LatencyRecord> {
         let mut records = self.records();
         let record = find(&mut records.live, utterance)?;
-        let (heard, speech) = match std::mem::replace(record, Record::Unmeasured { observed: None })
-        {
+        let (heard, speech) = match std::mem::replace(record, Record::Unmeasured) {
             Record::Queued { heard } => (heard, None),
             Record::Started { heard, speech } => (heard, Some(speech)),
-            other @ (Record::Said { .. } | Record::Playing { .. } | Record::Unmeasured { .. }) => {
+            other @ (Record::Said { .. } | Record::Playing { .. } | Record::Unmeasured) => {
                 *record = other;
                 return None;
             }
@@ -310,14 +292,18 @@ impl Ledger {
             Ok(heard) => self.write(utterance, Some(heard)),
             Err(unplaced) => {
                 let (heard, ..) = self.take_playing(utterance)?;
-                log::under(SpanKind::Speech, heard.path.cause().trace(), || {
-                    log::warning!(
-                        Category::Speech,
-                        ?utterance,
-                        ?unplaced,
-                        "the device clock's time could not be placed on the run's clock; the utterance has no latency line"
-                    );
-                });
+                log::under(
+                    SpanKind::Speech,
+                    heard.measured.path.cause().trace(),
+                    || {
+                        log::warning!(
+                            Category::Speech,
+                            ?utterance,
+                            ?unplaced,
+                            "the device clock's time could not be placed on the run's clock; the utterance has no latency line"
+                        );
+                    },
+                );
                 None
             }
         }
@@ -350,7 +336,7 @@ impl Ledger {
             other @ (Record::Said { .. }
             | Record::Queued { .. }
             | Record::Started { .. }
-            | Record::Unmeasured { .. }) => {
+            | Record::Unmeasured) => {
                 records.live.insert(at, (id, other));
                 None
             }
@@ -362,7 +348,7 @@ impl Ledger {
     /// live one leaves. Both are made outside the lock.
     fn write(&self, utterance: UtteranceId, heard_at: Option<Time>) -> Option<LatencyRecord> {
         let (heard, speech, played) = self.take_playing(utterance)?;
-        let trace = heard.path.cause().trace();
+        let trace = heard.measured.path.cause().trace();
         match finish(&heard, speech, played, heard_at) {
             Ok((line, record)) => {
                 (self.lines)(trace, &line);
@@ -379,15 +365,6 @@ impl Ledger {
                 None
             }
         }
-    }
-}
-
-/// When the event of `path`'s trace was observed, for a key's or a reader's
-/// event.
-const fn observed(path: &Path) -> Option<Time> {
-    match path.cause().began() {
-        Began::Key(at) | Began::Event { at, .. } => Some(at),
-        Began::Mark(_) | Began::Core(_) => None,
     }
 }
 
@@ -427,7 +404,7 @@ fn listed(stages: &[LatencyStage]) -> String {
 /// difference of two stamps on the run's one clock
 /// (ADR 0011, "Logging and latency").
 fn event_stages(heard: &Heard) -> Result<Vec<LatencyStage>, Backwards> {
-    let path = &heard.path;
+    let path = &heard.measured.path;
     let cause = path.cause();
     let stepped = cause.stepped();
     let mut stages = Vec::new();
@@ -529,7 +506,7 @@ fn finish(
     played: Time,
     heard_at: Option<Time>,
 ) -> Result<(String, LatencyRecord), Backwards> {
-    let cause = heard.path.cause();
+    let cause = heard.measured.path.cause();
     let waited_us = match speech {
         Some(speech) => Some(speech.began.since(heard.queued)?),
         None => None,
@@ -544,7 +521,7 @@ fn finish(
         waited_us,
         stages,
     };
-    let line = line(&record, &heard.text, heard.last_key)?;
+    let line = line(&record, &heard.text, heard.measured.last_key)?;
     Ok((line, record))
 }
 
@@ -572,12 +549,11 @@ fn line(record: &LatencyRecord, text: &str, last_key: SeenKey) -> Result<String,
     let event = sides.next().unwrap_or_default();
     let speech = sides.next().unwrap_or_default();
     let last_key = match last_key {
-        SeenKey::Pressed { at, typed } if at <= queued => {
-            let kind = if typed { "typed text" } else { "typed nothing" };
+        SeenKey::Pressed(at) => {
             let from = Tenths(queued.since(at)?);
-            format!(" From the last key to speech {from}, a key that {kind}.")
+            format!(" From the last key to speech {from}.")
         }
-        SeenKey::Pressed { .. } | SeenKey::NoneYet => String::new(),
+        SeenKey::NoneYet => String::new(),
     };
     Ok(format!(
         "{} ms for {text:?}: {} ms to speech and {} ms to sound, {waited}. Event: {}. Speech: {}.{last_key}",

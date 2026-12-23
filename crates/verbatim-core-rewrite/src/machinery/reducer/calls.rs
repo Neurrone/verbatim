@@ -128,7 +128,8 @@ impl Shared {
 
     /// Speaks for the running job of `turn`, whose entry arrived when its
     /// latest key was the newest key, after telling the speech root the
-    /// stack it is spoken under.
+    /// stack it is spoken under. The last key is the newest as it is said,
+    /// which may have come since the entry arrived.
     pub(in crate::machinery) fn say(&mut self, turn: &Turn, speech: Speech) -> UtteranceId {
         self.tell_stack();
         let utterance = self.core.utterances.mint();
@@ -137,6 +138,7 @@ impl Shared {
             turn.latest_key,
             speech,
             turn.unsaid(),
+            self.core.queue.last_key(),
         ));
         utterance.id()
     }

@@ -174,9 +174,9 @@ milliseconds:
   with a real device, so not in the suite's silent audio mode.
 
 Once a key has been pressed, the line ends with one more sentence: "From
-the last key to speech 3.4, a key that typed text." (or "typed nothing"),
-the time from the hook seeing the last key it saw before the speech was
-queued to the speech queued. It is measured whatever trace the speech came
+the last key to speech 3.4.", the time from the hook seeing the last key
+that Core had taken when it said the utterance to the speech queued. A key
+still on its way to Core then is not counted. It is measured whatever trace the speech came
 on, so it compares two builds that start an announcement's line at
 different points, such as one that speaks a key's answer from the read
 the program's own event caused and one that speaks it for the key. It

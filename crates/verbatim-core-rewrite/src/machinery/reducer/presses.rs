@@ -18,7 +18,7 @@ use crate::machinery::tickets::{Timed, after};
 
 impl Shared {
     pub(super) fn pressed(&mut self, press: Press, resolved: Resolved) {
-        self.core.queue.pressed(press.key);
+        self.core.queue.pressed(press.key, press.at);
         let reads = commands::say_all_reads(&self.core);
         self.core.keys.arrived(press.modifier, reads);
         // One trace for what the key queues, begun by the first job it

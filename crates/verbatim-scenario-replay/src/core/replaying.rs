@@ -7,7 +7,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{
-    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, ToChild,
+    ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild,
 };
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::child::child_log;
@@ -25,7 +25,8 @@ use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::Kind;
-use verbatim_speech::{CoreCommand, EventSound, Handed, Renderer};
+use verbatim_speech::reducer::Say;
+use verbatim_speech::{CoreCommand, EventSound, Renderer};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
     Hands, MenuApi as _, MenuAt, MenuPosted, Missed, Replayed, Sends, ShellApi as _, TestFault,
@@ -341,9 +342,10 @@ impl Outside for Replaying {
         &mut self.renderer
     }
 
-    /// Held whole against its line: its words, its voice and its sounds.
-    fn say(&mut self, said: Handed, _: Option<Path>, _: &impl Hands) -> Judged {
-        let id = said.id().0;
+    /// Held whole against its line: its words, its voice, its sounds, and
+    /// what its latency is measured from.
+    fn say(&mut self, said: Say, _: &impl Hands) -> Judged {
+        let id = said.handed.id().0;
         match CoreCommand::speak(said).content() {
             Ok(content) => {
                 if self.world.borrow_mut().says(id, &content) {
@@ -365,14 +367,6 @@ impl Outside for Replaying {
         let dropped: Vec<u64> = ids.iter().map(|each| each.0).collect();
         self.handed(&CoreCommand::drop_utterances(ids));
         self.spoken.push((self.at, Spoken::DropStale(dropped)));
-        Judged::Here
-    }
-
-    /// Given at once: speech is no thread of the replay's, and no step reads
-    /// when an answer was given.
-    fn after_speech(&mut self, answer: IdleAnswer, _: &impl Hands) -> Judged {
-        self.handed(&CoreCommand::after_queued(|| {}));
-        answer.give();
         Judged::Here
     }
 

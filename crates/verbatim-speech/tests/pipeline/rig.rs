@@ -15,6 +15,7 @@ use verbatim_model::{
 };
 use verbatim_recording::recorder::Hands;
 use verbatim_recording::recorder::testing::by;
+use verbatim_speech::reducer::Say;
 use verbatim_speech::{
     ActiveTheme, IndexMark, Renderer, SettingId, SettingValue, SpeakToken, SpeechEvents,
     SpeechManager, SpeechManagerConfig, SpeechSequence, SpeechSettingsStore, SynthDriver,
@@ -464,6 +465,14 @@ pub(super) trait Speaks {
     );
 }
 
+/// `handed` with nothing its latency is measured from.
+const fn unmeasured(handed: verbatim_speech::Handed) -> Say {
+    Say {
+        handed,
+        measured: None,
+    }
+}
+
 impl Speaks for SpeechManager {
     fn utter_for_key(
         &self,
@@ -473,7 +482,7 @@ impl Speaks for SpeechManager {
     ) -> UtteranceId {
         let handed = RENDERER.with_borrow_mut(|renderer| renderer.speak(utterance, key));
         let id = handed.id();
-        self.say(token, handed, None, &by());
+        self.say(token, unmeasured(handed), None, &by());
         id
     }
 
@@ -486,7 +495,7 @@ impl Speaks for SpeechManager {
         by: &impl Hands,
     ) {
         let handed = RENDERER.with_borrow(|renderer| renderer.say(id, segments, said));
-        self.say(token, handed, None, by);
+        self.say(token, unmeasured(handed), None, by);
     }
 }
 

@@ -21,7 +21,7 @@ use verbatim_audio::{MixerBuilder, PassRecorder, SoundRecorder};
 use verbatim_config::{ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox};
 use verbatim_control::protocol::LatencyRecord;
-use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
+use verbatim_core_rewrite::SpeechProgress;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run as clock;
 use verbatim_log::{self as log, Category};
@@ -36,8 +36,9 @@ use verbatim_live::core_shell::door::link::{PortQueue, Poster};
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
 use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_speech::hosting::synth_ids;
+use verbatim_speech::reducer::Say;
 use verbatim_speech::{
-    EarconHeard, EventSound, Handed, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
+    EarconHeard, EventSound, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
     SpeechFault, SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig,
     SpeechSettingsStore, SynthId, SynthRegistry, SynthTiming,
 };
@@ -257,11 +258,11 @@ impl Speech {
     /// the speech queue written by `by`.
     pub fn apply(&mut self, effect: SpeechEffect, by: &impl Hands) {
         match effect.0 {
-            // The ledger has the utterance's path before speech's first
-            // callback, which comes after `say`.
-            Said::Say(said, path) => {
-                if let Some(path) = path {
-                    self.ledger.said(said.id(), *path);
+            // The ledger has what the utterance is measured from before
+            // speech's first callback, which comes after `say`.
+            Said::Say(said) => {
+                if let Some(measured) = said.measured {
+                    self.ledger.said(said.handed.id(), measured);
                 }
                 self.manager
                     .say(&self.token, *said, self.heard.as_mut(), by);
@@ -289,12 +290,6 @@ impl Speech {
             .take()
             .is_none_or(|heard| heard.wait_until(until))
     }
-
-    /// Gives `answer` once the speech queue has taken everything posted
-    /// before it, asked as [`Speech::apply`] hands on.
-    pub fn after_queued(&self, answer: IdleAnswer, by: &impl Hands) {
-        self.manager.after_queued(move || answer.give(), by);
-    }
 }
 
 /// What today's speech carries out for Core.
@@ -303,17 +298,17 @@ pub struct SpeechEffect(Said);
 
 #[derive(Debug)]
 enum Said {
-    Say(Box<Handed>, Option<Box<verbatim_core_rewrite::Path>>),
+    Say(Box<Say>),
     StopAll,
     DropStale(Vec<UtteranceId>),
 }
 
 impl SpeechEffect {
-    /// An utterance as Core's thread rendered it, of `Effect::Say` with the
-    /// path it took, or an event's words.
+    /// An utterance as Core's thread rendered it, of `Effect::Say`, or an
+    /// event's words.
     #[must_use]
-    pub fn say(said: Handed, path: Option<verbatim_core_rewrite::Path>) -> Self {
-        Self(Said::Say(Box::new(said), path.map(Box::new)))
+    pub fn say(said: Say) -> Self {
+        Self(Said::Say(Box::new(said)))
     }
 
     /// `Effect::StopAllSpeech`.
@@ -326,6 +321,17 @@ impl SpeechEffect {
     #[must_use]
     pub const fn drop_stale(ids: Vec<UtteranceId>) -> Self {
         Self(Said::DropStale(ids))
+    }
+}
+
+#[cfg(test)]
+impl SpeechEffect {
+    /// The utterance it says, if it says one.
+    pub(crate) const fn says(&self) -> Option<UtteranceId> {
+        match &self.0 {
+            Said::Say(said) => Some(said.handed.id()),
+            Said::StopAll | Said::DropStale(_) => None,
+        }
     }
 }
 
@@ -362,8 +368,8 @@ impl SpeechSettingsStore for ReadOnly {
 }
 
 /// Tells Core what speech reached of the utterances Core said, each mark
-/// reached and each ending, and reports speech to the control plane's
-/// speech subscribers. An id the pipeline minted itself
+/// reached and each ending, and reports each start and ending to the control
+/// plane's speech subscribers, whom Core's shell has told what is said. An id the pipeline minted itself
 /// ([`UtteranceId::caller`] none) is no utterance of Core's and is not told
 /// to Core.
 struct ToCoreEvents<S = Shell> {
@@ -458,23 +464,17 @@ fn placed(at: Instant, what: &'static str) -> Time {
 }
 
 impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
-    /// The frame's event time is the cause's, for a key or a reader's
-    /// event, as the ledger gives it.
-    /// The frame's and the ledger's time are the callback's own.
-    fn utterance_queued(&self, utterance: UtteranceId, trace_id: TraceId, text: &str, at: Instant) {
+    /// The line's and the ledger's time are the callback's own. Its frame
+    /// was posted by Core's shell before speech was handed it.
+    fn utterance_queued(&self, utterance: UtteranceId, _: TraceId, text: &str, at: Instant) {
         let queued = placed(at, "queued");
         self.record(
             "queued",
             &json!({"utterance": utterance, "text": text, "at": queued.0}),
         );
-        let observed = if utterance.caller().is_some() {
-            self.ledger.queued(utterance, text, queued)
-        } else {
-            None
-        };
-        let frame =
-            Broadcast::speech_queued(utterance, trace_id, text.to_owned(), observed, queued);
-        self.report(frame);
+        if utterance.caller().is_some() {
+            self.ledger.queued(utterance, text, queued);
+        }
     }
 
     fn audio_started(&self, utterance: UtteranceId, _: TraceId, clocked: bool, at: Instant) {

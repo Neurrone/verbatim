@@ -112,11 +112,13 @@ pub enum ToSpeech {
     Played(Played),
 }
 
-/// An utterance said.
-#[derive(Debug)]
+/// An utterance said, whole as its line holds it: the parts of what was
+/// handed on beside what it is measured from.
+#[derive(Debug, Serialize)]
 pub struct Say {
     /// Its finished sequence, with the newest key as it was said if a key
     /// caused it.
+    #[serde(flatten)]
     pub handed: Handed,
     /// What its latency is measured from: none for what is not Core's own.
     pub measured: Option<Measured>,

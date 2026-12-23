@@ -458,12 +458,11 @@ fn line(record: &LatencyRecord, text: &str, last_key: SeenKey) -> Result<String,
     let event = sides.next().unwrap_or_default();
     let speech = sides.next().unwrap_or_default();
     let last_key = match last_key {
-        SeenKey::Pressed { at, typed } if at <= queued => {
-            let kind = if typed { "typed text" } else { "typed nothing" };
+        SeenKey::Pressed(at) => {
             let from = Tenths(queued.since(at)?);
-            format!(" From the last key to speech {from}, a key that {kind}.")
+            format!(" From the last key to speech {from}.")
         }
-        SeenKey::Pressed { .. } | SeenKey::NoneYet => String::new(),
+        SeenKey::NoneYet => String::new(),
     };
     Ok(format!(
         "{} ms for {text:?}: {} ms to speech and {} ms to sound, {waited}. Event: {}. Speech: {}.{last_key}",
