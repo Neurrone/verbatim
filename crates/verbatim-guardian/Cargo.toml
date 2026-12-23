@@ -7,7 +7,9 @@ publish.workspace = true
 license.workspace = true
 
 [package.metadata.verbatim]
-runs = ["verbatim-core-rewrite", "verbatim-listener-rewrite", "verbatim-outpost-rewrite", "verbatim-recorder"]
+# The synthesizer host is run by its Core, which without it speaks through the
+# test synthesizer and says so only in its log.
+runs = ["verbatim-core-rewrite", "verbatim-listener-rewrite", "verbatim-outpost-rewrite", "verbatim-recorder", "verbatim-synth-host"]
 
 [[bin]]
 name = "verbatim-guardian"
