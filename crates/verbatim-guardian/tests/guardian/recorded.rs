@@ -15,7 +15,7 @@ use verbatim_recording::line::{Exit, Kind, Sent, Take, Typed};
 use verbatim_recording::load::{Ending, Folder, Log, Numbered};
 use verbatim_recording::threads;
 use verbatim_recording_db::{DATABASE, files, load};
-use verbatim_scenario_replay::whole::{Checked, check};
+use verbatim_scenario_replay::whole::{Checked, Of, check};
 use verbatim_windows_calls::api::{Call, MenuCall, ProcessCall};
 
 use super::dumps::ask;
@@ -181,7 +181,7 @@ pub fn cuts(whole: &Folder) -> Vec<String> {
 /// readers ended; the replay writes no dump.
 fn replays(names: &Names, whole: Folder, generations: &[u32]) {
     let dumps = names.dumps();
-    let checked = check(whole).expect("it splits by its Cores");
+    let checked = check(whole, Of::Opened).expect("it splits by its Cores");
     let found: Vec<u32> = checked.iter().map(|part| part.generation.get()).collect();
     assert_eq!(found, generations);
     for part in checked {
@@ -256,7 +256,7 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
             *generation = NonZeroU32::new(3 - generation.get()).expect("the other Core's");
         }
     }
-    for part in check(swapped).expect("it splits by its Cores") {
+    for part in check(swapped, Of::Opened).expect("it splits by its Cores") {
         let failed = part
             .outcome
             .expect_err("it replayed with another Core's readers");

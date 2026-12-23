@@ -333,7 +333,7 @@ fn usage() {
         "  recording open  say which extra files a sealed recording has, as recording print does, then replay it with the scenario replay's checks (cargo xtask recording open <recording.sqlite or its folder>)"
     );
     eprintln!(
-        "  scenario replay  replay scenarios' recordings of Verbatim's own runs, twice each, and fail on a miss, where the two replays differ, or where a recording's speech is not its scenario's snapshot (cargo xtask scenario replay [<name>...] [--exact])"
+        "  scenario replay  replay scenarios' recordings of Verbatim's own runs, twice each, and fail on a miss or a departure, where the two replays differ, or where a recording's speech is not its scenario's snapshot (cargo xtask scenario replay [<name>...])"
     );
     #[cfg(windows)]
     eprintln!(

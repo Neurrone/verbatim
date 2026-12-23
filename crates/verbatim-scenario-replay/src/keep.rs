@@ -9,7 +9,7 @@ use std::path::Path;
 use verbatim_recording::account::Account;
 use verbatim_recording::finalize::Told;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Kind, Profile, StopWhy};
+use verbatim_recording::line::{Header, Kind, Profile, StopWhy};
 use verbatim_recording::load::{Ending, Folder};
 use verbatim_recording::markers::PlacedMarker;
 use verbatim_recording_db::DATABASE;
@@ -17,7 +17,7 @@ use verbatim_scenario::scenario::Scenario;
 use verbatim_scenario::speech::{Expected, Steps};
 
 use crate::heard::{Unheard, held_to};
-use crate::whole::{self, Checked, Listed};
+use crate::whole::{self, Checked, Of};
 
 /// The name of the recording process's account in its folder.
 const ACCOUNT: &str = "recorder.jsonl";
@@ -32,6 +32,15 @@ pub struct Build {
 }
 
 impl Build {
+    /// The one that `header`'s log names.
+    #[must_use]
+    pub fn of(header: &Header) -> Self {
+        Self {
+            commit: header.commit.clone(),
+            profile: header.profile,
+        }
+    }
+
     /// This one.
     #[must_use]
     pub fn this() -> Self {
@@ -70,8 +79,6 @@ pub enum Refusal {
     Unsplit(String),
     /// The Core of this generation does not replay as recorded.
     Differs(u32, String),
-    /// The replay of the Core of this generation departs so.
-    Departs(u32, String),
     /// Its speech is not the scenario's.
     Speech(Unheard),
 }
@@ -95,7 +102,6 @@ impl Display for Refusal {
             Self::Unlogged(log) => write!(f, "it holds no log of {log}"),
             Self::Unsplit(why) => f.write_str(why),
             Self::Differs(core, why) => write!(f, "Core {core} does not replay: {why}"),
-            Self::Departs(core, departure) => write!(f, "Core {core}: {departure}"),
             Self::Speech(why) => write!(f, "its speech: {why}"),
         }
     }
@@ -172,10 +178,7 @@ pub fn refusals(
 fn broken(folder: &Folder, this: &Build) -> Vec<Refusal> {
     let mut refused = Vec::new();
     for log in &folder.logs {
-        let made = Build {
-            commit: log.header.commit.clone(),
-            profile: log.header.profile,
-        };
+        let made = Build::of(&log.header);
         if made != *this {
             refused.push(Refusal::OtherBuild(log.id, this.clone(), made));
         }
@@ -223,7 +226,7 @@ fn unlogged(folder: &Folder) -> impl Iterator<Item = Refusal> {
 
 /// Where `folder`'s Cores do not replay exactly.
 fn replayed(folder: &Folder) -> Vec<Refusal> {
-    let checked = match whole::check(folder.clone()) {
+    let checked = match whole::check(folder.clone(), Of::Scenario) {
         Ok(checked) => checked,
         Err(unsplit) => return vec![Refusal::Unsplit(unsplit.to_string())],
     };
@@ -238,14 +241,7 @@ fn replayed(folder: &Folder) -> Vec<Refusal> {
         let core = generation.get();
         let unrun = not_run.iter().map(ToString::to_string);
         refused.extend(unrun.map(|why| Refusal::Differs(core, why)));
-        match outcome {
-            Ok(Listed { departures, .. }) => refused.extend(
-                departures
-                    .into_iter()
-                    .map(|each| Refusal::Departs(core, each)),
-            ),
-            Err(why) => refused.push(Refusal::Differs(core, why)),
-        }
+        refused.extend(outcome.err().map(|why| Refusal::Differs(core, why)));
     }
     refused
 }

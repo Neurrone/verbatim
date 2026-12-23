@@ -13,7 +13,7 @@ use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::clock::counter;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Cut, Gap, Json, Kind, Profile, Recorded, Sent, StopWhy, Stopped};
-use verbatim_recording::load::{Ending, Log, Numbered};
+use verbatim_recording::load::{Ending, Folder, Log, Numbered};
 use verbatim_recording::markers::{Did, MARKERS, Marker};
 use verbatim_recording::start::Start;
 use verbatim_scenario::held::{Held, Level, Run, Said};
@@ -21,6 +21,7 @@ use verbatim_scenario::scenario::Scenario;
 use verbatim_scenario::speech::{Expected, Steps};
 use verbatim_scenario_replay::heard::{Unheard, held_to};
 use verbatim_scenario_replay::keep::{Build, Candidate, Refusal, refusals};
+use verbatim_scenario_replay::whole::{Of, check};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::recorded::recorded;
@@ -361,25 +362,56 @@ fn a_recorded_run_is_kept_only_when_whole_exact_and_as_its_snapshot_says() {
         },
     );
     expect(
-        &[("Core played another sound", |refusal| {
-            matches!(refusal, Refusal::Departs(1, _))
+        &[("Core played another event's sound", |refusal| {
+            matches!(refusal, Refusal::Differs(1, _))
         })],
-        &|made| {
-            let sound = |kind: &Kind| {
-                matches!(kind, Kind::Send(Sent::Hand { item, .. })
-                    if item.text().contains("\"earcon\":\"Start\""))
-            };
-            let core = log(made, is_core);
-            if let Kind::Send(Sent::Hand { item, .. }) = &mut line(core, sound).line.kind {
-                let other = item.text().replace("Start", "Exit");
-                let other: serde_json::Value = serde_json::from_str(&other).expect("JSON");
-                *item = Json::of(&other).expect("JSON");
-            }
-        },
+        &|made| departs(&mut made.folder),
     );
+    departures_fail_by_who_made_them(&made.candidate.folder);
     let unheard = refusals(&made.candidate, &Build::this(), &made.scenario, None);
     assert_eq!(unheard, [Refusal::Speech(Unheard::NoSnapshot)]);
     speech_cases(&made);
+}
+
+/// Has Core's log say that it played another event's sound, and what the
+/// replay does then a departure and nothing else.
+fn departs(folder: &mut Folder) {
+    let sound = |kind: &Kind| {
+        matches!(kind, Kind::Send(Sent::Hand { item, .. })
+            if item.text().contains("\"earcon\":\"Start\""))
+    };
+    let core = folder.logs.iter_mut().find(|log| is_core(&log.id));
+    let line = line(core.expect("Core's log"), sound);
+    if let Kind::Send(Sent::Hand { item, .. }) = &mut line.line.kind {
+        let other = item.text().replace("Start", "Exit");
+        let other: serde_json::Value = serde_json::from_str(&other).expect("JSON");
+        *item = Json::of(&other).expect("JSON");
+    }
+}
+
+/// A departure fails a recording opened by its path when this build made it,
+/// and is listed when another did, unless it is a scenario's.
+fn departures_fail_by_who_made_them(whole: &Folder) {
+    let mut own = whole.clone();
+    departs(&mut own);
+    let mut others = own.clone();
+    for log in &mut others.logs {
+        log.header.commit = "another".to_owned();
+    }
+    let outcome = |folder: &Folder, of| {
+        let checked = check(folder.clone(), of).expect("one Core");
+        let [checked] = <[_; 1]>::try_from(checked).expect("one Core");
+        checked.outcome.map(|listed| listed.departures.len())
+    };
+    for (folder, of) in [
+        (&own, Of::Opened),
+        (&own, Of::Scenario),
+        (&others, Of::Scenario),
+    ] {
+        let why = outcome(folder, of).expect_err("it departs");
+        assert!(why.contains("CoreSound"), "{of:?}: {why}");
+    }
+    assert_eq!(outcome(&others, Of::Opened), Ok(1));
 }
 
 /// Whether `kind` is one of the audio thread's passes.

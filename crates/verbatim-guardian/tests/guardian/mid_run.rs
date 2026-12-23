@@ -30,7 +30,7 @@ use verbatim_recording_db::{DATABASE, load};
 use verbatim_scenario_replay::parts::{Part, split};
 use verbatim_scenario_replay::recording::{Process, ReaderThread, Role};
 use verbatim_scenario_replay::report::{Verdict, verdict};
-use verbatim_scenario_replay::whole::{Checked, check};
+use verbatim_scenario_replay::whole::{Checked, Of, check};
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPED,
@@ -377,7 +377,7 @@ const fn is_reader(log: &Log) -> bool {
 
 /// What the replay of a recording's one Core did.
 fn checked(folder: Folder) -> Checked {
-    let checked = check(folder).expect("one Core");
+    let checked = check(folder, Of::Opened).expect("one Core");
     let [one] = <[Checked; 1]>::try_from(checked).expect("one Core");
     one
 }

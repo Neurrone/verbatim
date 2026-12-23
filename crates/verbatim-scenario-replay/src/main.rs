@@ -49,7 +49,7 @@ use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::Check;
 use verbatim_scenario_replay::heard::held_to;
 use verbatim_scenario_replay::keep::{Build, Candidate, awaited, no_longer_awaiting, refusals};
-use verbatim_scenario_replay::whole::{self, Checked, DumpChecked, Listed};
+use verbatim_scenario_replay::whole::{self, Checked, DumpChecked, Listed, Of};
 
 /// How long one recording, or one dump, may take: loaded, replayed twice and
 /// from each of its checkpoints.
@@ -204,10 +204,7 @@ fn named<'a>(found: &'a [Found], name: &str) -> Result<&'a Found, String> {
 /// Replays the recordings `names` names, or every scenario's, each under
 /// `watch`; whether all passed. Of every scenario's, says how long each took,
 /// which `cargo xtask ci` shows.
-fn replay_all(found: &[Found], mut names: Vec<String>, watch: &Watch) -> Result<bool, String> {
-    // The completeness check's: a departure fails too.
-    let exact = names.iter().any(|name| name == "--exact");
-    names.retain(|name| name != "--exact");
+fn replay_all(found: &[Found], names: Vec<String>, watch: &Watch) -> Result<bool, String> {
     let every = names.is_empty();
     let chosen = chosen(found, &names)?;
     for (name, why) in &chosen.awaiting {
@@ -222,7 +219,7 @@ fn replay_all(found: &[Found], mut names: Vec<String>, watch: &Watch) -> Result<
         {
             print_files(path);
         }
-        if !replayed(&recording, exact) {
+        if !replayed(&recording) {
             passed = false;
             if let Some(again) = recording.again() {
                 println!("{again}");
@@ -279,24 +276,23 @@ fn says_its_snapshot(found: &Found, database: &Path, folder: &Folder) -> bool {
 
 /// Checks each Core of `recording`, and a scenario's speech, and prints what each did, under a
 /// heading for each Core where the recording was opened by its path or
-/// holds more than one. Whether all passed, a departure failing too when
-/// `exact`.
-fn replayed(recording: &Recorded, exact: bool) -> bool {
+/// holds more than one. Whether all passed.
+fn replayed(recording: &Recorded) -> bool {
     let (path, scenario) = match recording {
         Recorded::Scenario { found, path } => (path, Some(*found)),
         Recorded::Opened(path) => (path, None),
     };
     let name = recording.name();
     if is_dump(path) {
-        let asks = if exact { Asks::Exact } else { Asks::Passed };
-        return dump_replayed(&name, path, asks);
+        return dump_replayed(&name, path, Asks::Passed);
     }
     let database = database_of(path);
+    let of = scenario.map_or(Of::Opened, |_| Of::Scenario);
     let checked = verbatim_recording_db::load(&database)
         .map_err(|error| format!("{}: {error}", database.display()))
         .and_then(|folder| {
             let said = scenario.is_none_or(|found| says_its_snapshot(found, &database, &folder));
-            let checked = whole::check(folder).map_err(|error| error.to_string())?;
+            let checked = whole::check(folder, of).map_err(|error| error.to_string())?;
             Ok((said, checked))
         });
     let (mut passed, checked) = match checked {
@@ -314,7 +310,7 @@ fn replayed(recording: &Recorded, exact: bool) -> bool {
         for reader in &part.not_run {
             println!("FAILED {name}: {reader}");
         }
-        passed &= printed(&name, part.outcome, exact) && part.not_run.is_empty();
+        passed &= printed(&name, part.outcome) && part.not_run.is_empty();
     }
     passed
 }
@@ -329,8 +325,6 @@ fn is_dump(path: &Path) -> bool {
 enum Asks {
     /// Nothing.
     Passed,
-    /// To depart nowhere (`--exact`).
-    Exact,
     /// To show what a scenario's `check dump` asks (`--check-dump`).
     Shown,
 }
@@ -356,7 +350,7 @@ fn dump_replayed(name: &str, folder: &Path, asks: Asks) -> bool {
                     listed.utterances, listed.restores.core, listed.restores.readers
                 );
             }
-            let passed = printed(name, dump.checked.outcome, asks == Asks::Exact);
+            let passed = printed(name, dump.checked.outcome);
             for failure in &failures {
                 println!("FAILED {name}: {failure}");
             }
@@ -379,20 +373,15 @@ fn failures(dump: &DumpChecked, asks: Asks) -> Vec<String> {
         .map(ToString::to_string)
         .collect();
     match asks {
-        Asks::Passed | Asks::Exact => {}
+        Asks::Passed => {}
         Asks::Shown => failures.extend(dump.unshown().into_iter().map(str::to_owned)),
     }
     failures
 }
 
-/// Prints what one Core's replay listed, `outcome`; whether it passed, a
-/// departure failing too when `exact`.
-fn printed(name: &str, outcome: Result<Listed, String>, exact: bool) -> bool {
+/// Prints what one Core's replay listed, `outcome`; whether it passed.
+fn printed(name: &str, outcome: Result<Listed, String>) -> bool {
     match outcome {
-        Ok(Listed { departures, .. }) if exact && !departures.is_empty() => {
-            println!("FAILED {name}:\n{}", departures.join("\n"));
-            false
-        }
         Ok(Listed {
             departures, notes, ..
         }) => {

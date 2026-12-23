@@ -8,12 +8,14 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
+use verbatim_recording::line::Header;
 use verbatim_recording::load::{Folder, Log, start_points, startless};
 
 use crate::checks::{Base, Restores, from};
 use crate::core::Spoken;
 use crate::dump::{NotRun, PassedOver, WhyNotRun};
 use crate::judge::{Judge, Note};
+use crate::keep::Build;
 use crate::parts::{Part, Unsplit, split};
 use crate::report::{Verdict, verdict};
 use crate::{Replayed, replay_with};
@@ -39,10 +41,29 @@ pub struct Checked {
     pub outcome: Result<Listed, String>,
 }
 
+/// Whose recording is replayed, which says what its departures do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Of {
+    /// A scenario's, or a run that is to be kept as one's.
+    Scenario,
+    /// One opened by its path, or a dump.
+    Opened,
+}
+
+impl Of {
+    /// Whether a departure fails the replay of a log with this header: in a
+    /// scenario's recording, and wherever this build made the log, whose code
+    /// then does otherwise than it did. In what another build made it is
+    /// listed: the code may have been changed on purpose.
+    fn fails_departures(self, header: &Header) -> bool {
+        self == Self::Scenario || Build::of(header) == Build::this()
+    }
+}
+
 /// What the replay of a generation that passed listed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Listed {
-    /// Its departures.
+    /// Its departures, in what another build made ([`Of`]).
     pub departures: Vec<String>,
     /// Where a thread's replay stopped at its last recorded line.
     pub notes: Vec<Note>,
@@ -91,7 +112,7 @@ impl DumpChecked {
     }
 }
 
-/// Checks each generation the recording `folder` holds, in order, a Core and
+/// Checks each generation the recording `folder` holds, `of` what it is, in order, a Core and
 /// each reader whose log begins in mid-run from its oldest root part a replay
 /// may start at. One whose readers have no Core's log fails with the miss that
 /// names it, and so does one whose Core has no such part; a reader with none is
@@ -100,7 +121,7 @@ impl DumpChecked {
 /// # Errors
 ///
 /// When the recording holds no Core, or two of one generation.
-pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
+pub fn check(folder: Folder, of: Of) -> Result<Vec<Checked>, Unsplit> {
     let of_reader = |log: &Log| crate::is_reader(log.id);
     let (unrun, logs) =
         (folder.logs.into_iter()).partition::<Vec<Log>, _>(|log| of_reader(log) && startless(log));
@@ -127,7 +148,7 @@ pub fn check(folder: Folder) -> Result<Vec<Checked>, Unsplit> {
                     core.id
                 ))
             } else {
-                check_part(part, base)
+                check_part(part, base, of)
             },
         }
     });
@@ -161,7 +182,7 @@ pub fn check_dump(folder: &Path) -> Result<DumpChecked, String> {
             generation: part.generation(),
             readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
             base,
-            outcome: check_part(part, base),
+            outcome: check_part(part, base, Of::Opened),
             not_run: dump.not_run,
         },
         passed_over: dump.passed_over,
@@ -171,11 +192,15 @@ pub fn check_dump(folder: &Path) -> Result<DumpChecked, String> {
 /// Replays `part` twice from Core's root part `base`, or its start: each
 /// must say what the recording said with no miss, and the two must do the
 /// same; then the two checks over its checkpoints, against the second,
-/// their base. Gives what it listed.
-fn check_part(part: &Part, base: Option<NonZeroU64>) -> Result<Listed, String> {
+/// their base. A departure fails it where `of` says so. Gives what it listed.
+fn check_part(part: &Part, base: Option<NonZeroU64>, of: Of) -> Result<Listed, String> {
     let first = replay_with(part.clone(), from(base)).map_err(|error| error.to_string())?;
     if let Verdict::Differs(text) = verdict(&first) {
         return Err(text);
+    }
+    let departures = &first.judge.departures;
+    if !departures.is_empty() && of.fails_departures(&part.core().header) {
+        return Err(departures.join("\n"));
     }
     let second = Base::of(part, base)?;
     twice(&first, second.replayed())?;
