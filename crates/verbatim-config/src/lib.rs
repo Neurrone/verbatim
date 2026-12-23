@@ -45,7 +45,9 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 pub use verbatim_log::{Level, LevelSetting};
 pub use verbatim_model::{KeyboardLayout, ReaderSettings, SayAllUnit, TypingEcho, VerbatimKeys};
+use verbatim_windows_calls::api::FilesApi;
 
+mod files;
 mod package;
 mod theme;
 pub mod themes;
@@ -298,8 +300,15 @@ impl ConfigStore {
     /// Returns [`ConfigError::Io`] for an unreadable file and
     /// [`ConfigError::Parse`] for a file that exists but does not parse; a
     /// corrupt config is surfaced, never silently replaced.
-    pub fn load(root: &Path) -> Result<Self, ConfigError> {
-        let settings = read_toml_or_default(&root.join(Self::SETTINGS_FILE))?;
+    pub fn load<F: FilesApi<Blob: AsRef<[u8]>>>(
+        files: &mut F,
+        root: &Path,
+    ) -> Result<Self, ConfigError> {
+        let path = root.join(Self::SETTINGS_FILE);
+        let settings = match files::text(files, &path) {
+            Ok(text) => settings_of(&path, text.as_deref())?,
+            Err(error) => return Err(ConfigError::Io(path, error)),
+        };
         Ok(Self {
             root: root.to_path_buf(),
             settings,
@@ -320,9 +329,14 @@ impl ConfigStore {
             String::from_utf8(bytes)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
         });
+        let settings = match text {
+            Ok(text) => settings_of(&path, Some(&text))?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Settings::default(),
+            Err(error) => return Err(ConfigError::Io(path, error)),
+        };
         Ok(Self {
             root: root.to_path_buf(),
-            settings: toml_or_default(&path, text)?,
+            settings,
         })
     }
 
@@ -359,8 +373,13 @@ impl ConfigStore {
     /// # Errors
     ///
     /// Returns [`ConfigError::Io`] when writing fails.
-    pub fn ensure_files_exist(&self) -> Result<(), ConfigError> {
-        if !self.root.join(Self::SETTINGS_FILE).exists() {
+    pub fn ensure_files_exist<F: FilesApi<Blob: AsRef<[u8]>>>(
+        &self,
+        files: &mut F,
+    ) -> Result<(), ConfigError> {
+        // One that cannot be read is there.
+        let settings = self.root.join(Self::SETTINGS_FILE);
+        if matches!(files::read(files, &settings), Ok(None)) {
             self.save_settings()?;
         }
 
@@ -395,26 +414,13 @@ impl ConfigStore {
     }
 }
 
-fn read_toml_or_default<T>(path: &Path) -> Result<T, ConfigError>
-where
-    T: Default + for<'de> Deserialize<'de>,
-{
-    toml_or_default(path, fs::read_to_string(path))
-}
-
-/// The TOML file at `path` from `read`, a read of its text, or the default
-/// when it does not exist.
-fn toml_or_default<T>(path: &Path, read: io::Result<String>) -> Result<T, ConfigError>
-where
-    T: Default + for<'de> Deserialize<'de>,
-{
-    match read {
-        Ok(text) => {
-            toml::from_str(&text).map_err(|error| ConfigError::Parse(path.to_path_buf(), error))
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(T::default()),
-        Err(error) => Err(ConfigError::Io(path.to_path_buf(), error)),
-    }
+/// The settings of the file at `path` that holds `text`, or the defaults when
+/// there is no such file.
+fn settings_of(path: &Path, text: Option<&str>) -> Result<Settings, ConfigError> {
+    text.map_or_else(
+        || Ok(Settings::default()),
+        |text| toml::from_str(text).map_err(|error| ConfigError::Parse(path.to_path_buf(), error)),
+    )
 }
 
 /// Writes `contents` to `path` through a temporary file renamed over it.
@@ -432,6 +438,7 @@ mod tests {
     use verbatim_test_temp::TempFolder;
 
     use super::*;
+    use verbatim_recording::files::Disk;
 
     fn temp_root(name: &str) -> TempFolder {
         TempFolder::new(&format!("config-{name}"))
@@ -440,7 +447,7 @@ mod tests {
     #[test]
     fn missing_files_load_as_defaults() {
         let root = temp_root("defaults");
-        let store = ConfigStore::load(&root).expect("loads");
+        let store = ConfigStore::load(&mut Disk, &root).expect("loads");
         assert_eq!(store.settings(), &Settings::default());
     }
 
@@ -449,7 +456,7 @@ mod tests {
     #[test]
     fn save_and_reload_round_trips() {
         let root = temp_root("roundtrip");
-        let mut store = ConfigStore::load(&root).expect("loads");
+        let mut store = ConfigStore::load(&mut Disk, &root).expect("loads");
         let settings = store.settings_mut();
         settings.locale = Some("de".into());
         settings.windows_crash_dumps = true;
@@ -481,7 +488,9 @@ mod tests {
             "{text}"
         );
         assert_eq!(
-            ConfigStore::load(&root).expect("reloads").settings(),
+            ConfigStore::load(&mut Disk, &root)
+                .expect("reloads")
+                .settings(),
             store.settings()
         );
     }
@@ -511,7 +520,7 @@ mod tests {
             ),
         ] {
             fs::write(&file, text).expect("writes");
-            let store = ConfigStore::load(&root).expect("loads");
+            let store = ConfigStore::load(&mut Disk, &root).expect("loads");
             assert_eq!(store.settings().log_level, setting, "{text}");
             store.save_settings().expect("saves settings");
             let saved = fs::read_to_string(&file).expect("reads the file");
@@ -524,8 +533,8 @@ mod tests {
     #[test]
     fn ensure_files_exist_creates_missing_pieces_and_leaves_existing_ones() {
         let root = temp_root("ensure");
-        let store = ConfigStore::load(&root).expect("loads");
-        store.ensure_files_exist().expect("creates files");
+        let store = ConfigStore::load(&mut Disk, &root).expect("loads");
+        store.ensure_files_exist(&mut Disk).expect("creates files");
         assert!(root.join(ConfigStore::SETTINGS_FILE).is_file());
 
         assert!(root.join(ConfigStore::THEMES_DIR).is_dir());
@@ -536,8 +545,8 @@ mod tests {
             "[verbatim_keys]\ncaps_lock = false\ninsert = false\nnumpad_insert = true\n",
         )
         .expect("hand edit");
-        let store = ConfigStore::load(&root).expect("reloads");
-        store.ensure_files_exist().expect("no-op");
+        let store = ConfigStore::load(&mut Disk, &root).expect("reloads");
+        store.ensure_files_exist(&mut Disk).expect("no-op");
         assert!(!store.settings().verbatim_keys.caps_lock);
         assert!(!store.settings().verbatim_keys.insert);
         assert!(store.settings().verbatim_keys.numpad_insert);
@@ -548,7 +557,7 @@ mod tests {
         let root = temp_root("corrupt");
         fs::write(root.join(ConfigStore::SETTINGS_FILE), "not = [valid").expect("write");
         assert_eq!(
-            (ConfigStore::load(&root))
+            (ConfigStore::load(&mut Disk, &root))
                 .err()
                 .map(|error| error.to_string()),
             Some(format!(
@@ -608,7 +617,9 @@ mod tests {
         assert_eq!(store.settings(), &settings);
         store.save_settings().expect("saves");
         assert_eq!(
-            ConfigStore::load(&root).expect("loads").settings(),
+            ConfigStore::load(&mut Disk, &root)
+                .expect("loads")
+                .settings(),
             &settings
         );
         assert_eq!(store.sounds_dir(), root.join(ConfigStore::SOUNDS_DIR));

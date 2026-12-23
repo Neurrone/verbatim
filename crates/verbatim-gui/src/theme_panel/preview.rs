@@ -8,8 +8,9 @@ use verbatim_model::{
     BulletStyle, Earcon, LineStyle, Message, Phrase, SegmentContent, SpeechPriority, TextFormat,
     Utterance, UtteranceSegment,
 };
+use verbatim_recording::files::Disk;
 
-use super::{ThemePanel, read_sound};
+use super::ThemePanel;
 
 impl ThemePanel {
     /// Preview: a sample of the selected indication, through the theme.
@@ -43,10 +44,15 @@ impl ThemePanel {
         };
         let sound = match source {
             SoundSource::Tone(tone) => Sound::tone(tone.frequency_hz, tone.duration_ms),
-            SoundSource::File(file) => match current.sound_path(file, &self.sounds_dir()) {
-                Some(path) => read_sound(&path),
-                None => return,
-            },
+            SoundSource::File(file) => {
+                let sound = current
+                    .sound_paths(file, &self.sounds_dir())
+                    .find_map(|path| Sound::from_wav_file(&mut Disk, &path).transpose());
+                match sound {
+                    Some(sound) => sound,
+                    None => return,
+                }
+            }
         };
         match sound {
             Ok(sound) => self.host.play(

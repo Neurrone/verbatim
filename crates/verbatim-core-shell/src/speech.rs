@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::json;
-use verbatim_audio::{MixerBuilder, Sound, SoundRecorder};
+use verbatim_audio::{MixerBuilder, SoundRecorder};
 use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
@@ -104,7 +104,7 @@ impl SpeechStart {
         let options = settings.theme.options;
         let sounds = folder.join(ConfigStore::SOUNDS_DIR);
         let themes = folder.join(ConfigStore::THEMES_DIR);
-        let loaded = themes::find_theme(&themes, &sounds, id).unwrap_or_else(|error| {
+        let loaded = themes::find_theme(files, &themes, id).unwrap_or_else(|error| {
             log::warning!(
                 Category::Speech,
                 %error, theme = id, "the configured theme cannot be loaded; using the default theme"
@@ -114,14 +114,7 @@ impl SpeechStart {
         for problem in &loaded.problems {
             log::warning!(Category::Speech, theme = %loaded.theme.id, %problem, "theme problem");
         }
-        let theme = ActiveTheme::new(
-            loaded.theme.clone(),
-            |file| {
-                let path = loaded.sound_path(file, &sounds)?;
-                Some(Sound::from_wav_file(files, &path))
-            },
-            options,
-        );
+        let theme = ActiveTheme::load(files, &loaded, &sounds, options);
         Self {
             section: settings.speech.clone(),
             theme,

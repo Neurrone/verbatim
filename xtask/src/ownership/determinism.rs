@@ -88,6 +88,51 @@ const FORBIDDEN_CALLS: [&str; 9] = [
     "TestRunner::default",
 ];
 
+/// The methods of a path that ask the disk, which no module of `std` in a
+/// line shows. A theme's missing sound was once found by `is_file`, so the
+/// replay of a run without it could not know that it was missing.
+const DISK_METHODS: [&str; 10] = [
+    "is_file",
+    "is_dir",
+    "is_symlink",
+    "exists",
+    "try_exists",
+    "metadata",
+    "symlink_metadata",
+    "read_dir",
+    "read_link",
+    "canonicalize",
+];
+
+/// The code outside the covered crates that Core's shell and the replay of its
+/// recording both run at the start: what it reads of the disk, it reads
+/// through `FilesApi`. It may write.
+const READ_THROUGH_FILES: [&str; 4] = [
+    "crates/verbatim-config/src",
+    "crates/verbatim-i18n/src",
+    "crates/verbatim-speech/src/theme.rs",
+    "crates/verbatim-speech/src/theme",
+];
+
+/// The calls of `std` that read the disk, for [`READ_THROUGH_FILES`].
+const DISK_CALLS: [&str; 10] = [
+    "fs::read",
+    "fs::read_to_string",
+    "fs::read_dir",
+    "fs::read_link",
+    "fs::metadata",
+    "fs::symlink_metadata",
+    "fs::canonicalize",
+    "fs::exists",
+    "fs::copy",
+    "File::open",
+];
+
+/// The one file of [`READ_THROUGH_FILES`] that reads the disk itself: a
+/// package the user chose in the theme page, unpacked within its limits
+/// without being held whole, on the GUI's thread, which is not replayed.
+const READS_ITSELF: &str = "crates/verbatim-config/src/package.rs";
+
 /// The lint flags `.cargo/config.toml` may not pass.
 const LINT_FLAGS: [&str; 8] = [
     "\"-A",
@@ -131,6 +176,18 @@ pub fn determinism(root: &Path, covered: &BTreeSet<String>) -> Result<(), String
         for path in rust_files(root, &directory)? {
             let source = read(&path)?;
             for finding in determinism_findings(&path, &source) {
+                note(format!("{path}:{finding}"));
+            }
+        }
+    }
+    for place in READ_THROUGH_FILES {
+        let files = if root.join(place).is_dir() {
+            rust_files(root, place)?
+        } else {
+            vec![place.to_owned()]
+        };
+        for path in files.iter().filter(|path| *path != READS_ITSELF) {
+            for finding in disk_findings(path, &read(path)?) {
                 note(format!("{path}:{finding}"));
             }
         }
@@ -258,6 +315,9 @@ fn determinism_findings(path: &str, source: &str) -> Vec<String> {
         }
     }
     for (index, line) in code.iter().enumerate() {
+        if let Some(name) = disk_method(line).filter(|_| !excepted) {
+            found.push(format!("{}: calls `{name}`", index + 1));
+        }
         for forbidden in FORBIDDEN_CALLS {
             if names_call(line, forbidden) {
                 found.push(format!("{}: names `{forbidden}`", index + 1));
@@ -265,6 +325,44 @@ fn determinism_findings(path: &str, source: &str) -> Vec<String> {
         }
     }
     found
+}
+
+/// What of the source `source` of the file at `path` reads the disk itself,
+/// each its line number and what was found; nothing in a test, which makes and
+/// reads files of its own.
+fn disk_findings(path: &str, source: &str) -> Vec<String> {
+    if path.ends_with("tests.rs") {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for (index, line) in source.lines().enumerate() {
+        if line.starts_with("mod tests {") {
+            break;
+        }
+        let line = strip_strings(&strip_comments(line));
+        for call in DISK_CALLS {
+            if calls(&line, call) {
+                found.push(format!("{}: calls `{call}`", index + 1));
+            }
+        }
+        found.extend(disk_method(&line).map(|name| format!("{}: calls `{name}`", index + 1)));
+    }
+    found
+}
+
+/// The first of [`DISK_METHODS`] that `line` calls.
+fn disk_method(line: &str) -> Option<&'static str> {
+    DISK_METHODS
+        .into_iter()
+        .find(|name| calls(line, &format!(".{name}")) || calls(line, &format!("Path::{name}")))
+}
+
+/// Whether `line` names `call` with nothing but its end or no letter after it.
+fn calls(line: &str, call: &str) -> bool {
+    line.match_indices(call).any(|(at, _)| {
+        !line[at + call.len()..]
+            .starts_with(|next: char| next.is_ascii_alphanumeric() || next == '_')
+    })
 }
 
 /// Each attribute of `code` that `allow`s or `expect`s a lint of
@@ -410,6 +508,26 @@ mod tests {
         );
         let other = code("#[expect(clippy::cast_possible_truncation, reason = \"fits\")]\n");
         assert_eq!(silencing_findings(&other, false), Vec::<String>::new());
+    }
+
+    /// A disk read is found, as a method of a path or a call of `std`, and
+    /// neither a write, a field of that name nor a test's own read is.
+    #[test]
+    fn a_read_of_the_disk_that_is_no_recorded_read_is_found() {
+        let source = "fn a(path: &Path) {\n    if path.is_file() {}\n    fs::read_to_string(path);\n    fs::write(path, b\"\");\n    let exists = x.exists_already();\n    paths.find(Path::exists)\n}\nmod tests {\n    fs::read(path);\n";
+        assert_eq!(
+            disk_findings("crates/x/src/a.rs", source),
+            [
+                "2: calls `is_file`",
+                "3: calls `fs::read_to_string`",
+                "6: calls `exists`"
+            ]
+        );
+        assert_eq!(disk_findings("crates/x/src/tests.rs", source), [""; 0]);
+        assert_eq!(
+            determinism_findings("crates/x/src/a.rs", "fn a() { b.try_exists(); }"),
+            ["1: calls `try_exists`"]
+        );
     }
 
     /// A path in a forbidden module of `std` is found in a `use` tree or

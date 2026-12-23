@@ -282,7 +282,7 @@ fn apply_saves_the_theme_and_the_choice_and_cancel_restores_them() {
     let (id, options) = host.configured();
     assert_eq!(id, "mine");
     assert_eq!(options.sound_volume.get(), 40);
-    let saved = themes::find_theme(&host.themes_dir, &host.sounds_dir, "mine").unwrap();
+    let saved = themes::find_theme(&mut Disk, &host.themes_dir, "mine").unwrap();
     assert_eq!(saved.theme.setting(LINK).report, Presentation::Off);
 
     // A later change, cancelled, is undone, live and on disk.
@@ -351,12 +351,12 @@ fn a_failed_theme_save_is_reported_and_keeps_the_edit() {
         "link: off, changed",
         "the edit stays"
     );
-    let saved = themes::find_theme(&host.themes_dir, &host.sounds_dir, "mine").unwrap();
+    let saved = themes::find_theme(&mut Disk, &host.themes_dir, "mine").unwrap();
     assert_eq!(saved.theme.setting(LINK).report, Presentation::Speech);
 
     std::fs::remove_dir(&blocker).expect("unblock the save");
     assert_eq!(panel.apply(), Ok(()));
-    let saved = themes::find_theme(&host.themes_dir, &host.sounds_dir, "mine").unwrap();
+    let saved = themes::find_theme(&mut Disk, &host.themes_dir, "mine").unwrap();
     assert_eq!(saved.theme.setting(LINK).report, Presentation::Off);
 }
 
@@ -417,7 +417,7 @@ fn rename_export_and_import_act_on_the_themes_folder() {
         "a theme with the id `mine` is installed",
         "the id is taken"
     );
-    themes::remove_theme(&host.themes_dir, "mine").unwrap();
+    themes::remove_theme(&mut Disk, &host.themes_dir, "mine").unwrap();
     assert_eq!(panel.import(&package), "");
     let page = panel.page();
     assert_eq!(

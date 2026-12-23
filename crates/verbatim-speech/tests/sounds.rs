@@ -231,7 +231,7 @@ fn a_sound_plays_at_its_place_between_the_words_and_the_synth_never_sees_it() {
     );
     harness.manager.themes().set(ActiveTheme::new(
         theme,
-        |_| Some(Sound::from_wav_file(&mut Disk, &wav)),
+        |_| Sound::from_wav_file(&mut Disk, &wav).transpose(),
         ThemeOptions::default(),
     ));
     drop(folder);
@@ -385,7 +385,7 @@ fn waiting_for_an_event_returns_once_its_sound_has_played_to_its_end() {
     let (folder, wav) = loud_wav("exit");
     harness.manager.themes().set(ActiveTheme::new(
         Theme::builtin_default(),
-        |_| Some(Sound::from_wav_file(&mut Disk, &wav)),
+        |_| Sound::from_wav_file(&mut Disk, &wav).transpose(),
         ThemeOptions::default(),
     ));
     assert!(

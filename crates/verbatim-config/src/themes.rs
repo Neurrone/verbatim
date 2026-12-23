@@ -54,15 +54,16 @@ mod package;
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::files;
 use crate::{
     DEFAULT_GAIN, Indication, IndicationSetting, SoundSource, Theme, ThemeProblem, VoiceStyle,
     is_plain_file_name,
 };
 use serde::{Deserialize, Serialize};
+use verbatim_windows_calls::api::FilesApi;
 
 pub use edit::{add_sound, new_theme, remove_theme, rename_theme, save_theme, theme_id_for_name};
 pub use package::{export_theme, import_theme};
@@ -82,9 +83,10 @@ pub struct LoadedTheme {
     pub theme: Theme,
     /// Its directory, holding its manifest and sounds.
     pub dir: Option<PathBuf>,
-    /// What is wrong with it: unknown indications, sounds missing, and the
-    /// problems `Theme::problems` finds. Sounds that are present but
-    /// cannot be decoded are found by whatever decodes them.
+    /// What is wrong with it: unknown indications and the problems
+    /// `Theme::problems` finds, and in [`list_themes`]' list its missing
+    /// sounds. Those of the theme speech uses, and sounds that cannot be
+    /// decoded, are found by whatever decodes them.
     pub problems: Vec<ThemeProblem>,
 }
 
@@ -99,12 +101,10 @@ impl LoadedTheme {
         }
     }
 
-    /// Where the sound file `file` of this theme is: in its directory, or
-    /// else in the shared `sounds_dir`; `None` when neither has it or the
-    /// name is not a plain file name.
-    #[must_use]
-    pub fn sound_path(&self, file: &str, sounds_dir: &Path) -> Option<PathBuf> {
-        sound_path(self.dir.as_deref(), sounds_dir, file)
+    /// Where the sound file `file` of this theme may be, in the order it is
+    /// looked for: [`sound_paths`].
+    pub fn sound_paths(&self, file: &str, sounds_dir: &Path) -> impl Iterator<Item = PathBuf> {
+        sound_paths(self.dir.as_deref(), sounds_dir, file)
     }
 }
 
@@ -265,26 +265,30 @@ pub fn theme_to_toml(theme: &Theme) -> Result<String, toml::ser::Error> {
     toml::to_string_pretty(&manifest)
 }
 
-/// Where the sound file `file` is: in `theme_dir`, or else in the shared
-/// `sounds_dir`; `None` when neither has it or the name is not a plain
-/// file name.
-#[must_use]
-pub fn sound_path(theme_dir: Option<&Path>, sounds_dir: &Path, file: &str) -> Option<PathBuf> {
-    if !is_plain_file_name(file) {
-        return None;
-    }
-    theme_dir
-        .map(|dir| dir.join(file))
+/// Where the sound file `file` may be: in `theme_dir`, or else in the shared
+/// `sounds_dir`; nowhere when the name is not a plain file name. The first
+/// that reads as a file is the one.
+pub fn sound_paths(
+    theme_dir: Option<&Path>,
+    sounds_dir: &Path,
+    file: &str,
+) -> impl Iterator<Item = PathBuf> {
+    let folders =
+        is_plain_file_name(file).then(|| theme_dir.into_iter().chain(std::iter::once(sounds_dir)));
+    let paths: Vec<PathBuf> = folders
         .into_iter()
-        .chain(std::iter::once(sounds_dir.join(file)))
-        .find(|path| path.is_file())
+        .flatten()
+        .map(|folder| folder.join(file))
+        .collect();
+    paths.into_iter()
 }
 
 /// The problems with `theme` that can be found without decoding its
 /// sounds: those `Theme::problems` finds, and every sound file that is
 /// neither in `theme_dir` nor in `sounds_dir`.
 #[must_use]
-pub fn validate_theme(
+pub fn validate_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
     theme: &Theme,
     theme_dir: Option<&Path>,
     sounds_dir: &Path,
@@ -293,7 +297,8 @@ pub fn validate_theme(
     for (indication, setting) in &theme.indications {
         if let Some(SoundSource::File(file)) = &setting.sound
             && is_plain_file_name(file)
-            && sound_path(theme_dir, sounds_dir, file).is_none()
+            && sound_paths(theme_dir, sounds_dir, file)
+                .all(|path| matches!(files::read(files, &path), Ok(None)))
         {
             problems.push(ThemeProblem::MissingSound {
                 indication: *indication,
@@ -311,21 +316,22 @@ pub fn validate_theme(
 ///
 /// # Errors
 ///
-/// Returns [`ThemeError::Io`] when the manifest cannot be read and
-/// [`ThemeError::Parse`] when it is not a theme manifest.
-fn load_theme(themes_dir: &Path, id: &str, sounds_dir: &Path) -> Result<LoadedTheme, ThemeError> {
+/// Returns [`ThemeError::NotFound`] when it has no manifest,
+/// [`ThemeError::Io`] when that cannot be read and [`ThemeError::Parse`] when
+/// it is not a theme manifest.
+fn load_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
+    themes_dir: &Path,
+    id: &str,
+) -> Result<LoadedTheme, ThemeError> {
     let dir = themes_dir.join(id);
     let path = dir.join(MANIFEST);
-    let text = fs::read_to_string(&path).map_err(|error| ThemeError::Io(path.clone(), error))?;
-    let (mut theme, mut problems) =
+    let text = files::text(files, &path)
+        .map_err(|error| ThemeError::Io(path.clone(), error))?
+        .ok_or_else(|| ThemeError::NotFound(id.to_owned()))?;
+    let (mut theme, problems) =
         parse_theme(&text).map_err(|error| ThemeError::Parse(path, error))?;
     id.clone_into(&mut theme.id);
-    // `parse_theme` found the problems that need no files.
-    problems.extend(
-        validate_theme(&theme, Some(&dir), sounds_dir)
-            .into_iter()
-            .filter(|problem| matches!(problem, ThemeProblem::MissingSound { .. })),
-    );
     Ok(LoadedTheme {
         theme,
         dir: Some(dir),
@@ -334,7 +340,9 @@ fn load_theme(themes_dir: &Path, id: &str, sounds_dir: &Path) -> Result<LoadedTh
 }
 
 /// The theme with id `id`: the built-in default theme for `default`, and
-/// otherwise the one in the themes folder.
+/// otherwise the one in the themes folder. Its problems are those its
+/// manifest has: a sound that is missing is found by whoever reads the sounds,
+/// which is [`validate_theme`] or the maker of the theme speech uses.
 ///
 /// # Errors
 ///
@@ -342,9 +350,9 @@ fn load_theme(themes_dir: &Path, id: &str, sounds_dir: &Path) -> Result<LoadedTh
 /// [`ThemeError::NotFound`] when no such theme is installed,
 /// [`ThemeError::Io`] when its manifest cannot be read and
 /// [`ThemeError::Parse`] when it is not a theme manifest.
-pub fn find_theme(
+pub fn find_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
     themes_dir: &Path,
-    sounds_dir: &Path,
     id: &str,
 ) -> Result<LoadedTheme, ThemeError> {
     if id == Theme::DEFAULT_ID {
@@ -353,32 +361,37 @@ pub fn find_theme(
     if !is_valid_theme_id(id) {
         return Err(ThemeError::InvalidId(id.to_owned()));
     }
-    if !themes_dir.join(id).join(MANIFEST).is_file() {
-        return Err(ThemeError::NotFound(id.to_owned()));
-    }
-    load_theme(themes_dir, id, sounds_dir)
+    load_theme(files, themes_dir, id)
 }
 
 /// Every installed theme, for the theme panel's list: the built-in default
 /// theme first, then the themes folder's by name. A directory that cannot
 /// be loaded is returned as an error beside the list, not left out
-/// silently; a missing themes folder is no themes.
+/// silently; a missing themes folder is no themes. Each theme's problems
+/// include its missing sounds.
 #[must_use]
-pub fn list_themes(themes_dir: &Path, sounds_dir: &Path) -> (Vec<LoadedTheme>, Vec<ThemeError>) {
+pub fn list_themes<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
+    themes_dir: &Path,
+    sounds_dir: &Path,
+) -> (Vec<LoadedTheme>, Vec<ThemeError>) {
     let mut themes = Vec::new();
     let mut errors = Vec::new();
-    if let Ok(entries) = fs::read_dir(themes_dir) {
-        for entry in entries.flatten() {
-            let dir = entry.path();
-            let id = entry.file_name();
-            let Some(id) = id.to_str() else { continue };
-            if !dir.is_dir() || !is_valid_theme_id(id) || id == Theme::DEFAULT_ID {
-                continue;
+    for id in files::folders(files, themes_dir) {
+        if !is_valid_theme_id(&id) || id == Theme::DEFAULT_ID {
+            continue;
+        }
+        match load_theme(files, themes_dir, &id) {
+            Ok(mut loaded) => {
+                // The manifest's own problems are among those loaded.
+                loaded.problems.extend(
+                    validate_theme(files, &loaded.theme, loaded.dir.as_deref(), sounds_dir)
+                        .into_iter()
+                        .filter(|problem| matches!(problem, ThemeProblem::MissingSound { .. })),
+                );
+                themes.push(loaded);
             }
-            match load_theme(themes_dir, id, sounds_dir) {
-                Ok(theme) => themes.push(theme),
-                Err(error) => errors.push(error),
-            }
+            Err(error) => errors.push(error),
         }
     }
     themes.sort_by(|a, b| {
@@ -395,6 +408,9 @@ mod tests {
     use verbatim_test_temp::TempFolder;
 
     use super::*;
+    use std::fs;
+
+    use verbatim_recording::files::Disk;
 
     /// The test's own temp folder, holding empty themes and sounds folders.
     pub(super) fn temp_root(name: &str) -> TempFolder {
@@ -497,26 +513,30 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_sound_is_a_problem_and_a_shared_one_is_found() {
+    fn a_missing_sound_is_a_listed_themes_problem_and_a_shared_one_is_found() {
         let root = temp_root("missing-sound");
         let themes = root.join("themes");
         let sounds = root.join("sounds");
         save_theme(&themes, &proofreading()).expect("saves");
-        let loaded = find_theme(&themes, &sounds, "proofreading").expect("loads");
+        let listed = || {
+            let (list, errors) = list_themes(&mut Disk, &themes, &sounds);
+            assert!(errors.is_empty(), "{errors:?}");
+            list.last().expect("it is listed").problems.clone()
+        };
         assert_eq!(
-            loaded.problems,
+            listed(),
             vec![ThemeProblem::MissingSound {
                 indication: Indication::SpellingError,
                 file: "ding.wav".to_owned()
             }]
         );
         fs::write(sounds.join("ding.wav"), b"shared").expect("write a shared sound");
-        let loaded = find_theme(&themes, &sounds, "proofreading").expect("loads");
-        assert_eq!(loaded.problems, Vec::new());
-        assert_eq!(
-            loaded.sound_path("ding.wav", &sounds),
-            Some(sounds.join("ding.wav"))
-        );
+        assert_eq!(listed(), Vec::new());
+        let loaded = find_theme(&mut Disk, &themes, "proofreading").expect("loads");
+        let places = |file| -> Vec<PathBuf> { loaded.sound_paths(file, &sounds).collect() };
+        let own = themes.join("proofreading").join("ding.wav");
+        assert_eq!(places("ding.wav"), [own, sounds.join("ding.wav")]);
+        assert_eq!(places("../ding.wav"), Vec::<PathBuf>::new());
     }
 
     #[test]
@@ -531,7 +551,7 @@ mod tests {
         fs::create_dir_all(themes.join("broken")).expect("dir");
         fs::write(themes.join("broken").join(MANIFEST), "not = [toml").expect("write");
 
-        let (list, errors) = list_themes(&themes, &sounds);
+        let (list, errors) = list_themes(&mut Disk, &themes, &sounds);
         let ids: Vec<&str> = list.iter().map(|loaded| loaded.theme.id.as_str()).collect();
         assert_eq!(ids, ["default", "proofreading", "zebra"]);
         let [ThemeError::Parse(path, _)] = errors.as_slice() else {
@@ -539,19 +559,19 @@ mod tests {
         };
         assert_eq!(path, &themes.join("broken").join(MANIFEST));
         assert!(
-            find_theme(&themes, &sounds, "default")
+            find_theme(&mut Disk, &themes, "default")
                 .expect("builtin")
                 .dir
                 .is_none()
         );
         assert_eq!(
-            (find_theme(&themes, &sounds, "absent"))
+            (find_theme(&mut Disk, &themes, "absent"))
                 .err()
                 .map(|error| error.to_string()),
             Some("no theme with the id `absent` is installed".to_owned())
         );
         assert_eq!(
-            (find_theme(&themes, &sounds, "../escape"))
+            (find_theme(&mut Disk, &themes, "../escape"))
                 .err()
                 .map(|error| error.to_string()),
             Some("`../escape` is not a valid theme id".to_owned())

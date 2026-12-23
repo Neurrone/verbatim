@@ -84,7 +84,8 @@ mod tests {
 
         write_settings(&dir, Settings::for_e2e("capture")).expect("writes fixed settings");
 
-        let store = ConfigStore::load(&dir).expect("reloads what write_settings wrote");
+        let store = ConfigStore::load(&mut verbatim_recording::files::Disk, &dir)
+            .expect("reloads what write_settings wrote");
         assert_eq!(store.settings(), &Settings::for_e2e("capture"));
         assert_eq!(
             store.settings().locale,

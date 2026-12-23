@@ -1,9 +1,11 @@
 //! A theme's package: imported, and exported.
 
 use std::fs;
+use std::io;
 use std::path::Path;
 
-use crate::{SoundSource, Theme, is_plain_file_name};
+use crate::{SoundSource, Theme, files, is_plain_file_name};
+use verbatim_windows_calls::api::FilesApi;
 
 use super::{LoadedTheme, MANIFEST, ThemeError, is_valid_theme_id, load_theme, parse_theme};
 use crate::package;
@@ -22,19 +24,19 @@ use crate::package;
 /// is unusable or taken (the built-in default theme's included), and
 /// [`ThemeError::Io`] when installing fails; nothing is left installed
 /// then.
-pub fn import_theme(
+pub fn import_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
     package: &Path,
     themes_dir: &Path,
-    sounds_dir: &Path,
 ) -> Result<LoadedTheme, ThemeError> {
-    let files = package::read(package, MANIFEST, |name| {
+    let packed = package::read(package, MANIFEST, |name| {
         name == MANIFEST
             || name
                 .rsplit_once('.')
                 .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("wav"))
     })
     .map_err(|error| ThemeError::Package(package.to_path_buf(), error))?;
-    let manifest = files
+    let manifest = packed
         .iter()
         .find(|(name, _)| name == MANIFEST)
         .map(|(_, contents)| String::from_utf8_lossy(contents).into_owned())
@@ -45,7 +47,11 @@ pub fn import_theme(
         return Err(ThemeError::InvalidId(theme.id));
     }
     let dir = themes_dir.join(&theme.id);
-    if theme.is_builtin() || dir.exists() {
+    if theme.is_builtin()
+        || files::folders(files, themes_dir)
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(&theme.id))
+    {
         return Err(ThemeError::AlreadyExists(theme.id));
     }
     // Unpacked beside its place and moved there whole, so a failure part
@@ -55,7 +61,7 @@ pub fn import_theme(
     let installed = fs::create_dir_all(&staging)
         .map_err(|error| ThemeError::Io(staging.clone(), error))
         .and_then(|()| {
-            for (name, contents) in &files {
+            for (name, contents) in &packed {
                 let path = staging.join(name);
                 fs::write(&path, contents).map_err(|error| ThemeError::Io(path, error))?;
             }
@@ -65,7 +71,7 @@ pub fn import_theme(
         let _ = fs::remove_dir_all(&staging);
         return Err(error);
     }
-    load_theme(themes_dir, &theme.id, sounds_dir)
+    load_theme(files, themes_dir, &theme.id)
 }
 
 /// Writes `theme` as a theme package at `package`: its manifest, with the
@@ -82,25 +88,29 @@ pub fn import_theme(
 /// [`ThemeError::Io`] when a file cannot be read, and
 /// [`ThemeError::Package`] when the manifest is not TOML or writing the
 /// package fails.
-pub fn export_theme(theme: &LoadedTheme, package: &Path) -> Result<(), ThemeError> {
+pub fn export_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
+    theme: &LoadedTheme,
+    package: &Path,
+) -> Result<(), ThemeError> {
     let Some(dir) = &theme.dir else {
         return Err(ThemeError::Builtin);
     };
     let path = dir.join(MANIFEST);
-    let text = fs::read_to_string(&path).map_err(|error| ThemeError::Io(path.clone(), error))?;
+    let text = files::text(files, &path)
+        .and_then(|text| text.ok_or_else(|| io::ErrorKind::NotFound.into()))
+        .map_err(|error| ThemeError::Io(path.clone(), error))?;
     let mut manifest: toml_edit::DocumentMut = text
         .parse()
         .map_err(|error| ThemeError::Package(path, format!("{error}")))?;
     manifest.insert("id", toml_edit::value(theme.theme.id.as_str()));
-    let mut files = vec![(MANIFEST.to_owned(), manifest.to_string().into_bytes())];
+    let mut packed = vec![(MANIFEST.to_owned(), manifest.to_string().into_bytes())];
     for file in sound_files(&theme.theme) {
         let path = dir.join(&file);
-        if path.is_file() {
-            let contents = fs::read(&path).map_err(|error| ThemeError::Io(path, error))?;
-            files.push((file, contents));
-        }
+        let contents = files::read(files, &path).map_err(|error| ThemeError::Io(path, error))?;
+        packed.extend(contents.map(|contents| (file, contents)));
     }
-    package::write(package, &files)
+    package::write(package, &packed)
         .map_err(|error| ThemeError::Package(package.to_path_buf(), error))
 }
 
@@ -125,28 +135,28 @@ mod tests {
     use crate::themes::edit::save_theme;
     use crate::themes::find_theme;
     use crate::themes::tests::{proofreading, temp_root};
+    use verbatim_recording::files::Disk;
 
     #[test]
     fn a_theme_exported_and_imported_is_the_same_theme() {
         let root = temp_root("export-import");
         let themes = root.join("themes");
-        let sounds = root.join("sounds");
         let dir = save_theme(&themes, &proofreading()).expect("saves");
         fs::write(dir.join("ding.wav"), b"ding").expect("a sound");
         fs::write(dir.join("unused.wav"), b"unused").expect("a sound it does not use");
-        let original = find_theme(&themes, &sounds, "proofreading").expect("loads");
+        let original = find_theme(&mut Disk, &themes, "proofreading").expect("loads");
         let package = root.join("proofreading.zip");
-        export_theme(&original, &package).expect("exports");
+        export_theme(&mut Disk, &original, &package).expect("exports");
 
         assert_eq!(
-            (import_theme(&package, &themes, &sounds))
+            (import_theme(&mut Disk, &package, &themes))
                 .err()
                 .map(|error| error.to_string()),
             Some("a theme with the id `proofreading` is installed".to_owned())
         );
         let elsewhere = root.join("elsewhere");
         fs::create_dir_all(&elsewhere).expect("dir");
-        let imported = import_theme(&package, &elsewhere, &sounds).expect("imports");
+        let imported = import_theme(&mut Disk, &package, &elsewhere).expect("imports");
         assert_eq!(imported.theme, original.theme);
         assert_eq!(imported.problems, Vec::new());
         let installed = elsewhere.join("proofreading");
@@ -165,7 +175,6 @@ mod tests {
     fn a_theme_exports_and_imports_under_its_directory_name() {
         let root = temp_root("export-renamed");
         let themes = root.join("themes");
-        let sounds = root.join("sounds");
         let dir = themes.join("copied");
         fs::create_dir_all(&dir).expect("dir");
         fs::write(
@@ -176,10 +185,10 @@ mod tests {
         )
         .expect("a manifest copied by hand");
         fs::write(dir.join("ding.wav"), b"ding").expect("a sound");
-        let copied = find_theme(&themes, &sounds, "copied").expect("loads");
+        let copied = find_theme(&mut Disk, &themes, "copied").expect("loads");
         assert_eq!(copied.theme.id, "copied");
         let package = root.join("copied.zip");
-        export_theme(&copied, &package).expect("exports");
+        export_theme(&mut Disk, &copied, &package).expect("exports");
         let files = package::read(&package, MANIFEST, |name| name == MANIFEST).expect("reads");
         let manifests: Vec<(&str, &str)> = files
             .iter()
@@ -202,7 +211,7 @@ mod tests {
 
         let elsewhere = root.join("elsewhere");
         fs::create_dir_all(&elsewhere).expect("dir");
-        let imported = import_theme(&package, &elsewhere, &sounds).expect("imports");
+        let imported = import_theme(&mut Disk, &package, &elsewhere).expect("imports");
         assert_eq!(imported.theme, copied.theme);
         assert_eq!(
             fs::read(elsewhere.join("copied").join("ding.wav")).expect("unpacked"),
@@ -216,7 +225,6 @@ mod tests {
         use std::io::Write as _;
         let root = temp_root("import-folder");
         let themes = root.join("themes");
-        let sounds = root.join("sounds");
         let package = root.join("calm.zip");
         {
             let file = fs::File::create(&package).expect("create");
@@ -233,7 +241,7 @@ mod tests {
             }
             zip.finish().expect("finish");
         }
-        let imported = import_theme(&package, &themes, &sounds).expect("imports");
+        let imported = import_theme(&mut Disk, &package, &themes).expect("imports");
         assert_eq!(imported.theme.name, "Calm");
         let dir = themes.join("calm");
         let mut names: Vec<String> = fs::read_dir(&dir)
@@ -255,7 +263,7 @@ mod tests {
             .finish()
             .expect("finish");
         assert_eq!(
-            (import_theme(&empty, &themes, &sounds))
+            (import_theme(&mut Disk, &empty, &themes))
                 .err()
                 .map(|error| error.to_string()),
             Some(format!("theme package {}: no theme.toml", empty.display()))

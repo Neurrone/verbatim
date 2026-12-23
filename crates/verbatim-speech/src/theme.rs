@@ -16,15 +16,18 @@ mod presenter;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use verbatim_audio::{AudioError, Sound};
+use verbatim_config::themes::LoadedTheme;
 use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions, ThemeProblem,
     sound_gain,
 };
 use verbatim_log::{self as log, Category};
 use verbatim_model::Earcon;
+use verbatim_windows_calls::api::FilesApi;
 
 pub use presenter::ThemePresenter;
 use presenter::words_with;
@@ -109,6 +112,23 @@ impl ActiveTheme {
             options,
             problems,
         }
+    }
+
+    /// `loaded` made ready with its sound files, each looked for in its folder
+    /// and then in `sounds_dir` by reading it through `files`: the one way the
+    /// live run and the replay of its recording make the theme of speech.
+    pub fn load<F: FilesApi<Blob: AsRef<[u8]>>>(
+        files: &mut F,
+        loaded: &LoadedTheme,
+        sounds_dir: &Path,
+        options: ThemeOptions,
+    ) -> Self {
+        let sound_file = |file: &str| {
+            loaded
+                .sound_paths(file, sounds_dir)
+                .find_map(|path| Sound::from_wav_file(files, &path).transpose())
+        };
+        Self::new(loaded.theme.clone(), sound_file, options)
     }
 
     /// The settings that go with it.

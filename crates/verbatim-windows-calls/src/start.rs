@@ -149,6 +149,16 @@ impl<C> FileRead<C> {
     }
 }
 
+impl<C> FileRead<C> {
+    /// Whether there is no such file: Windows found no file of that name, or
+    /// no folder on the way to it. The one judge of a missing file, so that
+    /// looking for a file is a read, which a recording holds with its answer.
+    #[must_use]
+    pub const fn is_missing(&self) -> bool {
+        matches!(self, Self::Code(2 | 3))
+    }
+}
+
 impl<C: AsRef<[u8]>> FileRead<C> {
     /// The read as `std` gives it, [`of`](FileRead::of)'s inverse.
     ///

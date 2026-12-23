@@ -2,9 +2,11 @@
 //! added to one.
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::{Theme, is_plain_file_name};
+use crate::{Theme, files, is_plain_file_name};
+use verbatim_windows_calls::api::FilesApi;
 
 use super::package::sound_files;
 use super::{
@@ -38,8 +40,7 @@ pub fn save_theme(themes_dir: &Path, theme: &Theme) -> Result<PathBuf, ThemeErro
 /// An id for a new theme named `name`: the name in lowercase with anything
 /// but letters and digits made a hyphen, numbered when a theme already has
 /// it.
-#[must_use]
-pub fn theme_id_for_name(themes_dir: &Path, name: &str) -> String {
+pub fn theme_id_for_name<F: FilesApi>(files: &mut F, themes_dir: &Path, name: &str) -> String {
     let mut base = String::new();
     for c in name.chars().flat_map(char::to_lowercase) {
         if c.is_ascii_alphanumeric() {
@@ -53,7 +54,10 @@ pub fn theme_id_for_name(themes_dir: &Path, name: &str) -> String {
     if base.is_empty() {
         "theme".clone_into(&mut base);
     }
-    let taken = |id: &str| id == Theme::DEFAULT_ID || themes_dir.join(id).exists();
+    let installed = files::folders(files, themes_dir);
+    let taken = |id: &str| {
+        id == Theme::DEFAULT_ID || installed.iter().any(|name| name.eq_ignore_ascii_case(id))
+    };
     if !taken(&base) {
         return base;
     }
@@ -76,13 +80,13 @@ pub fn theme_id_for_name(themes_dir: &Path, name: &str) -> String {
 ///
 /// Returns [`ThemeError::Io`] or [`ThemeError::Serialize`] when writing
 /// fails.
-pub fn new_theme(
+pub fn new_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
     themes_dir: &Path,
-    sounds_dir: &Path,
     base: &LoadedTheme,
     name: &str,
 ) -> Result<LoadedTheme, ThemeError> {
-    let id = theme_id_for_name(themes_dir, name);
+    let id = theme_id_for_name(files, themes_dir, name);
     let mut theme = Theme::new(id, name);
     theme.description.clone_from(&base.theme.description);
     theme.gain = base.theme.gain;
@@ -94,13 +98,15 @@ pub fn new_theme(
     if let Some(base_dir) = &base.dir {
         for file in sound_files(&theme) {
             let source = base_dir.join(&file);
-            if source.is_file() {
+            let sound =
+                files::read(files, &source).map_err(|error| ThemeError::Io(source, error))?;
+            if let Some(sound) = sound {
                 let target = dir.join(&file);
-                fs::copy(&source, &target).map_err(|error| ThemeError::Io(target, error))?;
+                fs::write(&target, sound).map_err(|error| ThemeError::Io(target, error))?;
             }
         }
     }
-    load_theme(themes_dir, &theme.id, sounds_dir)
+    load_theme(files, themes_dir, &theme.id)
 }
 
 /// Gives the theme `id` a new name; its id, and so every reference to it,
@@ -109,13 +115,13 @@ pub fn new_theme(
 /// # Errors
 ///
 /// As [`find_theme`] and [`save_theme`].
-pub fn rename_theme(
+pub fn rename_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
     themes_dir: &Path,
-    sounds_dir: &Path,
     id: &str,
     name: &str,
 ) -> Result<LoadedTheme, ThemeError> {
-    let mut loaded = find_theme(themes_dir, sounds_dir, id)?;
+    let mut loaded = find_theme(files, themes_dir, id)?;
     if loaded.theme.is_builtin() {
         return Err(ThemeError::Builtin);
     }
@@ -132,7 +138,11 @@ pub fn rename_theme(
 /// Returns [`ThemeError::Builtin`] for the built-in default theme,
 /// [`ThemeError::NotFound`] when it is not installed, and
 /// [`ThemeError::Io`] when removing fails.
-pub fn remove_theme(themes_dir: &Path, id: &str) -> Result<(), ThemeError> {
+pub fn remove_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
+    themes_dir: &Path,
+    id: &str,
+) -> Result<(), ThemeError> {
     if id == Theme::DEFAULT_ID {
         return Err(ThemeError::Builtin);
     }
@@ -140,10 +150,23 @@ pub fn remove_theme(themes_dir: &Path, id: &str) -> Result<(), ThemeError> {
         return Err(ThemeError::InvalidId(id.to_owned()));
     }
     let dir = themes_dir.join(id);
-    if !dir.join(MANIFEST).is_file() {
-        return Err(ThemeError::NotFound(id.to_owned()));
-    }
+    installed(files, themes_dir, id)?;
     fs::remove_dir_all(&dir).map_err(|error| ThemeError::Io(dir, error))
+}
+
+/// That the theme `id` has a manifest in the themes folder, or
+/// [`ThemeError::NotFound`].
+fn installed<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
+    themes_dir: &Path,
+    id: &str,
+) -> Result<(), ThemeError> {
+    let manifest = themes_dir.join(id).join(MANIFEST);
+    match files::read(files, &manifest) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(ThemeError::NotFound(id.to_owned())),
+        Err(error) => Err(ThemeError::Io(manifest, error)),
+    }
 }
 
 /// Copies the WAV file at `file` into the theme `id`'s directory and
@@ -156,7 +179,12 @@ pub fn remove_theme(themes_dir: &Path, id: &str) -> Result<(), ThemeError> {
 /// [`ThemeError::Builtin`] for the built-in default theme,
 /// [`ThemeError::NotFound`] when the theme is not installed, and
 /// [`ThemeError::Io`] when copying fails.
-pub fn add_sound(themes_dir: &Path, id: &str, file: &Path) -> Result<String, ThemeError> {
+pub fn add_sound<F: FilesApi<Blob: AsRef<[u8]>>>(
+    files: &mut F,
+    themes_dir: &Path,
+    id: &str,
+    file: &Path,
+) -> Result<String, ThemeError> {
     if id == Theme::DEFAULT_ID {
         return Err(ThemeError::Builtin);
     }
@@ -170,14 +198,19 @@ pub fn add_sound(themes_dir: &Path, id: &str, file: &Path) -> Result<String, The
     if !extension.eq_ignore_ascii_case("wav") {
         return Err(not_a_wav());
     }
-    if !is_valid_theme_id(id) || !themes_dir.join(id).join(MANIFEST).is_file() {
+    if !is_valid_theme_id(id) {
         return Err(ThemeError::NotFound(id.to_owned()));
     }
+    installed(files, themes_dir, id)?;
     let dir = themes_dir.join(id);
-    let contents = fs::read(file).map_err(|error| ThemeError::Io(file.to_path_buf(), error))?;
+    let contents = files::read(files, file)
+        .and_then(|read| read.ok_or_else(|| io::ErrorKind::NotFound.into()))
+        .map_err(|error| ThemeError::Io(file.to_path_buf(), error))?;
     // A name the theme does not have, or has for this same sound.
-    let free = |candidate: &str| {
-        fs::read(dir.join(candidate)).map_or(true, |existing| existing == contents)
+    let mut free = |candidate: &str| {
+        files::read(files, &dir.join(candidate)).map_or(true, |existing| {
+            existing.is_none_or(|existing| existing == contents)
+        })
     };
     let mut chosen = name.to_owned();
     let mut number = 2_u32;
@@ -195,6 +228,7 @@ mod tests {
     use super::*;
     use crate::themes::package::export_theme;
     use crate::themes::tests::{proofreading, temp_root};
+    use verbatim_recording::files::Disk;
 
     #[test]
     fn the_default_theme_is_never_written() {
@@ -208,15 +242,19 @@ mod tests {
             Some(BUILTIN.to_owned())
         );
         assert_eq!(
-            (remove_theme(&themes, "default"))
+            (remove_theme(&mut Disk, &themes, "default"))
                 .err()
                 .map(|error| error.to_string()),
             Some(BUILTIN.to_owned())
         );
         assert_eq!(
-            (export_theme(&LoadedTheme::builtin(), &root.join("default.zip")))
-                .err()
-                .map(|error| error.to_string()),
+            (export_theme(
+                &mut Disk,
+                &LoadedTheme::builtin(),
+                &root.join("default.zip")
+            ))
+            .err()
+            .map(|error| error.to_string()),
             Some(BUILTIN.to_owned())
         );
     }
@@ -225,12 +263,11 @@ mod tests {
     fn a_new_theme_copies_its_base_and_its_sounds() {
         let root = temp_root("new");
         let themes = root.join("themes");
-        let sounds = root.join("sounds");
         let dir = save_theme(&themes, &proofreading()).expect("saves");
         fs::write(dir.join("ding.wav"), b"ding").expect("a sound");
-        let base = find_theme(&themes, &sounds, "proofreading").expect("loads");
+        let base = find_theme(&mut Disk, &themes, "proofreading").expect("loads");
 
-        let copy = new_theme(&themes, &sounds, &base, "Proofreading at night").expect("made");
+        let copy = new_theme(&mut Disk, &themes, &base, "Proofreading at night").expect("made");
         assert_eq!(copy.theme.id, "proofreading-at-night");
         assert_eq!(copy.theme.name, "Proofreading at night");
         assert_eq!(copy.theme.indications, base.theme.indications);
@@ -241,23 +278,23 @@ mod tests {
         );
 
         let from_default =
-            new_theme(&themes, &sounds, &LoadedTheme::builtin(), "Proofreading").expect("made");
+            new_theme(&mut Disk, &themes, &LoadedTheme::builtin(), "Proofreading").expect("made");
         assert_eq!(
             from_default.theme.id, "proofreading-2",
             "the id is numbered"
         );
         assert!(from_default.theme.indications.is_empty());
 
-        let renamed = rename_theme(&themes, &sounds, "proofreading-2", "Plain").expect("renamed");
+        let renamed = rename_theme(&mut Disk, &themes, "proofreading-2", "Plain").expect("renamed");
         assert_eq!(renamed.theme.id, "proofreading-2");
         assert_eq!(
-            find_theme(&themes, &sounds, "proofreading-2")
+            find_theme(&mut Disk, &themes, "proofreading-2")
                 .expect("loads")
                 .theme
                 .name,
             "Plain"
         );
-        remove_theme(&themes, "proofreading-2").expect("removed");
+        remove_theme(&mut Disk, &themes, "proofreading-2").expect("removed");
         assert!(!themes.join("proofreading-2").exists());
     }
 
@@ -269,11 +306,11 @@ mod tests {
         let first = root.join("ding.wav");
         fs::write(&first, b"one").expect("write");
         assert_eq!(
-            add_sound(&themes, "proofreading", &first).expect("adds"),
+            add_sound(&mut Disk, &themes, "proofreading", &first).expect("adds"),
             "ding.wav"
         );
         assert_eq!(
-            add_sound(&themes, "proofreading", &first).expect("adds"),
+            add_sound(&mut Disk, &themes, "proofreading", &first).expect("adds"),
             "ding.wav",
             "the same file again is the same sound"
         );
@@ -281,13 +318,13 @@ mod tests {
         fs::create_dir_all(other.parent().expect("parent")).expect("dir");
         fs::write(&other, b"two").expect("write");
         assert_eq!(
-            add_sound(&themes, "proofreading", &other).expect("adds"),
+            add_sound(&mut Disk, &themes, "proofreading", &other).expect("adds"),
             "ding-2.wav"
         );
         let text = root.join("notes.txt");
         fs::write(&text, b"text").expect("write");
         assert_eq!(
-            (add_sound(&themes, "proofreading", &text))
+            (add_sound(&mut Disk, &themes, "proofreading", &text))
                 .err()
                 .map(|error| error.to_string()),
             Some(format!("{} is not a WAV file", text.display()))

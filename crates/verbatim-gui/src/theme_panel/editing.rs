@@ -7,6 +7,7 @@ use verbatim_audio::Sound;
 use verbatim_config::themes::{self, ThemeError};
 use verbatim_config::{IndicationSetting, Presentation, SoundSource, Theme};
 use verbatim_log::{self as log, Category};
+use verbatim_recording::files::Disk;
 
 use super::preview::SAMPLE_TONE;
 use super::{Pending, SoundChoice, ThemePanel, edit_done, edit_failed, theme_error_text};
@@ -42,7 +43,7 @@ impl ThemePanel {
         let (indication, setting) = match change {
             Pending::Set(indication, setting) => (indication, setting),
             Pending::AddSound(indication, path) => {
-                match themes::add_sound(&self.host.themes_dir(), &theme.id, &path) {
+                match themes::add_sound(&mut Disk, &self.host.themes_dir(), &theme.id, &path) {
                     Ok(file) => {
                         // The theme's own sound files changed on disk.
                         let id = theme.id.clone();
@@ -194,12 +195,7 @@ impl ThemePanel {
         if name.is_empty() {
             return String::new();
         }
-        match themes::new_theme(
-            &self.host.themes_dir(),
-            &self.sounds_dir(),
-            &self.current(),
-            name,
-        ) {
+        match themes::new_theme(&mut Disk, &self.host.themes_dir(), &self.current(), name) {
             Ok(created) => {
                 self.reload(&created.theme.id);
                 self.activate();
@@ -216,7 +212,7 @@ impl ThemePanel {
             return String::new();
         }
         let id = self.current().theme.id;
-        match themes::rename_theme(&self.host.themes_dir(), &self.sounds_dir(), &id, name) {
+        match themes::rename_theme(&mut Disk, &self.host.themes_dir(), &id, name) {
             Ok(_) => {
                 if let Some(edited) = self.edited.get_mut(&id) {
                     name.clone_into(&mut edited.name);
@@ -231,7 +227,7 @@ impl ThemePanel {
     /// Installs the package at `path`; the theme becomes the selected one.
     /// Returns why it failed, or empty.
     pub(crate) fn import(&mut self, path: &Path) -> String {
-        match themes::import_theme(path, &self.host.themes_dir(), &self.sounds_dir()) {
+        match themes::import_theme(&mut Disk, path, &self.host.themes_dir()) {
             Ok(imported) => {
                 self.reload(&imported.theme.id);
                 self.activate();
@@ -245,7 +241,7 @@ impl ThemePanel {
     /// Returns why it failed, or empty.
     pub(crate) fn export(&self, path: &Path) -> String {
         let exported = match self.list.selected() {
-            Some(theme) => themes::export_theme(theme, path),
+            Some(theme) => themes::export_theme(&mut Disk, theme, path),
             None => Err(ThemeError::NotFound(self.committed.0.clone())),
         };
         match exported {
@@ -262,7 +258,7 @@ impl ThemePanel {
         if current.id == self.committed.0 {
             return verbatim_i18n::t!("theme-in-use", name = Self::display_name(&current));
         }
-        match themes::remove_theme(&self.host.themes_dir(), &current.id) {
+        match themes::remove_theme(&mut Disk, &self.host.themes_dir(), &current.id) {
             Ok(()) => {
                 self.edited.remove(&current.id);
                 self.reload(Theme::DEFAULT_ID);

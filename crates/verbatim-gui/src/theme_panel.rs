@@ -39,6 +39,7 @@ use verbatim_config::{
 use verbatim_i18n::messages::{self, ThemeLabels};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Earcon, TraceId, Utterance};
+use verbatim_recording::files::Disk;
 
 use crate::bridge::ffi;
 use crate::plan::accessible_name;
@@ -150,7 +151,7 @@ impl ThemePanel {
     /// program while the page is open, selects the configured theme.
     fn reload(&mut self, id: &str) {
         let (themes, errors) =
-            themes::list_themes(&self.host.themes_dir(), &self.host.sounds_dir());
+            themes::list_themes(&mut Disk, &self.host.themes_dir(), &self.host.sounds_dir());
         for error in errors {
             log::warning!(Category::Gui, %error, "a theme in the themes folder cannot be loaded");
         }
@@ -168,8 +169,12 @@ impl ThemePanel {
             .unwrap_or_else(LoadedTheme::builtin);
         if let Some(edited) = self.edited.get(&loaded.theme.id) {
             loaded.theme = edited.clone();
-            loaded.problems =
-                themes::validate_theme(&loaded.theme, loaded.dir.as_deref(), &self.sounds_dir());
+            loaded.problems = themes::validate_theme(
+                &mut Disk,
+                &loaded.theme,
+                loaded.dir.as_deref(),
+                &self.sounds_dir(),
+            );
         }
         loaded
     }
@@ -500,18 +505,8 @@ fn index_of(index: Option<usize>) -> i32 {
         .unwrap_or(-1)
 }
 
-/// The sound file at `path`, read directly: the GUI is not replayed, so
-/// its own reads go through neither `FilesApi` nor the recording's blob
-/// store.
-fn read_sound(path: &Path) -> Result<Sound, verbatim_audio::AudioError> {
-    let bytes = std::fs::read(path).map_err(|error| {
-        verbatim_audio::AudioError::Stream(format!("{}: {error}", path.display()))
-    })?;
-    Sound::from_wav(std::io::Cursor::new(bytes))
-}
-
-/// The names of the WAV files in `dir`, read directly as
-/// [`read_sound`] reads: none when the folder cannot be read, as for a
+/// The names of the WAV files in `dir`, read directly, since the GUI is not
+/// replayed: none when the folder cannot be read, as for a
 /// theme with no folder of its own yet.
 fn wav_files(dir: &Path) -> Vec<String> {
     std::fs::read_dir(dir)

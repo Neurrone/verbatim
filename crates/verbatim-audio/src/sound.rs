@@ -121,7 +121,7 @@ impl Sound {
     }
 
     /// Decodes the WAV file at `path`, read through `files`, as
-    /// [`from_wav`](Self::from_wav).
+    /// [`from_wav`](Self::from_wav); none when there is no such file.
     ///
     /// # Errors
     ///
@@ -131,15 +131,18 @@ impl Sound {
     pub fn from_wav_file<F: FilesApi<Blob: AsRef<[u8]>>>(
         files: &mut F,
         path: &Path,
-    ) -> Result<Self, AudioError> {
+    ) -> Result<Option<Self>, AudioError> {
         let unread =
             |why: &dyn fmt::Display| AudioError::Stream(format!("{}: {why}", path.display()));
         let units = Utf16::of_path(path).ok_or_else(|| unread(&"the path is not text"))?;
         let read = files
             .read(&units)
             .map_err(|miss| AudioError::Missed(path.to_path_buf(), miss.into()))?;
+        if read.is_missing() {
+            return Ok(None);
+        }
         let bytes = read.read().map_err(|error| unread(&error))?;
-        Self::from_wav(std::io::Cursor::new(bytes))
+        Self::from_wav(std::io::Cursor::new(bytes)).map(Some)
     }
 
     /// A sine tone at `frequency_hz` lasting `duration_ms`, fading in and
@@ -377,15 +380,22 @@ mod tests {
         let units = Utf16::of_path(path).expect("text");
         let mut files = OneFile(units.clone(), FileRead::Blob(data));
         let sound = Sound::from_wav_file(&mut files, path).expect("decodes");
+        let sound = sound.expect("there is one");
         assert_eq!(&*sound.samples, &[7]);
 
-        let mut absent = OneFile(units, FileRead::Code(2));
-        let error = Sound::from_wav_file(&mut absent, path).expect_err("absent");
+        for code in [2, 3] {
+            let mut absent = OneFile(units.clone(), FileRead::Code(code));
+            let missing = Sound::from_wav_file(&mut absent, path).expect("no error");
+            assert!(missing.is_none(), "no file is no sound: {code}");
+        }
+
+        let mut absent = OneFile(units, FileRead::Code(5));
+        let error = Sound::from_wav_file(&mut absent, path).expect_err("refused");
         assert_eq!(
             error.to_string(),
             format!(
                 "audio stream error: sounds/beep.wav: {}",
-                std::io::Error::from_raw_os_error(2)
+                std::io::Error::from_raw_os_error(5)
             )
         );
         let error =
