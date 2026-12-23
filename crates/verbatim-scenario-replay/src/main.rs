@@ -66,7 +66,9 @@ use verbatim_scenario_replay::whole::{self, Checked, Checks, DumpChecked, Listed
 /// The argument that asks for [`Checks::Restores`].
 const CHECKS: &str = "--checks";
 
-/// How long one recording, or one dump, may take: loaded, replayed and checked.
+/// How long a scenario's recording may take, or one that is to be kept as its:
+/// loaded, replayed and checked. One opened by its path, or a dump, may be of any
+/// length, and takes as long as it needs.
 const LIMIT: Duration = Duration::from_secs(30);
 
 /// How many recordings are replayed at once.
@@ -200,7 +202,6 @@ fn run(arguments: &[String], checks: Checks) -> Result<bool, String> {
         let [folder] = rest else {
             return Err("--check-dump takes a dump's folder".to_owned());
         };
-        limited(folder, LIMIT);
         return Ok(dump_replayed(folder, Path::new(folder), Asks::Shown));
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -319,11 +320,10 @@ fn replay_all(found: &[Found], names: &[String], checks: Checks) -> Result<bool,
 
 /// Replays `recording`, this process's one, by `checks`; whether it passed.
 fn replay_one(recording: &Recorded, checks: Checks) -> bool {
-    limited(&recording.name(), LIMIT);
-    if let Recorded::Opened(path) = recording
-        && !is_dump(path)
-    {
-        print_files(path);
+    match recording {
+        Recorded::Scenario { .. } => limited(&recording.name(), LIMIT),
+        Recorded::Opened(path) if !is_dump(path) => print_files(path),
+        Recorded::Opened(_) => {}
     }
     let passed = replayed(recording, checks);
     if !passed && let Some(again) = recording.again() {
