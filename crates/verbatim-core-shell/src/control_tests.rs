@@ -479,9 +479,7 @@ enum ExitSound {
 }
 
 /// The taker of a ring of the hook's posts.
-type HookRing = verbatim_live::core_shell::door::link::RingTaker<
-    verbatim_recording::recorder::Stamped<verbatim_input::FromHook>,
->;
+type HookRing = verbatim_live::core_shell::door::link::RingTaker<Stamped<verbatim_input::FromHook>>;
 
 impl Noting {
     fn note(&self, what: String) {
@@ -505,7 +503,7 @@ impl Devices for Noting {
     fn keys(
         &mut self,
         completion: &verbatim_live::core_shell::door::link::Completion,
-    ) -> Option<Vec<verbatim_recording::recorder::Stamped<verbatim_input::FromHook>>> {
+    ) -> Option<Vec<Stamped<verbatim_input::FromHook>>> {
         let ring = self.2.as_mut().filter(|ring| ring.woke(completion))?;
         let taken = ring.take();
         self.note(format!("keys taken: {}", taken.len()));
@@ -570,7 +568,6 @@ impl Devices for Noting {
     }
 
     fn passes(&self) -> Option<verbatim_audio::PassRecorder> {
-        self.note("audio passes".to_owned());
         None
     }
 
@@ -954,7 +951,7 @@ fn an_empty_wake_of_the_hooks_ring_is_taken_and_brings_no_turn() {
     })
     .expect("the shell starts");
     let poster: verbatim_live::core_shell::door::link::RingPoster<
-        verbatim_recording::recorder::Stamped<verbatim_input::FromHook>,
+        Stamped<verbatim_input::FromHook>,
     > = given.recv().expect("the poster");
     poster.waker().wake().expect("the wake is posted");
     let woken = shell.wait(Some(Wake::Timer(Time(0)))).expect("the wait");

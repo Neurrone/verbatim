@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use verbatim_audio::{
     AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, DeviceFormat, DeviceNotices,
-    Lane, Mixer, MixerBuilder, PassRecorder, PcmFormat, PlaybackEvent, Published, SoundRecorder, SourceControl,
-    SpeechLane, Waker,
+    Lane, Mixer, MixerBuilder, PassRecorder, PcmFormat, PlaybackEvent, Published, SoundRecorder,
+    SourceControl, SpeechLane, Waker,
 };
 use verbatim_model::{Origin, TraceId, UtteranceEnding, UtteranceId};
 
