@@ -58,13 +58,13 @@ The second part comes after the skeleton and the generated tables: the settings,
 
 ### Verbatim's work
 
-- [ ] The speech reducer ([design](../design/speech-reducer.md)), on its own thread in Core's process with its own audio thread and no shared locks, holding the speech settings ring and the per-profile speech values; its output one value naming the current utterance; what is said and played is already rendered on Core's thread and replayed (`Renderer`, `crates/verbatim-speech/src/render.rs`); one record per utterance from waiting to handed on to stopping, and one form of cancel.
+- [ ] The speech reducer ([design](../design/speech-reducer.md)), on its own thread in Core's process with its own audio thread and no shared locks, holding the running synthesizer but neither the settings ring nor the profiles, which are Core's; its output one value naming the current utterance; what is said and played is already rendered on Core's thread and replayed (`Renderer`, `crates/verbatim-speech/src/render.rs`); one record per utterance from waiting to handed on to stopping, and one form of cancel.
 - [ ] Its first build, the audio device's containment: every error contained at the device edge, no busy loop reopening the device after a write fails, and a liveness check noticing speech requested with no frames reaching the device, never falling back to silence.
 - [ ] An audit of the speech and audio pipeline against NVDA: for each step the rule, the order, what happens on a slow or failed engine and what is heard, across priorities and cancellation, dropping stale focus speech, index marks and say-all's continuation, the synthesizer host and the mixer.
 - [ ] When anything handed on has expired, everything handed on stops and the still-valid utterances are handed on again, as NVDA's speech manager does, so a valid say-all chunk never ends cancelled or twice.
 - [ ] The menu-item clause of dropping stale speech judged for every waiting utterance, as NVDA does.
 - [ ] Stale focus speech dropped at each focus commit, not judged at each utterance's turn as NVDA does, so the speech reducer asks Core nothing (the difference is in [the focus parity entry](../parity/focus-events.md)).
-- [ ] An interrupting priority that resumes: a MostRecent or ImportantMostRecent UI Automation notification during say-all is spoken at once and say-all resumes where it was, as NVDA's NOW priority (`nvda/source/NVDAObjects/UIA/__init__.py:2546`, `nvda/source/speech/priorities.py:22`, `nvda/source/speech/manager.py:257`); say-all pauses in the same step that emits the notification.
+- [ ] An interrupting priority that resumes: a MostRecent or ImportantMostRecent UI Automation notification during say-all is spoken at once and say-all resumes where it was, as NVDA's NOW priority (`nvda/source/NVDAObjects/UIA/__init__.py:2546`, `nvda/source/speech/priorities.py:22`, `nvda/source/speech/manager.py:257`); say-all pauses in the same step that emits the notification. Its queues come with the lane half of the old `next_lane_jumps_ahead_of_queued_and_each_completes_once_played`.
 - [ ] An MSAA alert (an alert-role object raising its alert event) spoken at NOW priority, interrupting queued speech (`nvda/source/NVDAObjects/IAccessible/__init__.py:2025`).
 - [ ] Long utterances: with OneCore and eSpeak NG, the time to first audio, the host's memory and that cancelling stops it, measured for a text of 100,000 characters; if that confirms OneCore synthesizing a whole utterance first, long utterances go to the synthesizer in pieces split at sentence or clause boundaries, each synthesized while the one before plays, every piece keeping its marks.
 - [ ] The audio stream stays awake after speech, writing silence, for a configurable period, 30 seconds by default as NVDA's, and keeps running while an utterance is unfinished; a push wakes the audio thread only for an utterance's first record, a cancel or a pause.
@@ -78,11 +78,14 @@ The second part comes after the skeleton and the generated tables: the settings,
 
 - [ ] `verbatim-speech`'s priority lanes and shared locks replaced by the reducer, and its guide, `crates/verbatim-speech/src/lib.rs`, rewritten.
 - [ ] The settings owner's apply step.
+- [ ] In the second part, changing and saving speech's settings, and changing the synthesizer while one runs ([the rules](../design/speech-reducer.md), "For the second part"), with the old pipeline's tests of them, in `crates/verbatim-speech/tests/pipeline/settings.rs` before the first part deletes them:
+  - The change of synthesizer: `a_synth_that_cannot_start_fails_the_switch_and_the_previous_one_stays`, `a_synth_lost_at_a_saved_setting_fails_the_switch_and_the_previous_one_stays`, `switching_synth_starts_it_with_its_saved_settings`.
+  - Changing and saving: `settings_host_get_set_commit_revert`, `a_change_and_a_commit_during_a_switch_save_the_synth_the_switch_started`, `a_revert_during_a_switch_that_fails_restores_the_committed_values`, `a_commit_after_a_refused_change_saves_the_drivers_value`, `a_refused_change_is_answered_with_the_drivers_value`, `values_a_driver_changes_by_itself_reach_the_mirror_and_are_saved`, `a_fallback_synth_is_not_saved_as_the_users_choice`.
 - [ ] Audio-driver stalls measured on the reducer's audio thread.
 
 ### NVDA's tests worth porting
 
-- [ ] The 36 cases of `nvda/tests/unit/test_speechManager/` (queue, priorities, index callbacks) as behaviour cases of the reducer, each citing its NVDA test; the reducer is a different mechanism, so each asserts what is spoken and when, not NVDA's calls.
+- [ ] The 26 cases of `nvda/tests/unit/test_speechManager/` (queue, priorities, index callbacks) as behaviour cases of the reducer, each citing its NVDA test; the reducer is a different mechanism, so each asserts what is spoken and when, not NVDA's calls.
 
 ### The old product's features
 

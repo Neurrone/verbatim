@@ -153,7 +153,7 @@ The replay and the loader say nothing where one of these is missing, since nothi
 
 The loader refuses two sound logs, both rare, naming the line (Claude, 2026-12-22):
 
-- One in which Windows refused a post to speech's queue and took a later one, which only a system out of memory does: the refused item's `send` is never taken. [The speech reducer](speech-reducer.md) ends it, since its inbox keeps an item whose wake was refused.
+- One in which Windows refused a post to speech's queue and took a later one, which only a system out of memory does: the refused item's `send` is never taken.
 - A sealed one whose process another program ended with exit code 0, which says that it quit.
 
 **Accepted cost.** A build that stops making a read is a miss, after which that thread's replay stops, until the scenario is recorded again. A build that adds, moves or changes a call is one already.

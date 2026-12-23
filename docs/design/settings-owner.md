@@ -40,15 +40,16 @@ The speech half is the apply step, built with its appliers: speech's in the two 
 **Built in the first part:**
 
 - **What Core holds.** `Reducing` (`crates/verbatim-core-shell-logic/src/start.rs`), which holds only `ReaderSettings` of the file today, gains `SpeechSettings { chosen: Option<SynthId>, synths: BTreeMap<SynthId, BTreeMap<SettingId, SettingValue>>, drop_stale_focus_speech: bool }`, made once from the file's `[speech]` section by the start that the live shell and the replay share. A number out of range is left out with a warning, as `ReadOnly` does. `SynthId`, `SettingId`, `SettingValue` and `SettingDescriptor` move from `verbatim-speech` to `verbatim-model`, since Core depends on neither `verbatim-speech` nor `verbatim-config`.
-- **What Core asks.** `Effect::ApplySpeech { request, synthesizers }` takes the place of `Effect::Profiles`, which the shell only logs. The synthesizers are the chosen one, eSpeak NG and OneCore, each once and with its own settings, so the reducer needs no other list. With none chosen, eSpeak NG is first. `tell_speech`, in `tell_stack`'s place, sends it when it differs from the last sent: among the first step's effects, then at the end of every call that acts and before each `Say`. No profile holds a speech value yet, so only the first is ever sent in this part.
-- **What Core keeps.** `told_speech: Told { synthesizers, answer: Answer }`, `Answer` being `Awaited(RequestNumber)` or `Taken`, in `told_stack`'s place. An answer to another request than the one awaited is a replaced one's, and is ignored.
+- **What Core asks.** `Effect::ApplySpeech { request, synthesizers }` is the first effect of Core's first step, sent once. The synthesizers are the chosen one, eSpeak NG and OneCore, each once and with its own settings, so the reducer needs no other list. With none chosen, eSpeak NG is first. `Effect::Profiles`, which the shell only logs, stays until the second part, since no profile holds a speech value.
+- **What Core keeps.** `speech_answer`, `Awaited(RequestNumber)` or `Taken`, which its `Ready` waits for.
 - **`Input::SpeechApplied { request, running }`**, in `FellBack`'s place. Where the running synthesizer is not the first listed, Core says "Windows OneCore voices could not be started. Using eSpeak NG.": owed to the first focus if none is committed, as today, else said by a job of its own, as `Input::Say` is. A synthesizer the settings name that Verbatim has not is said as written: its host answers `Unavailable`.
 - **`NoSpeech(tried)`** ends Core with `CoreEnd::NoSpeech`.
 - **`drop_stale_focus_speech`**, `true` by default, is NVDA's `cancelExpiredFocusSpeech` (`nvda/source/config/configSpec.py` 371). With `false`, `commit_and_run` (`machinery/focus.rs`) sends no `DropStaleSpeech`, and a focus announcement is cut only by a key, as with NVDA's off. The reducer is never told of it.
 - **Nothing is saved.** A value a host refused is logged with the one it runs, and the file keeps what the user wrote, as today.
 
-**Left to the second part:**
+**Left to the second part** ([the reducer's side](speech-reducer.md), "For the second part"):
 
+- **`tell_speech`** takes `tell_stack`'s place and `told_speech`, the synthesizers and settings last asked, `told_stack`'s. It sends `ApplySpeech` when the active profiles' speech values differ from those, at the end of every call that acts and before each `Say`. An answer to a replaced request is ignored.
 - **`SetSpeechSetting { request, setting, value }`**, for the ring and the dialog alike. Core computes the value from the last one it sent and the setting's bounds in `running`, sends it, then says it with an ordinary `Say`, as NVDA's ring speaks the value it computed (`nvda/source/synthSettingsRing.py` 38 to 41). The ring's position is Core's.
 - **The answer** is again `SpeechApplied`, with every value the host now runs, since a voice can move the others; NVDA's ring saves them all after a voice change (95 to 97).
 - **Saving.** Core keeps, for each request out, the layer it was made for, the profile on top or the base. At the answer it writes there what differs from what was asked, or for a `SetSpeechSetting` every value named, records them in `told_speech` in the same step so that the write asks nothing again, and saves. A synthesizer Core fell back to is never written. At a failure it writes nothing and logs it.
@@ -81,7 +82,8 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 | The warning "the settings file could not be read; the defaults are used" | `crates/verbatim-core-shell/src/main.rs` 152 to 154 | Kept for `Unreadable`; the first act logs how the backup went |
 | Read-at-start consumers: `log_level` (124), `uia` (172), `KeysStart::new` (180), the locale (219), `SpeechStart::new` (220), `settings.reader` into `Start::new` (226) | `main.rs` | Unchanged, except that `Start::new` takes the whole `Settings` for Core's base, after the others have read it, and before `Saver::start` takes `Loaded` |
 | `SpeechStart.section` and `ReadOnly`, whose `persist` logs a defect | `crates/verbatim-core-shell/src/speech.rs` | `Reducing`'s `SpeechSettings` and Core's first `ApplySpeech`. `a_saved_number_out_of_range_is_left_out` and `a_start_with_another_synthesizer_than_the_configured_one_is_told_to_core` pass on the old code, then on the new |
-| `Effect::Profiles(Stack)`, logged by the shell; `told_stack`; `SpeechProgress::FellBack` | `reducer/inputs.rs`, `Shared::tell_stack` in `reducer.rs`, `speech_progress` in `reducer/arrivals.rs`; `effects::apply` in `crates/verbatim-core-shell-logic` | `Effect::ApplySpeech`, `told_speech`, `Input::SpeechApplied` |
+| `SpeechProgress::FellBack` | `reducer/inputs.rs`, `speech_progress` in `reducer/arrivals.rs` | `Input::SpeechApplied` |
+| `Effect::Profiles(Stack)`, logged by the shell; `told_stack` | `reducer/inputs.rs`, `Shared::tell_stack` in `reducer.rs`; `effects::apply` in `crates/verbatim-core-shell-logic` | with the second part, `Effect::ApplySpeech` and `told_speech` |
 | `Profile::base`, the base's file keys as `Option`s | `crates/verbatim-core-rewrite/src/machinery/settings.rs` 103 to 133 | `Base { file: verbatim_config::Settings, unfiled: Unfiled }`: every filed key held as a value, the unfiled ones (`MultiPressTimeout`, `AllowSkimReadingInSayAll`) optional |
 | `Core::set_setting` writing the stack's top unless the stack gives the value | `settings.rs` 528 to 536, `Cx::set_setting` 566 to 568 | Returns `#[must_use] Wrote { Base, Profile(ProfileName), Unchanged }`; `Cx::set_setting` pushes `Effect::Save(core.settings.file())` on `Wrote::Base`. A write into a profile saves nothing while the file holds no profiles (Limits) |
 | `Effect::Exit(Leaving)` returning `!` from the shell, dropping the effects `write` pushes after `exit_rule` | `Shared::exit_rule` in `reducer.rs`; `CoreShell::leave` in `shell/children.rs` and `effects::apply` | A step returns `Stepped { effects, end: Option<Exit> }`, `Exit` holding the `Leaving`, made only by `exit_rule`; `steps` applies every effect, then `serve` calls `Shell::exit(Exit) -> !`, which posts `Finish` and waits up to 2 seconds |
@@ -96,7 +98,7 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 
 - `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes. The file seam `trait Disk` (create, write, flush, rename, remove, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, Loaded) -> Settings`. The test tool `ScriptedDisk`, behind a `fixtures` feature.
 - `verbatim-core-rewrite` takes `Settings` from a crate that does no file work, which one being settled when the settings owner is built: the determinism rule refuses `verbatim-config`, which reads and writes files and uses `toml`, `toml_edit` and `zip` (Claude, 2026-12-16). `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
-- `Effect::Save(Settings)`, `Effect::Exit` going, `Stepped` and `Shell::exit(Exit) -> !` (skeleton); `Effect::ApplySpeech` for `Effect::Profiles`, `Input::SpeechApplied` for `FellBack`, `SpeechSettings` in `Reducing` (speech's first part).
+- `Effect::Save(Settings)`, `Effect::Exit` going, `Stepped` and `Shell::exit(Exit) -> !` (skeleton); `Effect::ApplySpeech`, `Input::SpeechApplied` for `FellBack`, `SpeechSettings` in `Reducing` (speech's first part); `Effect::Profiles` going (its second).
 - The state plan's `Unreadable(ParseError)` widens to `Unreadable(LoadError)`, `File(Config)` is `File(Settings)`.
 
 ## What users hear
@@ -112,7 +114,8 @@ Rows naming speech, the hook or the theme are the speech half's, as "The apply s
 | Fact | Owner | Writers | Readers |
 |---|---|---|---|
 | Every setting in effect: the base (the whole file), the profiles, triggers, choice and hold | Core, `core.settings` | jobs in turn: `Cx::set_setting`, and the job of each `SpeechApplied` and theme `Worked` | `Core::setting`, `Core::stack`; `Settings::file` for `Effect::Save` |
-| The synthesizers and settings last asked, and whether answered | Core's reducer, `told_speech` | `tell_speech`; the job of each `SpeechApplied` | `tell_speech`, to ask once per change; never judged against what runs |
+| Whether speech's request is answered | Core's reducer, `speech_answer` | the first step; the job of `SpeechApplied` | Core's `Ready` |
+| The synthesizers and settings last asked (second part) | Core's reducer, `told_speech` | `tell_speech`; the job of each `SpeechApplied` | `tell_speech`, to ask once per change; never judged against what runs |
 | What the running host runs, with its descriptors | the speech reducer, `Running` | the host's `SettingApplied` answers | a restarted host; Core, by `SpeechApplied` |
 | The layer each speech request is saved to; the ring's position (second part) | Core | the step that sends the request; the ring's commands | the answer's job; the ring's commands |
 | The keyboard settings the hook decides with | the hook thread | at start; later Core's post | the hook |
@@ -133,9 +136,9 @@ No saved value is held outside Core: checked by grep, the copies today are `Spee
 
 ### Lifecycle states added and removed
 
-- Added: `Loaded`; `Wrote`; `Base { file, unfiled }`; `Stepped`; `Answer`, whether speech's last request is answered.
+- Added: `Loaded`; `Wrote`; `Base { file, unfiled }`; `Stepped`; `speech_answer`.
 - Kept: the saver's `Finish`, a one-shot whose drop answers "not finished"; the exit's 2-second bound.
-- Removed: the per-section writers, `Changed`'s flags, `ensure_files_exist`, `Effect::Exit`, `Effect::Profiles`, `told_stack`, `FellBack`, `Commit` and `Revert` (the dialog's Cancel becomes a change back to the values it opened with, sent through Core).
+- Removed: the per-section writers, `Changed`'s flags, `ensure_files_exist`, `Effect::Exit`, `FellBack`; with the second part `Effect::Profiles`, `told_stack`, `Commit` and `Revert` (the dialog's Cancel becomes a change back to the values it opened with, sent through Core).
 - Timers: none added.
 
 ### States
@@ -146,7 +149,7 @@ No saved value is held outside Core: checked by grep, the copies today are `Spee
 | `Base` | none: a filed key always has a value | |
 | `Wrote` | none; ignoring it is refused by `#[must_use]` | |
 | `Stepped` | none: `Exit` is not an `Effect`, and only `exit_rule` makes one | |
-| `Told` | an answer awaited that no request will get | the reducer answers each request once ([its design](speech-reducer.md), "The synthesizer's hosts"), or Core ends |
+| `speech_answer` | an answer awaited that never comes | the reducer answers the one request, with `SpeechApplied` or `NoSpeech` ([its design](speech-reducer.md), "The synthesizer's hosts") |
 | A request's layer (second part) | a profile no longer in the stack | Core's profiles are never removed (`Profiles` has no remove), so the key names one; when the configurability phase removes profiles, an answer for a removed one is dropped and logged |
 
 ### Order
@@ -187,11 +190,11 @@ No saved value is held outside Core: checked by grep, the copies today are `Spee
 | The backup's remove or rename fails | a warning; no defaults written; the bad file stays until the first save |
 | Creating, writing, flushing or renaming the temporary file fails | one warning; the next save writes the whole file again |
 | `themes` cannot be made | a warning; the built-in theme |
-| An `ApplySpeech` replaced by a newer one before it is applied | its failure, `Replaced`, ignored: the newer one is answered |
+| An `ApplySpeech` replaced by a newer one before it is applied (second part) | answered as replaced, and ignored |
 | The host refuses or clamps a value | logged with the value it runs; with the second part, that value is written into the request's layer and saved |
 | The synthesizer asked first does not start | the next in the list; Core says so and writes none |
-| None in the list starts | at the start `NoSpeech`, and Core's restart; later the running one stays |
-| The host ends with a setting owed | it is started again with its values, and the request answered from what it then runs |
+| None in the list starts | at the start `NoSpeech`, and Core's restart; with the second part, later, the running one stays |
+| The host ends with a setting owed | the next synthesizer; the last one is started again without that setting and those after it |
 | A theme fails to load | the last choice stays, logged, nothing saved |
 | The saver panics | containment's restart of Core; its unwritten posts lost |
 | `Finish` not answered in 2 seconds | a warning; Core exits |
@@ -240,7 +243,7 @@ No recording is involved for the skeleton: unit tests and the harness's existing
 - `verbatim-config`: `Missing`, `Unreadable(Parse)`, `Unreadable(Io)` from a file opened with no sharing; `write_atomic`'s and `first_act`'s call orders and failures over `ScriptedDisk`.
 - The saver (moved): its two tests, the bad file's backup (legacy:old/verbatim-app/src/main.rs, run first on the old code), a post before the defaults' write landing after it, a refused rename then a whole write, `Finish` after a post.
 - `verbatim-core-shell`: a real `Reducer` stepped through `ControlInput::Quit` applies every effect and returns `Some(Exit)`.
-- Speech's first part, in `verbatim-core-rewrite`: the first step sends one `ApplySpeech`, listing the chosen synthesizer, then the defaults, each once; an answer naming another says so, before the first focus and after it; an answer to a replaced request changes nothing; `NoSpeech` ends Core; with `drop_stale_focus_speech` off a commit sends no `DropStaleSpeech`. In `verbatim-config`: the key absent is `true`. In `verbatim-core-shell-logic`: the section parsed, a number out of range left out.
+- Speech's first part, in `verbatim-core-rewrite`: the first step sends one `ApplySpeech`, listing the chosen synthesizer, then the defaults, each once; an answer naming another says so, before the first focus and after it; `Ready` waits for the answer; `NoSpeech` ends Core; with `drop_stale_focus_speech` off a commit sends no `DropStaleSpeech`. In `verbatim-config`: the key absent is `true`. In `verbatim-core-shell-logic`: the section parsed, a number out of range left out.
 - The second part's are chosen with it.
 
 ## Documents the build changes
