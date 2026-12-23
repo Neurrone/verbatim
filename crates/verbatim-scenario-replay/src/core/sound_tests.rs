@@ -183,6 +183,7 @@ fn judged(
     let (spoken_at, spoken) = core.spoken().into_iter().unzip();
     let judge = std::mem::take(&mut *judge.borrow_mut());
     verdict(&Replayed {
+        speech_restored: 0,
         spoken,
         spoken_at,
         recorded,

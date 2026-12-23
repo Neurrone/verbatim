@@ -12,9 +12,7 @@ impl World {
     /// the replay does not run at all is the caller's to know.
     #[must_use]
     pub fn runs_line(&self, place: usize) -> bool {
-        let thread = self.process.thread_of(place);
-        let role = thread.and_then(|thread| self.process.threads.get(&thread));
-        let Some(role) = role.map(|thread| thread.role) else {
+        let Some(role) = self.role_at(place) else {
             return false;
         };
         let begins = |began: usize| {
@@ -25,5 +23,11 @@ impl World {
         role != Role::World
             && self.process.began(place).is_some_and(begins)
             && !self.turn_before_start(place)
+    }
+
+    /// What the thread that wrote the line at `place` is.
+    pub(crate) fn role_at(&self, place: usize) -> Option<Role> {
+        let thread = self.process.thread_of(place)?;
+        self.process.threads.get(&thread).map(|thread| thread.role)
     }
 }

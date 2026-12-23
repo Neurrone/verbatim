@@ -12,6 +12,7 @@ use verbatim_control::client::Client;
 use verbatim_control::plane::{Answer, ControlPlane, CoreStatus, Forwarded};
 use verbatim_control::protocol::{Frame, LatencyRecord, ReplyPayload, Request};
 use verbatim_core_rewrite::SpeechProgress;
+use verbatim_core_shell_logic::speech;
 use verbatim_live::core_shell::door::link::{RootPort, Woke};
 use verbatim_model::synth::{RunningSynth, SettingId, SynthId, Wanted};
 use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceSegment};
@@ -21,7 +22,9 @@ use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::{TestLines, by};
 use verbatim_recording::recorder::{Recorder, unrecorded};
-use verbatim_speech::reducer::{HostNumber, Measured, Say, ToHosts, ToPlane};
+use verbatim_speech::reducer::{
+    Control, Effect, HostNumber, Measured, Record, Say, ToHosts, ToPlane,
+};
 use verbatim_speech::{ActiveTheme, Renderer};
 use verbatim_test_temp::TempFolder;
 
@@ -495,6 +498,37 @@ impl Told for Noted {
     }
 }
 
+/// What tells beyond speech's thread, as its shell does, and does nothing else.
+struct Telling<'a>(&'a Lines, &'a dyn Told);
+
+impl speech::Outside for Telling<'_> {
+    type Parts = crate::shell::Live;
+
+    fn observe(
+        &mut self,
+        line: impl FnOnce() -> Result<verbatim_recording::line::Recorded, serde_json::Error>,
+    ) {
+        self.0.observe(line);
+    }
+    fn core(&mut self, told: verbatim_recording::recorder::Stamped<Item>) {
+        self.1.core(told);
+    }
+    fn plane(&mut self, told: ToPlane) {
+        telling::plane(told, self.1);
+    }
+    fn host(&mut self, _: HostNumber, _: &verbatim_speech::hosting::ToHost) {}
+    fn read_on(&mut self, _: HostNumber) {}
+    fn hosts(&mut self, _: ToHosts) {}
+    fn lane(&mut self, _: Record) {}
+    fn control(&mut self, _: Control) {}
+    fn ended(&mut self, _: UtteranceId) {}
+    fn stepped(&mut self) {}
+}
+
+fn tell(lines: &Lines, effect: Effect, to: &dyn Told) {
+    speech::carry_out(&mut Telling(lines, to), effect, &by());
+}
+
 /// An utterance's start, a mark, its end with how, and a pause are each a debug
 /// line, so that a run that is not recorded can be followed by its log.
 #[test]
@@ -505,12 +539,13 @@ fn what_speech_tells_is_logged() {
     let utterance = CORES;
     let ending = UtteranceEnding::Failed("why".to_owned());
     let ((), logged) = verbatim_test_log::logged(|| {
-        lines.plane(
-            ToPlane::Started {
+        tell(
+            &lines,
+            Effect::Plane(ToPlane::Started {
                 utterance,
                 trace,
                 at,
-            },
+            }),
             &told,
         );
         let mark = verbatim_speech::reducer::ToCore::Mark {
@@ -518,17 +553,22 @@ fn what_speech_tells_is_logged() {
             mark: SpeechMark(3),
             reached: at,
         };
-        lines.core(mark, &by(), &told);
-        lines.plane(
-            ToPlane::Ended {
+        tell(&lines, Effect::Core(mark), &told);
+        tell(
+            &lines,
+            Effect::Plane(ToPlane::Ended {
                 utterance,
                 trace,
                 ending,
                 at,
-            },
+            }),
             &told,
         );
-        lines.plane(ToPlane::Paused { paused: true, at }, &told);
+        tell(
+            &lines,
+            Effect::Plane(ToPlane::Paused { paused: true, at }),
+            &told,
+        );
     });
     let said: Vec<String> = logged
         .iter()
@@ -554,12 +594,13 @@ fn what_speech_tells_is_written_as_speech_lines() {
     let told = Noted::default();
     let (trace, at) = (trace(1), Time(5));
     let utterance = CORES;
-    lines.plane(
-        ToPlane::Started {
+    tell(
+        &lines,
+        Effect::Plane(ToPlane::Started {
             utterance,
             trace,
             at,
-        },
+        }),
         &told,
     );
     let mark = verbatim_speech::reducer::ToCore::Mark {
@@ -567,38 +608,41 @@ fn what_speech_tells_is_written_as_speech_lines() {
         mark: SpeechMark(3),
         reached: at,
     };
-    lines.core(mark, &by(), &told);
+    tell(&lines, Effect::Core(mark), &told);
     for ending in [
         UtteranceEnding::Completed,
         UtteranceEnding::Cancelled,
         UtteranceEnding::Failed("why".to_owned()),
     ] {
-        lines.plane(
-            ToPlane::Ended {
+        tell(
+            &lines,
+            Effect::Plane(ToPlane::Ended {
                 utterance,
                 trace,
                 ending,
                 at,
-            },
+            }),
             &told,
         );
     }
     lines.sound("start", clock::ToldAt::now(), &told);
     lines.unplayed(utterance, "exit", "why".to_owned());
-    lines.plane(
-        ToPlane::Unstarted(Unstarted {
+    tell(
+        &lines,
+        Effect::Plane(ToPlane::Unstarted(Unstarted {
             synthesizer: SynthId::new("espeak"),
             step: "launch".to_owned(),
             why: "why".to_owned(),
-        }),
+        })),
         &told,
     );
-    lines.plane(
-        ToPlane::SettingRefused {
+    tell(
+        &lines,
+        Effect::Plane(ToPlane::SettingRefused {
             synthesizer: SynthId::new("espeak"),
             setting: SettingId::new("rate"),
             why: "why".to_owned(),
-        },
+        }),
         &told,
     );
     let mut written = self::lines(&memory);
@@ -663,7 +707,7 @@ fn what_speech_tells_core_is_an_item_of_its_inbox() {
     };
     let utterance = CallerUtteranceId::FIRST;
     let told = &rig.speech.told;
-    let core = |what| rig.speech.lines.core(what, &by(), told);
+    let core = |what| tell(&rig.speech.lines, Effect::Core(what), told);
     core(ToldCore::Mark {
         utterance,
         mark: SpeechMark(3),

@@ -23,6 +23,9 @@ fn cores_audio_thread_runs_ahead_of_ordinary_work_whichever_device_plays() {
     let names = Names::new("audio-thread");
     let mut guardian = Guardian::start(&names, &[], None);
     let core = guardian.core_started();
+    // The thread itself takes its priority, before it opens a device for the
+    // start sound; Core does not wait for either.
+    guardian.expect("the audio device opened");
     let priority = held::base_priority(core, "verbatim-audio");
     assert!(priority > HIGHEST_ORDINARY, "{priority}");
     guardian.end(&names);

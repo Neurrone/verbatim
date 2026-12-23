@@ -17,8 +17,9 @@ use std::io;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
+use verbatim_core_shell_logic::speech::is_shells;
 use verbatim_recording::ids::{PipePlace, ThreadNo};
-use verbatim_recording::line::{Json, Kind, Over, Sent, Typed, Unwritten};
+use verbatim_recording::line::{Json, Kind, Over, Recorded, Sent, Typed, Unwritten};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{Asked, Call, Refusal, Registration};
 use verbatim_windows_calls::object::ObjectId;
@@ -145,10 +146,59 @@ impl Cursor {
     /// or that closes the span: a part, its callback's `ended`, or its panic.
     fn closed(&mut self) -> bool {
         let kind = self.lines.get(self.at).and_then(|place| self.kind(*place));
-        let closes = kind
-            .is_some_and(|kind| matches!(kind, Kind::Ended(_) | Kind::Panic(_)) || passed(kind));
+        let closes = kind.is_some_and(|kind| {
+            matches!(kind, Kind::Ended(_) | Kind::Panic(_)) || self.passed(kind)
+        });
         self.at = self.at.saturating_add(usize::from(closes));
         closes
+    }
+
+    /// Whether the cursor passes over a line of this kind, which no replayed code
+    /// makes: the one `match` over every kind that says so. Speech's own thread's
+    /// `speech` lines are made, but for its shell's ([`is_shells`]).
+    fn passed(&self, kind: &Kind) -> bool {
+        match kind {
+            // An object's, which the recorder writes of itself, and a key's record,
+            // which is held against its own decision.
+            Kind::Copy(_)
+            | Kind::Release(_)
+            | Kind::Key(_)
+            // A thread's start, and a part of its state between two spans.
+            | Kind::Process(_)
+            | Kind::Thread(_)
+            | Kind::Checkpoint(_)
+            // The recorder's own.
+            | Kind::Gap(_)
+            | Kind::Stopped(_)
+            | Kind::Cut(_)
+            | Kind::End(_)
+            // Audio's and the guardian's.
+            | Kind::Device(_)
+            | Kind::Pass(_)
+            | Kind::Generation(_)
+            | Kind::Exit(_) => true,
+            // Another thread's than speech's own are its shell's: a host's process, a sound played,
+            // and what Core's shell answers for speech, whose port refused what Core asked.
+            Kind::Speech(line) => self.role != Role::Speech || is_shells(line),
+            Kind::Send(Sent::Hand { route: Route::SpeechToCore, .. }) => self.role != Role::Speech,
+            Kind::Send(Sent::Hand { route, .. }) => route.outside(),
+            Kind::Take(_)
+            | Kind::Receive(_)
+            | Kind::Halt(_)
+            | Kind::Delivered(_)
+            | Kind::Unwritten(_)
+            | Kind::Send(Sent::Pipe(_))
+            | Kind::Typed(_)
+            | Kind::Returned(_)
+            | Kind::Call(_)
+            | Kind::Answer(_)
+            | Kind::Clock(_)
+            | Kind::Due(_)
+            | Kind::Refused(_)
+            | Kind::Panic(_)
+            | Kind::Ended(_)
+            | Kind::Over(_) => false,
+        }
     }
 
     /// Lists the line at `place`, which the replay never made.
@@ -215,7 +265,7 @@ impl Cursor {
         loop {
             let place = self.lines.get(self.at).copied()?;
             let line = self.process.lines.get(place)?;
-            if !passed(&line.kind) || matches!(line.kind, Kind::Checkpoint(_)) {
+            if !self.passed(&line.kind) || matches!(line.kind, Kind::Checkpoint(_)) {
                 return Some(place);
             }
             self.at = self.at.saturating_add(1);
@@ -419,6 +469,23 @@ impl Cursor {
         })
     }
 
+    /// The `speech` line that says what `made` does happened: what `read` gives of
+    /// its content's text.
+    pub(super) fn speech<T>(&mut self, made: &Recorded, read: impl FnOnce(&str) -> T) -> Option<T> {
+        self.next(
+            || Lack::Speech(made.what.clone(), made.item.text().to_owned()),
+            |_, kind| {
+                if let Kind::Speech(line) = kind
+                    && line.what == made.what
+                {
+                    Some(read(line.item.text()))
+                } else {
+                    None
+                }
+            },
+        )
+    }
+
     /// The write of the message at `at` on its pipe.
     pub(super) fn message(&mut self, at: PipePlace) -> Option<()> {
         self.next(
@@ -450,50 +517,6 @@ impl Cursor {
 /// The content of a hand-off's line.
 fn content(kind: &Kind) -> Option<serde_json::Value> {
     serde_json::from_str(crate::recording::hand_of(kind)?).ok()
-}
-
-/// Whether the cursor passes over a line of this kind, which no replayed code
-/// makes: the one `match` over every kind that says so.
-const fn passed(kind: &Kind) -> bool {
-    match kind {
-        // An object's, which the recorder writes of itself, and a key's record,
-        // which is held against its own decision.
-        Kind::Copy(_)
-        | Kind::Release(_)
-        | Kind::Key(_)
-        // A thread's start, and a part of its state between two spans.
-        | Kind::Process(_)
-        | Kind::Thread(_)
-        | Kind::Checkpoint(_)
-        // The recorder's own.
-        | Kind::Gap(_)
-        | Kind::Stopped(_)
-        | Kind::Cut(_)
-        | Kind::End(_)
-        // Speech's, audio's and the guardian's.
-        | Kind::Speech(_)
-        | Kind::Device(_)
-        | Kind::Pass(_)
-        | Kind::Generation(_)
-        | Kind::Exit(_) => true,
-        Kind::Send(Sent::Hand { route, .. }) => route.outside(),
-        Kind::Take(_)
-        | Kind::Receive(_)
-        | Kind::Halt(_)
-        | Kind::Delivered(_)
-        | Kind::Unwritten(_)
-        | Kind::Send(Sent::Pipe(_))
-        | Kind::Typed(_)
-        | Kind::Returned(_)
-        | Kind::Call(_)
-        | Kind::Answer(_)
-        | Kind::Clock(_)
-        | Kind::Due(_)
-        | Kind::Refused(_)
-        | Kind::Panic(_)
-        | Kind::Ended(_)
-        | Kind::Over(_) => false,
-    }
 }
 
 #[cfg(test)]

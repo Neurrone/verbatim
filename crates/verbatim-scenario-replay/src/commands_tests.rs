@@ -1,5 +1,5 @@
-//! What Core's log says of its synthesizer, held against what Core said, with a
-//! case broken for each way they may differ.
+//! What a log's speech must hold as a whole, with a case broken for each thing it
+//! may lack.
 
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -14,7 +14,6 @@ use verbatim_model::{
 };
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Json, Recorded};
-use verbatim_recording::load::Lacks;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
@@ -32,12 +31,10 @@ use crate::recording::Process;
 enum Step {
     /// Core said a button, whose role is a sound, and a word.
     Said(u64),
-    /// The synthesizer was given it, its sound's mark at this place.
-    Given(u64, u32),
+    /// The synthesizer was given it.
+    Given(u64),
     /// This happened to it.
     Was(&'static str, u64),
-    /// Speech told Core that it ended.
-    Told(u64),
     /// Core reported its start, by a sound.
     Started,
     /// The sound of this indication was played.
@@ -45,18 +42,12 @@ enum Step {
     /// The sound of the event of this number, from the first, was not played.
     Unplayed(u64),
 }
-use Step::{Given, Played, Said, Started, Told, Unplayed, Was};
+use Step::{Given, Played, Said, Started, Unplayed, Was};
 
 const WORDS: &str = "Save";
 
 /// The misses of a part whose Core's log is `steps`.
 fn log(steps: &[Step]) -> Vec<String> {
-    log_lacking(steps, 0)
-}
-
-/// The misses of a part whose Core's log is `steps` but the first `count`, which
-/// it lacks, as one begun in mid-run lacks what followed its process's first line.
-fn log_lacking(steps: &[Step], count: usize) -> Vec<String> {
     let sounds = IndicationSetting {
         report: Presentation::Sound,
         sound: Some(SoundSource::File("it.wav".to_owned())),
@@ -93,7 +84,7 @@ fn log_lacking(steps: &[Step], count: usize) -> Vec<String> {
                 }));
                 let _ = memory.recorder.send(Route::ToSpeech, content);
             }
-            Given(id, place) => {
+            Given(id) => {
                 let given = ToHost::Speak {
                     generation: OutputGeneration(1),
                     sequence: SpeechSequence {
@@ -101,7 +92,7 @@ fn log_lacking(steps: &[Step], count: usize) -> Vec<String> {
                         trace_id: trace,
                         language: None,
                         items: vec![
-                            SpeechItem::Mark(IndexMark::Sound(place)),
+                            SpeechItem::Mark(IndexMark::Sound(0)),
                             SpeechItem::Text(WORDS.to_owned()),
                         ],
                     },
@@ -111,10 +102,6 @@ fn log_lacking(steps: &[Step], count: usize) -> Vec<String> {
             }
             Was(what, id) => lines
                 .observe(|| Recorded::of(what, &json!({"utterance": id})).map(Observed::Speech)),
-            Told(id) => {
-                let told = Json::of(&json!({"Spoke": {"Ended": {"utterance": id}}})).unwrap();
-                let _ = memory.recorder.send(Route::SpeechToCore, told);
-            }
             Started => assert!(
                 renderer
                     .event(Earcon::Start, trace, &events)
@@ -135,30 +122,24 @@ fn log_lacking(steps: &[Step], count: usize) -> Vec<String> {
             }
         }
     }
-    let mut log = memory.log().unwrap();
-    if count > 0 {
-        let first = log.lines.len() - steps.len();
-        log.lacks = Some(Lacks {
-            first: log.lines[first].n,
-            count: u64::try_from(count).unwrap(),
-        });
-        log.lines.drain(first..first + count);
-    }
+    let log = memory.log().unwrap();
     let mut judge = Judge::default();
     lost(&[Rc::new(Process::of(log))], &mut judge);
     judge.misses
 }
 
+/// An utterance ends before a later one is heard, and one with words is heard only
+/// from a synthesizer.
 #[test]
-fn a_command_or_an_end_that_is_not_of_what_core_said_is_noticed() {
-    let first = [Said(1), Said(2), Given(1, 0), Was("start", 1)];
+fn an_utterance_with_no_end_or_no_synthesizer_is_noticed() {
+    let first = [Said(1), Said(2), Given(1), Was("start", 1)];
     let after = |then: &[Step]| log(&[&first, then].concat());
     // The second is given twice, as to a host started after the first ended.
     let sound: [&[Step]; 3] = [
         &[
             Was("end", 1),
-            Given(2, 0),
-            Given(2, 0),
+            Given(2),
+            Given(2),
             Was("start", 2),
             Was("failed", 2),
         ],
@@ -168,12 +149,8 @@ fn a_command_or_an_end_that_is_not_of_what_core_said_is_noticed() {
     for then in sound {
         assert_eq!(after(then), Vec::<String>::new());
     }
-    let differing: [(&str, &[Step]); 6] = [
-        ("where Core said", &[Was("end", 1), Given(2, 1)]),
-        ("out of its order", &[Given(2, 0), Given(1, 0)]),
-        ("what Core never said", &[Given(3, 0)]),
-        ("1 never ended", &[Given(2, 0), Was("start", 2)]),
-        ("1 ended more than once", &[Was("cut", 1), Was("end", 1)]),
+    let differing: [(&str, &[Step]); 2] = [
+        ("1 never ended", &[Given(2), Was("start", 2)]),
         ("2 was heard, but", &[Was("end", 1), Was("end", 2)]),
     ];
     for (what, then) in differing {
@@ -208,33 +185,6 @@ fn a_sound_reported_and_not_played_is_noticed() {
         let found = log(steps);
         assert!(
             matches!(found.as_slice(), [only] if only.contains("a sound it never played")),
-            "{found:?}"
-        );
-    }
-}
-
-/// An ending told to Core has its line just before it, though what Core said was
-/// before the log; a log that begins between the two says nothing of it.
-#[test]
-fn an_ending_told_to_core_without_its_line_is_noticed() {
-    let sound: [&[Step]; 2] = [
-        &[Was("start", 1), Was("end", 1), Told(1)],
-        &[Was("cut", 1), Told(1), Was("cut", 2), Told(2)],
-    ];
-    for steps in sound {
-        assert_eq!(log(steps), Vec::<String>::new());
-        assert_eq!(log_lacking(steps, 1), Vec::<String>::new());
-    }
-    assert_eq!(log_lacking(&sound[0][1..], 1), Vec::<String>::new());
-    let missing: [&[Step]; 3] = [
-        &[Was("start", 1), Told(1)],
-        &[Was("end", 2), Told(1)],
-        &[Was("end", 1), Told(1), Told(2)],
-    ];
-    for steps in missing {
-        let found = log(steps);
-        assert!(
-            matches!(found.as_slice(), [only] if only.contains("ended, by no line")),
             "{found:?}"
         );
     }

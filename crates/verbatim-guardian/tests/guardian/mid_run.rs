@@ -185,7 +185,7 @@ fn open(log: &Log) -> Vec<BTreeSet<&'static str>> {
             Role::Reader(ReaderThread::Worker(_)) => "worker",
             Role::Reader(ReaderThread::Registration) => "registration",
             Role::Reader(ReaderThread::Callbacks) => "callback",
-            Role::Core | Role::World => "other",
+            Role::Core | Role::Speech | Role::World => "other",
         };
         let opened = opened.entry(thread).or_default();
         if process.begins_turn_at(place) {

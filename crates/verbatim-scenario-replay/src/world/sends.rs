@@ -4,6 +4,7 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
 use verbatim_recording::ids::{Dir, PipeId, PipePlace};
+use verbatim_recording::line::Recorded;
 use verbatim_windows_calls::api::route::Route;
 
 use super::World;
@@ -30,22 +31,32 @@ impl World {
     }
 
     /// Holds the utterance `id`, said now, whose hand-off writes `content`,
-    /// against its thread's next line, and says whether that is an utterance's.
+    /// against its thread's next line, and says that line's number, if it is an utterance's.
     /// Its words are compared with the recording's at the end.
-    pub fn says(&mut self, id: u64, content: &serde_json::Value) -> bool {
+    pub fn says(&mut self, id: u64, content: &serde_json::Value) -> Option<NonZeroU64> {
         let lack = || Lack::Said(content.clone());
         let read = |text: &str| serde_json::from_str(text).unwrap_or(serde_json::Value::Null);
-        let Some((_, recorded)) = self.asks(|cursor| cursor.hand(Route::ToSpeech, lack, read))
-        else {
-            return false;
-        };
+        let (number, recorded) = self.asks(|cursor| cursor.hand(Route::ToSpeech, lack, read))?;
         let said = recorded.pointer(SPOKEN);
         if said.and_then(serde_json::Value::as_u64) != Some(id) {
             self.differs(format_args!(
                 "Core said {content}, where its hand-off to speech was {recorded}"
             ));
         }
-        true
+        Some(number)
+    }
+
+    /// Holds the `speech` line `made`, made now, against its thread's next line.
+    pub fn observed(&mut self, made: &Recorded) {
+        let item = made.item.text();
+        let other = |recorded: &str| (!same(item, recorded)).then(|| recorded.to_owned());
+        let other = self.asks(|cursor| cursor.speech(made, other));
+        if let Some(recorded) = other.flatten() {
+            let what = &made.what;
+            self.differs(format_args!(
+                "speech's line {what:?} differs: replayed {item}, recorded {recorded}"
+            ));
+        }
     }
 
     /// Holds the message of Core's at `at`, made now, against its thread's next

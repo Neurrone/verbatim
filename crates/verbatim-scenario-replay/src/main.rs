@@ -451,8 +451,15 @@ fn dump_replayed(name: &str, folder: &Path, asks: Asks) -> bool {
             let failures = failures(&dump, asks);
             if let Ok(listed) = &dump.checked.outcome {
                 print!("{} utterances", listed.utterances);
-                if let Some(Restores { core, readers }) = listed.restores {
-                    print!(", Core restored {core} times and the readers {readers}");
+                if let Some(Restores {
+                    core,
+                    speech,
+                    readers,
+                }) = listed.restores
+                {
+                    print!(
+                        ", Core restored {core} times, speech {speech} and the readers {readers}"
+                    );
                 }
                 println!();
             }
@@ -826,6 +833,7 @@ mod tests {
                     utterances: 4,
                     restores: Some(Restores {
                         core: 3,
+                        speech: 2,
                         readers: 1,
                     }),
                 }),

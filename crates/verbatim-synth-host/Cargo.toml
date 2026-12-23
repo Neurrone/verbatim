@@ -26,6 +26,7 @@ verbatim-core-rewrite.workspace = true
 verbatim-core-shell.workspace = true
 verbatim-control.workspace = true
 verbatim-protocol.workspace = true
+verbatim-scenario-replay.workspace = true
 windows.workspace = true
 
 [lints]

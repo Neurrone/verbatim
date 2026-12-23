@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{Reducer, ToChild};
@@ -19,16 +20,18 @@ use verbatim_recording::ids::{LogId, PipePlace, ThreadNo};
 use verbatim_recording::line::{CoreStop, Kind, Over, Take};
 use verbatim_recording::threads;
 use verbatim_speech::Renderer;
+use verbatim_speech::reducer::ToSpeech;
 use verbatim_windows_calls::api::{Missed, Replayed, ReplayedTurns, Turn, Untaken};
 use verbatim_windows_calls::object::ObjectId;
 
 use crate::caught::catching;
 use crate::keys::{Hook, Keys};
+use crate::speech::FromSpeech;
 use crate::world::{CatchLine, Turns, World};
 use breaking::Breaking;
 use finished::Finished;
 use read_back::Waking;
-pub(crate) use read_back::awaits_idle;
+pub(crate) use read_back::{Item, Line, awaits_idle};
 use replaying::Replaying;
 pub use started::{Started, core_start, started};
 
@@ -196,6 +199,7 @@ impl Core {
                 renderer,
                 recording: Recording::Off,
                 outbox: Vec::new(),
+                to_speech: Vec::new(),
                 spoken: Vec::new(),
                 decisions: Vec::new(),
                 finished: Finished::new(),
@@ -246,6 +250,12 @@ impl Core {
         self.shell.outbox.drain(..)
     }
 
+    /// What Core gave speech since the last call, each by the number of its
+    /// `send`'s line.
+    pub fn to_speech(&mut self) -> std::vec::Drain<'_, (NonZeroU64, ToSpeech)> {
+        self.shell.to_speech.drain(..)
+    }
+
     /// The answers Core gave the control plane since the last call, in
     /// order.
     pub fn answered(&mut self) -> Vec<String> {
@@ -260,8 +270,14 @@ impl Core {
 
     /// Runs the turn Core's thread's line at `place` begins: a key the hook
     /// decided, or a `take`, given what the replayed readers wrote to Core's
-    /// pipes, by the place of each message's `receive`.
-    pub fn woken(&mut self, place: usize, received: &mut BTreeMap<usize, (PipePlace, FromChild)>) {
+    /// pipes, by the place of each message's `receive`, and what the replayed
+    /// speech told it, `told`, by the number of its `send`'s line.
+    pub fn woken(
+        &mut self,
+        place: usize,
+        received: &mut BTreeMap<usize, (PipePlace, FromChild)>,
+        told: &mut FromSpeech,
+    ) {
         let line = self.shell.line(place);
         // From a later root part, the hook is not run again. A key's record is no
         // turn of its thread's.
@@ -292,15 +308,19 @@ impl Core {
                     (None, _) => self.turn(Untaken::items([])),
                 }
             }
+            Some(Kind::Take(Take::Line(number)))
+                if matches!(self.state, State::Running(_))
+                    && let Some(told) = told.remove(&number) =>
+            {
+                self.turn(Untaken::items([told.map(Waking::Item)]));
+            }
             Some(Kind::Take(take)) => {
                 let message = match &take {
-                    Take::Line(number) => self
-                        .shell
-                        .world
-                        .borrow()
-                        .numbered(*number)
-                        .and_then(|(sent, _)| received.remove(&sent))
-                        .map(|(_, message)| message),
+                    Take::Line(number) => {
+                        let sent = self.shell.sent(*number);
+                        sent.and_then(|sent| received.remove(&sent))
+                            .map(|(_, message)| message)
+                    }
                     Take::Key { .. } | Take::Off { .. } | Take::Timer { .. } => None,
                 };
                 self.take(&take, message);

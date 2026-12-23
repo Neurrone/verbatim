@@ -25,7 +25,7 @@ use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
-use verbatim_recording::line::Kind;
+use verbatim_recording::line::{Kind, Sent};
 use verbatim_speech::reducer::{Say, ToSpeech};
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::route::Route;
@@ -41,6 +41,7 @@ use super::finished::Finished;
 use super::read_back::Line;
 use super::{Spoken, Stopped, number};
 use crate::keys::Hook;
+use crate::recording::Role;
 use crate::world::{Turns, World};
 
 /// Core's shell in the replay: what it applies, read back from the
@@ -75,6 +76,9 @@ pub(super) struct Replaying {
     /// The messages Core wrote to its children, each at its place, for
     /// the scheduler to deliver.
     pub(super) outbox: Vec<(PipePlace, ToChild)>,
+    /// What Core gave speech, each by the number of its `send`'s line, for the
+    /// scheduler to give speech's thread at its `take`.
+    pub(super) to_speech: Vec<(NonZeroU64, ToSpeech)>,
     /// What Core said, stopped and dropped, in order, each with the
     /// number of the line its turn began at.
     pub(super) spoken: Vec<(u64, Spoken)>,
@@ -162,6 +166,19 @@ impl Replaying {
         crate::recording::hand_of(kind).map(str::to_owned)
     }
 
+    /// The place of the line numbered `number`, whose hand-off or message Core
+    /// takes now. One that speech's replayed thread did not make is listed.
+    pub(super) fn sent(&self, number: NonZeroU64) -> Option<usize> {
+        let mut world = self.world.borrow_mut();
+        let (place, kind) = world.numbered(number)?;
+        let told =
+            matches!(kind, Kind::Send(Sent::Hand { route, .. }) if *route == Route::SpeechToCore);
+        if told && world.role_at(place) == Some(Role::Speech) {
+            world.unmade(place);
+        }
+        Some(place)
+    }
+
     /// Holds the child of `generation`, just launched, whose log is `log`.
     pub(super) fn launched(&mut self, generation: PeerGeneration, log: LogId) {
         let pipe = ToChildPipe::from_next(log, NonZeroU32::MIN);
@@ -174,11 +191,12 @@ impl Replaying {
 
     /// Core's command to speech, made now, held against its thread's next line.
     /// Its content is written by the type the live shell posts.
-    fn handed(&self, command: &ToSpeech) {
-        match serde_json::to_value(command) {
+    fn handed(&mut self, command: ToSpeech) {
+        match serde_json::to_value(&command) {
             Ok(content) => {
                 let mut world = self.world.borrow_mut();
-                let _ = world.match_send(Route::ToSpeech, &content.to_string());
+                let sent = world.match_send(Route::ToSpeech, &content.to_string());
+                self.to_speech.extend(sent.map(|sent| (sent, command)));
             }
             Err(error) => self.wrong(format_args!("a speech command: {error}")),
         }
@@ -347,9 +365,12 @@ impl Outside for Replaying {
     /// what its latency is measured from.
     fn say(&mut self, said: Say, _: &impl Hands) -> Judged {
         let id = said.handed.id().0;
-        match serde_json::to_value(ToSpeech::Say(Box::new(said))) {
+        let said = ToSpeech::Say(Box::new(said));
+        match serde_json::to_value(&said) {
             Ok(content) => {
-                if self.world.borrow_mut().says(id, &content) {
+                let sent = self.world.borrow_mut().says(id, &content);
+                if let Some(sent) = sent {
+                    self.to_speech.push((sent, said));
                     self.spoken.push((self.at, Spoken::Say(id, content)));
                 }
             }
@@ -359,7 +380,7 @@ impl Outside for Replaying {
     }
 
     fn stop_speech(&mut self, _: &impl Hands) -> Judged {
-        self.handed(&ToSpeech::StopAllSpeech);
+        self.handed(ToSpeech::StopAllSpeech);
         self.spoken.push((self.at, Spoken::StopAll));
         Judged::Here
     }
@@ -370,7 +391,7 @@ impl Outside for Replaying {
         synthesizers: Vec<Wanted>,
         _: &impl Hands,
     ) -> Judged {
-        self.handed(&ToSpeech::ApplySpeech {
+        self.handed(ToSpeech::ApplySpeech {
             request,
             synthesizers,
         });
@@ -379,7 +400,7 @@ impl Outside for Replaying {
 
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) -> Judged {
         let dropped: Vec<u64> = ids.iter().map(|each| each.0).collect();
-        self.handed(&ToSpeech::DropStaleSpeech(ids));
+        self.handed(ToSpeech::DropStaleSpeech(ids));
         self.spoken.push((self.at, Spoken::DropStale(dropped)));
         Judged::Here
     }

@@ -21,6 +21,7 @@
 //! - `recording` is whether Core records, one value for the live shell and the replay, and what each request, answer and saved rest about it comes to.
 //! - `serve::Shell`, which the loop runs, is sealed and has one implementation, over `Outside`, so neither side can take an item or apply an effect by rules of its own.
 //! - `serve` steps `Input::Time` at the start and, for each wait, when the reducer's due has passed; after each step it hands the reducer's view for the keyboard hook to the shell, which publishes one the hook does not have, then applies the step's effects in order, so a key sent or released by an effect is decided by the view of the step that made it. An effect's inline result is stepped after the whole list.
+//! - `speech` is what speech's thread does with each input, by the same split: one step of the speech reducer, then what it gives, each written before `speech::Outside` carries it out. The replay's carries out nothing.
 //! - `table` is each launched child's lifecycle, its pipe open, closed or its exit taken, kept by one type live and replayed, so that an exit is taken only of a closing child on both sides.
 //! - `Windows` is the reads Core's thread makes of windows inline, at the moment the reducer asks; each is a local call that sends no application a message. Its `Miss` is `Infallible` for the live shell and the replay's `Missed`, which stops the replayed Core there, never a default that looks valid.
 //! - `work` names each kind of inline work, so a new kind fails to compile until the shell answers it.
@@ -48,6 +49,7 @@ pub mod items;
 pub mod outside;
 pub mod recording;
 pub mod serve;
+pub mod speech;
 pub mod start;
 pub mod table;
 

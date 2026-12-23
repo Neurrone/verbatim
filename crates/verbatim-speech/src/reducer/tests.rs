@@ -156,7 +156,7 @@ impl Bench {
             }
         }
         let saved = self.reducer.save().expect("saved");
-        self.reducer = SpeechReducer::restore(&saved).expect("restored");
+        self.reducer = SpeechReducer::restore(saved.text()).expect("restored");
         assert_eq!(self.reducer.save().expect("saved"), saved);
         self.all.extend(effects.iter().cloned());
         effects

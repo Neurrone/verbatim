@@ -75,6 +75,8 @@ pub enum Lack {
     Due(u64),
     /// A hand-off of this content.
     HandOff(serde_json::Value),
+    /// A line of speech's, by what it says happened and its content.
+    Speech(String, String),
     /// A message at this place on its pipe.
     Message(PipePlace),
     /// An utterance Core said, as its hand-off writes it.
@@ -94,6 +96,7 @@ impl Display for Lack {
             Self::Clock => f.write_str("a clock read"),
             Self::Due(due) => write!(f, "the step of a due at {due}"),
             Self::HandOff(content) => write!(f, "a hand-off, {content}"),
+            Self::Speech(what, item) => write!(f, "speech's line {what:?}, {item}"),
             Self::Message(at) => write!(
                 f,
                 "a message at place {} on {}'s pipe",

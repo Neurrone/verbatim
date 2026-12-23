@@ -31,7 +31,8 @@ pub enum Route {
     /// What any other thread posts Core's inbox from outside a turn: a
     /// launch's answer, an exit, a control request, a pipe's end, a defect.
     CoreInbox,
-    /// Speech's word to Core of its progress.
+    /// Speech's word to Core of its progress, and Core's shell's own in its
+    /// place where speech's port refused what Core asked.
     SpeechToCore,
     /// A launch Core asks its launcher for, which no line takes: its answer is
     /// an item of Core's inbox.
@@ -81,8 +82,8 @@ pub enum Route {
 
 impl Route {
     /// Whether an item on it is posted from outside its thread's turns, by
-    /// something only the live run meets: Windows, another thread, the log's
-    /// callback or speech. The replay makes none of these, whichever thread
+    /// something only the live run meets: Windows, another thread or the log's
+    /// callback. The replay makes none of these, whichever thread
     /// posts one, and takes each from its line. Any other is a turn's or a
     /// callback's own, which the replay makes and holds against its line.
     #[must_use]
@@ -91,11 +92,11 @@ impl Route {
             Self::CoreStart
             | Self::HookToCore
             | Self::CoreInbox
-            | Self::SpeechToCore
             | Self::SpeechInbox
             | Self::UnstartedWorker
             | Self::ReaderRecording => true,
-            Self::CoreToReader
+            Self::SpeechToCore
+            | Self::CoreToReader
             | Self::ReaderToCore
             | Self::CoreToLauncher
             | Self::CoreEndsChild

@@ -101,6 +101,30 @@ fn a_root_part_is_usable_only_with_every_line_after_it_held() {
     );
 }
 
+/// A take that a thread made before its own part, of what the log lacks, bars
+/// no start at that part's root part, but one made after it does.
+#[test]
+fn a_take_before_its_threads_own_part_needs_no_content() {
+    for before in [true, false] {
+        let memory = windowed();
+        let recorder = memory.recorder;
+        let handed = recorder.send(Route::ToSpeech, "an item");
+        let root = named_root_part(recorder, vec![PartName::Speech]);
+        let state = Json::of(&1).unwrap();
+        if before {
+            let _ = recorder.take(handed);
+            recorder.part(PartName::Speech, root, state).unwrap();
+        } else {
+            recorder.part(PartName::Speech, root, state).unwrap();
+            let _ = recorder.take(handed);
+        }
+        let mut log = memory.log().unwrap();
+        let send = number(&log, |kind| matches!(kind, Kind::Send(_)));
+        log.lines.retain(|line| line.n != send);
+        assert_eq!(usable(&log, root).is_ok(), before);
+    }
+}
+
 /// The log's header and lines as the recorder wrote them.
 fn written(memory: &Memory) -> (crate::line::Header, Vec<Line>) {
     let bytes = memory.bytes();

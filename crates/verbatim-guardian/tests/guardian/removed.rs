@@ -10,16 +10,15 @@ use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use serde_json::Value;
+use verbatim_core_shell_logic::speech::is_shells;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     End, Exit, Kind, Line, Origin, Over, Part as Saved, Sent, StopWhy, Take, Unwritten,
 };
 use verbatim_recording::load::{Ending, Folder, Log, Numbered, load_sealed_log, start_points};
 use verbatim_scenario_replay::parts::{Part, split};
-use verbatim_scenario_replay::recording::{Process, Role, hand_of};
+use verbatim_scenario_replay::recording::{Process, Role};
 use verbatim_scenario_replay::report::{Verdict, verdict};
-use verbatim_scenario_replay::world::SPOKEN;
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
 /// A line of a log, by its place, for [`MAY_GO`].
@@ -92,27 +91,11 @@ impl Of<'_> {
         })
     }
 
-    /// Whether it ends an utterance after which another is heard, but for one that a log
-    /// begun in mid-run has nobody say: what was said before it began is known to no
-    /// replay.
-    fn ends_before_another(&self) -> bool {
-        let Kind::Speech(end) = self.kind() else {
-            return false;
-        };
-        let started = |line: &Numbered| {
-            line.n > self.numbered().n
-                && matches!(&line.line.kind, Kind::Speech(speech) if speech.what == "start")
-        };
-        let value = |text: &str| serde_json::from_str::<Value>(text).unwrap_or_default();
-        let utterance = value(end.item.text())["utterance"].clone();
-        let says = |line: &Numbered| {
-            hand_of(&line.line.kind)
-                .is_some_and(|hand| value(hand).pointer(SPOKEN) == Some(&utterance))
-        };
-        let mut before = self.log.lines[..self.place].iter();
-        matches!(end.what.as_str(), "end" | "cut" | "failed")
-            && (self.log.lacks.is_none() || before.any(says))
-            && self.log.lines.iter().any(started)
+    /// Whether it is a `speech` line that the reducer's replay does not make: a
+    /// host's process started or ended, or a sound that was not played.
+    fn is_not_the_reducers(&self) -> bool {
+        matches!(self.kind(), Kind::Speech(line)
+            if ["host_started", "host_ended"].contains(&&*line.what) || is_shells(line))
     }
 
     /// Whether it takes the last hand-off taken of those its sender made on one
@@ -164,12 +147,13 @@ const MAY_GO: [(&str, Is); 12] = [
         matches!(of.kind(), Kind::Copy(_) | Kind::Release(_))
     }),
     (
-        "speech's, audio's and the guardian's own, but an utterance's end or a sound",
+        "audio's and the guardian's own, a host's process and a sound not played",
         |of| {
-            let guards = matches!(of.kind(), Kind::Generation(_) | Kind::Exit(_));
-            let speaks = matches!(of.kind(), Kind::Speech(_) | Kind::Device(_) | Kind::Pass(_));
-            let sounds = matches!(of.kind(), Kind::Speech(speech) if speech.what == "sound");
-            guards || speaks && !sounds && !of.ends_before_another()
+            let others = matches!(
+                of.kind(),
+                Kind::Generation(_) | Kind::Exit(_) | Kind::Device(_) | Kind::Pass(_)
+            );
+            others || of.is_not_the_reducers()
         },
     ),
     ("the end of a loop that its channel's close ends", |of| {

@@ -1,8 +1,8 @@
 //! The checks of Core's and the readers' checkpoints over a real run
 //! (`docs/design/trace.md`, "5. Load and replay"), each a test's:
 //!
-//! - The checkpoint check: replayed with Core and each reader's root
-//!   restored from their own saved forms at each quiet turn, the recording
+//! - The checkpoint check: replayed with Core, speech's thread and each
+//!   reader's root restored from their own saved forms at each quiet turn, the recording
 //!   must say, answer and be judged, its notes among it, as it is replayed
 //!   plainly, which also shows that a replay is repeatable. A worker and
 //!   the registrations are restored only at a reader's start point: the
@@ -42,12 +42,14 @@ use crate::reader::reads_back;
 use crate::recording::{Process, Unloaded, hand_of, reader_role};
 use crate::{Again, Options, ReadersFrom, Replayed, replay_with};
 
-/// How many times the checkpoint check restored Core and the readers'
-/// roots.
+/// How many times the checkpoint check restored Core, speech's thread and the
+/// readers' roots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Restores {
     /// Core's.
     pub core: usize,
+    /// Speech's thread's.
+    pub speech: usize,
     /// The readers' roots'.
     pub readers: usize,
 }
@@ -249,6 +251,7 @@ fn restored_alike(plain: &Replayed, restored: &Replayed) -> Result<Restores, Str
     }
     Ok(Restores {
         core: restored.restored,
+        speech: restored.speech_restored,
         readers: restored.readers_restored,
     })
 }
@@ -470,6 +473,7 @@ mod tests {
             judge: Judge::default(),
             answered: Vec::new(),
             restored: 1,
+            speech_restored: 0,
             readers_restored: 0,
             readers_from_recorded: 0,
         }
@@ -482,6 +486,7 @@ mod tests {
     fn a_restored_replay_that_differs_from_the_plain_one_in_anything_fails() {
         let restores = Restores {
             core: 1,
+            speech: 0,
             readers: 0,
         };
         assert_eq!(restored_alike(&replayed(), &replayed()), Ok(restores));

@@ -10,6 +10,8 @@
 use std::fmt;
 use std::sync::mpsc::Sender;
 
+use verbatim_windows_calls::json::Json;
+
 use super::handing::HandedOn;
 use super::utterance::Traced;
 use super::{SpeechReducer, State};
@@ -33,8 +35,8 @@ impl SpeechReducer {
     /// # Errors
     ///
     /// [`Unsaved`], where its state has no JSON.
-    pub fn save(&self) -> Result<String, Unsaved> {
-        serde_json::to_string(&self.state).map_err(Unsaved)
+    pub fn save(&self) -> Result<Json, Unsaved> {
+        Json::of(&self.state).map_err(Unsaved)
     }
 
     /// The reducer saved as `saved`, its sounds without samples.

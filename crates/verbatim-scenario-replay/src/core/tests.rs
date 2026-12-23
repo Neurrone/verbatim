@@ -87,7 +87,8 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         matches!(misses.as_slice(), [open] if open.contains("Open")),
         "{misses:?}"
     );
-    core.woken(take, &mut std::collections::BTreeMap::new());
+    let (mut received, mut told) = Default::default();
+    core.woken(take, &mut received, &mut told);
     assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
     assert!(core.reducer().is_none());
     let judge = judge.borrow();

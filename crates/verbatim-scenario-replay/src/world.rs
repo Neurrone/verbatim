@@ -48,8 +48,8 @@ pub struct World {
     /// The place of the process's start point: the replay makes nothing
     /// recorded before it, which its restored state holds.
     start: usize,
-    /// The start of each thread of a reader's that does not start at the
-    /// process's start point: its root's, its workers' and its registration
+    /// The start of each thread that does not start at the process's start
+    /// point: speech's, or a reader's root's, its workers' and its registration
     /// thread's.
     starts: BTreeMap<ThreadNo, ThreadStart>,
 }
@@ -246,6 +246,13 @@ impl World {
         self.start = place;
         self.starts = starts;
         self.cursors.clear();
+    }
+
+    /// Starts `thread` at the line at `place`, its part's, and the others where
+    /// they do.
+    pub fn start_thread(&mut self, thread: ThreadNo, place: usize) {
+        self.starts.insert(thread, ThreadStart::At(place));
+        self.cursors.remove(&thread);
     }
 
     /// Starts each worker with no part of its restored root's by the number of the

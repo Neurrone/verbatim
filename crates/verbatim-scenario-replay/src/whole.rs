@@ -271,7 +271,11 @@ mod tests {
                     departures: Vec::new(),
                     notes: Vec::new(),
                     utterances,
-                    restores: Some(Restores { core, readers: 1 }),
+                    restores: Some(Restores {
+                        core,
+                        speech: 1,
+                        readers: 1,
+                    }),
                 }),
             },
             passed_over: Vec::new(),

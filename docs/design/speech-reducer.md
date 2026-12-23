@@ -277,13 +277,14 @@ Each input is opened by the thread's `Turns` alone, whose `take` line's time is 
 - **The replay runs the reducer's own code** over these takes, and its Core's: `SpeechToCore` stops being a route from outside, so Core takes the replayed reducer's marks and endings. Each thing it hands on is held against its thread's next line; a difference is a departure.
 - **Samples are opaque.** The reducer decides on a chunk's format, count and quiet frames only. Its shell converts and pushes; the replay's lane keeps nothing.
 - **The audio thread is not run.** Its events are its takes. One that names a generation or a `Room` the replayed reducer never gave is a miss.
-- **`commands.rs`** (`crates/verbatim-scenario-replay/src/`) keeps the whole-run checks that no replayed code makes: an utterance that never ended though a later one was heard, one heard that no host was given, and an event's sound with no line that it was played. Its comparisons of commands, order and endings go, since the replay makes those again.
+- **`commands.rs`** (`crates/verbatim-scenario-replay/src/`) keeps the whole-run checks that no replayed code makes: an utterance that never ended though a later one was heard, one heard that no host was given, and an event's sound with no line that it was played. The replay makes the rest again: the commands, their order and the endings.
+- **What a replay does not check**: a host's process started or ended and a sound not played, which only the shells know; the place of `Quitting`, which a thread beside Core's posts and speech takes as recorded; and, from a root part of Core's, what speech's thread did before its own part.
 - The line format's `VERSION` is 2. No older recording is read.
 
 ## Types
 
 ```rust
-struct SpeechReducer { queue: VecDeque<Utterance>, handed: VecDeque<Handed>, pause: Pause, lowest: OutputGeneration, dropped: Option<Range<OutputGeneration>>, next: OutputGeneration, unreturned: Unreturned, latest_key: Option<KeySeq>, synth: Synth, ending: BTreeMap<HostNumber, Ending>, latency: Records, ends: Receiver<Traced>, _not_send: NotSend }
+struct SpeechReducer { queue: VecDeque<Utterance>, handed: VecDeque<Handed>, pause: Pause, lowest: OutputGeneration, dropped: Option<Range<OutputGeneration>>, next: OutputGeneration, unreturned: Unreturned, latest_key: Option<KeySeq>, synth: Synth, ending: BTreeMap<HostNumber, Ending>, next_host: HostNumber, latency: Records, ends: Receiver<Traced>, _not_send: NotSend }
 struct Utterance { end: UtteranceEnd, language: Option<String>, items: Vec<SpeechItem>, from: Place, started: Started, handed_back: HandedBack }
 struct Handed { utterance: Utterance, parts: NonEmpty<Part>, rest: Option<Place> }
 struct Part { generation: OutputGeneration, from: Place }

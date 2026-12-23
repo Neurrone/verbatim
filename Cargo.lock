@@ -2173,6 +2173,7 @@ dependencies = [
  "verbatim-process",
  "verbatim-protocol",
  "verbatim-recording",
+ "verbatim-scenario-replay",
  "verbatim-speech",
  "verbatim-test-console",
  "verbatim-test-log",
@@ -2269,6 +2270,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "verbatim-control",
+ "verbatim-core-shell-logic",
  "verbatim-i18n",
  "verbatim-log",
  "verbatim-model",
@@ -2677,6 +2679,7 @@ dependencies = [
  "verbatim-process",
  "verbatim-protocol",
  "verbatim-recording",
+ "verbatim-scenario-replay",
  "verbatim-speech",
  "verbatim-synth-espeak",
  "verbatim-synth-onecore",

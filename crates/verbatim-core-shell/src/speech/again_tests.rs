@@ -1,165 +1,40 @@
-//! A recording holds every input of the speech reducer: over the lines of a real
-//! run of speech's thread, with eSpeak NG's real host and the mixer, a second
-//! reducer is given each input its thread took, at its line's time, and writes
-//! the lines the first did. A recording broken by hand is told.
+//! The replay of speech's thread over the recording of a real run of it, with
+//! eSpeak NG's real host and the mixer, from its start and from a checkpoint in
+//! the middle; and each way that recording can be broken, which the replay tells.
 
-use verbatim_recording::line::{Checkpoint, Json, Kind, Origin, Part, PartName, Sent, Take};
-use verbatim_recording::recorder::HandOff as _;
+use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName, Sent, Take};
+use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::carrier::HookStamp;
 use verbatim_recording::recorder::route::Route;
-use verbatim_recording::threads::SPEECH;
-use verbatim_speech::reducer::{Effect, Input, SpeechReducer};
+use verbatim_scenario_replay::judge::Judge;
+use verbatim_scenario_replay::speech::{Alone, replay_alone};
 
 use super::*;
 
-/// A line of speech's thread, or one its takes name.
-#[derive(Clone)]
-struct At {
-    n: u64,
-    speechs: bool,
-    t: u64,
-    kind: Kind,
-}
-
-/// What a hand-off or an observation says, but an input's own line and what
-/// speech's shell alone tells: a sound outside an utterance that was not
-/// played.
-fn output(kind: &Kind) -> Option<String> {
-    match kind {
-        Kind::Send(Sent::Hand { route, item }) if *route != Route::SpeechInbox => {
-            Some(format!("{route:?} {}", item.text()))
-        }
-        Kind::Speech(speech) if !speech.item.text().contains("SoundUnplayed") => {
-            Some(format!("{} {}", speech.what, speech.item.text()))
-        }
-        _ => None,
-    }
-}
-
-/// Each line of `memory`, its speech thread's marked.
-fn lines(memory: &Memory) -> Vec<At> {
-    let log = memory.log().expect("the loader takes it");
-    let threads = log.lines.iter().find_map(|line| match &line.line.kind {
-        Kind::Thread(start) if start.name.as_deref() == Some(SPEECH) => Some(line.line.th),
-        _ => None,
-    });
-    let speech: Origin = threads.expect("speech's thread wrote");
-    assert_ne!(speech, Origin::Finalizer);
-    let line = |line: &verbatim_recording::load::Numbered| At {
-        n: line.n.get(),
-        speechs: line.line.th == speech,
-        t: line.line.t,
-        kind: line.line.kind.clone(),
-    };
-    log.lines.iter().map(line).collect()
-}
-
-/// The input `take` is of, read back from what the log holds.
-fn input(take: &Take, lines: &[At]) -> Result<Input, String> {
-    let item = match take {
-        Take::Timer { .. } => return Ok(Input::Timer),
-        Take::Key { item, .. } | Take::Off { item } => item,
-        Take::Line(sent) => {
-            let sent = lines.iter().find(|line| line.n == sent.get());
-            match sent.map(|line| &line.kind) {
-                Some(Kind::Send(Sent::Hand { item, .. })) => item,
-                other => return Err(format!("a take of {other:?}")),
-            }
-        }
-    };
-    let item = serde_json::from_str(item.text());
-    item.map(Input::Item).map_err(|error| error.to_string())
-}
-
-/// Gives a reducer each input speech's thread took, from its last checkpoint
-/// where `middle`, else from its start, and holds what it hands on against the
-/// thread's lines: how many inputs it was given. The last input is left out,
-/// since the log may end within its turn.
-fn again(lines: &[At], middle: bool) -> Result<usize, String> {
-    let part = |line: &At| match &line.kind {
+/// The replay of `log`, from its last root part where `middle`.
+fn again(log: Log, middle: bool) -> Alone {
+    let root = |line: &Numbered| match &line.line.kind {
         Kind::Checkpoint(Checkpoint {
-            part: Part::Speech { state, .. },
+            part: Part::Speech { root, .. },
             ..
-        }) => Some(state.text().to_owned()),
+        }) => Some(*root),
         _ => None,
     };
-    let from = lines.iter().rposition(|line| part(line).is_some());
-    let (from, mut reducer) = match from.filter(|_| middle) {
-        Some(from) => {
-            let saved = part(&lines[from]).expect("a part");
-            let reducer = SpeechReducer::restore(&saved).map_err(|error| error.to_string())?;
-            (from, reducer)
-        }
-        None => (0, SpeechReducer::new()),
-    };
-    let own = lines[from..].iter().filter(|line| line.speechs);
-    let mut turns = 0;
-    let mut recorded = Vec::new();
-    let mut open: Option<(Input, u64)> = None;
-    for line in own {
-        if let Kind::Take(take) = &line.kind {
-            if let Some((input, t)) = open.take() {
-                turns += 1;
-                told(&mut reducer, input, t, &mut recorded)?;
-            }
-            open = Some((input(take, lines)?, line.t));
-        } else {
-            recorded.extend(output(&line.kind));
-        }
-    }
-    Ok(turns)
+    let from = log.lines.iter().rev().find_map(root);
+    let from = middle.then(|| from.expect("a part of speech's"));
+    replay_alone(log, from).expect("speech's thread wrote")
 }
 
-/// Steps `reducer` with `input` at `t`: what it hands on, written as speech's
-/// thread writes it, is what `recorded` holds, which it empties.
-fn told(
-    reducer: &mut SpeechReducer,
-    input: Input,
-    t: u64,
-    recorded: &mut Vec<String>,
-) -> Result<(), String> {
-    let what = format!("{input:?}");
-    let memory = memory();
-    let (by, noted) = (
-        Carrier::<carrier::Inbox>::of(memory.recorder),
-        Noted::default(),
-    );
-    let to = Lines(Carrier::of(memory.recorder));
-    for effect in reducer.step(input, Time(t)) {
-        if let Some(carried) = effect.carried() {
-            assert_ne!(carried.route(), Route::SpeechInbox);
-            let _ = by.send(carried);
-        }
-        match effect {
-            Effect::Core(told) => to.core(told, &by, &noted),
-            Effect::Plane(told) => to.plane(told, &noted),
-            Effect::Host(..)
-            | Effect::ReadOn(_)
-            | Effect::Hosts(_)
-            | Effect::Lane(_)
-            | Effect::Control(_)
-            | Effect::Told(_) => {}
-        }
-    }
-    let log = memory.log().map_err(|error| error.to_string())?;
-    let replayed: Vec<String> = (log.lines.iter())
-        .filter_map(|line| output(&line.line.kind))
-        .collect();
-    let recorded = std::mem::take(recorded);
-    if replayed == recorded {
-        Ok(())
-    } else {
-        Err(format!(
-            "at {t}, given {what}, it hands on {replayed:#?}, and the recording holds {recorded:#?}"
-        ))
-    }
+/// What each of `judge`'s misses and departures says.
+fn told(judge: &Judge) -> Vec<&String> {
+    judge.misses.iter().chain(&judge.departures).collect()
 }
 
 /// A run of speech that meets each kind of input but a refused launch: a host that
 /// cannot start, speech to its end, a checkpoint while a long text is spoken,
 /// a key's cut, what is said too late for it, a pause, stale speech, everything
 /// stopped, a host that ends and is started again, and an exit with its sound.
-fn run() -> Vec<At> {
+fn run() -> Log {
     let memory = memory();
     let mut rig = Rig::start(memory.recorder, None);
     let by = Carrier::<carrier::Inbox>::of(memory.recorder);
@@ -198,9 +73,23 @@ fn run() -> Vec<At> {
     let spoken = next();
     rig.speech.hand(say(spoken, &long), &by);
     started(spoken);
+    let fresh = |id, text: &str| {
+        let words = vec![UtteranceSegment::text(text)];
+        let handed = Renderer::builtin().say(id, words, (KeySeq::new(3), trace(18)));
+        ToSpeech::Say(Box::new(Say {
+            handed,
+            measured: None,
+        }))
+    };
+    // An end is told between Core's root part and speech's own.
     let root = memory.recorder.root_part(vec![PartName::Speech]);
-    rig.speech.checkpoint(root.expect("a root part"));
     hook(&rig, 2, ToSpeech::KeyPressed(KeySeq::new(2)));
+    ended(&mut rig);
+    let spoken = next();
+    rig.speech.hand(fresh(spoken, &long), &by);
+    started(spoken);
+    rig.speech.checkpoint(root.expect("a root part"));
+    hook(&rig, 3, ToSpeech::KeyPressed(KeySeq::new(3)));
     ended(&mut rig);
 
     let mut paused = say(next(), "paused");
@@ -210,19 +99,11 @@ fn run() -> Vec<At> {
     // A key's older than the one that cut ends it at once.
     rig.speech.hand(paused, &by);
     ended(&mut rig);
-    let fresh = |id, text: &str| {
-        let words = vec![UtteranceSegment::text(text)];
-        let handed = Renderer::builtin().say(id, words, (KeySeq::new(3), trace(18)));
-        ToSpeech::Say(Box::new(Say {
-            handed,
-            measured: None,
-        }))
-    };
     let spoken = next();
     rig.speech.hand(fresh(spoken, &long), &by);
     started(spoken);
-    hook(&rig, 3, ToSpeech::TogglePause);
     hook(&rig, 4, ToSpeech::TogglePause);
+    hook(&rig, 5, ToSpeech::TogglePause);
     let stale = next();
     rig.speech.hand(fresh(stale, "stale"), &by);
     rig.speech
@@ -241,19 +122,19 @@ fn run() -> Vec<At> {
     let sound = exits_by_sound(4_800).event(Earcon::Exit, TRACE, &by).sound;
     rig.speech.play(&sound.expect("a sound"));
     assert!(rig.speech.heard(crate::tests::instant() + BOUND));
-    lines(&memory)
+    memory.log().expect("the loader takes it")
 }
 
 /// Whether `line` hands on, on `route`, an item whose text holds `holds`.
-fn sends(line: &At, route: Route, holds: &str) -> bool {
-    matches!(&line.kind, Kind::Send(Sent::Hand { route: on, item })
+fn sends(line: &Numbered, route: Route, holds: &str) -> bool {
+    matches!(&line.line.kind, Kind::Send(Sent::Hand { route: on, item })
         if *on == route && item.text().contains(holds))
 }
 
 /// `line` with each `from` in its item's text made `to`.
-fn altered(line: &mut At, from: &str, to: &str) {
-    let Kind::Send(Sent::Hand { item, .. }) = &mut line.kind else {
-        panic!("no hand-off: {:?}", line.kind);
+fn altered(line: &mut Numbered, from: &str, to: &str) {
+    let Kind::Send(Sent::Hand { item, .. }) = &mut line.line.kind else {
+        panic!("no hand-off: {:?}", line.line.kind);
     };
     let text = item.text().replace(from, to);
     assert_ne!(text, item.text());
@@ -261,19 +142,23 @@ fn altered(line: &mut At, from: &str, to: &str) {
 }
 
 /// Which line a break is of.
-type Is = fn(&At) -> bool;
+type Is = fn(&Numbered) -> bool;
 
 /// What a break does to the lines, at that line's place.
-type Breaks = fn(&mut Vec<At>, usize);
+type Breaks = fn(&mut Vec<Numbered>, usize);
 
-/// A second reducer hands on what the first did, from the start and from the
-/// checkpoint in the middle; and each way a recording can be broken is told.
+/// The replay makes again all that speech's thread made, from its start and from
+/// the checkpoint in the middle; and each way the recording can be broken is told,
+/// by what stands beside it here.
 #[test]
-fn a_recording_holds_all_that_speech_took_and_handed_on() {
-    let lines = run();
-    let whole = again(&lines, false).unwrap_or_else(|differs| panic!("{differs}"));
-    let middle = again(&lines, true).unwrap_or_else(|differs| panic!("{differs}"));
-    assert!(0 < middle && middle < whole, "{middle} of {whole}");
+fn a_run_of_speech_replays_and_each_way_to_break_it_is_told() {
+    let log = run();
+    let whole = again(log.clone(), false);
+    assert_eq!(told(&whole.judge), Vec::<&String>::new());
+    let middle = again(log.clone(), true);
+    assert_eq!(told(&middle.judge), Vec::<&String>::new());
+    let (later, turns) = (middle.turns, whole.turns);
+    assert!(0 < later && later < turns, "{later} of {turns}");
     let kinds = [
         "Say",
         "ApplySpeech",
@@ -292,7 +177,7 @@ fn a_recording_holds_all_that_speech_took_and_handed_on() {
     for kind in kinds {
         let given = [Route::ToSpeech, Route::SpeechInbox];
         let mut sent = given.into_iter().flat_map(|route| {
-            let lines = lines.iter();
+            let lines = log.lines.iter();
             lines.filter(move |line| sends(line, route, kind))
         });
         assert!(sent.next().is_some(), "the run has no {kind}");
@@ -300,29 +185,24 @@ fn a_recording_holds_all_that_speech_took_and_handed_on() {
 
     let removed: Breaks = |lines, at| drop(lines.remove(at));
     let twice: Breaks = |lines, at| lines.insert(at, lines[at].clone());
-    let later: Breaks = |lines, at| lines[at].t += 1;
+    let later: Breaks = |lines, at| lines[at].line.t += 1;
+    let key: Is = |line| matches!(line.line.kind, Kind::Take(Take::Key { .. }));
     let speak: Is = |line| sends(line, Route::SpeechToHost, "Speak");
-    let ends: Is = |line| matches!(&line.kind, Kind::Speech(said) if said.what == "end");
-    let cases: [(&str, Is, Breaks); 12] = [
-        (
-            "a key's take is removed",
-            |line| matches!(line.kind, Kind::Take(Take::Key { .. })),
-            removed,
-        ),
-        (
-            "a key's time is changed",
-            |line| matches!(line.kind, Kind::Take(Take::Key { .. })),
-            later,
-        ),
+    let ends: Is = |line| matches!(&line.line.kind, Kind::Speech(said) if said.what == "end");
+    let cases: [(&str, Is, Breaks, &str); 12] = [
+        ("a key's take is removed", key, removed, "never used"),
+        ("a key's time is changed", key, later, "\"cut\" differs"),
         (
             "an answer is altered",
             |line| sends(line, Route::SpeechInbox, "\"Done\""),
             |lines, at| altered(&mut lines[at], "\"Done\":", "\"Done\":9"),
+            "a hand-off",
         ),
         (
             "what the audio thread did is altered",
             |line| sends(line, Route::SpeechInbox, "Finished"),
             |lines, at| altered(&mut lines[at], "\"at\":", "\"at\":1"),
+            "differs",
         ),
         (
             "what Core said is altered",
@@ -334,34 +214,77 @@ fn a_recording_holds_all_that_speech_took_and_handed_on() {
                     "{\"Text\":\"other\"}",
                 );
             },
+            "a hand-off on SpeechToHost differs",
         ),
-        ("a piece is lost", speak, removed),
-        ("a piece is given twice", speak, twice),
+        ("a piece is lost", speak, removed, "Speak"),
+        ("a piece is given twice", speak, twice, "never used"),
         (
             "a piece is altered",
             |line| sends(line, Route::SpeechToHost, "hello"),
             |lines, at| altered(&mut lines[at], "hello", "other"),
+            "a hand-off on SpeechToHost differs",
         ),
         (
             "a cut is not carried out",
             |line| sends(line, Route::SpeechToAudio, "Lowest"),
             removed,
+            "Lowest",
         ),
-        ("an end is told twice", ends, twice),
+        ("an end is told twice", ends, twice, "\"end\""),
         (
             "Core is told of an end twice",
             |line| sends(line, Route::SpeechToCore, "Ended"),
             twice,
+            "Ended",
         ),
-        ("an end is not told", ends, removed),
+        ("an end is not told", ends, removed, "\"end\""),
     ];
-    for (what, is, breaks) in cases {
-        let mut lines = lines.clone();
-        let at = lines.iter().position(is);
-        breaks(
-            &mut lines,
-            at.unwrap_or_else(|| panic!("{what}: no such line")),
+    for (what, is, breaks, tells) in cases {
+        let mut log = log.clone();
+        let at = log.lines.iter().position(is);
+        let at = at.unwrap_or_else(|| panic!("{what}: no such line"));
+        breaks(&mut log.lines, at);
+        let judge = again(log, false).judge;
+        let told = told(&judge);
+        eprintln!("{what}: {:.300}", told.first().map_or("", |told| told));
+        assert!(
+            told.first().is_some_and(|told| told.contains(tells)),
+            "{what}: {told:?}"
         );
-        assert!(again(&lines, false).is_err(), "it is not told that {what}");
+    }
+}
+
+/// From a checkpoint, the replay makes all that speech's thread told Core after
+/// its own part and nothing it told before, even after Core's root part, which
+/// Core therefore takes from the recording.
+#[test]
+fn what_speech_told_core_on_either_side_of_its_part_has_one_source() {
+    let log = run();
+    let part = |line: &Numbered| match &line.line.kind {
+        Kind::Checkpoint(checkpoint) => Some(checkpoint.part.root().unwrap_or(line.n)),
+        _ => None,
+    };
+    let mut parts = log.lines.iter().filter(|line| part(line).is_some());
+    let (root, own) = (
+        parts.next().expect("Core's"),
+        parts.next().expect("its own"),
+    );
+    assert_eq!(part(own), Some(root.n));
+    let ends = log.lines.iter().filter(|line| {
+        matches!(&line.line.kind, Kind::Send(Sent::Hand { route, .. }) if *route == Route::SpeechToCore)
+    });
+    let (before, after): (Vec<_>, Vec<_>) = ends.map(|line| line.n).partition(|n| *n < own.n);
+    assert!(before.iter().any(|n| *n > root.n), "{before:?}");
+    assert!(!after.is_empty());
+    let whole: Vec<_> = before.iter().chain(&after).copied().collect();
+    assert_eq!(again(log.clone(), false).told, whole);
+    assert_eq!(again(log.clone(), true).told, after);
+
+    for (at, is_told) in [(before.last(), false), (after.first(), true)] {
+        let mut log = log.clone();
+        let line = log.lines.iter_mut().find(|line| Some(&line.n) == at);
+        altered(line.expect("a line"), "\"utterance\":", "\"utterance\":9");
+        let judge = again(log, true).judge;
+        assert_eq!(!told(&judge).is_empty(), is_told, "{judge:?}");
     }
 }

@@ -54,7 +54,7 @@ How each works is [Recording and replay](../../explanation/design/recording.md),
 - **`DumpRecorder` always makes an ordinary dump**, recording or not, since every process always has its ring. (2026-12-22)
 - **No zip**: a recording is a folder until the user-facing design. (Claude, 2026-12-09)
 - **Extension hosts** record into their own subfolder, with each module's bytes. (2026-12-09)
-- **The speech side and the mixer** are not re-run until the speech reducer makes them one; what Core hears of its speech is taken from the recording. (Claude, 2026-12-22)
+- **The speech reducer is re-run**, and the replayed Core hears of its speech from it. The synthesizers' hosts and the audio thread are not: what they told speech is taken from the recording, since a synthesizer's audio and a device's timing are nothing a replay can make again. (Claude, 2026-12-24)
 - **No compatibility for old recordings**: a format change ships a one-way converter run once over the corpus. (2026-12-09)
 
 ## Limits

@@ -5,6 +5,8 @@
 //! it names a `send` or `receive` line the log holds: a hand-off taken
 //! after the start point and not made again is delivered from that line,
 //! which may come before the start point ("Content before a start point").
+//! A take that its thread made before its own part is not asked for: the part
+//! holds what came of it, and no replay from that root part runs it.
 //! A reader's root part names the parts its workers and registration
 //! thread write after it (`Part::Root`'s `parts`): its checkpoint is whole,
 //! and usable, only once each named part is written after it and before
@@ -22,7 +24,7 @@ use super::blobs::named;
 use super::spans::is_lost;
 use super::{Log, Numbered, Piece};
 use crate::blob::Hash;
-use crate::line::{Kind, Part, PartName, Take, Typed};
+use crate::line::{Kind, Origin, Part, PartName, Take, Typed};
 
 /// Why a replay may not start at a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,8 +89,11 @@ pub(super) struct Starts {
     /// Each root part, with the parts it names that are not written yet, before
     /// the next one.
     roots: Vec<(NonZeroU64, Vec<PartName>)>,
-    /// Each line that no replay may start at or before, with why.
-    bars: Vec<(NonZeroU64, Unusable)>,
+    /// Each line that no replay may start at or before, with its thread and why.
+    bars: Vec<(NonZeroU64, Origin, Unusable)>,
+    /// Each part but a root part: the root part it is of, its own thread and its
+    /// line.
+    parts: Vec<(NonZeroU64, Origin, NonZeroU64)>,
     /// The blobs held.
     held: BTreeSet<Hash>,
     /// The calls not yet answered, whose answers may name blobs.
@@ -136,7 +141,7 @@ impl Starts {
         let held = named(&line.kind, &self.typed)
             .is_ok_and(|hashes| hashes.iter().all(|hash| self.held.contains(hash)));
         if !held {
-            self.bars.push((n, Unusable::Unheld(n)));
+            self.bars.push((n, line.th, Unusable::Unheld(n)));
         }
         if let Kind::Returned(returned) = &line.kind {
             self.typed.remove(&returned.call);
@@ -148,13 +153,14 @@ impl Starts {
             {
                 let written = checkpoint.part.name();
                 unwritten.retain(|part| Some(*part) != written);
+                self.parts.push((*root, line.th, n));
             }
         } else if let Kind::Take(Take::Line(stamp)) = &line.kind
             && is_lost(&self.missing, *stamp)
         {
             let stamp = *stamp;
             self.bars
-                .push((n, Unusable::UnheldContent { take: n, stamp }));
+                .push((n, line.th, Unusable::UnheldContent { take: n, stamp }));
         }
     }
 
@@ -165,8 +171,14 @@ impl Starts {
         if let Some(missing) = unwritten.first() {
             return Err(Unusable::PartMissing(*missing));
         }
-        let bar = self.bars.iter().find(|(at, _)| *at >= n);
-        bar.map_or(Ok(()), |(_, why)| Err(*why))
+        let in_its_part = |at: NonZeroU64, th: Origin| {
+            let mut parts = self.parts.iter();
+            parts.any(|(root, by, part)| *root == n && *by == th && at < *part)
+        };
+        let bar = self.bars.iter().find(|(at, th, why)| {
+            *at >= n && !(matches!(why, Unusable::UnheldContent { .. }) && in_its_part(*at, *th))
+        });
+        bar.map_or(Ok(()), |(_, _, why)| Err(*why))
     }
 
     /// The root parts a replay may start at, each found as it is asked for.

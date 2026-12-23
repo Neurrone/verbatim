@@ -77,11 +77,12 @@ carriers! {
     /// defect the log's callback tells, a lost thread, and a dropped open
     /// pipe. So does whatever posts to speech but Core's turns and
     /// the hook ([`Route::SpeechInbox`](super::route::Route::SpeechInbox)). It
-    /// writes the item's `send` line. The replay takes Core's and speech's from
+    /// writes the item's `send` line. The replay takes them from
     /// the line, and a reader's from the replayed callback that made it.
     Inbox,
     /// The speech and audio threads': it writes what is told of speech and
-    /// the device, which hands nothing on. No replayed thread reads them.
+    /// the device, which hands nothing on. The replay makes speech's own again, and reads no
+    /// other.
     Speech,
     /// A thread's that writes its part, between two of its turns: it writes a
     /// `checkpoint`. The replay never writes one; it may start from one.

@@ -1,10 +1,10 @@
-//! Replays a recording of Verbatim's own run: Core's reducer, the listener's and each outpost's roots,
+//! Replays a recording of Verbatim's own run: Core's reducer, the speech reducer, the listener's and each outpost's roots,
 //! their workers and their callbacks run again on one thread, each turn of
 //! each thread at its recorded place, each call answered from the
 //! recording, and every hand-off and message held against the recorded
 //! one.
 //!
-//! Tier: tool. It replays a recording of Verbatim's own run on one thread with no desktop: Core's reducer, the listener's and each outpost's roots, their workers, registration threads and callbacks run again, each turn of each thread at its recorded place. Start reading at `turns` in `lib.rs` and `Recording::load`; `cargo xtask scenario replay` runs it.
+//! Tier: tool. It replays a recording of Verbatim's own run on one thread with no desktop: Core's reducer, the speech reducer, the listener's and each outpost's roots, their workers, registration threads and callbacks run again, each turn of each thread at its recorded place. Start reading at `turns` in `lib.rs` and `Recording::load`; `cargo xtask scenario replay` runs it.
 //!
 //! - A thread's `Cursor` (`world/cursor.rs`, a private module) is the only way from replaying code to a recorded line. It stands at the thread's next line and gives it as the kind asked for. Another kind or other content is a miss, listed once, after which that thread's replay is over: its later turns are not run, and what it asks is quietly missed. At the log's end what is asked is a note that the recording ends there, and fails nothing. A line the replay never used is a miss wherever the thread next asks, at its next turn or at the end (`World::every_line_used`). What no replayed code makes is passed over by one `match`. A miss in a read of Core's shell stops the replayed Core there, so no step is taken on a read the recording lacks; it is judged only on what the turn finished, never on what the stop drops (`core/finished.rs`).
 //! - A panic a reader contained live is an input taken from the recording: its `panic` line, or, for one inside the recorder's locked section, the line its catch wrote, which the replay names before the contained work (`World::contain`); never decided by whether the replay's own code panics. What the replay's code does past the live panic is a note, and a panic only the replay has is a miss (`World::unwound`). Limit: a callback's panic inside the recorder's locked section writes no line at all, and the loader refuses the log where a later one is heard on that thread.
@@ -17,7 +17,7 @@
 //! - A recording is split by its Cores (`parts::split`), and each part, one Core's log with its readers' and the guardian's, is replayed and judged by itself (`whole::check`), since nothing carries over from one Core to the next. Readers with no Core's log are a miss that names their generation.
 //! - What Core's thread takes is one type, live and replayed (`verbatim_core_shell_logic::inbox::Waking`), so that no kind of it is written that the replay does not read back.
 //! - One body turns it into inputs, live and replayed (`verbatim_core_shell_logic::items`); `core/replaying.rs` is its outside over the recording. A read of Core's shell's the recording lacks, or a `take` that does not read back, is listed and stops Core there; a fault whose recorded call never returned ends it with nothing listed.
-//! - Each part is replayed once and judged. By `whole::Checks::Restores` it is replayed again, Core and the readers' roots restored from their own saved forms at each quiet turn, and the two must say, answer, miss, depart and note alike, which one that is not repeatable does not either.
+//! - Each part is replayed once and judged. By `whole::Checks::Restores` it is replayed again, Core and the readers' roots restored from their own saved forms at each quiet turn, and speech's reducer after each of its turns, and the two must say, answer, miss, depart and note alike, which one that is not repeatable does not either.
 //! - Hand-offs and messages are compared whole, trace ids among them: each callback's event takes the number its `delivered` line holds, the one the live sink took before writing it (`World::number_of`); a number given twice is a departure, and a recorded callback never delivered a miss (`World::every_line_used`).
 //! - A scenario's recording must also say, step by step, what the scenario's snapshot holds, by the comparison the live run uses (`heard`), and a recorded run is kept as a scenario's only where nothing refuses it (`keep::refusals`), its build, its logs, its replay and its speech among them.
 //! - A scenario with no recording is listed in `awaiting-recording.txt` with why; one with no recording off it, one on it with a recording, and a line of it that names no scenario or gives no reason each fail. `cargo xtask ci` replays every recording there is on each push, four at once in a process each (`apart`, `main.rs`), each within 30 seconds (`LIMIT`), after which it fails by name. One that ends `check dump` is never recorded, so none is asked for.
@@ -25,7 +25,8 @@
 //! - A dump is loaded for the replay by one loader, `dump::load`, and checked as a recording's part is, from Core's oldest usable root part where its ring wrapped (`whole::check_dump`), which `cargo xtask scenario replay <dump folder>` runs, and the end-to-end suite's `check dump` by this crate's program (`--check-dump`), and the guardian's checkpoint tests load their dumps through it; a reader whose section was not copied, does not load, wrapped with no whole checkpoint, or holds no line though Core took a message from it is not run, named with its reason (`dump::NotRun`) and a miss, while the rest replays; one with no line that Core took nothing from, and one the dump does not list, are named and are no miss (`dump::PassedOver`); only Core's own section refuses the dump.
 //! - A recording begun in mid-run is replayed by the rules of a wrapped dump: its Core from the first root part a replay may start at, and `whole::check` fails one that holds none, while a reader with none is not run and is named with its reason.
 //! - What Core says and plays is rendered again, by the live renderer over the recorded theme and language, and compared whole with its lines (`report::verdict`): any word or sound missing, added, doubled, out of order or another fails, named.
-//! - Not replayed: remote programs, and the speech side past that, whose progress comes from the recorded `Spoke` items; its commands to a synthesizer host, each utterance's end and each event's sound played are held against what Core said as a part loads (`commands`).
+//! - Speech's thread runs again by the body its live one runs (`verbatim_core_shell_logic::speech`, over `speech.rs`), the synthesizers' hosts and the audio thread being its recorded inputs. It takes what the replayed Core gave it, and the replayed Core takes what it tells. From a root part of Core's it starts at its own part, which comes later: Core takes what it sent before that part from the recording, and the rest from the replayed reducer. What no replayed code makes of speech is `speech.rs`'s to say, and what no step can tell is held as a part loads (`commands`).
+//! - Not replayed: remote programs, the synthesizers' hosts and the audio thread.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -62,6 +63,7 @@ pub mod reader;
 pub mod recording;
 pub mod report;
 mod restoring;
+pub mod speech;
 mod starts;
 pub mod whole;
 pub mod world;
@@ -80,12 +82,14 @@ use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, StopWhy, Take};
 use verbatim_recording::load::start_points;
+use verbatim_speech::reducer::ToSpeech;
 
 use crate::core::{Core, Spoken};
 use crate::judge::{Judge, same};
 use crate::parts::Part;
 use crate::reader::{Reader, Written};
 use crate::recording::{Process, ReaderThread, Recording, Role, Unloaded};
+use crate::speech::{FromSpeech, Speech};
 use crate::starts::{ReaderFrom, reader_from};
 use crate::world::World;
 
@@ -117,6 +121,9 @@ pub struct Replayed {
     /// How many times the checkpoint check restored Core
     /// ([`Options::restore_at_quiet`]); 0 where it does not run.
     pub restored: usize,
+    /// How many times the checkpoint check restored speech's thread; 0 where it
+    /// does not run.
+    pub speech_restored: usize,
     /// How many times the checkpoint check restored a reader's root; 0
     /// where it does not run.
     pub readers_restored: usize,
@@ -146,8 +153,8 @@ pub struct Options {
     pub core_from: Option<NonZeroU64>,
     /// Where the readers start.
     pub readers_from: ReadersFrom,
-    /// Whether the checkpoint check runs: at each quiet turn, Core and each
-    /// reader's root are restored from their own saved forms.
+    /// Whether the checkpoint check runs: at each quiet turn, Core, speech's
+    /// thread and each reader's root are restored from their own saved forms.
     pub restore_at_quiet: bool,
     /// Breaks the one rule on purpose, to show the start-at-each-checkpoint
     /// check failing: what Core or a reader took before the root part it
@@ -181,6 +188,13 @@ struct Replay {
     judge: Rc<RefCell<Judge>>,
     worlds: Vec<Rc<RefCell<World>>>,
     core: Core,
+    /// Speech's thread, where Core's log holds one.
+    speech: Option<Speech>,
+    /// What the replayed Core gave speech, by the number of its `send`'s line,
+    /// until speech's `take` of it.
+    to_speech: BTreeMap<NonZeroU64, ToSpeech>,
+    /// What the replayed speech told Core, until Core's `take` of it.
+    from_speech: FromSpeech,
     readers: BTreeMap<usize, Reader>,
     /// Core's messages to its children, by their place, until read.
     to_children: BTreeMap<PipePlace, ToChild>,
@@ -263,6 +277,10 @@ impl Replay {
         )
         .map_err(Unloaded::Gestures)?;
         core.break_in(options.drop_pipes_at);
+        let speech = processes.get(at).and_then(|process| {
+            let restores = options.restore_at_quiet;
+            Speech::of(process, core.world(), options.core_from, restores)
+        });
         let (of_core, of_reader) = match options.deliver_again {
             Some(again) if again.log() == log => (Some(again), None),
             again => (None, again),
@@ -275,6 +293,9 @@ impl Replay {
             judge,
             worlds,
             core,
+            speech,
+            to_speech: BTreeMap::new(),
+            from_speech: BTreeMap::new(),
             readers: BTreeMap::new(),
             to_children: BTreeMap::new(),
             to_core: BTreeMap::new(),
@@ -334,6 +355,7 @@ impl Replay {
         let judge = std::mem::take(&mut *self.judge.borrow_mut());
         Replayed {
             restored: self.core.restored(),
+            speech_restored: self.speech.as_ref().map_or(0, Speech::restored),
             readers_restored: self.readers.values().map(Reader::restored).sum(),
             readers_from_recorded: self.readers.values().map(Reader::from_recorded).sum(),
             spoken,
@@ -374,7 +396,13 @@ impl Replay {
                 {
                     self.unheard.insert(receive.at.pipe.child);
                 }
-                self.core.woken(turn.place, &mut self.to_core);
+                (self.core).woken(turn.place, &mut self.to_core, &mut self.from_speech);
+            }
+            Role::Speech => {
+                if let Some(speech) = &mut self.speech {
+                    speech.turn(turn.place, &mut self.to_speech);
+                    self.from_speech.extend(speech.told());
+                }
             }
             Role::Reader(ReaderThread::Root) if matches!(line.kind, Kind::Thread(_)) => {
                 self.start(turn);
@@ -547,11 +575,13 @@ impl Replay {
         }
     }
 
-    /// Moves Core's messages to its children onto their pipes.
+    /// Moves Core's messages to its children onto their pipes, and what it gave
+    /// speech to where speech takes it.
     fn deliver_core(&mut self) {
         for (place, message) in self.core.written() {
             self.to_children.insert(place, message);
         }
+        self.to_speech.extend(self.core.to_speech());
     }
 
     fn world(&self, process: usize) -> std::cell::Ref<'_, World> {
@@ -679,8 +709,8 @@ fn recorded_speech(processes: &[Rc<Process>], runs: impl Fn(usize, usize) -> boo
 
 /// Lists as a miss each place a log lost lines: a `gap`, and a log that
 /// stopped short; each message passed over on a pipe
-/// ([`passed_over`]), and each command to a synthesizer or end of an utterance
-/// that is not of what Core said ([`commands::unlike`]).
+/// ([`passed_over`]), and what of speech is missing that no replayed code makes
+/// ([`commands::unlike`]).
 /// The recording then lacks what the lost lines held, so the scenario fails
 /// whatever the replay of the rest says, and the replay goes on with what it
 /// holds.

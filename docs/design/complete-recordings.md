@@ -75,7 +75,7 @@ Failures that have no line become openers, in the `halt` line. How a child's pip
 - **The loader parses each thread into spans once.** The close is one value: `Next`, `Over(why)`, `Ended`, `Panicked` or `LogEnds`. A bracket that does not match is refused as the log is loaded. So are a clock that goes back on one thread; a hand-off taken behind an earlier one of its sender's, on its route or pipe, that waits still, since a channel keeps its order and loses nothing; and a sealed log that does not say how its process ended, or that it quit where its exit code is 0.
 - **`Cursor`, in a private module of its own, is the only way to a line.** There is one for each thread, over the index of its process's lines. Its one operation takes the kind wanted and gives the next line as that kind. Another kind or other content is a miss; at the log's end what is asked is a note that the recording ends there. Either ends that thread's replay, so a miss is listed once and everything asked later is `Missed`. It has no peek, no index and no way to another thread's lines.
 - **A line written only where something happened** (`refused`, a failed write's `unwritten`) is asked for by that kind, and the cursor moves only if it is next. Leaving one unasked is a miss at the next thing asked.
-- **It passes over** what no replayed code makes, by one exhaustive `match`: `copy`, `release` and `key` lines, `outside` sends, the recorder's own lines, and those of speech, audio and the guardian. A saved part is passed over only between two turns.
+- **It passes over** what no replayed code makes, by one exhaustive `match`: `copy`, `release` and `key` lines, `outside` sends, the recorder's own lines, those of audio and the guardian, and of speech's what only a shell knows: a host's process, and a sound played or not. A saved part is passed over only between two turns.
 - **A panic the catch tells of with no `panic` line** is known by the line the catch would write, which the replay gives the cursor before the contained work (`World::contain`).
 - **`over` is written by the value that takes a thread's `Turns` at its end,** and what a thread writes after it needs what that gives.
 - **What no type holds:** a caller that swallows a `Missed`, which the cursor has listed already; a replay-side method that does nothing, read at review against the list of what is not compared; a wrong arm in an exhaustive `match`, which the removal test finds.
@@ -128,7 +128,7 @@ Start points, abandoned workers, a line after a part, a callback that panicked i
 The replay and the loader say nothing where one of these is missing, since nothing they do depends on it. The removal test holds the same list (`MAY_GO`), and any other line that nothing misses fails it.
 
 - An object's `copy` or `release`: a call names the object, not the reference.
-- Speech's, audio's and the guardian's own lines, which no replay runs.
+- Audio's and the guardian's own lines, a host's process started or ended, and a sound that was not played, which no replay makes.
 - The `over` of a worker, the registration thread or the event thread, whose loop ends as its channel closes: without it, the recording ends there.
 - The last `ended` of a thread of Windows', with nothing after it, for the same reason.
 - On a thread the replay does not run, a clock read, and the answer of its last call where no span or loop's end follows.
@@ -149,11 +149,11 @@ The replay and the loader say nothing where one of these is missing, since nothi
 - The order of two processes' lines with no message between them.
 - What the control plane was answered, which is not recorded: no user hears it and no step reads it.
 
-**Limits.** A thread the replay does not run, such as Core's launcher, its pipe threads and speech's, is held only to the loader's rules and to its acts. A run under a start fault that ends Core as it leaves, `core:crash-at-exit` or `core:fast-fail-at-exit`, does not replay: the fault's call is a line the replay never makes, a miss.
+**Limits.** A thread the replay does not run, such as Core's launcher and its pipe threads, is held only to the loader's rules and to its acts. A run under a start fault that ends Core as it leaves, `core:crash-at-exit` or `core:fast-fail-at-exit`, does not replay: the fault's call is a line the replay never makes, a miss.
 
 The loader refuses two sound logs, both rare, naming the line (Claude, 2026-12-22):
 
-- One in which Windows refused a post to speech's queue and took a later one, which only a system out of memory does: the refused item's `send` is never taken.
+- One in which Windows refused a post to speech's queue and took a later one, which only a system out of memory does: the refused item's `send` is never taken, or is taken after a sound's end that was posted behind it.
 - A sealed one whose process another program ended with exit code 0, which says that it quit.
 
 **Accepted cost.** A build that stops making a read is a miss, after which that thread's replay stops, until the scenario is recorded again. A build that adds, moves or changes a call is one already.

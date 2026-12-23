@@ -1,168 +1,91 @@
-//! What Core's process asked of its synthesizer and what became of each
-//! utterance and each event's sound, held against what Core's thread handed on,
-//! by the log alone.
-//!
-//! No replay runs the speech queue or the synthesizer's thread, so this is all
-//! that says a recording's speech after the hand-off is whole. The speech
-//! reducer's replay, which makes the commands again, replaces it
-//! (`docs/design/speech-reducer.md`).
+//! What a recording's speech must hold as a whole, by Core's log alone, which no
+//! replayed code makes again: the replay of speech's thread holds each step
+//! against its lines, and a step that both made wrongly looks right to it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use verbatim_recording::line::{Kind, Line, Sent};
-use verbatim_speech::reducer::PIECE;
 use verbatim_windows_calls::api::route::Route;
 
 use crate::recording::{Process, hand_of};
 use crate::world::SPOKEN;
 
 /// An utterance handed to speech.
+#[derive(Default)]
 struct Handed {
-    id: u64,
-    /// The command that has it spoken: its sequence, each sound a mark of its
-    /// place.
-    command: Value,
-    commanded: bool,
-    /// What each line of its end says.
-    ends: Vec<String>,
+    /// Whether it has words, so that a synthesizer is to be given it.
+    has_text: bool,
+    /// Whether one was.
+    given: bool,
+    /// Its end's line, if it has one.
+    end: Option<String>,
 }
 
-impl Handed {
-    fn new(id: u64, hand: &Value) -> Self {
-        let mut command = hand.pointer("/Say/sequence").cloned().unwrap_or_default();
-        let items = command.get_mut("items").and_then(Value::as_array_mut);
-        let sounds = items
-            .into_iter()
-            .flatten()
-            .filter(|item| item.get("Sound").is_some());
-        for (index, sound) in sounds.enumerate() {
-            *sound = json!({"Mark": {"Sound": index}});
-        }
-        Self {
-            id,
-            command,
-            commanded: false,
-            ends: Vec::new(),
-        }
-    }
-
-    fn has_text(&self) -> bool {
-        texts(&self.command).next().is_some()
-    }
-
-    /// Whether the synthesizer is given it in more than one piece, as a text
-    /// longer than one is.
-    fn in_pieces(&self) -> bool {
-        texts(&self.command).any(|text| text.chars().count() > PIECE.get())
-    }
-}
-
-/// Each text of `sequence`.
-fn texts(sequence: &Value) -> impl Iterator<Item = &str> {
+/// Whether `sequence` has a text.
+fn has_text(sequence: &Value) -> bool {
     let items = sequence.get("items").and_then(Value::as_array);
-    let items = items.into_iter().flatten();
-    items.filter_map(|item| item.get("Text")?.as_str())
+    let mut items = items.into_iter().flatten();
+    items.any(|item| item.get("Text").is_some())
 }
 
-/// Each way in which `process`'s commands to its synthesizer, or the ends of its
-/// utterances, are not those of what was handed to speech: a command of another
-/// sequence, or out of the order handed on, but for a resend; an utterance that
-/// ended twice, that ended with later speech heard and no end of its own, or that
-/// was spoken to its end uncommanded, where the synthesizer takes commands; and
-/// an event's sound neither played nor said not to be ([`unplayed`]), or an
-/// ending told to Core that has no line ([`unended`]). What
-/// was handed on before the log's first line is unknown, and passed over. Each
-/// host there is places marks and changes pitch itself, so one command holds an
-/// utterance whole, but for one with a long text, whose pieces are not compared.
+/// Each way in which what `process` said is not whole: an utterance that never
+/// ended though one said later was heard; one with words that was heard to its end
+/// though no synthesizer's host was given it; and an event's sound neither played
+/// nor said not to be ([`unplayed`]). What was handed on before the log's first
+/// line is unknown, and passed over.
 pub(crate) fn unlike(process: &Process) -> Vec<String> {
-    let mut handed: Vec<Handed> = Vec::new();
-    let mut found = unplayed(process);
-    found.extend(unended(process));
-    let mut last = 0;
+    // In the order said, which an utterance's number is not.
+    let mut handed: Vec<(u64, Handed)> = Vec::new();
+    let mut places: BTreeMap<u64, usize> = BTreeMap::new();
     let mut heard = BTreeSet::new();
-    let mut commands = false;
+    let read = |text: &str| serde_json::from_str::<Value>(text).unwrap_or_default();
     for line in &process.lines {
-        if let Some(hand) = hand_of(&line.kind)
-            && let Ok(hand) = serde_json::from_str::<Value>(hand)
-            && let Some(id) = hand.pointer(SPOKEN).and_then(Value::as_u64)
-        {
-            handed.push(Handed::new(id, &hand));
-            continue;
-        }
-        let place = |id: u64| handed.iter().rposition(|said| said.id == id);
-        if let Kind::Send(Sent::Hand {
-            route: Route::SpeechToHost,
-            item: command,
-        }) = &line.kind
-        {
-            let command = serde_json::from_str::<Value>(command.text()).unwrap_or_default();
-            let Some(speak) = command.pointer("/Host/1/Speak/sequence") else {
-                if command.is_null() || command.pointer("/Host/1/Speak").is_some() {
-                    found.push(format!("a synthesizer's command does not read: {command}"));
+        let id = |item: &Value| item.get("utterance").and_then(Value::as_u64);
+        if let Kind::Send(Sent::Hand { route, item }) = &line.kind {
+            if *route == Route::ToSpeech {
+                let hand = read(item.text());
+                if let Some(id) = hand.pointer(SPOKEN).and_then(Value::as_u64) {
+                    places.insert(id, handed.len());
+                    let said = Handed {
+                        has_text: hand.pointer("/Say/sequence").is_some_and(has_text),
+                        ..Handed::default()
+                    };
+                    handed.push((id, said));
                 }
-                continue;
-            };
-            commands = true;
-            let id = speak.get("utterance").and_then(Value::as_u64);
-            let Some(at) = id.and_then(place) else {
-                if process.window_start().is_none() {
-                    found.push(format!(
-                        "the synthesizer was given what Core never said: {speak}"
-                    ));
-                }
-                continue;
-            };
-            if at < last {
-                found.push(format!(
-                    "the synthesizer was given out of its order: {speak}"
-                ));
-            }
-            last = last.max(at);
-            if let Some(said) = handed.get_mut(at) {
-                said.commanded = true;
-                if said.command != *speak && !said.in_pieces() {
-                    found.push(format!(
-                        "the synthesizer was given {speak}, where Core said {}",
-                        said.command
-                    ));
+            } else if *route == Route::SpeechToHost {
+                let command = read(item.text());
+                let spoken = command.pointer("/Host/1/Speak/sequence");
+                let at = spoken.and_then(id).and_then(|id| places.get(&id));
+                if let Some((_, said)) = at.and_then(|at| handed.get_mut(*at)) {
+                    said.given = true;
                 }
             }
         } else if let Kind::Speech(speech) = &line.kind {
-            let item = serde_json::from_str::<Value>(speech.item.text()).unwrap_or_default();
-            let id = item.get("utterance").and_then(Value::as_u64);
-            let Some(at) = id.and_then(place) else {
+            let item = read(speech.item.text());
+            let Some(at) = id(&item).and_then(|id| places.get(&id)).copied() else {
                 continue;
             };
             match (speech.what.as_str(), handed.get_mut(at)) {
-                ("start", _) => {
-                    heard.insert(at);
+                ("start", _) => drop(heard.insert(at)),
+                (end @ ("end" | "cut" | "failed"), Some((_, said))) => {
+                    said.end = Some(end.to_owned());
                 }
-                ("end" | "cut" | "failed", Some(said)) => said.ends.push(speech.what.clone()),
                 _ => {}
             }
         }
     }
-    for (at, said) in handed.iter().enumerate() {
-        let id = said.id;
-        match said.ends.as_slice() {
-            [] if heard.range(at.saturating_add(1)..).next().is_some() => {
-                found.push(format!(
-                    "utterance {id} never ended, though a later one was heard"
-                ));
-            }
-            [] => {}
-            [end] => {
-                if commands && end == "end" && said.has_text() && !said.commanded {
-                    found.push(format!(
-                        "utterance {id} was heard, but no synthesizer was given it"
-                    ));
-                }
-            }
-            [..] => found.push(format!(
-                "utterance {id} ended more than once: {:?}",
-                said.ends
-            )),
+    let mut found = unplayed(process);
+    for (at, (id, said)) in handed.iter().enumerate() {
+        let later = || heard.range(at.saturating_add(1)..).next().is_some();
+        if said.end.is_none() && later() {
+            found.push(format!(
+                "utterance {id} never ended, though a later one was heard"
+            ));
+        } else if said.end.as_deref() == Some("end") && said.has_text && !said.given {
+            found.push(format!(
+                "utterance {id} was heard, but no synthesizer was given it"
+            ));
         }
     }
     found
@@ -214,33 +137,6 @@ fn unplayed(process: &Process) -> Vec<String> {
         let refused = event.get("id").is_some_and(|id| faults.contains(id));
         if !played && !refused {
             found.push(format!("Core reported a sound it never played: {event}"));
-        }
-    }
-    found
-}
-
-/// Each ending that a thread of speech told Core of without having written the
-/// utterance's end just before, whoever said it and when.
-fn unended(process: &Process) -> Vec<String> {
-    let mut found = Vec::new();
-    for (before, line) in neighbours(process) {
-        let Some(told) = hand_of(&line.kind)
-            .and_then(|hand| serde_json::from_str::<Value>(hand).ok())
-            .and_then(|hand| hand.pointer("/Spoke/Ended/utterance").cloned())
-        else {
-            continue;
-        };
-        let written = if let Kind::Speech(speech) = &before.kind {
-            let item = serde_json::from_str::<Value>(speech.item.text()).unwrap_or_default();
-            matches!(speech.what.as_str(), "end" | "cut" | "failed")
-                && item.get("utterance") == Some(&told)
-        } else {
-            false
-        };
-        if !written {
-            found.push(format!(
-                "Core was told that utterance {told} ended, by no line"
-            ));
         }
     }
     found

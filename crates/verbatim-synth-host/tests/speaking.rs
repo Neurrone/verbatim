@@ -41,7 +41,8 @@ use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::{Carrier, Stamped, carrier, unrecorded};
+use verbatim_recording::recorder::{Carrier, Stamped, carrier};
+use verbatim_scenario_replay::speech::replay_alone;
 use verbatim_speech::reducer::{HostNumber, Say, ToHosts, ToSpeech};
 use verbatim_speech::{
     Renderer, SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
@@ -144,6 +145,8 @@ impl SynthDriver for Scripted {
                     hang();
                 }
                 "wait" => self.0.wait(),
+                // Three seconds, more than one read of its pipe holds.
+                "drone" if sink.push_pcm(format, &[1_000; 66_150]).is_break() => break,
                 "crash-when-idle" => {
                     let told = Arc::clone(&self.0);
                     std::thread::spawn(move || {
@@ -271,11 +274,6 @@ struct Teller {
     hold: Option<Mutex<Receiver<()>>>,
 }
 
-/// What a test posts by, which writes nothing.
-fn by() -> Carrier<carrier::Inbox> {
-    Carrier::of(unrecorded())
-}
-
 impl Told for Teller {
     #[expect(
         clippy::wildcard_enum_match_arm,
@@ -348,6 +346,7 @@ struct Rig {
     /// Everything taken from `heard`.
     all: Vec<Heard>,
     renderer: Renderer,
+    memory: Memory,
     _mixer: Mixer,
 }
 
@@ -358,8 +357,10 @@ impl Rig {
     }
 
     fn with(exe: PathBuf, mut mixer: MixerBuilder, hold: Option<Receiver<()>>) -> Self {
+        let memory = memory();
+        let recorder = memory.recorder;
         let (speech, queue) = reducing::port().expect("a port");
-        let (parts, sounds) = reducing::listeners(&speech, unrecorded());
+        let (parts, sounds) = reducing::listeners(&speech, recorder);
         let lane = mixer.parts(parts);
         let (hosts, items) = channel();
         let inbox: HostInbox = {
@@ -368,7 +369,7 @@ impl Rig {
         };
         let children = speech.clone();
         std::thread::spawn(move || {
-            let mut children = HostChildren::new(exe, inbox, children, unrecorded());
+            let mut children = HostChildren::new(exe, inbox, children, recorder);
             while let Ok(item) = items.recv() {
                 children.take(item);
             }
@@ -379,20 +380,26 @@ impl Rig {
             hosts,
             hold: hold.map(Mutex::new),
         };
-        reducing::start(queue, lane, Box::new(told), unrecorded()).expect("speech's thread");
+        reducing::start(queue, lane, Box::new(told), recorder).expect("speech's thread");
         Self {
             speech,
             sounds,
             heard,
             all: Vec::new(),
             renderer: Renderer::builtin(),
+            memory,
             _mixer: mixer.start().expect("the mixer"),
         }
     }
 
+    /// What this run's threads post by.
+    fn by(&self) -> Carrier<carrier::Inbox> {
+        Carrier::of(self.memory.recorder)
+    }
+
     fn post(&self, item: ToSpeech) {
         self.speech
-            .send(ForSpeech::outside(item, &by()))
+            .send(ForSpeech::outside(item, &self.by()))
             .expect("posted");
     }
 
@@ -436,6 +443,12 @@ impl Rig {
         }
     }
 
+    /// Whether a line of this run's recording holds `text`.
+    fn wrote(&self, text: &str) -> bool {
+        let lines = self.memory.written().expect("the lines read back");
+        lines.iter().any(|(_, line)| line.contains(text))
+    }
+
     fn count(&self, wanted: &Heard) -> usize {
         self.all.iter().filter(|heard| *heard == wanted).count()
     }
@@ -446,6 +459,30 @@ impl Rig {
         let how = Heard::How(UtteranceId(id), UtteranceEnding::Completed);
         assert_eq!(self.count(&how), 1, "{:?}", self.all);
     }
+}
+
+/// Every run's recording replays to all that speech's thread did in it.
+impl Drop for Rig {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let log = self.memory.log().expect("the recording loads");
+            let judge = replay_alone(log, None).expect("speech ran").judge;
+            assert!(
+                judge.misses.is_empty() && judge.departures.is_empty(),
+                "{judge:#?}"
+            );
+        }
+    }
+}
+
+/// A recorder on the run's clock, by whose lines speech's thread steps.
+fn memory() -> Memory {
+    let core = LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    };
+    let clock = Box::new(verbatim_process::clock::now_us);
+    Memory::clocked(core, clock).expect("a recorder")
 }
 
 fn wanted(synth: &str) -> Wanted {
@@ -499,6 +536,7 @@ fn no_host_launched_is_no_speech() {
         synthesizers: vec![wanted("one"), wanted("two")],
     });
     rig.until(&Heard::NoSpeech(2, true));
+    assert!(rig.wrote("LaunchFailed"));
 }
 
 /// A crash is known by the pipe's end, not by the time a hang takes.
@@ -553,6 +591,7 @@ fn a_host_that_hangs_as_it_speaks_is_ended_and_started_again() {
     rig.say(1, "hang-once one", 1);
     rig.completed(1);
     assert_eq!(rig.count(&Heard::Launch), 2);
+    assert!(rig.wrote("\"timer\""));
 }
 
 /// A cut's `Cancel`, and the `Speak` sent right behind it, which waits in the
@@ -575,11 +614,7 @@ fn a_host_hung_as_its_speech_is_cut_is_ended_and_the_next_words_are_heard() {
 
 /// The recording has a host's launch, and its end with its code and why.
 fn a_hosts_life_is_recorded_from_its_launch_to_its_exit() {
-    let memory = Memory::start(LogId::Core {
-        pid: NonZeroU32::MIN,
-        generation: NonZeroU32::MIN,
-    })
-    .expect("a recorder");
+    let memory = memory();
     let (inbox, items) = channel();
     let inbox: HostInbox = Arc::new(move |item| drop(inbox.send(item)));
     let (speech, _queue) = reducing::port().expect("a port");
@@ -681,6 +716,17 @@ fn a_device_lost_in_mid_speech_ends_what_it_had_and_the_next_is_heard() {
     assert_eq!(rig.count(&Heard::Launch), 1);
 }
 
+/// A chunk of audio longer than one read of its host's pipe is heard whole, the
+/// reads that end inside it bringing no message.
+fn a_chunk_longer_than_a_read_is_heard() {
+    let mut rig = Rig::new();
+    rig.apply(&[&synth("good")]);
+    // The first is written with the message that audio began.
+    rig.say(1, "drone drone", 1);
+    rig.completed(1);
+    assert!(rig.wrote("\"frames\":[]"));
+}
+
 /// A key posted as the hook posts it silences nineteen seconds of speech, and what
 /// is said for it is heard next.
 fn a_keys_cut_silences_what_plays() {
@@ -749,7 +795,7 @@ fn the_end_of_a_sound_is_told_to_who_waits_to_quit() {
     (rig.sounds)(ended(sound(1)));
     let (told, waits) = channel();
     rig.speech
-        .send(ForSpeech::quitting(told, &by()))
+        .send(ForSpeech::quitting(told, &rig.by()))
         .expect("posted");
     rig.apply(&[&synth("good")]);
     rig.say(1, "one", 1);
@@ -787,6 +833,7 @@ fn main() -> ExitCode {
         an_answer_that_waits_is_taken_before_its_host_is_judged_hung,
         speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard,
         a_device_lost_in_mid_speech_ends_what_it_had_and_the_next_is_heard,
+        a_chunk_longer_than_a_read_is_heard,
         a_keys_cut_silences_what_plays,
         a_flood_of_keys_as_a_host_writes_ends_each_utterance_once,
         the_end_of_a_sound_is_told_to_who_waits_to_quit,

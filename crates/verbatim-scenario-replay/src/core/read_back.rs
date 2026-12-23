@@ -18,7 +18,7 @@ use super::replaying::Replaying;
 /// What a line holds of an inbox item's live parts: the form Core's shell
 /// writes them in ([`inbox::Item`]).
 #[derive(Debug)]
-pub(super) enum Line {}
+pub enum Line {}
 
 impl Parts for Line {
     type Ticket = PeerGeneration;
@@ -29,7 +29,7 @@ impl Parts for Line {
 }
 
 /// An item of Core's inbox as its hand-off writes it.
-type Item = inbox::Item<Line>;
+pub(crate) type Item = inbox::Item<Line>;
 
 /// Whether the hand-off holding `text` is an `AwaitIdle`.
 pub(crate) fn awaits_idle(text: &str) -> bool {

@@ -21,9 +21,11 @@ use crate::parts;
 pub enum Role {
     /// Core's thread, which runs its reducer.
     Core,
+    /// Speech's thread, which runs the speech reducer.
+    Speech,
     /// One of a reader's.
     Reader(ReaderThread),
-    /// Any other: the speech side's, a launch's, an exit wait's, the
+    /// Any other: the audio side's, a launch's, an exit wait's, the
     /// control plane's, the GUI's. What it hands Core is taken from the
     /// recording.
     World,
@@ -189,6 +191,14 @@ impl Process {
             Origin::Thread(thread) => Some(thread),
             Origin::Finalizer => None,
         }
+    }
+
+    /// The first thread whose role is `role`.
+    #[must_use]
+    pub fn thread_as(&self, role: Role) -> Option<ThreadNo> {
+        let mut threads = self.threads.iter();
+        let found = threads.find(|(_, thread)| thread.role == role);
+        found.map(|(number, _)| *number)
     }
 
     /// The first thread named `name`.
@@ -375,10 +385,10 @@ fn index(
 /// own, which has none of these names.
 fn role(reader: bool, name: Option<&str>, calls_back: bool) -> Role {
     if !reader {
-        return if name == Some(threads::CORE) {
-            Role::Core
-        } else {
-            Role::World
+        return match name {
+            Some(threads::CORE) => Role::Core,
+            Some(threads::SPEECH) => Role::Speech,
+            Some(_) | None => Role::World,
         };
     }
     let worker = name.and_then(threads::worker_number);

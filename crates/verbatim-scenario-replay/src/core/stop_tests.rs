@@ -116,7 +116,7 @@ fn wake(core: &mut Core) {
             .position(|line| matches!(line.kind, Kind::Take(_)))
             .unwrap()
     };
-    core.woken(take, &mut BTreeMap::new());
+    core.woken(take, &mut BTreeMap::new(), &mut BTreeMap::new());
 }
 
 /// A read Core's turn lacks is a note only where that turn is its thread's
@@ -204,7 +204,7 @@ fn a_failed_wait_ends_core() {
         let mut lines = world.process().lines.iter();
         lines.position(|line| matches!(line.kind, Kind::Halt(_)))
     };
-    core.woken(halt.unwrap(), &mut BTreeMap::new());
+    core.woken(halt.unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new());
     assert!(matches!(core.state, State::Exited), "{:?}", core.state);
     core.world().borrow_mut().every_line_used();
     assert_eq!(*judge.borrow(), Judge::default());
@@ -587,7 +587,7 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
             turns.map(|(place, _)| place).collect()
         };
         for place in turns {
-            core.woken(place, &mut BTreeMap::new());
+            core.woken(place, &mut BTreeMap::new(), &mut BTreeMap::new());
         }
         core.world().borrow_mut().every_line_used();
         assert!(core.reducer().is_some(), "{:?} {judge:?}", core.state);
