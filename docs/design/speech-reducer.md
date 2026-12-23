@@ -1,286 +1,419 @@
 # The speech reducer
 
-The design for the speech reducer, in [the product phase](../roadmap/speech-reducer.md) ("Speech and audio"). It replaces today's speech pipeline (`crates/verbatim-speech/src/manager.rs`: a queue thread and a synth thread sharing locks, per-priority lanes that can speak at once, and stale focus speech judged at each utterance's turn) with one reducer and no shared locks, as [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md) ("The speech reducer") decided. Who owns, applies and saves the speech settings is [the settings design](settings-owner.md), "The apply step"; what a panic does is [containment](containment.md), section 1.5. Nothing here is built.
+The design for the first part of [the speech reducer's phase](../roadmap/speech-reducer.md) ("Order of the work"): the audio device's containment, the reducer that replaces the speech pipeline's two threads and shared locks, the settings' apply step ([the settings design](settings-owner.md), "Speech") and the replay that runs the reducer. Nothing here is built. Claims about the code are of ae64d83bc.
 
-Terms used here:
+Left to later parts, with no code here: `SetSpeechSetting`, the settings ring and dialog, the priorities `Next` and `Now`, the stream kept awake, ducking and device choice.
 
-- **Speech reducer**: the reducer, on its own thread in Core's process, that owns everything said from Core's `Say` to the audio thread, and the running synthesizer's applied settings.
-- **Utterance**: one `Say` of Core's, named by the `UtteranceId` Core minted, carrying the speech sequence Core's shell rendered.
-- **Handed on**: written to the synthesizer host and registered in the speech lane. Several utterances can be handed on at once; the first is the one playing.
-- **Output generation**: the number the speech reducer gives each handing-on of an utterance, or of its rest after a mark. The host's requests and frames and the speech lane's registrations and events are keyed by it, so an event of an earlier handing-on is told apart and dropped.
-- **Lowest live generation**: the number below which the speech lane plays nothing; raising it stops every utterance handed on under a lower number.
-- **Requeue**: taking every handed-on utterance back to the front of its queue, each from its last mark reached, with the audio already handed on stopped.
-- **Latest key**: the newest key press whose cancel the speech reducer has taken.
-- **Host**: a synthesizer host process, `verbatim-synth-host.exe` until the extensions phase, launched by Core's shell for the speech reducer.
+Terms:
 
-## The speech boundary in Core's process
+- **Reducer**: the speech reducer, which owns everything said from Core's `Say` to the audio thread, and the running synthesizer's settings.
+- **Host**: a `verbatim-synth-host.exe`, one synthesizer in its own process, named by the `HostNumber` the reducer gives it.
+- **Part**: a stretch of one utterance written to the host as one `Speak`: at most 1,000 characters, from a place to a place.
+- **Place**: the start of an utterance, a point inside its text, or just after one of its marks.
+- **Output generation**: the number each part gets as it is handed on, never reused. The host's requests and frames and the audio thread's records and events are keyed by it.
+- **Requeue**: a handed-on utterance taken back to the front of the queue, to be handed on again from its last place reached.
+- **Hold**: the generation from which the audio thread plays nothing, while what is before it plays on.
 
-- The speech reducer runs on its own thread in Core's process, with no shared locks, and its own audio thread. Core's shell posts it `Say`, `ApplySpeech`, `ChangeSpeechSetting`, `StopAllSpeech` and `DropStaleSpeech`; it posts Core `SpeechProgress { Mark { utterance, mark }, Ended { utterance } }` and `SpeechApplied`, inputs of Core's reducer. Core owns every setting and takes a value as in effect, and saves it, only once applied ([the settings design](settings-owner.md), "The apply step").
-- It carries no busy stamp; the build measures how often an audio driver's call stalls the audio thread, and a watch is designed only if it does ([ADR 0010](../../books/dev/src/reference/adr/0010-the-guardian.md)). A panic on it or the audio thread is a panic in Core, which restarts Core. At `Synth::Failed` it posts Core `NoSpeech`, and Core exits with `CoreEnd::NoSpeech`.
-- Synthesizers are extensions in hosts launched by Core's shell: the reducer posts `Launch`, `ClosePipe` and `EndChild` for its own numbers to Core's shell thread, which posts back `Launched`, `LaunchFailed` and `Exited`. Until the extensions phase, today's `verbatim-synth-host` is launched this way.
+## Rulings
 
-## 1. Scope
+Dickson's:
 
-From the product phase's "Speech and audio" list: the speech reducer, one record per utterance and one way to stop speech; the audio device's containment (section 8); handing on again the still-valid utterances when one handed on has expired; the interrupting priority that resumes; dropping stale focus speech at each commit; and the start and exit sounds the skeleton requires of the shell (section 7). Left to their own items: the long utterance's piece size and OneCore's first activation, from measurements; the audio stream kept awake; the earcon re-mix; device choice; ducking, which waits for UIAccess; the speech-text stage for translators; and Remote's speech.
+- Core sends `ApplySpeech { request, synthesizers }`, `Say`, `StopAllSpeech` and `DropStaleSpeech`. The synthesizers are in the order to try, each with its final settings. Core merges the profiles and decides the fallbacks by what it lists; the reducer knows no profile. A synthesizer the user picks is a list of one, and the running one stays if it fails.
+- The reducer sends Core `SpeechApplied { request, running }`, `NoSpeech(tried)`, marks and endings. `running` is the running synthesizer with its settings and their values, or the request's failure. Core says from it that the chosen synthesizer could not start.
+- The hook sends `KeyPressed(key number)` and `TogglePause`.
+- A host's `SettingApplied` carries every value the host now runs.
+- Core's shell launches, closes and ends the hosts for the reducer. The extensions phase replaces the hosting, so nothing general is added for it.
+- The reducer keeps the latency records in progress and posts each finished `LatencyRecord` to the control plane, which keeps the last 100 and answers `Latency` itself.
+- Only messages with a caller now are built.
+- A text over 1,000 characters goes to the synthesizer in pieces of at most 1,000, cut at the last sentence end, else clause, else word, else at the 1,000th character on a grapheme boundary. A piece is asked for only as the audio before it nears its end. NVDA does not split; the difference is pending, with a comparison of the pause at a join against uncut speech.
+- `SYNTHS_START_LIMIT` stays. When OneCore passes it, eSpeak NG speaks and Core says why; OneCore's host is left to finish starting and is then closed, and nothing changes over by itself.
+- `drop_stale_focus_speech`, in the settings file's `[speech]` section and `true` by default, is read by Core, never by the reducer.
+- The device is never replaced by silence (the phase's containment item).
 
-## 2. Threads
+## The device's containment
 
-- **The speech reducer** runs at `Highest` priority, as the threads that move messages do (Claude, 2026-12-08). It waits on its own completion port, a `RootPort` (`crates/verbatim-process/src/link/root_port.rs`), which carries its inbox and the read ends of its hosts' pipes. Every call it makes returns at once or is posted elsewhere; it reads no file after its start. Reason: the hook's cancel must take effect at once.
-- **It reads its hosts' pipes itself.** Reason: it issues a host's next read only once the lane has taken the last frame, so pacing needs no token between threads, and a host's frames and its pipe's end arrive in one order on one port.
-- **The audio thread**, `verbatim-audio`, owns the mixer and the device, as today ([verbatim-audio](../../crates/verbatim-audio/src/lib.rs)). It alone calls the audio client and may stall in it; its calls and waits are timed.
-- **The device-events thread**, today's `verbatim-audio-events`, takes the audio thread's outbound ring. It posts the speech reducer the events of section 9 and nothing else; it logs the device's state and answers a sound's reply itself.
-- **Core's thread** renders each `Say` into a speech sequence with the theme as Core's shell executes the effect, and posts sounds outside an utterance straight to the mixer's sounds lane (section 7). A theme's files are loaded by a worker of Core's shell.
-- **Others post to its inbox without waiting**: Core's shell (Core's effects, and a host's `Launched`, `LaunchFailed` and `Exited`), the hook thread through `KeyPorts` (a press's cancel and Shift's pause), the GUI thread (`Describe`), and the control plane's thread (`Latency`).
+The mixer plays through `Fallback` (`crates/verbatim-audio/src/fallback.rs`), which plays real-time silence while no device opens, so speech looks heard and marks move say-all on unheard. It goes.
 
-The reducer's state is one value with a `NotSend` marker, made on its thread.
+- **With no device, everything waits.** The audio thread keeps each source where it is and plays nothing; cancels and pauses still act. It waits on the device's own event, which a notice, a cancel, a new record or the retry's deadline sets (`DeviceNotices`). When a device opens, speech goes on from what had been heard.
+- **A sound outside an utterance is refused with no device**, answered as not played: a start sound heard minutes late would be wrong. Before the first open it is refused so today (`NO_DEVICE_YET`).
+- **No busy reopen.** Today a device that opens and then fails its first write is reopened at once, for ever (`AudioLoop::pass`, `recover`). A stream that fails before it has played a frame counts as a failed open, which waits for a notice or the one-second retry (`open_failure`, `crates/verbatim-audio-wasapi/src/lib.rs`).
+- **The device's state** is one value, `Playing(DeviceFormat)` or `Waiting(Absent | Refused(DeviceFormat) | Failed(AudioError))`. The delivery thread logs each change; the recording's `device` line holds it.
+- **A failed wait** on the device's event, which only an invalid handle causes, ends the audio thread today and leaves Verbatim silent. It becomes a panic, so Core is restarted ([containment](containment.md), 1.5) (Claude, 2026-12-23).
+- **Stalls are measured.** The audio thread times each call into the audio client and gives the delivery thread, which logs it, any over 50 ms (Claude, 2026-12-23). No watch is designed before that shows one is needed ([ADR 0010](../../books/dev/src/reference/adr/0010-the-guardian.md)).
+- **The silent device stays** for tests: `VERBATIM_TEST_AUDIO=null` plays on `SilentDevice` by choice, as now.
 
-## 3. Messages
+Heard: with the headphones out and no other device, "Downloads folder" waits and is heard when a device arrives, unless a key came first. In NVDA the player's `open` raises (`nvda/source/nvwave.py` 293 to 306) or `feed` logs and returns (343 to 358), so that utterance is lost and say-all stops. The difference is the phase's containment item; its parity entry is pending.
 
-| From | Item | What it does |
+## Threads and the reducer's one wait
+
+- **`verbatim-speech`**, the reducer's thread, replaces `verbatim-speech-queue` and `verbatim-synth`. It runs at `Highest`, as the delivery thread does.
+- **`verbatim-audio`** plays, and **the delivery thread** posts what it reports.
+- **The control plane's thread**, Core's thread, the GUI's and the launch threads are as today.
+
+**One completion port carries everything the reducer takes**: `PortQueue<ToSpeech>` (`crates/verbatim-process/src/port_queue.rs`), today's speech queue, extended so that it also associates files and gives back their completions, `Received::Io(completion)`. Its files' keys start above its two own.
+
+- The hook's post stays exactly today's: `Poster::send`, one `PostQueuedCompletionStatus` carrying a boxed item, with no lock and no wait, stamped by key and place (`HookStamp`).
+- A `RootPort` inbox is not used. Its item goes on a channel and its wake on the port, and any wake drains the whole channel, so a `Say` could be taken ahead of a cut whose packet was posted first. In a `PortQueue` the packet is the item, so all posters share one order. The latest key's rule rests on that order.
+- A host's pipe has one read in flight and hands on one read's frames a turn, so at most one read's frames per host wait ahead of a cut. `PortReader` gains that form: `take_one`, which starts no further read, and `read_on`. Its `take` makes up to 16 reads a turn.
+
+**A refused post**, which only a system out of memory causes, comes back to its poster:
+
+| Poster | What it does |
+|---|---|
+| The hook | keeps it and posts it ahead of its next key's, as today (`Posts::flush`) |
+| Core's shell, a `Say` | posts itself `Item::Unsaid(utterance)`, whose job is the utterance's `Ended`, and tells the plane it failed |
+| Core's shell, `ApplySpeech` | Core ends with `CoreEnd::NoSpeech` |
+| Core's shell, another item | logs a defect; a `Launched` not posted ends its host |
+| The delivery thread | keeps it and posts it ahead of its next, logging once |
+
+## Messages
+
+| From | Item (`ToSpeech`) | Holds |
 |---|---|---|
-| Core's shell | `Say { utterance, latest_key, priority, sequence, path }` | queues or drops an utterance (section 4) |
-| Core's shell | `ApplySpeech { values, asked }` | applies the stack's speech values, or a chosen synthesizer ([the settings design](settings-owner.md), "Speech") |
-| Core's shell | `ChangeSpeechSetting { setting, change, from }` | the one path that changes a speech setting's value, for the ring's keys and the dialog's controls alike (section 7) |
-| Core's shell | `SelectSpeechSetting { step, utterance, latest_key }` | moves the settings ring and speaks the setting |
-| Core's shell | `StopAllSpeech` | stops everything held |
-| Core's shell | `DropStaleSpeech(Vec<UtteranceId>)` | stops the named utterances it still holds (section 4) |
-| Core's shell | `Launched`, `LaunchFailed`, `Exited` for its host numbers | moves a host's link (section 7) |
-| A host's pipe, on the reducer's port | each `FromHost` frame, and the read's end | a host's audio, marks and answers (section 6) |
-| Hook, by `KeyPorts` | `Pressed(KeySeq)` | a press's cancel: stops everything held and moves the latest key |
-| Hook, by `KeyPorts` | `TogglePause` | Shift alone: pauses or resumes |
-| Device-events thread | `Played { generation, event, at }` and `Writable` | section 9 |
-| GUI thread | `Describe` with its `Responder` | the running synthesizer's descriptors, for the settings dialog |
-| Control plane | `Latency(Reply)` | answered from its records ([ADR 0011](../../books/dev/src/reference/adr/0011-logging-and-latency.md)) |
+| Core's shell | `Say` | the utterance, its rendered `SpeechSequence`, the latest key as it was said, its latency path, the last key Core took |
+| Core's shell | `ApplySpeech` | the request; synthesizers to try, each its `SynthId` and settings |
+| Core's shell | `StopAllSpeech`, `DropStaleSpeech(ids)` | |
+| Core's shell | `Launched { host, ends }`, `LaunchFailed { host, why }`, `Exited { host, end }` | the pipe's ends are no content of the line |
+| Core's shell | `Checkpoint` | the root part it belongs to |
+| Hook | `KeyPressed(KeySeq)`, `TogglePause` | |
+| Delivery thread | `Played` | the event, below |
+| A host's pipe | `FromHost` | below |
 
 | To | Item |
 |---|---|
-| Core's reducer | `SpeechProgress::Mark { utterance, mark, reached }`, `SpeechProgress::Ended { utterance }`, `SpeechApplied` through each request's `Responder<Applied>`, and `NoSpeech(tried)` |
-| Core's shell thread | `Launch`, `ClosePipe` and `EndChild` for its host numbers |
-| A host | `Speak { generation, sequence }`, `Cancel(generation)`, `SetSetting { id, value }` |
-| The audio thread | registrations, frames, marks, finishes and failures of an output generation, through the `SpeechLane`; stopping and pausing through the `SourceControl` |
-| The control plane | `Speech`, `SpeechStarted` and `SpeechEnded`, as today, posted to its thread |
+| Core's inbox, `Item::Spoke` | `Mark { utterance, mark, reached }`, `Ended { utterance }`, `SpeechApplied { request, running }`, `NoSpeech(tried)` |
+| Core's inbox, `Item::Host` | `Launch { host, synthesizer }`, `ClosePipe(host)`, `EndChild(host, why)`, which Core's shell acts on and Core's reducer never sees |
+| A host, `ToHost` | `Speak { generation, sequence }`, `Cancel(generation)`, `SetSetting { id, value }` |
+| The audio thread | through the lane and its control, below |
+| The control plane | speech started, ended and paused, a finished `LatencyRecord`, the running synthesizer's id |
 
-- **The host's protocol is keyed by output generation**, where today every request and frame names an `UtteranceId` (`crates/verbatim-speech/src/hosting.rs`), so a resumed utterance's frames are never confused with its stopped earlier handing-on. The pipe is inside Verbatim's own two binaries until the extensions phase types it.
-- **A refused post.** An item goes on a `RootPort` inbox's channel first and the wake after, so a refused wake leaves it for the receiver's next wake; only a dropped port gives it back (`Inbox::send`, `ReadSet::serve` in `crates/verbatim-process/src/link/`). A `Say` whose wake was refused is taken at the next wake and gets its one `Ended` then.
+- `FromHost` is today's (`crates/verbatim-speech/src/hosting.rs`) keyed by generation, with `SettingApplied { refused, values }`. `places_marks` and `changes_pitch` leave the description: both synthesizers do both, and only the capture synthesizer, which goes, needed the sequence split for it.
+- `running` is `Ok(Running { synthesizer, settings, values })` or `Err(tried)`, each tried with why.
+- Synthesizers cross as ids. The words "Windows OneCore voices could not be started. Using eSpeak NG." become a phrase of two ids whose names the renderer finds, so no message carries a name.
+- **Sounds outside an utterance** never reach the reducer: Core's shell plays them on the mixer's sounds lane, as now, so no stopping of speech touches them.
 
-## 4. Order, priorities and handing on
+## The queue and handing on
 
-The rules, each NVDA's unless marked:
+One queue, first in, first out. `Say` carries no priority: Core sends none today (`Renderer` writes only `SpeechPriority::Queued`), and the first caller of `Now`, a UI Automation notification, is a later item of the phase. It then adds queues in front of the requeue below.
 
-- **Three queues by priority**, `Normal`, `Next` and `Now` (`nvda/source/speech/priorities.py` 10 to 32). The next utterance handed on is the front of the highest non-empty queue (`nvda/source/speech/manager.py` 438 to 446).
-- **Handing on ahead of playback.** An utterance is handed on as soon as the host owes no `Speak`, so the next is synthesized while the one before plays, as today (Claude, 2026-12-08). The handed-on utterances are one list in handed-on order, bounded by the lane's room. NVDA hands on at the last one's end index (`manager.py` 698 to 715), so its gap between utterances includes the synthesizer's start; Verbatim's does not.
-- **`Now` interrupts.** A `Now` arriving while the `Now` queue is empty and the playing utterance is of a lower priority requeues every handed-on utterance and hands on the `Now`; a `Now` behind another `Now` waits (`manager.py` 288 to 290). A `Next` never interrupts.
-- **Requeue** is one function, used by the `Now` interrupt, by `DropStaleSpeech` naming a handed-on utterance, by a host's end and by the device's format change. It raises the lowest live generation past every handed-on generation, writes `Cancel` for each the host still owes, and puts each handed-on utterance back at the front of its queue, in handed-on order, from `FromMark::Start` or `FromMark::After(mark)`, the last mark reached (`manager.py` 404 to 411). Resumption is a queue entry, not a separate record (Claude, 2026-12-08).
-- **A resumed utterance starts with the voice in force at its mark**: its sequence begins with the parameter commands (language, rate, pitch, volume, inflection) read from the sequence before the mark, computed at handing on, as NVDA's `_buildNextUtterance` (`manager.py` 452 to 456).
-- **Stale speech.** `DropStaleSpeech` ends the named utterances waiting in a queue and, if it names a handed-on one, requeues the handed-on list, ending the named ones and keeping the rest, so a valid say-all chunk handed on behind a stale one is never stopped or spoken twice. Names no longer held have ended already and are ignored. Whether Core sends it follows NVDA's `cancelExpiredFocusSpeech` key, on by default, which the speech reducer never reads.
-- **The latest key.** A `Say` whose `latest_key` is older than the latest key is dropped as it arrives, with `Ended`, unheard; any press that moves the latest key also stops everything held, so nothing held is older. Reason: the hook posts a press's cancel to this inbox before it reports the press to Core, so a `Say` said after a press always follows its cancel ([Keyboard input](../nvda/input.md), "What a key press does to speech"). A settings change older than the latest key is applied and its words dropped, as NVDA runs both scripts of two fast presses and stops only the first one's words (`nvda/source/globalCommands.py` 538 to 544).
-- **Stopping** ends every utterance it names with `Ended` at once: those waiting are removed; the handed-on ones are stopped by raising the lowest live generation and writing `Cancel`. `StopAllSpeech` and a press stop everything held (`nvda/source/speech/speech.py` 217 to 233, `manager.py` 768 to 773). No stopping touches a sound outside an utterance.
-- **Pause.** Shift alone pauses the playing utterance, its audio and playback events held (`SourceControl::pause`), and resumes it (`speech.py` 236 to 240). Stopping ends the pause. A `Say`, or a settings change with words, arriving while paused stops everything first (`speech.py` 1159 to 1160). With nothing handed on, Shift does nothing, which a listener cannot tell from NVDA's paused silence.
+- **Hand on when the host owes no `Speak`** and nothing is held. The next part is the rest of the last utterance handed on, if it has any, else the front of the queue. So the next text is synthesized while the last plays, as today.
+- **`hand_on` is the one function that makes a part**, for a first handing-on, a requeue and a next piece alike. It takes the utterance and the place to go on from, cuts at 1,000 characters, puts the pitch in force at that place first, keeps the sequence's language, mints the generation, registers it in the lane, and then writes `Speak`. `SpeechSequence` has one language and no other voice command, so pitch is the only one to restore. NVDA restores its parameters the same way (`nvda/source/speech/manager.py` 448 to 456).
+- **A cut** counts the characters of the text items, spaces after it going with the piece before. Sentences and words come from `verbatim-text`'s `Segmenter`; a clause ends at a comma, semicolon or colon followed by white space, or its full-width form. No cut falls inside a mark, a sound or a pitch change.
+- **At most 32 parts are handed on**, half of what a source tracks (`TRACKED`), so utterances without audio cannot fill it.
+- **The latest key.** A `Say` whose key is older than the newest `KeyPressed` ends at once, unspoken. `KeyPressed` also stops everything held. The hook posts it before it tells Core of the key, so no later `Say` overtakes it.
+- **Stopping** ends each utterance held with one `Ended`, raises the lowest live generation past every part, writes `Cancel` for each part the host owes, and ends a pause.
+- **Stale speech.** `DropStaleSpeech` ends the named utterances still held.
+  - One waiting is removed.
+  - Where the one playing is named, every part is stopped and the utterances not named are requeued.
+  - Where a named one is behind another that plays on, the hold is put at the first part named: what is before it plays to its end, what is behind it is requeued, and nothing is handed on until what plays has ended. Then the lowest live generation is raised past the held parts and the hold is lifted.
 
-## 5. Marks and endings
+  NVDA hands on one utterance at a time and judges the rest at their turn (481 to 510, 565 to 580), so it never interrupts the valid one playing.
+- **Pause.** Shift pauses what is handed on, its audio and events, and resumes it. With nothing handed on it does nothing. A `Say` while paused stops everything first (`nvda/source/speech/speech.py` 1159 to 1160).
+- **Marks and endings.** A mark reached is posted with the audio thread's time and moves the utterance's place. At the last part's end the last mark, if unreached, is posted and then `Ended`. A failed or stopped utterance gets `Ended` alone. An event of a generation no longer held is dropped.
+- **An utterance's start** is told once, at its first part's, so the control protocol and the `speech` lines keep one start and one end for each.
 
-- Each mark is posted to Core as playback reaches it, with the audio thread's time: `SpeechProgress::Mark { utterance, mark, reached }`. A voice can skip a mark; Core runs every job up to the mark posted, as NVDA's `_handleIndex` (`manager.py` 672 to 680).
-- **Every utterance gets exactly one `Ended`**, posted as it stops being held: stopped, dropped by the latest key, completed or failed.
-- **Played to its end**, an utterance posts its last mark if unreached, then `Ended` (`manager.py` 293 to 322).
-- **A failed utterance** (the host's `Failed`, or a second host end while it was handed on) ends as a stopped one does, with `Ended` alone, so say-all goes no further, as NVDA's say-all moves on only from index callbacks. Core needs nothing new: `Ended` forgets the jobs at its unreached marks (`Utterances::ended`, `crates/verbatim-core-rewrite/src/machinery/speech.rs`), and say-all stays running until a key or `StopAllSpeech` (`crates/verbatim-core-rewrite/src/features/say_all.rs`).
-- A stopped utterance posts no further mark.
-- **`SpeechStarted`** is posted once per utterance, at its first audio, so the control protocol is unchanged.
-- Events of an output generation below the lowest live generation are late, and dropped.
+## Feeding the audio thread
 
-## 6. Feeding the audio thread
+The lane never answers the reducer and never makes it wait. What the audio thread did comes back only as posted events, so the replay needs nothing else.
 
-- An utterance is registered in the speech lane under its output generation, then written to the host as `Speak`. Each `Pcm` frame is converted and offered to the lane; each `Mark` and each sound inside the utterance is placed at the end of the audio written so far; at `Done` the generation is finished. Leading silence is trimmed before the first write (`crates/verbatim-speech/src/trim.rs`).
-- **The lane never makes the reducer wait.** `SpeechLane::offer` (planned, in place of the blocking `write`) takes what fits and hands back the rest. A frame that does not fit is held in the host's link and no next read is issued, so the host's next write waits and its synthesizer pauses in its own push, the pipe buffer being 4096 bytes ([verbatim-synth-hosted](../../crates/verbatim-synth-hosted/src/lib.rs), "Backpressure crosses the process boundary").
-- **Freed space comes as a playback event.** The audio thread pushes one `Writable` record when a pass first leaves at most half full a speech lane that an earlier pass saw full; the reducer offers the held frame again and issues the next read (Claude, 2026-12-08). A `Writable` with no frame held is dropped.
-- **Late frames.** A frame of a generation the host owes as stopped (`Owed::Drain`) is dropped until its `Done`; a frame is never seen after its host's end, since both arrive in pipe order.
-- The lowest live generation is the mixer's cancel generation made one number with the output generation: `SourceControl::stop_below(generation)` (planned) (Claude, 2026-12-08).
+- **Records**: `Register`, `Frames`, `Mark`, `Sound`, `Room`, `Finish` and `Fail`, each with its generation, in place of an utterance. **Controls**, each one atomic and a wake: the lowest live generation, the hold, and the pause.
+- **The pass reads its controls first, then its records**, and compares numbers: a record below the lowest live generation is dropped as it is taken, whenever it was pushed. Today's order rule (raise, then cancel the job's token) is no longer needed.
+- **The events** (`Played`):
 
-## 7. Hosts, settings, rendering and sounds
-
-### Hosts
-
-- `Synth` is `Starting(Attempt)`, `Running(Running)`, `Switching { running, to, asked }` or `Failed { tried }`. A start tries the configured synthesizer, then eSpeak NG, then OneCore, each bounded from its `Launch`, since a launch can stick in `CreateProcess`, until its saved settings are applied: as Core starts, all but the last share `SYNTHS_START_LIMIT` and the last has `LAST_SYNTH_START_LIMIT`, as today (`start_first_available`, `crates/verbatim-speech/src/manager/synth.rs`); later, `HANG_TIMEOUT`.
-- **An attempt's link** is `Launching { number, deadline }` or `Awaiting { open, deadline }`; `Ready` makes `Running` with an `Up` link. `open` is the host's open pipe, discharged only by `ClosePipe`, Core's `Open` reused (`crates/verbatim-core-rewrite/src/machinery/links/open.rs`).
-- **At each `Ready`** the reducer writes `SetSetting` before the first `Speak`: to a restarted host, the values its predecessor had applied; to a first host or a switch's, the values of the last `ApplySpeech`.
-- **An ended host** waits in `ending` as `Ending::Closing { deadline }` until its `Exited`; at the deadline the reducer posts `EndChild`, and a second deadline drops it with a defect log, as Core's children's `Ending` does. A `Launched` for a number in `ending` is closed at once.
-- **The hang judge counts only time the host owes something and the reducer is not holding its frame.** An `Up` link's read is `Pending { since }` or `Held(frame)`; `since` is the later of the read's issue and the first request written to a host that owed nothing. A host is hung when it owes something, its read is `Pending`, and `HANG_TIMEOUT` has passed since `since`; while a frame is held (paused, no device, playback behind) no clock runs, as today (`crates/verbatim-synth-hosted/src/lib.rs`).
-- **A host's end** while `Up`, at its read's end or a failed write, requeues and starts the same synthesizer again. A requeued utterance is handed on once more from its last mark; one handed on a second time when a host ends fails (section 5), as today's hosted synthesizer resends once. A host that keeps ending is the extensions phase's backoff.
-- **A switch**, an `ApplySpeech` whose synthesizer differs (the user's `Choice` or a profile's `Stack`), stops everything held, as NVDA's profile switch to another synthesizer cancels speech first (`nvda/source/synthDriverHandler.py` 592 to 599), then starts the new host while the old one runs. At the new host's `Ready` the old one is closed and the request answered. A `Choice` tries only the synthesizer asked for, the old one staying if it cannot start; a `Stack` goes on to eSpeak NG and OneCore. A second switch before `Ready` replaces the first, whose attempt goes to `ending`. The old host's end during `Switching` makes the attempt the start.
-
-### Settings
-
-- The speech reducer holds the running host's settings, each its descriptor from `Ready`, in display order, with what was applied: `Accepted(T)`, `Refused { wanted, kept }` or `Unsupported`, from the host's `SettingApplied` answers. Core holds the values wanted and saves them ([the settings design](settings-owner.md), "The apply step", which gives the requests, their answers and their order before `Ready`).
-- **One path changes a value**: `ChangeSpeechSetting { setting, change, from }`, for the ring's keys and the dialog's controls, as NVDA's ring and its dialog's slider both set the synthesizer's attribute (`nvda/source/synthSettingsRing.py` 63 to 64; `nvda/source/gui/settingsDialogs.py` 1316 to 1330). `setting` is `Selected`, the ring's, or `Named(SettingId)`; `change` is `Step { by, large }` or `To(value)`, clamped to the descriptor's bounds; `from` is `Key { utterance, latest_key }` or `Dialog`. A key's change speaks the setting's name and value, or NVDA's "no settings" message (`globalCommands.py` 538 to 544), as Core's utterance at `Normal` priority with its one `Ended`.
-- **The ring's position** is the reducer's: `Selection::{NoSettings, At(SettingIndex)}` over the running host's settings, made again at each `Ready`, as NVDA rebuilds its ring from the synthesizer's supported settings. `SelectSpeechSetting` moves it and speaks the new setting, NVDA's `script_nextSynthSetting` (`globalCommands.py` 592 to 601). Reason: the position indexes settings only the reducer holds.
-- **`Describe`** answers the dialog with the running synthesizer's descriptors in display order, as NVDA's panel builds its controls (`settingsDialogs.py` 1423 to 1460); the dialog reads only what answers carry.
-
-### Rendering in Core's shell
-
-- **Core's shell renders a `Say`**, as built: `Renderer` (`crates/verbatim-speech/src/render.rs`), which the replay runs too. NVDA builds the spoken sequence, role and state labels included, before its speech manager sees it (`nvda/source/speech/speech.py` 2013 and 1233). So it runs on Core's thread as Core's shell executes `Effect::Say`, and what is handed to speech carries the rendered sequence, sounds inside the utterance included (Claude, 2026-12-08). Reason: Core owns the theme choice and the details it reports, so the speech reducer neither copies the choice nor reads files. The cost is one lookup per segment, with no call, file read, lock or wake.
-- **A theme change** is `Work(LoadTheme)` on a worker of Core's shell. Core's shell installs the loaded theme (`Renderer::switch`) as it hands the `Worked` answer to Core's reducer, which commits the choice in the same step, so every later `Say` is rendered with it and none before. A theme that cannot be loaded leaves the last one, logged.
-
-### Sounds outside an utterance
-
-- They go from Core's shell straight to the mixer's sounds lane, each by the one right to play it that `Renderer::event` makes as it writes its line, never through the speech reducer, so no stopping of speech touches them: the start sound as Core starts, before the focus is spoken; the exit sound; Core's earcons; and the theme page's previews. Where the theme gives words for an earcon, Core says them as an ordinary `Say`.
-- The exit sound is played with a reply, answered by the device-events thread when the sound is played or unplayable; Core's shell's exit waits for it within the guardian's clean-exit wait, and the reply's drop answers "not heard".
-
-## 8. The device
-
-- **Lost mid-utterance**, the mixer rewinds to what had played and reopens on the system's notice, as today. In the same format playback goes on; in another, the mixer reports the playing generation `Unplayable` and the reducer requeues, so the sentence is heard again from its last mark (Claude, 2026-12-08).
-- **No device, or none the mixer can hold** (none present, the default held in exclusive mode, or a format `fits` refuses): the mixer holds every source, playing nothing, until a device it can open arrives, in place of today's real-time silence fallback, which made speech look heard (`crates/verbatim-audio/src/fallback.rs`). Marks wait, so say-all waits; a key still stops speech. The speech reducer is not told.
-- **The device's state**, `Unavailable` with its reason (`Absent`, `Exclusive`, `Refused(format)`, `Failed(error)`) or `Playing`, is reported by the audio thread through its ring; the device-events thread logs each change and keeps it for the control plane's state.
-- Under `VERBATIM_TEST_AUDIO=null` the silent device is the device, read at the reducer's start.
-
-## 9. What the audio side tells the speech reducer
-
-| Event | What reads it |
+| Event | What the reducer does |
 |---|---|
-| `Played::Started` | the utterance's first audio across its handings-on: `SpeechStarted` once and the latency record's first-audio stage |
-| `Played::Heard` | the latency record's heard stage only, kept in the speech reducer by Dickson's ruling (2026-12-07) |
-| `Played::Mark` | the mark posted to Core and the utterance's `resume_at` |
-| `Played::Finished` | the utterance completed, its last mark and `Ended` posted, the next handed on |
-| `Played::Unplayable` | requeue after the device's format change |
-| `Writable` | the held frame offered again and the next read issued |
+| `Started { generation, at, clocked }`, `Heard { generation, at }` | tells the start; completes latency stages |
+| `Mark { generation, mark, at }` | posts it to Core; moves the place |
+| `Room { generation, number }` | gives back the audio before it, whether played or dropped |
+| `Finished { generation, at }` | the part ended; the utterance too, if it was the last |
+| `Unplayable { generation, why }` | the utterance fails |
+| `Device(Playing { format, epoch })`, `Device(Waiting)` | below |
 
-The device's state, a sound's end, underruns, the format and a stopped generation's ending never reach the reducer: the device-events thread and the control plane read them from the audio side.
+- **One second is kept ahead.** After each 250 ms of audio pushed the reducer pushes a `Room`. It reads its host on only while less than one second of live audio has not come back, and while everything pushed, dropped or not, stays under what the ring holds in the device's format. So how far the host is read depends on the reducer's own counts.
+- **Why one second.** The host writes a piece's audio on its one thread, so it can start the next only once the last chunk of this one is taken. Today that leaves about 80 ms unplayed: the mixer's 40 ms ahead and the device's 40 ms buffer. OneCore took 82 ms for 1,000 characters on an idle machine, so a join would run dry. The build measures it ("Tests") and the constant is what the measurement gives; one second is the start (Claude, 2026-12-23).
+- **Only the lane holds it.** The mixer's store stays at 90 ms, since `source_capacity` also decides which formats fit (`fits`). The speech ring goes from 1,024 to 4,096 records of 480 samples, about 8 MB, which is 1.28 seconds in the largest format, eight channels at 192 kHz.
+- **A cancel stays as fast**: dropped records leave the ring in the next pass, up to 4,096 pops, which the pass's measured worst case then covers (`the_audio_pass_fits_a_device_period_at_its_worst`).
+- **Leading silence** is trimmed at each part's start by the chunk's count of quiet frames (`Trimmer`).
+- **The device's format** reaches the reducer only as `Device(Playing)`. It converts to that format and hands nothing on before the first one. Another epoch means what was converted is lost: every handed-on utterance is requeued. The same epoch after a wait changes nothing, since the audio thread goes on by itself.
+- **Nothing reaching the device.** While live audio is unreturned, the device plays and speech is not paused, no event for 5 seconds is logged once as a defect. It is the phase's check for speech asked for with no frames reaching the device, and does nothing else (Claude, 2026-12-23).
 
-## 10. Speech in each sequence this design changes
+## The synthesizer's hosts
 
-NVDA's speech is the same unless stated.
+- **A start** tries the list in order: `Launch`, then `Ready`, then every setting's `SettingApplied`. All but the last share `SYNTHS_START_LIMIT` and the last has `LAST_SYNTH_START_LIMIT`, each counted from the request, as today (`start_first_available`). A setting refused is logged and the host's own value stays. A host lost at a setting is given up for the next; the last one is started again without that setting and those after it.
+- **One given up for time** goes to `ending` as `Finishing`: its `Ready` closes its pipe. After 60 seconds it is ended (Claude, 2026-12-23).
+- **None left**: `NoSpeech(tried)` at Core's start, else `SpeechApplied` with the failure, the running one staying.
+- **Another synthesizer while one runs** stops all speech, as NVDA's profile switch does (`nvda/source/synthDriverHandler.py` 592 to 599), and starts beside the old one, which is closed at the new one's last `SettingApplied`. A second request replaces the first, whose answer is its failure, `Replaced`. Core sends only its first request in this part, since no profile holds a speech value yet; the rest is built so that every `ApplySpeech` has an answer, and it keeps the old switch's cases (Claude, 2026-12-23).
+- **The same synthesizer with other values** gets a `SetSetting` for each that differs, applied from the next `Speak`, as `loadSettings(onlyChanged=True)`. The answer goes after the last.
+- **A host ends** when its read ends, a write fails, a frame is malformed or out of turn, or it is hung. It is started again with the values it ran, and what was handed on is requeued. An utterance handed on when a second host ends fails. Today it is resent only if no audio had come; the requeue covers both.
+- **Hung** means it owes something, a read has been in flight for `HANG_TIMEOUT` (10 seconds) since the later of that read's issue and the first thing owed. While the reducer holds back its next read, no clock runs.
+- **Closing**: `ClosePipe`, then `Exited` within a second, else `EndChild`.
+- **In Core's shell** a host is a second kind of child in its table: launched on a launch thread like a reader's (`launch.rs`), its pipe's ends handed to the reducer, its exit waited for and its code read as a reader's is. It is no `Peer` of Core's reducer.
 
-1. **A press racing an utterance's end.** "OK button" plays its last frame as Down Arrow is pressed. Either `Finished` is taken first and "OK button" completes, or the press stops it and its `Finished` is dropped as late; either way it is heard to its end or within one mixer pass of it, Core gets one `Ended`, and the list item is spoken next.
-2. **A press before its predecessor's `Say` arrives.** Down Arrow (press 5) moves to "Apples"; press 6's cancel arrives before the `Say` of "Apples", which is dropped with `Ended`; only "Bananas" is heard.
-3. **Focus A, then B, then A before A's first announcement plays.** B's commit drops A's first announcement, A's second commit drops B's; A is heard once. NVDA finds A's first announcement valid again and speaks it; the difference is approved ([the focus parity entry](../parity/focus-events.md), "When speech is cut off").
-4. **The focus moves while its announcement plays.** "Name edit" plays; the move to "Password edit" sends `DropStaleSpeech([name])`; the reducer requeues, ending "Name edit", and "Password edit" is heard (`manager.py` 565 to 580).
-5. **A stale utterance ahead of a valid say-all chunk.** "Saved" plays with "Chapter two" handed on behind it; Core drops "Saved"; "Chapter two" is requeued from its start under a new generation and heard once, whole.
-6. **`DropStaleSpeech` naming an utterance already ended** does nothing.
-7. **A `Now` during say-all.** The French chunk "Le monde est grand. Il fait beau." has reached its mark at "Il", the next chunk handed on behind it. "Download complete" requeues both and is heard; "Il fait beau." resumes in French, then the next chunk (`manager.py` 404 to 411, 452 to 456).
-8. **A profile switch during say-all.** Core applies the say-all profile's stack before the first chunk's `Say`, so the chunk is heard at its rate; a different synthesizer stops what is held and the chunk waits for the new host's `Ready`. The stack ends with the last chunk's end mark, so that chunk is heard whole first (`nvda/source/speech/sayAll.py` 394 to 407).
-9. **The device lost mid-utterance.** "Downloads folder" continues on the speakers in the same format, is heard again whole in another, and with no device nothing is heard until one arrives, the log saying why.
-10. **A host crash mid-utterance.** "Line 3 of the document" is requeued, the host restarted with the settings in force, and the line heard from its last mark; a second crash while it plays fails it, and say-all waits for a key.
-11. **Shift, then a focus change.** Shift pauses "Documents folder"; the `Say` of "Pictures folder" arrives while paused, stops it, ends the pause and is heard.
-12. **Two fast ring steps.** Press 9's cancel arrives before press 8's `ChangeSpeechSetting`: the rate goes to 55 unspoken, then to 60 with "rate 60" (`globalCommands.py` 538 to 544).
-13. **A slider in the dialog.** Each `ChangeSpeechSetting { Named(rate), To(value), Dialog }` applies from the next utterance handed on; the dialog's Cancel changes it back (`settingsDialogs.py` 1316 to 1330, 1621 to 1629).
-14. **Exit.** The exit sound plays while Core's shell waits for its reply; a key pressed during it does not stop it.
+## Core's start
 
-## 11. Types
+Today `Speech::start` runs on Core's thread, before the hook is installed and before the reducer is made, for up to 12 seconds, inside the guardian's 14.
 
-The patterns (Claude, 2026-12-08): a lifecycle is one enum whose variants carry only what is valid in them; an obligation is a value consumed by its one discharge, whose drop is the answer or the defect; a thread's confinement is a `!Send` value. The speech reducer takes no lock.
+- `Devices::start` makes the port, the lane and the threads and returns. The hook is installed at once.
+- `ApplySpeech` is among the first effects of `Reducer::new`, before anything is said. What Core says meanwhile waits in the reducer's queue; a key drops it, as any speech.
+- **Core's `Ready`** also waits for the first `SpeechApplied`, so that the end-to-end harness starts as late as today. `started`, which the guardian reads, does not.
+- **The guardian's start limit** then covers only Core's own start. It stays 14 seconds; the compile-time check that it exceeds the synthesizers' limits, and its use of their constants, go. A slow synthesizer is no longer judged a hung Core.
+- **`NoSpeech`** ends Core with `CoreEnd::NoSpeech`, which exists and nothing makes: today it is `CoreEnd::Defect`. The guardian counts either and restarts Core, up to the breaker's third in two minutes.
+- **The fallback's words** are said before the first focus where the answer comes first, as today, else when it comes, behind what waits.
+
+## Quit, idle and latency
+
+- **Quit** keeps its order (`CoreShell::wind_down`): the reducer's `StopAllSpeech` with the exit's step, then the exit sound or, where the theme gives words, a `Say`; the GUI's and readers' ends; then the wait for what was played, all within `EXIT_LIMIT`, 2 seconds. That wait is a channel the shell reads until its bound: the delivery thread sends it each event sound's end and the reducer the end of each utterance that is not Core's, in place of `EarconHeard`'s lock. Hosts end with Core's job. Then the last passes, the plane and the log's writer finish, as today. A recording that is saved first (`recording::exit`) is saved before any of it, while speech still runs.
+- **Idle.** The harness needs every utterance's `Speech` frame before the answer. Core's shell posts that frame itself as it applies `Effect::Say`, before it posts the `Say`, so `Effect::AnswerAfterSpeech` becomes an ordinary `Effect::Answer` and `after_queued` goes. The frame's content and time come from the step, and one is sent for every utterance, as today.
+- **Latency.** The ledger's records live in the reducer with no lock ([ADR 0011](../../books/dev/src/reference/adr/0011-logging-and-latency.md)). The line's last key is today an atomic the hook writes, `LastKey`, which no line of the reducer holds. It becomes the last key Core took, from its `HookedKey`, carried in the `Say`; a key still on its way to Core is no longer counted (Claude, 2026-12-23).
+
+## Sequences
+
+The recorded lines are the reducer's own thread's unless named; every turn's time is its `clock` line. NVDA says the same unless stated.
+
+| Sequence | Heard | NVDA | What holds each input |
+|---|---|---|---|
+| A press as "OK button" plays its last frame | "OK button" to its end or cut within a pass, then the next item | the same (`speech.py` 217 to 233, `manager.py` 768 to 773) | `take` of `KeyPressed` or `Finished`, whichever came first |
+| Press 6's cut before the `Say` of press 5's "Apples" | only "Bananas" | the same | the `KeyPressed` take, then the `Say`'s, with its key |
+| A focus moves on by itself while its announcement plays | "Name edit" stops, "Password edit" | the same (565 to 580) | `take` of `DropStaleSpeech`; the place from `Mark` takes |
+| "Save As dialog" plays, "File name edit" is behind it and becomes stale | the title to its end, then the new focus | the same (481 to 510). Today Verbatim cuts the title too | the same; the held parts' end from `Finished` |
+| "Saved", stale, plays with a valid "Chapter two" behind | "Saved" stops, "Chapter two" once, whole | the same. Today "Chapter two" is lost ([the focus parity entry](../parity/focus-events.md)) | the same |
+| Focus A, B, then A again | A once | A's first announcement; approved | the same |
+| A line of 100,000 characters, stopped after a minute | the text, with a join each 1,000 characters | sends it whole, OneCore synthesizing it all before the first sound (`synthDrivers/oneCore.py` 304 to 322, 459 to 504) | the `Say`'s line; `Room` takes; `synth` answers |
+| Shift, then a focus change | the pause, then only the new focus | the same | `TogglePause` and `Say` takes |
+| The device lost and back in the same format | goes on where it stopped | the same (`nvdaHelper/local/wasapi.cpp` 380 to 405) | `Device` takes |
+| The same, in another format | the utterance again from its last mark or piece | goes on where it stopped; pending | `Device` take with its epoch |
+| A host crash in "Line 3" | "Line 3" again from its last mark or piece; at a second crash it ends | an engine's crash ends NVDA | the read's end, `Launched`, `synth` answers |
+| OneCore too slow at the start | what waited, in eSpeak NG, then the words that say so; a key drops them | waits; at a failure falls back in silence (`synthDriverHandler.py` 504 to 579) | `take` timer; `Launched`, `synth` answers |
+| No synthesizer starts | the start sound, then a restart | its silent synthesizer | the same, and `NoSpeech`'s `send` |
+| Quit while speaking | speech stops, the exit sound whole | the same | Core's `send`s and exit lines |
+
+## The recording and the replay
+
+The reducer's thread is a replayed thread on the same `Turns` as Core's (`crates/verbatim-windows-calls`), named in `threads.rs`. Each line it needs, and what is missing today:
+
+| Input or output | Line | Missing today |
+|---|---|---|
+| Core's items, `Launched` and the rest | the `send` on `ToSpeech` in Core's turn; the reducer's `take` names it | the `take`; in the `Say`, its latency path, which `Handed` leaves out, and the last key |
+| The hook's items | `Take::Key`, with content | the `take` |
+| The delivery thread's | `Take::Pass`, with the pass's number and content; it exists and no live code makes it | the pass's number in the event |
+| A host's frame | its `synth` answer, written as it is taken, named by the `take`; a chunk's audio as rate, channels, samples, quiet frames and hash | the host's number, the generation, the `take`; the loader lets a `take` name an answer |
+| A read's end or a failed write | a `synth` answer `Ended` with its reason | all of it, today a log line |
+| Its timer | `Take::Timer` | the `take` |
+| Its clock | `clock` | the line |
+| To a host | a `synth` command | the generation |
+| To Core | `send` on `SpeechToCore` | nothing |
+| To the lane and its controls | `send` on a new route, `SpeechToAudio`: every record but `Frames`, which the answers determine | the route and lines |
+| What it tells the plane | the `speech` lines, as now | nothing |
+| Its state | `Part::Speech` at its `Checkpoint` item, named by Core's root part, which names none today | the part; a sound inside an utterance is written as which it is and not read back (`SpeechItem::Sound`), so the replay reads it as an id with no samples |
+
+- **The replay runs the reducer's own code** over these takes, and its Core's: `SpeechToCore` stops being a route from outside, so Core takes the replayed reducer's marks and endings. Each thing it hands on is held against its thread's next line; a difference is a departure.
+- **Samples are opaque.** The reducer decides on a chunk's format, count and quiet frames only. Its shell converts and pushes; the replay's lane keeps nothing.
+- **The audio thread is not run.** Its events are its takes. One that names a generation the replayed reducer never registered is a miss, so the replay cannot follow a playback that its own decisions would not have caused.
+- `crates/verbatim-scenario-replay/src/commands.rs`, which checks commands against utterances from the log alone, goes, since the replay now makes them.
+- The line format's `VERSION` goes to 2. No older recording is read.
+
+## Types
 
 ```rust
-struct SpeechReducer { queues: Queues, output: Output, latest_key: LatestKey, synth: Synth, ending: BTreeMap<HostNumber, Ending>, lanes: Lanes, _not_send: NotSend }
-struct Queues { normal: VecDeque<Utterance>, next: VecDeque<Utterance>, now: VecDeque<Utterance> }
-struct Utterance { end: UtteranceEnd, priority: Priority, sequence: SpeechSequence, resume_at: FromMark, resent: Resent }
-enum FromMark { Start, After(SpeechMark) }
-enum Resent { No, Once }
-enum Output { Silent, Speaking(NonEmpty<Handed>), Paused(NonEmpty<Handed>) }
-struct Handed { utterance: Utterance, generation: OutputGeneration }
-enum LatestKey { NoPress, Pressed(KeySeq) }
-enum Synth { Starting(Attempt), Running(Running), Switching { running: Running, to: Attempt, asked: Responder<Applied> }, Failed { tried: NonEmpty<(SynthId, StartError)> } }
-struct Attempt { trying: SynthId, left: Vec<SynthId>, tried: Vec<(SynthId, StartError)>, link: Starting }
-enum Starting { Launching { number: HostNumber, deadline: Due }, Awaiting { open: HostOpen, deadline: Due } }
-struct Running { synth: SynthId, link: Up, settings: Vec<Setting>, selection: Selection }
-struct Setting { descriptor: SettingDescriptor, applied: Applied<SettingValue> }
-enum Selection { NoSettings, At(SettingIndex) }
-struct Up { open: HostOpen, read: Read, owes: Vec<Owed> }
-enum Read { Pending { read: InFlight<PipeRead, HostNumber>, since: Time }, Held(HostFrame) }
+struct SpeechReducer { queue: VecDeque<Utterance>, output: Output, latest_key: KeySeq, synth: Synth, ending: BTreeMap<HostNumber, Ending>, device: Device, latency: Records, next: OutputGeneration, _not_send: NotSend }
+struct Utterance { end: UtteranceEnd, sequence: SpeechSequence, from: Place, started: Started, resent: Resent }
+enum Output { Silent, Speaking(HandedOn), Paused(HandedOn) }
+struct HandedOn { utterances: NonEmpty<Handed>, ahead: Ahead }
+enum Ahead { Open, Held(OutputGeneration) }
+struct Handed { utterance: Utterance, parts: NonEmpty<Part> }
+struct Part { generation: OutputGeneration, from: Place, to: Reach, unreturned: Unreturned }
+enum Reach { Piece(Place), End }
+enum Synth { Starting(Attempt), Running(Running), Switching { running: Running, to: Attempt }, Failed }
+struct Attempt { request: RequestNumber, trying: Wanted, left: VecDeque<Wanted>, tried: Vec<Unstarted>, link: StartingLink }
+enum StartingLink { Launching { host: HostNumber, due: Time }, Awaiting { up: Up, due: Time }, Setting { up: Up, due: Time } }
+struct Running { synthesizer: SynthId, up: Up, settings: Vec<SettingDescriptor>, values: Values, answer: Option<RequestNumber> }
+struct Up { host: HostNumber, read: Read, owes: VecDeque<Owed> }
+enum Read { InFlight { since: Time }, HeldBack }
 enum Owed { Speak(OutputGeneration), Drain(OutputGeneration), Setting(SettingId) }
-enum Ending { Closing { deadline: Due }, Ended { deadline: Due } }
+enum Ending { Finishing { due: Time }, Closing { due: Time }, Ended }
+enum Device { None, Waiting { epoch: Epoch }, Playing { format: DeviceFormat, epoch: Epoch } }
 ```
 
-- `UtteranceEnd` is the obligation to post one `Ended`: `end(self)` posts it, `complete(self, last)` posts the last mark if unreached and then it, `mark(&self, mark)` posts a mark while it lives; its drop elsewhere posts `Ended` and logs a defect. It is not `Clone`, so an utterance cannot be held twice. `resume_at` is an utterance's one position; a mark not in its sequence is a logged defect.
-- Whether the host has synthesized a handed-on generation is read from `owes` alone. A host answering out of pipe order is malformed and ended.
-- `HostOpen` is Core's `Open` reused; its drop hands its number to a stray that ends the host and logs a defect.
-- Not in this build: ducking (the configurability phase), a speech source for Remote (Remote's phase), and the last reported language, which no item here reports.
+- `UtteranceEnd` is the duty to post one `Ended`. It is not `Clone`; its drop posts it and logs a defect. So an utterance is in the queue or handed on, never both.
+- `HostNumber` names a pipe the reducer's shell holds; the reducer itself holds no handle, so its whole state is data and any turn's end can be saved.
+- The reducer is a pure step, `step(ToSpeech or frame or time) -> Vec<Effect>`, in `verbatim-speech`, a logic crate. Its shell, with the port, pipes and lane, is in `verbatim-core-shell`.
 
-Rules no type holds alone, each kept inside one function:
+## Tables
 
-- Stopping or a requeue raises the lowest live generation before it writes `Cancel` (`stop_handed`), as the mixer's ordering rule requires ([verbatim-audio](../../crates/verbatim-audio/src/mixer/mod.rs), "Ordering").
-- A generation is registered in the lane before its `Speak` is written (`hand_on`, which mints it).
-- A `Say` older than the latest key is judged once, in `arrive`.
-- A host's settings are written before its first `Speak`: only `start_running` makes `Running`.
+### Facts
+
+| Fact | Owner | Writers | Readers |
+|---|---|---|---|
+| What waits and what is handed on, each utterance's place | the reducer | its step | its step |
+| The newest key whose cut speech took | the reducer, `latest_key` | `KeyPressed` | the `Say`'s judgement |
+| The newest key as something was said | Core | its keys | the `Say` |
+| What the host runs: synthesizer, settings, values | the reducer, `Running` | the host's answers | a restarted host; Core and the plane through its messages |
+| What speech was last asked to run | Core, `told_speech` | the `ApplySpeech` it sends | the comparison before the next |
+| Which synthesizer runs, as answered `Status` | the control plane | the reducer's post | `Status` |
+| Audio not yet back | the reducer, each part's `unreturned` | its pushes, `Room`, `Finished` | reading the host on |
+| Lowest live generation, hold, pause | the reducer; the audio thread applies them | the reducer | the pass |
+| What has played; the open device | the audio thread | its pass and recovery | the reducer, by events |
+| A host's process and exit wait | Core's shell | the shell | the shell |
+| Latency records in progress; the last 100 finished | the reducer; the control plane | each its own | `Latency` |
+
+### Decisions
+
+| Decision, outside Core's job | Who | Facts, and whether it sees them in order |
+|---|---|---|
+| Speak, drop or stop | the reducer | its queue and the hook's and Core's items: yes, one port |
+| Which synthesizer runs | the reducer | Core's list, launches, hosts' frames, its clock: yes |
+| Which utterance is stale | Core | the focus: yes; the reducer only carries it out |
+| When to read a host on | the reducer | its pushes and `Room`: yes |
+| What plays in a pass | the audio thread | controls and records, compared by number: yes |
+| Reopen the device | the audio thread | its errors and Windows' notices: yes |
+
+### Mechanisms
+
+| Added | Justified by |
+|---|---|
+| Handing on while the last plays | already there; it saves the synthesizer's start between utterances |
+| One second ahead, `Room` | 82 ms for OneCore's 1,000 characters against 80 ms left; measured again by the build |
+| Pieces | the ruling; bounds the memory and the time an abandoned synthesis holds a host |
+| The hold | none for time: it keeps a valid utterance whole |
+
+Removed: the synth thread, the cancel token, the room event, `Fallback`, the settings mirror's locks, `Waiters`, the ledger's lock, `after_queued`.
+
+### States
+
+Each rule in each state of `Output` and `Synth`:
+
+| Input | `Silent` | `Speaking` | `Paused` |
+|---|---|---|---|
+| `Say` | queue, hand on | queue; hand on if the host owes none | stop everything, queue, hand on |
+| `KeyPressed`, `StopAllSpeech` | empty the queue | stop everything | the same, unpaused |
+| `TogglePause` | nothing | pause | resume |
+| `DropStaleSpeech` | remove from the queue | requeue or hold | the same, staying paused if anything is left |
+
+While `Starting`, `Switching` or `Device::None`, items queue and nothing is handed on. `Failed` is left only by Core's end or a later `ApplySpeech`.
+
+Invalid values the types still hold:
+
+| Type | Invalid value | Why |
+|---|---|---|
+| `Place` | past its sequence's end | an index; only the sequence's own functions make one, unit-tested |
+| `Ahead::Held` | a generation no part has | a number; made only from a part in the same step |
+| `Handed.parts` | not adjoining | each is made from the last one's `to` by `hand_on` alone |
+| `Up.owes` | an order the host would not answer in | the pipe's order; a frame out of turn ends the host |
+
+### Order
+
+| Rule | Kept by |
+|---|---|
+| A cut is taken before any `Say` said after it | the hook posts it before Core's item; one port, first in, first out |
+| One `Ended` for each utterance | `UtteranceEnd`, consumed |
+| A part is registered before its `Speak` | `hand_on` alone mints a generation |
+| Settings before the first `Speak` | only the last `SettingApplied` makes `Running`, and `hand_on` takes it |
+| The generation raised before anything is pushed after a stop | one thread does both; the pass compares numbers, so a late record is harmless |
+| The `Speech` frame before the idle answer | both are Core's thread's posts to the plane |
+| `ApplySpeech` before the first `Say` | the first effect of Core's first step |
+
+### Threads
+
+| Resource | Uses | Blocks on it | Drops it |
+|---|---|---|---|
+| The reducer's port | any thread posts | the reducer | the process's end |
+| Hosts' pipes | the reducer | none: overlapped | the reducer |
+| Hosts' processes, jobs and waits | Core's thread | none | Core's thread |
+| The lane, the controls | the reducer | none | the reducer |
+| The audio client | the audio thread | the audio thread | the audio thread |
+| The outbound ring | the audio thread fills, the delivery thread empties | the delivery thread | the mixer |
+
+### Lifetimes
+
+| Resource | Owner | Until |
+|---|---|---|
+| An utterance and its sounds | the reducer; samples also in the lane's record | its `Ended`; the record's return by the outbound ring |
+| A host | the reducer decides, Core's shell holds | `Exited` |
+| A generation | the reducer | its `Finished`, or a raise past it |
+| A latency record | the reducer | finished and posted, or the utterance's end; the oldest leaves past 256 |
 
 ### Failures
 
-Each is parsed once into a variant naming the miss.
-
-| Failure | Parsed into | What it becomes |
-|---|---|---|
-| `LaunchFailed` | `StartError::Launch(io::Error)` | the next synthesizer is tried; none left is `Synth::Failed` |
-| No `Launched` or `Ready` by the deadline | `StartError::Silent` | the host ended or closed when it launches, the next tried |
-| A host's `Unavailable(reason)` | `StartError::Unavailable(reason)` | the same |
-| A host's `Failed(generation, reason)` | `Synthesis(reason)` | the utterance fails (section 5), logged at warning |
-| A malformed or out-of-turn frame | `HostEnd::Malformed` | the host ended, as at a crash |
-| Owing with its read pending for `HANG_TIMEOUT` | `HostEnd::Hung` | the host ended with `EndChild` |
-| The pipe ending, or a write failing | `HostEnd::PipeClosed(io::Error)` | requeue; the same synthesizer started again |
-| A host's exit | its code, as `ChildEnd` | logged; its `Ending` dropped |
-| The device reopened in another format | `Played::Unplayable` | requeue |
-| No device the mixer can hold | `DeviceState::Unavailable(reason)` | sources held; logged at each change |
-| A theme that cannot be loaded, or a sound that cannot be decoded | `ActiveTheme`'s errors, as today | the last theme stays, or the sound is spoken; logged |
-| A post's wake refused | `Unposted::Wake` | the item waits for the next wake; logged as a fault |
-| A post's port gone | `Unposted::Gone` | Core's process is ending; the speech reducer ends |
-
-## 12. The replaced code, mapped
-
-From the public items of `verbatim-speech`, `verbatim-audio`, `verbatim-audio-wasapi`, `verbatim-synth-hosted`, `verbatim-synth-host` and `verbatim-synth-capture`, and their uses in `legacy:old/verbatim-app`, `crates/verbatim-gui`, `crates/verbatim-input-windows`, `crates/verbatim-scenario-replay` and `xtask`. The audio, WASAPI and synthesizer crates, and speech's synthesizer contract, escapes and renderer, are kept.
-
-| Old | Becomes |
+| Failure | Becomes |
 |---|---|
-| `SpeechManagerConfig`, `SpeechInbox`, `channel_inbox` | the reducer's start and its `RootPort` inbox; the theme to Core's shell |
-| `SpeechManager::speak` with `Utterance { trace_id, priority, segments, source, validity, say_all }` | `Say`: the trace id in `path`; segments rendered by Core's shell, `say_all` read there for the theme's sounds; `validity` gone, Core judging stale speech; `source` with the positional sound item |
-| `SpeechPriority::{Interrupt, Next, Queued}` | `Priority::{Normal, Next, Now}`; `Interrupt` is `StopAllSpeech` then a `Say` |
-| `Handed`'s key | `Say.latest_key` |
-| `after_queued`, the harness's barrier | Core's idle report waiting for every `Ended` |
-| `SpeechManager::play` and `heard`, `EarconHeard::wait_until`, `Lane::play_to_end` | Core's shell on the sounds lane, the exit sound with its reply |
-| The GUI's previews, its `Lane` and `Input::Reported` (`legacy:old/verbatim-app/src/themes.rs`) | messages to Core, which says or plays them; the reported details derived in Core from its theme choice |
-| `SpeechControl::{cancel, cancel_through, is_open, toggle_pause, drop_utterances}` | `StopAllSpeech`, `Pressed`, `Unposted::Gone`, `TogglePause`, `DropStaleSpeech` |
-| `QueueItem` and the hook's `Poster<QueueItem>` | the reducer's input type, sent by `KeyPorts`; `xtask/src/ownership.rs`'s hook rule names it |
-| The `SpeechPostRefused` fault point and `a_refused_utterance_ends_failed_with_its_marks` | the fault point refuses the inbox's wake; the test becomes "a `Say` whose wake was refused is spoken at the next wake, with its one `Ended`" |
-| `SpeechSettingsHost` and `SpeechSettingsStore` | `Describe`, `ApplySpeech`, `ChangeSpeechSetting`, answered to Core, which saves ([the settings design](settings-owner.md)) |
-| The ring's commands (`crates/verbatim-speech/src/host.rs`) | `ChangeSpeechSetting` from a key and `SelectSpeechSetting` |
-| `settle(deadline)` at exit | nothing: Core saves through its saver |
-| `SynthRegistry`, `SynthFactory`, the capture synth under `VERBATIM_TEST_AUDIO=null` | the reducer's list, eSpeak NG and OneCore; the capture synth stays only for the synthesizer contract's tests, and the settings round-trip scenario names eSpeak NG |
-| `VERBATIM_TEST_AUDIO`, `VERBATIM_RECORD_AUDIO`, the host's log and command line, the settings keys, `xtask warm-speech` | unchanged, read at the reducer's start or given by Core's shell's `Launch` |
-| `SpeechEvents` callbacks to the latency ledger | the reducer's latency records ([ADR 0011](../../books/dev/src/reference/adr/0011-logging-and-latency.md)) |
-| `mark_reached`, `marks_cancelled`, `marks_failed`, `utterance_ended` | `SpeechProgress::Mark`; `Ended` alone; the control plane's `SpeechEnded` |
-| `sound_played`, `speech_paused` | Core's shell as it plays a sound; the reducer as it pauses |
-| `Frame::Speech`, `SpeechStarted`, `SpeechEnded` | the same frames, once per utterance, a public contract unchanged |
-| The `SpeakToken`; threads `verbatim-speech-queue` and `verbatim-synth` | Core alone mints utterances; the speech reducer's one thread |
-| The descriptors' mirror read by the GUI under a lock | gone: answers carry them |
-| `HostedSynth`: lazy start, the resend once, `HANG_TIMEOUT`, a new host's refused values | host links in the reducer; the resend as one requeue from the last mark; the hang from `Read::Pending`; refused values from the answers at `Ready` |
-| The mark and pitch fallbacks (`manager.rs`) | the extensions phase's synthesizer contract suite: no built-in synthesizer needs them |
-| `SourceControl`'s cancel counter, the lane keyed by `UtteranceId`, the blocking `write`, the silence `Fallback`, `PlaybackEvent::Ended` | `stop_below`; the lane keyed by output generation; `offer` and `Writable`; no fallback; section 9's events |
+| A launch fails, or none by its due | `LaunchFailed`, or the timer: the next synthesizer |
+| `Unavailable`, or a host lost at a setting | the next synthesizer |
+| `Failed(generation)` | that utterance's `Ended`; a warning |
+| The pipe ends or fails; a malformed frame; a hang | the host's end: requeue, start again |
+| A second end while handed on | the utterance's `Ended`; a warning |
+| No device, or one refused | `Device(Waiting)`: speech waits |
+| Another format | `Device(Playing)`, new epoch: requeue |
+| The ring full, which its bound rules out | the utterance fails; a defect |
+| A sound that cannot be converted | not played; a `fault` line, as today |
+| A panic on either thread | Core's restart |
 
-Each deleted behaviour other code relies on is covered by a test passing on the old code first: the latest key's rule, one ending per utterance, a skipped mark's job, the pause ended by stopping, a valid utterance behind a dropped one heard once, the resend to a new host, and a refused post spoken late.
+### Test tools
 
-## 13. Tests
+| Tool | Makes that the real one cannot | Cannot make |
+|---|---|---|
+| The reducer stepped in unit tests | an event or frame in an order no host or pass gives | anything of Windows; so each test's order is one that a recording or the real parts below show |
+| `Rig`'s scripted device (`crates/verbatim-audio/tests/mixer/rig.rs`) | a failure at a chosen call | a driver's stall |
+| The scripted host driver over real pipes (`crates/verbatim-synth-host/tests/protocol.rs`) | a hang, a crash or a refusal at a chosen point | an engine's timing |
 
-From [the testing standard](../../books/dev/src/reference/testing.md), "Three kinds of test", each scripted.
+## What the replaced code did
 
-- **Unit tests of the speech reducer**, stepped with a scripted host on a pipe pair, served only in the host protocol's order, and the real mixer on the scripted device of `crates/verbatim-audio/tests/mixer/rig.rs`, with exact postconditions after each step: each sequence of section 10; a `Now` behind a `Now`; a `Next` behind the playing one; stopping while a frame is held; late `Finished`, `Mark` and `Pcm` of a stopped generation dropped; `DropStaleSpeech` of a waiting, a handed-on, a resumed and an ended utterance; `latest_key` equal to the latest key kept; a host owing with its frame held past `HANG_TIMEOUT` not ended, and one with its read pending ended at its due; a launch that never answers; a switch replaced by a second; a restarted host given the values in force; `ChangeSpeechSetting` by key and dialog, by step and value, at the bounds, older than the latest key, and with no settings. Each check is first run against a case broken on purpose: a second `Ended`, a mark after `Ended`, a `Say` older than the latest key spoken, a resumed utterance missing its language command.
-- **Unit tests of Core's shell**: `Say`s rendered with the old theme before the `Worked` step and the new after; the exit sound's reply answered at its end and its failure.
-- **Replays** run the speech reducer behind Core with the scripted host, timed as the recording shows: Notepad's caret keys typed fast, File Explorer's focus steps, a say-all interrupted by a `Now` notification, and Shift during speech.
-- **The API matrix**: WASAPI on a real device, a write after the device is removed, a reopen in another format, the default held in exclusive mode; eSpeak NG and OneCore in their hosts, with a cancel during synthesis and a crash.
-- **End-to-end**: a key stopping speech in Notepad; say-all interrupted and resumed; Shift's pause and a focus change; the synthesizer switched in the dialog while speaking; the rate changed by the ring and the dialog, then the dialog cancelled; a host killed mid-utterance; the start and exit sounds.
+The uses were found by grep over `crates/` and `xtask/`.
 
-Measured at the build: key press to first audio against today's; the gap between two utterances with eSpeak NG and OneCore on a say-all of long chunks; the reducer's wakes per second of speech; rendering's time per `Say`; the audio thread's calls into the audio client and its buffer waits.
+| Old | Becomes, with its test |
+|---|---|
+| `SpeechManager`, its two threads, `QueueEvent`, `CoreCommand`, `SpeechInbox` | the reducer and `ToSpeech`; the replay writes the same type. `xtask/src/ownership.rs`'s hook rule names it |
+| Lanes `Next` and `Interrupt` | no caller but the old GUI's theme preview; `SpeechPriority` leaves `Utterance` for the preview's own call. Open, below |
+| `next_lane_jumps_ahead_of_queued_and_each_completes_once_played` | "each completes once played" kept; the lane's half waits for its item |
+| `speech_an_earlier_key_caused_is_dropped_after_a_later_keys_cancel`, `a_pause_holds_speech_until_resumed_and_new_speech_cancels_it`, `failed_synthesis_ends_the_utterance_as_failed_and_speech_carries_on`, `utterances_with_marks_cut_off_are_reported_with_their_marks` | the same cases of the reducer; a cut's marks need no report, as Core drops their jobs at `Ended` (`Utterances::ended`) |
+| `named_stale_utterances_are_dropped_where_the_queue_holds_them` | the same, and what follows them kept |
+| `EarconHeard`, `play_to_end`; the sounds tests | the exit's channel; the sounds tests stay with the lane |
+| `HostedSynth`, the whole crate `verbatim-synth-hosted` | host links in the reducer, pipes in Core's shell. Its cases (`hosting.rs`, `protocol.rs`): death while idle, dying as sent to, hang, cancel before audio, a refused value on a new host. Those of the decision become reducer cases, those of the real host run against the shell's link |
+| `start_first_available` and its four tests in `manager/synth.rs`; `startup_falls_back_in_registration_order_when_the_configured_synth_cannot_start`, `a_synth_that_cannot_start_fails_the_switch_and_the_previous_one_stays`, `a_synth_lost_at_a_saved_setting_fails_the_switch_and_the_previous_one_stays`, `switching_synth_starts_it_with_its_saved_settings` | the same cases of the reducer |
+| Fallback in the registry's order | Core's list: the chosen one, eSpeak NG, OneCore |
+| `a_failed_synthesis_is_logged_on_its_utterances_trace` | the reducer steps in the utterance's trace |
+| `Mirror`, `SettingsHost`, change, commit, revert, `settle`, `PreviewLane`, `SwitchDone`, `SettingsAnswer` | no caller in the product. `SpeechSettingsHost` and its answers move to `verbatim-gui`, whose settings pages, not opened now, compile against them |
+| `ReadOnly`, `SpeechStart`'s section | Core's values ([the settings design](settings-owner.md)); a number out of range is left out there (`a_saved_number_out_of_range_is_left_out`) |
+| The split at marks and pitch, `SynthDriver` in Core's process, `verbatim-synth-capture` | gone with the capture synthesizer, which only silent test audio registers; `SynthDriver` stays, for the hosts. The guardian's tests that copy Verbatim without a host (`copied`, `crates/verbatim-guardian/tests/guardian/error_mode.rs`) speak through it: they copy the host and eSpeak NG's data too, and `a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole` expects "Using eSpeak NG." and the words once, in no fixed place |
+| `SpeechEvents`, `ToCoreEvents`; `a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order`, `an_utterances_progress_is_written_as_speech_lines` | the reducer's effects, the same cases; the plane is still told an end before Core |
+| `SynthTiming` | read from the host's frame |
+| `Ledger` and its tests (`latency_tests.rs`); `LatencyReader`, `SynthName`, `speech_ready` | the reducer's records with the same tests; the plane keeps what it is posted |
+| `Fallback`, `SpeechLane::write`, `Published`, `SourceControl::generation`, the room event; `crates/verbatim-audio/tests/mixer/room.rs` | the device's state, the lane above. `room.rs`'s cases go with the wait they test |
+| `a_device_that_comes_back_in_another_format_fails_the_unheard_utterance` | the requeue |
+| `VERBATIM_RECORD_AUDIO`'s absence, the run recording's sound file, `VERBATIM_TEST_AUDIO`, `xtask warm-speech`, the hosts' logs and command line | unchanged |
 
-## 14. Costs
+**Size.** NVDA's lines for this behaviour: `speech/manager.py` 773, `synthDriverHandler.py` 504 to 600, `nvwave.py` 575. The code replaced is about 3,600 lines with its unit tests: `manager.rs` and `manager/` 2,080, `host.rs`, `inbox.rs` and `registry.rs` 571, `verbatim-synth-hosted` 975. The estimate for the reducer and its shell is about 1,700 without tests.
 
-- **Per utterance**: rendering on Core's thread, one post to the speech reducer, one registration and one write to the host. **Per host frame**: one completion on the reducer's port. **While the lane is full**: one `Writable` per half lane. **Per mark and ending**: one hop more than today, the device-events thread posting to the reducer, which posts to Core. No lock.
-- **Idle**: none; the reducer's wait has a timeout only while a host is starting, can be hung or is ending.
-- **Size**: NVDA's lines for this behaviour are about 1,681 (`speech/manager.py`, `speech/priorities.py`, `synthSettingsRing.py`, `synthDriverHandler.py`); the estimate is about 2,000, against 2,371 for today's `manager.rs` and `HostedSynth`.
+## Tests
 
-## 15. Limits
+- **The reducer's cases**, stepped: every row of "Sequences" but the last two device calls; the states table's cells; NVDA's cases in `nvda/tests/unit/test_speechManager/` that need no priority or profile, each citing its own; a late `Finished`, `Mark` and frame; a cut in text without spaces, in the middle of a grapheme and beside a mark; a piece's pitch; hanging judged only while a read is in flight; a request replaced. Each check is seen failing once on a case broken on purpose.
+- **The mixer**, on the rig: a hold with audio already in the device; `Room` given back for played and dropped audio; a dropped ring emptied in one pass; no device, then one; a device failing its first write not reopened before its notice or deadline.
+- **Windows' API**, by the matrix: a real host launched, killed, frozen and closed by the shell's link; the port's order across posters and files.
+- **Measured**, at most 20 runs each, idle and with every processor busy, with eSpeak NG and OneCore: the audio left when a join's first frame arrives, and underruns; the silence at a join against the same text uncut where the cut falls at a sentence, a clause, a word and inside one; key press to first audio before and after; the audio client's stalls.
+- **Scenarios**: none exists for Shift, a long line or a host's crash. The last build adds `pause_in_notepad` and `long_line_in_notepad`, the second with NVDA's speech beside it.
 
-- A panic on the speech reducer or the audio thread restarts Core, about a second of silence; the utterance in progress is lost.
-- With no audio device, speech waits silently; the log and the control plane's state say why.
-- An utterance that crashes its engine is heard from its last mark up to twice before it fails and say-all waits for a key.
-- A `Say` whose wake was refused, which only a system out of memory causes, waits for the reducer's next wake.
-- A theme change takes effect only once its files are loaded.
+## Build steps
 
-## Decided
+The first four change nothing a committed recording holds and land alone. The last four change it, so they are built in order on the branch, each passing its own tests, and reach `main` in one push once the recordings are made again (Claude, 2026-12-23).
 
-Dickson's (2026-12-08): the name "speech reducer" and `ChangeSpeechSetting`'s one path; the on/off key for dropping stale focus speech, on by default; the audio side keeping what only it needs; a failed utterance ended as a stopped one is; the message set, with rendering and sounds outside an utterance in Core's shell; and the speech reducer reading its hosts' pipes on its own port.
+1. **The audio device's containment.** `verbatim-audio` (`fallback.rs` deleted, `lib.rs`, `notices.rs`, `mixer/` `builder.rs`, `recover.rs`, `run.rs`, `speech_lane.rs`, `lane.rs`, `delivery.rs`, `records.rs`, `passes.rs`, `tests/mixer/`), `verbatim-audio-wasapi`. Until the reducer, the blocking `write` waits for the first device instead of failing, and a cancel still releases it. Deletes the silence: `a_device_that_fails_to_open_is_replaced_by_silence_until_a_notice_and_then_opened` becomes "is waited for"; its reopen half passes on the old code first. Run: `notepad_caret`.
+2. **The control plane keeps the finished latency records and the synthesizer's name.** `verbatim-control` (`plane.rs`, `plane/posting.rs`, `plane/serving.rs`), `verbatim-core-shell` (`latency.rs`, `speech.rs`). Deletes `LatencyReader` and `SynthName`; `the_last_hundred_finished_are_given_newest_first` and `started_speechs_records_are_the_planes_answer` pass on the old code and move to the plane. Run: `notepad_caret`.
+3. **The reducer's decisions.** `verbatim-speech` (`reducer/`: the step, the queue, parts, hosts, latency), `verbatim-text` (clauses). Final code with its unit tests, which nothing calls yet. The old pipeline's tests named in the table above, the switch and start cases among them, are run and pass on the old code before each is written again. No scenario.
+4. **The GUI owns its settings host.** `verbatim-gui`, `verbatim-speech` (`host.rs`, `manager/`), `verbatim-core-shell` (`speech.rs`). Moves the trait and its answers; deletes the settings lane, change, commit, revert, `settle` and the switch, with the pipeline tests of them, none of which the product calls. Change, commit and revert return with `SetSpeechSetting`. No scenario.
+5. **Core's side of speech's settings.** [The settings design](settings-owner.md), "Speech", lists it. Core's shell logs `ApplySpeech`, as it logs `Effect::Profiles` today, and `FellBack` stays the live answer until the next step deletes it. Run: Core's unit tests.
+6. **Speech runs on the reducer.** `verbatim-audio` (the lane), `verbatim-process` (`port_queue.rs`, `port_reader.rs`), `verbatim-speech` (`manager*` and `inbox.rs` deleted, `hosting.rs`), `verbatim-core-shell` (`speech/`, `latency.rs`, `launch.rs`, `shell/` `children.rs`, `devices.rs`, `outside.rs`) and `verbatim-core-shell-logic`; `verbatim-synth-hosted` and `verbatim-synth-capture` deleted; small edits in `verbatim-synth-host`, `verbatim-input-windows`, `verbatim-guardian`, `verbatim-core-rewrite`, `xtask` and `.config/nextest.toml`. It is over the usual size, an estimated 45 files with 20 deleted, because the lane, the port and the hosts each have one owner and half of them moved would need interim code. Run: `dialog_in_notepad`, `switching_windows`, `sounds_in_notepads_dialog`, `verbatim_menu_exit`, `quit_with_the_verbatim_menu_open`; the measurements.
+7. **The replay runs the reducer.** `verbatim-scenario-replay`, `verbatim-recording-line`, `verbatim-recording`, `verbatim-core-shell` (`shell/checkpoint.rs`). Deletes `commands.rs`; each fault its tests catch is first shown to be caught by the replay. Run: two scenarios recorded and replayed with their checks, one from a checkpoint.
+8. **The scenarios recorded again**, once, with the two new ones.
 
-Claude's (2026-12-08), for Dickson to reverse: handing on ahead of playback; resumption and the expired-utterance rule as one requeue; the voice at the mark computed at handing on; the resend after a host's end as one requeue, failing at the second; the host protocol and the lane keyed by output generation, one number with the mixer's cancel generation; the latest key judged at arrival only; the ring's selection in the speech reducer; the theme loaded by Core's shell's worker; the device's format change requeuing; no silence fallback; `Writable` in place of room waits; the hang judged only while a host owes and its read is pending; `SpeechStarted` once per utterance; the capture synth out of Verbatim's own list.
+Documents changed with them: ADR 0007 ("The speech reducer" gives the ring to the reducer, against the rulings above), ADR 0010 and 0011's limits, `containment.md` 1.4 and 1.5, `trace.md` (Core's root part names speech's), `recording.md`, `replay-by-types.md`, `design/rewrite/facts.md` and `porting/state.md` (both name this design's sections by old numbers), `test-coverage.md`, the crates' `//!` docs, and the parity entries on pieces, the absent device, another format, stale speech (fixed) and the fallback's words.
+
+## Limits
+
+- A panic on either speech thread restarts Core; what was being said is lost.
+- A join inside a sentence, where no better cut exists within 1,000 characters, is heard as a sentence's end.
+- After a stale utterance behind a valid one is dropped, the next starts only once the valid one has ended, as in NVDA always.
+- In the largest device format, speech after a cut can wait a pass for the ring to empty.
+
+## Open for Dickson
+
+- The fallback's words said behind what waits, no longer before the first focus.
+- The two lanes without a caller left out until the notifications' item.
