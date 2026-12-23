@@ -23,12 +23,12 @@ use verbatim_protocol::peer::{ProcessRun, Time};
 
 pub use dump::{DumpEnd, DumpedNode, DumpedProperties, Location, TreeDump, TreeNotDumped};
 pub use job::JobPlace;
-pub use verbatim_protocol::latency::{LatencyRecord, LatencyStage, LatencyStageKind};
 pub use message::{MessageReader, read_message, write_message};
 pub use state::{
     AncestryEntry, AskedOf, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds,
     OutpostState, OutpostStatus, Outstanding, PendingEntry, QueueReport, StatusInfo, WaitsAt,
 };
+pub use verbatim_protocol::latency::{LatencyRecord, LatencyStage, LatencyStageKind};
 
 /// The protocol version this vocabulary defines. Version 1 added
 /// [`LatencyRecord::stages`].

@@ -131,17 +131,15 @@ mod tests {
         assert_eq!(pieces("src/one/two", 9), ["src/one/", "two"]);
     }
 
-    /// The clause's full-width marks need no white space after them.
+    /// The clause's full-width marks need no white space after them, and win
+    /// over the word that ends later.
     #[test]
     fn a_full_width_comma_ends_a_clause() {
-        let text = "\u{4F60}\u{597D}\u{FF0C}\u{518D}\u{89C1}\u{8C22}\u{8C22}";
-        assert_eq!(
-            pieces(text, 5),
-            [
-                "\u{4F60}\u{597D}\u{FF0C}",
-                "\u{518D}\u{89C1}\u{8C22}\u{8C22}"
-            ]
+        let (clause, rest) = (
+            "\u{4F60}\u{597D}\u{FF0C}",
+            "\u{518D}\u{89C1}\u{8C22}\u{8C22}",
         );
+        assert_eq!(pieces(&format!("{clause}{rest}"), 6), [clause, rest]);
     }
 
     /// The range the limit ends is no sentence's or word's end: the text
