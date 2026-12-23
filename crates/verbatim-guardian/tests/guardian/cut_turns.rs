@@ -15,12 +15,14 @@ use verbatim_control::protocol::Request;
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Take};
+use verbatim_scenario_replay::parts::{Part, split};
 use verbatim_scenario_replay::recording::{Process, ReaderThread, Role, hand_of, reader_role};
 use verbatim_scenario_replay::{Options, Replayed, replay_with};
 use verbatim_windows_calls::api::{Asked, Call, ProcessCall, Registration};
 
 use super::dumps::{Loaded, ask, cut, dump, load};
 use super::low::launched_after;
+use super::recorded::loaded;
 use super::{Guardian, Names, quit};
 
 /// How many times Core is asked whether it is idle before each dump.
@@ -592,22 +594,14 @@ fn start_cuts(outpost: &Process) -> Vec<Cut> {
     found
 }
 
-/// Readers cut at every line of their starts, to the last of three things: an
-/// outpost's calls by which it holds the program it was given, the listener's
-/// setting of its hooks, and a reader's registration call that had a callback
-/// delivered in it. Each cut replays with no miss and no departure: the
-/// replayed thread stops where the cut took a line, no end of its reader's is
-/// made up, and a callback of a call that never returned reaches its sink,
-/// inside the call or on another thread.
-///
-/// It runs on the desktop the run was started from, the one test here that
-/// does: a callback inside a registration, such as UI Automation's focus
-/// inside `AddFocusChangedEventHandler`, comes only where a window is in
-/// front, and a desktop of the test's own has none, even with a window of
-/// the test's shown and focused there, where its readers delivered nothing
-/// inside a registration (Claude, 2026-12-22).
+/// Readers cut at every line of their starts, to the last of two things: an
+/// outpost's calls by which it holds the program it was given, and the
+/// listener's setting of its hooks. Each cut replays with no miss and no
+/// departure: the replayed thread stops where the cut took a line, and no end of
+/// its reader's is made up.
 #[test]
 fn a_dump_cut_as_its_readers_start_replays() {
+    on_own_desktop!();
     let names = Names::new("cut-starts");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
@@ -616,26 +610,64 @@ fn a_dump_cut_as_its_readers_start_replays() {
     let folder = dump(&mut client);
     quit(&names);
     assert_eq!(guardian.exited(), 0);
-    let processes = processes(&load(&folder));
+    let loaded = load(&folder);
+    let processes = processes(&loaded);
     let of = |role: ReaderRole| {
         let logs = processes.iter();
         logs.filter(move |log| reader_role(log.id) == Some(role))
     };
     let programs: Vec<Cut> = of(ReaderRole::Outpost).flat_map(start_cuts).collect();
     let hooks: Vec<Cut> = of(ReaderRole::Listener).flat_map(hook_cuts).collect();
-    let deliveries: Vec<Cut> = processes.iter().flat_map(delivery_cuts).collect();
-    let made = [programs.len(), hooks.len(), deliveries.len()];
-    eprintln!("cuts of programs, hooks and deliveries: {made:?}");
+    let made = [programs.len(), hooks.len()];
+    eprintln!("cuts of programs and hooks: {made:?}");
     assert!(
         made.iter().all(|made| *made > 0),
-        "{made:?} cuts of programs, hooks and deliveries: was a window in front as Core started?"
+        "{made:?} cuts of programs and hooks"
     );
-    let last = programs.iter().chain(&hooks).chain(&deliveries);
-    let last = last.map(|cut| cut.at).max().expect("a cut");
-    let loaded = load(&folder);
-    let mut times = times_of(&loaded);
-    times.retain(|at| *at <= last);
-    let (_, found) = cut_at_each(&loaded, &times);
+    let last = programs.iter().chain(&hooks).map(|cut| cut.at).max();
+    let last = last.expect("a cut");
+    assert_each_cut_lists_nothing(&loaded, |at| at <= last);
+}
+
+/// A reader cut inside a registration call that had a callback delivered in it,
+/// as UI Automation tells the focus inside `AddFocusChangedEventHandler`, at every
+/// line from the callback to the call's answer: a callback of a call that never
+/// returned reaches its sink, inside the call or on another thread.
+///
+/// It cuts a committed recording, not a run of its own: UI Automation calls back
+/// there only where a window has the keyboard focus. A desktop of the test's own
+/// has none, and the machine's own desktop has at times a window in front whose
+/// thread has no focus, where the listener was not called back (Claude,
+/// 2026-12-24).
+#[test]
+fn a_recording_cut_inside_a_registration_that_called_back_replays() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret");
+    let parts = split(loaded(&folder)).expect("it splits by its Cores");
+    let [part] = <[Part; 1]>::try_from(parts.parts).expect("one Core");
+    let whole = Loaded {
+        part,
+        core_from: None,
+        wrapped: Vec::new(),
+        not_run: Vec::new(),
+        passed_over: Vec::new(),
+    };
+    let deliveries: Vec<Cut> = processes(&whole).iter().flat_map(delivery_cuts).collect();
+    let times = || deliveries.iter().map(|cut| cut.at);
+    let first = times().min().expect("a callback inside a registration");
+    let last = times().max().expect("a callback inside a registration");
+    eprintln!("{} cuts of deliveries", deliveries.len());
+    // Each cut copies what it cuts, so what comes after them all goes first.
+    let start = cut(&whole, last + 1);
+    assert_each_cut_lists_nothing(&start, |at| (first..=last).contains(&at));
+}
+
+/// `loaded`, cut at the time of each of its lines that `wanted` picks, replays
+/// with no miss and no departure.
+fn assert_each_cut_lists_nothing(loaded: &Loaded, wanted: impl Fn(u64) -> bool) {
+    let mut times = times_of(loaded);
+    times.retain(|at| wanted(*at));
+    let (_, found) = cut_at_each(loaded, &times);
     let some: Vec<_> = found.iter().take(20).collect();
     assert!(found.is_empty(), "{} listed: {some:#?}", found.len());
 }

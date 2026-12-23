@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children};
+use verbatim_process::guardian::job::{Access, ProcessHandle};
 use verbatim_protocol::peer::recording::{ShortLog, VideoOf};
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::line::Exit;
@@ -18,7 +18,7 @@ use super::dumps::ask;
 use super::held::Held;
 use super::low::launched_after;
 use super::mid_run::{COPIED_RING, passes};
-use super::recorded::{cuts, loaded};
+use super::recorded::{LISTENER, copied, cuts, loaded, readers_copied, waits};
 use super::removed::each_form_is_missed_after_its_start;
 use super::{Guardian, Names, bound, pid_of, quit, subscribe};
 
@@ -38,11 +38,6 @@ const KILLED: u32 = 0xDEAD;
 
 /// What the guardian says as a recording process starts.
 const RECORDER: &str = "the recording process started";
-
-/// The executable of a listener.
-const LISTENER: &str = "verbatim-listener-rewrite.exe";
-/// The executable of an outpost.
-const OUTPOST: &str = "verbatim-outpost-rewrite.exe";
 
 /// A client of one Core's control pipe, which asks it for recordings.
 struct Asker {
@@ -154,57 +149,6 @@ fn words(line: &str) -> String {
         .split('"')
         .find(|text| text.to_lowercase().contains("recording"));
     text.expect("its text").to_owned()
-}
-
-/// Waits until `holds`.
-fn waits(what: &str, holds: impl Fn() -> bool) {
-    let until = Instant::now() + bound();
-    while !holds() {
-        assert!(Instant::now() < until, "{what} is not there");
-        std::thread::yield_now();
-    }
-}
-
-/// Waits until the copier of the process whose log's name begins with `log` has begun
-/// its file in `folder`.
-fn copied(folder: &Path, log: &str) {
-    waits(log, || begun(folder, log));
-}
-
-/// Whether the copier of the process whose log's name begins with `log` has begun its
-/// file in `folder`.
-fn begun(folder: &Path, log: &str) -> bool {
-    let files = std::fs::read_dir(folder.join(LOGS)).into_iter().flatten();
-    files.flatten().any(|file| {
-        let name = file.file_name();
-        let named = name.to_str().is_some_and(|name| name.starts_with(log));
-        named && file.path().metadata().is_ok_and(|file| file.len() > 0)
-    })
-}
-
-/// Waits until the copier of each reader that Core `core` runs has begun its file in
-/// `folder`. A stop waits for Core's own copier alone, and names a reader whose copier
-/// had not, so a test that a recording lacks nothing waits for this before it stops.
-fn readers_copied(folder: &Path, core: u32) {
-    let core = ProcessHandle::open(core, Access::Watch).expect("Core opens");
-    waits("a reader's file", || {
-        let started = children(&core).expect("Core's processes");
-        started.into_iter().all(|child| {
-            // One not opened, or with no image, has ended.
-            let Child::Watched { pid, process } = child else {
-                return true;
-            };
-            let image = process.image().unwrap_or_default();
-            let role = if image.ends_with(LISTENER) {
-                "listener"
-            } else if image.ends_with(OUTPOST) {
-                "outpost"
-            } else {
-                return true;
-            };
-            begun(folder, &format!("{role}-{pid}-"))
-        })
-    });
 }
 
 /// Ends process `pid` at once, as from Task Manager.

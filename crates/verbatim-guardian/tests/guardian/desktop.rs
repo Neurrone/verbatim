@@ -4,9 +4,10 @@
 //! focus, so what it says and what its readers report do not depend on the
 //! machine's desktop, and the user's desktop is left alone. A test whose
 //! waits or assertions depend on Verbatim's speech or the focus it reads
-//! calls [`on_own_desktop`] first, unless it needs a window in front, which
-//! a desktop that takes no input never has: `SetForegroundWindow` refuses a
-//! window there (Claude, 2026-12-22).
+//! calls [`on_own_desktop`] first. One that needs a window in front replays a
+//! committed recording: a desktop that takes no input never has such a window,
+//! since `SetForegroundWindow` refuses it there, and what is in front on the
+//! machine's own desktop is not the test's to say (Claude, 2026-12-24).
 //!
 //! The child's standard output and error go to a file, which the parent
 //! gives once the child has ended, with why it failed if it did. The

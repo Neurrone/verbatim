@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use verbatim_control::client::Client;
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children};
 use verbatim_recording::closes::closes;
+use verbatim_recording::copying::LOGS;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Exit, Kind, Sent, Take, Typed};
 use verbatim_recording::load::{Ending, Folder, Log, Numbered};
@@ -23,19 +24,95 @@ use super::low::launched_after;
 use super::traces::dumps_all;
 use super::{GUARDIAN, Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
 
+/// The executable of a listener.
+pub const LISTENER: &str = "verbatim-listener-rewrite.exe";
+/// The executable of an outpost.
+const OUTPOST: &str = "verbatim-outpost-rewrite.exe";
+
+/// The executable of Core.
+const CORE: &str = "verbatim-core-rewrite.exe";
+
+/// Waits until `holds`.
+pub fn waits(what: &str, holds: impl Fn() -> bool) {
+    let until = Instant::now() + bound();
+    while !holds() {
+        assert!(Instant::now() < until, "{what} is not there");
+        std::thread::yield_now();
+    }
+}
+
+/// Waits until the copier of the process whose log's name begins with `log` has begun
+/// its file in `folder`.
+pub fn copied(folder: &Path, log: &str) {
+    waits(log, || begun(folder, log));
+}
+
+/// Whether the copier of the process whose log's name begins with `log` has begun its
+/// file in `folder`.
+fn begun(folder: &Path, log: &str) -> bool {
+    let files = std::fs::read_dir(folder.join(LOGS)).into_iter().flatten();
+    files.flatten().any(|file| {
+        let name = file.file_name();
+        let named = name.to_str().is_some_and(|name| name.starts_with(log));
+        named && file.path().metadata().is_ok_and(|file| file.len() > 0)
+    })
+}
+
+/// Waits until the copier of each reader that Core `core` runs has begun its file in
+/// `folder`. A stop waits for Core's own copier alone, and names a reader whose copier
+/// had not, and one whose process is gone by then has no file, so a test that counts on
+/// the readers' logs waits for this before it stops, quits or ends one.
+pub fn readers_copied(folder: &Path, core: u32) {
+    let core = ProcessHandle::open(core, Access::Watch).expect("Core opens");
+    waits("a reader's file", || {
+        let started = children(&core).expect("Core's processes");
+        started.into_iter().all(|child| {
+            // One not opened, or with no image, has ended.
+            let Child::Watched { pid, process } = child else {
+                return true;
+            };
+            let image = process.image().unwrap_or_default();
+            let role = if image.ends_with(LISTENER) {
+                "listener"
+            } else if image.ends_with(OUTPOST) {
+                "outpost"
+            } else {
+                return true;
+            };
+            begun(folder, &format!("{role}-{pid}-"))
+        })
+    });
+}
+
+/// The Core `guardian` runs, which has started.
+fn core_of(guardian: &Guardian) -> u32 {
+    let guardian = ProcessHandle::open(guardian.child.id(), Access::Watch);
+    let started = children(&guardian.expect("the guardian opens")).expect("its processes");
+    let core = started.into_iter().find_map(|child| match child {
+        Child::Watched { pid, process } => {
+            let image = process.image().unwrap_or_default();
+            image.ends_with(CORE).then_some(pid)
+        }
+        Child::Unopened { .. } => None,
+    });
+    core.expect("a Core that runs")
+}
+
 /// The folder of a run recorded as Verbatim runs, its harness given `fault`,
 /// from Core's start through `during` to Verbatim's quit, and sealed.
 pub fn recorded(names: &Names, fault: Option<&str>, during: impl FnOnce(&mut Guardian)) -> PathBuf {
     ends_recorded(names, recording(names, fault), during)
 }
 
-/// Goes on with a recorded run through `during` to Verbatim's quit: its folder, sealed.
+/// Goes on with a recorded run through `during` to Verbatim's quit, once each reader
+/// that runs then is in the recording: its folder, sealed.
 fn ends_recorded(
     names: &Names,
     (mut guardian, recorder, folder): (Guardian, ProcessHandle, PathBuf),
     during: impl FnOnce(&mut Guardian),
 ) -> PathBuf {
     during(&mut guardian);
+    readers_copied(&folder, core_of(&guardian));
     quit(names);
     assert_eq!(guardian.exited(), 0);
     // It seals the folder once the guardian has ended.
@@ -216,7 +293,8 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
     let folder = recorded(&names, None, |guardian| {
         core = guardian.core_started();
         guardian.expect_once("Core is ready");
-        let listener = launched_after(guardian, "verbatim-listener-rewrite.exe", 0);
+        let listener = launched_after(guardian, LISTENER, 0);
+        readers_copied(&names.copies().join("recording"), core);
         let listener = ProcessHandle::open(listener, Access::WatchAndEnd);
         let killed = listener.expect("it opens").terminate(KILLED);
         killed.expect("the listener ends");
@@ -308,6 +386,7 @@ fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() 
     let folder = recorded(&names, None, |guardian| {
         let core = guardian.core_started();
         guardian.expect_once("Core is ready");
+        readers_copied(&names.copies().join("recording"), core);
         let core = ProcessHandle::open(core, Access::WatchAndEnd).expect("it opens");
         let client = Client::connect_pipe_named(&names.control);
         ask(
@@ -357,9 +436,10 @@ fn a_reader_killed_just_before_its_core_ends_has_its_log_cut() {
     let names = Names::new("recorded-both");
     let mut listener = 0;
     let folder = recorded(&names, None, |guardian| {
-        guardian.core_started();
+        let core = guardian.core_started();
         guardian.expect_once("Core is ready");
-        listener = launched_after(guardian, "verbatim-listener-rewrite.exe", 0);
+        listener = launched_after(guardian, LISTENER, 0);
+        readers_copied(&names.copies().join("recording"), core);
         inject(&names, InjectedFault::Hang);
         let process = ProcessHandle::open(listener, Access::WatchAndEnd).expect("it opens");
         process.terminate(KILLED).expect("the listener ends");
@@ -388,8 +468,9 @@ fn a_reader_killed_just_before_its_core_ends_has_its_log_cut() {
 fn a_recorded_run_whose_guardian_was_killed_is_sealed_with_its_logs_cut() {
     let names = Names::new("recorded-guardian-kill");
     let (mut guardian, recorder, folder) = recording(&names, None);
-    guardian.core_started();
+    let core = guardian.core_started();
     guardian.expect_once("Core is ready");
+    readers_copied(&folder, core);
     guardian.child.kill().expect("the guardian ends");
     assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
     let whole = loaded(&folder);
