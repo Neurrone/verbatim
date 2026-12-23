@@ -25,7 +25,7 @@ Part of [the porting guide](readme.md). How a ported behaviour composes what is 
 
 ## What the speech reducer owns
 
-- The speech reducer runs on its own thread in Core's process, with its own audio thread and no shared locks ([the state plan](state.md#the-speech-reducer)): the queues per priority, the one current output, the synthesizer's lifecycle, ducking, and the speech settings: the settings ring and the per-profile speech values (rate, voice, the driver's own settings). Core's `Settings` holds none of them.
-- The active profile stack is derived in Core from the records that decide it and sent to the speech reducer in order with speech; Core stores no stack and pairs no enter with an exit.
+- The speech reducer runs on its own thread in Core's process, with its own audio thread and no shared locks ([the state plan](state.md#the-speech-reducer)): the queue, what is handed on, and the running synthesizer with the values it runs ([Speech](../../books/dev/src/explanation/design/speech.md)). The speech settings, the settings ring and the per-profile values are Core's.
+- The active profile stack is derived in Core from the records that decide it; Core stores no stack and pairs no enter with an exit. The speech reducer knows no profile: Core gives it the synthesizers to try, each with its final settings.
 - The speech-text stage, for translation and rewriting add-ons, is a step of the speech reducer's pipeline in a host of its own; Core's queue never waits on it.
 - Synthesizers, built-in ones included, are extensions that pass one contract suite.

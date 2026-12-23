@@ -180,7 +180,7 @@ Its built state is [the listener's guide](../../crates/verbatim-listener-logic-r
 
 ## The speech reducer
 
-Its records are in [the speech reducer's design](../design/speech-reducer.md), "Types".
+Its state is one value, `State` ([`reducer.rs`](../../crates/verbatim-speech/src/reducer.rs)), explained in [Speech](../../books/dev/src/explanation/design/speech.md).
 
 ## Core's children
 

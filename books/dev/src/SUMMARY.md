@@ -55,6 +55,8 @@
   - [The focus listener without connections](explanation/design/listener-without-connections.md)
   - [Holding caret keys as NVDA does](explanation/design/key-holding.md)
   - [Classic edit text](explanation/design/classic-edit.md)
+  - [Speech](explanation/design/speech.md)
+  - [The audio device](explanation/design/audio-device.md)
   - [Recording and replay](explanation/design/recording.md)
   - [Copying the ring to files](explanation/design/copying-the-ring.md)
   - [The end-to-end suite](explanation/design/e2e.md)

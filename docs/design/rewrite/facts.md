@@ -79,10 +79,10 @@ Every decision is made on facts its decider sees, in order, except where its row
 
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
-| Queued and handed-on utterances, each one record with the place it goes on from, and whether speech is paused | `SpeechReducer` (`queue`, `handed`, `pause`) | the speech reducer, from Core's `Say`, `StopAllSpeech` and `DropStaleSpeech`, posted by Core's shell, and the hook's `KeyPressed` and `TogglePause` | the speech reducer | [the speech reducer's design](../speech-reducer.md), "The queue and handing on" |
-| Each utterance's ending, once | the speech reducer, by its `UtteranceEnd` | the speech reducer, posted as `SpeechProgress::Ended` | Core's reducer, for the jobs of its marks | [the speech reducer's design](../speech-reducer.md), "Types" |
-| The running host's descriptors and the values it runs | `Running` | the speech reducer, from the host's answers | the speech reducer; Core, by `SpeechApplied` | [the speech reducer's design](../speech-reducer.md), "The synthesizer's hosts"; the values wanted and the ring's position are Core's ([the settings design](../settings-owner.md)) |
-| The synthesizer's start and failures, each synthesizer host's link (`StartingLink`, `Up`, `Ending`) | `Synth`; `ending` | the speech reducer, from the `Launched`, `Exited` and frames Core's shell posts it | the speech reducer | [the speech reducer's design](../speech-reducer.md), "The synthesizer's hosts" |
+| Queued and handed-on utterances, each one record with the place it goes on from, and whether speech is paused | `SpeechReducer` (`queue`, `handed`, `pause`) | the speech reducer, from Core's `Say`, `StopAllSpeech` and `DropStaleSpeech`, posted by Core's shell, and the hook's `KeyPressed` and `TogglePause` | the speech reducer | [Speech](../../../books/dev/src/explanation/design/speech.md), "The queue" |
+| Each utterance's ending, once | the speech reducer, by its `UtteranceEnd` | the speech reducer, posted as `SpeechProgress::Ended` | Core's reducer, for the jobs of its marks | [Speech](../../../books/dev/src/explanation/design/speech.md), "The queue" |
+| The running host's descriptors and the values it runs | `Running` | the speech reducer, from the host's answers | the speech reducer; Core, by `SpeechApplied` | [Speech](../../../books/dev/src/explanation/design/speech.md), "The synthesizer's hosts"; the values wanted and the ring's position are Core's ([the settings design](../settings-owner.md)) |
+| The synthesizer's start and failures, each synthesizer host's link (`StartingLink`, `Up`, `Ending`) | `Synth`; `ending` | the speech reducer, from the `Launched`, `Exited` and frames Core's shell posts it | the speech reducer | [Speech](../../../books/dev/src/explanation/design/speech.md), "The synthesizer's hosts" |
 | The audio device and buffers | the audio thread | the audio thread | the audio thread | ADR 0006 |
 
 ### The listener

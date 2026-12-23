@@ -164,15 +164,12 @@ captures and troubleshooting.
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
   - [settings-owner.md](design/settings-owner.md) — the skeleton phase: who
-    writes `settings.toml`, reviewed once, its saver thread approved.
+    writes `settings.toml`, reviewed once, its saver thread approved; and
+    the speech reducer's phase: how a speech setting is changed and saved.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton phase: the
     panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal
     alignment and fuzzing.
-  - [speech-reducer.md](design/speech-reducer.md) — the product phase: the speech
-    reducer's handing on, stopping, resumption and endings, feeding the
-    audio thread without waiting, synthesizer hosts, one path to change a
-    speech setting, and what the audio side tells it.
   - [typed-protocol.md](design/typed-protocol.md) — the walk kinds still
     to build, and NVDA's 39 object-tree traversals that roadmap items cite
     by site number.

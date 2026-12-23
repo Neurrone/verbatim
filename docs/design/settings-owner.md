@@ -2,12 +2,12 @@
 
 Status: reviewed once; the saver thread and the speech messages approved.
 
-Built in halves. The skeleton half is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech` and Core's side of it, is built with [the speech reducer](speech-reducer.md); `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The skeleton half is not built: Core holds only the file's `ReaderSettings` and speech's section. The speech half's first part is built. Each section says which half it belongs to.
+In halves. The skeleton half is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech`, Core's side of it and [the speech reducer](../../books/dev/src/explanation/design/speech.md)'s, is built; `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The skeleton half is not built: Core holds only the file's `ReaderSettings` and speech's section. Each section says which half it belongs to.
 
 Terms used here:
 
 - Saver: the one thread in Core's process that writes `settings.toml`, `verbatim-settings-saver`, moved from legacy:old/verbatim-app/src/saver.rs into `verbatim-core-shell`.
-- Applier: a part of Core's process that puts a setting to use and can refuse it: the speech reducer ([its design](speech-reducer.md)), the keyboard hook's thread, and the theme's load on a worker of Core's shell.
+- Applier: a part of Core's process that puts a setting to use and can refuse it: the speech reducer ([Speech](../../books/dev/src/explanation/design/speech.md)), the keyboard hook's thread, and the theme's load on a worker of Core's shell.
 - Layer: the base (the file's top-level values) or one profile, as Core's profile stack holds them.
 - In effect and persisted: two facts named apart. A setting in effect is Core's value, judged only by Core. A setting persisted is the value the saver last took for the file, judged by nothing: it is only written.
 
@@ -15,7 +15,7 @@ Rules applied:
 
 - Core owns every setting, the speech, theme and keyboard settings included, because Core decides which profiles are active and its process holds the saver. When a setting an applier puts to use changes, on a user's change or a profile switch, Core asks the applier to apply it, and only once it has does Core take it as in effect and save it. Reason: one owner per setting, and a value that could not be applied is never saved. Rare overlaps (a synthesizer replaced while a request is out, the profile changing again before an answer) get no machinery: they are logged and can cost at most a stale value until the next change.
 - The guardian (`books/dev/src/reference/adr/0010-the-guardian.md`) relies on two things of this design only: loading and applying the file never panics, and the saver is a thread of Core's process whose panic restarts Core. Its sentence that "the built Core writes no settings ... so nothing is lost" (line 42) becomes false once the saver writes, and the build changes it to the loss sequence 6 accepts. Section 6 gives the 1-second Core activity limit and the 15-second exiting limit; line 174 what Core does before `started`.
-- [The speech reducer's design](speech-reducer.md), "Messages", holds the messages between Core's shell and speech.
+- [Speech](../../books/dev/src/explanation/design/speech.md), "The messages", says what passes between Core's shell and speech.
 - The state plan (`docs/porting/state.md`, "Core: feature records") and the configurability phase (`docs/roadmap/profiles.md`: the format for profiles is decided when that phase starts); the file is a public contract (CLAUDE.md, "Who decides", 1).
 
 ## Decision
@@ -47,7 +47,7 @@ The speech half is the apply step, built with its appliers: speech's in the two 
 - **`drop_stale_focus_speech`**, `true` by default, is NVDA's `cancelExpiredFocusSpeech` (`nvda/source/config/configSpec.py` 371). With `false`, a focus's announcement is said as speech about nothing (`Shared::say_of`, `machinery/reducer/calls.rs`), as NVDA then gives it no command to cancel it by (`nvda/source/eventHandler.py` 296 to 309), so `commit_and_run` finds nothing stale to drop, and one made after the focus left its control is still said (Claude, 2026-12-23). The reducer is never told of it.
 - **Nothing is saved.** A value a host refused is logged with the one it runs, and the file keeps what the user wrote, as today.
 
-**Left to the second part** ([the reducer's side](speech-reducer.md), "For the second part"):
+**Left to the second part, on Core's side:**
 
 - **`tell_speech`** takes `tell_stack`'s place and `told_speech`, the synthesizers and settings last asked, `told_stack`'s. It sends `ApplySpeech` when the active profiles' speech values differ from those, at the end of every call that acts and before each `Say`. An answer to a replaced request is ignored.
 - **`SetSpeechSetting { request, setting, value }`**, for the ring and the dialog alike. Core computes the value from the last one it sent and the setting's bounds in `running`, sends it, then says it with an ordinary `Say`, as NVDA's ring speaks the value it computed (`nvda/source/synthSettingsRing.py` 38 to 41). The ring's position is Core's.
@@ -55,6 +55,13 @@ The speech half is the apply step, built with its appliers: speech's in the two 
 - **Saving.** Core keeps, for each request out, the layer it was made for, the profile on top or the base. At the answer it writes there what differs from what was asked, or for a `SetSpeechSetting` every value named, records them in `told_speech` in the same step so that the write asks nothing again, and saves. A synthesizer Core fell back to is never written. At a failure it writes nothing and logs it.
 - **A synthesizer the user picks** is a list of one; the running one stays if it fails.
 - **A profile's speech values** are merged over the base's for each synthesizer, as `Core::setting` reads the reader keys.
+
+**Left to the second part, on the reducer's side.** Not built now, since Core sends `ApplySpeech` once: `SetSpeechSetting`, a second `ApplySpeech`, and saving. Their rules:
+
+- **Another synthesizer while one runs** stops all speech, as NVDA's profile switch does (`nvda/source/synthDriverHandler.py` 592 to 599), and starts beside the old one, which is closed at the new one's last `SettingApplied`. If none in the list starts, the running one stays and `SpeechApplied` holds the failure. A synthesizer the user picks is a list of one.
+- **A second request** replaces one not yet applied, which is answered as replaced.
+- **The same synthesizer with other values** gets a `SetSetting` for each that differs, applied from the next `Speak`, as `loadSettings(onlyChanged=True)`; the answer goes after the last.
+- **Saving** must not save a value a start dropped, at the first start or a restart: `Running.values` then holds the synthesizer's own value for that setting, which is not the user's.
 
 ### Keyboard and theme
 
@@ -103,7 +110,7 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 
 ## What users hear
 
-Nothing changes in the skeleton, and nothing differs from NVDA within a session. A save is silent. Verbatim saves every change, as the old app does and the guardian relies on; NVDA saves at exit when `general.saveConfigurationOnExit` is on and at NVDA+Control+C (`nvda/source/config/__init__.py` 717 to 737), so the two differ only after a crash or with that setting off. A ring step speaks the value it computed, as NVDA's does. What is heard at a start is in [the speech reducer's design](speech-reducer.md), "Sequences".
+Nothing changes in the skeleton, and nothing differs from NVDA within a session. A save is silent. Verbatim saves every change, as the old app does and the guardian relies on; NVDA saves at exit when `general.saveConfigurationOnExit` is on and at NVDA+Control+C (`nvda/source/config/__init__.py` 717 to 737), so the two differ only after a crash or with that setting off. A ring step speaks the value it computed, as NVDA's does. What is heard at a start is in [Speech](../../books/dev/src/explanation/design/speech.md), "Sequences a change must not break".
 
 ## The tables
 
@@ -149,7 +156,7 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 | `Base` | none: a filed key always has a value | |
 | `Wrote` | none; ignoring it is refused by `#[must_use]` | |
 | `Stepped` | none: `Exit` is not an `Effect`, and only `exit_rule` makes one | |
-| `speech_answer` | an answer awaited that never comes | the reducer answers the one request, with `SpeechApplied` or `NoSpeech` ([its design](speech-reducer.md), "The synthesizer's hosts") |
+| `speech_answer` | an answer awaited that never comes | the reducer answers the one request, with `SpeechApplied` or `NoSpeech` ([Speech](../../books/dev/src/explanation/design/speech.md), "The synthesizer's hosts") |
 | A request's layer (second part) | a profile no longer in the stack | Core's profiles are never removed (`Profiles` has no remove), so the key names one; when the configurability phase removes profiles, an answer for a removed one is dropped and logged |
 
 ### Order
@@ -209,7 +216,7 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 
 ## Sequences
 
-Sequences 2 to 5 are the second part's; the rest the skeleton's. The first part's are in [the speech reducer's design](speech-reducer.md).
+Sequences 2 to 5 are the second part's; the rest the skeleton's. The first part's are in [Speech](../../books/dev/src/explanation/design/speech.md).
 
 1. **A reader setting** (a product port): Verbatim+5's job writes "report new output" off in the base, says "report new output off", and `Effect::Save(file)` goes with the step's effects; the saver writes, flushes, renames.
 2. **A ring step.** NVDA+Control+Up Arrow at rate 50 in Notepad, whose profile P is on top: Core computes 55, sends `SetSpeechSetting`, remembers P for the request, and says "rate 55". The answer names 55; Core writes it into P and saves. Two fast steps send 55 then 60, answered and saved in order.

@@ -28,7 +28,7 @@
 //! and what had not been heard goes on there (`recover.rs`). That is the one
 //! timer. What is paused wants nothing, so it is kept through all of this. Silence
 //! never stands for the device. The rules are NVDA's, as
-//! `docs/design/speech-reducer.md`, "The audio device", tells.
+//! `books/dev/src/explanation/design/audio-device.md` tells.
 //!
 //! Wakes are plain events. A producer sets the audio thread's wake event
 //! after every push, and speech's thread after every change of a control. The

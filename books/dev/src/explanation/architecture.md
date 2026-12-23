@@ -79,7 +79,7 @@ one reducer, whose calls are its effects
    and its replacement
    ([`verbatim-core-shell`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/lib.rs)).
    The speech reducer runs on its own thread in Core's process, with no shared
-   locks, and owns the speech settings and the one current utterance, with its own audio thread for the mixer (D17).
+   locks, and owns what is said and the running synthesizer, with its own audio thread for the mixer (D17); the speech settings are Core's ([Speech](design/speech.md)).
    Core's thread, the keyboard hook, the audio thread and the synthesizers'
    hosts all reach it by one port
    ([`reducing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/speech/reducing.rs)).
@@ -421,7 +421,8 @@ with its options and reasons.
 - **Keyboard input:** [verbatim-input](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-input/src/lib.rs),
   [verbatim-input-windows](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-input-windows/src/lib.rs)
   and [holding caret keys](design/key-holding.md).
-- **Speech and audio:** [verbatim-speech](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/lib.rs),
+- **Speech and audio:** [Speech](design/speech.md) and [the audio device](design/audio-device.md);
+  [verbatim-speech](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/lib.rs),
   [verbatim-audio](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/lib.rs),
   [verbatim-audio-wasapi](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/src/lib.rs),
   and the synthesizer host in [verbatim-synth-host](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-synth-host/src/lib.rs).

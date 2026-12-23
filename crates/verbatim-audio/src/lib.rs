@@ -111,8 +111,8 @@ impl PcmFormat {
 }
 
 /// The mixer's one format for the whole run, in 32-bit float: 48 kHz stereo. A
-/// device in another format converts it (`docs/design/speech-reducer.md`, "The
-/// audio device").
+/// device in another format converts it
+/// (`books/dev/src/explanation/design/audio-device.md`, "The model").
 pub const MIX: PcmFormat = PcmFormat {
     sample_rate: NonZeroU32::new(48_000).unwrap(),
     channels: NonZeroU16::new(2).unwrap(),

@@ -1,0 +1,142 @@
+# Speech
+
+How what Core says reaches the ear: one thread that decides, a synthesizer in a process of its own, and one audio thread. NVDA's citations are to the pinned source under `nvda/`. The decisions, with the options weighed, are in [ADR 0007](../../reference/adr/0007-the-rewrite.md), "The speech reducer". What happens when the audio device goes, comes back or changes is in [The audio device](audio-device.md).
+
+Terms used here:
+
+- **Speech reducer**, or reducer: the decisions of speech's thread, one pure step ([`reducer.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer.rs)). It owns everything said from Core's `Say` to the audio thread, and the running synthesizer.
+- **Host**: a `verbatim-synth-host.exe`, which runs one synthesizer.
+- **Part**: a stretch of one utterance, given to the host as one request.
+- **Place**: the start of an utterance, a point inside its text, or just after one of its marks.
+- **Output generation**: the number each part gets as it is handed on, never reused. The host's messages and the audio thread's records and events all name it.
+- **Live**: a part the audio thread still keeps. It is at or above the lowest live generation, and outside the dropped range.
+- **Dropped range**: the one range of generations dropped behind a part that plays on.
+
+## Threads
+
+- **Speech's thread**, `verbatim-speech`, takes every fact of speech in one order from one completion port, steps the reducer with each, and carries out what the step gives ([`reducing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/speech/reducing.rs)). It waits only on that port.
+- **The audio thread** mixes and plays. A **delivery thread** beside it posts what it did to speech's port.
+- **Core's thread** launches the hosts, holds their processes and learns of their exits. Speech's thread holds their pipes.
+
+The port is a queue in which each packet is the item, so everyone who posts shares one order. The rule of the latest key rests on it: the keyboard hook posts a key's cut before it tells Core of the key, so nothing Core says because of a key can be taken ahead of that key's cut. An inbox whose wake drains a channel would lose that order.
+
+Two more rules keep a cut quick:
+
+- One read of a host is taken at a time, and a read that completes at once is taken only after what was posted before it. So a cut waits behind at most one read of each host.
+- Nothing speech's thread does waits for another thread: writes to hosts are overlapped, and the audio thread's lane never answers.
+
+Only a system out of memory refuses a post. An utterance refused ends as failed, a refused list of synthesizers ends Core as if none had started, and the hook and the delivery thread keep what was refused and post it ahead of their next.
+
+## The messages
+
+`ToSpeech` and `Effect` in [`messages.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/messages.rs) declare them all. What each side decides:
+
+- **Core** says utterances, stops all speech, names stale utterances, and once, as it starts, lists the synthesizers to try, each with its final settings. Core merges the profiles and chooses the fallbacks by what it lists. The reducer knows no profile and is never asked for one.
+- **The keyboard hook** posts a key that cuts speech, and Shift pressed alone, which pauses.
+- **The reducer** tells Core of each mark reached, the end of each utterance, and which synthesizer runs or that none started. It tells the control plane of speech started, ended and paused, and of each finished latency record, which the control plane keeps and answers for.
+
+An utterance reaches speech rendered: its words, pitch, marks and sounds were decided on Core's thread by the `Renderer`. The sound of an event outside any utterance, such as the start sound, never reaches the reducer. Core's thread plays it on a lane of its own, so no cut touches it.
+
+## The queue
+
+There is one queue, first in, first out. At the end of every step one function, `hand_on`, gives the next part to the host and the audio thread, whether it is the first of an utterance, a later piece or something taken back. It acts while the host owes no part, few enough parts are out, and there is room for a read beside the part. A pause does not stop it.
+
+- **Pieces.** A text over 1,000 characters goes to the synthesizer in parts of at most that, cut at the last sentence end, else clause, else word, else between two characters as a reader sees them. So the first words of a long line do not wait for all of it, and a synthesis given up is short. A part starts with the pitch in force at its place. Marks, sounds and pitch changes are never cut. In Chinese the words are ICU's, since the dictionary used elsewhere is slow to load on this thread (Claude, 2026-12-23).
+- **A part with no words** is not given to the host. Its marks and sounds go straight to the audio thread, in their place.
+- **The latest key.** An utterance caused by a key older than the newest cut ends at once, unspoken. One that no key caused is not judged.
+- **Stopping** ends everything held, waiting or handed on, and a pause with it.
+- **Taking back** some of what is handed on is one function, `drop_from`. With nothing unfinished in front, it raises the lowest live generation past everything. Otherwise it drops a range, so the part in front plays on untouched. Utterances with no part left go back to the front of the queue, in order, at the last place reached, and are handed on again under new generations.
+- **Stale speech.** Core names the utterances about a control the focus has left. Those waiting leave the queue; from the first one handed on, everything is taken back, and what is not stale is said again whole. A valid utterance playing in front is never touched. NVDA judges each utterance at its turn (`nvda/source/speech/manager.py` 481 to 510 and 565 to 580), a [difference](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md) heard only in a race.
+- **Pause** belongs to speech, not to an utterance, so it survives everything that takes speech back. New speech while paused ends what was held first (`nvda/source/speech/speech.py` 1159 to 1160). It ends when nothing is held.
+- **Endings.** Every utterance ends exactly once, as completed, cancelled or failed. The duty to say so is a value, `UtteranceEnd`, given up as the end is told. Dropping it by mistake still tells the end, and logs a defect.
+- **Marks** are told only once what is before them has been heard, and move the utterance's place. The last mark is also told at the end, if playback skipped it and it stands in the last part. A failed or stopped utterance tells no mark, only its end.
+
+There is one range because one is enough: a stop or a loss raises the lowest live generation past every part, and a second drop either widens the range or first covers the old one by raising the lowest to its end.
+
+## Feeding the audio thread
+
+The lane to the audio thread never answers and never makes the reducer wait. What the audio thread did comes back only as events (`Played`), so a replay needs nothing else.
+
+- **Records** go through a ring: a part registered, its audio, marks, sounds and finish, and a request to be told when everything before it has played or been dropped, called a **room**.
+- **Controls** are three values: the lowest live generation, the dropped range, whose two ends change in one store, and the pause. The reducer writes them in that order, and a pass, one round of the audio thread, reads them in the opposite order, before any record. So a pass that sees speech resumed also sees what was cut before it.
+- **One count** says what has not come back. A stretch of a part's audio is closed by a room; each room comes back once, whether its audio played, was dropped or was lost. The count is never reset.
+- **A host is read on** only while less than a second of live audio (`AHEAD`, Claude, 2026-12-23) has not come back and the largest read still fits the ring. The host, blocked on its pipe, then synthesizes no further ahead. The next piece must be ready before the last one ends, which is what the second is for.
+- **The ring is therefore never full.** If it is, the count is wrong, and speech's thread panics, which restarts Core.
+- **Silence before a part's first sound** is not played, as in NVDA (`nvda/nvdaHelper/local/wasapi.cpp` 343 to 365).
+- **A device from which nothing comes back** for some seconds (`STALLED`) while speech is not paused is logged once as a defect. A host that stalls is not blamed on the device, since its last stretch is still open. Nothing else is done (Claude, 2026-12-23).
+
+## The synthesizer's hosts
+
+A synthesizer runs in a process of its own, so its crash or hang ends no more than one part of what is said ([`hosts.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/hosts.rs)).
+
+**The first start** tries Core's list in order. A host is launched, says it is ready, and answers each saved setting before it is given any words.
+
+- All but the last share one limit (`SYNTHS_START_LIMIT`), and the last has its own (`LAST_SYNTH_START_LIMIT`), so one hung synthesizer does not keep Verbatim silent.
+- A setting refused is logged, and the synthesizer keeps its own value.
+- A host lost or too slow at a setting is given up for the next synthesizer. The last one is started again without that setting and those after it, since speech with default settings is better than none.
+- One given up before it was ready is left to finish starting and is then closed, or ended after a minute. Nothing changes over to it by itself.
+- With none left, the reducer tells Core, which ends, and the guardian starts Core again until its breaker stops it.
+
+**A running host ends** when its pipe ends or fails, it answers out of turn, or it is hung. Hung means it has owed an answer for `HANG_TIMEOUT` with a read of its pipe in flight. While the reducer holds back its read, no clock runs, so a host is not blamed for waiting. A completed read is taken before the clock is judged.
+
+- What the host had given whole plays on. The part it owed is said again from the last place reached, by the next host.
+- An utterance outlives one such end. At a second it ends as failed.
+- The next host is started only when there is something to say, with the values the last one ran. If that fails, the utterance it was started for ends as failed, and the next one tries again. No other synthesizer is tried.
+- A restart lost at a setting costs that setting alone. One too slow costs none, since a busy machine is no fault of a setting (Claude, 2026-12-23). So an engine that dies at every setting still ends up speaking.
+
+**A host exits** when its pipe is closed; Core's shell ends one that has not exited within a second. Its pipe's memory is kept until the read in flight has completed.
+
+## Core's start
+
+Nothing waits for a synthesizer but Core's report that it is ready, which the end-to-end harness reads. The guardian reads an earlier one, so a slow synthesizer is never judged a hung Core.
+
+- The threads start first. Core's first effect is its list of synthesizers.
+- What Core says before a synthesizer runs waits in the queue, and a key drops it as any speech.
+- When another synthesizer than the first listed runs, Core says so: before the first focus if the answer came by then, else behind what waits.
+
+## Quit, idle and latency
+
+- **Quit.** Core posts that it quits, then plays the exit sound or says the exit's words, and waits for that one's end within `EXIT_LIMIT`. The end of an earlier sound is no answer. Then it ends speech's thread and waits for its last recorded line.
+- **Idle.** Core's thread posts each utterance's frame to the control plane before it gives speech the utterance, and answers "idle" by the same inbox. So the answer never overtakes a frame.
+- **Latency.** The records in progress are the reducer's, without a lock ([ADR 0011](../../reference/adr/0011-logging-and-latency.md)). A finished record is posted ahead of the frame of the event that finished it.
+
+## Order that must hold
+
+- A key's cut is posted before Core is told of the key.
+- In one step, a control comes before every part made after it, a part's registering before its request to the host, and the lowest live generation before the pause.
+- Only the last setting's answer makes a host one that can be given words.
+- The control plane knows the synthesizer's name before Core has its answer, and an utterance's end before Core has it.
+- One ring brings back what the audio thread did, so a loss is never taken before the end or the marks of what played before it.
+
+## Sequences a change must not break
+
+NVDA does the same unless it is said. The reducer's cases are in [`reducer/tests/`](https://github.com/Neurrone/verbatim/tree/main/crates/verbatim-speech/src/reducer/tests), and those with real hosts in [`speaking.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-synth-host/tests/speaking.rs).
+
+- **A key pressed as "OK button" plays its last frame.** It is heard to its end or cut, whichever the port brought first, and then the next item is heard.
+- **A key's cut taken before the words of the key before it.** Only the later key's words are heard.
+- **A focus moves on while its announcement plays.** "Name edit" stops, and "Password edit" is heard.
+- **"Save As dialog" plays, and "File name edit" behind it becomes stale.** The title is heard to its end, then the new focus. A second stale one behind a valid one leaves the valid one to be heard once.
+- **A stale "Saved" plays with a valid "Chapter two" behind it.** "Saved" stops, and "Chapter two" is heard once, whole.
+- **A line of 100,000 characters.** It is heard piece by piece and stops at a key. NVDA gives the synthesizer the whole of it (`nvda/source/synthDrivers/oneCore.py` 304 to 322), an approved [difference](https://github.com/Neurrone/verbatim/blob/main/docs/parity/speech-audio.md).
+- **Shift, then a focus change.** The pause is heard, then only the new focus.
+- **A pause during which the host crashes.** Nothing is heard until Shift, and then speech goes on.
+- **A host crashes as a line is synthesized.** The line is heard again from its last mark or piece. In NVDA an engine's crash ends NVDA.
+- **OneCore is too slow at the start.** What waited is heard in eSpeak NG, with the words that say so. NVDA waits, and falls back without a word (`nvda/source/synthDriverHandler.py` 504 to 579).
+
+## Recording and replay
+
+Speech's thread is recorded and replayed as Core's is ([Recording and replay](recording.md)). Three things make its decisions repeatable:
+
+- Every input has a line that holds it whole, and is read back as the reducer's own type. A step's time is its input's.
+- What a step gives is written before it is carried out, by the one body that the live thread and the replay both run ([`speech.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell-logic/src/speech.rs)). An effect with no line does not compile.
+- The reducer's state is plain data. It holds hosts by number and no handle, so a checkpoint can hold it after any step.
+
+The hosts and the audio thread are not run again: what they told speech is taken from the recording. The reducer decides on a chunk of audio by its rate, its length and how much of its start is silent, never by its samples, so the recording leaves those out.
+
+## Limits
+
+- An exit's words are lost where no host runs as they are said, and Core then waits its whole exit limit for them, since a host asked for then may never be launched. Rare and bounded (Claude, 2026-12-24).
+- A cut inside a sentence, where 1,000 characters hold no better place, is heard as a sentence's end.
+- The reducer learns that a part ended a little after it did. A valid part that began in that time is said again from its start when something behind it is dropped.
+- A loop inside a step of the reducer is not judged a hang ([ADR 0010](../../reference/adr/0010-the-guardian.md)).
+- Verbatim cannot change or save a speech setting, or change the synthesizer, while it runs. [The speech reducer's phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/speech-reducer.md) builds that in its second part.

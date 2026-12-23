@@ -1,6 +1,6 @@
 //! A device that goes, comes back, changes or cannot be opened: the sequences of
-//! `docs/design/speech-reducer.md`, "The device's sequences", each with its opens
-//! counted, and again paused. What wakes a stream that is to be opened again is in
+//! `books/dev/src/explanation/design/audio-device.md`, "Sequences a change must
+//! not break", with its opens counted, and again paused. What wakes a stream that is to be opened again is in
 //! `mixer/recover.rs`.
 
 use std::sync::atomic::Ordering;

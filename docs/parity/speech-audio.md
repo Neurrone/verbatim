@@ -21,7 +21,7 @@ Verbatim:
 - counts a synthesizer as unable to start when it has not started with its saved settings within a limit, where NVDA waits for as long as it takes: the synthesizers tried as Verbatim starts share 5 seconds, and the last one left has 7 of its own, so one hung synthesizer does not keep Verbatim silent; a slow one is given up too, and the other is used until Verbatim starts again (Claude, 2026-12-23);
 - counts it as unable to start too when its host crashes or hangs on a saved setting, at a start and, once Verbatim can change synthesizer while it runs, at a switch, where the previous synthesizer stays; at a start the last one left is kept instead, speaking without that setting and those after it (Claude, 2026-12-23);
 - says once, when it starts with another synthesizer than the configured one, "Windows OneCore voices could not be started. Using eSpeak NG.", in the voice that did start, after the recording's announcement and before the first focus where that synthesizer has started by then, else behind what waits, the first focus among it, where NVDA says nothing and only logs it (`setSynth`, 539 and 551 to 559); a configured name that no synthesizer has is said as it is written. **Approved** (Dickson, 2026-12-23; that the words may come after the first focus, 2026-12-24);
-- saves a corrected voice with the next commit of the settings dialog, once there is one: Verbatim cannot change or save a speech setting, or change the synthesizer, while it runs, until [the speech reducer's phase](../roadmap/speech-reducer.md) builds it again;
+- does not write a corrected voice back: a value the synthesizer refused is logged, and the settings file keeps what the user wrote. Verbatim cannot change or save a speech setting, or change the synthesizer, while it runs, until [the speech reducer's phase](../roadmap/speech-reducer.md) builds that;
 - uses the synthesizer's own default voice.
 
 **Pending**: built with no recorded decision, but where one is given.
@@ -40,13 +40,13 @@ Verbatim:
 - after a stream that failed as it played, opens another as soon as Windows names another default device, or 200 ms after, the longest NVDA waits before it looks. What was cut short goes on from where it stopped, where NVDA loses up to 400 ms, and a mark is told only once what is before it has been heard;
 - loses unpaused speech with a sound whose open fails, and a sound with speech, since both play through one stream; and keeps paused speech, whose resume tries again, where NVDA's player starts it as it finds the loss (`wasapi.cpp` 409 to 415, 448 to 458).
 
-**Approved** (Dickson, 2026-12-24): these differences, of which the first words after a loss heard with no key first, the first after a device arrives, and a pause that a loss does not end, are faults of NVDA's not ported. [The speech reducer's design](../design/speech-reducer.md), "The audio device", gives each with NVDA's lines.
+**Approved** (Dickson, 2026-12-24): these differences, of which the first words after a loss heard with no key first, the first after a device arrives, and a pause that a loss does not end, are faults of NVDA's not ported. [The audio device](../../books/dev/src/explanation/design/audio-device.md), "Where it differs from NVDA", gives each with NVDA's lines.
 
 ### A long text is synthesized in pieces
 
 NVDA gives the synthesizer an utterance's text whole, however long: OneCore as one SSML document (`synthDrivers/oneCore.py`, `speak`, 304 to 322), eSpeak NG in one call (`synthDrivers/espeak.py` 243 and 244; `synthDrivers/_espeak.py`, `_speak`, 228 to 241).
 
-Verbatim gives it a text over 1,000 characters in pieces of at most 1,000, cut at the last sentence end, else clause, else word, and asks for a piece only as the audio before it nears its end. So the first words of a long line are not held up by the synthesis of all of it, and a cut inside a sentence is heard as a sentence's end.
+Verbatim gives it a text over 1,000 characters in pieces of at most 1,000, cut at the last sentence end, else clause, else word, else between two characters, and asks for a piece only as the audio before it nears its end. So the first words of a long line are not held up by the synthesis of all of it, and a cut inside a sentence is heard as a sentence's end.
 
 **Approved** (Dickson, 2026-12-24).
 

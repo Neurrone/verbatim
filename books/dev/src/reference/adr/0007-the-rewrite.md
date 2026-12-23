@@ -126,7 +126,7 @@ Facts about the focused control:
 
 Invalid states are unrepresentable across every record. About 43 of the roughly 65 records inventoried change shape for it (Claude, 2026-12-03). They include:
 
-- one output value in the speech reducer;
+- one value for what the speech reducer has handed on;
 - a single front of the queue;
 - lifecycle enums for the outpost reducer and for each of Core's children;
 - the valid-looking values that stood for "missing" at the readers' boundary, each of which gets a named variant.
@@ -207,7 +207,17 @@ Goals served: extensions and size, with the hot path kept in Core for performanc
 ## The speech reducer
 
 - Keep the speech manager's shared locks (its cancel state, utterance counter, waiters and theme lock), listed so that their count only falls, and make it one reducer in a later build. Rejected: each lock is a hand-off between threads, which ADR 0006 allows only where it cannot be removed. The per-priority lane states also let two lanes be speaking at once.
-- One reducer, with no shared locks. Taken. It holds the running synthesizer and the values it runs with; the speech settings ring and the per-profile speech values are Core's, so each speech value has one owner. Its output is one value that names the one current utterance.
+- One reducer, with no shared locks. Taken. It holds the running synthesizer and the values it runs with; the speech settings ring and the per-profile speech values are Core's, so each speech value has one owner. What it has handed on is one value, in order, whose first utterance is the one being heard.
+- Speech's inputs arriving by the inbox Core uses, whose wake drains a whole channel. Rejected: something Core says could be taken ahead of a key's cut posted before it. One queue in which each packet is the item gives every poster one order. Taken.
+- The reducer knowing the configuration profiles and choosing the synthesizer. Rejected: a profile's values would have two owners. Core merges the profiles and sends the synthesizers to try, in order, each with its final settings. Taken.
+- A lane to the audio thread that answers the reducer, or makes it wait for room. Rejected: a stuck device would hold up a key's cut, and a replay would need the answers. The lane never waits, what the audio thread did comes back as events, and the reducer counts what has not come back. Taken.
+- Giving the synthesizer a long text whole, as NVDA does. Rejected: the first words of a long line would wait for all of it to be synthesized. A text over 1,000 characters goes in pieces, each asked for as the audio before it nears its end, at the cost of a sentence's end heard where no better cut exists (2026-12-24).
+- Taking back everything handed on whenever some of it is stale. Rejected: a valid utterance playing in front would be cut and said again. A range is dropped behind it instead (Claude, 2026-12-23).
+- Going over to the configured synthesizer once it has started late. Rejected: the voice would change by itself. The one that started speaks, and Core says so.
+- Speech kept for a device that returns, or played as silence while there is none. Rejected: it would be heard late, or seem to have been heard. It is lost, as in NVDA, and the next thing said tries the device again (2026-12-23).
+- The mixer following each device's format. Rejected: every producer would have to learn of a change, and what waited would be converted again. The mixer has one format, and Windows converts it. In a probe of 2026-12-23 that added no delay on a device of that format, and under 1 ms where Windows converts (Claude, 2026-12-23).
+
+How it works is in [Speech](../../explanation/design/speech.md) and [The audio device](../../explanation/design/audio-device.md).
 
 ADR 0006's rules for the audio thread are unchanged.
 

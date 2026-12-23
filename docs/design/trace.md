@@ -188,7 +188,7 @@ Sequences:
 | A worker's completion, a callback's event | threads within a reader | `Stamped` `send` and `take`; `delivered` | nothing |
 | A callback's trace number | `EventTraces`' count (`crates/verbatim-reader-rules-rewrite/src/event.rs`) | its `delivered` line | nothing |
 | The worker's gate, whether it was abandoned | a charge shared by the root and the worker | `refused` lines | nothing |
-| Speech progress and the synthesizer | speech's thread, the host's pipe, the audio thread | every input and output of the speech reducer (`docs/design/speech-reducer.md`, "The recording and the replay") | nothing |
+| Speech progress and the synthesizer | speech's thread, the host's pipe, the audio thread | every input and output of the speech reducer ([Speech](../../books/dev/src/explanation/design/speech.md), "Recording and replay") | nothing |
 | The checkpoint decision | the recorder's count, read by the live shell | nothing: the replay never decides one | nothing |
 
 In a recorded run a lost line ends the log at its `gap` ([the recording](../../books/dev/src/explanation/design/recording.md), "Whole and short logs"). In a trace the replay lists a `gap` as a miss and goes on.

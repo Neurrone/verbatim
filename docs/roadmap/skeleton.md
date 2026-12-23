@@ -20,7 +20,7 @@ Waiting for Dickson:
 
 ## Order of the remaining work
 
-Recording and replay are complete. The phase is paused while the [speech reducer](speech-reducer.md)'s first part is built, and goes on at step 9 when that is landed. Its open items for `verbatim-audio`, `verbatim-synth-host` and the audio mixer's fallbacks are checked against the reducer's code then, or ticked by the reducer where it replaces what they name.
+Recording and replay are complete. The phase is paused until the [speech reducer](speech-reducer.md)'s first part, built but for the scenarios' new recordings, has landed, and then goes on at step 9. Its open items for `verbatim-audio`, `verbatim-synth-host` and the audio mixer's fallbacks are checked against the reducer's code then, or ticked by the reducer where it replaces what they name.
 
 Each step comes before what is built on it, and everything that changes what a recording holds comes before the scenarios are recorded, so that each is recorded once.
 
@@ -45,7 +45,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] Reader reducers and workers holding no state on threads, generic over `Platform`. Built: e3eb455fa.
 - [x] The listener walks a kept element's ancestors by plain calls. Built: 13642c7f6.
 - [x] A followed element's events judged by NVDA's window (`docs/parity/backends.md`). Built: 7564454eb.
-- [ ] The protocol as [its design](../design/speech-reducer.md) has it.
+- [ ] The protocol as [its design](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md) has it.
  - [x] Changes 1 to 4, 5 but its hook view part, 6 to 10, 12, 13, 15, 17 and 19. Built: listed in 4a33ceb56.
  - [x] Change 18, the guardian ending a dead Core's generation first. Built: 10a0a53b3.
  - [x] Change 20, `Worked`, `Spent` and each entry's `Cause`. Built: eb9aab1b7.
@@ -133,7 +133,7 @@ Every item is built. A later change to what a recording holds records the scenar
   - [x] The readers' crash link, and Core's snapshot of a crashed or hung one.
  - [x] A recording of a crash replays ([its design](../design/replay-by-types.md), "A recording of a crash"): one whose reader ended, and one whose Core restarted, which replays as a whole (Dickson, 2026-12-21).
  - [x] One scenario recorded at the `video` level, checked to hold audible speech and a working video, and committed in the `demos` folder under the videos folder for Dickson to watch and hear (2026-12-21): `videos/demos/switching-windows.mp4`, which `videos/readme.md` describes. It goes through Git LFS, as `.gitattributes` has it for `videos/**/*.mp4`.
- - [x] Held keys, cut speech and caret waits replayed. None needs a lifecycle of its own: holding a key lives in Core's reducer, which the replay runs, its limit is Core's timer, and a caret wait is reducer state, timers and reads, all recorded. Cut speech is replayed from the recording's own speech progress, with no model of the speech pipeline, since [the speech reducer](speech-reducer.md) replaces that pipeline and then runs in the replay itself. `crates/verbatim-scenario-replay/tests/broken.rs` alters a line of each, in `notepad_caret`'s recording (held keys and caret waits) and `dialog_in_notepad`'s (cut speech), and the replay notices each (2026-12-23).
+ - [x] Held keys, cut speech and caret waits replayed. None needs a lifecycle of its own: holding a key lives in Core's reducer, which the replay runs, its limit is Core's timer, and a caret wait is reducer state, timers and reads, all recorded. Cut speech is replayed by [the speech reducer](speech-reducer.md) itself, which the replay runs. `crates/verbatim-scenario-replay/tests/broken.rs` alters a line of each, in `notepad_caret`'s recording (held keys and caret waits) and `dialog_in_notepad`'s (cut speech), and the replay notices each (2026-12-23).
  - [x] The leak check (`crates/verbatim-scenario-replay/src/leaks.rs`) and the check that a replay is repeatable (`crates/verbatim-scenario-replay/src/checks.rs`).
  - [x] The runner's markers written to their own file and merged in sealing ([the recording](../../books/dev/src/explanation/design/recording.md), "The runner's markers"): the runner marks each step in `markers.jsonl` in the recording's folder before the step's input is sent, with the raw performance counter, which is system-wide, and sealing puts it on Verbatim's clock by the header's offset and frequency, so no control request is added for markers. Built (2026-12-22).
  - [x] `Bench::result`'s answered-once check tested or removed: removed with the other helpers of the readers' bench that nothing called.
@@ -306,7 +306,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 - [x] `verbatim-win32`. Built: 13642c7f6.
 - [x] `verbatim-input-windows`. Built: 74aeedce2.
 - [x] `verbatim-audio-wasapi`. Built: 1417a171c.
-- [ ] `verbatim-audio`: each format published whole through `arc-swap`, no packed word or defaults of 0.
+- [ ] `verbatim-audio`. The mixer has one format for the whole run (`MIX`), so no format is published to other threads. The range of parts dropped is two 32-bit numbers in one atomic value, so that both ends change at once (`Controls::dropped`, `crates/verbatim-audio/src/mixer/part_lane.rs`). Left: the rest of the check above.
 - [x] `verbatim-control`: one record per connection, and the speech history's `None` split into its two states. Built: `Connection` and `History` in `plane/serving.rs` (Claude, 2026-12-18).
 - [ ] `verbatim-config`, whose settings format is a public contract.
 - [x] `verbatim-input`: `held_modifiers` beside `keys_down`, `repeat_count` beside `last_gesture`. Built (Claude, 2026-12-20).
