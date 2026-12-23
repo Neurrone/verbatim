@@ -256,6 +256,12 @@ enum Heard {
     Paused(bool),
 }
 
+/// The end of the utterance `id` where no device could play it.
+fn no_device(id: u64) -> Heard {
+    let why = "there is no audio device".to_owned();
+    Heard::How(UtteranceId(id), UtteranceEnding::Failed(why))
+}
+
 struct Teller {
     heard: Sender<Heard>,
     hosts: Sender<HostItem>,
@@ -286,17 +292,20 @@ impl Told for Teller {
     fn broadcast(&self, broadcast: Broadcast) {
         let shown = format!("{broadcast:?}");
         for id in (1..=9).map(UtteranceId) {
-            for ending in [
-                UtteranceEnding::Completed,
-                UtteranceEnding::Cancelled,
-                UtteranceEnding::Failed(String::new()),
-            ] {
-                let ended = format!("{:?}", Broadcast::speech_ended(id, ending.clone()));
-                // Whatever why one failed for.
-                let ended = ended.split_inclusive("Failed").next().unwrap_or_default();
-                if shown.starts_with(ended) {
+            for ending in [UtteranceEnding::Completed, UtteranceEnding::Cancelled] {
+                if shown == format!("{:?}", Broadcast::speech_ended(id, ending.clone())) {
                     let _ = self.heard.send(Heard::How(id, ending));
                 }
+            }
+            let failed = UtteranceEnding::Failed(String::new());
+            let failed = format!("{:?}", Broadcast::speech_ended(id, failed));
+            let (before, _) = failed.split_once("\"\"").expect("a why");
+            let why = shown
+                .strip_prefix(before)
+                .and_then(|why| why.split('"').nth(1));
+            if let Some(why) = why {
+                let ending = UtteranceEnding::Failed(why.to_owned());
+                let _ = self.heard.send(Heard::How(id, ending));
             }
             if shown.contains("SpeechStarted") && shown.contains(&format!("UtteranceId({})", id.0))
             {
@@ -627,8 +636,9 @@ fn speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard() {
     rig.say(2, "lost too", 1);
     rig.until(&Heard::Ended(UtteranceId(1)));
     rig.until(&Heard::Ended(UtteranceId(2)));
-    let heard = |heard: &Heard| matches!(heard, Heard::How(_, UtteranceEnding::Completed));
-    assert!(!rig.all.iter().any(heard), "{:?}", rig.all);
+    for id in [1, 2] {
+        assert_eq!(rig.count(&no_device(id)), 1, "{:?}", rig.all);
+    }
     there.store(true, Ordering::SeqCst);
     rig.say(3, "heard", 1);
     rig.completed(3);
@@ -647,8 +657,7 @@ fn a_device_lost_in_mid_speech_ends_what_it_had_and_the_next_is_heard() {
     rig.until(&Heard::Started(UtteranceId(1)));
     there.store(false, Ordering::SeqCst);
     rig.until(&Heard::Ended(UtteranceId(1)));
-    let failed = Heard::How(UtteranceId(1), UtteranceEnding::Failed(String::new()));
-    assert_eq!(rig.count(&failed), 1, "{:?}", rig.all);
+    assert_eq!(rig.count(&no_device(1)), 1, "{:?}", rig.all);
     rig.until(&Heard::Ended(UtteranceId(2)));
     let heard = Heard::How(UtteranceId(2), UtteranceEnding::Completed);
     assert_eq!(rig.count(&heard), 0, "{:?}", rig.all);

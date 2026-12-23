@@ -535,6 +535,12 @@ impl Step<'_> {
         match std::mem::replace(&mut self.state.synth, Synth::Failed) {
             Synth::Starting(attempt) => self.give_up(attempt, why, how),
             Synth::Running(mut running) => {
+                log::warning!(
+                    Category::Synthesizers,
+                    synth = %running.synthesizer,
+                    why,
+                    "the synthesizer's host did not start again"
+                );
                 let host = std::mem::replace(&mut running.host, Host::Gone);
                 if let Host::Restarting { link, .. } = host {
                     // One lost was at the first it had not answered, and the

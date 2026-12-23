@@ -101,10 +101,8 @@ pub struct ScenarioSummary {
     /// utterances that played, or `None` when none did. An utterance's time
     /// to audio includes the time it waited while the speech queued before
     /// it played, so an utterance behind others in one step has a far
-    /// larger figure than the first. Under the capture synth's instant sink
-    /// this is close to the pipeline latency; under a real synth it
-    /// includes synthesis and that waiting, and is the looser end-to-end
-    /// smoke number.
+    /// larger figure than the first. It includes synthesis and that waiting,
+    /// and is the looser end-to-end smoke number.
     pub max_event_to_audio_us: Option<u64>,
     /// How many of those utterances were stamped as queued or played before
     /// their event, a defect of Verbatim's: such a time is in neither

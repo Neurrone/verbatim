@@ -2,7 +2,7 @@
 //! thread: the words, the voice, the sounds and their volume, by the theme and
 //! the language that a [`Renderer`] holds. Core's shell owns it, and the live
 //! shell and the replay of its recording render by it alone, so that what is
-//! handed to the speech queue is the finished sequence, which the replay holds
+//! handed to speech's thread is the finished sequence, which the replay holds
 //! whole against the recorded one.
 //!
 //! It takes no lock another thread holds, reads no file and calls nothing of
@@ -50,7 +50,7 @@ impl std::fmt::Debug for Renderer {
     }
 }
 
-/// An utterance as it is handed to the speech queue: the finished sequence, its
+/// An utterance as it is handed to speech's thread: the finished sequence, its
 /// sounds in it, beside the parts it was made from. Only a [`Renderer`] makes
 /// one, and nothing else reaches the synthesizer or the sounds in speech: its
 /// line is written as it is handed on.

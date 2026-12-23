@@ -58,8 +58,12 @@ impl Of<'_> {
     fn made_nothing(&self) -> bool {
         let mut later = self.later().filter(|kind| {
             let outside = matches!(kind, Kind::Send(Sent::Hand { route, .. }) if route.outside());
-            // What came of a synthesizer's process is written between Core's turns.
-            let apart = matches!(kind, Kind::Key(_) | Kind::Checkpoint(_) | Kind::Speech(_));
+            let apart = match kind {
+                Kind::Key(_) | Kind::Checkpoint(_) => true,
+                // What came of a synthesizer's process is written between Core's turns.
+                Kind::Speech(speech) => ["host_started", "host_ended"].contains(&&*speech.what),
+                _ => false,
+            };
             !outside && !apart
         });
         later.next().is_none_or(begins)

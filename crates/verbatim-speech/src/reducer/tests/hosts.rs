@@ -382,6 +382,86 @@ fn a_dead_idle_host_is_started_again_only_for_speech() {
     assert_eq!(words(&bench.say(4, "four")), said(0, "four"));
 }
 
+/// The synthesizer fallen back to is given its own settings, and one with none
+/// is given none.
+#[test]
+fn a_synthesizer_is_given_its_own_settings() {
+    for own in [&[("rate", 40)][..], &[]] {
+        let mut bench = Bench::new();
+        bench.apply(vec![
+            wanted("onecore", &[("rate", 70), ("pitch", 30)]),
+            wanted("espeak", own),
+        ]);
+        bench.item(ToSpeech::LaunchFailed {
+            host: HostNumber(1),
+            why: "no such file".to_owned(),
+        });
+        bench.item(ToSpeech::Launched(HostNumber(2)));
+        let effects = bench.read(2, vec![ready()]);
+        let given = effects.iter().filter_map(|effect| match effect {
+            Effect::Host(host, ToHost::SetSetting { id, value }) => {
+                Some((*host, id.clone(), value.clone()))
+            }
+            _ => None,
+        });
+        let own = values(own).into_iter();
+        let own = own.map(|(id, value)| (HostNumber(2), id, value));
+        assert_eq!(given.collect::<Vec<_>>(), own.collect::<Vec<_>>());
+    }
+}
+
+/// Each start again that fails is logged with why, whether its host could not be
+/// launched or was too slow, and the plane is told of no start.
+#[test]
+fn a_host_that_does_not_start_again_is_logged_with_why() {
+    let mut bench = Bench::speaking();
+    bench.lost(1);
+    bench.item(ToSpeech::Exited {
+        host: HostNumber(1),
+        code: Some(1),
+    });
+    let logs = |bench: &mut Bench, input: &mut dyn FnMut(&mut Bench) -> Vec<Effect>, why: &str| {
+        let (effects, lines) = verbatim_test_log::logged(|| input(bench));
+        assert_eq!(unstarted(&effects), []);
+        let of = |line: &&verbatim_test_log::Line| {
+            line.kind == verbatim_log::LineKind::Warning
+                && line.message.contains("did not start again")
+                && line.fields.iter().any(|(_, value)| value.contains(why))
+        };
+        assert_eq!(lines.iter().filter(of).count(), 1, "{lines:?}");
+    };
+    bench.say(1, "one");
+    let mut refused = |bench: &mut Bench| {
+        bench.item(ToSpeech::LaunchFailed {
+            host: HostNumber(2),
+            why: "no memory".to_owned(),
+        })
+    };
+    logs(&mut bench, &mut refused, "no memory");
+    bench.say(2, "two");
+    logs(&mut bench, &mut Bench::timer, "in the time its start has");
+    assert_eq!(bench.ends(), [(1, false), (2, false)]);
+}
+
+/// A synthesis that fails ends its utterance, and is logged with why on the
+/// utterance's trace.
+#[test]
+fn a_failed_synthesis_is_logged_on_its_utterances_trace() {
+    let mut bench = Bench::speaking();
+    bench.say(1, "one");
+    let failed = FromHost::Failed(part(0), "no voice".to_owned());
+    let (_, lines) = verbatim_test_log::logged(|| bench.read(1, vec![failed]));
+    let of = |line: &&verbatim_test_log::Line| line.message.contains("synthesis failed");
+    let line = lines.iter().find(of).expect("the failure is logged");
+    assert_eq!(line.trace, Some(TRACE));
+    let mut fields = line.fields.iter();
+    assert!(
+        fields.any(|(_, value)| value.contains("no voice")),
+        "{line:?}"
+    );
+    assert_eq!(bench.ends(), [(1, false)]);
+}
+
 /// A long text whose host does not start again ends, though a piece of it
 /// still plays, and what plays in front of it is untouched.
 #[test]

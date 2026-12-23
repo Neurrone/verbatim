@@ -7,7 +7,7 @@ use verbatim_control::plane::{Broadcast, PlaneInbox};
 use verbatim_control::protocol::LatencyRecord;
 use verbatim_core_rewrite::SpeechProgress;
 use verbatim_live::core_shell::door::run::ToldAt;
-use verbatim_log::{self as log, Category};
+use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
@@ -111,6 +111,7 @@ impl Lines {
             reached,
         } = &told
         {
+            log::debug!(Category::Speech, utterance = %utterance.id(), mark = mark.0, "a mark was reached");
             let line = json!({"utterance": utterance, "mark": mark, "at": reached.0});
             self.line("mark", &line);
         }
@@ -120,16 +121,26 @@ impl Lines {
     /// Tells the plane `told`, after its line.
     pub(super) fn plane(&self, told: ToPlane, to: &dyn Told) {
         match told {
-            ToPlane::Started { utterance, at, .. } => {
+            ToPlane::Started {
+                utterance,
+                trace,
+                at,
+            } => {
+                log::under(SpanKind::Speech, trace, || {
+                    log::debug!(Category::Speech, %utterance, "an utterance's audio started");
+                });
                 self.line("start", &json!({"utterance": utterance, "at": at.0}));
                 to.broadcast(Broadcast::speech_started(utterance, at));
             }
             ToPlane::Ended {
                 utterance,
+                trace,
                 ending,
                 at,
-                ..
             } => {
+                log::under(SpanKind::Speech, trace, || {
+                    log::debug!(Category::Speech, %utterance, ?ending, "an utterance ended");
+                });
                 let what = match &ending {
                     UtteranceEnding::Completed => "end",
                     UtteranceEnding::Cancelled => "cut",
@@ -140,6 +151,7 @@ impl Lines {
                 to.broadcast(Broadcast::speech_ended(utterance, ending));
             }
             ToPlane::Paused { paused, .. } => {
+                log::debug!(Category::Speech, paused, "speech was paused or resumed");
                 to.broadcast(Broadcast::speech_paused(paused, ToldAt::now()));
             }
             ToPlane::Latency(record) => to.latency(*record),

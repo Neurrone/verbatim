@@ -523,10 +523,10 @@ The steps up to "The device as NVDA handles it" change nothing a committed recor
    | `wav.rs`: `a_file_asked_for_before_the_device_opens_is_made_once_it_has`, and the changed format and missing device in `a_stop_says_why_its_file_lacks_sound` | a file asked for with no device is whole, and silent |
    | The reducer's `speech_waits_for_the_device_to_open_first`, `a_device_back_in_another_format_has_speech_again_from_its_last_mark`, `speech_with_no_device_is_lost` | the cases of `Lost` |
 
-   Changed and kept: `devices.rs`'s `a_failed_device_is_reopened_and_the_part_finishes_only_once_heard`, which then sees the wait; the rest of `absent.rs`, `each_change_of_the_devices_state_is_recorded_once_with_its_reason` and `what_became_of_the_device_is_logged_once_each` among them; `a_sound_is_converted_to_the_device_format_once`, now to `MIX`; `with_no_device_speech_and_sounds_fail_and_what_is_said_after_one_opens_is_heard`. Run: these, the pass's measurement, and `sounds_in_notepads_dialog`.
+   Changed and kept: `devices.rs`'s `a_failed_device_is_reopened_and_the_part_finishes_only_once_heard`, which then sees the wait; the rest of `absent.rs`, `each_change_of_the_devices_state_is_recorded_once_with_its_reason` and `what_became_of_the_device_is_logged_once_each` among them; `a_sound_is_converted_to_the_device_format_once`, now to `MIX`; `speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard` (`verbatim-synth-host`'s `speaking.rs`). Run: these, the pass's measurement, and `sounds_in_notepads_dialog`.
 9. **Core's side of speech's settings.** Built, as [the settings design](settings-owner.md), "Speech", says.
 10. **Speech runs on the reducer.** Built, in `verbatim-core-shell`'s `speech/`: `reducing.rs` is the thread with its port and its one wait, `links.rs` the hosts' pipes, `children.rs` the hosts' processes as Core's thread holds them, and `telling.rs` what goes to Core, the plane and the recording. The lane is `verbatim-audio`'s `mixer/part_lane.rs`. The hosts' protocol names parts, and `hosting.rs` holds its one form.
-    - A sound in an utterance is told as played once its part has played to its end, since the audio thread has no event of its own for it. One that cannot be converted is told as `SoundUnplayed` (Claude, 2026-12-24).
+    - A sound in an utterance is told only where it cannot be converted, as `SoundUnplayed`, since the audio thread has no event for it (Claude, 2026-12-24).
     - An event's sound never goes through the reducer. Core's thread names it to speech's thread, then plays it, and writes its `sound` line once the mixer has taken it. Speech's thread is told of its end, and writes the fault of one that was refused or lost (Claude, 2026-12-24).
     - What the port refuses, as only a system out of memory has it do, Core's thread answers for: an utterance ends failed, by `Item::Unsaid` for one of Core's, and a list of synthesizers comes to `NoSpeech` (Claude, 2026-12-24).
     - The mixer's source of sounds tells one thing, `SoundEnded`; all that is told of speech is `Played` (Claude, 2026-12-24).
@@ -550,6 +550,7 @@ Not built now, since Core sends `ApplySpeech` once: `SetSpeechSetting`, a second
 
 ## Limits
 
+- An exit's words are lost where no host runs as they are said, and Core then waits its whole `EXIT_LIMIT` for them: it takes the hosts' items only until its readers have exited, so the host they need may never be launched. Accepted as rare and bounded (Claude, 2026-12-24).
 - What is said between a loss and the reducer's taking it, or given to the audio thread while the open that fails runs, a few milliseconds each, ends with what was lost.
 - How long after an unplugged device's stream fails Windows names the next default was not measured. If it is longer than the 200 ms before the open, what was being said is lost. NVDA has the same limit, and may lose less of a long line. A recording's lines measure it.
 - A join inside a sentence, where no better cut exists within 1,000 characters, is heard as a sentence's end.

@@ -482,6 +482,56 @@ impl Told for Noted {
     }
 }
 
+/// An utterance's start, a mark, its end with how, and a pause are each a debug
+/// line, so that a run that is not recorded can be followed by its log.
+#[test]
+fn what_speech_tells_is_logged() {
+    let lines = Lines(Carrier::of(unrecorded()));
+    let told = Noted::default();
+    let (trace, at) = (trace(1), Time(5));
+    let utterance = CORES;
+    let ending = UtteranceEnding::Failed("why".to_owned());
+    let ((), logged) = verbatim_test_log::logged(|| {
+        lines.plane(
+            ToPlane::Started {
+                utterance,
+                trace,
+                at,
+            },
+            &told,
+        );
+        let mark = verbatim_speech::reducer::ToCore::Mark {
+            utterance: CallerUtteranceId::FIRST,
+            mark: SpeechMark(3),
+            reached: at,
+        };
+        lines.core(mark, &told);
+        lines.plane(
+            ToPlane::Ended {
+                utterance,
+                trace,
+                ending,
+                at,
+            },
+            &told,
+        );
+        lines.plane(ToPlane::Paused { paused: true, at }, &told);
+    });
+    let said: Vec<String> = logged
+        .iter()
+        .map(|line| format!("{:?} {} {:?}", line.kind, line.message, line.fields))
+        .collect();
+    let expected = [
+        r#"Debug an utterance's audio started [("utterance", "u1")]"#,
+        r#"Debug a mark was reached [("utterance", "u1"), ("mark", "3")]"#,
+        r#"Debug an utterance ended [("utterance", "u1"), ("ending", "Failed(\"why\")")]"#,
+        r#"Debug speech was paused or resumed [("paused", "true")]"#,
+    ];
+    assert_eq!(said, expected);
+    let traces: Vec<_> = logged.iter().map(|line| line.trace).collect();
+    assert_eq!(traces, [Some(trace), None, Some(trace), None]);
+}
+
 /// Each start, mark and ending of an utterance, a sound and each fault is
 /// written as a `speech` line while the process records.
 #[test]

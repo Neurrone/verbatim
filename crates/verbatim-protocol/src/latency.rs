@@ -16,7 +16,7 @@ pub struct LatencyRecord {
     /// When its trace began: the hook saw the key, the reader received the
     /// event, speech reached the mark, or Core took an input of its own.
     pub began_at: Time,
-    /// When the utterance entered the speech queue.
+    /// When speech's thread was given the utterance.
     pub speech_queued_at: Time,
     /// When the audio device took its first frame.
     pub audio_started_at: Time,
@@ -96,12 +96,11 @@ pub enum LatencyStageKind {
     RunningOtherJobs,
     /// The saying job's own steps.
     Reducer,
-    /// From the reducer to the speech queue.
+    /// From Core's reducer to speech's thread.
     ToSpeech,
     /// From synthesis starting to the synthesizer's first audio, for a
     /// synthesizer that does not tell its parts apart; one that does has
-    /// [`SynthRequest`](Self::SynthRequest), [`ToHost`](Self::ToHost),
-    /// [`HostFirstChunk`](Self::HostFirstChunk) and
+    /// [`ToHost`](Self::ToHost), [`HostFirstChunk`](Self::HostFirstChunk) and
     /// [`HostReturn`](Self::HostReturn) instead.
     Synthesis,
     /// From the synthesizer host asked to speak to it having read that: the

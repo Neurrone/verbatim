@@ -42,8 +42,8 @@ pub(crate) trait Outlet: Send {
     fn takes_typing(&self) -> bool;
 }
 
-/// Where the hook thread sends what each key caused: Core's ring and the
-/// speech queue's port. Owned by the hook thread.
+/// Where the hook thread sends what each key caused: Core's ring and
+/// speech's port. Owned by the hook thread.
 pub struct KeyPorts(Box<dyn Outlet>);
 
 impl KeyPorts {
@@ -287,8 +287,8 @@ impl<L: CorePort, S: From<Stamped<ToSpeech>> + Send + 'static> Posts<L, S> {
         }
     }
 
-    /// Posts `post`, and whether it is to be kept: refused while the
-    /// speech queue's port is still taken.
+    /// Posts `post`, and whether it is to be kept: refused while
+    /// speech's port is still taken.
     fn try_speech(&mut self, post: SpeechPost, key_seq: KeySeq, place: Place) -> bool {
         if !refused(true, Some(key_seq)) {
             let item = match post {
@@ -345,7 +345,7 @@ const fn refused(_: bool, _: Option<KeySeq>) -> bool {
 }
 
 impl<S: From<Stamped<ToSpeech>> + Send + 'static> Outlet for ToCore<S> {
-    /// A cancel names the key's number to the speech queue, which fences
+    /// A cancel names the key's number to speech's thread, which fences
     /// off speech earlier keys caused; Core's say-all stops at the key's
     /// press, which carries its cut. Shift's pause toggles.
     fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) {

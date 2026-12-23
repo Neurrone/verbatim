@@ -4,7 +4,7 @@ What a key, a caret key's wait and the audio cost. What counts as a call is in [
 
 ## A key through the keyboard hook
 
-No call into an application. Every key but one Verbatim passes on makes one lock-free load of Core's `ForegroundView`. Nothing on the hook thread waits or takes a lock: it puts each key Core takes something from in Core's ring, and a key that cancels or pauses speech posts once to the speech queue's completion port ([verbatim-input-windows](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-input-windows/src/lib.rs), "The never-block constraint"; `cargo xtask ci` checks the hook thread's modules).
+No call into an application. Every key but one Verbatim passes on makes one lock-free load of Core's `ForegroundView`. Nothing on the hook thread waits or takes a lock: it puts each key Core takes something from in Core's ring, and a key that cancels or pauses speech posts once to speech's completion port ([verbatim-input-windows](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-input-windows/src/lib.rs), "The never-block constraint"; `cargo xtask ci` checks the hook thread's modules).
 
 ## A caret key's starting read and caret wait
 

@@ -57,6 +57,31 @@ fn an_end_is_told_to_the_plane_then_to_who_said_it() {
     );
 }
 
+/// Core is told no mark and no end of an utterance that is not its own.
+#[test]
+fn what_speech_reached_of_an_utterance_not_cores_is_not_told_to_core() {
+    for (id, told) in [(UtteranceId::PIPELINE_FIRST.0, 0), (1, 3)] {
+        let mut bench = Bench::speaking();
+        let items = vec![text("one"), mark(3), text("two"), mark(4)];
+        bench.say_items(id, None, items);
+        bench.synthesized(1, 0);
+        bench.started(0);
+        bench.marked(0, 3);
+        // The last mark is told with the end.
+        bench.finished(0);
+        assert_eq!(bench.ends(), [(id, true)]);
+        let core = |effect: &&Effect| {
+            matches!(effect, Effect::Core(ToCore::Mark { .. } | ToCore::Ended(_)))
+        };
+        assert_eq!(
+            bench.all.iter().filter(core).count(),
+            told,
+            "{:?}",
+            bench.all
+        );
+    }
+}
+
 /// A stop ends everything once, has the host stop at once, though it has
 /// given nothing yet, and asks the next right behind.
 #[test]
