@@ -15,7 +15,7 @@ use super::run::{AudioLoop, Device, LaneIn, Pass, Queue, SourceRun};
 use super::speech_lane::SpeechLane;
 use super::store::SourceState;
 use super::{
-    AudioTap, Mixer, OUTBOUND, PlaybackListener, SOUND_RECORDS, SPEECH_RECORDS, Shared,
+    AudioTap, Mixer, OUTBOUND, PassRecorder, PlaybackListener, SOUND_RECORDS, SPEECH_RECORDS, Shared,
     SourceControl, SourceKey, SourceShared, delivery, passes, records, recover,
 };
 use crate::fallback::Fallback;
@@ -33,8 +33,9 @@ pub struct MixerBuilder {
     pub(super) tap: Option<Box<dyn AudioTap>>,
     on_audio_thread: Option<Box<dyn FnOnce() + Send>>,
     on_delivery_thread: Option<Box<dyn FnOnce() + Send>>,
-    /// The ring of the audio thread's records, while the run is recorded.
-    recording: Option<(passes::Passes, passes::PassWriter)>,
+    /// The ring of the audio thread's records, while the run is recorded, and
+    /// the delivery thread's event.
+    recording: Option<(passes::Passes, passes::PassWriter, Arc<dyn Signal>)>,
 }
 
 /// Makes the mixer's device, on the audio thread, first.
@@ -82,10 +83,23 @@ impl MixerBuilder {
 
     /// Records each pass that writes frames or finds an underrun, and each
     /// opening of the device, through `recorder`, placing each pass's time
-    /// on the run's clock with `clock`. A recorder that is off records nothing, and no ring
-    /// is made.
-    pub fn record(&mut self, recorder: &'static Recorder, clock: fn(Instant) -> u64) {
-        self.recording = passes::ends(recorder, clock);
+    /// on the run's clock with `clock`. What it gives has the passes so far
+    /// written. A recorder that is off records nothing, and no ring is made.
+    ///
+    /// # Errors
+    ///
+    /// The delivery thread's event cannot be made.
+    pub fn record(
+        &mut self,
+        recorder: &'static Recorder,
+        clock: fn(Instant) -> u64,
+    ) -> Result<Option<PassRecorder>, AudioError> {
+        let wake = self.events.signal()?;
+        let made = passes::ends(recorder, clock, Arc::clone(&wake));
+        Ok(made.map(|(passes, writer, asks)| {
+            self.recording = Some((passes, writer, wake));
+            asks
+        }))
     }
 
     /// A mixer that plays real-time silence ([`SilentDevice`]).
@@ -240,9 +254,11 @@ impl MixerBuilder {
             on_delivery_thread,
             recording,
         } = self;
-        let (passes, writer) = recording.unzip();
+        let (passes, writer, delivery) = match recording {
+            Some((passes, writer, delivery)) => (Some(passes), Some(writer), delivery),
+            None => (None, None, events.signal()?),
+        };
         let (out, ring) = RingBuffer::new(OUTBOUND);
-        let delivery = events.signal()?;
         let listeners: Vec<PlaybackListener> = sources
             .iter()
             .map(|source| Arc::clone(&source.listener))

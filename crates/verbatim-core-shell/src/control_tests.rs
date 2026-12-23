@@ -569,6 +569,11 @@ impl Devices for Noting {
         closed(Ok(()));
     }
 
+    fn passes(&self) -> Option<verbatim_audio::PassRecorder> {
+        self.note("audio passes".to_owned());
+        None
+    }
+
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
         self.note(format!("show menu {at:?}"));
         MenuPosted::Taken

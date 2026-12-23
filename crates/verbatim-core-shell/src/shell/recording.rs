@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use verbatim_audio::PassRecorder;
 use verbatim_control::plane::{Answer, Responder};
 use verbatim_control::protocol::ReplyPayload;
 use verbatim_core_shell_logic::recording::{Answered, Recording};
@@ -39,9 +40,20 @@ pub(super) type Records = Recording<Option<OwnCopying>, Responder>;
 #[derive(Debug)]
 pub struct OwnCopying(Own);
 
-/// How long the dump thread waits for Core's copier to look at a stop: what a
-/// stuck disk adds to the stop's answer.
+/// How long the dump thread waits at a stop for the last audio passes, and for
+/// Core's copier to look: what a stuck disk adds to the stop's answer.
 const COPIED_WITHIN: Duration = Duration::from_secs(1);
+
+/// Has the audio passes so far written to Core's log, waiting no longer than
+/// `within`.
+pub(super) fn write_passes(passes: &PassRecorder, within: Duration) {
+    if !passes.written(within) {
+        log::warning!(
+            Category::Recording,
+            bound = ?within, "the last audio passes were not written to Core's log by their bound"
+        );
+    }
+}
 
 /// How far [`OwnCopying`] is.
 #[derive(Debug)]
@@ -321,9 +333,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         sound_file(&path(folder), self.launcher.generation())
     }
 
-    /// The sound file is closed, and Core's own rest saved first, once its copier
-    /// has looked, whose `copying` ends there, then each reader's, those closing among them.
+    /// The sound file is closed, and Core's own rest saved first, once the keys and
+    /// the audio passes so far are in its log and its copier has looked, whose `copying`
+    /// ends there, then each reader's, those closing among them.
     pub(super) fn save(&mut self, folder: &Utf16, copying: Option<OwnCopying>) {
+        self.devices.drain_keys();
+        let mut passes = self.devices.passes();
         let saving = Arc::new(Saving {
             inbox: self.inbox.outside(),
             file: self.sound_in(folder),
@@ -347,8 +362,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         let mut copying = copying;
         for traced in logs {
             let (saving, folder) = (Arc::clone(&saving), Arc::clone(&folder));
-            let copying = copying.take();
+            let (copying, passes) = (copying.take(), passes.take());
             self.dumps.save(traced, move |traced| {
+                if let Some(passes) = &passes {
+                    write_passes(passes, COPIED_WITHIN);
+                }
                 if let Some(own) = &copying {
                     own.finish();
                 }

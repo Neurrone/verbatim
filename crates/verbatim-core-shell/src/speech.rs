@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use serde::Serialize;
 use serde_json::json;
-use verbatim_audio::{MixerBuilder, SoundRecorder};
+use verbatim_audio::{MixerBuilder, PassRecorder, SoundRecorder};
 use verbatim_config::{ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
@@ -108,6 +108,8 @@ pub struct Speech {
     _settings_lane: PreviewLane,
     /// Records what is played, for a recording's video.
     sound: SoundRecorder,
+    /// Has the audio passes so far written, while Core is recorded.
+    passes: Option<PassRecorder>,
     /// What Core's exit waits for, from the time it asks to.
     heard: Option<EarconHeard>,
     /// The latency ledger, which the speech callbacks complete.
@@ -179,7 +181,9 @@ impl Speech {
                 MixerBuilder::silent()
             }
         };
-        mixer.record(recorder, |at| placed(at, "an audio pass").0);
+        let passes = mixer
+            .record(recorder, |at| placed(at, "an audio pass").0)
+            .map_err(std::io::Error::other)?;
         let sound = mixer
             .record_sound(|at| placed(at, "a sound file's start").0)
             .map_err(std::io::Error::other)?;
@@ -235,6 +239,7 @@ impl Speech {
             token,
             _settings_lane: settings_lane,
             sound,
+            passes,
             heard: None,
             ledger,
         })
@@ -243,6 +248,11 @@ impl Speech {
     /// What records the sound played to a file.
     pub const fn sound(&self) -> &SoundRecorder {
         &self.sound
+    }
+
+    /// What has the audio passes so far written, where Core is recorded.
+    pub fn passes(&self) -> Option<PassRecorder> {
+        self.passes.clone()
     }
 
     /// Carries out one of Core's speech effects, the line of what it hands

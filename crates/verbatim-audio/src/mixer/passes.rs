@@ -4,7 +4,9 @@
 //! may neither wait, nor allocate, nor take a lock, and its outbound ring is
 //! not to be shared, so with recording on it pushes these into a ring of
 //! their own, which the delivery thread drains each time it wakes for its
-//! reports, and writes. A record that finds the ring full is dropped, never
+//! reports, and writes. The audio thread does not wake it for a record, so one
+//! who needs every pass so far in the log, as a recording stops or Core ends,
+//! asks for it ([`PassRecorder`]). A record that finds the ring full is dropped, never
 //! a sound, and counted in the next record that fits, or, for those after
 //! the last that fitted, sent as the audio thread's end drops its end of the
 //! ring. The delivery thread gives each count to the recorder as lost: a
@@ -12,8 +14,9 @@
 //! in a `gap` line.
 
 use std::num::NonZeroU64;
-use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
-use std::time::Instant;
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
+use std::time::{Duration, Instant};
 
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde_json::json;
@@ -21,11 +24,12 @@ use verbatim_log::{self as log, Category};
 use verbatim_recording::line::{Pass, Recorded};
 use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
-use crate::DeviceFormat;
+use crate::{DeviceFormat, Signal};
 
-/// How many records the ring holds: a second and more of passes at the
-/// shortest period the mixer waits.
-const RECORDS: usize = 1024;
+/// How many records the ring holds. While one utterance with no mark plays,
+/// nothing wakes the delivery thread, so they are all the ring takes: the
+/// passes of about two minutes, at some 70 a second on a device in shared mode.
+const RECORDS: usize = 8192;
 
 /// What the audio thread records.
 #[derive(Debug)]
@@ -167,19 +171,25 @@ impl Passes {
 pub(crate) struct PassWriter {
     ring: Consumer<Entry>,
     ended: Receiver<u64>,
+    /// Who waits for the passes so far, each let go of once they are written.
+    asked: Receiver<SyncSender<()>>,
     lines: Carrier<carrier::Speech>,
     clock: fn(Instant) -> u64,
 }
 
 impl PassWriter {
-    /// Writes every record in the ring.
+    /// Writes every record in the ring, then lets go of each who asked for
+    /// that before.
     pub(crate) fn drain(&mut self) {
+        // Taken first: the ring then holds every pass before each was asked.
+        let asked: Vec<_> = self.asked.try_iter().collect();
         while let Ok((n, dropped, record)) = self.ring.pop() {
             if let Some(dropped) = NonZeroU64::new(dropped) {
                 self.lost(dropped);
             }
             self.write(n, record);
         }
+        drop(asked);
     }
 
     /// Counts `dropped` records lost, which ends what a recording gives of the log.
@@ -251,17 +261,44 @@ impl PassWriter {
     }
 }
 
-/// The two ends of the records' ring, for `recorder`, or none when it does
-/// not record.
+/// Has the delivery thread write the passes so far, from any thread but the
+/// audio thread.
+#[derive(Clone)]
+pub struct PassRecorder {
+    asked: Sender<SyncSender<()>>,
+    /// The delivery thread's event.
+    wake: Arc<dyn Signal>,
+}
+
+impl PassRecorder {
+    /// Waits, for no longer than `within`, until every pass made before this
+    /// call is in the process's log: whether they are. A mixer that has ended
+    /// wrote its last as it did.
+    #[must_use]
+    pub fn written(&self, within: Duration) -> bool {
+        // Never sent through: the writer's letting go of it is the answer.
+        let (held, answer) = mpsc::sync_channel(1);
+        // Refused, and let go of, only where the writer has gone.
+        let _ = self.asked.send(held);
+        self.wake.set();
+        answer.recv_timeout(within) == Err(RecvTimeoutError::Disconnected)
+    }
+}
+
+/// The two ends of the records' ring, for `recorder`, and what asks for its
+/// passes by `wake`, the delivery thread's event; or none when it does not
+/// record.
 pub(crate) fn ends(
     recorder: &'static Recorder,
     clock: fn(Instant) -> u64,
-) -> Option<(Passes, PassWriter)> {
+    wake: Arc<dyn Signal>,
+) -> Option<(Passes, PassWriter, PassRecorder)> {
     if matches!(recorder, Recorder::Off) {
         return None;
     }
     let (ring, taken) = RingBuffer::new(RECORDS);
     let (ended, ends) = mpsc::sync_channel(1);
+    let (asks, asked) = mpsc::channel();
     Some((
         Passes {
             ring,
@@ -272,9 +309,11 @@ pub(crate) fn ends(
         PassWriter {
             ring: taken,
             ended: ends,
+            asked,
             lines: Carrier::of(recorder),
             clock,
         },
+        PassRecorder { asked: asks, wake },
     ))
 }
 
@@ -305,6 +344,23 @@ mod tests {
         }
     }
 
+    /// An event that nothing waits on.
+    struct Unwaited;
+
+    impl Signal for Unwaited {
+        fn set(&self) {}
+
+        fn wait(&self) -> Result<(), crate::AudioError> {
+            Ok(())
+        }
+    }
+
+    /// The ring's two ends, with no delivery thread.
+    fn unwoken(recorder: &'static Recorder) -> (Passes, PassWriter) {
+        let (passes, writer, _) = ends(recorder, |_| 7, Arc::new(Unwaited)).unwrap();
+        (passes, writer)
+    }
+
     fn record() -> PassRecord {
         PassRecord {
             at: Instant::now(),
@@ -322,7 +378,7 @@ mod tests {
     #[test]
     fn a_full_ring_leaves_a_gap() {
         let memory = Memory::start(core()).unwrap();
-        let (mut passes, mut writer) = ends(memory.recorder, |_| 7).unwrap();
+        let (mut passes, mut writer) = unwoken(memory.recorder);
         for _ in 0..=RECORDS {
             passes.pass(record());
         }
@@ -343,7 +399,7 @@ mod tests {
     #[test]
     fn passes_dropped_at_the_end_are_lost_once_the_audio_thread_has_gone() {
         let memory = Memory::start(core()).unwrap();
-        let (mut passes, mut writer) = ends(memory.recorder, |_| 7).unwrap();
+        let (mut passes, mut writer) = unwoken(memory.recorder);
         for _ in 0..=RECORDS {
             passes.pass(record());
         }
@@ -351,7 +407,7 @@ mod tests {
         drop(passes);
         assert!(writer.end());
         // The next line of any thread's follows the loss.
-        let (mut passes, mut writer) = ends(memory.recorder, |_| 7).unwrap();
+        let (mut passes, mut writer) = unwoken(memory.recorder);
         passes.pass(record());
         writer.drain();
         let written = memory.written().unwrap();

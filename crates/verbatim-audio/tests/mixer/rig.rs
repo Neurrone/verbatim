@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use verbatim_audio::{
     AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, DeviceFormat, DeviceNotices,
-    Lane, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, Published, SoundRecorder, SourceControl,
+    Lane, Mixer, MixerBuilder, PassRecorder, PcmFormat, PlaybackEvent, Published, SoundRecorder, SourceControl,
     SpeechLane, Waker,
 };
 use verbatim_model::{Origin, TraceId, UtteranceEnding, UtteranceId};
@@ -408,6 +408,8 @@ pub(super) struct Harness {
     /// What records the played sound to a file: the mixer's tap, unless the test
     /// gave one of its own.
     pub(super) sound: SoundRecorder,
+    /// Has the passes so far written, where the mixer records.
+    pub(super) passes: Option<PassRecorder>,
     pub(super) mixer: Mixer,
 }
 
@@ -448,9 +450,11 @@ pub(super) fn harness_recorded(
 ) -> Harness {
     let made = device.clone();
     let mut builder = MixerBuilder::new(Box::new(device.clone()), move || Box::new(made));
-    if let Some(recorder) = recorder {
-        builder.record(recorder, |_| 7);
-    }
+    let passes = recorder.and_then(|recorder| {
+        builder
+            .record(recorder, |_| 7)
+            .expect("the delivery thread's event")
+    });
     let (speech_listener, events) = listener();
     let speech = builder.source(speech_listener).expect("a source");
     let control = builder.control(speech);
@@ -489,6 +493,7 @@ pub(super) fn harness_recorded(
         probed,
         probes: 0,
         sound,
+        passes,
         mixer,
     }
 }

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use verbatim_audio::SoundClosed;
+use verbatim_audio::{PassRecorder, SoundClosed};
 use verbatim_control::plane::PlaneInbox;
 use verbatim_core_rewrite::IdleAnswer;
 use verbatim_gui::MenuHandle;
@@ -50,8 +50,8 @@ pub trait Devices {
     /// for any other completion.
     fn keys(&mut self, completion: &Completion) -> Option<Vec<Stamped<FromHook>>>;
 
-    /// Writes the key records the keyboard hook has pushed, before a dump,
-    /// so that Core's ring holds every key decided so far.
+    /// Writes the key records the keyboard hook has pushed, before a dump or
+    /// a recording's stop, so that Core's ring holds every key decided so far.
     fn drain_keys(&mut self);
 
     /// Gives `answer` once speech has taken everything said before it, asked
@@ -84,6 +84,10 @@ pub trait Devices {
 
     /// Closes that file, if one is written, and tells `closed` then.
     fn close_sound(&self, closed: SoundClosed);
+
+    /// What has the audio passes so far written, where Core is recorded and
+    /// plays.
+    fn passes(&self) -> Option<PassRecorder>;
 
     /// Asks the GUI to pop Verbatim's menu, as `at` says.
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
@@ -337,6 +341,10 @@ impl Devices for Attached {
         self.speech.sound().stop(closed);
     }
 
+    fn passes(&self) -> Option<PassRecorder> {
+        self.speech.passes()
+    }
+
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
         self.menu.show(at)
     }
@@ -431,6 +439,10 @@ impl Devices for Detached {
 
     fn close_sound(&self, closed: SoundClosed) {
         closed(Ok(()));
+    }
+
+    fn passes(&self) -> Option<PassRecorder> {
+        None
     }
 
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {

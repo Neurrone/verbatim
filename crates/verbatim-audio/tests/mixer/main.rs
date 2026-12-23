@@ -565,3 +565,38 @@ fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
     }
     assert_eq!(frames, u64::try_from(written).unwrap());
 }
+
+/// Passes that report nothing, as in the midst of an utterance, wake no one,
+/// and are in the log once they are asked for.
+#[test]
+fn the_passes_so_far_are_written_when_asked_for() {
+    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+        pid: std::num::NonZeroU32::MIN,
+        generation: std::num::NonZeroU32::MIN,
+    })
+    .unwrap();
+    let mut harness = harness_recorded(ManualDevice::default(), None, Some(memory.recorder));
+    let trace = harness.speak(1, 20);
+    harness.play(1);
+    assert_eq!(harness.next(), started(1, trace));
+    harness.play(8);
+    harness.device.settle();
+    let written = harness.device.written().len();
+    assert!(harness.passes.as_ref().unwrap().written(WAIT));
+    let frames = |content: &String| {
+        let pass: serde_json::Value = serde_json::from_str(content).unwrap();
+        pass["frames"].as_u64().unwrap_or(0)
+    };
+    let recorded: u64 = memory
+        .written()
+        .unwrap()
+        .iter()
+        .map(|(_, content)| frames(content))
+        .sum();
+    assert_eq!(recorded, u64::try_from(written).unwrap());
+
+    // One whose mixer has ended is answered at once.
+    let passes = harness.passes.take().unwrap();
+    drop(harness);
+    assert!(passes.written(WAIT));
+}

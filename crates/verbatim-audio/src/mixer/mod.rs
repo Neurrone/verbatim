@@ -60,6 +60,7 @@ mod speech_lane;
 mod store;
 
 pub(crate) use passes::OpenedAs;
+pub use passes::PassRecorder;
 
 use std::num::{NonZeroU16, NonZeroU32};
 use std::ops::ControlFlow;

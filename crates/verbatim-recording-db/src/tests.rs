@@ -15,7 +15,7 @@ use verbatim_recording::copying::{LOGS, frames_file};
 use verbatim_recording::files::Disk;
 use verbatim_recording::finalize::finalize;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
-use verbatim_recording::line::{Exit, Json, Kind, Pass, Sent};
+use verbatim_recording::line::{Exit, Json, Kind, Pass, Sent, VideoStart};
 use verbatim_recording::load::{Folder, Lacks, LoadError, Numbered, Piece};
 use verbatim_recording::markers::{Did, MARKERS, Marker, MarkerFault, MarkersError};
 use verbatim_recording::memory::Memory;
@@ -168,6 +168,7 @@ fn a_sealed_folder_reads_back_as_its_logs() {
     assert_eq!(after.logs[0].blobs, logs.logs[0].blobs);
     assert_eq!(after.logs[0].ending, logs.logs[0].ending);
     assert_eq!(video_of(folder.path()).unwrap(), Some(from_file));
+    assert_eq!(after.logs[0].header.video, VideoStart::At(5));
 
     let db = Connection::open(&path).unwrap();
     let count = |of: &str| -> i64 {
@@ -187,6 +188,30 @@ fn a_sealed_folder_reads_back_as_its_logs() {
     std::fs::create_dir(folder.path().join(LOGS)).unwrap();
     assert_eq!(seal_folder(folder.path(), &logs).unwrap(), path);
     assert!(!folder.path().join(LOGS).exists());
+}
+
+/// Two calls of different names whose arguments are the same text read back each as
+/// its own.
+#[test]
+fn calls_with_the_same_arguments_read_back_by_their_names() {
+    let folder = TempFolder::new("recording-db-same-arguments");
+    let id = core(21);
+    let memory = Memory::start(id).unwrap();
+    let mut disk = Recorded::new(Disk, memory.recorder);
+    let path = Utf16::of_path(folder.path()).unwrap();
+    let Ok(_) = disk.list(&path);
+    let Ok(_) = disk.read(&path);
+    let logs = Folder {
+        logs: vec![memory.log().unwrap()],
+    };
+    std::fs::create_dir(folder.path().join(LOGS)).unwrap();
+    std::fs::write(folder.path().join(LOGS).join(frames_file(id)), b"its ring").unwrap();
+    let path = seal_folder(folder.path(), &logs).unwrap();
+    assert_eq!(load(&path).unwrap().logs[0].lines, logs.logs[0].lines);
+    let db = Connection::open(&path).unwrap();
+    let texts = "SELECT COUNT(DISTINCT text) FROM line WHERE answers IS NULL";
+    let texts: i64 = db.query_row(texts, [], |row| row.get(0)).unwrap();
+    assert_eq!(texts, 1);
 }
 
 /// Every line of a log is written, however many are left for the last statement:
