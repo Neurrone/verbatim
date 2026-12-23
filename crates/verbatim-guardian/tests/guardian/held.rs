@@ -128,6 +128,9 @@ impl Drop for Held {
     }
 }
 
+/// How long a thread that Windows no longer suspends has to end.
+const ENDING_MS: u32 = 5_000;
+
 /// Suspends thread `id`, giving its handle; `None` for one that has ended.
 fn suspend(id: u32) -> Option<HANDLE> {
     let access = THREAD_SUSPEND_RESUME | THREAD_SYNCHRONIZE;
@@ -141,9 +144,11 @@ fn suspend(id: u32) -> Option<HANDLE> {
     if unsafe { SuspendThread(thread) } != u32::MAX {
         return Some(thread);
     }
+    // Windows refuses a thread that is ending, "Access is denied", some
+    // milliseconds before its handle says it has ended.
     let error = std::io::Error::last_os_error();
     // SAFETY: a handle opened to wait on.
-    let ended = unsafe { WaitForSingleObject(thread, 0) } == WAIT_OBJECT_0;
+    let ended = unsafe { WaitForSingleObject(thread, ENDING_MS) } == WAIT_OBJECT_0;
     assert!(ended, "thread {id} is suspended: {error}");
     // SAFETY: the handle opened above, closed once.
     let _ = unsafe { CloseHandle(thread) };

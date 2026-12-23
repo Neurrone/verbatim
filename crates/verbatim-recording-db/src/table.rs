@@ -88,29 +88,34 @@ pub(crate) trait Table: Sized {
         let mut rows = query.query([])?;
         let mut read = Vec::new();
         while let Some(row) = rows.next()? {
-            read.push(Self::read(row).map_err(|error| LoadDbError::Row {
-                table: Self::NAME,
-                row: name_of(row, &columns),
-                why: error.to_string(),
-            })?);
+            match Self::read(row) {
+                Ok(one) => read.push(one),
+                Err(error) => {
+                    return Err(LoadDbError::Row {
+                        table: Self::NAME,
+                        row: name_of(row, &columns)?,
+                        why: error.to_string(),
+                    });
+                }
+            }
         }
         Ok(read)
     }
 }
 
 /// `row` as a refusal names it: by the first two of its `columns`.
-fn name_of(row: &Row<'_>, columns: &[&str]) -> String {
+fn name_of(row: &Row<'_>, columns: &[&str]) -> rusqlite::Result<String> {
     let mut name = String::new();
     for (at, column) in columns.iter().take(2).enumerate() {
-        let value = match row.get_ref(at) {
-            Ok(ValueRef::Integer(value)) => value.to_string(),
-            Ok(ValueRef::Text(text)) => String::from_utf8_lossy(text).into_owned(),
-            Ok(ValueRef::Null | ValueRef::Real(_) | ValueRef::Blob(_)) | Err(_) => continue,
+        let value = match row.get_ref(at)? {
+            ValueRef::Integer(value) => value.to_string(),
+            ValueRef::Text(text) => String::from_utf8_lossy(text).into_owned(),
+            ValueRef::Null | ValueRef::Real(_) | ValueRef::Blob(_) => continue,
         };
         let comma = if name.is_empty() { "" } else { ", " };
         let _ = write!(name, "{comma}{column} {value}");
     }
-    name
+    Ok(name)
 }
 
 /// Declares a table by its row: `Row "name" (id: Id) { columns }` for one whose rows

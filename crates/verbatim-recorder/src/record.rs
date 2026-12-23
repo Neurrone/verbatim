@@ -49,7 +49,11 @@ fn follow(
 ) -> std::io::Result<(RecordingEnd, Option<Following>)> {
     let mut following = match FolderState::of(folder) {
         Ok(FolderState::Unsealed(folder)) => Some(Following::begin(folder)),
-        Ok(FolderState::Sealed(_)) | Err(_) => None,
+        Ok(FolderState::Sealed(_)) => None,
+        Err(error) => {
+            log::warning!(Category::Recording, %error, "the recording's folder could not be looked at, so its logs are read once it ends");
+            None
+        }
     };
     // The thread's own: the process's would hold back the video and its encoder.
     prioritize_role("recording follower", ThreadPriority::BelowNormal);
