@@ -32,6 +32,10 @@ use verbatim_scenario_replay::recording::{Process, ReaderThread, Role};
 use verbatim_scenario_replay::report::{Verdict, verdict};
 use verbatim_scenario_replay::whole::{Checked, check};
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPED,
+};
+use windows::core::w;
 
 use super::dumps::ask;
 use super::recorded::{loaded, recorded};
@@ -480,6 +484,32 @@ fn sealed(folder: &Path, files: Vec<(LogId, Vec<u8>)>) -> Folder {
 /// loads, seals, says what it lacks, and replays from its Core's first start point;
 /// one with none, and one whose processes ended soon after its start, say so. Each
 /// form of line one holds is noticed once it is gone.
+/// Makes a hidden window and destroys it, which calls the listener back. The run has
+/// no other callback but for Core's own windows, which go as it ends, when the
+/// listener may have stopped hearing.
+fn a_window_goes() {
+    // SAFETY: a system class, and no title, parent, menu or module; this thread
+    // destroys the window.
+    let window = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("STATIC"),
+            None,
+            WS_OVERLAPPED,
+            0,
+            0,
+            1,
+            1,
+            None,
+            None,
+            None,
+            None,
+        )
+    };
+    // SAFETY: the window this thread just made.
+    unsafe { DestroyWindow(window.expect("a window")) }.expect("it goes");
+}
+
 #[test]
 fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
     on_own_desktop!();
@@ -492,8 +522,12 @@ fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
         let mut client = client.expect("Core's control pipe");
         let logs = names.copies().join("recording").join(LOGS);
         let until = Instant::now() + bound();
-        for _ in 0..ASKS / BATCH {
+        for batch in 0..ASKS / BATCH {
             let copied = core_copied(&logs);
+            // Each reader hears events by now, as Core has asked it since it began.
+            if batch == 1 {
+                a_window_goes();
+            }
             ask(&mut client, BATCH, until);
             // It has looked since the batch began, so what it has not copied is
             // two batches at most.
