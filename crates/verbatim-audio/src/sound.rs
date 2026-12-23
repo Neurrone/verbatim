@@ -7,7 +7,6 @@
 
 use std::f64::consts::TAU;
 use std::fmt;
-use std::io::Read;
 use std::num::{NonZeroU16, NonZeroU32, NonZeroU64};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -135,39 +134,8 @@ impl Sound {
     /// Returns [`AudioError::Stream`] when the data is not a WAV file this
     /// can decode, or the sound is unusable as [`from_pcm`](Self::from_pcm)
     /// says.
-    pub fn from_wav(reader: impl Read) -> Result<Self, AudioError> {
-        let invalid =
-            |error: hound::Error| AudioError::Stream(format!("not a usable WAV: {error}"));
-        let mut wav = hound::WavReader::new(reader).map_err(invalid)?;
-        let spec = wav.spec();
-        let format = PcmFormat::parse(spec.sample_rate, spec.channels)?;
-        let limit = u64::from(spec.sample_rate)
-            .saturating_mul(u64::from(spec.channels))
-            .saturating_mul(u64::from(MAX_SECONDS));
-        if u64::from(wav.len()) > limit {
-            return Err(AudioError::Stream(format!(
-                "a sound may be at most {MAX_SECONDS} seconds long"
-            )));
-        }
-        let samples: Vec<i16> = match (spec.sample_format, spec.bits_per_sample) {
-            (hound::SampleFormat::Float, 32) => wav
-                .samples::<f32>()
-                .map(|sample| sample.map(float_to_i16))
-                .collect::<Result<_, _>>()
-                .map_err(invalid)?,
-            (hound::SampleFormat::Int, bits @ 1..=32) => {
-                let shift = i32::from(bits).saturating_sub(16);
-                wav.samples::<i32>()
-                    .map(|sample| sample.map(|sample| int_to_i16(sample, shift)))
-                    .collect::<Result<_, _>>()
-                    .map_err(invalid)?
-            }
-            (format, bits) => {
-                return Err(AudioError::Stream(format!(
-                    "unsupported WAV sample format: {format:?} at {bits} bits"
-                )));
-            }
-        };
+    pub fn from_wav(bytes: &[u8]) -> Result<Self, AudioError> {
+        let (format, samples) = decoded(bytes)?;
         Self::from_pcm(format, samples)
     }
 
@@ -194,8 +162,8 @@ impl Sound {
         }
         let bytes = read.read().map_err(|error| unread(&error))?;
         let id = SoundId::File(hash_of(&bytes));
-        let sound = Self::from_wav(std::io::Cursor::new(bytes))?;
-        Ok(Some(Self { id, ..sound }))
+        let (format, samples) = decoded(&bytes)?;
+        Self::of(id, format, samples).map(Some)
     }
 
     /// A sine tone at `frequency_hz` lasting `duration_ms`, fading in and
@@ -287,6 +255,43 @@ impl fmt::Debug for Sound {
             .field("duration", &self.duration())
             .finish_non_exhaustive()
     }
+}
+
+/// A WAV file's samples as 16-bit, in the file's rate and channels
+/// ([`Sound::from_wav`]).
+fn decoded(bytes: &[u8]) -> Result<(PcmFormat, Vec<i16>), AudioError> {
+    let invalid = |error: hound::Error| AudioError::Stream(format!("not a usable WAV: {error}"));
+    let mut wav = hound::WavReader::new(bytes).map_err(invalid)?;
+    let spec = wav.spec();
+    let format = PcmFormat::parse(spec.sample_rate, spec.channels)?;
+    let limit = u64::from(spec.sample_rate)
+        .saturating_mul(u64::from(spec.channels))
+        .saturating_mul(u64::from(MAX_SECONDS));
+    if u64::from(wav.len()) > limit {
+        return Err(AudioError::Stream(format!(
+            "a sound may be at most {MAX_SECONDS} seconds long"
+        )));
+    }
+    let samples: Vec<i16> = match (spec.sample_format, spec.bits_per_sample) {
+        (hound::SampleFormat::Float, 32) => wav
+            .samples::<f32>()
+            .map(|sample| sample.map(float_to_i16))
+            .collect::<Result<_, _>>()
+            .map_err(invalid)?,
+        (hound::SampleFormat::Int, bits @ 1..=32) => {
+            let shift = i32::from(bits).saturating_sub(16);
+            wav.samples::<i32>()
+                .map(|sample| sample.map(|sample| int_to_i16(sample, shift)))
+                .collect::<Result<_, _>>()
+                .map_err(invalid)?
+        }
+        (format, bits) => {
+            return Err(AudioError::Stream(format!(
+                "unsupported WAV sample format: {format:?} at {bits} bits"
+            )));
+        }
+    };
+    Ok((format, samples))
 }
 
 /// A float sample as 16-bit.
@@ -465,7 +470,7 @@ mod tests {
 
     #[test]
     fn what_is_not_a_wav_is_refused() {
-        let error = Sound::from_wav(&b"RIFF nonsense"[..]).expect_err("not a WAV");
+        let error = Sound::from_wav(b"RIFF nonsense").expect_err("not a WAV");
         assert_eq!(
             error.to_string(),
             "audio stream error: not a usable WAV: Ill-formed WAVE file: no WAVE tag found"

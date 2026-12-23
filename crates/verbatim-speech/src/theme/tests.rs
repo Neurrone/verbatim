@@ -17,8 +17,8 @@ use crate::driver::{IndexMark, SpeechItem, SpeechSequence};
 
 /// The WAV file at `path`, read with `std` as a test's fixture.
 fn decode(path: &std::path::Path) -> Result<Sound, AudioError> {
-    let file = std::fs::File::open(path).map_err(|error| AudioError::Stream(error.to_string()))?;
-    Sound::from_wav(std::io::BufReader::new(file))
+    let file = std::fs::read(path).map_err(|error| AudioError::Stream(error.to_string()))?;
+    Sound::from_wav(&file)
 }
 
 fn utterance_of(segments: Vec<UtteranceSegment>) -> Utterance {

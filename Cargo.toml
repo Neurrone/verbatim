@@ -255,6 +255,18 @@ wildcard_enum_match_arm = "deny"
 [profile.dev.package.rubato]
 opt-level = 3
 
+# A theme's sounds are read as Core starts, and by each replay of a recording:
+# unoptimized, their hashes and decoding took 20 ms, most of a short
+# recording's replay.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.hound]
+opt-level = 3
+
+[profile.dev.package.verbatim-audio]
+opt-level = 3
+
 # The simulated terminal and its oracle run under every corpus test, one
 # stream after another; unoptimized they made the slowest unit tests. Only
 # dev-dependencies and xtask reach it, never a shipped binary or the
