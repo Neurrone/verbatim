@@ -11,7 +11,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use verbatim_agent::protocol::EventOutcome;
-use verbatim_config::Settings;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_log::{NoSelection, Selection, VERBATIM_LOG};
@@ -28,7 +27,7 @@ use super::images::{
     stage_binaries, verbatim_exe_path, verbatim_stderr_log_path,
 };
 use super::names::is_harness_window;
-use super::settings::{run_settings, write_remote_settings, write_settings};
+use super::settings::{run_settings, stage_theme, write_remote_settings, write_settings};
 use super::trace_dumps::{DUMPED_RING_BYTES, dumps_folder_entries};
 use super::{
     CLOSE_TIMEOUT, DOCUMENT_MARKER, HARNESS_FILE_EXTENSIONS, LOG_ENV, MINIMIZE_TIMEOUT,
@@ -171,8 +170,8 @@ struct Started {
 }
 
 impl ScenarioRun {
-    /// Launches a fresh Verbatim with `configure` applied to the fixed
-    /// settings, from the desktop every scenario starts from, with what
+    /// Launches a fresh Verbatim with the fixed settings and the theme in the
+    /// folder `theme`, or the default one, from the desktop every scenario starts from, with what
     /// `before` opens ([`Opened`]) when there is one, logging `lines`, or
     /// its reader's level's when there are none, unless [`LOG_ENV`] says
     /// otherwise, and keeping what `keeping` says.
@@ -202,12 +201,12 @@ impl ScenarioRun {
     /// its starting state, an earlier run's leftovers cannot be cleaned up,
     /// the recording cannot start, or Verbatim does not become ready.
     pub fn launch_with(
-        configure: Option<fn(&mut Settings)>,
+        theme: Option<&Path>,
         before: Option<Opened>,
         lines: Option<Selection>,
         keeping: Keeping,
     ) -> io::Result<Self> {
-        Self::start(configure, before, &REWRITE, (lines, keeping), None)
+        Self::start(theme, before, &REWRITE, (lines, keeping), None)
     }
 
     /// [`ScenarioRun::launch_with`] for NVDA's reference run ([`crate::nvda_run`]),
@@ -239,7 +238,7 @@ impl ScenarioRun {
         reason = "the launch's steps in order, each one's failure cleaned up where it happens"
     )]
     fn start(
-        configure: Option<fn(&mut Settings)>,
+        theme: Option<&Path>,
         before: Option<Opened>,
         images: &'static Images,
         (lines, keeping): (Option<Selection>, Keeping),
@@ -295,7 +294,8 @@ impl ScenarioRun {
                 .parent()
                 .ok_or_else(|| io::Error::other("verbatim.exe path has no parent directory"))?;
             let stage_dir = stage_binaries(source_dir, images)?;
-            write_settings(&stage_dir, run_settings(configure))?;
+            write_settings(&stage_dir, run_settings(theme))?;
+            stage_theme(&stage_dir, theme)?;
             (stage_dir.join(images.launched), stage_dir)
         };
         let exe_str = launch_exe
@@ -309,7 +309,7 @@ impl ScenarioRun {
         let stderr_path = verbatim_stderr_log_path(&launch_dir)?;
 
         if remote {
-            write_remote_settings(&mut agent, &run_dir, run_settings(configure))?;
+            write_remote_settings(&mut agent, &run_dir, theme)?;
         }
         // Leftovers are closed first, while a window of theirs is still where
         // it was, not minimized.

@@ -1,0 +1,22 @@
+# Notepad's Open dialog with a theme that gives roles and "blank" sounds: a
+# sound between words, one before its words at half its volume, two in one
+# utterance with the first at its start, one with no words at all, and one whose
+# file is nowhere, so that its words are said.
+reference none NVDA has no themes, so no sound stands among its words
+local-only it needs Windows 11 Notepad, which GitHub's Windows Server runner lacks (books/dev/src/reference/testing.md, One target, one code path)
+theme sounds-for-roles
+fixture notepad text="alpha beta"
+
+body
+press control+o
+  until focus File name:
+press leftarrow
+  until caret 0
+press tab
+  until focus Files of type:
+press tab
+  until focus Encoding:
+press tab
+  until focus Open
+press escape
+  until focus Text editor

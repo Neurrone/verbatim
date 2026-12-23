@@ -67,6 +67,30 @@ fn a_scenario_holds_its_header_fixtures_and_steps() {
     );
 }
 
+#[test]
+fn a_theme_is_named_once_in_the_header_of_a_scenario_nvda_does_not_run() {
+    let body = "body\npress a\n  until handled";
+    let parsed = |header: &str| Scenario::parse("x", &format!("{header}\n{body}"));
+    let themed = parsed("reference none r\ntheme loud-roles").expect("parses");
+    assert_eq!(themed.theme.as_deref(), Some("loud-roles"));
+    assert_eq!(parsed("").expect("parses").theme, None);
+    let nowhere = "line 1: \"../a\" is not the name of a theme beside it";
+    let alone = "NVDA has no themes, so a scenario with a theme says reference none";
+    let refused = [
+        ("theme a\ntheme b", "line 2: this field comes once"),
+        ("theme ../a", nowhere),
+        ("theme default", &nowhere.replace("../a", "default")),
+        (
+            "fixture windows-terminal\ntheme a",
+            "line 2: fields come before fixtures",
+        ),
+        ("theme a", alone),
+    ];
+    for (header, error) in refused {
+        assert_eq!(parsed(header), Err(error.to_owned()), "{header}");
+    }
+}
+
 const MENU: &str = "reference none Verbatim's own menu
 start body
 

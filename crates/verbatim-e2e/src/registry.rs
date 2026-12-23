@@ -306,7 +306,10 @@ fn run(def: &ScenarioDef) {
     let started = def
         .build_replay()
         .and_then(|()| def.opened())
-        .and_then(|before| ScenarioRun::launch_with(None, before, def.lines(), def.keeping()));
+        .and_then(|before| {
+            let theme = def.found.theme();
+            ScenarioRun::launch_with(theme.as_deref(), before, def.lines(), def.keeping())
+        });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
         panic!("scenario {:?}: starting the run failed: {error}", def.name)

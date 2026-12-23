@@ -21,6 +21,10 @@ This builds the agent, the test binary and Verbatim's executables, so the first 
 
 After a run, `cargo xtask scenario accept <name>` writes the scenario's snapshot from what Verbatim said and prints it beside NVDA's speech; review that diff. `cargo xtask scenario nvda <name>...` makes NVDA's reference runs ([the NVDA transcript](nvda.md)).
 
+### Running a scenario with a theme
+
+A scenario runs with the default theme unless its file says `theme <name>`, above its fixtures: the theme in the folder of that name beside it, `<name>/theme.toml` with any sound files of its own. A sound that the folder lacks is looked for among the shared [sounds](https://github.com/Neurrone/verbatim/blob/main/sounds/readme.md), and one that is nowhere is spoken instead. NVDA has no themes, so such a scenario also says `reference none <reason>`, has no `nvda.txt`, and `cargo xtask scenario nvda` leaves it out. In its snapshot a sound among words stands where it plays, as `sound: role-button`; the file and the volume are held by the replay of its recording, which reads the theme from the recording.
+
 To run against an agent of your own:
 
 ```

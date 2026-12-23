@@ -16,3 +16,4 @@ terminal_output: needs the terminals (docs/roadmap/terminals.md)
 #
 # New, to be recorded with the others in the format's version 1:
 capital_letter: its first live run, NVDA run and recording are still to be made
+sounds_in_notepads_dialog: its first live run and recording are still to be made

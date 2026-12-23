@@ -1,0 +1,22 @@
+# Verbatim's expected speech for sounds_in_notepads_dialog.
+
+step 1: press control+o
+say Open sound: role-dialog File name:
+say File name: sound: role-combo-box combo box collapsed
+say sound: role-editable-text Alt+ n sound: blank
+
+step 2: press leftarrow
+say sound: blank
+
+step 3: press tab
+say Files of type: sound: role-combo-box combo box Text documents (*.txt) collapsed Alt+ t
+
+step 4: press tab
+say Encoding: sound: role-combo-box combo box Auto-Detect collapsed
+
+step 5: press tab
+say Open button Alt+ o
+
+step 6: press escape
+say verbatim-e2e-sounds_in_notepads_dialog-{run}.txt - Notepad
+say Text editor document alpha beta

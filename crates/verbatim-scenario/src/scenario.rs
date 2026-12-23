@@ -3,6 +3,8 @@
 
 use std::fmt;
 
+use verbatim_config::Theme;
+use verbatim_config::themes::is_valid_theme_id;
 use verbatim_input::keys::vk_from_name;
 
 use crate::text;
@@ -24,6 +26,9 @@ pub struct Scenario {
     pub reference: Reference,
     /// Whether the reader starts before the body, or as its first step.
     pub start: Start,
+    /// The theme Verbatim runs with, the folder of this name beside it: `theme
+    /// <name>`; none for the default theme.
+    pub theme: Option<String>,
     /// Its fixtures, in the order they run.
     pub fixtures: Vec<Fixture>,
     /// Its steps, of which there is at least one.
@@ -545,6 +550,7 @@ impl Scenario {
             local_only: None,
             reference: Reference::Nvda,
             start: Start::BeforeBody,
+            theme: None,
             fixtures: Vec::new(),
             steps: Vec::new(),
             check: None,
@@ -590,6 +596,11 @@ impl Scenario {
         }
         if scenario.steps.is_empty() {
             return Err("there is no body step".to_owned());
+        }
+        if scenario.theme.is_some() && scenario.reference == Reference::Nvda {
+            return Err(
+                "NVDA has no themes, so a scenario with a theme says reference none".to_owned(),
+            );
         }
         scenario.closes_no_notepad()?;
         scenario.focuses_no_item_by_front()?;
@@ -837,6 +848,11 @@ impl Scenario {
                 self.start = Start::InBody;
             }
             "start" => return Err(format!("start {rest:?} is not start body, once")),
+            "theme" if self.theme.is_some() => return Err("this field comes once".to_owned()),
+            "theme" if rest == Theme::DEFAULT_ID || !is_valid_theme_id(rest) => {
+                return Err(format!("{rest:?} is not the name of a theme beside it"));
+            }
+            "theme" => self.theme = Some(rest.to_owned()),
             "fixture" => {
                 let fixture = Fixture::parse(rest)?;
                 if self.fixtures.iter().any(|old| old.name() == fixture.name()) {

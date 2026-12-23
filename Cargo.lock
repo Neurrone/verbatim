@@ -2594,6 +2594,7 @@ name = "verbatim-scenario"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "verbatim-config",
  "verbatim-input",
  "verbatim-model",
  "verbatim-test-temp",

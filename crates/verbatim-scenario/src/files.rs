@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use verbatim_config::themes::{MANIFEST, parse_theme};
+
 use crate::scenario::{Reference, Scenario};
 use crate::speech::{self, Both, Expected, Steps};
 
@@ -33,6 +35,13 @@ impl Found {
     #[must_use]
     pub fn folder(&self) -> PathBuf {
         self.beside.join(&self.scenario.name)
+    }
+
+    /// The folder of the theme it runs with; none for the default theme.
+    #[must_use]
+    pub fn theme(&self) -> Option<PathBuf> {
+        let name = self.scenario.theme.as_ref()?;
+        Some(self.beside.join(name))
     }
 
     /// The scenario's snapshot; none while it has none.
@@ -146,7 +155,22 @@ fn check_scenario(root: &Path, found: &Found) -> Vec<String> {
             problems.push(format!("no {file:?} is beside it"));
         }
     }
+    let theme = found.theme().and_then(|theme| check_theme(&theme).err());
+    problems.extend(theme.map(|problem| format!("theme {problem}")));
     problems
+}
+
+/// `folder` holds a theme's manifest, with nothing in it that Verbatim would
+/// pass over. A sound file it lacks is no finding: a scenario may show that.
+fn check_theme(folder: &Path) -> Result<(), String> {
+    let path = folder.join(MANIFEST);
+    let (_, problems) = fs::read_to_string(&path)
+        .map_err(|error| error.to_string())
+        .and_then(|text| parse_theme(&text).map_err(|error| error.to_string()))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    problems.first().map_or(Ok(()), |problem| {
+        Err(format!("{}: {problem}", path.display()))
+    })
 }
 
 /// The repository's `link`, a path with or without an anchor, names a file
@@ -383,6 +407,30 @@ press a
             repository.findings(),
             ["keys: nvda.txt: NVDA runs no reference none scenario"]
         );
+    }
+
+    #[test]
+    fn a_theme_is_a_folder_beside_the_scenario_with_a_sound_manifest() {
+        let repository = Repository::new("theme", &[]);
+        let feature = format!("{}/caret/scenarios", ROOTS[0]);
+        let scenario = format!("reference none no themes in NVDA\ntheme loud\n{SCENARIO}");
+        repository.write(&format!("{feature}/keys.scenario"), &scenario);
+        let finding = |error: &str| {
+            let found = repository.findings().join("\n");
+            assert!(found.starts_with("keys: theme "), "{found}");
+            assert!(found.contains("loud") && found.contains(error), "{found}");
+        };
+        finding("theme.toml");
+        let manifest = format!("{feature}/loud/{MANIFEST}");
+        repository.write(&manifest, "id = 3");
+        finding("string");
+        let role = "id = \"loud\"\n[indications.role-buton]\nreport = \"off\"\n";
+        repository.write(&manifest, role);
+        finding("role-buton");
+        // A sound that is nowhere is what a scenario may be of.
+        let button = "[indications.role-button]\nreport = \"sound\"\nsound = \"none.wav\"\n";
+        repository.write(&manifest, &format!("id = \"loud\"\n{button}"));
+        assert_eq!(repository.findings(), Vec::<String>::new());
     }
 
     #[test]
