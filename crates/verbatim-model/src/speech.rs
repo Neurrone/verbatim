@@ -17,8 +17,8 @@ use crate::tree::{Rect, Role, State};
 /// How long the synthesizers tried as Core starts share, all but the last:
 /// one not started with its saved settings by then is given up for the next
 /// (Claude, 2026-12-23). `OneCore`'s longest cold starts measured took 3.8
-/// seconds on a machine with every processor busy and 5.0 seconds once on
-/// one of GitHub's ARM64 runners; nearly all take under 2.
+/// seconds on a machine with every processor busy and about 5 on GitHub's
+/// runners, x64 and ARM64; nearly all take under 2.
 pub const SYNTHS_START_LIMIT: Duration = Duration::from_secs(5);
 
 /// How long the last synthesizer left to try as Core starts has, from when

@@ -162,8 +162,9 @@ impl SynthThread {
                             reply.answer(Ok(()));
                         }
                         // The previous synthesizer stays: a synthesizer that
-                        // cannot start, or whose host does not answer within
-                        // its time limit, fails here.
+                        // cannot start, or whose host is lost or does not
+                        // answer within its time limit, at a saved setting
+                        // too, fails here.
                         Err(error) => reply.answer(Err(error)),
                     }
                 }

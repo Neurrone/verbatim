@@ -86,7 +86,7 @@ fn settings_host_get_set_commit_revert() {
 
 /// A silent synth with a voice and a rate, under any id, that refuses the
 /// voice "refused" the way eSpeak NG refuses a variant it cannot load, and
-/// the rate 60. Speaking "restart" sets its rate to 20 by itself, as a
+/// the rate 60, and whose host is lost at the rate 61. Speaking "restart" sets its rate to 20 by itself, as a
 /// hosted synth's new host does when it refuses the rate it is given.
 struct SettingsSynth {
     id: &'static str,
@@ -136,7 +136,10 @@ impl SynthDriver for SettingsSynth {
     fn set_setting(&mut self, id: &SettingId, value: SettingValue) -> Result<(), SynthError> {
         match (id.0.as_str(), value) {
             ("voice", SettingValue::Choice(voice)) if voice != "refused" => self.voice = voice,
-            ("rate", SettingValue::Number(rate)) if rate != 60 => self.rate = rate,
+            ("rate", SettingValue::Number(rate)) if !matches!(rate, 60 | 61) => self.rate = rate,
+            ("rate", SettingValue::Number(61)) => {
+                return Err(SynthError::Synthesis("its host hung".to_owned()));
+            }
             (_, value) => return Err(SynthError::Setting(format!("{id} refuses {value:?}"))),
         }
         Ok(())
@@ -336,6 +339,31 @@ fn a_synth_that_cannot_start_fails_the_switch_and_the_previous_one_stays() {
         ))
     );
     assert_eq!(host.active_synthesizer().id, SynthId::new("one"));
+}
+
+/// A synthesizer whose host is lost at a saved setting fails the switch, as
+/// one that cannot start does: the previous one stays, with its values.
+#[test]
+fn a_synth_lost_at_a_saved_setting_fails_the_switch_and_the_previous_one_stays() {
+    let store = saving(vec![
+        (SynthId::new("one"), voice_and_rate("other", 70)),
+        (SynthId::new("lost"), voice_and_rate("other", 61)),
+    ]);
+    let mut registry = SynthRegistry::new();
+    registry.register(SynthId::new("one"), "One", SettingsSynth::factory("one"));
+    registry.register(SynthId::new("lost"), "Lost", SettingsSynth::factory("lost"));
+    let manager = settings_manager(registry, "one", &store).expect("pipeline starts");
+    let host = manager.settings_host();
+
+    assert_eq!(
+        switch(&host, "lost"),
+        Err(SynthError::Synthesis("its host hung".to_owned()))
+    );
+    assert_eq!(host.active_synthesizer().id, SynthId::new("one"));
+    assert_eq!(
+        host.setting(&SettingId::new("rate")),
+        Some(SettingValue::Number(70))
+    );
 }
 
 #[test]
