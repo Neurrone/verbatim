@@ -278,7 +278,7 @@ fn a_spelled_capital_is_spoken_at_a_raised_pitch() {
     registry.register(
         SynthId::new("pitch"),
         "Pitch synth",
-        Box::new(move || {
+        Box::new(move |_| {
             Ok(Box::new(PitchSynth {
                 pitch: 50,
                 spoken: Arc::clone(&for_factory),

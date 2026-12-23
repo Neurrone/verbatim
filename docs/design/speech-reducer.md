@@ -99,7 +99,7 @@ The rules, each NVDA's unless marked:
 
 ### Hosts
 
-- `Synth` is `Starting(Attempt)`, `Running(Running)`, `Switching { running, to, asked }` or `Failed { tried }`. A start tries the configured synthesizer, then eSpeak NG, then OneCore, each bounded by `HANG_TIMEOUT` from its `Launch` to its `Ready`, since a launch can stick in `CreateProcess`.
+- `Synth` is `Starting(Attempt)`, `Running(Running)`, `Switching { running, to, asked }` or `Failed { tried }`. A start tries the configured synthesizer, then eSpeak NG, then OneCore, each bounded from its `Launch`, since a launch can stick in `CreateProcess`, until its saved settings are applied: as Core starts, all but the last share `SYNTHS_START_LIMIT` and the last has `LAST_SYNTH_START_LIMIT`, as today (`start_first_available`, `crates/verbatim-speech/src/manager/synth.rs`); later, `HANG_TIMEOUT`.
 - **An attempt's link** is `Launching { number, deadline }` or `Awaiting { open, deadline }`; `Ready` makes `Running` with an `Up` link. `open` is the host's open pipe, discharged only by `ClosePipe`, Core's `Open` reused (`crates/verbatim-core-rewrite/src/machinery/links/open.rs`).
 - **At each `Ready`** the reducer writes `SetSetting` before the first `Speak`: to a restarted host, the values its predecessor had applied; to a first host or a switch's, the values of the last `ApplySpeech`.
 - **An ended host** waits in `ending` as `Ending::Closing { deadline }` until its `Exited`; at the deadline the reducer posts `EndChild`, and a second deadline drops it with a defect log, as Core's children's `Ending` does. A `Launched` for a number in `ending` is closed at once.

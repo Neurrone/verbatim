@@ -29,7 +29,8 @@
 //! commands that have come by asking whether it was cancelled, then
 //! [`HANDSHAKES`] times sets the test's event and waits at the gate again;
 //! it is held even once the utterance is cancelled, as a driver finishes
-//! the chunk it is in.
+//! the chunk it is in. A script named by [`Script::hung`] never becomes
+//! ready, and a rate of [`FROZEN_RATE`] freezes the driver as it is set.
 
 // These tests call Windows directly to drive and observe the program under
 // test.
@@ -56,7 +57,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use verbatim_audio::PcmFormat;
 use verbatim_model::{Origin, TraceId, UtteranceId};
@@ -118,6 +119,18 @@ fn strict_name(script: &str) -> HSTRING {
 /// The lowest rate a strict host refuses.
 const STRICT_RATE: i32 = 50;
 
+/// The rate that freezes the driver as it is set.
+const FROZEN_RATE: i32 = 100;
+
+/// What the name of a script whose host never becomes ready begins with.
+const HUNG: &str = "hung-";
+
+/// Waits for good, as a host hung in a native call does.
+fn hang() {
+    let never = Event::new().expect("an event");
+    let _ = verbatim_process::event::wait_any(&[&never], None);
+}
+
 /// The scripted driver, in the stand-in host.
 struct Scripted {
     gate: HANDLE,
@@ -152,6 +165,9 @@ impl SynthDriver for Scripted {
                 SynthError::Setting(format!("this host refuses a rate of {rate}")),
             ),
             ("rate", SettingValue::Number(rate)) => {
+                if rate == FROZEN_RATE {
+                    hang();
+                }
                 self.rate = rate;
                 Ok(())
             }
@@ -244,6 +260,9 @@ fn stand_in(args: &[String]) -> ExitCode {
     // SAFETY: as above.
     let _ = unsafe { CloseHandle(strict_event) };
     serve(commands, replies, |command_event| {
+        if script.starts_with(HUNG) {
+            hang();
+        }
         Ok(Box::new(Scripted {
             gate,
             waiting,
@@ -267,9 +286,18 @@ struct Script {
 impl Script {
     /// A new script whose gate lets `open` chunks through.
     fn new(open: i32) -> Self {
+        Self::named("", open)
+    }
+
+    /// A new script whose host never becomes ready.
+    fn hung() -> Self {
+        Self::named(HUNG, 0)
+    }
+
+    fn named(prefix: &str, open: i32) -> Self {
         static NEXT: AtomicU32 = AtomicU32::new(1);
         let name = format!(
-            "scripted-{}-{}",
+            "{prefix}scripted-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
@@ -299,12 +327,17 @@ impl Script {
 
     /// A `HostedSynth` running this test binary as its host.
     fn start(&self) -> HostedSynth {
+        self.start_by(None).expect("the stand-in host starts")
+    }
+
+    /// The same, given up at `give_up_at`.
+    fn start_by(&self, give_up_at: Option<Instant>) -> Result<HostedSynth, SynthError> {
         HostedSynth::start(
             std::env::current_exe().expect("the test binary"),
             SynthId::new(self.name.clone()),
             verbatim_recording::recorder::unrecorded(),
+            give_up_at,
         )
-        .expect("the stand-in host starts")
     }
 }
 
@@ -621,6 +654,62 @@ fn a_frozen_host_is_ended_rather_than_waited_for_for_good() {
     assert_eq!(process, None, "the frozen host was ended");
 }
 
+/// The time the tests of a start give a hung host.
+const START_LIMIT: Duration = Duration::from_millis(300);
+
+/// A host that never becomes ready is given up at the time its start is
+/// given, well before a hung host's own limit, and the next one speaks.
+fn a_host_that_is_never_ready_is_given_up_at_its_starts_limit() {
+    let hung = Script::hung();
+    let began = Instant::now();
+    let given_up = hung.start_by(began.checked_add(START_LIMIT));
+    assert!(began.elapsed() >= START_LIMIT, "it is given its time");
+    assert_eq!(
+        given_up.err(),
+        Some(SynthError::Unavailable(
+            "synthesis failed: the synthesizer host had not answered in the time its start has"
+                .to_owned()
+        ))
+    );
+
+    let next = Script::new(1);
+    let mut sink = TestSink::new(CancelAt::Never);
+    next.start()
+        .speak(&sequence(1, "5"), &mut sink)
+        .expect("the next one speaks");
+    assert_eq!(sink.received, [chunk(1, 0, 5)]);
+}
+
+/// A host that hangs as a saved setting is applied is ended at the time its
+/// start is given, and no new host is started for the next setting; the next
+/// utterance starts one, which speaks with its own settings.
+fn a_host_hung_at_a_saved_setting_is_given_up_with_no_new_one() {
+    let script = Script::new(1);
+    let mut synth = script.start();
+    let rate = SettingId::new("rate");
+    let give_up_at = Instant::now().checked_add(START_LIMIT);
+    assert_eq!(
+        synth.set_saved_setting(&rate, SettingValue::Number(FROZEN_RATE), give_up_at),
+        Err(SynthError::Synthesis(
+            "the synthesizer host had not answered in the time its start has".to_owned()
+        ))
+    );
+    assert_eq!(synth.process_id(), None, "the hung host was ended");
+    assert_eq!(
+        synth.set_saved_setting(&rate, SettingValue::Number(3), give_up_at),
+        Err(SynthError::Unavailable(
+            "the synthesizer host has ended".to_owned()
+        ))
+    );
+    assert_eq!(synth.process_id(), None, "no new host was started");
+
+    let mut sink = TestSink::new(CancelAt::Never);
+    synth
+        .speak(&sequence(1, "5"), &mut sink)
+        .expect("a new host speaks");
+    assert_eq!(sink.received, [chunk(1, 0, 5)]);
+}
+
 /// How many times a "hold" hands over to the test and back once it has
 /// read the commands: each is a wake in each process, so together they
 /// keep the host in the old utterance, with the new request taken in, far
@@ -705,7 +794,15 @@ fn main() -> ExitCode {
     // under `cargo test` they run one after another on the main thread.
     let mut arguments = libtest_mimic::Arguments::from_args();
     arguments.test_threads = Some(1);
-    let tests: [(&str, fn()); 7] = [
+    let tests: [(&str, fn()); 9] = [
+        (
+            "a_host_that_is_never_ready_is_given_up_at_its_starts_limit",
+            a_host_that_is_never_ready_is_given_up_at_its_starts_limit,
+        ),
+        (
+            "a_host_hung_at_a_saved_setting_is_given_up_with_no_new_one",
+            a_host_hung_at_a_saved_setting_is_given_up_with_no_new_one,
+        ),
         (
             "a_value_a_new_host_refuses_is_answered_as_the_new_hosts_own",
             a_value_a_new_host_refuses_is_answered_as_the_new_hosts_own,

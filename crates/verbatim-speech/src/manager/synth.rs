@@ -8,7 +8,7 @@ use std::time::Instant;
 use crossbeam_channel::{Receiver, Sender};
 use verbatim_audio::{PcmFormat, SpeechLane};
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::UtteranceId;
+use verbatim_model::{LAST_SYNTH_START_LIMIT, SYNTHS_START_LIMIT, UtteranceId};
 
 use super::control::QueueEvent;
 use super::{choice_of, snapshot_values};
@@ -148,7 +148,8 @@ impl SynthThread {
                     self.answer();
                 }
                 SynthCommand::Switch { id, reply } => {
-                    let started = start_synth(&self.registry, &id, self.settings.as_ref())
+                    let started = start_synth(&self.registry, &id, self.settings.as_ref(), None)
+                        .map_err(|unstarted| unstarted.error)
                         .and_then(|driver| {
                             Ok((describe(&self.registry, driver.as_ref())?, driver))
                         });
@@ -212,19 +213,34 @@ fn describe(registry: &SynthRegistry, driver: &dyn SynthDriver) -> Result<Descri
 /// (`nvda/source/synthDriverHandler.py` 501 to 579, `setSynth` and
 /// `findAndSetNextSynth`; `docs/parity/speech-audio.md`, "Speech settings
 /// model").
+///
+/// All but the last share [`SYNTHS_START_LIMIT`]; the last has
+/// [`LAST_SYNTH_START_LIMIT`] of its own. One whose host is lost or hangs
+/// while its saved settings are applied is given up too, but for the last:
+/// speech with default settings is better than none, so it is kept, and its
+/// next utterance starts a new host with the settings applied until then.
 fn start_first_available(
     registry: &SynthRegistry,
     preferred: &SynthId,
     settings: &dyn SpeechSettingsStore,
 ) -> Result<Box<dyn SynthDriver>, SynthError> {
+    let shared = Instant::now().checked_add(SYNTHS_START_LIMIT);
     let others = registry
         .choices()
         .into_iter()
         .map(|choice| choice.id)
         .filter(|id| id != preferred);
     let mut failures = Vec::new();
-    for id in std::iter::once(preferred.clone()).chain(others) {
-        match start_synth(registry, &id, settings) {
+    let mut left = std::iter::once(preferred.clone()).chain(others).peekable();
+    while let Some(id) = left.next() {
+        let last = left.peek().is_none();
+        let began = Instant::now();
+        let give_up_at = if last {
+            began.checked_add(LAST_SYNTH_START_LIMIT)
+        } else {
+            shared
+        };
+        match start_synth(registry, &id, settings, give_up_at) {
             Ok(driver) => {
                 if failures.is_empty() {
                     log::info!(Category::Synthesizers, synth = %id, "synthesizer started");
@@ -238,11 +254,28 @@ fn start_first_available(
                 }
                 return Ok(driver);
             }
-            Err(error) => {
+            Err(Unstarted {
+                step,
+                error,
+                driver,
+            }) => {
                 log::warning!(
                     Category::Synthesizers,
-                    synth = %id, %error, "synthesizer could not start"
+                    synth = %id,
+                    %step,
+                    spent_ms = began.elapsed().as_millis(),
+                    %error,
+                    "a synthesizer's start failed"
                 );
+                if last && let Some(driver) = driver {
+                    log::warning!(
+                        Category::Synthesizers,
+                        synth = %id,
+                        configured = %preferred,
+                        "the last synthesizer left is kept without the rest of its saved settings"
+                    );
+                    return Ok(driver);
+                }
                 failures.push(format!("{id}: {error}"));
             }
         }
@@ -253,15 +286,36 @@ fn start_first_available(
     )))
 }
 
-/// Builds the synthesizer registered as `id` and applies its saved settings.
+/// Why a synthesizer did not start.
+struct Unstarted {
+    /// What it was doing, for the log.
+    step: String,
+    error: SynthError,
+    /// The driver, if it had started and its settings were being applied.
+    driver: Option<Box<dyn SynthDriver>>,
+}
+
+/// Builds the synthesizer registered as `id` and applies its saved
+/// settings, giving up at `give_up_at`, or at its driver's own limits.
 fn start_synth(
     registry: &SynthRegistry,
     id: &SynthId,
     settings: &dyn SpeechSettingsStore,
-) -> Result<Box<dyn SynthDriver>, SynthError> {
-    let mut driver = registry.build(id)?;
-    apply_saved_settings(driver.as_mut(), &settings.saved(id));
-    Ok(driver)
+    give_up_at: Option<Instant>,
+) -> Result<Box<dyn SynthDriver>, Unstarted> {
+    let mut driver = registry.build(id, give_up_at).map_err(|error| Unstarted {
+        step: "starting".to_owned(),
+        error,
+        driver: None,
+    })?;
+    match apply_saved_settings(driver.as_mut(), &settings.saved(id), give_up_at) {
+        Ok(()) => Ok(driver),
+        Err((setting, error)) => Err(Unstarted {
+            step: format!("applying the saved setting {setting}"),
+            error,
+            driver: Some(driver),
+        }),
+    }
 }
 
 /// Applies saved values in the driver's descriptor order, which puts the
@@ -271,25 +325,33 @@ fn start_synth(
 /// NVDA does for the voice alone (`docs/parity/speech-audio.md`, "Speech
 /// settings model").
 /// Saved values for settings the driver does
-/// not have are ignored.
-fn apply_saved_settings(driver: &mut dyn SynthDriver, saved: &[(SettingId, SettingValue)]) {
+/// not have are ignored. Any other error ends it, with the setting it came
+/// at: the driver's host is lost, and no other setting is tried.
+fn apply_saved_settings(
+    driver: &mut dyn SynthDriver,
+    saved: &[(SettingId, SettingValue)],
+    give_up_at: Option<Instant>,
+) -> Result<(), (SettingId, SynthError)> {
     for descriptor in driver.supported_settings() {
         let id = descriptor.id();
         let Some((_, value)) = saved.iter().find(|(saved_id, _)| saved_id == id) else {
             continue;
         };
         let applied = crate::host::validate(std::iter::once(&descriptor), id, value)
-            .and_then(|()| driver.set_setting(id, value.clone()));
-        if let Err(error) = applied {
-            log::warning!(
+            .and_then(|()| driver.set_saved_setting(id, value.clone(), give_up_at));
+        match applied {
+            Ok(()) => {}
+            Err(error @ SynthError::Setting(_)) => log::warning!(
                 Category::Synthesizers,
                 synth = %driver.id(),
                 setting = %id,
                 %error,
                 "saved setting refused; keeping the synthesizer's own value"
-            );
+            ),
+            Err(error) => return Err((id.clone(), error)),
         }
     }
+    Ok(())
 }
 
 /// Synthesizes one job into the mixer. The job's utterance is registered
@@ -510,6 +572,8 @@ impl SynthSink for PipelineSink<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use crossbeam_channel::unbounded;
     use verbatim_audio::MixerBuilder;
     use verbatim_log::LineKind;
@@ -562,6 +626,148 @@ mod tests {
         fn utterance_ended(&self, _: UtteranceId, _: TraceId, _: &UtteranceEnding, _: Instant) {}
     }
 
+    /// A synthesizer whose host is lost at the saved setting `lost_at`, and
+    /// which notes each setting it is asked to take in `asked`.
+    struct Starting {
+        id: &'static str,
+        lost_at: Option<&'static str>,
+        asked: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl SynthDriver for Starting {
+        fn id(&self) -> SynthId {
+            SynthId::new(self.id)
+        }
+        fn supported_settings(&self) -> Vec<SettingDescriptor> {
+            vec![
+                SettingDescriptor::standard_numeric("rate", "setting-rate"),
+                SettingDescriptor::standard_numeric("pitch", "setting-pitch"),
+            ]
+        }
+        fn setting(&self, _: &SettingId) -> Option<SettingValue> {
+            None
+        }
+        fn set_setting(&mut self, id: &SettingId, _: SettingValue) -> Result<(), SynthError> {
+            self.asked.lock().unwrap().push(format!("{} {id}", self.id));
+            if self.lost_at == Some(id.0.as_str()) {
+                return Err(SynthError::Synthesis("its host hung".to_owned()));
+            }
+            Ok(())
+        }
+        fn places_marks(&self) -> bool {
+            true
+        }
+        fn speak(&mut self, _: &SpeechSequence, _: &mut dyn SynthSink) -> Result<(), SynthError> {
+            Ok(())
+        }
+    }
+
+    /// Has a rate and a pitch saved for every synthesizer.
+    struct RateAndPitch;
+
+    impl SpeechSettingsStore for RateAndPitch {
+        fn saved(&self, _: &SynthId) -> Vec<(SettingId, SettingValue)> {
+            ["rate", "pitch"]
+                .map(|id| (SettingId::new(id), SettingValue::Number(70)))
+                .to_vec()
+        }
+        fn persist(&mut self, _: &SynthId, _: bool, _: &[(SettingId, SettingValue)]) {}
+    }
+
+    /// Starts the first of `synths`, each with the setting its host is lost
+    /// at: the one started, the settings asked for and the lines logged.
+    fn started_of(
+        synths: &[(&'static str, Option<&'static str>)],
+    ) -> (SynthId, Vec<String>, Vec<Line>) {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let mut registry = SynthRegistry::new();
+        for &(id, lost_at) in synths {
+            let asked = Arc::clone(&asked);
+            registry.register(
+                SynthId::new(id),
+                id,
+                Box::new(move |_| {
+                    Ok(Box::new(Starting {
+                        id,
+                        lost_at,
+                        asked: Arc::clone(&asked),
+                    }) as Box<dyn SynthDriver>)
+                }),
+            );
+        }
+        let first = SynthId::new(synths[0].0);
+        let (driver, lines) = logged(|| start_first_available(&registry, &first, &RateAndPitch));
+        let id = driver.expect("a synthesizer starts").id();
+        let asked = asked.lock().unwrap().clone();
+        (id, asked, lines)
+    }
+
+    /// The synthesizers tried as Core starts are given one time to give up
+    /// at between them, and the last a longer one of its own, from when it
+    /// is tried.
+    #[test]
+    fn the_last_synthesizer_tried_at_start_has_a_limit_of_its_own() {
+        let given = Arc::new(Mutex::new(Vec::new()));
+        let mut registry = SynthRegistry::new();
+        for id in ["first", "second", "last"] {
+            let given = Arc::clone(&given);
+            registry.register(
+                SynthId::new(id),
+                id,
+                Box::new(move |give_up_at| {
+                    given.lock().unwrap().push((give_up_at, Instant::now()));
+                    Err(SynthError::Unavailable("its host hung".to_owned()))
+                }),
+            );
+        }
+        let before = Instant::now();
+        let failed = start_first_available(&registry, &SynthId::new("first"), &NoStore);
+        assert!(failed.is_err(), "none starts");
+        let given = given.lock().unwrap().clone();
+        let [(first, tried), (second, second_tried), (last, last_tried)] = given[..] else {
+            panic!("three are tried: {given:?}");
+        };
+        assert_eq!(first, second, "the limit is shared");
+        let first = first.expect("a limit");
+        assert!(first >= before + SYNTHS_START_LIMIT && first <= tried + SYNTHS_START_LIMIT);
+        let last = last.expect("a limit");
+        assert!(last >= second_tried + LAST_SYNTH_START_LIMIT);
+        assert!(last <= last_tried + LAST_SYNTH_START_LIMIT);
+    }
+
+    /// A synthesizer whose host is lost at a saved setting is asked for no
+    /// other, and the next is started; the log says which was given up, at
+    /// what step and after how long.
+    #[test]
+    fn a_synthesizer_lost_at_a_saved_setting_is_given_up_for_the_next() {
+        let (id, asked, lines) = started_of(&[("lost", Some("rate")), ("next", None)]);
+        assert_eq!(id, SynthId::new("next"));
+        assert_eq!(asked, ["lost rate", "next rate", "next pitch"]);
+        let failed = lines
+            .iter()
+            .find(|line| line.message == "a synthesizer's start failed")
+            .expect("the failure is logged");
+        let field = |name| {
+            let mut fields = failed.fields.iter();
+            fields
+                .find(|(field, _)| *field == name)
+                .map(|(_, value)| value.as_str())
+        };
+        assert_eq!(field("synth"), Some("lost"));
+        assert_eq!(field("step"), Some("applying the saved setting rate"));
+        assert!(field("spent_ms").is_some(), "{failed:?}");
+    }
+
+    /// The last synthesizer left is kept when its host is lost at a saved
+    /// setting, without the settings after it: speech with default settings
+    /// is better than none.
+    #[test]
+    fn the_last_synthesizer_lost_at_a_saved_setting_is_kept() {
+        let (id, asked, _) = started_of(&[("lost", Some("rate")), ("last", Some("rate"))]);
+        assert_eq!(id, SynthId::new("last"));
+        assert_eq!(asked, ["lost rate", "last rate"]);
+    }
+
     /// The line of an utterance whose synthesis failed shows the
     /// utterance's trace.
     #[test]
@@ -570,7 +776,7 @@ mod tests {
         registry.register(
             SynthId::new("failing"),
             "Failing synth",
-            Box::new(|| Ok(Box::new(Failing) as Box<dyn SynthDriver>)),
+            Box::new(|_| Ok(Box::new(Failing) as Box<dyn SynthDriver>)),
         );
         let (started, _answer) = unbounded();
         let mut synth = SynthThread::start(

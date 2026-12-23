@@ -6,12 +6,26 @@
 //! dictionary and symbol processing.
 
 use std::fmt;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::TraceId;
 use crate::text::{BulletStyle, LineStyle};
 use crate::tree::{Rect, Role, State};
+
+/// How long the synthesizers tried as Core starts share, all but the last:
+/// one not started with its saved settings by then is given up for the next
+/// (Claude, 2026-12-23). `OneCore`'s longest cold starts measured took 3.8
+/// seconds on a machine with every processor busy and 5.0 seconds once on
+/// one of GitHub's ARM64 runners; nearly all take under 2.
+pub const SYNTHS_START_LIMIT: Duration = Duration::from_secs(5);
+
+/// How long the last synthesizer left to try as Core starts has, from when
+/// it is tried. Longer, since without it Verbatim has no speech; with
+/// [`SYNTHS_START_LIMIT`] it stays within the guardian's limit for a start,
+/// which the guardian checks as it is compiled (Claude, 2026-12-23).
+pub const LAST_SYNTH_START_LIMIT: Duration = Duration::from_secs(7);
 
 /// Identifies one utterance from the moment the speech pipeline accepts it
 /// until its single ending (decision D17). Unlike a [`TraceId`], which names

@@ -76,8 +76,9 @@ pub use settings::{
 };
 pub use shell::{ShellCandidate, ShellCandidates, ShellItem, ShellItemKind};
 pub use speech::{
-    CallerUtteranceId, Message, Phrase, SegmentContent, SelectionText, SpeechMark, SpeechPriority,
-    TextFormat, Utterance, UtteranceEnding, UtteranceId, UtteranceSegment, UtteranceSource,
+    CallerUtteranceId, LAST_SYNTH_START_LIMIT, Message, Phrase, SYNTHS_START_LIMIT, SegmentContent,
+    SelectionText, SpeechMark, SpeechPriority, TextFormat, Utterance, UtteranceEnding, UtteranceId,
+    UtteranceSegment, UtteranceSource,
 };
 pub use tenths::Tenths;
 pub use terminal::{TerminalColourRun, TerminalText, screen_rows};

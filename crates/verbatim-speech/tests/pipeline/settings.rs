@@ -20,7 +20,7 @@ fn settings_host_get_set_commit_revert() {
     registry.register(
         SynthId::new("capture"),
         "Capture synth",
-        Box::new(move || {
+        Box::new(move |_| {
             Ok(Box::new(CaptureSynth::with_log(Arc::clone(&log))) as Box<dyn SynthDriver>)
         }),
     );
@@ -96,7 +96,7 @@ struct SettingsSynth {
 
 impl SettingsSynth {
     fn factory(id: &'static str) -> SynthFactory {
-        Box::new(move || {
+        Box::new(move |_| {
             Ok(Box::new(SettingsSynth {
                 id,
                 voice: "default".to_owned(),
@@ -200,7 +200,7 @@ fn values_a_driver_changes_by_itself_reach_the_mirror_and_are_saved() {
 
 /// A factory for a synthesizer whose host cannot start.
 fn broken_factory() -> SynthFactory {
-    Box::new(|| {
+    Box::new(|_| {
         Err(SynthError::Unavailable(
             "the host would not start".to_owned(),
         ))
@@ -369,9 +369,9 @@ fn switching_synth_starts_it_with_its_saved_settings() {
 /// `inner`, which starts only once `gate` lets it, as a synthesizer host
 /// that takes its time to start does.
 fn gated(inner: SynthFactory, gate: crossbeam_channel::Receiver<()>) -> SynthFactory {
-    Box::new(move || {
+    Box::new(move |give_up_at| {
         gate.recv().expect("the test opens the gate");
-        inner()
+        inner(give_up_at)
     })
 }
 

@@ -209,7 +209,7 @@ fn a_synth_that_places_marks_gets_the_whole_sequence_in_one_call() {
     registry.register(
         SynthId::new("marks"),
         "Mark-placing synth",
-        Box::new(move || {
+        Box::new(move |_| {
             Ok(Box::new(MarkPlacingSynth {
                 given: Arc::clone(&for_factory),
             }) as Box<dyn SynthDriver>)

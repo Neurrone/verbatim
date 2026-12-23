@@ -175,7 +175,7 @@ fn harness() -> Harness {
     registry.register(
         SynthId::new("capture"),
         "Capture synth",
-        Box::new(move || {
+        Box::new(move |_| {
             Ok(
                 Box::new(CaptureSynth::with_log(Arc::clone(&log_for_factory)))
                     as Box<dyn SynthDriver>,

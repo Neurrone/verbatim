@@ -18,6 +18,8 @@ Verbatim:
 
 - skips any refused setting, logging it, and starts the synthesizer with its own value;
 - when the configured synthesizer cannot start, tries the other registered synthesizers, eSpeak NG first, and does not start when none can, having no silent synthesizer;
+- counts a synthesizer as unable to start when it has not started with its saved settings within a limit, where NVDA waits for as long as it takes: the synthesizers tried as Verbatim starts share 5 seconds, and the last one left has 7 of its own, so one hung synthesizer does not keep Verbatim silent; a slow one is given up too, and the other is used until Verbatim starts again;
+- keeps the last one left when it hangs on a saved setting, speaking without the settings not yet applied;
 - saves a corrected voice with the next commit of the settings dialog;
 - uses the synthesizer's own default voice.
 

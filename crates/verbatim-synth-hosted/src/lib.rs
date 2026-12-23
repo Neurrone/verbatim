@@ -37,6 +37,11 @@
 //! carries on. A host that dies while an utterance drains is found at the
 //! next request.
 //!
+//! Starting. As Core starts, the speech manager gives a driver a time to
+//! give up at, which bounds the wait for the host's `Ready` and for each
+//! saved setting's answer in place of [`HANG_TIMEOUT`]; a host lost by then
+//! is ended, and no new one is started for the settings left.
+//!
 //! Commands are written whole before the driver goes on: the host keeps a
 //! read of its command pipe in flight at all times, even while it waits
 //! to write audio, so a write waits only on a host that is frozen outright,
@@ -103,7 +108,8 @@ use verbatim_speech::{
 /// `Ready`, a request's answer, or a cancelled utterance's end) before it
 /// is judged hung and ended. A synthesizer produces audio many times
 /// faster than real time, so ten seconds without a message is never
-/// normal.
+/// normal. A driver started with a time to give up at is bounded by that
+/// until its saved settings are applied.
 pub const HANG_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The buffer of the pipe the host writes PCM to, and how much a read of
@@ -158,11 +164,19 @@ enum Lost {
     Ended(String),
     /// It owed a message for [`HANG_TIMEOUT`] and sent nothing.
     Hung,
+    /// It owed a message at the time its start was given up.
+    Late,
     /// It sent something out of turn.
     OutOfTurn(String),
 }
 
 impl Lost {
+    /// A host silent until its start was given up, or until it was judged
+    /// hung.
+    fn silent(give_up_at: Option<Instant>) -> Self {
+        give_up_at.map_or(Self::Hung, |_| Self::Late)
+    }
+
     /// The host hung or misbehaved, rather than ended.
     fn misbehaved(&self) -> bool {
         !matches!(self, Self::Ended(_))
@@ -172,6 +186,9 @@ impl Lost {
         SynthError::Synthesis(match self {
             Self::Ended(why) => format!("the synthesizer host ended: {why}"),
             Self::Hung => format!("the synthesizer host sent nothing for {HANG_TIMEOUT:?}"),
+            Self::Late => {
+                "the synthesizer host had not answered in the time its start has".to_owned()
+            }
             Self::OutOfTurn(what) => format!("the synthesizer host sent {what} out of turn"),
         })
     }
@@ -179,7 +196,8 @@ impl Lost {
 
 impl HostedSynth {
     /// Starts a host for synthesizer `synth` from the host executable at
-    /// `exe`, and waits for it to describe the synthesizer.
+    /// `exe`, and waits for it to describe the synthesizer, until
+    /// `give_up_at` or, without one, until it is judged hung.
     ///
     /// # Errors
     ///
@@ -189,8 +207,9 @@ impl HostedSynth {
         exe: PathBuf,
         synth: SynthId,
         recorder: &'static Recorder,
+        give_up_at: Option<Instant>,
     ) -> Result<Self, SynthError> {
-        let (host, description) = Host::start(&exe, &synth, recorder)?;
+        let (host, description) = Host::start(&exe, &synth, recorder, give_up_at)?;
         Ok(Self {
             exe,
             synth,
@@ -242,12 +261,12 @@ impl HostedSynth {
                 Category::Synthesizers,
                 synth = %self.synth, "starting the synthesizer host again"
             );
-            let (mut host, started) = Host::start(&self.exe, &self.synth, self.recorder)?;
+            let (mut host, started) = Host::start(&self.exe, &self.synth, self.recorder, None)?;
             // A host lost part way leaves the values as they were, to give
             // the next one.
             let mut values = started.values;
             for (id, value) in self.description.values.clone() {
-                match host.set_setting(&id, value.clone()) {
+                match host.set_setting(&id, value.clone(), None) {
                     Ok(()) => set_value(&mut values, id, value),
                     Err(SynthError::Setting(refusal)) => {
                         log::warning!(
@@ -262,6 +281,22 @@ impl HostedSynth {
             host
         };
         Ok(self.host.insert(host))
+    }
+
+    /// Notes `result`, the host's answer to setting `id` to `value`: the
+    /// value it took, or its loss.
+    fn keep(
+        &mut self,
+        id: &SettingId,
+        value: SettingValue,
+        result: Result<(), SynthError>,
+    ) -> Result<(), SynthError> {
+        match &result {
+            Ok(()) => set_value(&mut self.description.values, id.clone(), value),
+            Err(SynthError::Setting(_)) => {}
+            Err(error) => self.lose_host(error),
+        }
+        result
     }
 
     /// Ends the host after `error`, so the next request starts a new one.
@@ -302,6 +337,7 @@ impl Host {
         exe: &std::path::Path,
         synth: &SynthId,
         recorder: &'static Recorder,
+        give_up_at: Option<Instant>,
     ) -> Result<(Self, HostDescription), SynthError> {
         let unavailable = |error: io::Error| {
             SynthError::Unavailable(format!(
@@ -346,7 +382,7 @@ impl Host {
             contained,
             lines: Carrier::of(recorder),
         };
-        match host.next(None) {
+        match host.next(None, give_up_at) {
             Ok(Next::Message(FromHost::Ready(description))) => Ok((host, description)),
             Ok(Next::Message(FromHost::Unavailable(reason))) => {
                 Err(SynthError::Unavailable(reason))
@@ -356,7 +392,7 @@ impl Host {
             ))),
             #[expect(
                 clippy::unreachable,
-                reason = "`next(None)` watches no cancel, so it never answers `Cancelled`"
+                reason = "`next` with no cancel watches no cancel, so it never answers `Cancelled`"
             )]
             Ok(Next::Cancelled) => unreachable!("no cancel is watched"),
             Err(lost) => Err(SynthError::Unavailable(lost.error().to_string())),
@@ -366,14 +402,14 @@ impl Host {
     /// Writes `message` to the host, whole, returning the shared clock's
     /// stamp taken as the write began. A write the host has not taken by
     /// the time it is judged hung is left in flight, never cancelled, and
-    /// the host is lost.
-    fn send(&mut self, message: &ToHost) -> Result<u64, Lost> {
+    /// the host is lost; so is one not taken by `give_up_at`, if given.
+    fn send(&mut self, message: &ToHost, give_up_at: Option<Instant>) -> Result<u64, Lost> {
         // A request written to a host that owes nothing starts its time; a
         // cancel is written only while its utterance is owed.
         if self.draining.is_empty() && !matches!(message, ToHost::Cancel(_)) {
             self.silent_since = Instant::now();
         }
-        let deadline = self.hung_at();
+        let deadline = give_up_at.unwrap_or_else(|| self.hung_at());
         let commands = &mut self.commands;
         self.lines
             .observe(|| Json::of(message).map(|command| Observed::Synth(Synth::Command(command))));
@@ -384,7 +420,7 @@ impl Host {
         })
         .map_err(|error| {
             if error.kind() == io::ErrorKind::TimedOut {
-                Lost::Hung
+                Lost::silent(give_up_at)
             } else {
                 Lost::Ended(error.to_string())
             }
@@ -410,7 +446,7 @@ impl Host {
     /// Cancels `utterance`, whose `Speak` was written, and notes it as
     /// draining.
     fn cancel(&mut self, utterance: UtteranceId) -> Result<(), Lost> {
-        self.send(&ToHost::Cancel(utterance))?;
+        self.send(&ToHost::Cancel(utterance), None)?;
         self.draining.push_back(utterance);
         Ok(())
     }
@@ -453,9 +489,10 @@ impl Host {
     }
 
     /// The next message read that is not of a draining utterance, dropping
-    /// those, waiting for one until the host is judged hung; or, when
-    /// `cancel` is given, its being set, the utterance's cancel.
-    fn next(&mut self, cancel: Option<&Event>) -> Result<Next, Lost> {
+    /// those, waiting for one until `give_up_at` or, without one, until the
+    /// host is judged hung; or, when `cancel` is given, its being set, the
+    /// utterance's cancel.
+    fn next(&mut self, cancel: Option<&Event>, give_up_at: Option<Instant>) -> Result<Next, Lost> {
         loop {
             while let Some(message) = self.read.pop_front() {
                 if let Some(utterance) = message.utterance()
@@ -474,7 +511,8 @@ impl Host {
             if !self.fill() {
                 continue;
             }
-            let left = self.hung_at().saturating_duration_since(Instant::now());
+            let deadline = give_up_at.unwrap_or_else(|| self.hung_at());
+            let left = deadline.saturating_duration_since(Instant::now());
             let signalled = match cancel {
                 Some(cancel) => wait_any(&[self.replies.event(), cancel], Some(left)),
                 None => wait_any(&[self.replies.event()], Some(left)),
@@ -482,7 +520,7 @@ impl Host {
             match signalled {
                 Ok(Some(0)) => {}
                 Ok(Some(_)) => return Ok(Next::Cancelled),
-                Ok(None) => return Err(Lost::Hung),
+                Ok(None) => return Err(Lost::silent(give_up_at)),
                 Err(error) => return Err(Lost::Ended(error.to_string())),
             }
         }
@@ -525,13 +563,19 @@ impl Host {
         Ok(())
     }
 
-    fn set_setting(&mut self, id: &SettingId, value: SettingValue) -> Result<(), SynthError> {
+    fn set_setting(
+        &mut self,
+        id: &SettingId,
+        value: SettingValue,
+        give_up_at: Option<Instant>,
+    ) -> Result<(), SynthError> {
+        let change = ToHost::SetSetting {
+            id: id.clone(),
+            value,
+        };
         let answer = self
-            .send(&ToHost::SetSetting {
-                id: id.clone(),
-                value,
-            })
-            .and_then(|_| self.next(None));
+            .send(&change, give_up_at)
+            .and_then(|_| self.next(None, give_up_at));
         match answer {
             Ok(Next::Message(FromHost::SettingApplied(None))) => Ok(()),
             Ok(Next::Message(FromHost::SettingApplied(Some(refusal)))) => {
@@ -542,7 +586,7 @@ impl Host {
             ))),
             #[expect(
                 clippy::unreachable,
-                reason = "`next(None)` watches no cancel, so it never answers `Cancelled`"
+                reason = "`next` with no cancel watches no cancel, so it never answers `Cancelled`"
             )]
             Ok(Next::Cancelled) => unreachable!("no cancel is watched"),
             Err(lost) => Err(lost.error()),
@@ -568,13 +612,23 @@ impl SynthDriver for HostedSynth {
     }
 
     fn set_setting(&mut self, id: &SettingId, value: SettingValue) -> Result<(), SynthError> {
-        let result = self.host()?.set_setting(id, value.clone());
-        match &result {
-            Ok(()) => set_value(&mut self.description.values, id.clone(), value),
-            Err(SynthError::Setting(_)) => {}
-            Err(error) => self.lose_host(&error.clone()),
-        }
-        result
+        let result = self.host()?.set_setting(id, value.clone(), None);
+        self.keep(id, value, result)
+    }
+
+    fn set_saved_setting(
+        &mut self,
+        id: &SettingId,
+        value: SettingValue,
+        give_up_at: Option<Instant>,
+    ) -> Result<(), SynthError> {
+        let Some(host) = &mut self.host else {
+            return Err(SynthError::Unavailable(
+                "the synthesizer host has ended".to_owned(),
+            ));
+        };
+        let result = host.set_setting(id, value.clone(), give_up_at);
+        self.keep(id, value, result)
     }
 
     fn places_marks(&self) -> bool {
@@ -631,7 +685,7 @@ fn speak_with(
 ) -> Result<Result<(), SynthError>, Lost> {
     let utterance = sequence.utterance;
     let asked_at_us = now_us();
-    let sent_at_us = host.send(&ToHost::Speak(sequence.clone()))?;
+    let sent_at_us = host.send(&ToHost::Speak(sequence.clone()), None)?;
     // The cancel sets this utterance's own event, which the wait below
     // watches with the pipe, so the host is told at once, even before it
     // has sent any audio, and nothing wakes at intervals to look. A waker
@@ -648,7 +702,7 @@ fn speak_with(
             host.cancel(utterance)?;
             return Ok(Ok(()));
         }
-        let message = match host.next(Some(&cancelled))? {
+        let message = match host.next(Some(&cancelled), None)? {
             Next::Message(message) => message,
             Next::Cancelled => continue,
         };
@@ -782,9 +836,13 @@ fn split_synthesis(driver: &DriverStamps, host: HostTiming) -> SynthTiming {
 /// A [`SynthFactory`] that starts a host for `synth` from `exe`, its
 /// commands and answers written to `recorder`.
 pub fn factory(exe: PathBuf, synth: SynthId, recorder: &'static Recorder) -> SynthFactory {
-    Box::new(move || {
-        let synth: Box<dyn SynthDriver> =
-            Box::new(HostedSynth::start(exe.clone(), synth.clone(), recorder)?);
+    Box::new(move |give_up_at| {
+        let synth: Box<dyn SynthDriver> = Box::new(HostedSynth::start(
+            exe.clone(),
+            synth.clone(),
+            recorder,
+            give_up_at,
+        )?);
         Ok(synth)
     })
 }

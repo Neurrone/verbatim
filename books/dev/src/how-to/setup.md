@@ -314,7 +314,7 @@ thread of its own:
 - Documents' links and paths (`xtask/src/docs.rs`): the documentation
   check below.
 
-`cargo xtask warm-speech` activates the Windows speech platform once and synthesizes one short utterance to its end, prints how long each took and the default voice's name, and fails if either fails; CI's two unit-test jobs run it before `cargo xtask ci`, because a fresh runner's first synthesis outlasts the synthesizer host's ten-second hang bound.
+`cargo xtask warm-speech` activates the Windows speech platform once and synthesizes one short utterance to its end, prints how long each took and the default voice's name, and fails if either fails; CI's two unit-test jobs run it before `cargo xtask ci`, so that the platform's cold start is paid once, before the tests start several OneCore hosts at once, and is shown in the job's log. In 26 runs read on 2026-12-23 the activation took 0.7 to 1.4 seconds on x64, and 2.6 once; on ARM64 1.2 to 2.1 seconds, and 5.0 once.
 
 ### The documentation check
 

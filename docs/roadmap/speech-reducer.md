@@ -9,7 +9,7 @@ Designs: the speech reducer, built as the protocol's change 11 ([the speech redu
 Waiting for Dickson:
 
 - The walkthrough of change 11's messages not yet walked through: setting changes, the hook's cut and pause, the hosts' messages, `NoSpeech`, the settings dialog's requests and `Latency`.
-- A long utterance's piece size, a latency budget; what Verbatim does when the first OneCore activation after logon passes the host's ten-second hang bound.
+- A long utterance's piece size, a latency budget; whether a OneCore whose first activation after logon passes the start's limit (`SYNTHS_START_LIMIT`), which leaves the user with eSpeak NG until Verbatim starts again, is tried again or told of.
 - The key that turns off dropping stale focus speech, NVDA's `cancelExpiredFocusSpeech`, an on/off key, on by default.
 
 ## The work

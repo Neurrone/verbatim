@@ -427,7 +427,7 @@ pub(super) fn control_manager_reporting(cut: Option<Sender<Unheard>>) -> Control
     registry.register(
         SynthId::new("control"),
         "Control synth",
-        Box::new(move || {
+        Box::new(move |_| {
             Ok(Box::new(ControlSynth {
                 started: started_tx.clone(),
                 finish: finish_rx.clone(),
@@ -500,7 +500,7 @@ pub(super) fn capture_manager() -> (SpeechManager, SpeakToken, CaptureLog, Arc<R
     registry.register(
         SynthId::new("capture"),
         "Capture synth",
-        Box::new(move || {
+        Box::new(move |_| {
             Ok(
                 Box::new(CaptureSynth::with_log(Arc::clone(&log_for_factory)))
                     as Box<dyn SynthDriver>,

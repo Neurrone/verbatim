@@ -138,10 +138,10 @@ jobs:
       - uses: ./.github/actions/ffmpeg
       - uses: ./.github/actions/quiet-runner
       # Environment preparation: a fresh runner's first activation of the
-      # Windows speech platform takes longer than the synthesizer host's
-      # ten-second hang bound, and the unit tests start several OneCore
-      # hosts at once that would all wait on it. Activating it once here
-      # pays that cost before the tests and shows it in the job log.
+      # Windows speech platform can take seconds (figures in
+      # books/dev/src/how-to/setup.md), and the unit tests start several
+      # OneCore hosts at once that would all wait on it. Activating it once
+      # here pays that cost before the tests and shows it in the job log.
       - name: Warm the Windows speech platform
         run: cargo xtask warm-speech
       - name: Run CI checks
@@ -204,10 +204,10 @@ jobs:
           tool: cargo-hakari,cargo-nextest@0.9.151
       - uses: ./.github/actions/quiet-runner
       # Environment preparation: a fresh runner's first activation of the
-      # Windows speech platform takes longer than the synthesizer host's
-      # ten-second hang bound, and the unit tests start several OneCore
-      # hosts at once that would all wait on it. Activating it once here
-      # pays that cost before the tests and shows it in the job log.
+      # Windows speech platform can take seconds (figures in
+      # books/dev/src/how-to/setup.md), and the unit tests start several
+      # OneCore hosts at once that would all wait on it. Activating it once
+      # here pays that cost before the tests and shows it in the job log.
       - name: Warm the Windows speech platform
         run: cargo xtask warm-speech
       - name: Run CI checks

@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::time::Duration;
 
-use verbatim_model::{CORE_ACTIVITY_LIMIT, CoreThread};
+use verbatim_model::{CORE_ACTIVITY_LIMIT, CoreThread, LAST_SYNTH_START_LIMIT, SYNTHS_START_LIMIT};
 pub use verbatim_protocol::peer::end::CRASH_EXIT_BOUND;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, TERMINATED_BOUND};
 
@@ -19,6 +19,19 @@ pub const BREAKER_WINDOW: Duration = Duration::from_secs(120);
 /// Core not `started` within this of its creation is a hung start, until
 /// the longest start is measured.
 pub const STARTUP_LIMIT: Duration = Duration::from_secs(14);
+
+/// What [`STARTUP_LIMIT`] keeps for the rest of Core's start when every
+/// synthesizer takes all the time it is given.
+const REST_OF_START: Duration = Duration::from_secs(2);
+
+const _: () = assert!(
+    SYNTHS_START_LIMIT
+        .saturating_add(LAST_SYNTH_START_LIMIT)
+        .saturating_add(REST_OF_START)
+        .as_micros()
+        <= STARTUP_LIMIT.as_micros(),
+    "a Core whose synthesizers all hang must fail to start before it is judged hung"
+);
 
 /// Core not exited within this of `exiting`, or of a stop the guardian
 /// set, is hung.

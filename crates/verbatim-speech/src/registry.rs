@@ -4,19 +4,24 @@
 //! Registration records an id and display name alongside the factory, so the
 //! synthesizer list can be shown without constructing every driver.
 
+use std::time::Instant;
+
 use crate::driver::{SynthDriver, SynthError};
 use crate::settings::{SynthChoice, SynthId};
 
 /// Builds a fresh driver instance on demand.
 ///
 /// Invoked on the pipeline's synth thread, so a driver may touch
-/// thread-affine resources during construction.
+/// thread-affine resources during construction. It is given when to give
+/// up, or `None` to wait as long as the driver itself allows: only a driver
+/// that waits for another process heeds it.
 ///
 /// # Errors
 ///
 /// Returns [`SynthError::Unavailable`] when the synthesizer cannot be
 /// initialized.
-pub type SynthFactory = Box<dyn Fn() -> Result<Box<dyn SynthDriver>, SynthError> + Send>;
+pub type SynthFactory =
+    Box<dyn Fn(Option<Instant>) -> Result<Box<dyn SynthDriver>, SynthError> + Send>;
 
 struct RegisteredSynth {
     id: SynthId,
@@ -88,18 +93,23 @@ impl SynthRegistry {
             })
     }
 
-    /// Builds the driver registered under `id`.
+    /// Builds the driver registered under `id`, giving up at `give_up_at`
+    /// ([`SynthFactory`]).
     ///
     /// # Errors
     ///
     /// Returns [`SynthError::Unavailable`] when no driver is registered under
     /// `id`, or when the factory itself fails to initialize the driver.
-    pub fn build(&self, id: &SynthId) -> Result<Box<dyn SynthDriver>, SynthError> {
+    pub fn build(
+        &self,
+        id: &SynthId,
+        give_up_at: Option<Instant>,
+    ) -> Result<Box<dyn SynthDriver>, SynthError> {
         let entry = self
             .entries
             .iter()
             .find(|entry| &entry.id == id)
             .ok_or_else(|| SynthError::Unavailable(format!("no synthesizer registered as {id}")))?;
-        (entry.factory)()
+        (entry.factory)(give_up_at)
     }
 }

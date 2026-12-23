@@ -15,6 +15,7 @@
 use std::fmt;
 use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use verbatim_audio::{PcmFormat, Sound};
@@ -431,6 +432,24 @@ pub trait SynthDriver: Send {
     /// Returns [`SynthError::Setting`] for an unknown id or a value outside
     /// the descriptor's range.
     fn set_setting(&mut self, id: &SettingId, value: SettingValue) -> Result<(), SynthError>;
+
+    /// Changes one setting to its saved value as the driver is started,
+    /// giving up at `give_up_at` if it is given. A driver that waits for
+    /// another process gives that process up then, or when it is lost, and
+    /// starts no other for the rest of the saved settings.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SynthError::Setting`] for a value refused, which leaves the
+    /// driver usable; any other error means that its start failed.
+    fn set_saved_setting(
+        &mut self,
+        id: &SettingId,
+        value: SettingValue,
+        _give_up_at: Option<Instant>,
+    ) -> Result<(), SynthError> {
+        self.set_setting(id, value)
+    }
 
     /// Whether the driver reports each index mark at its exact place in its
     /// audio. When it cannot, the speech manager splits sequences at their

@@ -202,7 +202,7 @@ impl Speech {
                 registry.register(
                     SynthId::new("capture"),
                     "Capture (test audio)",
-                    Box::new(|| {
+                    Box::new(|_| {
                         let synth: Box<dyn verbatim_speech::SynthDriver> =
                             Box::new(CaptureSynth::new());
                         Ok(synth)

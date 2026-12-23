@@ -64,6 +64,7 @@ fn onecore() -> HostedSynth {
         host_exe(),
         SynthId::new("onecore"),
         verbatim_recording::recorder::unrecorded(),
+        None,
     )
     .expect("the host starts")
 }
@@ -359,6 +360,7 @@ fn espeak_ng_speaks_from_a_folder_with_a_non_ascii_name() {
         exe,
         SynthId::new("espeak"),
         verbatim_recording::recorder::unrecorded(),
+        None,
     )
     .expect("eSpeak NG starts");
     let received = spoken(&mut synth, 1, text("hello"));
@@ -375,6 +377,7 @@ fn a_host_that_died_while_idle_is_replaced_before_the_next_utterance() {
         host_exe(),
         SynthId::new("espeak"),
         verbatim_recording::recorder::unrecorded(),
+        None,
     )
     .expect("the host starts");
     let first_pid = synth.process_id().expect("a host is running");
@@ -474,6 +477,7 @@ fn an_utterance_sent_to_a_dying_host_is_sent_again_to_a_new_one() {
             host_exe(),
             SynthId::new("espeak"),
             verbatim_recording::recorder::unrecorded(),
+            None,
         )
         .expect("the host starts")
     };
