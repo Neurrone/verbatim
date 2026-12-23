@@ -536,7 +536,7 @@ pub(super) fn args(list: &[&str]) -> Vec<String> {
 /// The tests that run one at a time, after the rest, as a cargo-nextest
 /// filter; `.config/nextest.toml` says why each is here.
 pub(super) const SERIAL_TESTS: &str = concat!(
-    "binary_id(verbatim-synth-host::hosting) | binary_id(verbatim-synth-host::protocol)",
+    "binary_id(verbatim-synth-host::protocol)",
     " | binary_id(verbatim-audio::mixer)",
     " | binary_id(verbatim-agent) | binary_id(verbatim-ia2)",
     " | binary_id(verbatim-win32)",

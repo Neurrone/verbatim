@@ -260,3 +260,45 @@ fn answer(host: HostNumber, message: &hosting::FromHost) -> serde_json::Value {
     };
     json!({"host": host, "answer": answer})
 }
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU32;
+
+    use verbatim_audio::{OutputGeneration, PcmFormat};
+    use verbatim_speech::IndexMark;
+
+    use super::*;
+
+    /// An audio chunk is recorded by its measure and hash, never its samples; a
+    /// mark and an end whole.
+    #[test]
+    fn an_answer_keeps_a_chunks_length_and_hash_not_its_audio() {
+        let part = OutputGeneration(4);
+        let kept = |message: &hosting::FromHost| answer(HostNumber(2), message);
+        let audio = Samples {
+            format: PcmFormat::mono(NonZeroU32::new(22_050).unwrap()),
+            samples: vec![1, -100, 0],
+        };
+        assert_eq!(
+            kept(&hosting::FromHost::Pcm(part, audio)),
+            json!({"host": 2, "answer": {"pcm": {
+                "generation": 4,
+                "rate": 22_050,
+                "channels": 1,
+                "samples": 3,
+                "quiet": 1,
+                "hash": fnv1a([1, 0, 0x9c, 0xff, 0, 0]),
+            }}})
+        );
+        let mark = IndexMark::Speech(verbatim_model::SpeechMark(2));
+        assert_eq!(
+            kept(&hosting::FromHost::Mark(part, mark)),
+            json!({"host": 2, "answer": {"mark": {"generation": 4, "mark": {"Speech": 2}}}})
+        );
+        assert_eq!(
+            kept(&hosting::FromHost::Done(part)),
+            json!({"host": 2, "answer": {"done": 4}})
+        );
+    }
+}

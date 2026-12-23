@@ -1,12 +1,11 @@
 //! The synth driver contract.
 //!
 //! Deliberately synchronous: a driver's [`speak`](SynthDriver::speak) blocks
-//! on its own dedicated synth thread, pushing PCM into a [`SynthSink`] and
-//! honoring cooperative cancellation through the sink's return value. This
-//! shape maps one-to-one onto a Wasm component world later (an exported
-//! `speak` calling host imports for PCM and index marks) and onto the
-//! synthesizer host process (decision D18) — Verbatim owns all threading, a
-//! driver owns none.
+//! the one thread of its synthesizer host (decision D18), pushing PCM into a
+//! [`SynthSink`] and honoring cooperative cancellation through the sink's
+//! return value. This shape maps one-to-one onto a Wasm component world later
+//! (an exported `speak` calling host imports for PCM and index marks):
+//! Verbatim owns all threading, a driver owns none.
 //!
 //! A driver only produces PCM and never plays it (decision D17): when an
 //! utterance has been heard, and when playback reaches each index mark, is
@@ -14,8 +13,7 @@
 
 use std::fmt;
 use std::ops::ControlFlow;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
+use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_audio::{PcmFormat, Sound, SoundId};
@@ -221,25 +219,6 @@ impl fmt::Display for SynthError {
 
 impl std::error::Error for SynthError {}
 
-/// How long the parts of a synthesizer's start took, for a driver that can
-/// tell them apart, as a synthesizer host's driver can:
-/// the request made and
-/// written, its trip to the host, the host's synthesizer to its first
-/// chunk, and that chunk's trip back. Each in microseconds; together they
-/// are the span from synthesis started to the synthesizer's first audio.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SynthTiming {
-    /// From the driver asked to speak to its request's write beginning.
-    pub request_us: u64,
-    /// From the request's write beginning to the host having read it.
-    pub to_host_us: u64,
-    /// From the host taking the request to its synthesizer's first chunk.
-    pub first_chunk_us: u64,
-    /// From the host beginning to write the first chunk to the driver
-    /// handling it, on the thread it speaks on, which reads the pipe itself.
-    pub return_us: u64,
-}
-
 /// Receives a driver's output during [`SynthDriver::speak`].
 pub trait SynthSink {
     /// Accepts interleaved 16-bit PCM in `format`.
@@ -259,12 +238,6 @@ pub trait SynthSink {
     /// rather than learn of the cancel at its first push.
     fn is_cancelled(&self) -> bool;
 
-    /// Reports how long the parts of the synthesizer's start took, before
-    /// the first audio is pushed, by a driver that can tell them apart.
-    fn synth_timing(&mut self, timing: SynthTiming) {
-        let _ = timing;
-    }
-
     /// Has `wake` called, from whichever thread cancels, when the utterance
     /// is cancelled, and at once if it already is: for a driver that waits
     /// for its synthesizer, so the cancel itself ends its wait rather than
@@ -279,79 +252,12 @@ pub trait SynthSink {
 /// ([`SynthSink::on_cancel`]).
 pub type CancelWake = Box<dyn Fn() + Send + Sync>;
 
-/// An utterance's cancellation: a flag, and the waker the driver speaking it registered through
-/// [`SynthSink::on_cancel`], called once, from whichever thread cancels,
-/// as the flag is set, so a driver waiting for its synthesizer or its host
-/// learns of the cancel at once instead of by waking at intervals to look.
-/// A sink keeps one per utterance and answers
-/// [`is_cancelled`](SynthSink::is_cancelled) and
-/// [`on_cancel`](SynthSink::on_cancel) from it.
-#[derive(Default)]
-pub struct CancelToken {
-    state: Mutex<Cancel>,
-}
-
-/// A token's flag and its waker, under one lock, so whether to wake at
-/// once is decided by reading the flag in the same hold that registers the
-/// waker.
-#[derive(Default)]
-struct Cancel {
-    cancelled: bool,
-    wake: Option<CancelWake>,
-}
-
-impl CancelToken {
-    /// A token not yet cancelled, with no waker.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Cancel> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Cancels, and calls the waker registered, if any, once, after letting
-    /// go of the lock. Never blocks beyond the waker's own call, which must
-    /// not block.
-    pub fn cancel(&self) {
-        let wake = {
-            let mut state = self.lock();
-            state.cancelled = true;
-            state.wake.take()
-        };
-        if let Some(wake) = wake {
-            wake();
-        }
-    }
-
-    /// Whether [`cancel`](Self::cancel) has been called.
-    #[must_use]
-    pub fn is_cancelled(&self) -> bool {
-        self.lock().cancelled
-    }
-
-    /// Registers `wake`, replacing any waker registered before, or calls
-    /// it at once, after letting go of the lock, if the token is already
-    /// cancelled.
-    pub fn on_cancel(&self, wake: CancelWake) {
-        let mut state = self.lock();
-        if state.cancelled {
-            drop(state);
-            wake();
-        } else {
-            state.wake = Some(wake);
-        }
-    }
-}
-
 /// A speech synthesizer, whatever its origin: built-in, Wasm component, or
 /// a synthesizer host process (decisions D12, D17 and D18).
 ///
-/// Synchronous by contract. Verbatim calls `speak` on a dedicated synth
-/// thread and never on an event, reducer, or GUI thread; drivers block
-/// freely (`OneCore` blocks on `WinRT` internally) and must not spawn
-/// threads of their own.
+/// Synchronous by contract. A synthesizer host calls `speak` on its one
+/// thread; drivers block freely (`OneCore` blocks on `WinRT` internally) and
+/// must not spawn threads of their own.
 pub trait SynthDriver: Send {
     /// Stable identifier, used in config and the synthesizer list.
     fn id(&self) -> SynthId;
@@ -371,29 +277,8 @@ pub trait SynthDriver: Send {
     /// the descriptor's range.
     fn set_setting(&mut self, id: &SettingId, value: SettingValue) -> Result<(), SynthError>;
 
-    /// Changes one setting to its saved value as the driver is started,
-    /// giving up at `give_up_at` if it is given. A driver that waits for
-    /// another process gives that process up then, or when it is lost, and
-    /// starts no other for the rest of the saved settings.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`SynthError::Setting`] for a value refused, which leaves the
-    /// driver usable; any other error means that its start failed.
-    fn set_saved_setting(
-        &mut self,
-        id: &SettingId,
-        value: SettingValue,
-        _give_up_at: Option<Instant>,
-    ) -> Result<(), SynthError> {
-        self.set_setting(id, value)
-    }
-
     /// Synthesizes one sequence, blocking until it finishes or the sink
-    /// requests cancellation via `ControlFlow::Break`. Its values may change
-    /// meanwhile by themselves, as a hosted driver's do when a new host,
-    /// started in place of one that ended, refuses a value:
-    /// [`setting`](Self::setting) then gives the new one.
+    /// requests cancellation via `ControlFlow::Break`.
     ///
     /// # Errors
     ///

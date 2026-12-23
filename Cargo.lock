@@ -2678,24 +2678,9 @@ dependencies = [
  "verbatim-recording",
  "verbatim-speech",
  "verbatim-synth-espeak",
- "verbatim-synth-hosted",
  "verbatim-synth-onecore",
  "verbatim-test-temp",
  "windows",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-synth-hosted"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "verbatim-audio",
- "verbatim-log",
- "verbatim-model",
- "verbatim-process",
- "verbatim-recording",
- "verbatim-speech",
  "workspace-hack",
 ]
 

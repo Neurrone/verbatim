@@ -1,8 +1,7 @@
 //! Events, and a wait on several at once: what a thread that waits for a
-//! pipe and for a signal from another thread together waits on, as the
-//! synth thread waits for its host's next frame and for its utterance's
-//! cancel, and a synthesizer host for its write to Core and for Core's
-//! next command.
+//! pipe and for a signal from another thread together waits on, as a
+//! synthesizer host waits for its write to Core and for Core's next
+//! command.
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};

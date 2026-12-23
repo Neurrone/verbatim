@@ -213,7 +213,7 @@ and reports a failed test once, with no retry, and ends one that hangs
 (`.config/nextest.toml`).
 One set is left out of that run and run after it, one at a time
 (`.config/nextest.toml` names each test and why): the synthesizer host's
-`hosting` and `protocol`, which use the real Windows speech platform,
+`protocol`, which uses the real Windows speech platform,
 `verbatim-audio`'s `mixer`, which failed under load, the unit tests of
 `verbatim-agent`, `verbatim-ia2` and `verbatim-win32`, which make windows
 on the desktop the run was started from, and `verbatim-guardian`'s

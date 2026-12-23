@@ -531,7 +531,7 @@ The steps up to "The device as NVDA handles it" change nothing a committed recor
     - What the port refuses, as only a system out of memory has it do, Core's thread answers for: an utterance ends failed, by `Item::Unsaid` for one of Core's, and a list of synthesizers comes to `NoSpeech` (Claude, 2026-12-24).
     - The guardian's limit for a start no longer counts the synthesizers' limits, since Core waits for none (Claude, 2026-12-24).
 
-    Left for two later commits: `verbatim-synth-hosted` with its tests, which nothing else uses; and in `verbatim-audio` the utterances' lane (`mixer/speech_lane.rs`), its cancel generation, its waits for room, and what only its tests read, `PlaybackEvent::Started`'s `clocked` and `Lane::play` among it.
+    Left for a later commit: in `verbatim-audio` the utterances' lane (`mixer/speech_lane.rs`), its cancel generation, its waits for room, and what only its tests read, `PlaybackEvent::Started`'s `clocked` and `Lane::play` among it.
 11. **The replay runs the reducer.** `verbatim-scenario-replay`, `verbatim-recording-line`, `verbatim-recording`, `verbatim-core-shell` (`shell/checkpoint.rs`); 16 files. Each fault that `commands.rs`'s deleted checks catch is first shown to be caught by the replay. Run: two scenarios recorded and replayed with their checks, one from a checkpoint.
 12. **The scenarios recorded again**, once, with the two new ones.
 

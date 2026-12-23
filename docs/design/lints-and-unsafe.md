@@ -35,7 +35,7 @@ Behaviour must not change for inputs that don't overflow or miss.
 
 ### Code a planned rework rewrites
 
-Code a planned rework rewrites wholesale, in a crate that is kept, takes an item-level `#[expect(..., reason = "rewritten by <rework>")]`, removed by that rework: `verbatim-synth-hosted`'s `HostedSynth` state (the native synthesizer host). Code in a crate the rewrite deletes is exempt with its crate (section 1). Everything else is fixed.
+Code a planned rework rewrites wholesale, in a crate that is kept, takes an item-level `#[expect(..., reason = "rewritten by <rework>")]`, removed by that rework. Code in a crate the rewrite deletes is exempt with its crate (section 1). Everything else is fixed.
 
 ## 3. No fallback for a logic bug: removal by construction
 

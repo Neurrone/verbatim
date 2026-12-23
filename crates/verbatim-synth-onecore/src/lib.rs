@@ -5,8 +5,8 @@
 //! Verbatim speaks with (milestone M1); eSpeak NG joins in M3 as the
 //! latency-budget reference synth.
 //!
-//! Threading: the driver is built and driven entirely on Verbatim's dedicated
-//! synth thread, so it blocks freely on the `WinRT` async operations rather
+//! Threading: the driver is built and driven entirely on the synthesizer host's
+//! one thread, so it blocks freely on the `WinRT` async operations rather
 //! than spawning threads of its own. Settings map onto `SpeechSynthesizerOptions`
 //! using NVDA's `OneCore` curve (see `nvda/source/synthDrivers/oneCore.py`):
 //! rate, pitch, and volume are the NVDA-standard 0..=100 sliders.
@@ -236,7 +236,7 @@ impl OneCoreSynth {
     }
 
     /// Asks the synthesizer for the least silence after each utterance, as
-    /// NVDA does (`AppendedSilence` minimum); the speech manager trims what
+    /// NVDA does (`AppendedSilence` minimum); the speech reducer trims what
     /// is left. Best effort: older Windows builds lack the option.
     fn minimize_appended_silence(&self) {
         let result = self
@@ -445,7 +445,7 @@ pub enum Waited {
 /// or until the utterance is cancelled, whichever comes first, with no
 /// timer and nothing waking to look. A cancel reaches the wait two ways: through the sink's
 /// waker ([`SynthSink::on_cancel`]), which sets an event of the wait's own,
-/// as a cancel on another thread does when the driver runs in Core; and,
+/// as a cancel on another thread does; and,
 /// when `interrupt` is given, through that event, on which the wait asks
 /// the sink ([`SynthSink::is_cancelled`]) and waits again if it says no:
 /// a synthesizer host's command event, set when a command arrives, which

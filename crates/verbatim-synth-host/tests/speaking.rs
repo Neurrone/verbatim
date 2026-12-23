@@ -10,6 +10,7 @@
     clippy::arithmetic_side_effects,
     clippy::exit,
     clippy::expect_used,
+    clippy::indexing_slicing,
     clippy::panic,
     clippy::unwrap_used
 )]
@@ -36,8 +37,10 @@ use verbatim_model::{KeySeq, Origin, TraceId, UtteranceEnding, UtteranceId, Utte
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::RequestNumber;
+use verbatim_recording::ids::LogId;
+use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::unrecorded;
-use verbatim_speech::reducer::{Say, ToCore, ToHosts, ToSpeech};
+use verbatim_speech::reducer::{HostNumber, Say, ToCore, ToHosts, ToSpeech};
 use verbatim_speech::{
     Renderer, SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
     SynthId, SynthSink,
@@ -529,6 +532,67 @@ fn a_host_that_hangs_as_it_speaks_is_ended_and_started_again() {
     assert_eq!(rig.count(&Heard::Launch), 2);
 }
 
+/// A cut's `Cancel`, and the `Speak` sent right behind it, which waits in the
+/// pipe since a hung host reads nothing, do not put off its end: a new host
+/// says what it never took.
+fn a_host_hung_as_its_speech_is_cut_is_ended_and_the_next_words_are_heard() {
+    let mut rig = Rig::new();
+    let good = synth("good");
+    let hung = Signal::of(&good);
+    rig.apply(&[&good]);
+    rig.say(1, "hang-once one", 1);
+    hung.wait();
+    rig.post(ToSpeech::KeyPressed(KeySeq::new(2)));
+    rig.say(2, "next", 2);
+    rig.completed(2);
+    let cut = Heard::How(UtteranceId(1), UtteranceEnding::Cancelled);
+    assert_eq!(rig.count(&cut), 1, "{:?}", rig.all);
+    assert_eq!(rig.count(&Heard::Launch), 2);
+}
+
+/// The recording has a host's launch, and its end with its code and why.
+fn a_hosts_life_is_recorded_from_its_launch_to_its_exit() {
+    let memory = Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .expect("a recorder");
+    let (inbox, items) = channel();
+    let inbox: HostInbox = Arc::new(move |item| drop(inbox.send(item)));
+    let (speech, _queue) = reducing::port().expect("a port");
+    let exe = std::env::current_exe().expect("the test's own path");
+    let mut children = HostChildren::new(exe, inbox, speech, memory.recorder);
+    let host = HostNumber(1);
+    let synthesizer = SynthId::new(synth("dies"));
+    children.take(HostItem::asked(ToHosts::Launch {
+        host,
+        synthesizer: synthesizer.clone(),
+    }));
+    children.take(items.recv_timeout(BOUND).expect("its launch"));
+    children.take(HostItem::asked(ToHosts::ClosePipe(host)));
+    children.take(items.recv_timeout(BOUND).expect("its exit"));
+
+    let lines = memory.written().expect("the lines read back");
+    let mut spans = Vec::new();
+    for (_, line) in lines {
+        let line: serde_json::Value = serde_json::from_str(&line).expect("JSON");
+        if let Some(what @ ("host_started" | "host_ended")) = line["what"].as_str() {
+            spans.push((what.to_owned(), line["item"].clone()));
+        }
+    }
+    let pid = spans.first().expect("its launch").1["pid"].clone();
+    assert!(pid.is_u64(), "{spans:?}");
+    let started = serde_json::json!({"synth": synthesizer, "pid": pid, "host": host});
+    let ended = serde_json::json!({
+        "synth": synthesizer, "pid": pid, "host": host, "code": 2, "why": "its pipe was closed",
+    });
+    let life = |what: &str, item| (what.to_owned(), item);
+    assert_eq!(
+        spans,
+        [life("host_started", started), life("host_ended", ended)]
+    );
+}
+
 /// Speech's thread is held until its host would be judged hung, while the
 /// host's answer comes: the answer is taken first.
 fn an_answer_that_waits_is_taken_before_its_host_is_judged_hung() {
@@ -694,6 +758,8 @@ fn main() -> ExitCode {
         a_host_that_crashes_as_it_speaks_is_started_again,
         a_host_that_crashes_while_idle_is_started_again_for_what_is_said_next,
         a_host_that_hangs_as_it_speaks_is_ended_and_started_again,
+        a_host_hung_as_its_speech_is_cut_is_ended_and_the_next_words_are_heard,
+        a_hosts_life_is_recorded_from_its_launch_to_its_exit,
         an_answer_that_waits_is_taken_before_its_host_is_judged_hung,
         speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard,
         a_device_lost_in_mid_speech_ends_what_it_had_and_the_next_is_heard,

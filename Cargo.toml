@@ -112,7 +112,6 @@ verbatim-scenario = { path = "crates/verbatim-scenario" }
 verbatim-scenario-replay = { path = "crates/verbatim-scenario-replay" }
 verbatim-speech = { path = "crates/verbatim-speech" }
 verbatim-synth-espeak = { path = "crates/verbatim-synth-espeak" }
-verbatim-synth-hosted = { path = "crates/verbatim-synth-hosted" }
 verbatim-synth-onecore = { path = "crates/verbatim-synth-onecore" }
 verbatim-uia = { path = "crates/verbatim-uia" }
 verbatim-uia-rops = { path = "crates/verbatim-uia-rops" }

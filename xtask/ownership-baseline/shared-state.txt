@@ -208,7 +208,6 @@ crates/verbatim-scenario-replay/src/world/cursor.rs 1
 # `Turns`, moved out of world.rs with its count: the handle each platform
 # of a process shares to the one world that answers its calls.
 crates/verbatim-scenario-replay/src/world/turns.rs 1
-crates/verbatim-speech/src/driver.rs 1
 crates/verbatim-synth-espeak/src/lib.rs 1
 crates/verbatim-synth-host/src/lib.rs 3
 # reason: ANOTHER is a second subscriber that only has to exist, and Lines

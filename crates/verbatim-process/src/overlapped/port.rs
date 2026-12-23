@@ -262,10 +262,8 @@ impl PortFile {
 
 /// A pipe end whose operations signal an [`Event`] as they finish, for a
 /// thread that waits on it together with other events
-/// ([`crate::event::wait_any`]) rather than on a port: the synth thread
-/// reading its host, and a synthesizer host reading Core's commands and
-/// writing its audio. The
-/// event is reset as each operation starts and set when it finishes, at
+/// ([`crate::event::wait_any`]) rather than on a port: a synthesizer
+/// host reading Core's commands and writing its audio. The event is reset as each operation starts and set when it finishes, at
 /// once or later.
 #[derive(Debug)]
 pub struct EventFile {

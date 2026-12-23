@@ -212,15 +212,6 @@ fn hresult_error(code: i32) -> io::Error {
 }
 
 impl Contained {
-    /// Whether the process is known to have exited, by whatever means. A
-    /// process that is being ended counts as exited only once the system
-    /// has finished ending it; one whose wait fails is not known to have
-    /// exited, and its wait for its exit says so.
-    #[must_use]
-    pub fn has_exited(&self) -> bool {
-        run::exit(&self.process).ended()
-    }
-
     /// Waits up to `timeout` for the process to exit, and says whether it
     /// has: false when the time ran out or the wait failed.
     #[must_use]

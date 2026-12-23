@@ -4,8 +4,8 @@
 # run, by a filter in `xtask/src/ci.rs`, and run after it, one at a time
 # (`SERIAL_TESTS`):
 #
-# - `verbatim-synth-host`'s `hosting` and `protocol`, which activate the
-#   real Windows speech platform and time its answers.
+# - `verbatim-synth-host`'s `protocol`, which activates the real Windows
+#   speech platform.
 # - `verbatim-audio`'s `mixer`, whose real audio thread missed a playback
 #   event once in 640 runs of eight copies at once (2026-11-02).
 # - The unit tests of `verbatim-agent`, `verbatim-ia2` and `verbatim-win32`,
@@ -24,7 +24,7 @@ retries = 0
 fail-fast = false
 # A test still running after 30 seconds is ended and fails, so that no broken
 # test hangs a run. Three times the slowest there is, on every machine:
-# `verbatim-synth-host`'s frozen host, whose 10 seconds are the product's own
+# `verbatim-synth-host`'s hung hosts (`speaking`), whose 10 seconds are the product's own
 # limit for a hung host. The tests of whole Verbatims take up to 5 seconds
 # here and about twice that on GitHub's ARM64 runner (Claude, 2026-12-22).
 slow-timeout = { period = "10s", terminate-after = 3 }

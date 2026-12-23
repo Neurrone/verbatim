@@ -137,7 +137,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-recorder",
             "verbatim-synth-espeak",
             "verbatim-synth-host",
-            "verbatim-synth-hosted",
             "verbatim-synth-onecore",
             "verbatim-uia",
             "verbatim-uia-rops",
@@ -211,7 +210,6 @@ pub const DOORS: &[Door] = &[
             ("verbatim-control", OUTSIDE),
             ("verbatim-gui", OUTSIDE),
             ("verbatim-input-windows", OUTSIDE),
-            ("verbatim-synth-hosted", OUTSIDE),
         ],
     },
 ];

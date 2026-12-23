@@ -110,8 +110,8 @@ pub enum LatencyStageKind {
     /// From the synthesizer host taking the request to its synthesizer's
     /// first chunk of audio.
     HostFirstChunk,
-    /// From the synthesizer host beginning to write the first chunk to the
-    /// synth thread handling it: the encoding, the pipe, the synth thread's
+    /// From the synthesizer host beginning to write the first chunk to
+    /// speech's thread handling it: the encoding, the pipe, that thread's
     /// wake and read, and any frames read with the chunk and handled first.
     HostReturn,
     /// The synthesizer's leading silence, skipped before the mixer.
