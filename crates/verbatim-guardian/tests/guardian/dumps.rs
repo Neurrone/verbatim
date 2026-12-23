@@ -19,10 +19,11 @@ use verbatim_scenario_replay::parts::{Part, split};
 /// it is, the fewer asks reach one and the less there is to replay.
 pub const RING: &str = "786432";
 
-/// The section's size for the readers' checkpoints, which leaves a ring of
-/// 128 KiB. An outpost writes the least of any process for an ask, so its root
-/// part takes the most asks to fall due: about 130 on this ring.
-pub const READERS_RING: &str = "655360";
+/// The sections' sizes for the readers' checkpoints, which leave Core a ring of
+/// 128 KiB and each reader one of 64 KiB. An outpost writes the least of any
+/// process for an ask, about 500 bytes, so its root part takes the most asks to
+/// fall due: about 60.
+pub const READERS_RINGS: &str = "655360,589824";
 
 /// How long the rounds go on before the test fails: about five times the
 /// second or two they take, and short enough that the test's checks after

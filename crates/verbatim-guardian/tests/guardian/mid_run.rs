@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -18,8 +18,8 @@ use verbatim_control::client::Client;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::copying::{Copying, LOGS, copy, frames_file};
 use verbatim_recording::finalize::{Recorded, finalize};
-use verbatim_recording::ids::{Dir, LogId, PipePlace, ThreadNo};
-use verbatim_recording::line::{Exit, Kind, Origin, Sent, header_text};
+use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
+use verbatim_recording::line::{Exit, Kind, Origin, Sent, Take, header_text};
 use verbatim_recording::load::{
     Ending, Folder, FramesLog, Log, load_frames, load_sealed_log, start_points, startless,
 };
@@ -45,13 +45,14 @@ use super::{GUARDIAN, Names, bound};
 /// starts, about half of that, and falls due a checkpoint for each half.
 pub const COPIED_RING: &str = "1048576";
 
-/// How many times Core is asked whether it is idle: enough that each process
-/// writes a root part.
-const ASKS: usize = 550;
+/// Core's section's size, [`COPIED_RING`], and the readers', whose ring is 128 KiB.
+/// Each ring holds all that its process writes in the run, so that no load makes one
+/// overrun its copier.
+const RINGS: &str = "1048576,655360";
 
-/// How many times before its copier is waited for: the lines of two such batches,
-/// about 160 KiB each, fit its ring, so that no load makes the ring overrun it.
-const BATCH: usize = 110;
+/// How many times Core is asked whether it is idle: enough that each process
+/// writes a root part, an outpost last, as it writes the least, at about 130.
+const ASKS: usize = 140;
 
 /// The lines a process's log begins with, which every ring keeps.
 const FIRST: usize = 2;
@@ -68,6 +69,9 @@ struct Source<'a> {
     open: Vec<BTreeSet<&'static str>>,
     /// The place of its last root part a replay may start at.
     root: Option<usize>,
+    /// The last place its copying can begin at for a replay to start there: at that
+    /// part, or at the first line before it that is taken after it.
+    starts: Option<usize>,
 }
 
 impl<'a> Source<'a> {
@@ -82,12 +86,23 @@ impl<'a> Source<'a> {
             let named = blobs.iter().filter(|(_, name)| text.contains(name));
             named.map(|(hash, _)| *hash).collect()
         });
+        let root = start_points(log).last().map(|last| place_of(log, *last));
+        let starts = root.map(|root| {
+            let taken = log.lines[root..]
+                .iter()
+                .filter_map(|line| match line.line.kind {
+                    Kind::Take(Take::Line(stamp)) => Some(place_of(log, stamp)),
+                    _ => None,
+                });
+            taken.fold(root, usize::min)
+        });
         Self {
             log,
             names: names.collect(),
             texts,
             open: open(log),
-            root: start_points(log).last().map(|last| place_of(log, *last)),
+            root,
+            starts,
         }
     }
 
@@ -329,7 +344,7 @@ impl<'a> Run<'a> {
             Some((told, (reader.log.id, root + 1)))
         });
         let (told, past) = rooted.min().expect("a reader's root part");
-        (told.min(self.core.root.expect("Core's root part")), past)
+        (told.min(self.core.starts.expect("Core's root part")), past)
     }
 
     /// One start for each set of a reader's spans that a start can be inside: the
@@ -450,19 +465,6 @@ fn each<T: Sync, U: Send>(all: &[T], with: impl Fn(&T) -> U + Sync) -> Vec<U> {
     })
 }
 
-/// How much of Core's ring its copier wrote to its file in `logs`.
-fn core_copied(logs: &Path) -> u64 {
-    let files = std::fs::read_dir(logs).expect("the logs' folder");
-    let mut files = files.map(|file| file.expect("a file").path());
-    let is_core = |path: &PathBuf| {
-        let name = path.file_name().and_then(|name| name.to_str());
-        name.is_some_and(|name| name.starts_with("core-") && name.ends_with(".frames"))
-    };
-    let file = files.find(is_core).expect("Core's file");
-    let file = std::fs::File::open(file).expect("it opens");
-    file.metadata().expect("its length").len()
-}
-
 /// Finalizes `files` as the recording process does, and gives the recording it
 /// seals.
 fn sealed(folder: &Path, files: Vec<(LogId, Vec<u8>)>) -> Folder {
@@ -480,10 +482,6 @@ fn sealed(folder: &Path, files: Vec<(LogId, Vec<u8>)>) -> Folder {
     load(&folder.join(DATABASE)).expect("the recording loads")
 }
 
-/// A real run recorded from its start, then again from starts in it: each recording
-/// loads, seals, says what it lacks, and replays from its Core's first start point;
-/// one with none, and one whose processes ended soon after its start, say so. Each
-/// form of line one holds is noticed once it is gone.
 /// Makes a hidden window and destroys it, which calls the listener back. The run has
 /// no other callback but for Core's own windows, which go as it ends, when the
 /// listener may have stopped hearing.
@@ -510,32 +508,25 @@ fn a_window_goes() {
     unsafe { DestroyWindow(window.expect("a window")) }.expect("it goes");
 }
 
+/// A real run recorded from its start, then again from starts in it: each recording
+/// loads, seals, says what it lacks, and replays from its Core's first start point;
+/// one with none, and one whose processes ended soon after its start, say so. Each
+/// form of line one holds is noticed once it is gone.
 #[test]
 fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
     on_own_desktop!();
     let mut names = Names::new("mid-run");
-    names.ring = COPIED_RING;
+    names.ring = RINGS;
     let folder = recorded(&names, None, |guardian| {
         guardian.core_started();
         guardian.expect_once("Core is ready");
         let client = Client::connect_pipe_named(&names.control);
         let mut client = client.expect("Core's control pipe");
-        let logs = names.copies().join("recording").join(LOGS);
         let until = Instant::now() + bound();
-        for batch in 0..ASKS / BATCH {
-            let copied = core_copied(&logs);
-            // Each reader hears events by now, as Core has asked it since it began.
-            if batch == 1 {
-                a_window_goes();
-            }
-            ask(&mut client, BATCH, until);
-            // It has looked since the batch began, so what it has not copied is
-            // two batches at most.
-            while core_copied(&logs) == copied {
-                assert!(Instant::now() < until, "Core's copier does not go on");
-                std::thread::yield_now();
-            }
-        }
+        ask(&mut client, 1, until);
+        // Each reader hears events by now, as Core has asked it.
+        a_window_goes();
+        ask(&mut client, ASKS - 1, until);
     });
     let whole = loaded(&folder);
     let run = Run::of(&whole);
@@ -544,6 +535,14 @@ fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
         reader,
         ends: None,
     };
+    let rooted = |role| {
+        let mut readers = run.readers();
+        readers.any(|reader| {
+            matches!(reader.log.id, LogId::Reader { role: of, .. } if of == role)
+                && reader.root.is_some()
+        })
+    };
+    assert!(rooted(ReaderRole::Listener) && rooted(ReaderRole::Outpost));
     let (last, past) = run.last();
 
     // Inside each kind of a reader's spans.
@@ -553,7 +552,7 @@ fn a_recording_begun_in_mid_run_replays_from_its_first_checkpoint() {
         open,
         BTreeSet::from(["callback", "registration", "root", "worker"])
     );
-    let core_s = run.core.root.expect("Core's root part");
+    let core_s = run.core.starts.expect("Core's root part");
     each(&inside.into_values().collect::<Vec<_>>(), |begins| {
         let folder = run.recording(*begins);
         if begins.core > core_s {

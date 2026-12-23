@@ -29,7 +29,8 @@ use crate::arguments::quote;
 pub const RING_BYTES: usize = 64 << 20;
 
 /// A debug build's parent reads a section's size in bytes here, so that a
-/// test can make a ring wrap.
+/// test can make a ring wrap: one size for every process, or Core's and then,
+/// after a comma, each reader's, which writes a third of what Core does.
 pub const TEST_RING_BYTES: &str = "VERBATIM_TEST_RING_BYTES";
 
 /// Core's flag of the folder its dumps are written to, which its guardian
@@ -46,13 +47,22 @@ pub fn dumps_argument(folder: &Path) -> OsString {
     line
 }
 
-/// The size of a section a parent makes: [`RING_BYTES`], or in a debug
-/// build [`TEST_RING_BYTES`]'s value when it is set.
+/// The process a section is made for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RingOf {
+    /// Core.
+    Core,
+    /// A reader.
+    Reader,
+}
+
+/// The size of the section a parent makes for `of`: [`RING_BYTES`], or in a
+/// debug build what [`TEST_RING_BYTES`] says when it is set.
 ///
 /// # Errors
 ///
-/// The test setting is not a number of bytes.
-pub fn ring_bytes() -> Result<usize, String> {
+/// The test setting is not one or two numbers of bytes.
+pub fn ring_bytes(of: RingOf) -> Result<usize, String> {
     if !cfg!(debug_assertions) {
         return Ok(RING_BYTES);
     }
@@ -60,23 +70,33 @@ pub fn ring_bytes() -> Result<usize, String> {
         None => Ok(RING_BYTES),
         Some(value) => value
             .to_str()
-            .and_then(|text| text.parse().ok())
+            .and_then(|text| test_bytes(text, of))
             .ok_or_else(|| {
                 format!(
-                    "{TEST_RING_BYTES} {} is no number of bytes",
+                    "{TEST_RING_BYTES} {} is no number of bytes, nor Core's and the readers'",
                     value.display()
                 )
             }),
     }
 }
 
-/// A new section for a child's trace, or none, with a warning, when it
+/// The size `text`, a value of [`TEST_RING_BYTES`], gives `of`.
+fn test_bytes(text: &str, of: RingOf) -> Option<usize> {
+    let (core, reader) = text.split_once(',').unwrap_or((text, text));
+    let (core, reader) = (core.parse().ok()?, reader.parse().ok()?);
+    Some(match of {
+        RingOf::Core => core,
+        RingOf::Reader => reader,
+    })
+}
+
+/// A new section for the trace of `of`, a child, or none, with a warning, when it
 /// cannot be made: the child is then launched neither recorded nor traced
 /// ("Failures").
 #[must_use]
-pub fn section() -> Option<Section> {
+pub fn section(of: RingOf) -> Option<Section> {
     let made =
-        ring_bytes().and_then(|bytes| Section::new(bytes).map_err(|error| error.to_string()));
+        ring_bytes(of).and_then(|bytes| Section::new(bytes).map_err(|error| error.to_string()));
     match made {
         Ok(section) => Some(section),
         Err(why) => {
@@ -229,5 +249,21 @@ impl Traced {
 
     fn ring(&self) -> io::Result<RingReader<View>> {
         RingReader::of(self.section().map()?).map_err(io::Error::other)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RingOf, test_bytes};
+
+    /// One size is every process's; of two, the second is the readers'; and
+    /// neither half is passed over where it is no number.
+    #[test]
+    fn a_tests_setting_sizes_the_readers_rings_apart_from_cores() {
+        let sizes = |text| [RingOf::Core, RingOf::Reader].map(|of| test_bytes(text, of));
+        assert_eq!(sizes("4096"), [Some(4096), Some(4096)]);
+        assert_eq!(sizes("8192,4096"), [Some(8192), Some(4096)]);
+        assert_eq!(sizes("8192,"), [None, None]);
+        assert_eq!(sizes(",4096"), [None, None]);
     }
 }

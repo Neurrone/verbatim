@@ -240,7 +240,7 @@ fn start(
 ) -> std::io::Result<Resources> {
     let (commands, theirs_in) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
-    let section = trace::section();
+    let section = trace::section(trace::RingOf::Reader);
     let value = section.as_ref().map(SectionValue::of);
     let folder = records.as_ref().and_then(Utf16::path);
     let recording = Recording::of(value, folder.as_deref());

@@ -149,7 +149,8 @@ struct Names {
     folder: TempFolder,
     /// The dumps' folder, which the first dump makes.
     dumps: PathBuf,
-    /// The size of each traced process's ring, in bytes.
+    /// The size of each traced process's ring, in bytes, or Core's and then,
+    /// after a comma, each reader's.
     ring: &'static str,
 }
 

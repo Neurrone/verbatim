@@ -12,7 +12,7 @@ use verbatim_process::guardian::job::{Access, GenerationJob, InJob, JobList, Pro
 use verbatim_process::guardian::page::CoreLink;
 use verbatim_process::log::ProcessName;
 use verbatim_process::recording::args::CoreRecording;
-use verbatim_process::recording::trace::{self, Traced};
+use verbatim_process::recording::trace::{self, RingOf, Traced};
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
 use verbatim_recording::extra::DumpReason;
 use verbatim_recording::ids::LogId;
@@ -493,7 +493,7 @@ impl Guardian<'_> {
         self.generations = generation.get();
         // Its ring's section, which its link owns (`docs/design/trace.md`,
         // "1. Rings").
-        let ring = trace::section();
+        let ring = trace::section(RingOf::Core);
         let recording = CoreRecording {
             generation: self.options.recording.for_next_core(),
             section: ring.as_ref().map(trace::SectionValue::of),

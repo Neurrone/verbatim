@@ -29,7 +29,7 @@ The trace is the recording written into a ring. Core and the readers write their
 
 **The section.** The parent creates it, unnamed and backed by the paging file, and the child inherits its handle, as the Core page is made (`crates/verbatim-process/src/guardian/page.rs`, `CoreLink`). The guardian creates one for each Core, beside the Core page; Core's shell creates one for each reader at its launch. Section creation and mapping (`page.rs`'s `View` over the `#[repr(C)]` `Page`) move into one `verbatim-win32` module, which the Core page and the ring both use.
 
-**Size.** 64 MiB. Each side takes the size from its own view (`VirtualQuery`), so the section is its one owner. A debug build's parent reads `VERBATIM_TEST_RING_BYTES` for a smaller ring, so a test can make one wrap.
+**Size.** 64 MiB. Each side takes the size from its own view (`VirtualQuery`), so the section is its one owner. A debug build's parent reads `VERBATIM_TEST_RING_BYTES` for a smaller ring, so a test can make one wrap: one size, or Core's and the readers'.
 
 **Layout.** Every field is 8-byte aligned and read and written only as atomic words:
 

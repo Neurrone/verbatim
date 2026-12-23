@@ -32,13 +32,6 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: outside Verbatim, since separate programs that share nothing stopped together. What held them is not shown. The virtual machine's disk is suspected for two of the three: Windows' hourly latency record for F: (the ReFS operational log, event 170) has opens and last closes of up to 7 s in the hour of 00:53, and 193 writes of 2 to 10 s in that of 02:18, but nothing over 1 s in that of 00:20. Writing 4 GB at once, and starting programs just built or changed, did not bring it back.
 - Fix: none in Verbatim. A recurrence is matched to this entry by separate launches' lines stopping together. The first line of a guardian started in it narrows the cause: `loaded` is the time from its creation to its `main`, and `logging` the time to its log's start, which holds `loaded`, the exit of a Verbatim it replaces and the making of its log folder. Event 170 for that hour says whether the disk was slow in it.
 
-## A traced run's tests past their 10 seconds beside a build
-
-- Tests: `verbatim-guardian`'s `mid_run::a_recording_begun_in_mid_run_replays_from_its_first_checkpoint` and `reader_checkpoints::each_reader_writes_whole_checkpoints_in_a_traced_run`, locally, in two whole runs in two worktrees on 2026-12-23, each beside other builds; the reruns passed.
-- How: the test's child on a desktop of its own "did not end within 10s".
-- Cause: the time the live processes take beside a build. Alone the first takes 4.3 s and the second 1.7 to 1.9 s. Beside a `cargo check` of 12 jobs, three runs each, the first took 8.5 to 9.3 s, and the second 8.9 s once and passed 10 s twice, its child having used 0.03 and 0.13 s of processor time. What grew most is the time in which Core is asked, one request after another, whether it is idle: each request goes to every reader and back.
-- Fix: none yet; what to cut is the number of requests made one after another. The failure says the processor time the child used, which tells one that waited from one at work.
-
 ## A guardian's exit seen seconds after its last line
 
 - Tests: `verbatim-guardian`'s `a_fast_fail_as_core_exits_stops_verbatim` and `a_killed_core_is_restarted`, locally, once each, in one whole run on 2026-12-23, beside other builds. Three later runs passed, as did three runs of each beside a `cargo check` of 12 jobs, in at most 3.4 s.

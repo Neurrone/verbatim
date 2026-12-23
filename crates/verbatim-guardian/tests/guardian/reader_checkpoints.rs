@@ -31,18 +31,18 @@ use verbatim_scenario_replay::checks::{Base, Side, breaks, items_read_back, read
 use verbatim_scenario_replay::parts;
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
 
-use super::dumps::{Loaded, READERS_RING, until_whole};
+use super::dumps::{Loaded, READERS_RINGS, until_whole};
 use super::removed::each_form_is_missed;
 use super::{Guardian, Names};
 
-/// How many times Core is asked whether it is idle before the first dump: more
-/// than the listener's first checkpoint takes, about 60, and fewer than wrap its
-/// ring, about 160. An outpost's comes at about 130.
-const ASKS: usize = 90;
+/// How many times Core is asked whether it is idle before the first dump: few,
+/// so that the listener's ring, which has a checkpoint of its own by then, still
+/// holds its start.
+const ASKS: usize = 5;
 
 /// How many times Core is asked again between two dumps: fewer than the 45 that
 /// Core's ring holds, so that no root part of a reader's falls between two.
-const ROUND: usize = 25;
+const ROUND: usize = 30;
 
 /// Each role a reader has.
 const ROLES: [ReaderRole; 2] = [ReaderRole::Listener, ReaderRole::Outpost];
@@ -310,7 +310,7 @@ fn holds(shown: &Shown) {
 fn each_reader_writes_whole_checkpoints_in_a_traced_run() {
     on_own_desktop!();
     let mut names = Names::new("reader-checkpoints");
-    names.ring = READERS_RING;
+    names.ring = READERS_RINGS;
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
     guardian.expect_once("Core is ready");
