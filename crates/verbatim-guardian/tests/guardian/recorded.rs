@@ -509,8 +509,7 @@ fn a_recorded_run_whose_listener_crashed_replays_as_a_whole() {
     }
     let folder = recorded(&names, Some("listener:caught-panic-crash"), |guardian| {
         guardian.core_started();
-        // One that crashed before its copier wrote its file's start has no log,
-        // so two whose rests were saved are waited for, however many crash.
+        // Each crashes only once its copier has made its file, so each has a log.
         guardian.expect_count("the rest of a process's log was saved log=listener-", 2);
         let rest = |line: &&String| {
             line.contains("the rest of a process's log was") && line.contains("log=listener-")

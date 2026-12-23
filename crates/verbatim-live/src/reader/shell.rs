@@ -353,7 +353,7 @@ impl<S: Served> Shell<S> {
     fn serve<R: Root<Element, Sent = S> + Saves>(mut self, mut root: R, hooks: Option<Hooks>) -> ! {
         // A debug build's start fault, raised at the first turn, once the
         // reader serves its pipes.
-        self.fault.raise();
+        self.fault.raise(|| finish_copying(self.own.as_ref()));
         let mut left = neutral::Left::default();
         let start = Carrier::<carrier::Start>::of(self.recorder);
         let make_turns = |start| {

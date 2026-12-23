@@ -76,13 +76,16 @@ pub(crate) enum StartFault {
     FastFail,
     /// A panic outside a catch, on a thread of its own.
     Panic,
-    /// A caught panic on the main thread, then its access violation.
+    /// A caught panic on the main thread, then its access violation, once the
+    /// reader's copier has made its file where it is traced: one that crashes
+    /// before leaves a log with no start, which is no log.
     CaughtPanicThenCrash,
 }
 
 impl StartFault {
-    /// Raises it; [`Self::None`] raises nothing.
-    pub(crate) fn raise(self) {
+    /// Raises it, [`Self::CaughtPanicThenCrash`] once `copied` has waited for the
+    /// copier's look; [`Self::None`] raises nothing.
+    pub(crate) fn raise(self, copied: impl FnOnce()) {
         match self {
             Self::None => {}
             Self::Crash => verbatim_process::crash::raise_access_violation(),
@@ -92,6 +95,7 @@ impl StartFault {
                 let _ended = std::thread::spawn(panic_on_purpose).join();
             }
             Self::CaughtPanicThenCrash => {
+                copied();
                 let _caught = verbatim_process::panics::catching("start fault", panic_on_purpose);
                 verbatim_process::crash::raise_access_violation()
             }
