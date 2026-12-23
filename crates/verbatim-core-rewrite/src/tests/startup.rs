@@ -214,7 +214,7 @@ fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
             "say c20"
         ]
     );
-    assert!(rig.read(|core| core.reducer.owed.is_empty()));
+    assert!(rig.read(|core| core.reducer.owes_nothing()));
 }
 
 /// What the shell has said is said by a job of its own, in the queue's turn and

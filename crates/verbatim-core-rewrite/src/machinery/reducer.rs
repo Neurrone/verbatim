@@ -116,7 +116,7 @@ pub(crate) struct ReducerFacts {
     /// first focus Core commits, which says each after its cancel and before
     /// its own speech, so nothing cuts it; Core's startup always commits a
     /// focus before it says it is ready.
-    pub(crate) owed: Vec<SegmentContent>,
+    pub(super) owed: Vec<SegmentContent>,
     _not_send: NotSend,
 }
 
@@ -136,6 +136,12 @@ impl ReducerFacts {
             owed: Vec::new(),
             _not_send: NotSend::default(),
         }
+    }
+
+    /// Whether nothing of its start is still owed, for a test.
+    #[cfg(test)]
+    pub(crate) const fn owes_nothing(&self) -> bool {
+        self.owed.is_empty()
     }
 }
 
