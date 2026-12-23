@@ -3,7 +3,8 @@
 //!
 //! - The checkpoint check: replayed with Core and each reader's root
 //!   restored from their own saved forms at each quiet turn, the recording
-//!   must say, answer and be judged as it is replayed plainly. A worker and
+//!   must say, answer and be judged, its notes among it, as it is replayed
+//!   plainly, which also shows that a replay is repeatable. A worker and
 //!   the registrations are restored only at a reader's start point: the
 //!   design restores the parts of a whole checkpoint, and asks no restore
 //!   of a worker at its own quiet points.
@@ -73,6 +74,12 @@ impl<'a> Base<'a> {
     #[must_use]
     pub const fn replayed(&self) -> &Replayed {
         &self.whole
+    }
+
+    /// The replay from the base, its checks made.
+    #[must_use]
+    pub fn into_replayed(self) -> Replayed {
+        self.whole
     }
 
     /// The checkpoint check. Gives how many times it restored Core and the
@@ -230,9 +237,7 @@ fn restored_alike(plain: &Replayed, restored: &Replayed) -> Result<Restores, Str
             restored.answered, plain.answered
         ));
     }
-    if plain.judge.misses != restored.judge.misses
-        || plain.judge.departures != restored.judge.departures
-    {
+    if plain.judge != restored.judge {
         return Err(format!(
             "restored at each quiet turn, the replay found {:?}; replayed plainly, {:?}",
             restored.judge, plain.judge
@@ -438,4 +443,69 @@ pub(crate) fn from(base: Option<NonZeroU64>) -> Options {
 /// The replay of `part` as `options` say.
 fn run(part: &Part, options: Options) -> Result<Replayed, String> {
     replay_with(part.clone(), options).map_err(|unloaded: Unloaded| unloaded.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::{NonZeroU32, NonZeroU64};
+
+    use verbatim_recording::ids::LogId;
+
+    use super::{Replayed, Restores, restored_alike};
+    use crate::core::Spoken;
+    use crate::judge::{Judge, Lack};
+
+    /// What a second replay does otherwise, given Core's log.
+    type Differs = fn(&mut Replayed, LogId);
+
+    /// A replay that said one thing, listed nothing and restored Core once.
+    fn replayed() -> Replayed {
+        Replayed {
+            spoken_at: vec![0],
+            spoken: vec![Spoken::StopAll],
+            recorded: Vec::new(),
+            judge: Judge::default(),
+            answered: Vec::new(),
+            restored: 1,
+            readers_restored: 0,
+            readers_from_recorded: 0,
+        }
+    }
+
+    /// The restored replay is the second of its recording, so one that says,
+    /// answers, misses, departs or stops at a log's end otherwise than the plain
+    /// one fails, which a replay that is not repeatable does too; one alike passes.
+    #[test]
+    fn a_restored_replay_that_differs_from_the_plain_one_in_anything_fails() {
+        let restores = Restores {
+            core: 1,
+            readers: 0,
+        };
+        assert_eq!(restored_alike(&replayed(), &replayed()), Ok(restores));
+        let core = LogId::Core {
+            pid: NonZeroU32::MIN,
+            generation: NonZeroU32::MIN,
+        };
+        let differs: [(&str, Differs); 5] = [
+            ("said", |replayed, _| replayed.spoken.clear()),
+            ("answered", |replayed, _| {
+                replayed
+                    .answered
+                    .push((NonZeroU64::MIN.get(), String::new()));
+            }),
+            ("a miss", |replayed, of| replayed.judge.wrong(&of, "a miss")),
+            ("a departure", |replayed, of| {
+                replayed.judge.differs(&of, "a departure");
+            }),
+            ("Clock", |replayed, of| {
+                replayed.judge.ends(&of, Lack::Clock);
+            }),
+        ];
+        for (what, differ) in differs {
+            let mut second = replayed();
+            differ(&mut second, core);
+            let why = restored_alike(&replayed(), &second).unwrap_err();
+            assert!(why.contains(what), "{what}: {why}");
+        }
+    }
 }

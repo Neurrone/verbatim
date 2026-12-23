@@ -1,7 +1,7 @@
 //! A whole recording's checks, each run on each of its Cores' parts
 //! ([`split`]): the speech and the misses ([`verdict`]), and, where they are
-//! asked for ([`Checks::Restores`]), the run-twice check, the checkpoint check
-//! and the start-at-each-checkpoint check ([`crate::checks`]). A dump's are the
+//! asked for ([`Checks::Restores`]), the checkpoint check and the
+//! start-at-each-checkpoint check ([`crate::checks`]). A dump's are the
 //! same, run on its one part from
 //! Core's oldest root part a replay may start at where its ring wrapped
 //! ([`check_dump`]).
@@ -203,42 +203,46 @@ pub fn check_dump(folder: &Path, checks: Checks) -> Result<DumpChecked, String> 
 
 /// Replays `part` from Core's root part `base`, or its start: it must say what
 /// the recording said with no miss, and depart nowhere where `of` says that a
-/// departure fails it. By [`Checks::Restores`] it is replayed again, which must
-/// do the same, and held to the two checks over its checkpoints, against the
-/// second, their base. Gives what it listed.
+/// departure fails it. By [`Checks::Restores`] it is then the base of the two
+/// checks over its checkpoints. Gives what it listed.
 fn check_part(
     part: Part,
     base: Option<NonZeroU64>,
     (of, checks): (Of, Checks),
 ) -> Result<Listed, String> {
     let fails_departures = of.fails_departures(&part.core().header);
-    let again = (checks == Checks::Restores).then(|| part.clone());
-    let first = replay_with(part, from(base)).map_err(|error| error.to_string())?;
-    if let Verdict::Differs(text) = verdict(&first) {
-        return Err(text);
-    }
-    let departures = &first.judge.departures;
-    if !departures.is_empty() && fails_departures {
-        return Err(departures.join("\n"));
-    }
-    let restores = match &again {
-        None => None,
-        Some(part) => {
-            let second = Base::of(part, base)?;
-            twice(&first, second.replayed())?;
-            let restores = second.restored_at_quiet_turns()?;
-            second.replay_from_each_checkpoint()?;
-            Some(restores)
+    let judged = |replayed: &Replayed| {
+        if let Verdict::Differs(text) = verdict(replayed) {
+            return Err(text);
+        }
+        let departures = &replayed.judge.departures;
+        if !departures.is_empty() && fails_departures {
+            return Err(departures.join("\n"));
+        }
+        Ok(())
+    };
+    let (replayed, restores) = match checks {
+        Checks::Plain => {
+            let replayed = replay_with(part, from(base)).map_err(|error| error.to_string())?;
+            judged(&replayed)?;
+            (replayed, None)
+        }
+        Checks::Restores => {
+            let whole = Base::of(&part, base)?;
+            judged(whole.replayed())?;
+            let restores = whole.restored_at_quiet_turns()?;
+            whole.replay_from_each_checkpoint()?;
+            (whole.into_replayed(), Some(restores))
         }
     };
-    let utterances = first
+    let utterances = replayed
         .recorded
         .iter()
         .filter(|spoken| matches!(spoken, Spoken::Say(..)))
         .count();
     let Judge {
         departures, notes, ..
-    } = first.judge;
+    } = replayed.judge;
     Ok(Listed {
         departures,
         notes,
@@ -247,44 +251,12 @@ fn check_part(
     })
 }
 
-/// The run-twice check: two replays of one recording said the same and were
-/// judged alike.
-fn twice(first: &Replayed, second: &Replayed) -> Result<(), String> {
-    if first.spoken != second.spoken || first.judge != second.judge {
-        return Err(format!(
-            "two replays differ:\n  first {:?}\n  second {:?}",
-            first.judge, second.judge
-        ));
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use std::num::{NonZeroU32, NonZeroU64};
 
     use super::{Checked, DumpChecked, Listed};
-    use crate::Replayed;
     use crate::checks::Restores;
-    use crate::core::Spoken;
-    use crate::judge::Judge;
-
-    fn replayed(spoken: Vec<Spoken>, departures: Vec<String>) -> Replayed {
-        Replayed {
-            spoken_at: vec![0; spoken.len()],
-            spoken,
-            recorded: Vec::new(),
-            judge: Judge {
-                misses: Vec::new(),
-                departures,
-                notes: Vec::new(),
-            },
-            answered: Vec::new(),
-            restored: 0,
-            readers_restored: 0,
-            readers_from_recorded: 0,
-        }
-    }
 
     /// A dump that passed its checks from a root part of Core's `base`, or
     /// its start.
@@ -332,22 +304,5 @@ mod tests {
         let mut differs = passed(None, 0, 0);
         differs.checked.outcome = Err("utterance 1".to_owned());
         assert_eq!(differs.unshown(), Vec::<&str>::new());
-    }
-
-    /// Two replays that said or departed otherwise fail the run-twice
-    /// check; two alike pass it.
-    #[test]
-    fn two_replays_that_differ_fail_the_run_twice_check() {
-        let said = || vec![Spoken::StopAll];
-        assert!(super::twice(&replayed(said(), Vec::new()), &replayed(said(), Vec::new())).is_ok());
-        assert!(
-            super::twice(
-                &replayed(said(), Vec::new()),
-                &replayed(Vec::new(), Vec::new())
-            )
-            .is_err()
-        );
-        let departed = vec!["departure".to_owned()];
-        assert!(super::twice(&replayed(said(), Vec::new()), &replayed(said(), departed)).is_err());
     }
 }
