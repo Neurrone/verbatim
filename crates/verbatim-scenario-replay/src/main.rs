@@ -47,7 +47,7 @@
 )]
 
 use std::fs;
-use std::io;
+use std::io::{self, Write as _};
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::process::{self, Command, ExitCode, Output};
@@ -89,7 +89,10 @@ fn limited(name: &str, limit: Duration) {
     let name = name.to_owned();
     thread::spawn(move || {
         thread::sleep(limit);
-        println!(
+        // Written so as not to panic where whoever reads it has gone, which would
+        // leave this process to go on for ever.
+        let _ = writeln!(
+            io::stdout(),
             "FAILED {name}: its replay ran past {} s: a job goes on for ever without waiting, or \
              the replay is too slow",
             limit.as_secs()
@@ -126,8 +129,10 @@ impl Ended {
         };
         let [out, errors] = [&stdout, &stderr].map(|bytes| String::from_utf8_lossy(bytes));
         let mut said = format!("{out}{errors}");
-        // One that fails a check, or passes its limit, names itself.
-        if !matches!(status.code(), Some(0 | 1)) {
+        // One that fails a check, or passes its limit, names itself; one that was
+        // ended by another program may leave with the same code and say nothing.
+        let named = status.code() == Some(1) && said.contains(&format!("FAILED {name}:"));
+        if !status.success() && !named {
             said = format!("{said}FAILED {name}: its replay broke off: {status}\n");
         }
         Self {
@@ -692,9 +697,10 @@ fn every<'a>(
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead as _, BufReader};
     use std::num::{NonZeroU32, NonZeroU64};
     use std::path::PathBuf;
-    use std::process::Command;
+    use std::process::{Command, Stdio};
     use std::time::Duration;
 
     use verbatim_recording::ids::{LogId, ReaderRole};
@@ -918,33 +924,57 @@ mod tests {
         };
         match name.as_str() {
             "hangs" => {
+                println!("{HANGING}");
                 super::limited(&name, Duration::from_millis(50));
-                loop {
-                    std::thread::park();
+                // Long past the limit, and not for ever, should the limit fail.
+                let began = std::time::Instant::now();
+                let hung = Duration::from_secs(10);
+                while let Some(rest) = hung.checked_sub(began.elapsed()) {
+                    std::thread::park_timeout(rest);
                 }
             }
             "panics" => panic!("a defect in a replay"),
+            "is ended" => std::process::exit(1),
             _ => println!("{name}: same speech"),
         }
     }
 
-    /// Of several replays, one that hangs past its limit and one that panics each
-    /// fail by name, with what they said, and the others are still told, all in the
-    /// order they were asked for, though more than run at once come after.
+    /// What [`one_of_several`] says as it hangs.
+    const HANGING: &str = "it hangs";
+
+    /// The program that runs [`one_of_several`] as `name`.
+    fn one(name: &str) -> Command {
+        let mut replay = Command::new(std::env::current_exe().unwrap());
+        replay.args(["--exact", "tests::one_of_several", "--nocapture"]);
+        replay.env(REPLAYS, name);
+        replay
+    }
+
+    /// A replay that hangs ends at its limit though nothing reads what it says any
+    /// more, as where the program that ran it was ended.
+    #[test]
+    fn a_hung_replay_whose_reader_has_gone_ends_at_its_limit() {
+        let mut hung = one("hangs").stdout(Stdio::piped()).spawn().unwrap();
+        let mut said = BufReader::new(hung.stdout.take().unwrap()).lines();
+        assert!(said.any(|line| line.unwrap().contains(HANGING)));
+        drop(said);
+        assert_eq!(hung.wait().unwrap().code(), Some(1));
+    }
+
+    /// Of several replays, one that hangs past its limit, one that panics and one
+    /// that another program ends each fail by name, with what they said, and the
+    /// others are still told, all in the order they were asked for, though more than
+    /// run at once come after.
     #[test]
     fn a_hang_or_a_panic_in_one_replay_is_named_and_the_others_are_told() {
-        let names = ["hangs", "first", "panics", "second", "third", "fourth"];
-        let replays = names.map(|name| {
-            let mut replay = Command::new(std::env::current_exe().unwrap());
-            replay.args(["--exact", "tests::one_of_several", "--nocapture"]);
-            replay.env(REPLAYS, name);
-            (name.to_owned(), replay)
-        });
+        let names = ["hangs", "first", "panics", "is ended", "second", "third"];
+        let replays = names.map(|name| (name.to_owned(), one(name)));
         let mut told = Vec::new();
         super::apart(replays.into(), |name, ended, _| {
             let said = match name {
                 "hangs" => "FAILED hangs: its replay ran past",
                 "panics" => "FAILED panics: its replay broke off",
+                "is ended" => "FAILED is ended: its replay broke off",
                 _ => "same speech",
             };
             assert!(ended.said.contains(said), "{name}: {ended:?}");
