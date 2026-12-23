@@ -62,7 +62,7 @@ impl SourceState {
                 break;
             }
             let voice = self.voices.swap_remove(index);
-            let _ = out.push(Outbound::Frames(voice.frames));
+            let _ = out.push(Outbound::Sound(voice.sound));
             sent = true;
         }
         sent
@@ -128,7 +128,7 @@ impl SourceState {
             let due = match pending.kind {
                 Kind::Start => self.frame_played(pending.position, played),
                 Kind::Mark(_) | Kind::End => self.played_up_to(pending.position, played),
-                Kind::Ended(_) | Kind::FormatChanged => true,
+                Kind::Ended(_) | Kind::Unplayable(_) => true,
             };
             if !due || out.is_full() {
                 break;
@@ -170,9 +170,10 @@ impl SourceState {
                     trace_id: pending.trace_id,
                     ending,
                 },
-                Kind::FormatChanged => {
-                    let _ = out.push(Outbound::FormatChanged {
+                Kind::Unplayable(why) => {
+                    let _ = out.push(Outbound::Unplayable {
                         source,
+                        why,
                         utterance: pending.utterance,
                         trace_id: pending.trace_id,
                         at,
@@ -194,7 +195,8 @@ impl SourceState {
         let channels = self.channels;
         for voice in &mut self.voices {
             if let VoiceState::Playing { start } = voice.state
-                && start.saturating_add(voice_len(voice, channels)) <= played
+                && let Some(len) = voice_len(voice, channels)
+                && start.saturating_add(len) <= played
             {
                 if voice.ends
                     && let Some(utterance) = voice.utterance
@@ -248,8 +250,9 @@ impl SourceState {
     pub(crate) fn rewind(&mut self, played: u64) {
         let channels = self.channels;
         for voice in &mut self.voices {
-            if let VoiceState::Playing { start } = voice.state {
-                let len = voice_len(voice, channels);
+            if let VoiceState::Playing { start } = voice.state
+                && let Some(len) = voice_len(voice, channels)
+            {
                 if start >= played {
                     voice.state = VoiceState::Waiting;
                 } else {

@@ -70,6 +70,24 @@ pub struct Sound {
     converted: Mutex<Option<Converted>>,
 }
 
+/// A sound as it was recorded, to be converted later, off the thread that
+/// played it.
+pub(crate) struct Recorded {
+    format: PcmFormat,
+    samples: Arc<[i16]>,
+}
+
+impl Recorded {
+    /// The sound in `device`'s format, converted now.
+    pub(crate) fn frames_for(&self, device: DeviceFormat) -> Result<Arc<[f32]>, AudioError> {
+        let mut converter = Converter::new(self.format, device)?;
+        let mut frames = Vec::new();
+        converter.push(&self.samples, &mut frames);
+        converter.finish(&mut frames);
+        Ok(frames.into())
+    }
+}
+
 struct Converted {
     sample_rate: u32,
     channels: u16,
@@ -221,6 +239,14 @@ impl Sound {
         Duration::from_micros(frames.saturating_mul(1_000_000) / rate)
     }
 
+    /// The sound as it was recorded.
+    pub(crate) fn recorded(&self) -> Recorded {
+        Recorded {
+            format: self.format,
+            samples: Arc::clone(&self.samples),
+        }
+    }
+
     /// The sound in `device`'s format, converted the first time it is asked
     /// for in that format.
     pub(crate) fn frames_for(&self, device: DeviceFormat) -> Result<Arc<[f32]>, AudioError> {
@@ -234,11 +260,7 @@ impl Sound {
         {
             return Ok(Arc::clone(&converted.frames));
         }
-        let mut converter = Converter::new(self.format, device)?;
-        let mut frames = Vec::new();
-        converter.push(&self.samples, &mut frames);
-        converter.finish(&mut frames);
-        let frames: Arc<[f32]> = frames.into();
+        let frames = self.recorded().frames_for(device)?;
         *cache = Some(Converted {
             sample_rate: device.sample_rate.get(),
             channels: device.channels.get(),

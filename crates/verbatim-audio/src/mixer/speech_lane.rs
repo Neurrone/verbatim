@@ -6,8 +6,8 @@ use std::sync::atomic::Ordering;
 use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
 use super::lane::Lane;
-use super::records::{Block, Framing, Record};
-use super::{NO_DEVICE_YET, Published, record_generation, source_capacity};
+use super::records::{Block, Framing, NO_DEVICE, Record};
+use super::{Published, record_generation, source_capacity};
 use crate::convert::Converter;
 use crate::numbers::count_u64;
 use crate::{AudioError, DeviceFormat, PcmFormat, Sound};
@@ -66,31 +66,47 @@ impl SpeechLane {
                 generation: published,
                 ..
             } => record_generation(published) == generation,
-            Published::Closed => false,
+            Published::Opening | Published::Absent => false,
         });
         registered && format && !self.lane.shared.stopped()
     }
 
-    /// Writes PCM for `utterance`, waiting while the source is too far
-    /// ahead of playback.
+    /// The device's format and its generation, waited for while the device
+    /// first opens. `Break` when `utterance` is not to be written: it no longer
+    /// accepts audio, or no device can play, which fails it.
+    fn opened(&mut self, utterance: UtteranceId) -> ControlFlow<(), (u64, DeviceFormat)> {
+        loop {
+            match self.lane.shared.format() {
+                Published::Open { generation, format } => {
+                    return ControlFlow::Continue((record_generation(generation), format));
+                }
+                Published::Absent => {
+                    self.fail(utterance, NO_DEVICE.to_owned());
+                    return ControlFlow::Break(());
+                }
+                Published::Opening => {
+                    if !self.accepts(utterance, None) {
+                        return ControlFlow::Break(());
+                    }
+                    self.lane.source.wait_for_room()?;
+                }
+            }
+        }
+    }
+
+    /// Writes PCM for `utterance`, waiting while the device first opens and
+    /// while the source is too far ahead of playback.
     ///
     /// Returns `Break` when the utterance no longer accepts audio: it was
-    /// cancelled or failed, it was never registered, or the mixer stopped.
+    /// cancelled or failed, it was never registered, no device can play, or the
+    /// mixer stopped.
     pub fn write(
         &mut self,
         utterance: UtteranceId,
         format: PcmFormat,
         samples: &[i16],
     ) -> ControlFlow<()> {
-        let Published::Open {
-            generation,
-            format: device,
-        } = self.lane.shared.format()
-        else {
-            self.fail(utterance, NO_DEVICE_YET.to_owned());
-            return ControlFlow::Break(());
-        };
-        let generation = record_generation(generation);
+        let (generation, device) = self.opened(utterance)?;
         let reusable = self.converter.take().filter(|active| {
             active.generation == generation && active.converter.source() == format
         });
@@ -219,8 +235,9 @@ impl SpeechLane {
     ///
     /// # Errors
     ///
-    /// Returns [`AudioError::Stream`] when the sound cannot be converted to
-    /// the device's format.
+    /// Returns [`AudioError::Device`] when no device can play, and
+    /// [`AudioError::Stream`] when the sound cannot be converted to the device's
+    /// format.
     pub fn sound(
         &mut self,
         utterance: UtteranceId,

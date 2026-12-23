@@ -35,7 +35,8 @@ pub enum SpeechFault<'a> {
         /// What went wrong.
         why: String,
     },
-    /// A sound was not given to the mixer.
+    /// The mixer did not play a sound: it refused it, or held it for an audio
+    /// device that did not open.
     SoundUnplayed {
         /// The utterance it stands in, or the event's own number.
         utterance: UtteranceId,

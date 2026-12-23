@@ -18,9 +18,11 @@ use verbatim_model::{Origin, Tenths, TraceId, UtteranceId};
 
 use super::builder::audio_loop;
 use super::run::Pass;
+use super::timed::{REPORTS, Timed};
 use super::{MixerBuilder, OUTBOUND, recover, source_capacity};
-use crate::fallback::Fallback;
-use crate::{AudioDevice, AudioError, DeviceEvents, DeviceFormat, SilentWake};
+use crate::{
+    AudioDevice, AudioError, DeviceEvents, DeviceFormat, OpenError, OpenOn, Refusal, SilentWake,
+};
 
 /// The trace of every utterance here: no test reads it.
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
@@ -58,15 +60,11 @@ enum Sound {
 struct Drained(DeviceFormat);
 
 impl AudioDevice for Drained {
-    fn open(&mut self) -> Result<DeviceFormat, AudioError> {
+    fn open(&mut self) -> Result<DeviceFormat, OpenError> {
         Ok(self.0)
     }
 
-    fn refuse(&mut self) {}
-
-    fn open_failed(&self) -> bool {
-        false
-    }
+    fn refuse(&mut self, _refusal: Refusal) {}
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
         Ok(0)
@@ -114,8 +112,9 @@ fn fits(format: DeviceFormat, sound: Sound) {
         ..
     } = builder;
     let mut audio = audio_loop(&shared, sources, out, &delivery, tap);
-    let mut device = Fallback::new(Box::new(Drained(format)));
-    recover::open(&mut audio, &mut device);
+    let (reports, _reported) = RingBuffer::new(REPORTS);
+    let mut device = Timed::new(Box::new(Drained(format)), reports, delivery);
+    recover::open(&mut audio, &mut device, OpenOn::Evidence);
     if let Some(recorder) = recorder.as_ref().filter(|_| sound == Sound::On) {
         recorder.start(folder.join("speech.wav"));
     }

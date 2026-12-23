@@ -11,19 +11,20 @@
 //! stream is reopened when the default render device changes, and any
 //! failure of the stream (a headset unplugged reports
 //! `AUDCLNT_E_DEVICE_INVALIDATED`) is an error the mixer answers by
-//! reopening. When an open fails, the mixer plays real-time silence in the
-//! device's place, and the device asks to be opened again on the evidence
-//! for its failure ([`open_failure`]): when there is no render device, at
-//! the next notification that a device arrived, became active, or became
+//! reopening. When an open fails, the device asks to be opened again on the
+//! evidence for its failure ([`open_error`]): when there is no render device,
+//! at the next notification that a device arrived, became active, or became
 //! the default; for any other failure, which Windows need send no such
-//! notification for clearing, also a second later.
+//! notification for clearing, also a second later. What becomes of speech
+//! meanwhile, and what is logged of the device, is the mixer's
+//! (`verbatim-audio`, "The device").
 //!
 //! Tier: Windows-specific. The WASAPI implementation of `verbatim-audio`'s `AudioDevice` seam (decisions D5 and D17), a separate crate so the mixer and everything coded against it carries no Windows dependency. Start reading at `mixer(recorder)` and `WasapiDevice`.
 //!
 //! - The mixer's audio thread makes the device and calls `open`, so COM (MTA) and the stream live on that thread, which its owner registers with MMCSS (`MixerBuilder::on_audio_thread`), and the device is dropped there. The device is not `Send`, which a `compile_fail` doctest on `WasapiDevice` pins.
 //! - The stream's own running state and the mixer's `Device` record of what it asked are two facts, and neither judges the other's.
 //! - `WasapiEvents::signal` makes auto-reset events, whose set stays until the next wait takes it, so no wake is lost; a wait Windows answers `WAIT_FAILED` is an `AudioError::Device`, never taken for a wake; when Windows cannot make an event the mixer does not build, so no thread waits on a lock in its place.
-//! - A reopen is asked only by a notice (default device changed, a device available, a device's property changed), never at a deadline, except after a failure that can come from a device still there, since Windows sends no notification when such a failure clears: `open_failure` decides, and a missing render device waits for a notification with no timer.
+//! - A reopen is asked only by a notice (default device changed, a device available, a device's property changed), never at a deadline, except after a failure that can come from a device still there, since Windows sends no notification when such a failure clears: `open_error` decides, and a missing render device waits for a notification with no timer.
 //! - The mixer reopens with its shared state unlocked, so speech is never held up behind the device.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -56,7 +57,7 @@ use verbatim_recording::recorder::Recorder;
 
 use verbatim_audio::{
     AudioDevice, AudioError, ClockReading, DeviceEvents, DeviceFormat, DeviceNotices, MixerBuilder,
-    Signal, Waker,
+    OpenError, OpenOn, Refusal, Signal, Waker,
 };
 use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED};
 use windows::Win32::Media::Audio::{
@@ -93,7 +94,7 @@ const E_NOTFOUND: HRESULT = HRESULT(0x8007_0490_u32.cast_signed());
 
 /// How long after a failed open, other than for a missing device, to try
 /// it again, since Windows sends no notification when such a failure
-/// clears ([`open_failure`]).
+/// clears ([`open_error`]).
 const OPEN_RETRY: Duration = Duration::from_secs(1);
 
 /// A wait's `result`: any but `WAIT_FAILED` is one that ended, by an event
@@ -236,21 +237,12 @@ struct Stream {
     running: bool,
 }
 
-/// What a failed open waits for before it is tried again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Evidence {
-    /// A notification: a device arrived, became active, or became the
-    /// default.
-    Notification,
-    /// A deadline as well as a notification, since Windows sends none when
-    /// the failure clears.
-    Deadline,
-}
-
-/// What evidence an open that failed with `error` waits for.
+/// `context` and the Windows `error`, as an open that failed, by what its
+/// next open waits for.
 ///
-/// - No render device (`GetDefaultAudioEndpoint` returns `E_NOTFOUND`):
-///   Windows reports the next one as it arrives (`OnDeviceAdded`), becomes
+/// - No render device (`GetDefaultAudioEndpoint` returns `E_NOTFOUND`) waits
+///   for a notification alone: Windows reports the next one as it arrives
+///   (`OnDeviceAdded`), becomes
 ///   active (`OnDeviceStateChanged`) and becomes the default
 ///   (`OnDefaultDeviceChanged`).
 /// - Anything else is tried again at a deadline, [`OPEN_RETRY`], as well,
@@ -273,36 +265,12 @@ enum Evidence {
 ///   trial before it began, so even passing them on would not have asked
 ///   for another open), and nothing in the five seconds after; an open
 ///   about 60 ms later succeeded.
-fn open_failure(error: &windows::core::Error) -> Evidence {
+fn open_error(context: &str, error: &windows::core::Error) -> OpenError {
+    let told = format!("{context}: {error}");
     if error.code() == E_NOTFOUND {
-        Evidence::Notification
+        OpenError::NoDevice(told)
     } else {
-        Evidence::Deadline
-    }
-}
-
-/// A stream that could not be opened: the error, and what the next open
-/// waits for.
-struct OpenFailure {
-    error: AudioError,
-    evidence: Evidence,
-}
-
-impl From<AudioError> for OpenFailure {
-    fn from(error: AudioError) -> Self {
-        Self {
-            error,
-            evidence: Evidence::Deadline,
-        }
-    }
-}
-
-/// `context` and the Windows `error`, as a failed open, with the evidence
-/// its next open waits for.
-fn open_error(context: &str, error: &windows::core::Error) -> OpenFailure {
-    OpenFailure {
-        error: device_error(context, error),
-        evidence: open_failure(error),
+        OpenError::Failed(told)
     }
 }
 
@@ -435,12 +403,12 @@ impl WasapiDevice {
     }
 
     /// Opens a shared-mode stream on the current default render device.
-    fn open_stream(&mut self) -> Result<(Stream, DeviceFormat), OpenFailure> {
+    fn open_stream(&mut self) -> Result<(Stream, DeviceFormat), OpenError> {
         let enumerator = self.enumerator()?;
         // The COM calls below are plain calls on objects this thread owns.
         // SAFETY: as above.
         let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
-            .map_err(|error| open_error("no default render device", &error))?;
+            .map_err(|error| open_error("find the default render device", &error))?;
         // SAFETY: as above.
         let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
             .map_err(|error| open_error("activate audio client", &error))?;
@@ -580,57 +548,39 @@ impl WasapiDevice {
 }
 
 impl AudioDevice for WasapiDevice {
-    fn open(&mut self) -> Result<DeviceFormat, AudioError> {
+    fn open(&mut self) -> Result<DeviceFormat, OpenError> {
         self.stop();
         self.stream = None;
         self.notices.opening();
         match self.open_stream() {
             Ok((stream, format)) => {
-                log::info!(
-                    Category::Audio,
-                    sample_rate = format.sample_rate,
-                    channels = format.channels,
-                    buffer_frames = format.buffer_frames,
-                    "audio device opened"
-                );
                 self.notices.opened();
                 self.stream = Some(stream);
                 Ok(format)
             }
-            Err(OpenFailure { error, evidence }) => {
+            Err(error) => {
                 // Without a registered watcher no notification comes, so
                 // every failure waits for the deadline.
-                if evidence == Evidence::Notification && self.watcher.is_some() {
-                    log::info!(
-                        Category::Audio,
-                        "the audio device will be opened again when Windows reports a device that could open"
-                    );
-                    self.notices.failed(None);
-                } else {
-                    log::info!(
-                        Category::Audio,
-                        "the audio device will be opened again in a second, since Windows reports nothing when this failure clears"
-                    );
-                    self.notices.failed(Some(OPEN_RETRY));
-                }
+                let notified = matches!(error, OpenError::NoDevice(_)) && self.watcher.is_some();
+                self.notices.failed((!notified).then_some(OPEN_RETRY));
                 Err(error)
             }
         }
     }
 
-    /// The stream is closed, and the device asks for another open when
+    /// The stream is closed. One that failed asks for another open as a failed
+    /// open does. One refused for its format asks when
     /// Windows reports the default device changing, a device arriving, or a
     /// device's properties changing, as changing its format raises
     /// ([`DeviceNotices::refused`]); never at a deadline, so a format that
     /// stays too large is not opened again and again.
-    fn refuse(&mut self) {
+    fn refuse(&mut self, refusal: Refusal) {
         self.stop();
         self.stream = None;
-        self.notices.refused();
-    }
-
-    fn open_failed(&self) -> bool {
-        self.notices.open_failed()
+        match refusal {
+            Refusal::Format => self.notices.refused(),
+            Refusal::Stream => self.notices.failed(Some(OPEN_RETRY)),
+        }
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
@@ -762,7 +712,7 @@ impl AudioDevice for WasapiDevice {
         waited("wait on the device", result)
     }
 
-    fn needs_reopen(&self) -> bool {
+    fn needs_reopen(&self) -> Option<OpenOn> {
         self.notices.needs_reopen()
     }
 }
@@ -776,7 +726,12 @@ mod tests {
     #[test]
     fn an_open_that_finds_the_device_invalidated_is_tried_again_at_the_deadline() {
         let error = windows::core::Error::from_hresult(AUDCLNT_E_DEVICE_INVALIDATED);
-        assert_eq!(open_failure(&error), Evidence::Deadline);
+        assert!(matches!(open_error("open", &error), OpenError::Failed(_)));
+        let missing = windows::core::Error::from_hresult(E_NOTFOUND);
+        assert!(matches!(
+            open_error("open", &missing),
+            OpenError::NoDevice(_)
+        ));
     }
 
     /// A wait on a handle that is no event fails, and is an error; a wait

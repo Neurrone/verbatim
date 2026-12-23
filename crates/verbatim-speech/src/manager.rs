@@ -59,7 +59,7 @@ use std::time::Instant;
 use crossbeam_channel::{bounded, unbounded};
 use verbatim_audio::{Lane, Mixer, MixerBuilder, PlaybackEvent};
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::UtteranceEnding;
+use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_recording::recorder::{Carrier, Hands};
 
 use crate::SettingsHost;
@@ -217,9 +217,19 @@ impl SpeechManager {
         let mut lane = builder.speech_lane(speech);
         let earcons = {
             let waiters = Arc::clone(&waiters);
+            let events = Arc::clone(&events);
             builder
                 .source(Arc::new(move |event, _| {
-                    if let PlaybackEvent::Ended { utterance, .. } = event {
+                    if let PlaybackEvent::Ended {
+                        utterance, ending, ..
+                    } = event
+                    {
+                        // One that waited for the device, and none opened.
+                        if let Some(indication) = waiters.sound_ended(utterance)
+                            && let UtteranceEnding::Failed(why) = ending
+                        {
+                            unplayed(&*events, utterance, &indication, why);
+                        }
                         waiters.ended(utterance);
                     }
                 }))
@@ -344,9 +354,10 @@ impl SpeechManager {
     /// Plays an event's sound at once, on its own mixer source, through the
     /// token's lane, mixed over any speech and never cancelled by it, and has
     /// `heard`, if there is one, wait until it has played to its end, or for
-    /// nothing when it cannot play. Non-blocking: a sound that finds the lane
+    /// nothing when it cannot play. Non-blocking: while the audio device opens it
+    /// waits in the mixer. One that finds no device able to play, or the lane
     /// full, which only a stalled audio thread leaves it, is not heard, and is
-    /// logged.
+    /// told as a fault, and so is one that waited for a device in vain.
     pub fn play(&self, token: &mut SpeakToken, sound: EventSound, heard: Option<&mut EarconHeard>) {
         let EventSound {
             id,
@@ -354,28 +365,17 @@ impl SpeechManager {
             indication,
             trace,
         } = sound;
-        let waited = heard.is_some();
-        let played = match heard {
-            Some(heard) => {
-                heard.wait_for(id);
-                token.earcons.play_to_end(id, trace, &cue.sound, cue.gain)
-            }
-            None => token.earcons.play(&cue.sound, cue.gain),
-        };
-        match played {
+        if let Some(heard) = heard {
+            heard.wait_for(id);
+        }
+        self.waiters.sound(id, cue.indication.clone());
+        match token.earcons.play_to_end(id, trace, &cue.sound, cue.gain) {
             Ok(()) => self.events.sound_played(indication, Instant::now()),
             Err(error) => {
-                let event = &cue.indication;
-                log::warning!(Category::Speech, event, %error, "playing an earcon failed");
-                self.events.fault(&SpeechFault::SoundUnplayed {
-                    utterance: id,
-                    indication: event,
-                    why: error.to_string(),
-                });
-                if waited {
-                    // Refused, so the mixer never ends it: it ends here.
-                    self.waiters.ended(id);
-                }
+                unplayed(&*self.events, id, &cue.indication, error.to_string());
+                // Refused, so the mixer never ends it: it ends here.
+                self.waiters.sound_ended(id);
+                self.waiters.ended(id);
             }
         }
     }
@@ -461,6 +461,22 @@ impl Drop for SpeechManager {
             let _ = handle.join();
         }
     }
+}
+
+/// Tells that the event's sound `utterance`, of `indication`, was not played,
+/// for `why`.
+fn unplayed(events: &dyn SpeechEvents, utterance: UtteranceId, indication: &str, why: String) {
+    log::warning!(
+        Category::Speech,
+        indication,
+        why,
+        "an event's sound was not played"
+    );
+    events.fault(&SpeechFault::SoundUnplayed {
+        utterance,
+        indication,
+        why,
+    });
 }
 
 /// Turns the mixer's playback events for speech into [`SpeechEvents`]

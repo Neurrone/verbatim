@@ -26,6 +26,17 @@ Verbatim:
 
 **Pending**: built with no recorded decision, but where one is given.
 
+### An audio device lost or missing
+
+NVDA opens its device again once, at once, when what it plays on is invalidated or the default changes; when that open fails, the audio fed is lost, with its marks, the error is only logged, and the next audio fed tries again (`feed` and `reopenUsingNewDev`, `nvdaHelper/local/wasapi.cpp` 326 to 341 and 375 to 405; `nvwave.py` 342 to 358). What it had queued on the old device is not played again, though its marks are reached once a device opens.
+
+Verbatim:
+
+- speech and sounds wait while the device opens: until an open succeeds, Windows says there is no device, or the retry one second after a failed open fails too. The first open after a device's format is changed fails and one about 60 ms later succeeds, so NVDA's single try loses speech that this keeps. What was cut short goes on from where it stopped, in the same format;
+- with no device able to play, what is being said and what is said next is lost as in NVDA, and say-all stops where it was. A device that opens later plays only what is said from then on. That speech is lost is **Approved** (Dickson, 2026-12-23).
+
+**Pending**: the one second is Claude's choice (Claude, 2026-12-23).
+
 ### Settings dialog during a synthesizer switch
 
 NVDA's Select Synthesizer dialog's OK calls `setSynth` on the GUI thread (`SynthesizerSelectionDialog.onOk`, `gui/settingsDialogs.py` 1293 to 1313), which starts the new synthesizer and sets the configured one before it returns (`synthDriverHandler.py` 504 to 547), so the settings dialog's OK and Cancel can never be pressed while a switch is under way.

@@ -7,9 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
-use verbatim_audio::{
-    AudioTap, DeviceFormat, Mixer, MixerBuilder, PassRecorder, PcmFormat, Published, Sound,
-};
+use verbatim_audio::{AudioTap, DeviceFormat, Mixer, MixerBuilder, PassRecorder, PcmFormat, Sound};
 use verbatim_core_rewrite::Leaving;
 use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_recording::ids::LogId;
@@ -69,12 +67,10 @@ fn amid_a_sound() -> (Mixer, PassRecorder, Memory, u64) {
     )]
     let mut lane = builder.lane(source);
     let mixer = builder.start().expect("the mixer starts");
-    let Published::Open { format, .. } = mixer.format() else {
-        panic!("the silent device opens");
-    };
-    let second = format.sample_rate.get();
+    let rate = NonZeroU32::new(48_000).expect("a rate");
+    let second = rate.get();
     let quiet = vec![1; second as usize * 10];
-    let sound = Sound::from_pcm(PcmFormat::mono(format.sample_rate), quiet).expect("a sound");
+    let sound = Sound::from_pcm(PcmFormat::mono(rate), quiet).expect("a sound");
     lane.play(&sound, 1.0).expect("it plays");
     let mut played = 0;
     while played <= logged(&memory) + u64::from(second / 10) {

@@ -3,8 +3,13 @@
 //! the device. It takes no lock, waits on nothing, allocates nothing and
 //! frees nothing; `cargo xtask ci` holds this module to the audio rule
 //! (`xtask/src/ownership.rs`). Its thread waits only in the device's own
-//! wait, between passes, and recovers from a device error on the recovery
-//! path (`recover.rs`), outside this module.
+//! wait, between passes, and opens the device, recovers from its errors and
+//! converts the sounds that waited for it on the recovery path (`recover.rs`),
+//! outside this module.
+//!
+//! While the device is opening a pass takes every record and acts on every
+//! cancel and pause, but mixes nothing. While none can play it ends as failed
+//! whatever it took.
 //!
 //! The order of a pass is what makes a cancel exact: a record pushed after
 //! the synth thread saw a cancel is drained in the same pass as the raised
@@ -19,10 +24,11 @@ use std::time::{Duration, Instant};
 
 use rtrb::{Consumer, Producer};
 
-use super::records::{Outbound, Record};
-use super::store::SourceState;
+use super::records::{Outbound, Record, Unplayable};
+use super::state::State;
+use super::store::{Kind, SourceState};
 use super::{Shared, SourceShared, source_capacity};
-use crate::{AudioDevice, AudioError, AudioTap, DeviceFormat, Signal};
+use crate::{AudioDevice, AudioError, AudioTap, OpenOn, Signal};
 
 /// How much audio must be ready before a stopped device is started, unless
 /// the utterance whose audio plays next is already complete: 10 ms. A
@@ -47,9 +53,13 @@ const IDLE_WAIT: Duration = Duration::MAX;
 pub(crate) enum Pass {
     /// Waits on the device, for at most this long.
     Wait(Duration),
-    /// Recovers the device: it failed with the error, or asked to be
-    /// reopened (`None`).
-    Recover(Option<AudioError>),
+    /// Recovers the open stream, which failed with the error.
+    Failed(AudioError),
+    /// Opens the device, which asked to be.
+    Reopen(OpenOn),
+    /// Converts the sounds asked for before the device had opened, which the
+    /// pass took and could not mix.
+    Convert,
     /// Stops: the mixer is being dropped.
     Shutdown,
 }
@@ -151,8 +161,8 @@ pub(crate) struct AudioLoop {
     pub(crate) out: Producer<Outbound>,
     /// The delivery thread's event.
     pub(crate) delivery: Arc<dyn Signal>,
-    /// The device's format, `None` until it first opens.
-    pub(crate) format: Option<DeviceFormat>,
+    /// The device's state, changed only on the recovery path.
+    pub(crate) state: State,
     /// The format generation, as records name it.
     pub(crate) generation: u64,
     pub(crate) queue: Queue,
@@ -181,15 +191,18 @@ impl AudioLoop {
         // position of an earlier poll would write again frames already
         // heard.
         let reopen = device.needs_reopen();
-        let queued = match device.queued_frames() {
-            Ok(queued) => queued,
-            Err(error) => return Pass::Recover(Some(error)),
-        };
-        let queue = &mut self.queue;
-        let mut queued = u64::from(queued).min(queue.written.saturating_sub(queue.played));
-        queue.played = queue.written.saturating_sub(queued);
-        if reopen {
-            return Pass::Recover(None);
+        let mut queued = 0;
+        if self.state.playing().is_some() {
+            queued = match device.queued_frames() {
+                Ok(queued) => u64::from(queued),
+                Err(error) => return Pass::Failed(error),
+            };
+            let queue = &mut self.queue;
+            queued = queued.min(queue.written.saturating_sub(queue.played));
+            queue.played = queue.written.saturating_sub(queued);
+        }
+        if let Some(on) = reopen {
+            return Pass::Reopen(on);
         }
         self.feed_tap();
         let padding = queued;
@@ -201,7 +214,16 @@ impl AudioLoop {
         }
 
         self.drain(device, &mut queued);
+        if self.state.playing().is_some() && self.sources.iter().any(|run| run.store.unconverted())
+        {
+            // Before anything after them is mixed: they keep their places.
+            self.end_pass();
+            return Pass::Convert;
+        }
         self.read_controls(device, &mut queued);
+        if matches!(self.state, State::Absent(_)) {
+            self.fail_all();
+        }
         self.fire(device.has_clock(), at);
         self.heard_by_clock(device, at);
         self.publish_room();
@@ -220,7 +242,7 @@ impl AudioLoop {
                 .and_then(|()| if running { Ok(()) } else { device.start() });
             if let Err(error) = result {
                 self.end_pass();
-                return Pass::Recover(Some(error));
+                return Pass::Failed(error);
             }
             self.queue.written = self.queue.written.saturating_add(frames);
             if self.tap.as_ref().is_some_and(|tap| tap.on()) {
@@ -241,9 +263,32 @@ impl AudioLoop {
         self.end_pass();
         Pass::Wait(if self.queue.device.running() {
             PLAYING_WAIT
+        } else if self.more_to_fail() {
+            Duration::ZERO
         } else {
             IDLE_WAIT
         })
+    }
+
+    /// Ends all that the sources hold as failed, since nothing can play.
+    pub(crate) fn fail_all(&mut self) {
+        for run in &mut self.sources {
+            run.store.end_all(|| Kind::Unplayable(Unplayable::NoDevice));
+        }
+    }
+
+    /// Whether, with no device to play on, a lane holds records that the pass
+    /// had no room for: ending what it took has made room, and nothing else
+    /// would bring another pass. With the outbound ring full, the delivery
+    /// thread wakes this one once it has made room there.
+    fn more_to_fail(&self) -> bool {
+        matches!(self.state, State::Absent(_))
+            && !self.out.is_full()
+            && self
+                .sources
+                .iter()
+                .flat_map(|run| &run.lanes)
+                .any(|lane| !lane.records.is_empty())
     }
 
     /// Pushes the pass's record, while the run is recorded: `frames`
@@ -279,7 +324,7 @@ impl AudioLoop {
 
     /// Gives the tap the frames that have played since it was last fed.
     fn feed_tap(&mut self) {
-        let (Some(tap), Some(format)) = (self.tap.as_mut(), self.format) else {
+        let (Some(tap), Some(format)) = (self.tap.as_mut(), self.state.playing()) else {
             return;
         };
         let queue = &mut self.queue;
@@ -309,7 +354,6 @@ impl AudioLoop {
     /// next record is taken.
     fn drain(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
         let generation = self.generation;
-        let current = |format: u64| format == generation;
         let mut index: usize = 0;
         loop {
             let (before, rest) = self.sources.split_at_mut(index);
@@ -345,15 +389,15 @@ impl AudioLoop {
                             utterance,
                             format,
                             block,
-                        } => store.frames(utterance, &block, current(format)),
+                        } => store.frames(utterance, &block, format == generation),
                         Record::Mark { utterance, mark } => store.mark(utterance, mark),
                         Record::Sound { utterance, voice } => {
-                            let current = current(voice.format);
+                            let current = voice.current(generation);
                             store.voice(Some(utterance), voice, current, &mut self.out);
                             self.sent = true;
                         }
                         Record::Play { voice } => {
-                            let current = current(voice.format);
+                            let current = voice.current(generation);
                             store.voice(None, voice, current, &mut self.out);
                             self.sent = true;
                         }
@@ -362,7 +406,7 @@ impl AudioLoop {
                             trace_id,
                             voice,
                         } => {
-                            let current = current(voice.format);
+                            let current = voice.current(generation);
                             store.play_to_end(utterance, trace_id, voice, current, &mut self.out);
                             self.sent = true;
                         }
@@ -448,7 +492,7 @@ impl AudioLoop {
             return;
         }
         // A running device has opened, so has a format.
-        let (Some(reading), Some(format)) = (device.clock_position(), self.format) else {
+        let (Some(reading), Some(format)) = (device.clock_position(), self.state.playing()) else {
             return;
         };
         let rate = f64::from(format.sample_rate.get());
@@ -465,8 +509,10 @@ impl AudioLoop {
     /// least half its room free: a level, so a producer that waits after
     /// this still finds it set.
     fn publish_room(&mut self) {
-        // No source lets go of frames before the device first opens.
-        let Some(format) = self.format else {
+        // Before a device first opens no source has frames to let go of, and
+        // while none can play nobody waits for room: the count is told as one
+        // opens.
+        let Some(format) = self.state.held() else {
             return;
         };
         let capacity = source_capacity(format);
@@ -494,8 +540,8 @@ impl AudioLoop {
     /// complete (zero then
     /// means wait; each record wakes the audio thread).
     fn frames_to_mix(&self, queued: u64) -> u64 {
-        // Nothing is mixed for a device not yet opened.
-        let Some(format) = self.format else {
+        // Nothing is mixed while no stream is open.
+        let Some(format) = self.state.playing() else {
             return 0;
         };
         let room = u64::from(format.buffer_frames.get()).saturating_sub(queued);
@@ -539,8 +585,8 @@ impl AudioLoop {
 
     /// Sums the next `frames` frames of every source into the mix.
     fn mix_sources(&mut self, frames: u64) {
-        // Frames are mixed only for an opened device (`frames_to_mix`).
-        let Some(format) = self.format else {
+        // Frames are mixed only for an open stream (`frames_to_mix`).
+        let Some(format) = self.state.playing() else {
             return;
         };
         let channels = usize::from(format.channels.get());

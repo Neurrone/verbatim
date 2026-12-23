@@ -4,7 +4,8 @@
 use std::ops::ControlFlow;
 use std::sync::mpsc;
 
-use crate::rig::{PCM, WAIT, harness, play, samples, utterance};
+use crate::absent::{failed, missing};
+use crate::rig::{ManualDevice, PCM, WAIT, harness, harness_on, play, samples, utterance};
 
 /// A source may hold 50 frames unplayed (the 10-frame queue and 40 ms
 /// beyond it). A producer that fills it waits on the source's room event,
@@ -107,4 +108,76 @@ fn a_write_waits_while_the_source_is_too_far_ahead_of_playback() {
         .recv_timeout(WAIT)
         .expect("the write finishes once audio has played");
     harness.lane = writer.join().unwrap();
+}
+
+/// What releases a write that waits for the device's first open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Release {
+    Open,
+    NoDevice,
+    Cancel,
+    /// While the open has not returned, so that the audio thread cannot help.
+    CancelWhileOpening,
+    Stop,
+}
+
+/// A write that waits for the device's first open is released by an open, by
+/// there being no device, by a cancel, whatever holds the audio thread, and by
+/// the mixer's stop.
+/// Only with the `faults` feature (`cargo xtask faults`), whose observation
+/// point says when the producer has begun to wait.
+#[test]
+fn a_write_waiting_for_the_first_open_is_released_by_all_that_ends_the_wait() {
+    for release in [
+        Release::Open,
+        Release::NoDevice,
+        Release::Cancel,
+        Release::CancelWhileOpening,
+        Release::Stop,
+    ] {
+        let device = ManualDevice::held_opening();
+        let failures = match release {
+            Release::NoDevice => vec![failed(), missing()],
+            Release::CancelWhileOpening => vec![],
+            Release::Open | Release::Cancel | Release::Stop => vec![failed()],
+        };
+        device.open_failures.lock().unwrap().extend(failures);
+        let mut harness = harness_on(device, None);
+        harness.device.wait_opened(1, "the first open begins");
+        harness.register(1);
+        // The pass that takes the registration sets the room event, which the
+        // write's first wait uses up, so that only its second one lasts.
+        let mut waits = 1;
+        if release != Release::CancelWhileOpening {
+            harness.device.let_open();
+            harness.device.settle();
+            waits = 2;
+        }
+        let mut lane = harness.lane;
+        let (done_tx, done_rx) = mpsc::channel();
+        let writer = std::thread::spawn(move || {
+            let flow = lane.write(utterance(1), PCM, &samples(10, 1_000));
+            done_tx.send(flow).unwrap();
+        });
+        assert!(
+            harness.control.wait_room_waits(waits, WAIT),
+            "{release:?}: the write waits for the device"
+        );
+        assert_eq!(done_rx.try_recv(), Err(mpsc::TryRecvError::Empty));
+        let device = harness.device.clone();
+        match release {
+            Release::Open | Release::NoDevice => device.retry(),
+            Release::Cancel | Release::CancelWhileOpening => harness.control.cancel(),
+            Release::Stop => drop(harness.mixer),
+        }
+        let flow = done_rx.recv_timeout(WAIT);
+        let expected = if release == Release::Open {
+            ControlFlow::Continue(())
+        } else {
+            ControlFlow::Break(())
+        };
+        assert_eq!(flow, Ok(expected), "{release:?}");
+        device.let_open();
+        writer.join().unwrap();
+    }
 }

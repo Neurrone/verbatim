@@ -2,14 +2,13 @@
 
 use std::ops::ControlFlow;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
-use verbatim_audio::{DeviceFormat, DeviceNotice, MixerBuilder, PlaybackEvent, Sound};
+use verbatim_audio::{DeviceFormat, DeviceNotice, MixerBuilder, Published, Refusal};
 use verbatim_model::UtteranceEnding;
 
 use crate::rig::{
-    FORMAT, ManualDevice, PCM, SPOKEN, ended, harness, harness_on, listener, opened, samples,
-    started, utterance,
+    FORMAT, ManualDevice, SPOKEN, WAIT, ended, harness, harness_on, no_device, opened, started,
+    utterance,
 };
 
 /// The device running dry in the middle of an utterance stops it, and once
@@ -110,25 +109,28 @@ fn the_audio_threads_start_runs_on_it_before_its_device_is_made() {
     assert_ne!(*started, here());
 }
 
-/// A failed wait on the device, a defect, stops the mixer as at shutdown
-/// rather than spinning: the utterance not yet heard ends cancelled, a
-/// producer's next write finds the mixer stopped, and the audio thread
-/// waits no more.
+/// A failed wait on the device, a defect, ends the audio thread by a panic,
+/// which in Core has it started again: it waits no more, and the mixer's drop
+/// still ends, the delivery thread with it.
 #[test]
-fn a_failed_device_wait_stops_the_mixer() {
+fn a_mixer_whose_device_wait_failed_still_ends() {
     let mut harness = harness();
-    let trace = harness.speak(1, 10);
+    harness.speak(1, 10);
     harness.device.settle();
     harness.device.fail_wait.store(true, Ordering::SeqCst);
-    harness.device.play(0);
-    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Cancelled));
-    harness.register(2);
-    assert_eq!(harness.write(2, 10), ControlFlow::Break(()));
     let waits = harness.device.waits();
-    drop(harness.mixer);
+    harness.device.play(0);
+    harness.device.wait_failed(waits + 1);
+    let mixer = harness.mixer;
+    let (done, dropped) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        drop(mixer);
+        done.send(()).unwrap();
+    });
+    dropped.recv_timeout(WAIT).expect("the mixer's drop ends");
     assert_eq!(
         harness.device.waits(),
-        waits,
+        waits + 1,
         "no wait after the failed one"
     );
 }
@@ -210,75 +212,10 @@ fn an_utterance_whose_frames_were_converted_for_a_format_the_device_left_fails()
     assert_eq!(harness.device.written(), [0.0_f32; 0]);
 }
 
-#[test]
-fn a_device_that_fails_to_open_is_replaced_by_silence_until_a_notice_and_then_opened() {
-    let device = ManualDevice::default();
-    device.open_failures.store(1, Ordering::SeqCst);
-    let mut harness = harness_on(device, None);
-
-    // Real-time silence plays in the device's place, in its own format, so
-    // an utterance still takes its time and completes.
-    assert_eq!(
-        opened(harness.mixer.format()),
-        DeviceFormat {
-            sample_rate: std::num::NonZeroU32::new(48_000).unwrap(),
-            channels: std::num::NonZeroU16::new(2).unwrap(),
-            buffer_frames: std::num::NonZeroU32::new(1_920).unwrap(),
-        }
-    );
-    // A whole idle pass first, so the waits below begin with an idle one.
-    harness.device.settle();
-    let trace = harness.speak(1, 20);
-    // The silence has no clock to report the start.
-    assert_eq!(
-        harness.next(),
-        PlaybackEvent::Started {
-            utterance: utterance(1),
-            trace_id: trace,
-            clocked: false,
-        }
-    );
-    assert_eq!(harness.next(), ended(1, trace, UtteranceEnding::Completed));
-    harness.nothing_more();
-
-    // While the silence played, the mixer's waits on the device were
-    // capped at the silent device's 10 ms period, so it kept time; idle,
-    // before and after, it waits with no time limit and has not tried the
-    // device again: only a notice ends that wait.
-    {
-        let state = harness.device.state.0.lock().unwrap();
-        assert_eq!(state.opens, 1);
-        let mut limits = state.wait_limits.clone();
-        limits.dedup();
-        assert_eq!(
-            limits,
-            [Duration::MAX, Duration::from_millis(10), Duration::MAX]
-        );
-        assert_eq!(state.written, [0.0_f32; 0]);
-    }
-
-    // A device became available: the mixer opens the device again, in its
-    // format, and plays through it.
-    harness.device.notices.notify(DeviceNotice::Available);
-    harness
-        .device
-        .wait_opened(2, "the device is opened again on the notice");
-    harness.device.settle();
-    assert_eq!(opened(harness.mixer.format()), FORMAT);
-    let trace = harness.speak(2, 10);
-    harness.play(1);
-    assert_eq!(harness.next(), started(2, trace));
-    harness.play(9);
-    assert_eq!(harness.next(), ended(2, trace, UtteranceEnding::Completed));
-    harness.nothing_more();
-    assert_eq!(harness.device.written(), [SPOKEN; 10]);
-    assert_eq!(harness.device.state.0.lock().unwrap().opens, 2);
-}
-
 /// A device that opens in a format larger than the mixer reserves for is
-/// refused and silence plays in its place, until a device's properties
-/// change, as changing its format in place raises: the device is opened
-/// again and speech plays through it.
+/// refused, and speech fails, until a device's properties change, as changing
+/// its format in place raises: the device is opened again and speech plays
+/// through it.
 #[test]
 fn a_device_refused_for_its_format_is_opened_again_when_its_properties_change() {
     let device = ManualDevice::default();
@@ -288,17 +225,17 @@ fn a_device_refused_for_its_format_is_opened_again_when_its_properties_change() 
         buffer_frames: std::num::NonZeroU32::new(76_800).unwrap(),
     });
     let mut harness = harness_on(device, None);
-    assert_eq!(
-        opened(harness.mixer.format()),
-        DeviceFormat {
-            sample_rate: std::num::NonZeroU32::new(48_000).unwrap(),
-            channels: std::num::NonZeroU16::new(2).unwrap(),
-            buffer_frames: std::num::NonZeroU32::new(1_920).unwrap(),
-        },
-        "silence plays in the refused device's place"
-    );
-    *harness.device.reopened_format.lock().unwrap() = None;
     harness.device.settle();
+    assert_eq!(harness.mixer.format(), Published::Absent);
+    assert_eq!(
+        *harness.device.refusals.lock().unwrap(),
+        [Refusal::Format],
+        "the device is told why"
+    );
+    let trace = harness.register(9);
+    assert_eq!(harness.write(9, 10), ControlFlow::Break(()));
+    assert_eq!(harness.next(), ended(9, trace, no_device()));
+    *harness.device.reopened_format.lock().unwrap() = None;
     harness.device.notices.notify(DeviceNotice::PropertyChanged);
     harness
         .device
@@ -339,23 +276,5 @@ fn a_device_reopened_between_polls_is_not_given_again_what_it_played() {
         harness.device.written().len(),
         16,
         "only the six frames not played are written again"
-    );
-}
-
-/// A sound played on a lane before any device has opened says so, rather
-/// than failing as a conversion to a format of no rate.
-#[test]
-fn a_sound_played_before_any_device_opens_says_none_has() {
-    let device = ManualDevice::default();
-    let made = device.clone();
-    let mut builder = MixerBuilder::new(Box::new(device), move || Box::new(made));
-    let (listener, _events) = listener();
-    let source = builder.source(listener).expect("a source");
-    let mut lane = builder.lane(source);
-    let sound = Sound::from_pcm(PCM, samples(16, 1)).expect("a usable sound");
-    let error = lane.play(&sound, 1.0).expect_err("no device has opened");
-    assert_eq!(
-        error.to_string(),
-        "audio device error: no audio device has opened yet"
     );
 }

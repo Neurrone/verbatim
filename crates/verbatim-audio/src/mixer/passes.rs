@@ -1,6 +1,6 @@
 //! The audio thread's records for a run's recording:
 //! each pass that wrote frames
-//! or found an underrun, and each opening of the device. The audio thread
+//! or found an underrun, and each change of the device's state. The audio thread
 //! may neither wait, nor allocate, nor take a lock, and its outbound ring is
 //! not to be shared, so with recording on it pushes these into a ring of
 //! their own, which the delivery thread drains each time it wakes for its
@@ -24,7 +24,8 @@ use verbatim_log::{self as log, Category};
 use verbatim_recording::line::{Pass, Recorded};
 use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
-use crate::{DeviceFormat, Signal};
+use super::state::Change;
+use crate::Signal;
 
 /// How many records the ring holds. While one utterance with no mark plays,
 /// nothing wakes the delivery thread, so they are all the ring takes: the
@@ -36,36 +37,8 @@ const RECORDS: usize = 8192;
 pub(crate) enum AudioRecord {
     /// A pass that wrote frames or found an underrun.
     Pass(PassRecord),
-    /// The device was opened, or silence in its place.
-    Opened {
-        /// The format it renders.
-        format: DeviceFormat,
-        /// What was opened.
-        how: OpenedAs,
-    },
-}
-
-/// What an opening of the device gave.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OpenedAs {
-    /// The device, in a format the mixer plays.
-    Device,
-    /// Real-time silence: the device's format was larger than the mixer
-    /// reserves for.
-    TooLarge,
-    /// Real-time silence: the device could not be opened.
-    Failed,
-}
-
-impl OpenedAs {
-    /// Its name in the `device` line.
-    const fn name(self) -> &'static str {
-        match self {
-            Self::Device => "device",
-            Self::TooLarge => "silence, the format too large",
-            Self::Failed => "silence, the device failed",
-        }
-    }
+    /// The device's state changed, at a time.
+    Device(Instant, Change),
 }
 
 /// One pass, as the audio thread read and decided it.
@@ -152,9 +125,9 @@ impl Passes {
         self.push(n, AudioRecord::Pass(pass));
     }
 
-    /// Pushes the device's opening.
-    pub(crate) fn opened(&mut self, format: DeviceFormat, how: OpenedAs) {
-        self.push(self.next, AudioRecord::Opened { format, how });
+    /// Pushes a change of the device's state, at `at`.
+    pub(crate) fn device(&mut self, at: Instant, change: Change) {
+        self.push(self.next, AudioRecord::Device(at, change));
     }
 
     fn push(&mut self, n: u64, record: AudioRecord) {
@@ -245,17 +218,10 @@ impl PassWriter {
                     }))
                 });
             }
-            AudioRecord::Opened { format, how } => self.lines.observe(|| {
-                Recorded::of(
-                    "open",
-                    &json!({
-                        "opened": how.name(),
-                        "rate": format.sample_rate,
-                        "channels": format.channels,
-                        "buffer": format.buffer_frames,
-                    }),
-                )
-                .map(Observed::Device)
+            AudioRecord::Device(at, change) => self.lines.observe(|| {
+                let (what, state) = change.recorded();
+                let at = (self.clock)(at);
+                Recorded::of(what, &json!({"at": at, "state": state})).map(Observed::Device)
             }),
         }
     }

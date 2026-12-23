@@ -25,8 +25,8 @@ mod writing;
 
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 
+use super::records::{Unplayable, VoiceSound};
 use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
 use crate::numbers::count_u64;
@@ -66,7 +66,7 @@ pub(crate) struct Pending {
     kind: Kind,
 }
 
-enum Kind {
+pub(crate) enum Kind {
     /// Fires when the frame at the position has played.
     Start,
     /// Fires when every frame before the position has played.
@@ -75,10 +75,10 @@ enum Kind {
     End,
     /// Fires at once: an ending a cancel, a failure or a sound's end made.
     Ended(UtteranceEnding),
-    /// Fires at once: the utterance failed because its frames were
-    /// converted for a device format no longer in use. The delivery thread
-    /// writes the reason, so the audio thread allocates nothing for it.
-    FormatChanged,
+    /// Fires at once: the utterance failed for want of a device to play it
+    /// on. The delivery thread writes the reason, so the audio thread
+    /// allocates nothing for it.
+    Unplayable(Unplayable),
 }
 
 /// One utterance registered and not yet ended.
@@ -114,8 +114,9 @@ struct Voice {
     ends: bool,
     /// The source position it starts at.
     trigger: u64,
-    /// Interleaved device-format frames.
-    frames: Arc<[f32]>,
+    /// Interleaved device-format frames, or, until the device has opened, the
+    /// sound as recorded, which only waits.
+    sound: VoiceSound,
     gain: f32,
     state: VoiceState,
 }
@@ -221,9 +222,12 @@ impl SourceState {
     }
 }
 
-/// A voice's length in frames of `channels` channels.
-fn voice_len(voice: &Voice, channels: usize) -> u64 {
-    voice_len_of(voice.frames.len(), channels)
+/// A voice's length in frames of `channels` channels, once it is converted.
+fn voice_len(voice: &Voice, channels: usize) -> Option<u64> {
+    match &voice.sound {
+        VoiceSound::Converted { frames, .. } => Some(voice_len_of(frames.len(), channels)),
+        VoiceSound::Recorded(_) => None,
+    }
 }
 
 /// The frames in `samples` samples of `channels` channels.

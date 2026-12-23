@@ -11,7 +11,22 @@
 //! outbound ring to a delivery thread, which runs the playback listeners,
 //! logs, and frees what the audio thread is done with. The audio thread
 //! takes no lock, waits only on the device, and allocates and frees nothing
-//! once the device is open.
+//! but where the device opens or fails.
+//!
+//! The device. Its state is one value the audio thread owns, `state::State`:
+//! opening, playing or absent. While it is opening, before the first open and
+//! after a loss, everything waits: a producer with audio to write, a sound,
+//! kept as recorded until there is a format to convert it to, and what the
+//! sources held of the lost stream, which goes on where it stopped if the
+//! device comes back in its format. That lasts until an open succeeds, the
+//! system has no device, or the retry of a failed open fails too. Then nothing
+//! can play: everything held ends as failed, with no mark reached, so that
+//! nothing seems heard that was not, and so does everything that comes, until a
+//! notice or a retry opens a device ([`DeviceNotices`](crate::DeviceNotices)).
+//! Silence never stands for the device. A device that opens and then fails
+//! before it has played a frame counts as an open that failed, so it is never
+//! opened again at once, over and over. No thread but the audio thread waits
+//! for an open: the mixer starts at once.
 //!
 //! Wakes are plain events. A producer sets the audio thread's wake event
 //! after every push, and the speech queue thread after every cancel and
@@ -24,6 +39,13 @@
 //! a pass that sent it anything, and the delivery thread wakes the audio
 //! thread after draining a full ring.
 //!
+//! A failed wait, the audio thread's on the device or the delivery thread's,
+//! which only an event handle that is not live causes, would leave Verbatim
+//! silent, so it panics, which has Core started again
+//! (`docs/design/containment.md`, 1.5). A driver may hold a call into the
+//! device, and the audio thread with it; each call is timed, and one that
+//! stalls is logged (`timed.rs`).
+//!
 //! Ordering. The speech queue thread raises a source's cancel generation
 //! before it cancels the job's token, and every utterance is registered
 //! under the generation current when it was handed on; a pass drains every
@@ -35,7 +57,8 @@
 //! Endings. Every utterance a lane registers ends exactly once with a
 //! [`PlaybackEvent::Ended`]: completed when the device has played its last
 //! frame, cancelled by a raised generation or at shutdown, or failed by
-//! [`SpeechLane::fail`] or by the device changing format under it.
+//! [`SpeechLane::fail`], by the device changing format under it, or for want of
+//! any device that can play.
 //!
 //! Sounds. A source also mixes sounds over
 //! its own audio, each a *voice*: one placed in an utterance
@@ -57,9 +80,10 @@ mod recover;
 mod room_waits;
 mod run;
 mod speech_lane;
+mod state;
 mod store;
+mod timed;
 
-pub(crate) use passes::OpenedAs;
 pub use passes::PassRecorder;
 
 use std::num::{NonZeroU16, NonZeroU32};
@@ -95,12 +119,6 @@ const SOUND_RECORDS: usize = 256;
 
 /// Records the outbound ring holds.
 const OUTBOUND: usize = 1_024;
-
-/// Why an utterance fails when the device comes back in another sample
-/// rate or channel count.
-const FORMAT_CHANGED: &str = "the audio device changed format";
-/// Why a sound or an utterance cannot play before any device has opened.
-const NO_DEVICE_YET: &str = "no audio device has opened yet";
 
 /// Something the mixer reports about one utterance.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -175,7 +193,8 @@ pub(crate) struct Shared {
     /// Ends the audio thread's wait on the device.
     waker: Waker,
     shutdown: AtomicBool,
-    /// The format generation, sample rate and channels ([`pack_format`]).
+    /// What [`Published`] says: the format generation, sample rate and channels
+    /// ([`pack_format`]), 0 until a device first opens, or [`PUBLISHED_ABSENT`].
     format: AtomicU64,
     /// The device's buffer, in frames.
     buffer_frames: AtomicU32,
@@ -241,13 +260,21 @@ pub(crate) fn source_capacity(format: DeviceFormat) -> u64 {
     ))
 }
 
+/// The published word while nothing can play: a rate, and no channels, as no
+/// format has.
+const PUBLISHED_ABSENT: u64 = 1;
+
 /// The device format the mixer renders in, as the audio thread published
 /// it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Published {
-    /// No device has opened yet: nothing is published.
-    Closed,
-    /// A device opened in `format`, its format generation `generation`.
+    /// No device has opened yet, and one may soon.
+    Opening,
+    /// No device can play.
+    Absent,
+    /// A device opened in `format`, its format generation `generation`; it may
+    /// have been lost since, while another is opened, which goes on in the same
+    /// format if it can.
     Open {
         /// The format generation.
         generation: u64,
@@ -257,11 +284,13 @@ pub enum Published {
 }
 
 impl Shared {
-    /// The published format generation and device format: closed until
-    /// the audio thread first publishes one, which always has a rate and
-    /// channels.
+    /// The published format generation and device format, which always has a
+    /// rate and channels, or why there is none.
     fn format(&self) -> Published {
         let packed = self.format.load(Ordering::Acquire);
+        if packed == PUBLISHED_ABSENT {
+            return Published::Absent;
+        }
         let [r0, r1, r2, r3, c0, c1, ..] = packed.to_le_bytes();
         // The packed word is 0 until the first open publishes a format,
         // whose rate, channels and buffer are never 0.
@@ -270,7 +299,7 @@ impl Shared {
             NonZeroU16::new(u16::from_le_bytes([c0, c1])),
             NonZeroU32::new(self.buffer_frames.load(Ordering::Acquire)),
         ) else {
-            return Published::Closed;
+            return Published::Opening;
         };
         let format = DeviceFormat {
             sample_rate,
@@ -298,6 +327,8 @@ pub struct SourceKey(usize);
 /// it has delivered every report.
 pub struct Mixer {
     shared: Arc<Shared>,
+    /// The delivery thread's event.
+    delivery_wake: Arc<dyn Signal>,
     audio: Option<JoinHandle<()>>,
     delivery: Option<JoinHandle<()>>,
 }
@@ -324,6 +355,10 @@ impl Drop for Mixer {
         if let Some(thread) = self.audio.take() {
             let _ = thread.join();
         }
+        // The audio thread's ends of the delivery thread's rings have gone with
+        // it, even by a panic: the delivery thread, woken, finds them abandoned
+        // and ends.
+        self.delivery_wake.set();
         if let Some(thread) = self.delivery.take() {
             let _ = thread.join();
         }
@@ -332,7 +367,7 @@ impl Drop for Mixer {
 
 /// The control of one source's cancel generation and pause, for the
 /// speech queue thread. Neither waits for the audio thread: each is one
-/// atomic store and a wake, and the audio thread carries it out at its
+/// atomic store and a wake or two, and the audio thread carries it out at its
 /// next pass, discarding the device's queue.
 #[derive(Clone)]
 pub struct SourceControl {
@@ -357,6 +392,9 @@ impl SourceControl {
     pub fn cancel(&self) {
         self.source.cancel_generation.fetch_add(1, Ordering::AcqRel);
         (self.shared.waker)();
+        // A producer waiting to write what this cancels stops now, whatever the
+        // audio thread is held by, such as an open that has not returned.
+        self.source.room.set();
     }
 
     /// Holds the source's audio where it is, or lets it go on. What the

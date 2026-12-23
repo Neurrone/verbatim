@@ -13,13 +13,16 @@
 //! the failure. A device that opened in a format the mixer refused is
 //! opened again when a device arrives or a device's properties change, as
 //! changing its format in place raises only property changes.
+//!
+//! What the last open came to is kept here for that alone. Whether a device can
+//! play is the mixer's state (`mixer/state.rs`), which an open's answer decides.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use verbatim_recording::recorder::{Carrier, Recorder, SpeechLines as _, carrier};
 
-use crate::Waker;
+use crate::{OpenOn, Waker};
 
 /// A notification from the system about its output devices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,8 +54,7 @@ struct Inner {
     default_changed: AtomicBool,
     available: AtomicBool,
     property_changed: AtomicBool,
-    /// How the last open ended: the one record of whether silence plays in
-    /// the device's place, and of what then asks for a reopen.
+    /// How the last open ended: what then asks for a reopen.
     outcome: Mutex<Outcome>,
     waker: Waker,
     /// What writes each notice to the process's recording.
@@ -64,7 +66,8 @@ struct Inner {
 enum Outcome {
     /// It succeeded, or one is under way.
     Open,
-    /// It failed: an arrival asks for another, and so does `retry_at`, for
+    /// It failed, or gave a stream that failed before it had played: an arrival
+    /// asks for another, and so does `retry_at`, for
     /// a failure the system sends no notification for.
     Failed { retry_at: Option<Instant> },
     /// It succeeded in a format the mixer refused: an arrival or a
@@ -153,37 +156,24 @@ impl DeviceNotices {
         self.set_outcome(Outcome::Refused);
     }
 
-    /// Whether the last open failed, or was refused for its format, since
-    /// the open now under way or the last one began: the one record of it,
-    /// which the device answers [`open_failed`] from.
-    ///
-    /// [`open_failed`]: crate::AudioDevice::open_failed
+    /// Whether the device should be opened again, and on what: the last open
+    /// failed and its retry deadline has passed, which is the retry whatever
+    /// else happened meanwhile; or the default device changed; or the last open
+    /// failed and since then a device became available; or it was refused and
+    /// since then a device became available or changed its properties.
     #[must_use]
-    pub fn open_failed(&self) -> bool {
-        self.outcome() != Outcome::Open
-    }
-
-    /// Whether the device should be opened again: the default device
-    /// changed; or the last open failed and since then a device became
-    /// available or its retry deadline passed; or it was refused and since
-    /// then a device became available or changed its properties.
-    #[must_use]
-    pub fn needs_reopen(&self) -> bool {
+    pub fn needs_reopen(&self) -> Option<OpenOn> {
         let inner = &*self.inner;
-        if inner.default_changed.load(Ordering::SeqCst) {
-            return true;
-        }
-        match self.outcome() {
+        let available = || inner.available.load(Ordering::SeqCst);
+        let evidence = match self.outcome() {
+            Outcome::Failed { retry_at: Some(at) } if Instant::now() >= at => {
+                return Some(OpenOn::Retry);
+            }
             Outcome::Open => false,
-            Outcome::Failed { retry_at } => {
-                inner.available.load(Ordering::SeqCst)
-                    || retry_at.is_some_and(|at| Instant::now() >= at)
-            }
-            Outcome::Refused => {
-                inner.available.load(Ordering::SeqCst)
-                    || inner.property_changed.load(Ordering::SeqCst)
-            }
-        }
+            Outcome::Failed { .. } => available(),
+            Outcome::Refused => available() || inner.property_changed.load(Ordering::SeqCst),
+        };
+        (evidence || inner.default_changed.load(Ordering::SeqCst)).then_some(OpenOn::Evidence)
     }
 
     /// `timeout`, shortened so that a wait ends by the retry deadline of a
@@ -239,15 +229,15 @@ mod tests {
         let (notices, wakes) = notices();
         notices.opening();
         notices.failed(None);
-        assert!(!notices.needs_reopen());
+        assert_eq!(notices.needs_reopen(), None);
         assert_eq!(notices.wait_limit(Duration::MAX), Duration::MAX);
 
         notices.notify(DeviceNotice::Available);
-        assert!(notices.needs_reopen());
+        assert_eq!(notices.needs_reopen(), Some(OpenOn::Evidence));
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
 
         notices.opening();
-        assert!(!notices.needs_reopen());
+        assert_eq!(notices.needs_reopen(), None);
     }
 
     #[test]
@@ -257,11 +247,11 @@ mod tests {
         notices.opened();
 
         notices.notify(DeviceNotice::Available);
-        assert!(!notices.needs_reopen());
+        assert_eq!(notices.needs_reopen(), None);
         assert_eq!(wakes.load(Ordering::SeqCst), 1, "every notice wakes");
 
         notices.notify(DeviceNotice::DefaultChanged);
-        assert!(notices.needs_reopen());
+        assert_eq!(notices.needs_reopen(), Some(OpenOn::Evidence));
         assert_eq!(wakes.load(Ordering::SeqCst), 2);
     }
 
@@ -272,7 +262,7 @@ mod tests {
         notices.notify(DeviceNotice::Available);
         assert_eq!(wakes.load(Ordering::SeqCst), 1, "every notice wakes");
         notices.failed(None);
-        assert!(notices.needs_reopen());
+        assert_eq!(notices.needs_reopen(), Some(OpenOn::Evidence));
     }
 
     #[test]
@@ -280,7 +270,13 @@ mod tests {
         let (notices, _wakes) = notices();
         notices.opening();
         notices.failed(Some(Duration::ZERO));
-        assert!(notices.needs_reopen());
+        assert_eq!(notices.needs_reopen(), Some(OpenOn::Retry));
+        notices.notify(DeviceNotice::Available);
+        assert_eq!(
+            notices.needs_reopen(),
+            Some(OpenOn::Retry),
+            "due, it is the retry whatever else came"
+        );
         assert_eq!(notices.wait_limit(Duration::MAX), Duration::ZERO);
 
         notices.opening();
@@ -298,30 +294,30 @@ mod tests {
         notices.opening();
         notices.opened();
         notices.notify(DeviceNotice::PropertyChanged);
-        assert!(!notices.needs_reopen(), "an open device");
+        assert_eq!(notices.needs_reopen(), None, "an open device");
 
         notices.opening();
         notices.failed(None);
         notices.notify(DeviceNotice::PropertyChanged);
-        assert!(!notices.needs_reopen(), "a failure of another kind");
+        assert_eq!(notices.needs_reopen(), None, "a failure of another kind");
 
         notices.opening();
         notices.refused();
-        assert!(notices.open_failed());
-        assert!(!notices.needs_reopen());
+        assert_eq!(notices.needs_reopen(), None);
         assert_eq!(
             notices.wait_limit(Duration::MAX),
             Duration::MAX,
             "no deadline"
         );
         notices.notify(DeviceNotice::PropertyChanged);
-        assert!(notices.needs_reopen());
+        assert_eq!(notices.needs_reopen(), Some(OpenOn::Evidence));
         assert_eq!(wakes.load(Ordering::SeqCst), 3, "every notice wakes");
 
         notices.opening();
         notices.refused();
-        assert!(
-            !notices.needs_reopen(),
+        assert_eq!(
+            notices.needs_reopen(),
+            None,
             "the notice was answered by one open"
         );
     }
@@ -331,7 +327,7 @@ mod tests {
         let (notices, _wakes) = notices();
         notices.opening();
         notices.failed(Some(Duration::MAX));
-        assert!(!notices.needs_reopen());
+        assert_eq!(notices.needs_reopen(), None);
         assert_eq!(notices.wait_limit(Duration::MAX), Duration::MAX);
     }
 }

@@ -12,16 +12,18 @@
 //! delivery thread of its own.
 //!
 //! The WASAPI device lives in `verbatim-audio-wasapi`, so nothing here
-//! depends on Windows. [`SilentDevice`] plays at real-time speed without a
-//! sound card, for machines that have none and for test audio, and the mixer
-//! plays through one in the real device's place while that cannot be
-//! opened, until [`DeviceNotices`] report that an open could now succeed.
+//! depends on Windows. While no device can play, what is spoken and played
+//! fails, until [`DeviceNotices`] report that an open could now succeed.
+//! [`SilentDevice`] plays at real-time speed without a sound card, for test
+//! audio, which chooses it; it never stands for a real device.
 //!
 //! Tier: vocabulary. The audio thread is the mixer's, and its delivery thread reports playback events; each thread that plays on a source has a lane of its own. Start reading at `mixer`, then `device.rs`.
 //!
-//! - The audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes.
+//! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. Only where the device opens or fails, on the recovery path, does that thread convert the sounds that waited for the device, and allocate.
 //! - Everything audible, speech and sounds alike, goes through the one mixer, so each utterance and index mark is reported as heard whichever synthesizer made it.
-//! - A device that fails to open is replaced by real-time silence until a notice says an open could succeed, so playback events still arrive.
+//! - Nothing is ever told as heard that was not: while a device opens speech and sounds wait, and once none can play they end as failed, with no mark reached, until a notice or a retry opens one (`mixer`, "The device").
+//! - Only the audio thread waits for the device, and nothing waits for the audio thread without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. A producer that waits to write is released by an open, by there being no device, by a cancel and by the mixer's stop.
+//! - A failed wait of the audio thread's or the delivery thread's panics, which has Core started again. A call into the device that takes over 50 ms is logged.
 //! - What is played is recorded to a file by a tap that a [`SoundRecorder`] turns on and off while the audio thread runs, for a recording's video. Off, it costs the audio thread an atomic load or two a pass; the file is opened, written and closed on a thread of its own.
 //! - `PcmFormat` refuses a zero sample rate or channel count where it is parsed, so no later code checks either.
 
@@ -46,7 +48,6 @@
 )]
 
 mod convert;
-mod fallback;
 mod mixer;
 mod notices;
 mod numbers;
@@ -130,6 +131,41 @@ impl DeviceFormat {
     }
 }
 
+/// Why an open gave no stream.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OpenError {
+    /// The system has no output device, which an open tried again soon would
+    /// find too.
+    NoDevice(String),
+    /// Anything else, which may clear by itself.
+    Failed(String),
+}
+
+impl From<AudioError> for OpenError {
+    fn from(error: AudioError) -> Self {
+        Self::Failed(error.to_string())
+    }
+}
+
+/// What an open of the device is tried on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenOn {
+    /// Something that says it could succeed: the mixer's start, a loss of the
+    /// stream, or a notification from the system.
+    Evidence,
+    /// The deadline of an open that failed, with nothing to say it could.
+    Retry,
+}
+
+/// Why the mixer lets go of a stream that opened.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Its format is larger than the mixer reserves for.
+    Format,
+    /// It failed before it had played a frame.
+    Stream,
+}
+
 /// Error from audio output.
 #[derive(Debug)]
 pub enum AudioError {
@@ -186,8 +222,8 @@ pub trait Signal: Send + Sync {
     /// # Errors
     ///
     /// [`AudioError::Device`] when the wait fails, which only a handle
-    /// that is not a live event's does: a defect, which ends the waiting
-    /// thread's work rather than letting it spin.
+    /// that is not a live event's does: a defect, which the waiting thread
+    /// answers by a panic or by ending its work, never by waiting again.
     fn wait(&self) -> Result<(), AudioError>;
 }
 
@@ -253,23 +289,17 @@ pub trait AudioDevice {
     ///
     /// # Errors
     ///
-    /// Returns [`AudioError::Device`] when no usable device can be opened.
-    /// The mixer then plays real-time silence in the device's place and
-    /// calls `open` again only once [`needs_reopen`](Self::needs_reopen)
-    /// asks, so a device that fails to open must ask when there is evidence
-    /// an open could succeed ([`DeviceNotices`]).
-    fn open(&mut self) -> Result<DeviceFormat, AudioError>;
+    /// Why no device opened. The mixer calls `open` again only once
+    /// [`needs_reopen`](Self::needs_reopen) asks, so a device that fails to
+    /// open must ask when there is evidence an open could succeed, and at a
+    /// deadline for a failure whose end the system does not tell
+    /// ([`DeviceNotices`]).
+    fn open(&mut self) -> Result<DeviceFormat, OpenError>;
 
-    /// The mixer cannot play the format the device just opened in: the
-    /// device stops, and counts this as an open that failed, asking to be
-    /// reopened on the same evidence as any other failed open.
-    fn refuse(&mut self);
-
-    /// Whether the device's last open failed or was
-    /// [refused](Self::refuse), so that real-time silence plays in its
-    /// place. The device is this fact's one owner, since it also decides
-    /// from it what asks for a reopen ([`DeviceNotices`]).
-    fn open_failed(&self) -> bool;
+    /// The mixer lets go of the stream the device last opened, for `refusal`:
+    /// the device stops, closes it, and counts this as an open that failed,
+    /// asking to be reopened as it does then.
+    fn refuse(&mut self, refusal: Refusal);
 
     /// Frames written but not yet played.
     ///
@@ -301,18 +331,18 @@ pub trait AudioDevice {
     /// # Errors
     ///
     /// [`AudioError::Device`] when the wait itself fails, which only a
-    /// handle that is not a live event's does: a defect, on which the
-    /// mixer stops as at shutdown rather than spin.
+    /// handle that is not a live event's does: a defect, on which the audio
+    /// thread panics, so that Core is started again.
     fn wait(&mut self, timeout: Duration) -> Result<(), AudioError>;
 
-    /// Whether the device asks to be reopened, for example because the
+    /// Whether the device asks to be reopened, and on what, for example because the
     /// system's default output device changed, or because a device became
     /// available after an open failed. A device ends any
     /// [`wait`](Self::wait) once it asks, by its waker or by a deadline of
     /// its own, since the mixer waits idle with no time limit; the mixer
-    /// waits on the device's `wait` even while silence plays in its place.
-    fn needs_reopen(&self) -> bool {
-        false
+    /// waits on the device's `wait` even while no stream is open.
+    fn needs_reopen(&self) -> Option<OpenOn> {
+        None
     }
 
     /// Where the device's own clock has got to, while it plays, for a

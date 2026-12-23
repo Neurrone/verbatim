@@ -1,11 +1,10 @@
 //! Making a mixer: its sources, its lanes, and the threads it starts.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
 use rtrb::{Producer, RingBuffer};
-use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::Recorder;
 
 use super::lane::Lane;
@@ -13,14 +12,16 @@ use super::lane::Lane;
 use super::room_waits;
 use super::run::{AudioLoop, Device, LaneIn, Pass, Queue, SourceRun};
 use super::speech_lane::SpeechLane;
+use super::state::State;
 use super::store::SourceState;
+use super::timed::{REPORTS, Timed};
 use super::{
     AudioTap, Mixer, OUTBOUND, PassRecorder, PlaybackListener, SOUND_RECORDS, SPEECH_RECORDS,
     Shared, SourceControl, SourceKey, SourceShared, delivery, passes, records, recover,
 };
-use crate::fallback::Fallback;
 use crate::{
-    AudioDevice, AudioError, DeviceEvents, Signal, SilentDevice, SilentWake, SoundRecorder, wav,
+    AudioDevice, AudioError, DeviceEvents, OpenOn, Signal, SilentDevice, SilentWake, SoundRecorder,
+    wav,
 };
 
 /// Builds the mixer: its sources, each thread's lane and the speech queue
@@ -82,7 +83,7 @@ impl MixerBuilder {
     }
 
     /// Records each pass that writes frames or finds an underrun, and each
-    /// opening of the device, through `recorder`, placing each pass's time
+    /// change of the device's state, through `recorder`, placing each pass's time
     /// on the run's clock with `clock`. What it gives has the passes so far
     /// written. A recorder that is off records nothing, and no ring is made.
     ///
@@ -102,7 +103,8 @@ impl MixerBuilder {
         }))
     }
 
-    /// A mixer that plays real-time silence ([`SilentDevice`]).
+    /// A mixer that plays real-time silence ([`SilentDevice`]), for a test that
+    /// chooses it: no other mixer ever plays it.
     #[must_use]
     pub fn silent() -> Self {
         let wake = SilentWake::default();
@@ -235,10 +237,9 @@ impl MixerBuilder {
         self.on_delivery_thread = Some(start);
     }
 
-    /// Starts the audio thread and the delivery thread, and opens the
-    /// device on the audio thread. When the device cannot be opened, the
-    /// mixer plays real-time silence in its place until it asks to be
-    /// reopened ([`AudioDevice::open`]).
+    /// Starts the audio thread and the delivery thread, and returns: the audio
+    /// thread opens the device, and what is spoken and played meanwhile waits
+    /// for it, or fails once none can play.
     ///
     /// # Errors
     ///
@@ -259,6 +260,7 @@ impl MixerBuilder {
             None => (None, None, events.signal()?),
         };
         let (out, ring) = RingBuffer::new(OUTBOUND);
+        let (reports, reported) = RingBuffer::new(REPORTS);
         let listeners: Vec<PlaybackListener> = sources
             .iter()
             .map(|source| Arc::clone(&source.listener))
@@ -274,43 +276,39 @@ impl MixerBuilder {
                     if let Some(start) = on_delivery_thread {
                         start();
                     }
-                    delivery::run(ring, &listeners, delivery.as_ref(), &waker, writer);
+                    delivery::run(
+                        (ring, reported),
+                        &listeners,
+                        delivery.as_ref(),
+                        &waker,
+                        writer,
+                    );
                 })
                 .map_err(|error| AudioError::Device(format!("start delivery thread: {error}")))?
         };
-        let (opened_tx, opened_rx) = mpsc::channel();
-        let audio_thread = std::thread::Builder::new()
-            .name("verbatim-audio".to_owned())
-            .spawn(move || {
-                if let Some(start) = on_audio_thread {
-                    start();
-                }
-                let mut audio = audio;
-                let mut device = Fallback::new(make());
-                recover::open(&mut audio, &mut device);
-                let _ = opened_tx.send(());
-                audio_thread(audio, &mut device);
-                // The outbound ring's producer has gone with the loop: the
-                // delivery thread, woken, finds it abandoned and ends.
-                delivery.set();
-            });
+        let audio_thread = {
+            let delivery = Arc::clone(&delivery);
+            std::thread::Builder::new()
+                .name("verbatim-audio".to_owned())
+                .spawn(move || {
+                    if let Some(start) = on_audio_thread {
+                        start();
+                    }
+                    audio_thread(audio, &mut Timed::new(make(), reports, delivery));
+                })
+        };
         let audio_thread = match audio_thread {
             Ok(thread) => thread,
             Err(error) => {
                 shared.shutdown.store(true, Ordering::Release);
+                delivery.set();
                 let _ = delivery_thread.join();
                 return Err(AudioError::Device(format!("start audio thread: {error}")));
             }
         };
-        if opened_rx.recv().is_err() {
-            let _ = audio_thread.join();
-            let _ = delivery_thread.join();
-            return Err(AudioError::Device(
-                "audio thread exited while opening".to_owned(),
-            ));
-        }
         Ok(Mixer {
             shared,
+            delivery_wake: delivery,
             audio: Some(audio_thread),
             delivery: Some(delivery_thread),
         })
@@ -339,7 +337,7 @@ pub(super) fn audio_loop(
             .collect(),
         out,
         delivery: Arc::clone(delivery),
-        format: None,
+        state: State::Opening { held: None },
         generation: 0,
         queue: Queue {
             device: Device::Stopped { ran_dry: false },
@@ -357,27 +355,81 @@ pub(super) fn audio_loop(
     }
 }
 
-/// The audio thread: passes, each followed by a wait on the device, the
-/// recovery path when the device fails, and shutdown. A failed wait, which
-/// only an event handle that is not live causes, is logged as a defect and
-/// stops the mixer as at shutdown, rather than spinning.
-fn audio_thread(mut audio: AudioLoop, device: &mut Fallback) {
+/// The audio thread: the device's first open, then passes, each followed by a
+/// wait on the device or a step of the recovery path, and shutdown.
+fn audio_thread(mut audio: AudioLoop, device: &mut Timed) {
+    recover::open(&mut audio, device, OpenOn::Evidence);
     loop {
         match audio.pass(device) {
-            Pass::Wait(timeout) => {
-                if let Err(error) = device.wait(timeout) {
-                    log::defect!(Category::Audio, %error,
-                        "the audio thread's wait failed; the mixer stops");
-                    audio.shared.shutdown.store(true, Ordering::Release);
-                    recover::shut_down(&mut audio, device);
-                    return;
-                }
-            }
-            Pass::Recover(error) => recover::recover(&mut audio, device, error),
+            Pass::Wait(timeout) => recover::wait(device, timeout),
+            Pass::Failed(error) => recover::failed(&mut audio, device, &error),
+            Pass::Reopen(on) => recover::reopen(&mut audio, device, on),
+            Pass::Convert => recover::convert(&mut audio),
             Pass::Shutdown => {
                 recover::shut_down(&mut audio, device);
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ClockReading, DeviceFormat, OpenError, Refusal, SilentDevice, SilentWake};
+    use std::time::Duration;
+
+    /// A silent device whose wait fails.
+    struct Dead(SilentDevice);
+
+    impl AudioDevice for Dead {
+        fn open(&mut self) -> Result<DeviceFormat, OpenError> {
+            self.0.open()
+        }
+        fn refuse(&mut self, refusal: Refusal) {
+            self.0.refuse(refusal);
+        }
+        fn queued_frames(&mut self) -> Result<u32, AudioError> {
+            self.0.queued_frames()
+        }
+        fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
+            self.0.write(samples)
+        }
+        fn start(&mut self) -> Result<(), AudioError> {
+            self.0.start()
+        }
+        fn stop(&mut self) {
+            self.0.stop();
+        }
+        fn wait(&mut self, _: Duration) -> Result<(), AudioError> {
+            Err(AudioError::Device("no live event".to_owned()))
+        }
+        fn clock_position(&mut self) -> Option<ClockReading> {
+            None
+        }
+    }
+
+    /// A failed wait on the device panics on the audio thread, so that Core is
+    /// started again.
+    #[test]
+    #[should_panic(expected = "the audio thread's wait failed")]
+    fn a_failed_audio_wait_panics() {
+        let events = SilentWake::default();
+        let mut builder = MixerBuilder::new(Box::new(events.clone()), || {
+            Box::new(Dead(SilentDevice::new()))
+        });
+        builder.source(Arc::new(|_, _| {})).expect("a source");
+        let (out, _ring) = RingBuffer::new(OUTBOUND);
+        let (reports, _reported) = RingBuffer::new(REPORTS);
+        let delivery = events.signal().expect("an event");
+        let MixerBuilder {
+            shared,
+            sources,
+            tap,
+            ..
+        } = builder;
+        let audio = audio_loop(&shared, sources, out, &delivery, tap);
+        let dead = Box::new(Dead(SilentDevice::new()));
+        audio_thread(audio, &mut Timed::new(dead, reports, delivery));
     }
 }

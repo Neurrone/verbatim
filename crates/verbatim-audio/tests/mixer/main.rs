@@ -18,6 +18,7 @@
     clippy::unwrap_used
 )]
 
+mod absent;
 mod devices;
 mod rig;
 #[cfg(feature = "faults")]
@@ -550,7 +551,7 @@ fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
         first,
         &(
             "device",
-            r#"{"what":"open","item":{"buffer":10,"channels":1,"opened":"device","rate":1000}}"#
+            r#"{"what":"playing","item":{"at":7,"state":{"buffer":10,"channels":1,"rate":1000}}}"#
                 .to_owned()
         )
     );

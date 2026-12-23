@@ -1,0 +1,205 @@
+//! The mixer's device, each call into it timed: one that takes longer than
+//! [`STALLED`] is told to the delivery thread, which logs it. A driver may hold
+//! any of these calls, and with it the audio thread; nothing watches for that
+//! until these reports show that it is needed (ADR 0010).
+//!
+//! The reports go through a ring of their own, made before the audio thread
+//! starts, so telling one takes no lock and allocates nothing. One that finds
+//! it full, of [`REPORTS`] not yet logged, is lost.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use rtrb::Producer;
+
+use super::state::DeviceReport;
+use crate::{
+    AudioDevice, AudioError, ClockReading, DeviceFormat, OpenError, OpenOn, Refusal, Signal,
+};
+
+/// How long a call into the device may take before it is told: longer than
+/// the device's own queue lasts, so a call this slow is a gap in what plays.
+pub(crate) const STALLED: Duration = Duration::from_millis(50);
+
+/// The reports the ring holds.
+pub(crate) const REPORTS: usize = 64;
+
+/// The device, its calls timed.
+pub(crate) struct Timed {
+    device: Box<dyn AudioDevice>,
+    reports: Producer<DeviceReport>,
+    /// The delivery thread's event.
+    delivery: Arc<dyn Signal>,
+    /// A call that takes longer is told: [`STALLED`], but in a test.
+    limit: Duration,
+}
+
+impl Timed {
+    pub(crate) fn new(
+        device: Box<dyn AudioDevice>,
+        reports: Producer<DeviceReport>,
+        delivery: Arc<dyn Signal>,
+    ) -> Self {
+        Self {
+            device,
+            reports,
+            delivery,
+            limit: STALLED,
+        }
+    }
+
+    /// Tells the delivery thread `report`.
+    pub(crate) fn report(&mut self, report: DeviceReport) {
+        let _ = self.reports.push(report);
+        self.delivery.set();
+    }
+
+    fn timed<T>(&mut self, call: &'static str, run: impl FnOnce(&mut dyn AudioDevice) -> T) -> T {
+        let began = Instant::now();
+        let answer = run(self.device.as_mut());
+        let took = began.elapsed();
+        if took > self.limit {
+            self.report(DeviceReport::Stalled { call, took });
+        }
+        answer
+    }
+}
+
+impl AudioDevice for Timed {
+    fn open(&mut self) -> Result<DeviceFormat, OpenError> {
+        self.timed("open", |device| device.open())
+    }
+
+    fn refuse(&mut self, refusal: Refusal) {
+        self.timed("refuse", |device| device.refuse(refusal));
+    }
+
+    fn queued_frames(&mut self) -> Result<u32, AudioError> {
+        self.timed("read the queue", |device| device.queued_frames())
+    }
+
+    fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
+        self.timed("write", |device| device.write(samples))
+    }
+
+    fn start(&mut self) -> Result<(), AudioError> {
+        self.timed("start", |device| device.start())
+    }
+
+    fn stop(&mut self) {
+        self.timed("stop", |device| device.stop());
+    }
+
+    /// Not timed: it is where the audio thread rests.
+    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
+        self.device.wait(timeout)
+    }
+
+    fn needs_reopen(&self) -> Option<OpenOn> {
+        self.device.needs_reopen()
+    }
+
+    fn clock_position(&mut self) -> Option<ClockReading> {
+        self.timed("read the clock", |device| device.clock_position())
+    }
+
+    fn has_clock(&self) -> bool {
+        self.device.has_clock()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtrb::RingBuffer;
+
+    use super::*;
+    use crate::{CondvarSignal, SilentDevice};
+
+    /// How long each of [`Slow`]'s calls holds its caller, and longer.
+    const HELD: Duration = Duration::from_micros(100);
+
+    /// A device whose every call holds its caller for longer than [`HELD`].
+    struct Slow;
+
+    /// Returns once the clock has moved on by more than [`HELD`].
+    fn hold() {
+        let began = Instant::now();
+        while began.elapsed() <= HELD {
+            std::hint::spin_loop();
+        }
+    }
+
+    impl AudioDevice for Slow {
+        fn open(&mut self) -> Result<DeviceFormat, OpenError> {
+            hold();
+            SilentDevice::new().open()
+        }
+        fn refuse(&mut self, _: Refusal) {
+            hold();
+        }
+        fn queued_frames(&mut self) -> Result<u32, AudioError> {
+            hold();
+            Ok(0)
+        }
+        fn write(&mut self, _: &[f32]) -> Result<(), AudioError> {
+            hold();
+            Ok(())
+        }
+        fn start(&mut self) -> Result<(), AudioError> {
+            hold();
+            Ok(())
+        }
+        fn stop(&mut self) {
+            hold();
+        }
+        fn wait(&mut self, _: Duration) -> Result<(), AudioError> {
+            hold();
+            Ok(())
+        }
+        fn clock_position(&mut self) -> Option<ClockReading> {
+            hold();
+            None
+        }
+    }
+
+    /// Each call that takes longer than the limit is told, by its name, and
+    /// none that does not, the wait never.
+    #[test]
+    fn a_call_longer_than_the_limit_is_told_and_no_other() {
+        let calls = |limit| {
+            let (reports, mut told) = RingBuffer::new(REPORTS);
+            let delivery = Arc::new(CondvarSignal::default());
+            let mut device = Timed::new(Box::new(Slow), reports, delivery);
+            device.limit = limit;
+            device.open().unwrap();
+            device.refuse(Refusal::Format);
+            device.queued_frames().unwrap();
+            device.write(&[]).unwrap();
+            device.start().unwrap();
+            assert_eq!(device.clock_position(), None);
+            device.stop();
+            device.wait(Duration::ZERO).unwrap();
+            let mut calls = Vec::new();
+            while let Ok(report) = told.pop() {
+                let DeviceReport::Stalled { call, .. } = report else {
+                    panic!("only stalls are told: {report:?}");
+                };
+                calls.push(call);
+            }
+            calls
+        };
+        assert_eq!(calls(Duration::MAX), [""; 0]);
+        assert_eq!(
+            calls(HELD),
+            [
+                "open",
+                "refuse",
+                "read the queue",
+                "write",
+                "start",
+                "read the clock",
+                "stop"
+            ]
+        );
+    }
+}

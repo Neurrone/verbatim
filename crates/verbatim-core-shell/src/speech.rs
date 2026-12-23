@@ -131,8 +131,8 @@ impl Speech {
     ///
     /// # Errors
     ///
-    /// The error when the audio device cannot open or no registered
-    /// synthesizer can start.
+    /// The error when a thread or an event cannot be made or no registered
+    /// synthesizer can start. The audio device is not waited for.
     pub fn start(
         start: SpeechStart,
         queue: (Poster<QueueItem>, PortQueue<QueueItem>),
@@ -220,7 +220,7 @@ impl Speech {
             ),
         })
         .map_err(std::io::Error::other)?;
-        // The device has opened and nothing has played.
+        // Nothing has played.
         if let Some(path) = record {
             sound.start(path);
         }

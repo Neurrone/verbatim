@@ -112,6 +112,7 @@ impl QueueThread {
                 QueueEvent::Drop(ids) => self.drop_utterances(&ids),
                 QueueEvent::Ended(id, ending) => {
                     self.handed_on.retain(|handed| *handed != id);
+                    let failed = matches!(ending, UtteranceEnding::Failed(_));
                     if let Some((trace_id, marks)) = self.marked.remove(&id) {
                         match ending {
                             UtteranceEnding::Completed => {}
@@ -123,6 +124,9 @@ impl QueueThread {
                                     .marks_failed(id, trace_id, &marks, Instant::now());
                             }
                         }
+                    }
+                    if failed {
+                        self.unpause_if_nothing_is_held();
                     }
                 }
                 QueueEvent::AfterQueued(done) => done(),
@@ -259,6 +263,14 @@ impl QueueThread {
             self.paused = false;
             self.control.pause(false);
             self.report_pause();
+        }
+    }
+
+    /// Ends a pause whose speech has all failed, as when no audio device can
+    /// play it: it holds nothing that a resume could let on.
+    fn unpause_if_nothing_is_held(&mut self) {
+        if self.handed_on.is_empty() && self.next_lane.is_empty() && self.queued_lane.is_empty() {
+            self.unpause();
         }
     }
 

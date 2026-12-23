@@ -55,16 +55,43 @@ impl EarconHeard {
     }
 }
 
-/// Utterances someone waits to end, each with where to say it has.
+/// What is to be done as something handed on ends: the utterances someone
+/// waits for, each with where to say it has ended, and the events' sounds.
 #[derive(Default)]
-pub(super) struct Waiters(Mutex<HashMap<UtteranceId, Sender<UtteranceId>>>);
+pub(super) struct Waiters(Mutex<Awaited>);
+
+#[derive(Default)]
+struct Awaited {
+    waiting: HashMap<UtteranceId, Sender<UtteranceId>>,
+    /// The indication of each event's sound the mixer has, to tell it unplayed.
+    sounds: HashMap<UtteranceId, String>,
+}
 
 impl Waiters {
+    /// Notes `sound`, of `indication`, which is about to be handed on.
+    pub(super) fn sound(&self, sound: UtteranceId, indication: String) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .sounds
+            .insert(sound, indication);
+    }
+
+    /// Forgets the event's sound `sound`, which has ended: its indication.
+    pub(super) fn sound_ended(&self, sound: UtteranceId) -> Option<String> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .sounds
+            .remove(&sound)
+    }
+
     /// Says on `ended` when `utterance` ends.
     pub(super) fn wait_for(&self, utterance: UtteranceId, ended: Sender<UtteranceId>) {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .waiting
             .insert(utterance, ended);
     }
 
@@ -73,6 +100,7 @@ impl Waiters {
         self.0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .waiting
             .remove(&utterance);
     }
 
@@ -83,6 +111,7 @@ impl Waiters {
             .0
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+            .waiting
             .remove(&utterance);
         if let Some(waiter) = waiter {
             let _ = waiter.send(utterance);

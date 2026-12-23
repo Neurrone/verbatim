@@ -98,14 +98,16 @@ const CHECKED: [Checked; 5] = [
 ];
 
 /// What the audio thread's pass may `use`.
-const AUDIO_ALLOWED: [&str; 15] = [
+const AUDIO_ALLOWED: [&str; 16] = [
     "std::collections::VecDeque",
     "std::sync::Arc",
     "std::sync::atomic",
     "std::time",
     "rtrb",
-    // The mixer's records and store, and its published state.
+    // The mixer's records and store, the device's state, and what the audio
+    // thread publishes.
     "super::records",
+    "super::state",
     "super::store",
     "super::Shared",
     "super::SourceShared",
@@ -114,7 +116,7 @@ const AUDIO_ALLOWED: [&str; 15] = [
     "crate::AudioDevice",
     "crate::AudioError",
     "crate::AudioTap",
-    "crate::DeviceFormat",
+    "crate::OpenOn",
     "crate::Signal",
 ];
 

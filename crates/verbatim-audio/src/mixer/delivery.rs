@@ -1,28 +1,34 @@
 //! The delivery thread: it takes the audio thread's records from the outbound ring,
 //! runs each source's playback listener with the time the audio thread
-//! read, logs the underrun warning, and frees what the audio thread is done
-//! with, so that none of this runs on the audio thread.
+//! read, logs the underrun warning and what became of the device, and frees
+//! what the audio thread is done with, so that none of this runs on the audio thread.
 
 use rtrb::Consumer;
 use verbatim_log::{self as log, Category};
 
 use verbatim_model::UtteranceEnding;
 
+use super::PlaybackListener;
 use super::passes::PassWriter;
 use super::records::Outbound;
-use super::{FORMAT_CHANGED, PlaybackListener};
+use super::state::DeviceReport;
 use crate::{PlaybackEvent, Signal, Waker};
 
 /// Runs the delivery thread until the audio thread has stopped and every
-/// record has been taken, the passes' included, or its wait fails. After a drain that took at
+/// record has been taken, the passes' and the device's reports included.
+/// After a drain that took at
 /// least half the ring it wakes the audio thread, so events held back for
 /// room go out without waiting for its next period: the audio thread
 /// holds events back only when it finds the ring full, and the drain that
 /// empties a full ring takes all of it. A failed wait, which only an event
-/// handle that is not live causes, is logged as a defect and ends
-/// delivery, rather than spinning: no listener hears of playback again.
+/// handle that is not live causes, is a defect that would leave every
+/// utterance without its end, so it panics: Core ends, and is started again.
+#[expect(
+    clippy::panic,
+    reason = "a panic on the delivery thread is what has Core started again"
+)]
 pub(crate) fn run(
-    mut ring: Consumer<Outbound>,
+    (mut ring, mut device): (Consumer<Outbound>, Consumer<DeviceReport>),
     listeners: &[PlaybackListener],
     signal: &dyn Signal,
     audio: &Waker,
@@ -30,6 +36,12 @@ pub(crate) fn run(
 ) {
     let capacity = ring.buffer().capacity();
     loop {
+        // Read first: whatever the audio thread sent before it ended is taken
+        // below. The mixer sets this thread's event once that thread has gone.
+        let over = ring.is_abandoned();
+        while let Ok(report) = device.pop() {
+            report.log();
+        }
         if let Some(passes) = passes.as_mut() {
             passes.drain();
         }
@@ -41,16 +53,14 @@ pub(crate) fn run(
         if took >= capacity / 2 {
             audio();
         }
-        // The audio thread drops its ends before it sets this thread's
-        // event, so a wake that finds the passes' end still there is
-        // followed by another.
-        if ring.is_abandoned() && ring.is_empty() && passes.as_mut().is_none_or(PassWriter::end) {
+        // The mixer sets the event after all the audio thread's ends have gone,
+        // so a wake that finds the passes' end still there is followed by
+        // another.
+        if over && passes.as_mut().is_none_or(PassWriter::end) {
             return;
         }
         if let Err(error) = signal.wait() {
-            log::defect!(Category::Audio, %error,
-                "the audio delivery thread's wait failed; playback events are no longer delivered");
-            return;
+            panic!("the audio delivery thread's wait failed: {error}");
         }
     }
 }
@@ -62,14 +72,15 @@ fn deliver(record: Outbound, listeners: &[PlaybackListener]) {
                 listener(event, at);
             }
         }
-        Outbound::FormatChanged {
+        Outbound::Unplayable {
             source,
+            why,
             utterance,
             trace_id,
             at,
         } => {
             if let Some(listener) = listeners.get(source) {
-                let ending = UtteranceEnding::Failed(FORMAT_CHANGED.to_owned());
+                let ending = UtteranceEnding::Failed(why.why().to_owned());
                 let event = PlaybackEvent::Ended {
                     utterance,
                     trace_id,
@@ -84,7 +95,7 @@ fn deliver(record: Outbound, listeners: &[PlaybackListener]) {
             "the device ran dry in the middle of an utterance: an audible gap"
         ),
         // Freed here, off the audio thread.
-        Outbound::Frames(frames) => drop(frames),
+        Outbound::Sound(sound) => drop(sound),
         Outbound::Reason(reason) => drop(reason),
     }
 }
@@ -92,38 +103,69 @@ fn deliver(record: Outbound, listeners: &[PlaybackListener]) {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::Duration;
 
     use rtrb::RingBuffer;
+    use verbatim_log::LineKind;
+    use verbatim_test_log::{kinds, logged};
 
     use super::*;
-    use crate::AudioError;
+    use crate::mixer::state::{Change, Why};
+    use crate::{AudioDevice, AudioError, SilentDevice};
 
-    /// An event whose wait fails, and fails the test if waited on again.
-    #[derive(Default)]
-    struct Failing(AtomicU32);
+    /// An event whose wait fails.
+    struct Failing;
 
     impl Signal for Failing {
         fn set(&self) {}
 
         fn wait(&self) -> Result<(), AudioError> {
-            let waits = self.0.fetch_add(1, Ordering::Relaxed);
-            assert_eq!(
-                waits, 0,
-                "the delivery thread waited again after a failed wait"
-            );
-            Err(AudioError::Device("the wait failed".to_owned()))
+            Err(AudioError::Device("no live event".to_owned()))
         }
     }
 
-    /// A failed wait ends delivery, its audio thread still running, rather
-    /// than spinning on the wait.
+    /// A failed wait panics, its audio thread still running, so that Core is
+    /// started again.
     #[test]
-    fn a_failed_wait_ends_delivery() {
+    #[should_panic(expected = "the audio delivery thread's wait failed")]
+    fn a_failed_delivery_wait_panics() {
         let (_audio, ring) = RingBuffer::<Outbound>::new(4);
-        let signal = Failing::default();
+        let (_reports, device) = RingBuffer::new(4);
         let waker: Waker = Arc::new(|| {});
-        run(ring, &[], &signal, &waker, None);
-        assert_eq!(signal.0.load(Ordering::Relaxed), 1);
+        run((ring, device), &[], &Failing, &waker, None);
+    }
+
+    /// The device's lines, each logged once, the last sent before the audio
+    /// thread ended among them.
+    #[test]
+    fn what_became_of_the_device_is_logged_once_each() {
+        let (audio, ring) = RingBuffer::<Outbound>::new(4);
+        let (mut reports, device) = RingBuffer::new(8);
+        let format = SilentDevice::new().open().unwrap();
+        for report in [
+            DeviceReport::Changed(Change::Playing(format)),
+            DeviceReport::Changed(Change::Opening("unplugged".to_owned())),
+            DeviceReport::OpenFailed("invalidated".to_owned()),
+            DeviceReport::Stalled {
+                call: "open",
+                took: Duration::from_millis(51),
+            },
+            DeviceReport::Changed(Change::Absent(Why::Failed("in use".to_owned()))),
+        ] {
+            reports.push(report).unwrap();
+        }
+        drop((reports, audio));
+        let waker: Waker = Arc::new(|| {});
+        let ((), lines) = logged(|| run((ring, device), &[], &Failing, &waker, None));
+        assert_eq!(
+            kinds(&lines),
+            [
+                LineKind::Info,
+                LineKind::Warning,
+                LineKind::Warning,
+                LineKind::Warning,
+                LineKind::Warning,
+            ]
+        );
     }
 }

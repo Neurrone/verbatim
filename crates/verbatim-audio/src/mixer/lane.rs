@@ -6,8 +6,8 @@ use std::sync::Arc;
 use rtrb::Producer;
 use verbatim_model::{TraceId, UtteranceId};
 
-use super::records::{NewVoice, Record};
-use super::{NO_DEVICE_YET, Published, Shared, SourceShared};
+use super::records::{NO_DEVICE, NewVoice, Record, VoiceSound};
+use super::{Published, Shared, SourceShared, record_generation};
 use crate::{AudioError, Sound};
 
 /// Why a lane refused a record.
@@ -48,27 +48,30 @@ impl Lane {
     }
 
     /// `sound` in the device format now, with the format generation to name
-    /// it by.
+    /// it by, or as recorded while the device first opens.
     pub(super) fn voice(&self, sound: &Sound, gain: f32) -> Result<NewVoice, AudioError> {
-        let Published::Open { generation, format } = self.shared.format() else {
-            return Err(AudioError::Device(NO_DEVICE_YET.to_owned()));
+        let sound = match self.shared.format() {
+            Published::Open { generation, format } => VoiceSound::Converted {
+                frames: sound.frames_for(format)?,
+                format: record_generation(generation),
+            },
+            Published::Opening => VoiceSound::Recorded(sound.recorded()),
+            Published::Absent => return Err(AudioError::Device(NO_DEVICE.to_owned())),
         };
-        Ok(NewVoice {
-            frames: sound.frames_for(format)?,
-            gain,
-            format: generation,
-        })
+        Ok(NewVoice { sound, gain })
     }
 
     /// Plays `sound` at once, mixed over whatever else is playing, at `gain`
     /// (1.0 for as recorded): for a source that carries only sounds, such as
-    /// the earcons of events. A cancel of the source stops it.
+    /// the earcons of events. A cancel of the source stops it. While the device
+    /// opens it waits, and is dropped if none can.
     ///
     /// # Errors
     ///
-    /// Returns [`AudioError::Stream`] when the sound cannot be converted to
-    /// the device's format, or when the lane is full or the mixer stopped,
-    /// and the sound is not played.
+    /// Returns [`AudioError::Device`] when no device can play, and
+    /// [`AudioError::Stream`] when the sound cannot be converted to the
+    /// device's format, or when the lane is full or the mixer stopped: the
+    /// sound is not played.
     pub fn play(&mut self, sound: &Sound, gain: f32) -> Result<(), AudioError> {
         let voice = self.voice(sound, gain)?;
         self.push(Record::Play { voice })
@@ -77,8 +80,8 @@ impl Lane {
 
     /// Plays `sound` at once, as [`play`](Self::play) does, as the utterance
     /// `utterance`, which ends when the sound has played to its end, or at
-    /// once when it cannot play: for the exit sound, which must be heard
-    /// before Verbatim exits.
+    /// once when it cannot play: for a sound whose end is waited for, or that
+    /// is to be told not to have played.
     ///
     /// # Errors
     ///
