@@ -53,7 +53,7 @@ thread alongside the core pump ([Main loop and watchdog](main-loop-and-watchdog.
 
 ## Driver settings: GUI from descriptors
 
-The pattern Verbatim's `SettingsHost` mirrors:
+The pattern Verbatim's `SpeechSettingsHost` mirrors:
 `source/autoSettingsUtils/` defines `AutoSettings` (a driver exposes
 `supportedSettings`: typed `DriverSetting` descriptors — numeric with
 range, boolean, string-choice) and `settingsDialogs.AutoSettingsMixin`

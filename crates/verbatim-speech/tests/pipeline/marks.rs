@@ -216,7 +216,7 @@ fn a_synth_that_places_marks_gets_the_whole_sequence_in_one_call() {
         }),
     );
     let recorder = Arc::new(Recorder::default());
-    let (manager, token, _sounds) = SpeechManager::new(SpeechManagerConfig {
+    let (manager, token) = SpeechManager::new(SpeechManagerConfig {
         registry,
         initial_synth: SynthId::new("marks"),
         settings: Box::new(TestStore::default()),

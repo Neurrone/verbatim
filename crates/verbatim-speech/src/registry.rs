@@ -1,8 +1,8 @@
-//! The synth driver registry: named factories the pipeline builds active
-//! drivers from, and switches between at runtime.
+//! The synth driver registry: named factories the pipeline builds the driver
+//! it starts from.
 //!
-//! Registration records an id and display name alongside the factory, so the
-//! synthesizer list can be shown without constructing every driver.
+//! Registration records an id and display name alongside the factory, so a
+//! synthesizer that cannot start has its name too.
 
 use std::time::Instant;
 

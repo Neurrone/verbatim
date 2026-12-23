@@ -499,8 +499,8 @@ pub trait SynthDriver: Send {
     /// Synthesizes one sequence, blocking until it finishes or the sink
     /// requests cancellation via `ControlFlow::Break`. Its values may change
     /// meanwhile by themselves, as a hosted driver's do when a new host,
-    /// started in place of one that ended, refuses a value: the speech
-    /// manager reads them back after each call.
+    /// started in place of one that ended, refuses a value:
+    /// [`setting`](Self::setting) then gives the new one.
     ///
     /// # Errors
     ///

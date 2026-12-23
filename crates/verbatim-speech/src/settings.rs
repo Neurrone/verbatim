@@ -6,7 +6,6 @@
 //! for free.
 
 use serde::{Deserialize, Serialize};
-use verbatim_log::{self as log, Category};
 
 /// Stable identifier of a synthesizer, used in config and the synth list.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -150,93 +149,9 @@ impl SettingDescriptor {
     }
 }
 
-/// A driver's setting as the settings dialog shows it: its descriptor, and
-/// its label parsed once from the descriptor's `label_key`, a value from
-/// the driver, where the speech manager takes the driver's settings.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Setting {
-    descriptor: SettingDescriptor,
-    label: SettingLabel,
-}
-
-impl Setting {
-    /// Parses `descriptor`'s label: a key that is empty or names no message
-    /// is the driver's miss, logged here once, and the setting is
-    /// [`SettingLabel::Unlabelled`].
-    #[must_use]
-    pub fn parse(descriptor: SettingDescriptor) -> Self {
-        let label = if verbatim_i18n::loader().has(descriptor.label_key()) {
-            SettingLabel::Message
-        } else {
-            log::warning!(
-                Category::Synthesizers,
-                setting = %descriptor.id(),
-                key = descriptor.label_key(),
-                "a synthesizer's setting names no label message; it is shown by its id"
-            );
-            SettingLabel::Unlabelled
-        };
-        Self { descriptor, label }
-    }
-
-    /// The driver's descriptor.
-    #[must_use]
-    pub fn descriptor(&self) -> &SettingDescriptor {
-        &self.descriptor
-    }
-
-    /// The parsed label.
-    #[must_use]
-    pub fn label(&self) -> &SettingLabel {
-        &self.label
-    }
-
-    /// The control's label as shown: the label's message, or the setting's
-    /// id when it has none.
-    #[must_use]
-    pub fn label_text(&self) -> String {
-        match &self.label {
-            SettingLabel::Message => verbatim_i18n::loader().get(self.descriptor.label_key()),
-            SettingLabel::Unlabelled => self.descriptor.id().to_string(),
-        }
-    }
-}
-
-/// A setting's label, parsed from the driver's `label_key`, which its
-/// [`Setting`]'s descriptor holds. Only [`Setting::parse`] pairs one with a
-/// descriptor, as the setting's fields are private.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SettingLabel {
-    /// The key names a message of Verbatim's own.
-    Message,
-    /// The key is empty or names no message: the setting is shown by its
-    /// id.
-    Unlabelled,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A key naming a message is parsed into it once; an empty key and one
-    /// naming no message are unlabelled, shown by the setting's id.
-    #[test]
-    fn a_label_key_is_parsed_once_into_a_message_or_unlabelled() {
-        let toggle = |label_key: &str| {
-            Setting::parse(SettingDescriptor::Toggle {
-                id: SettingId::new("rate-boost"),
-                label_key: label_key.to_owned(),
-            })
-        };
-        let labelled = toggle("setting-rate-boost");
-        assert_eq!(labelled.label(), &SettingLabel::Message);
-        assert_eq!(labelled.label_text(), "Rate boos&t");
-        for key in ["", "no-such-message"] {
-            let unlabelled = toggle(key);
-            assert_eq!(unlabelled.label(), &SettingLabel::Unlabelled, "{key:?}");
-            assert_eq!(unlabelled.label_text(), "rate-boost", "{key:?}");
-        }
-    }
 
     #[test]
     fn standard_numeric_uses_nvda_range_and_steps() {

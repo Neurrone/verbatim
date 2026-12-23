@@ -76,10 +76,9 @@ carriers! {
     /// callback's event, a pipe's end; and, whichever thread posts it, a
     /// defect the log's callback tells, a lost thread, and a dropped open
     /// pipe. So does whatever posts to the speech queue but Core's turns and
-    /// the hook: speech's own threads and the settings dialog's. It writes the
-    /// item's `send` line. The replay takes Core's from the line, and a
-    /// reader's from the replayed callback that made it; it reads none of the
-    /// speech queue's.
+    /// the hook: speech's own threads. It writes the item's `send` line. The
+    /// replay takes Core's from the line, and a reader's from the replayed
+    /// callback that made it; it reads none of the speech queue's.
     Inbox,
     /// The speech, synthesizer and audio threads': it writes speech's own
     /// lines, and the speech queue's takes. No replayed thread reads them:

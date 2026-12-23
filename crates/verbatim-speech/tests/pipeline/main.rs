@@ -2,8 +2,8 @@
 //! cancellation, and each utterance's single ending (decision D17), driven
 //! by a step-controlled synth through the real mixer on a silent real-time
 //! device; token rendering and the mark fallback asserted through the
-//! capture synth; and the settings host round-tripped, its changes answered
-//! and its commits saved on the synth thread.
+//! capture synth; and the synthesizer the pipeline starts with, and its
+//! saved settings.
 
 // Test code may panic, index, cast and compute freely.
 #![allow(
@@ -286,7 +286,7 @@ fn a_spelled_capital_is_spoken_at_a_raised_pitch() {
         }),
     );
     let recorder = Arc::new(Recorder::default());
-    let (manager, token, _sounds) = SpeechManager::new(SpeechManagerConfig {
+    let (manager, token) = SpeechManager::new(SpeechManagerConfig {
         registry,
         initial_synth: SynthId::new("pitch"),
         settings: Box::new(TestStore::default()),

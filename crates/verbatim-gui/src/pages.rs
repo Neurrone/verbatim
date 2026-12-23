@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
 use verbatim_log::{self as log, Category};
-use verbatim_speech::{SettingId, SettingValue, SpeechSettingsHost};
+use verbatim_speech::{SettingId, SettingValue};
 
 use crate::bridge::{GuiThread, ffi};
 use crate::list_dialog::{ButtonVerdict, ListDialogButtons};
@@ -17,7 +17,8 @@ use crate::settings::{self, ControlChange, SpeechControls};
 use crate::terminal_panel::TerminalPanel;
 use crate::theme_panel::ThemePanel;
 use crate::{
-    GuiEvent, GuiHandle, ShellItemKind, ShellItemsHost, TerminalHost, ThemeHost, shell_items,
+    GuiEvent, GuiHandle, SettingsAnswer, ShellItemKind, ShellItemsHost, SpeechSettingsHost,
+    TerminalHost, ThemeHost, shell_items, switch_done,
 };
 
 /// One of the old app's own commands, which only its GUI takes.
@@ -47,9 +48,9 @@ pub(crate) enum PageMessage {
     /// The switch to the synthesizer with this display name, started from
     /// the Select Synthesizer dialog, has ended.
     SynthesizerSwitched(String, Result<(), verbatim_speech::SynthError>),
-    /// The synth thread answered a setting change or a revert with the
+    /// Speech answered a setting change or a revert with the
     /// driver's values.
-    SettingsAnswered(verbatim_speech::SettingsAnswer),
+    SettingsAnswered(SettingsAnswer),
 }
 
 /// The callback `run_gui` hands the GUI handle to once the GUI is up.
@@ -164,7 +165,7 @@ impl Pages {
     }
 
     /// Sends a change, numbered, and keeps it as outstanding until the
-    /// synth thread answers it.
+    /// speech answers it.
     pub(crate) fn set_setting(&self, id: &SettingId, value: SettingValue) {
         let change = self.speech.borrow_mut().sent(id, &value);
         if let Err(error) = self.host.set_setting(id, value, change) {
@@ -173,10 +174,10 @@ impl Pages {
         }
     }
 
-    /// The synth thread answered: each control whose change it answered
+    /// Speech answered: each control whose change it answered
     /// and whose value the driver refused or clamped snaps back to the
     /// driver's value.
-    pub(crate) fn settings_answered(&self, answer: &verbatim_speech::SettingsAnswer) {
+    pub(crate) fn settings_answered(&self, answer: &SettingsAnswer) {
         let snaps = self.speech.borrow_mut().answered(answer);
         for snap in snaps {
             self.gui
@@ -385,7 +386,7 @@ impl Pages {
         let handle = self.handle.clone();
         self.host.switch_synthesizer(
             &chosen,
-            verbatim_speech::switch_done(move |outcome| {
+            switch_done(move |outcome| {
                 handle.post_page(PageMessage::SynthesizerSwitched(name, outcome));
             }),
         );

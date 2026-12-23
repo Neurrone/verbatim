@@ -10,35 +10,22 @@ use verbatim_audio::{PcmFormat, SpeechLane};
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{LAST_SYNTH_START_LIMIT, SYNTHS_START_LIMIT, UtteranceId};
 
+use super::choice_of;
 use super::control::QueueEvent;
-use super::{choice_of, snapshot_values};
-use crate::SwitchDone;
 use crate::driver::{
     Boundary, CancelToken, CancelWake, IndexMark, SoundCue, SpeechItem, SpeechSequence,
     SynthDriver, SynthError, SynthSink, SynthTiming,
 };
 use crate::events::{SpeechEvents, SpeechFault};
-use crate::host::{Description, Mirror, SpeechSettingsStore};
+use crate::host::SpeechSettingsStore;
 use crate::inbox::{self, SpeechInbox};
 use crate::registry::SynthRegistry;
-use crate::settings::{Setting, SettingId, SettingValue, SynthId};
+use crate::settings::{SettingId, SettingValue, SynthChoice, SynthId};
 use crate::trim::Trimmer;
 
 /// Commands the synth thread accepts from the queue thread.
 pub(super) enum SynthCommand {
     Job(Job),
-    SetSetting {
-        id: SettingId,
-        value: SettingValue,
-        change: u64,
-    },
-    Commit,
-    Revert,
-    Switch {
-        id: SynthId,
-        reply: SwitchDone,
-    },
-    Settle(Box<dyn FnOnce() + Send>),
     Shutdown,
 }
 
@@ -51,56 +38,34 @@ pub(super) struct Job {
 }
 
 /// The synth thread: owns the active driver, which it runs
-/// [`SynthDriver::speak`] on, the speech section of the settings, the
-/// committed values and whether the active synthesizer is the user's
-/// choice, and writes the settings host's mirror.
+/// [`SynthDriver::speak`] on.
 pub(super) struct SynthThread {
-    registry: SynthRegistry,
-    settings: Box<dyn SpeechSettingsStore>,
-    mirror: Arc<Mirror>,
     driver: Box<dyn SynthDriver>,
-    /// The values a revert restores: the driver's when last committed, or
-    /// as it started.
-    committed: Vec<(SettingId, SettingValue)>,
-    /// The active synthesizer is the user's choice, not a fallback.
-    chosen: bool,
-    /// The number of the latest change applied.
-    applied: u64,
 }
 
 impl SynthThread {
     /// Starts the initial synthesizer with its saved settings, or the first
-    /// that can start, and reports to `startup_tx` the mirror describing
-    /// it; `None` when none could start.
+    /// that can start, and reports to `startup_tx` which it is; `None` when
+    /// none could start.
     pub(super) fn start(
-        registry: SynthRegistry,
+        registry: &SynthRegistry,
         initial_synth: &SynthId,
-        settings: Box<dyn SpeechSettingsStore>,
+        settings: &dyn SpeechSettingsStore,
         events: &dyn SpeechEvents,
-        startup_tx: &Sender<Result<Arc<Mirror>, SynthError>>,
+        startup_tx: &Sender<Result<SynthChoice, SynthError>>,
     ) -> Option<Self> {
-        let started = start_first_available(&registry, initial_synth, settings.as_ref(), events)
-            .and_then(|driver| Ok((describe(&registry, driver.as_ref())?, driver)));
-        let (description, driver) = match started {
-            Ok(started) => started,
+        let started = start_first_available(registry, initial_synth, settings, events)
+            .and_then(|driver| Ok((choice_of(registry, driver.as_ref())?, driver)));
+        match started {
+            Ok((choice, driver)) => {
+                let _ = startup_tx.send(Ok(choice));
+                Some(Self { driver })
+            }
             Err(error) => {
                 let _ = startup_tx.send(Err(error));
-                return None;
+                None
             }
-        };
-        let chosen = driver.id() == *initial_synth;
-        let committed = description.values.clone();
-        let mirror = Arc::new(Mirror::new(description));
-        let _ = startup_tx.send(Ok(Arc::clone(&mirror)));
-        Some(Self {
-            registry,
-            settings,
-            mirror,
-            driver,
-            committed,
-            chosen,
-            applied: 0,
-        })
+        }
     }
 
     /// Takes commands until shut down.
@@ -117,99 +82,12 @@ impl SynthThread {
                     log::under(SpanKind::Synthesis, job.sequence.trace_id, || {
                         run_job(self.driver.as_mut(), lane, events, &job);
                     });
-                    // A hosted driver's values change by themselves when a
-                    // new host refuses one: the mirror, which the settings
-                    // dialog shows, is compared with the driver's values
-                    // and written when they differ. Every other command
-                    // writes it from the driver already.
-                    self.mirror
-                        .refresh_values(snapshot_values(self.driver.as_ref()));
                     let _ = inbox::post_outside(queue_tx, QueueEvent::SynthFinished);
                 }
-                SynthCommand::SetSetting { id, value, change } => {
-                    if let Err(error) = self.driver.set_setting(&id, value) {
-                        log::warning!(
-                            Category::Synthesizers,
-                            %id, %error, "applying setting failed"
-                        );
-                        refused(events, self.driver.as_ref(), &id, &error);
-                    }
-                    self.applied = change;
-                    self.answer();
-                }
-                SynthCommand::Commit => self.commit(),
-                SynthCommand::Revert => {
-                    for (id, value) in self.committed.clone() {
-                        if let Err(error) = self.driver.set_setting(&id, value) {
-                            log::warning!(
-                                Category::Synthesizers,
-                                %id, %error, "restoring setting failed"
-                            );
-                            refused(events, self.driver.as_ref(), &id, &error);
-                        }
-                    }
-                    self.answer();
-                }
-                SynthCommand::Switch { id, reply } => {
-                    let settings = self.settings.as_ref();
-                    let started = start_synth(&self.registry, &id, settings, events, None)
-                        .map_err(|unstarted| unstarted.error)
-                        .and_then(|driver| {
-                            Ok((describe(&self.registry, driver.as_ref())?, driver))
-                        });
-                    match started {
-                        Ok((description, driver)) => {
-                            self.driver = driver;
-                            self.chosen = true;
-                            self.committed.clone_from(&description.values);
-                            self.mirror.set_driver(description);
-                            reply.answer(Ok(()));
-                        }
-                        // The previous synthesizer stays: a synthesizer that
-                        // cannot start, or whose host is lost or does not
-                        // answer within its time limit, at a saved setting
-                        // too, fails here.
-                        Err(error) => reply.answer(Err(error)),
-                    }
-                }
-                SynthCommand::Settle(done) => done(),
                 SynthCommand::Shutdown => break,
             }
         }
     }
-
-    /// Reads every value back from the driver and answers with them, into
-    /// the mirror and to the settings GUI.
-    fn answer(&self) {
-        self.mirror
-            .answer(self.applied, snapshot_values(self.driver.as_ref()));
-    }
-
-    /// Saves the active synthesizer and the values its driver has, as NVDA
-    /// saves what the driver has, and keeps them as the committed values.
-    fn commit(&mut self) {
-        let values = snapshot_values(self.driver.as_ref());
-        self.settings
-            .persist(&self.driver.id(), self.chosen, &values);
-        self.committed.clone_from(&values);
-        self.mirror.set_values(values);
-    }
-}
-
-/// What the settings host shows of `driver`, just started: the registered
-/// synthesizers, the driver's choice among them, its settings and their
-/// values as it started, which become the committed ones.
-fn describe(registry: &SynthRegistry, driver: &dyn SynthDriver) -> Result<Description, SynthError> {
-    Ok(Description {
-        synths: registry.choices(),
-        active: choice_of(registry, driver)?,
-        settings: driver
-            .supported_settings()
-            .into_iter()
-            .map(Setting::parse)
-            .collect(),
-        values: snapshot_values(driver),
-    })
 }
 
 /// Starts `preferred`, or when it cannot start, the first other registered
@@ -649,14 +527,13 @@ mod tests {
         }
     }
 
-    /// Saves nothing.
+    /// Has nothing saved.
     struct NoStore;
 
     impl SpeechSettingsStore for NoStore {
         fn saved(&self, _: &SynthId) -> Vec<(SettingId, SettingValue)> {
             Vec::new()
         }
-        fn persist(&mut self, _: &SynthId, _: bool, _: &[(SettingId, SettingValue)]) {}
     }
 
     /// Hears nothing but the faults, each as a recording writes it.
@@ -718,7 +595,6 @@ mod tests {
                 .map(|id| (SettingId::new(id), SettingValue::Number(self.0)))
                 .to_vec()
         }
-        fn persist(&mut self, _: &SynthId, _: bool, _: &[(SettingId, SettingValue)]) {}
     }
 
     /// Starts the first of `synths`, each with the setting its host is lost
@@ -862,9 +738,9 @@ mod tests {
         );
         let (started, _answer) = unbounded();
         let mut synth = SynthThread::start(
-            registry,
+            &registry,
             &SynthId::new("failing"),
-            Box::new(NoStore),
+            &NoStore,
             &Faults::default(),
             &started,
         )

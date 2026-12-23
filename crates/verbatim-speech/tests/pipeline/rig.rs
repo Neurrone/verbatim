@@ -16,10 +16,9 @@ use verbatim_model::{
 use verbatim_recording::recorder::Hands;
 use verbatim_recording::recorder::testing::by;
 use verbatim_speech::{
-    ActiveTheme, IndexMark, Renderer, SettingId, SettingValue, SettingsAnswer, SettingsHost,
-    SpeakToken, SpeechEvents, SpeechManager, SpeechManagerConfig, SpeechSequence,
-    SpeechSettingsHost, SpeechSettingsStore, SynthDriver, SynthError, SynthId, SynthRegistry,
-    SynthSink,
+    ActiveTheme, IndexMark, Renderer, SettingId, SettingValue, SpeakToken, SpeechEvents,
+    SpeechManager, SpeechManagerConfig, SpeechSequence, SpeechSettingsStore, SynthDriver,
+    SynthError, SynthId, SynthRegistry, SynthSink,
 };
 use verbatim_synth_capture::{CaptureLog, CaptureSynth};
 
@@ -324,72 +323,17 @@ pub(super) fn mixer() -> MixerBuilder {
     MixerBuilder::silent()
 }
 
-type SavedStore = Arc<Mutex<Vec<(SynthId, Vec<(SettingId, SettingValue)>)>>>;
-
-/// A synthesizer saved, whether as the user's choice, and its values.
-type Persisted = (SynthId, bool, Vec<(SettingId, SettingValue)>);
-
-/// The speech section as a test keeps it: what a synthesizer starts with,
-/// read live from `saved` as a commit leaves it, and every commit recorded.
-#[derive(Clone, Default)]
-pub(super) struct TestStore {
-    pub(super) saved: SavedStore,
-    pub(super) persisted: Arc<(Mutex<Vec<Persisted>>, Condvar)>,
-}
+/// The speech section as a test keeps it: what each synthesizer starts with.
+#[derive(Default)]
+pub(super) struct TestStore(pub(super) Vec<(SynthId, Vec<(SettingId, SettingValue)>)>);
 
 impl SpeechSettingsStore for TestStore {
     fn saved(&self, synth: &SynthId) -> Vec<(SettingId, SettingValue)> {
-        self.saved
-            .lock()
-            .unwrap()
+        self.0
             .iter()
             .find(|(id, _)| id == synth)
             .map_or_default(|(_, values)| values.clone())
     }
-
-    fn persist(&mut self, synth: &SynthId, chosen: bool, values: &[(SettingId, SettingValue)]) {
-        let (persisted, changed) = &*self.persisted;
-        persisted
-            .lock()
-            .unwrap()
-            .push((synth.clone(), chosen, values.to_vec()));
-        changed.notify_all();
-    }
-}
-
-impl TestStore {
-    /// Waits until at least `count` commits have been saved, then returns
-    /// them all, in order. Fails at [`STEP_TIMEOUT`].
-    pub(super) fn persisted(&self, count: usize) -> Vec<Persisted> {
-        let (persisted, changed) = &*self.persisted;
-        let (persisted, timeout) = changed
-            .wait_timeout_while(persisted.lock().unwrap(), STEP_TIMEOUT, |persisted| {
-                persisted.len() < count
-            })
-            .unwrap();
-        assert!(
-            !timeout.timed_out(),
-            "waited {STEP_TIMEOUT:?} for {count} commits; saved: {:?}",
-            *persisted
-        );
-        persisted.clone()
-    }
-}
-
-/// Every answer the synth thread gives `host`, as they come.
-pub(super) fn answers(host: &SettingsHost) -> Receiver<SettingsAnswer> {
-    let (answer_tx, answers) = unbounded();
-    host.answer_to(Box::new(move |answer| {
-        let _ = answer_tx.send(answer);
-    }));
-    answers
-}
-
-/// The next answer. Fails at [`STEP_TIMEOUT`].
-pub(super) fn answer(answers: &Receiver<SettingsAnswer>) -> SettingsAnswer {
-    answers
-        .recv_timeout(STEP_TIMEOUT)
-        .expect("the synth thread answers")
 }
 
 pub(super) struct ControlHarness {
@@ -447,7 +391,7 @@ pub(super) fn control_manager_reporting(cut: Option<Sender<Unheard>>) -> Control
         cut,
         ..Recorder::default()
     });
-    let (manager, token, _sounds) = SpeechManager::new(SpeechManagerConfig {
+    let (manager, token) = SpeechManager::new(SpeechManagerConfig {
         registry,
         initial_synth: SynthId::new("control"),
         settings: Box::new(TestStore::default()),
@@ -565,7 +509,7 @@ pub(super) fn capture_manager() -> (SpeechManager, SpeakToken, CaptureLog, Arc<R
         }),
     );
     let recorder = Arc::new(Recorder::default());
-    let (manager, token, _sounds) = SpeechManager::new(SpeechManagerConfig {
+    let (manager, token) = SpeechManager::new(SpeechManagerConfig {
         registry,
         initial_synth: SynthId::new("capture"),
         settings: Box::new(TestStore::default()),

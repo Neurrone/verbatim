@@ -7,13 +7,11 @@
 //! index, which [`SpeechControls`] turns into setting values.
 
 use verbatim_log::{self as log, Category};
-use verbatim_speech::{
-    Setting, SettingDescriptor, SettingId, SettingValue, SettingsAnswer, SpeechSettingsHost,
-    SynthChoice, SynthId,
-};
+use verbatim_speech::{SettingDescriptor, SettingId, SettingValue, SynthChoice, SynthId};
 
 use crate::bridge::ffi;
 use crate::plan::accessible_name;
+use crate::{Setting, SettingsAnswer, SpeechSettingsHost};
 
 /// The settings dialog's categories and buttons: Speech, Theme, and
 /// Terminal. The
@@ -60,7 +58,7 @@ pub(crate) enum ControlChange {
 
 /// The Speech page's current controls: the settings they were built from, so
 /// a change reported by index becomes a setting value, and each change
-/// sent and not yet answered by the synth thread.
+/// sent and not yet answered by speech.
 #[derive(Debug, Default)]
 pub(crate) struct SpeechControls {
     generation: u32,
@@ -152,7 +150,7 @@ impl SpeechControls {
             .retain(|(_, pending, _)| *pending != change);
     }
 
-    /// Takes the synth thread's answer: every setting whose latest change
+    /// Takes speech's answer: every setting whose latest change
     /// it answered is no longer outstanding, and when the driver's value
     /// differs from the value sent, its control is to snap back to the
     /// driver's. A setting changed again since keeps its newer change
@@ -213,8 +211,8 @@ fn control_value(descriptor: &SettingDescriptor, value: &SettingValue) -> Option
 /// The widget description for `setting`, showing the driver's `value`.
 /// A value that does not fit the descriptor is the driver's error: it is
 /// logged and the control shown empty (a slider at its minimum, no option
-/// chosen, unchecked). The label was parsed once, where the speech manager
-/// took the driver's settings: an unlabelled setting is shown by its id.
+/// chosen, unchecked). The label was parsed once, as the host took the
+/// driver's settings: an unlabelled setting is shown by its id.
 fn control(setting: &Setting, value: Option<&SettingValue>) -> ffi::SettingControl {
     let descriptor = setting.descriptor();
     let shown = value
@@ -375,7 +373,7 @@ mod tests {
                 .find(|synthesizer| synthesizer.id == active)
                 .unwrap()
         }
-        fn switch_synthesizer(&self, id: &SynthId, done: verbatim_speech::SwitchDone) {
+        fn switch_synthesizer(&self, id: &SynthId, done: crate::SwitchDone) {
             *self.active.lock().unwrap() = id.clone();
             done.answer(Ok(()));
         }
@@ -418,10 +416,10 @@ mod tests {
             Ok(())
         }
         fn revert(&self) {}
-        fn answer_to(&self, _answered: verbatim_speech::SettingsAnswered) {}
+        fn answer_to(&self, _answered: crate::SettingsAnswered) {}
     }
 
-    /// The synth thread's answer to change `change`, with the driver's
+    /// Speech's answer to change `change`, with the driver's
     /// rate at `rate` and the host's other values.
     fn answer(change: u64, rate: i32) -> SettingsAnswer {
         SettingsAnswer {
@@ -687,8 +685,8 @@ mod tests {
     /// A driver value that does not fit its setting is Verbatim's own
     /// defect, every driver being Verbatim's: it is logged where the
     /// end-to-end suite fails a run on it. A label with no message was
-    /// parsed and logged where the speech manager took the driver's
-    /// settings, so showing it logs nothing.
+    /// parsed and logged as the host took the driver's settings, so showing
+    /// it logs nothing.
     #[test]
     fn a_value_that_does_not_fit_is_logged_as_a_defect() {
         let setting = Setting::parse(SettingDescriptor::Choice {

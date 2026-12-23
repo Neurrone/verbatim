@@ -71,6 +71,7 @@ mod pages;
 mod plan;
 mod settings;
 pub mod shell_items;
+mod speech_host;
 mod terminal_panel;
 mod theme_panel;
 mod tray;
@@ -81,10 +82,13 @@ use std::fmt;
 use std::sync::Arc;
 
 use crossbeam_channel::{Sender, bounded, unbounded};
-use verbatim_speech::SpeechSettingsHost;
 
 pub use shell_items::{
     ShellAsk, ShellCandidate, ShellCandidates, ShellItem, ShellItemKind, ShellItemsHost,
+};
+pub use speech_host::{
+    Setting, SettingLabel, SettingsAnswer, SettingsAnswered, SpeechSettingsHost, SwitchDone,
+    switch_done,
 };
 pub use terminal_panel::{TerminalChange, TerminalHost};
 pub use theme_panel::ThemeHost;
@@ -313,7 +317,7 @@ pub fn run_gui(
         sender,
         pages: pages_sender,
     };
-    // The synth thread's answers come to this thread, which snaps a
+    // Speech's answers come to this thread, which snaps a
     // control the driver refused or clamped back to the driver's value.
     let answers = handle.clone();
     settings_host.answer_to(Box::new(move |answer| {

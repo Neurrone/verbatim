@@ -25,11 +25,9 @@
 //! so an utterance
 //! the cancel cut never ends completed.
 //!
-//! Settings. The synth thread owns the driver's values, the committed
-//! values and whether the active synthesizer is the user's choice, and it
-//! alone writes the settings host's mirror; changes, commits, reverts and
-//! switches reach it in order through the queue thread, and it saves
-//! through the [`SpeechSettingsStore`].
+//! Settings. The synth thread starts the synthesizer with its saved settings,
+//! which the [`SpeechSettingsStore`] gives. Nothing asks for another
+//! synthesizer or other settings while it runs.
 //!
 //! When speech is cut off. Besides
 //! an `Interrupt` utterance, three things end speech early:
@@ -62,14 +60,13 @@ use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_recording::recorder::{Carrier, Hands};
 
-use crate::SettingsHost;
 use crate::driver::{SynthDriver, SynthError};
 use crate::events::{SpeechEvents, SpeechFault};
-use crate::host::{Mirror, SpeechSettingsStore};
+use crate::host::SpeechSettingsStore;
 use crate::inbox::{self, SpeechInbox, SpeechInboxTaker};
 use crate::registry::SynthRegistry;
 use crate::render::{EventSound, Handed};
-use crate::settings::{SettingId, SettingValue, SynthChoice, SynthId};
+use crate::settings::{SynthChoice, SynthId};
 
 pub(crate) use control::QueueEvent;
 pub use control::{CoreCommand, SpeechControl};
@@ -78,20 +75,7 @@ use observer::{Observer, Waiters};
 use queue::QueueThread;
 use synth::{SynthCommand, SynthThread};
 
-/// Reads every current setting value from a driver, in descriptor order.
-fn snapshot_values(driver: &dyn SynthDriver) -> Vec<(SettingId, SettingValue)> {
-    driver
-        .supported_settings()
-        .iter()
-        .filter_map(|descriptor| {
-            let id = descriptor.id().clone();
-            driver.setting(&id).map(|value| (id, value))
-        })
-        .collect()
-}
-
-/// The registry's choice for the running `driver`, so the name the
-/// settings show is the one the Select Synthesizer list shows, in
+/// The registry's choice for the running `driver`, so its name is in
 /// Verbatim's own language: a synthesizer host never loads the user's
 /// locale. A driver
 /// built from the registry that names itself otherwise is an error.
@@ -107,24 +91,23 @@ fn choice_of(
 
 /// Configuration for [`SpeechManager::new`].
 ///
-/// The manager depends on nothing above the pipeline: persistence and
+/// The manager depends on nothing above the pipeline: saved settings and
 /// observability are injected, and drivers arrive as a [`SynthRegistry`], so
 /// this crate never reaches for the settings file or the control plane
 /// directly.
 pub struct SpeechManagerConfig {
-    /// The synth drivers available to switch between.
+    /// The synth drivers available to start.
     pub registry: SynthRegistry,
     /// The synthesizer to make active at startup. When it cannot start, the
     /// other registered synthesizers are tried in registration order.
     pub initial_synth: SynthId,
     /// The speech section of the settings, which moves to the synth
-    /// thread: the saved values of a synthesizer, applied whenever one
-    /// starts, at startup or on a switch, and where a commit saves.
+    /// thread: the saved values of a synthesizer, applied as it starts.
     pub settings: Box<dyn SpeechSettingsStore>,
     /// The mixer speech plays through, not yet started: the manager adds
     /// the speech source, with the synth thread's lane and the queue
     /// thread's control, and the events' source, with a lane for the
-    /// thread that speaks and one for the settings GUI, then starts it.
+    /// thread that speaks, then starts it.
     pub mixer: MixerBuilder,
     /// The observer of each utterance's milestones and ending.
     pub events: Arc<dyn SpeechEvents>,
@@ -154,9 +137,7 @@ impl std::fmt::Debug for SpeakToken {
 /// The running speech pipeline.
 ///
 /// Constructed with [`SpeechManager::new`]; feed it structured utterances with
-/// [`say`](SpeechManager::say) and hand the settings GUI a handle from
-/// [`settings_host`](SpeechManager::settings_host). Dropping the manager stops
-/// both threads.
+/// [`say`](SpeechManager::say). Dropping the manager stops both threads.
 pub struct SpeechManager {
     inbox: Arc<dyn SpeechInbox>,
     /// The observer, every ending passing the waiters on its way.
@@ -164,8 +145,8 @@ pub struct SpeechManager {
     /// Utterances someone waits to end, and the events' sounds the mixer has
     /// ([`play`](Self::play)).
     waiters: Arc<Waiters>,
-    /// What the settings host reads, written by the synth thread.
-    mirror: Arc<Mirror>,
+    /// The synthesizer that started.
+    synthesizer: SynthChoice,
     queue_handle: Option<JoinHandle<()>>,
     synth_handle: Option<JoinHandle<()>>,
     /// Dropped after the threads that play through it have ended.
@@ -175,8 +156,7 @@ pub struct SpeechManager {
 impl SpeechManager {
     /// Builds the pipeline and starts its threads and the mixer, starting
     /// the initial synthesizer with its saved settings, and returns it with
-    /// the one [`SpeakToken`], for the thread that speaks, and the settings
-    /// GUI's lane to the events' source, for the sounds its pages play.
+    /// the one [`SpeakToken`], for the thread that speaks.
     ///
     /// When the initial synthesizer cannot start, the other registered
     /// synthesizers are tried in registration order and the first that
@@ -191,7 +171,7 @@ impl SpeechManager {
     ///
     /// Returns [`SynthError::Unavailable`] when no registered synthesizer can
     /// start.
-    pub fn new(config: SpeechManagerConfig) -> Result<(Self, SpeakToken, PreviewLane), SynthError> {
+    pub fn new(config: SpeechManagerConfig) -> Result<(Self, SpeakToken), SynthError> {
         let SpeechManagerConfig {
             registry,
             initial_synth,
@@ -237,11 +217,10 @@ impl SpeechManager {
                 .map_err(unavailable)?
         };
         let token_lane = builder.lane(earcons);
-        let gui_lane = PreviewLane(builder.lane(earcons));
         let mixer = builder.start().map_err(unavailable)?;
 
         let (synth_tx, synth_rx) = unbounded::<SynthCommand>();
-        let (startup_tx, startup_rx) = bounded::<Result<Arc<Mirror>, SynthError>>(1);
+        let (startup_tx, startup_rx) = bounded::<Result<SynthChoice, SynthError>>(1);
 
         let synth_handle = {
             let queue_tx = Arc::clone(&inbox);
@@ -250,9 +229,9 @@ impl SpeechManager {
                 .name("verbatim-synth".to_owned())
                 .spawn(move || {
                     let Some(mut synth) = SynthThread::start(
-                        registry,
+                        &registry,
                         &initial_synth,
-                        settings,
+                        settings.as_ref(),
                         &*events,
                         &startup_tx,
                     ) else {
@@ -265,10 +244,10 @@ impl SpeechManager {
                 })?
         };
 
-        // Wait for the synth thread to build the initial driver, and the
-        // mirror describing it, before the pipeline is considered up.
-        let mirror = match startup_rx.recv() {
-            Ok(Ok(mirror)) => mirror,
+        // Wait for the synth thread to build the initial driver before the
+        // pipeline is considered up.
+        let synthesizer = match startup_rx.recv() {
+            Ok(Ok(synthesizer)) => synthesizer,
             Ok(Err(error)) => {
                 let _ = synth_handle.join();
                 return Err(error);
@@ -295,7 +274,7 @@ impl SpeechManager {
             inbox,
             events,
             waiters,
-            mirror,
+            synthesizer,
             queue_handle: Some(queue_handle),
             synth_handle: Some(synth_handle),
             _mixer: mixer,
@@ -304,7 +283,7 @@ impl SpeechManager {
             earcons: token_lane,
             _held_by_one_thread: PhantomData,
         };
-        Ok((manager, token, gui_lane))
+        Ok((manager, token))
     }
 
     /// Runs `done` on the speech queue's thread once it has taken in every
@@ -397,59 +376,10 @@ impl SpeechManager {
         }
     }
 
-    /// A settings-GUI handle backed by this manager. A commit saves
-    /// through the [`SpeechSettingsStore`] the manager was given, on the
-    /// synth thread; this crate never reads or writes the
-    /// settings file.
+    /// The synthesizer that started, as the registry names it.
     #[must_use]
-    pub fn settings_host(&self) -> SettingsHost {
-        SettingsHost::new(Arc::clone(&self.inbox), Arc::clone(&self.mirror))
-    }
-
-    /// Settles the pipeline for exit: cancels speech, as a key does,
-    /// so nothing waits behind a playing utterance, then waits until the
-    /// synth thread has carried out everything posted before, a commit
-    /// included, or until `deadline`. Returns `false` when the deadline
-    /// passed first: a synthesizer host that has stopped answering holds
-    /// the synth thread.
-    #[must_use]
-    pub fn settle(&self, deadline: Instant) -> bool {
-        let (settled_tx, settled_rx) = bounded::<()>(1);
-        let _ = inbox::post_outside(&*self.inbox, QueueEvent::Cancel(None));
-        let posted = inbox::post_outside(
-            &*self.inbox,
-            QueueEvent::Settle(Box::new(move || {
-                let _ = settled_tx.send(());
-            })),
-        );
-        posted.is_ok() && settled_rx.recv_deadline(deadline).is_ok()
-    }
-}
-
-/// The theme dialog's lane, the one way to play a sound that no line holds: a
-/// person trying out a sound is the GUI's own work, on its own thread, which no
-/// replay runs. Nothing holds one but the dialog's host.
-pub struct PreviewLane(Lane);
-
-impl std::fmt::Debug for PreviewLane {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("PreviewLane")
-    }
-}
-
-impl PreviewLane {
-    /// Plays `sound` at `gain` at once, as the dialog's preview.
-    ///
-    /// # Errors
-    ///
-    /// No audio device can play, the sound cannot be converted to the device's
-    /// format, or the lane is full.
-    pub fn preview(
-        &mut self,
-        sound: &verbatim_audio::Sound,
-        gain: f32,
-    ) -> Result<(), verbatim_audio::AudioError> {
-        self.0.play(sound, gain)
+    pub const fn synthesizer(&self) -> &SynthChoice {
+        &self.synthesizer
     }
 }
 

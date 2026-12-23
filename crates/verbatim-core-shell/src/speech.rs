@@ -37,9 +37,9 @@ use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
 use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
-    EarconHeard, EventSound, Handed, PreviewLane, QueueItem, SettingId, SettingValue, SpeakToken,
-    SpeechEvents, SpeechFault, SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig,
-    SpeechSettingsHost, SpeechSettingsStore, SynthId, SynthRegistry, SynthTiming,
+    EarconHeard, EventSound, Handed, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
+    SpeechFault, SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig,
+    SpeechSettingsStore, SynthId, SynthRegistry, SynthTiming,
 };
 use verbatim_synth_capture::CaptureSynth;
 
@@ -100,13 +100,11 @@ impl SpeechStart {
     }
 }
 
-/// Today's speech pipeline as Core's shell holds it: the manager, the one
-/// right to speak, and the settings dialog's lane, kept for the pipeline's
-/// life.
+/// Today's speech pipeline as Core's shell holds it: the manager and the one
+/// right to speak.
 pub struct Speech {
     manager: SpeechManager,
     token: SpeakToken,
-    _settings_lane: PreviewLane,
     /// Records what is played, for a recording's video.
     sound: SoundRecorder,
     /// Has the audio passes so far written, while Core is recorded.
@@ -206,7 +204,7 @@ impl Speech {
         let chosen = registry.choice(&initial_synth);
         let chosen = chosen.map_or_else(|| initial_synth.0.clone(), |choice| choice.display_name);
         let configured = initial_synth.clone();
-        let (manager, token, settings_lane) = SpeechManager::new(SpeechManagerConfig {
+        let (manager, token) = SpeechManager::new(SpeechManagerConfig {
             registry,
             initial_synth,
             settings: Box::new(ReadOnly(section)),
@@ -226,7 +224,7 @@ impl Speech {
         if let Some(path) = record {
             sound.start(path);
         }
-        let active = manager.settings_host().active_synthesizer();
+        let active = manager.synthesizer().clone();
         if active.id != configured {
             let used = active.display_name;
             // Core gone means the process is ending.
@@ -238,7 +236,6 @@ impl Speech {
         Ok(Self {
             manager,
             token,
-            _settings_lane: settings_lane,
             sound,
             passes,
             heard: None,
@@ -332,8 +329,8 @@ impl SpeechEffect {
     }
 }
 
-/// The speech section, read only: the values it holds are applied whenever
-/// a synthesizer starts, and nothing is saved.
+/// The speech section, read only: the values it holds are applied as a
+/// synthesizer starts, and nothing is saved.
 struct ReadOnly(SpeechConfig);
 
 impl SpeechSettingsStore for ReadOnly {
@@ -361,15 +358,6 @@ impl SpeechSettingsStore for ReadOnly {
                 Some((SettingId::new(id.clone()), value))
             })
             .collect()
-    }
-
-    /// Nothing commits a setting in the new shell, which has no settings
-    /// dialog yet; a commit would be a defect.
-    fn persist(&mut self, synth: &SynthId, _: bool, _: &[(SettingId, SettingValue)]) {
-        log::defect!(
-            Category::Speech,
-            %synth, "a speech setting was committed with no settings dialog"
-        );
     }
 }
 

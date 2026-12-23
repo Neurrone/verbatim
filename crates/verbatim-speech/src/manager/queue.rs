@@ -74,26 +74,6 @@ impl QueueThread {
                 QueueEvent::Speak(said) => {
                     self.speak(said.utterance.priority, said.sequence);
                 }
-                QueueEvent::ApplySetting { id, value, change } => {
-                    let _ = self
-                        .synth_tx
-                        .send(SynthCommand::SetSetting { id, value, change });
-                }
-                QueueEvent::Commit => {
-                    let _ = self.synth_tx.send(SynthCommand::Commit);
-                }
-                QueueEvent::Revert => {
-                    let _ = self.synth_tx.send(SynthCommand::Revert);
-                }
-                QueueEvent::Settle(done) => {
-                    let _ = self.synth_tx.send(SynthCommand::Settle(done));
-                }
-                QueueEvent::SwitchSynth { id, reply } => {
-                    // Silence current speech so the switch, and its reply,
-                    // do not wait behind a long utterance.
-                    self.cancel_everything();
-                    let _ = self.synth_tx.send(SynthCommand::Switch { id, reply });
-                }
                 QueueEvent::SynthFinished => {
                     self.in_flight = None;
                     self.pump();

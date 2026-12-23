@@ -6,37 +6,17 @@ use std::sync::Arc;
 use verbatim_model::{KeySeq, UtteranceEnding, UtteranceId};
 use verbatim_recording::recorder::Hands;
 
-use crate::SwitchDone;
 use crate::driver::SpeechSequence;
 use crate::inbox::{self, SpeechInbox};
 use crate::render::Handed;
-use crate::settings::{SettingId, SettingValue, SynthId};
 
-/// Commands the queue thread accepts, from the manager, the settings host, and
-/// (as `SynthFinished`) the synth thread itself. A reply or a closure is
-/// no content of its line.
+/// Commands the queue thread accepts, from the manager and (as
+/// `SynthFinished`) the synth thread itself. A closure is no content of its
+/// line.
 #[derive(serde::Serialize)]
 pub(crate) enum QueueEvent {
     /// Speak an utterance ([`SpeechManager::say`](super::SpeechManager::say)).
     Speak(Box<Handed>),
-    /// Apply a setting, as the settings GUI's change number `change`.
-    ApplySetting {
-        id: SettingId,
-        value: SettingValue,
-        change: u64,
-    },
-    /// Save the active synthesizer and its driver's values.
-    Commit,
-    /// Restore the committed values.
-    Revert,
-    SwitchSynth {
-        id: SynthId,
-        #[serde(skip)]
-        reply: SwitchDone,
-    },
-    /// Run this on the synth thread once it has carried out everything
-    /// handed to it before.
-    Settle(#[serde(skip)] Box<dyn FnOnce() + Send>),
     SynthFinished,
     /// Cancel everything, as a key press does; the key press's number, when
     /// a key press cancels, fences off speech earlier presses cause that

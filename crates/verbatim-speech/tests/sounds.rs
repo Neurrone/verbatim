@@ -167,15 +167,13 @@ fn loud_count(frames: &[f32]) -> usize {
     frames.iter().filter(|frame| is_loud(**frame)).count()
 }
 
-/// A speech section with nothing saved, which saves nothing.
+/// A speech section with nothing saved.
 struct NoSettings;
 
 impl SpeechSettingsStore for NoSettings {
     fn saved(&self, _: &SynthId) -> Vec<(SettingId, SettingValue)> {
         Vec::new()
     }
-
-    fn persist(&mut self, _: &SynthId, _: bool, _: &[(SettingId, SettingValue)]) {}
 }
 
 struct Harness {
@@ -209,7 +207,7 @@ fn harness_on(mut mixer: MixerBuilder) -> Harness {
     let tap = Tap::default();
     mixer.tap(Box::new(tap.clone()));
     let recorder = Arc::new(Recorder::default());
-    let (manager, token, _sounds) = SpeechManager::new(SpeechManagerConfig {
+    let (manager, token) = SpeechManager::new(SpeechManagerConfig {
         registry,
         initial_synth: SynthId::new("capture"),
         settings: Box::new(NoSettings),

@@ -1,8 +1,8 @@
 //! The speech queue thread's inbox: every event the queue thread takes, from the
-//! manager, [`SpeechControl`](crate::SpeechControl), the settings host,
-//! the synth thread and the mixer's playback listener, is posted to one
-//! inbox, first in, first out across posters, so a key's cancel and every
-//! utterance keep the one order the key fence depends on.
+//! manager, [`SpeechControl`](crate::SpeechControl), the synth thread and the
+//! mixer's playback listener, is posted to one inbox, first in, first out
+//! across posters, so a key's cancel and every utterance keep the one order the
+//! key fence depends on.
 //!
 //! The inbox is two traits, so that the application can give the queue a
 //! completion port, whose post takes no lock and never waits: the keyboard
@@ -59,11 +59,6 @@ impl QueueItem {
         match self.0.item() {
             QueueEvent::Cancel(key) => *key,
             QueueEvent::Speak(..)
-            | QueueEvent::ApplySetting { .. }
-            | QueueEvent::Commit
-            | QueueEvent::Revert
-            | QueueEvent::SwitchSynth { .. }
-            | QueueEvent::Settle(_)
             | QueueEvent::SynthFinished
             | QueueEvent::TogglePause
             | QueueEvent::Drop(_)
@@ -79,12 +74,7 @@ impl QueueItem {
     pub fn speaks(&self) -> Option<verbatim_model::UtteranceId> {
         match self.0.item() {
             QueueEvent::Speak(said) => Some(said.id()),
-            QueueEvent::ApplySetting { .. }
-            | QueueEvent::Commit
-            | QueueEvent::Revert
-            | QueueEvent::SwitchSynth { .. }
-            | QueueEvent::Settle(_)
-            | QueueEvent::SynthFinished
+            QueueEvent::SynthFinished
             | QueueEvent::Cancel(_)
             | QueueEvent::TogglePause
             | QueueEvent::Drop(_)
@@ -178,7 +168,7 @@ pub(crate) fn post(
 }
 
 /// Posts `event` to `inbox` from outside a turn, as [`post`] does: from a
-/// thread of speech's own, or the settings dialog's.
+/// thread of speech's own.
 pub(crate) fn post_outside(inbox: &dyn SpeechInbox, event: QueueEvent) -> Result<(), QueueEvent> {
     post(
         inbox,
