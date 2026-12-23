@@ -926,12 +926,10 @@ mod tests {
             "hangs" => {
                 println!("{HANGING}");
                 super::limited(&name, Duration::from_millis(50));
-                // Long past the limit, and not for ever, should the limit fail.
-                let began = std::time::Instant::now();
-                let hung = Duration::from_secs(10);
-                while let Some(rest) = hung.checked_sub(began.elapsed()) {
-                    std::thread::park_timeout(rest);
-                }
+                // What never comes: long past the limit, and not for ever, should
+                // the limit fail.
+                let (_held, never) = std::sync::mpsc::channel::<()>();
+                let _ = never.recv_timeout(Duration::from_secs(10));
             }
             "panics" => panic!("a defect in a replay"),
             "is ended" => std::process::exit(1),
