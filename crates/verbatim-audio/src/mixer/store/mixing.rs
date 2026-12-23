@@ -16,10 +16,10 @@ impl SourceState {
     /// because playback reached the sound before the word was written. Once
     /// the utterance has written all its audio, the sound plays on past it.
     fn still_written(&self, voice: &Voice) -> bool {
-        voice.utterance.is_some_and(|utterance| {
+        voice.key.is_some_and(|key| {
             self.tracked
                 .iter()
-                .any(|tracked| tracked.utterance == utterance && tracked.writing)
+                .any(|tracked| tracked.owner.key() == key && tracked.writing)
         })
     }
 

@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 
 use super::hosts::{Host, Synth};
-use super::messages::{Control, Effect, OutputGeneration, Record, ToHost};
+use super::messages::{Control, Effect, Record, ToHost};
 use super::non_empty::NonEmpty;
 use super::utterance::{HandedBack, Place, Utterance, UtteranceEnd};
-use super::{Pause, State, Step};
+use super::{OutputGeneration, Pause, State, Step};
 use crate::driver::{IndexMark, SpeechItem};
 
 /// The most parts handed on at once: half of what a source of the mixer

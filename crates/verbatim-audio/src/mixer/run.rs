@@ -1,5 +1,6 @@
-//! One pass of the audio thread: it drains every lane, then reads each source's
-//! cancel generation and pause, then fires events, then mixes and writes
+//! One pass of the audio thread: it reads the controls of the reducer's parts,
+//! drains every lane, reads each other source's cancel generation and pause, then
+//! fires events, then mixes and writes
 //! the device. It takes no lock, waits on nothing, allocates nothing and
 //! frees nothing; `cargo xtask ci` holds this module to the audio rule
 //! (`xtask/src/ownership.rs`). Its thread waits only in the device's own
@@ -24,7 +25,8 @@ use std::time::{Duration, Instant};
 
 use rtrb::{Consumer, Producer};
 
-use super::records::{Outbound, Record};
+use super::part_lane::Controls;
+use super::records::{Key, Outbound, Record};
 use super::state::Stream;
 use super::store::SourceState;
 use super::{Shared, SourceShared, source_capacity};
@@ -72,6 +74,8 @@ pub(crate) struct LaneIn {
 pub(crate) struct SourceRun {
     pub(crate) store: SourceState,
     pub(crate) control: Arc<SourceShared>,
+    /// The reducer's controls, where the source takes its parts.
+    pub(crate) parts: Option<Arc<Controls>>,
     pub(crate) lanes: Vec<LaneIn>,
 }
 
@@ -204,6 +208,7 @@ impl AudioLoop {
             self.queue.device = Device::Running { ran_dry: true };
         }
 
+        self.read_part_controls(device, &mut queued);
         self.drain(device, &mut queued);
         self.read_controls(device, &mut queued);
         self.fire(device.has_clock(), at);
@@ -302,7 +307,7 @@ impl AudioLoop {
         };
         let mut sources = super::passes::Sources::default();
         for run in &self.sources {
-            sources.push((run.store.generation, run.store.paused));
+            sources.push((run.store.shown_generation(), run.store.paused));
         }
         let mixed: &[f32] = if frames == 0 { &[] } else { &self.mix };
         passes.pass(super::passes::PassRecord {
@@ -366,6 +371,7 @@ impl AudioLoop {
             let SourceRun {
                 store,
                 control,
+                parts: _,
                 lanes,
             } = run;
             for lane in lanes.iter_mut() {
@@ -386,10 +392,11 @@ impl AudioLoop {
                             trace_id,
                             generation: registered,
                         } => store.register(utterance, trace_id, registered),
-                        Record::Frames { utterance, block } => store.frames(utterance, &block),
-                        Record::Mark { utterance, mark } => store.mark(utterance, mark),
-                        Record::Sound { utterance, voice } => {
-                            store.voice(Some(utterance), voice, &mut self.out);
+                        Record::RegisterPart(part) => store.register_part(part),
+                        Record::Frames { key, block } => store.frames(key, &block),
+                        Record::Mark { key, mark } => store.mark(key, mark),
+                        Record::Sound { key, voice } => {
+                            store.voice(Some(key), voice, &mut self.out);
                             self.sent = true;
                         }
                         Record::Play { voice } => {
@@ -403,7 +410,8 @@ impl AudioLoop {
                         } => {
                             store.play_to_end(utterance, trace_id, voice);
                         }
-                        Record::Finish { utterance } => store.finish(utterance),
+                        Record::Finish { key } => store.finish(key),
+                        Record::Room(room) => store.room(room),
                         Record::Fail { utterance, reason } => {
                             // A failure discards the device's queue, so what
                             // of the utterance had been queued is not heard
@@ -428,11 +436,38 @@ impl AudioLoop {
         }
     }
 
-    /// Reads each source's cancel generation and pause: a raised
+    /// Reads the controls of each source of parts, before any of its records,
+    /// and drops what they say is not live. The device's queue is discarded only
+    /// where it holds some of that, or as speech is paused or resumed.
+    pub(crate) fn read_part_controls(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
+        for index in 0..self.sources.len() {
+            let Some(run) = self.sources.get_mut(index) else {
+                return;
+            };
+            let Some(parts) = &run.parts else {
+                continue;
+            };
+            let read = parts.read();
+            run.store.set_live(&read);
+            let turned = read.paused != run.store.paused;
+            if turned || run.store.drops_from_device() {
+                self.discard(device, queued);
+            }
+            if let Some(run) = self.sources.get_mut(index) {
+                run.store.drop_dead();
+                if turned {
+                    run.store.set_paused(read.paused);
+                }
+            }
+        }
+    }
+
+    /// Reads the cancel generation and pause of each source of utterances: a raised
     /// generation or a changed pause discards the device's queue, then the
     /// cancel or the pause is applied against what has played.
     pub(crate) fn read_controls(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
-        let changed = self.sources.iter().any(|run| {
+        let mut utterances = self.sources.iter().filter(|run| run.parts.is_none());
+        let changed = utterances.any(|run| {
             run.control.cancel_generation.load(Ordering::Acquire) > run.store.generation
                 || run.control.paused.load(Ordering::Acquire) != run.store.paused
         });
@@ -440,7 +475,8 @@ impl AudioLoop {
             return;
         }
         self.discard(device, queued);
-        for SourceRun { store, control, .. } in &mut self.sources {
+        let utterances = self.sources.iter_mut().filter(|run| run.parts.is_none());
+        for SourceRun { store, control, .. } in utterances {
             let generation = control.cancel_generation.load(Ordering::Acquire);
             if generation > store.generation {
                 store.cancel_older(generation);
@@ -599,6 +635,15 @@ impl AudioLoop {
 /// have room for what `record` adds.
 fn admits(store: &SourceState, ring: bool, record: &Record) -> bool {
     match record {
+        // Let go of as it is taken, a sound's memory by the ring.
+        Record::Frames { key, .. } | Record::Mark { key, .. } | Record::Finish { key }
+            if store.lets_go_of(*key) =>
+        {
+            true
+        }
+        Record::Sound { key, .. } if store.lets_go_of(*key) => ring,
+        Record::RegisterPart(part) => store.lets_go_of(Key::Part(*part)) || store.admits_register(),
+        Record::Room(_) => store.admits_room(),
         Record::Register { .. } => store.admits_register(),
         Record::Frames { block, .. } => store.admits_frames(block.samples().len()),
         Record::Mark { .. } | Record::Finish { .. } => store.admits_event(),

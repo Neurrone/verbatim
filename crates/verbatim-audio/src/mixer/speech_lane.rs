@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
 use super::lane::Lane;
-use super::records::{Block, Framing, Record};
+use super::records::{Block, Framing, Key, Record};
 use super::source_capacity;
 use crate::convert::Converter;
 use crate::numbers::count_u64;
@@ -154,7 +154,10 @@ impl SpeechLane {
                 rest = left;
                 let frames = block.frames();
                 let samples = block.samples().len();
-                let record = Record::Frames { utterance, block };
+                let record = Record::Frames {
+                    key: Key::Utterance(utterance),
+                    block,
+                };
                 if self.lane.push(record).is_err() {
                     return ControlFlow::Break(());
                 }
@@ -169,7 +172,10 @@ impl SpeechLane {
         // The mark goes after the frames converted so far. A few frames can
         // still be inside the resampler; they belong before the mark, so the
         // mark is heard up to a few milliseconds early.
-        let _ = self.lane.push_waiting(Record::Mark { utterance, mark });
+        let _ = self.lane.push_waiting(Record::Mark {
+            key: Key::Utterance(utterance),
+            mark,
+        });
     }
 
     /// Places `sound` at the current end of `utterance`'s audio, as
@@ -194,7 +200,10 @@ impl SpeechLane {
         gain: f32,
     ) -> Result<(), AudioError> {
         let voice = self.lane.voice(sound, gain)?;
-        let _ = self.lane.push_waiting(Record::Sound { utterance, voice });
+        let _ = self.lane.push_waiting(Record::Sound {
+            key: Key::Utterance(utterance),
+            voice,
+        });
         Ok(())
     }
 
@@ -212,7 +221,9 @@ impl SpeechLane {
         if !tail.is_empty() {
             let _ = self.append(utterance, &tail);
         }
-        let _ = self.lane.push_waiting(Record::Finish { utterance });
+        let _ = self.lane.push_waiting(Record::Finish {
+            key: Key::Utterance(utterance),
+        });
     }
 
     /// Ends `utterance` as failed, discarding whatever of it has not

@@ -8,6 +8,7 @@ use rtrb::{Producer, RingBuffer};
 use verbatim_recording::recorder::Recorder;
 
 use super::lane::Lane;
+use super::part_lane::{Controls, PartControl, PartLane, PlayedListener, RING};
 #[cfg(feature = "faults")]
 use super::room_waits;
 use super::run::{AudioLoop, Device, LaneIn, Pass, Queue, SourceRun};
@@ -43,10 +44,19 @@ pub struct MixerBuilder {
 type MakeDevice = Box<dyn FnOnce() -> Box<dyn AudioDevice> + Send>;
 
 pub(super) struct BuiltSource {
-    listener: PlaybackListener,
+    listener: Listener,
     shared: Arc<SourceShared>,
     takes_frames: bool,
     lanes: Vec<LaneIn>,
+    /// The controls of a source of parts.
+    parts: Option<Arc<Controls>>,
+}
+
+/// What a source's playback is told to.
+#[derive(Clone)]
+pub(super) enum Listener {
+    Utterances(PlaybackListener),
+    Parts(PlayedListener),
 }
 
 impl MixerBuilder {
@@ -124,7 +134,7 @@ impl MixerBuilder {
     pub fn source(&mut self, listener: PlaybackListener) -> Result<SourceKey, AudioError> {
         let key = SourceKey(self.sources.len());
         self.sources.push(BuiltSource {
-            listener,
+            listener: Listener::Utterances(listener),
             shared: Arc::new(SourceShared {
                 cancel_generation: AtomicU64::new(0),
                 paused: AtomicBool::new(false),
@@ -135,8 +145,50 @@ impl MixerBuilder {
             }),
             takes_frames: false,
             lanes: Vec::new(),
+            parts: None,
         });
         Ok(key)
+    }
+
+    /// Adds the source of the speech reducer's parts, whose playback `listener`
+    /// is told: its lane and its controls.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AudioError`] when the source's event cannot be created.
+    pub fn parts(
+        &mut self,
+        listener: PlayedListener,
+    ) -> Result<(PartLane, PartControl), AudioError> {
+        let ring = usize::try_from(RING).unwrap_or(usize::MAX);
+        let (records, taken) = RingBuffer::new(ring);
+        let controls = Arc::new(Controls::default());
+        let source = Arc::new(SourceShared {
+            cancel_generation: AtomicU64::new(0),
+            paused: AtomicBool::new(false),
+            released: AtomicU64::new(0),
+            room: self.events.signal()?,
+            #[cfg(feature = "faults")]
+            room_waits: room_waits::RoomWaits::default(),
+        });
+        self.sources.push(BuiltSource {
+            listener: Listener::Parts(listener),
+            shared: Arc::clone(&source),
+            takes_frames: true,
+            lanes: vec![LaneIn { records: taken }],
+            parts: Some(Arc::clone(&controls)),
+        });
+        let shared = Arc::clone(&self.shared);
+        let lane = PartLane {
+            lane: Lane {
+                shared: Arc::clone(&shared),
+                source,
+                records,
+            },
+            converter: None,
+            converted: Vec::new(),
+        };
+        Ok((lane, PartControl { shared, controls }))
     }
 
     /// The control of `source`'s cancel generation and pause, for the one
@@ -261,9 +313,9 @@ impl MixerBuilder {
         };
         let (out, ring) = RingBuffer::new(OUTBOUND);
         let (reports, reported) = RingBuffer::new(REPORTS);
-        let listeners: Vec<PlaybackListener> = sources
+        let listeners: Vec<Listener> = sources
             .iter()
-            .map(|source| Arc::clone(&source.listener))
+            .map(|source| source.listener.clone())
             .collect();
         let mut audio = audio_loop(&shared, sources, out, &delivery, tap);
         audio.passes = passes;
@@ -332,6 +384,7 @@ pub(super) fn audio_loop(
             .map(|source| SourceRun {
                 store: SourceState::new(source.takes_frames, shared.format),
                 control: source.shared,
+                parts: source.parts,
                 lanes: source.lanes,
             })
             .collect(),

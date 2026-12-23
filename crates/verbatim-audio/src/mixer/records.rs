@@ -8,8 +8,17 @@ use std::time::Instant;
 
 use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
+use super::part_lane::{OutputGeneration, Played, RoomNumber};
 use crate::PlaybackEvent;
 use crate::numbers::count_u64;
+
+/// What a record's audio, mark or sound belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Key {
+    Utterance(UtteranceId),
+    /// A part of the speech reducer's.
+    Part(OutputGeneration),
+}
 
 /// One request from a producing thread, in its lane, in the order made.
 #[expect(
@@ -24,21 +33,14 @@ pub(crate) enum Record {
         trace_id: TraceId,
         generation: u64,
     },
-    /// A block of `utterance`'s frames, in the mixer's format.
-    Frames {
-        utterance: UtteranceId,
-        block: Block,
-    },
-    /// An index mark at the current end of `utterance`'s audio.
-    Mark {
-        utterance: UtteranceId,
-        mark: SpeechMark,
-    },
-    /// A sound placed at the current end of `utterance`'s audio.
-    Sound {
-        utterance: UtteranceId,
-        voice: NewVoice,
-    },
+    /// A part that comes next.
+    RegisterPart(OutputGeneration),
+    /// A block of `key`'s frames, in the mixer's format.
+    Frames { key: Key, block: Block },
+    /// An index mark at the current end of `key`'s audio.
+    Mark { key: Key, mark: SpeechMark },
+    /// A sound placed at the current end of `key`'s audio.
+    Sound { key: Key, voice: NewVoice },
     /// A sound played at once.
     Play { voice: NewVoice },
     /// A sound played at once as the utterance `utterance`, which ends when
@@ -48,8 +50,11 @@ pub(crate) enum Record {
         trace_id: TraceId,
         voice: NewVoice,
     },
-    /// `utterance` has written all its audio.
-    Finish { utterance: UtteranceId },
+    /// `key` has written all its audio.
+    Finish { key: Key },
+    /// To be given back once all before it has played, or its part, the one
+    /// registered last, is dropped or lost.
+    Room(RoomNumber),
     /// `utterance` failed, for `reason`.
     Fail {
         utterance: UtteranceId,
@@ -160,6 +165,8 @@ pub(crate) enum Outbound {
         event: PlaybackEvent,
         at: Instant,
     },
+    /// What was done with the parts of source `source`.
+    Played { source: usize, played: Played },
     /// Utterance `utterance` of source `source` was lost, since no device could
     /// play it; the delivery thread reports it ended, writing the reason.
     Unplayable {

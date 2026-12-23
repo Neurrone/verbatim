@@ -52,13 +52,14 @@ use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{KeySeq, UtteranceEnding};
 use verbatim_protocol::peer::Time;
 
-pub use feeding::{LARGEST_READ, RING};
+pub use feeding::LARGEST_READ;
 pub use messages::{
-    Chunk, Control, Effect, FromHost, HostDescription, HostNumber, Input, Measured,
-    OutputGeneration, Played, Record, RoomNumber, Say, ToCore, ToHost, ToHosts, ToPlane, ToSpeech,
+    Chunk, Control, Effect, FromHost, HostDescription, HostNumber, Input, Measured, Played, Record,
+    Say, ToCore, ToHost, ToHosts, ToPlane, ToSpeech,
 };
 pub use saved::Unsaved;
 pub use utterance::PIECE;
+pub use verbatim_audio::{OutputGeneration, RoomNumber};
 
 use feeding::Unreturned;
 use handing::HandedOn;

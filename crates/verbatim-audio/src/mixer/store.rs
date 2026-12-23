@@ -20,6 +20,7 @@
 //! sources again from there, and nothing they had queued is lost.
 
 mod mixing;
+mod parts;
 mod playing;
 mod writing;
 
@@ -29,6 +30,9 @@ use std::sync::Arc;
 
 use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
+use self::parts::Live;
+use super::part_lane::{OutputGeneration, RoomNumber};
+use super::records::Key;
 use crate::PcmFormat;
 use crate::numbers::count_u64;
 
@@ -52,11 +56,26 @@ const SEGMENTS: usize = 1_024;
 /// played ones go.
 const RESERVE_MS: u32 = super::CAPACITY_MS + 10;
 
+/// Whose audio it is, with what its events say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Owner {
+    Utterance(UtteranceId, TraceId),
+    Part(OutputGeneration),
+}
+
+impl Owner {
+    fn key(self) -> Key {
+        match self {
+            Self::Utterance(utterance, _) => Key::Utterance(utterance),
+            Self::Part(part) => Key::Part(part),
+        }
+    }
+}
+
 /// One frame of one source's pending events.
 pub(crate) struct Pending {
     position: u64,
-    utterance: UtteranceId,
-    trace_id: TraceId,
+    owner: Owner,
     kind: Kind,
 }
 
@@ -69,6 +88,9 @@ pub(crate) enum Kind {
     /// Fires when every frame before the position has played, on an open
     /// stream.
     End,
+    /// Fires when every frame before the position has played, on an open
+    /// stream, or once its part has ended.
+    Room(RoomNumber),
     /// Fires at once: an ending a cancel, a failure or a sound's end made.
     Ended(UtteranceEnding),
     /// Fires at once: the utterance was lost for want of a device to play it
@@ -77,11 +99,11 @@ pub(crate) enum Kind {
     Unplayable,
 }
 
-/// One utterance registered and not yet ended.
+/// One utterance or part registered and not yet ended.
 struct Tracked {
-    utterance: UtteranceId,
-    trace_id: TraceId,
-    /// The cancel generation it was registered under.
+    owner: Owner,
+    /// The cancel generation it was registered under: 0 for a part, which
+    /// [`Live`] judges.
     generation: u64,
     /// Source position of its first frame.
     start: u64,
@@ -102,9 +124,8 @@ struct Segment {
 
 /// A sound mixed over a source's audio.
 struct Voice {
-    /// The utterance it belongs to, ended with it; `None` for a sound
-    /// played at once.
-    utterance: Option<UtteranceId>,
+    /// What it belongs to, ended with it; `None` for a sound played at once.
+    key: Option<Key>,
     /// Its utterance ends when it has played to its end
     /// ([`Record::PlayToEnd`](super::records::Record::PlayToEnd)).
     ends: bool,
@@ -154,9 +175,13 @@ pub(crate) struct SourceState {
     resumed: bool,
     /// Sounds mixed over the source's audio, until they have played.
     voices: Vec<Voice>,
-    /// Utterances whose start has played, with the mix position of their
+    /// Which of the reducer's parts are live.
+    live: Live,
+    /// Rooms of parts dropped or lost, to be told.
+    returned: VecDeque<RoomNumber>,
+    /// What has a start that has played, with the mix position of their
     /// first frame, until the device's clock passes it.
-    awaiting_clock: Vec<(UtteranceId, TraceId, u64)>,
+    awaiting_clock: Vec<(Owner, u64)>,
     /// The source's cancel generation as this thread last read it.
     pub(crate) generation: u64,
     /// Frames of the source's lane let go of, played or discarded, in the
@@ -195,10 +220,18 @@ impl SourceState {
             resumed: false,
             voices: Vec::with_capacity(VOICES),
             awaiting_clock: Vec::with_capacity(TRACKED),
+            live: Live::new(),
+            returned: VecDeque::with_capacity(if takes_frames { EVENTS } else { 0 }),
             generation: 0,
             released: 0,
             released_now: false,
         }
+    }
+
+    /// The generation a recorded pass shows: the cancel generation of a source
+    /// of utterances, the lowest live part of one of parts, the other being 0.
+    pub(crate) fn shown_generation(&self) -> u64 {
+        self.generation.max(u64::from(self.live.lowest.0))
     }
 
     /// Whether it wants to play: it is not paused, and holds an utterance or a

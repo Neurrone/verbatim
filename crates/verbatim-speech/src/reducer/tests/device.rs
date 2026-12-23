@@ -134,7 +134,7 @@ fn what_has_not_come_back_is_counted_over_cuts() {
     assert!(cuts > 5, "{cuts} cuts");
     let records = bench.reducer.state.unreturned.records();
     assert!(
-        records <= RING && records + LARGEST_READ > RING,
+        records <= verbatim_audio::RING && records + LARGEST_READ > verbatim_audio::RING,
         "{records}"
     );
     bench.all_back();

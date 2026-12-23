@@ -62,8 +62,9 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 pub use mixer::{
-    AudioTap, Lane, Mixer, MixerBuilder, PassRecorder, PlaybackEvent, PlaybackListener,
-    SourceControl, SourceKey, SpeechLane,
+    AudioTap, Lane, Mixer, MixerBuilder, NotPushed, OutputGeneration, PartControl, PartLane,
+    PassRecorder, PlaybackEvent, PlaybackListener, Played, PlayedListener, RING, RoomNumber,
+    SourceControl, SourceKey, SpeechLane, records_of,
 };
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};

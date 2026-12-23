@@ -56,6 +56,15 @@
 //! same pass as the raised generation, and an utterance the cancel cut
 //! ends cancelled, never completed.
 //!
+//! Parts. The speech reducer's source ([`MixerBuilder::parts`]) is given its
+//! parts by a lane that never waits ([`PartLane`]) and by three controls
+//! ([`PartControl`]), read before its records. What is not live is dropped, from
+//! the middle of what is held where a range says so, and the device's queue is
+//! discarded only if it holds some of it. All that is done with a part comes back
+//! as [`Played`]. Nothing in the product makes this source until speech runs on
+//! its reducer; the utterances' lane, its cancel generation and its waits for
+//! room then go.
+//!
 //! Endings. Every utterance a lane registers ends exactly once with a
 //! [`PlaybackEvent::Ended`]: completed when the device has played its last
 //! frame, cancelled by a raised generation or at shutdown, or failed by
@@ -75,6 +84,7 @@ mod passes;
 
 mod builder;
 mod lane;
+mod part_lane;
 mod records;
 mod recover;
 #[cfg(feature = "faults")]
@@ -100,6 +110,10 @@ use crate::{PcmFormat, Signal, Waker};
 
 pub use builder::MixerBuilder;
 pub use lane::Lane;
+pub use part_lane::{
+    NotPushed, OutputGeneration, PartControl, PartLane, Played, PlayedListener, RING, RoomNumber,
+    records_of,
+};
 pub use speech_lane::SpeechLane;
 
 #[cfg(test)]

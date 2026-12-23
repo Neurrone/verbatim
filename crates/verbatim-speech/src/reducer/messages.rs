@@ -5,6 +5,7 @@ use std::num::NonZeroU32;
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
+use verbatim_audio::{OutputGeneration, RoomNumber};
 use verbatim_core_rewrite::Path;
 use verbatim_model::{
     CallerUtteranceId, KeySeq, SpeechMark, TraceId, UtteranceEnding, UtteranceId,
@@ -20,28 +21,10 @@ use verbatim_model::synth::{
     RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted,
 };
 
-/// The number each part of an utterance gets as it is handed on, never
-/// reused: 32 bits, so that a range of them fits one atomic value of the
-/// audio thread's controls.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct OutputGeneration(pub u32);
-
-impl OutputGeneration {
-    /// The one after it. The last is given again: a run would take years at
-    /// a hundred parts a second to reach it.
-    pub(super) const fn next(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-}
-
 /// The number of a host the reducer asked for, never reused. Its process is
 /// Core's shell's, its pipe the reducer's shell's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct HostNumber(pub u64);
-
-/// The number of a [`Record::Room`], never reused.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct RoomNumber(pub u64);
 
 /// One input of the reducer's.
 #[derive(Debug)]
@@ -135,52 +118,8 @@ pub struct Measured {
     pub last_key: SeenKey,
 }
 
-/// What the audio thread did, each with the time of the pass that did it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Played {
-    /// The device took a part's first frame.
-    Started {
-        /// The part.
-        generation: OutputGeneration,
-        /// When.
-        at: Time,
-        /// Whether the device's clock is to report the frame too.
-        clocked: bool,
-    },
-    /// The device's clock passed a part's first frame.
-    Heard {
-        /// The part.
-        generation: OutputGeneration,
-        /// When; none where its time could not be placed on the run's clock.
-        at: Option<Time>,
-    },
-    /// Playback reached a mark.
-    Mark {
-        /// The part.
-        generation: OutputGeneration,
-        /// The mark.
-        mark: SpeechMark,
-        /// When.
-        at: Time,
-    },
-    /// A part played to its end.
-    Finished {
-        /// The part.
-        generation: OutputGeneration,
-        /// When.
-        at: Time,
-    },
-    /// Everything before this record has played or was dropped.
-    Room(RoomNumber),
-    /// A sound outside an utterance, the exit's, played to its end.
-    SoundEnded(UtteranceId),
-    /// No stream could be opened to play it: everything given up to the part
-    /// `through` is lost, and nothing more of it plays.
-    Lost {
-        /// The newest part lost.
-        through: OutputGeneration,
-    },
-}
+/// What the audio thread did, on the run's clock.
+pub type Played = verbatim_audio::Played<Time>;
 
 /// What the reducer has its shell do, in the order given.
 #[derive(Clone, Debug, PartialEq, Eq)]

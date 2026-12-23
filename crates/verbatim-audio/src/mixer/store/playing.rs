@@ -6,10 +6,38 @@ use std::time::Instant;
 use rtrb::Producer;
 use verbatim_model::UtteranceEnding;
 
-use super::{Kind, Pending, SourceState, Voice, VoiceState, voice_len};
+use super::parts::Reached;
+use super::{Kind, Owner, Pending, SourceState, Voice, VoiceState, voice_len};
 use crate::PlaybackEvent;
 use crate::mixer::records::Outbound;
 use crate::numbers::u64_to_f64;
+
+/// The end of `owner`, an utterance, as `ending`. A part's is told as it is
+/// reached.
+fn ended(source: usize, owner: Owner, ending: UtteranceEnding, at: Instant) -> Option<Outbound> {
+    let Owner::Utterance(utterance, trace_id) = owner else {
+        return None;
+    };
+    let event = PlaybackEvent::Ended {
+        utterance,
+        trace_id,
+        ending,
+    };
+    Some(Outbound::Event { source, event, at })
+}
+
+/// The loss of `owner`, an utterance. That of parts is told once for all.
+fn unplayable(source: usize, owner: Owner, at: Instant) -> Option<Outbound> {
+    let Owner::Utterance(utterance, trace_id) = owner else {
+        return None;
+    };
+    Some(Outbound::Unplayable {
+        source,
+        utterance,
+        trace_id,
+        at,
+    })
+}
 
 impl SourceState {
     /// The index in `data` of the first sample of source position
@@ -120,7 +148,7 @@ impl SourceState {
         if let Some(played) = played {
             self.release_voices(played);
         }
-        let mut sent = false;
+        let mut sent = self.tell_dropped(source, out);
         while let Some(pending) = self.events.front() {
             let due = match pending.kind {
                 Kind::Start => {
@@ -128,6 +156,10 @@ impl SourceState {
                 }
                 Kind::Mark(_) | Kind::End => {
                     played.is_some_and(|played| self.played_up_to(pending.position, played))
+                }
+                Kind::Room(_) => {
+                    let reached = |played| self.played_up_to(pending.position, played);
+                    played.is_some_and(reached) || !self.tracks(pending.owner)
                 }
                 Kind::Ended(_) | Kind::Unplayable => true,
             };
@@ -137,52 +169,34 @@ impl SourceState {
             let Some(pending) = self.events.pop_front() else {
                 break;
             };
-            let event = match pending.kind {
+            let owner = pending.owner;
+            let told = match pending.kind {
                 Kind::Start => {
                     let mix = self.mix_position(pending.position).filter(|_| {
                         clocked && self.awaiting_clock.len() < self.awaiting_clock.capacity()
                     });
                     if let Some(mix) = mix {
-                        self.awaiting_clock
-                            .push((pending.utterance, pending.trace_id, mix));
+                        self.awaiting_clock.push((owner, mix));
                     }
-                    PlaybackEvent::Started {
-                        utterance: pending.utterance,
-                        trace_id: pending.trace_id,
-                        clocked: mix.is_some(),
-                    }
+                    let clocked = mix.is_some();
+                    Some(Reached::Started { clocked }.of(source, owner, at))
                 }
-                Kind::Mark(mark) => PlaybackEvent::Mark {
-                    utterance: pending.utterance,
-                    trace_id: pending.trace_id,
-                    mark,
-                },
+                Kind::Mark(mark) => Some(Reached::Mark(mark).of(source, owner, at)),
                 Kind::End => {
-                    self.tracked
-                        .retain(|tracked| tracked.utterance != pending.utterance);
-                    PlaybackEvent::Ended {
-                        utterance: pending.utterance,
-                        trace_id: pending.trace_id,
-                        ending: UtteranceEnding::Completed,
-                    }
+                    self.tracked.retain(|tracked| tracked.owner != owner);
+                    Some(Reached::Finished.of(source, owner, at))
                 }
-                Kind::Ended(ending) => PlaybackEvent::Ended {
-                    utterance: pending.utterance,
-                    trace_id: pending.trace_id,
-                    ending,
-                },
-                Kind::Unplayable => {
-                    let _ = out.push(Outbound::Unplayable {
-                        source,
-                        utterance: pending.utterance,
-                        trace_id: pending.trace_id,
-                        at,
-                    });
-                    sent = true;
-                    continue;
+                Kind::Room(room) => {
+                    let played = crate::Played::Room(room);
+                    Some(Outbound::Played { source, played })
                 }
+                Kind::Ended(ending) => ended(source, owner, ending, at),
+                Kind::Unplayable => unplayable(source, owner, at),
             };
-            let _ = out.push(Outbound::Event { source, event, at });
+            let Some(told) = told else {
+                continue;
+            };
+            let _ = out.push(told);
             sent = true;
         }
         if let Some(played) = played {
@@ -200,18 +214,17 @@ impl SourceState {
                 && start.saturating_add(voice_len(voice, channels)) <= played
             {
                 if voice.ends
-                    && let Some(utterance) = voice.utterance
+                    && let Some(key) = voice.key
                     && let Some(at) = self
                         .tracked
                         .iter()
-                        .position(|tracked| tracked.utterance == utterance)
+                        .position(|tracked| tracked.owner.key() == key)
                 {
                     let tracked = self.tracked.remove(at);
                     // As `end_now` does.
                     self.events.push_front(Pending {
                         position: 0,
-                        utterance,
-                        trace_id: tracked.trace_id,
+                        owner: tracked.owner,
                         kind: Kind::Ended(UtteranceEnding::Completed),
                     });
                 }
@@ -317,7 +330,7 @@ impl SourceState {
     ) -> bool {
         let mut sent = false;
         let mut index = 0;
-        while let Some(&(utterance, trace_id, mix)) = self.awaiting_clock.get(index) {
+        while let Some(&(owner, mix)) = self.awaiting_clock.get(index) {
             if mix >= clock || out.is_full() {
                 index = index.saturating_add(1);
                 continue;
@@ -326,15 +339,8 @@ impl SourceState {
             // `clock - mix` frames before that.
             let behind =
                 std::time::Duration::from_secs_f64(u64_to_f64(clock.saturating_sub(mix)) / rate);
-            let _ = out.push(Outbound::Event {
-                source,
-                event: PlaybackEvent::Heard {
-                    utterance,
-                    trace_id,
-                    ago: age.saturating_add(behind),
-                },
-                at,
-            });
+            let heard = Reached::Heard(age.saturating_add(behind));
+            let _ = out.push(heard.of(source, owner, at));
             self.awaiting_clock.swap_remove(index);
             sent = true;
         }

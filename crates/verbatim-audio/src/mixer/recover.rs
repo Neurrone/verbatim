@@ -106,10 +106,12 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32) {
 fn lose(audio: &mut AudioLoop, device: &mut Timed) {
     let mut queued = 0;
     loop {
+        audio.read_part_controls(device, &mut queued);
         audio.drain(device, &mut queued);
         audio.read_controls(device, &mut queued);
         for run in &mut audio.sources {
             if !run.store.paused {
+                run.store.lose_parts();
                 run.store.end_all(|| Kind::Unplayable);
             }
         }
@@ -385,6 +387,7 @@ mod tests {
             match sent {
                 Outbound::Event { event, .. } => ends.push(event),
                 Outbound::Unplayable { .. } => panic!("the key ended it"),
+                Outbound::Played { .. } => panic!("no part was given"),
                 Outbound::Underrun(_) | Outbound::Sound(_) | Outbound::Reason(_) => {}
             }
         }

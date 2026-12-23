@@ -10,11 +10,10 @@ use verbatim_model::{LAST_SYNTH_START_LIMIT, SYNTHS_START_LIMIT};
 use verbatim_protocol::peer::{RequestNumber, Time};
 
 use super::messages::{
-    Effect, FromHost, HostDescription, HostNumber, OutputGeneration, ToCore, ToHost, ToHosts,
-    ToPlane,
+    Effect, FromHost, HostDescription, HostNumber, ToCore, ToHost, ToHosts, ToPlane,
 };
 use super::non_empty::NonEmpty;
-use super::{State, Step, after};
+use super::{OutputGeneration, State, Step, after};
 use verbatim_model::synth::{
     RunningSynth, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted,
 };

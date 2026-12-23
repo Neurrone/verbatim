@@ -98,7 +98,7 @@ const CHECKED: [Checked; 5] = [
 ];
 
 /// What the audio thread's pass may `use`.
-const AUDIO_ALLOWED: [&str; 15] = [
+const AUDIO_ALLOWED: [&str; 16] = [
     "std::collections::VecDeque",
     "std::sync::Arc",
     "std::sync::atomic",
@@ -106,6 +106,7 @@ const AUDIO_ALLOWED: [&str; 15] = [
     "rtrb",
     // The mixer's records and store, the stream, and what the mixer's threads
     // share.
+    "super::part_lane::Controls",
     "super::records",
     "super::state",
     "super::store",

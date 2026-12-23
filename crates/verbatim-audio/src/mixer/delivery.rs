@@ -8,7 +8,7 @@ use verbatim_log::{self as log, Category};
 
 use verbatim_model::UtteranceEnding;
 
-use super::PlaybackListener;
+use super::builder::Listener;
 use super::passes::PassWriter;
 use super::records::Outbound;
 use super::state::DeviceReport;
@@ -29,7 +29,7 @@ use crate::{PlaybackEvent, Signal, Waker};
 )]
 pub(crate) fn run(
     (mut ring, mut device): (Consumer<Outbound>, Consumer<DeviceReport>),
-    listeners: &[PlaybackListener],
+    listeners: &[Listener],
     signal: &dyn Signal,
     audio: &Waker,
     mut passes: Option<PassWriter>,
@@ -65,11 +65,16 @@ pub(crate) fn run(
     }
 }
 
-fn deliver(record: Outbound, listeners: &[PlaybackListener]) {
+fn deliver(record: Outbound, listeners: &[Listener]) {
     match record {
         Outbound::Event { source, event, at } => {
-            if let Some(listener) = listeners.get(source) {
+            if let Some(Listener::Utterances(listener)) = listeners.get(source) {
                 listener(event, at);
+            }
+        }
+        Outbound::Played { source, played } => {
+            if let Some(Listener::Parts(listener)) = listeners.get(source) {
+                listener(played);
             }
         }
         Outbound::Unplayable {
@@ -78,7 +83,7 @@ fn deliver(record: Outbound, listeners: &[PlaybackListener]) {
             trace_id,
             at,
         } => {
-            if let Some(listener) = listeners.get(source) {
+            if let Some(Listener::Utterances(listener)) = listeners.get(source) {
                 let ending = UtteranceEnding::Failed("no audio device can play".to_owned());
                 let event = PlaybackEvent::Ended {
                     utterance,

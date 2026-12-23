@@ -2,31 +2,23 @@
 //! how much of them has not come back, and a loss.
 
 use std::collections::BTreeMap;
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU64;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use verbatim_audio::MIX;
+use verbatim_audio::{MIX, OutputGeneration, RING, RoomNumber, records_of};
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::UtteranceEnding;
 use verbatim_protocol::peer::Time;
 
-use super::messages::{
-    Chunk, Effect, OutputGeneration, Played, Record, RoomNumber, ToCore, ToPlane,
-};
+use super::messages::{Chunk, Effect, Played, Record, ToCore, ToPlane};
 use super::utterance::Started;
 use super::{Pause, State, Step, after, no_device};
-
-/// The records the lane's ring holds.
-pub const RING: u32 = 1_024;
 
 /// The records one read of a host may bring, with those of the parts handed
 /// on beside it: 280 ms of audio is 56, where a host writes 60 ms or 1,102 frames
 /// at a time.
 pub const LARGEST_READ: u32 = 256;
-
-/// The samples a record of audio holds.
-const BLOCK: u32 = 480;
 
 /// How much live audio may not have come back while a host is read on: a
 /// starting value (Claude, 2026-12-23).
@@ -133,8 +125,7 @@ fn measure(chunk: Chunk, frames: u32) -> (u32, Duration) {
     let converted = u64::from(frames)
         .saturating_mul(u64::from(MIX.sample_rate.get()))
         .div_ceil(rate.get());
-    let block = u64::from(BLOCK / NonZeroU32::from(MIX.channels)).max(1);
-    let records = converted.div_ceil(block).saturating_add(1);
+    let records = records_of(converted).saturating_add(1);
     let audio = u64::from(frames).saturating_mul(1_000_000) / rate;
     (
         u32::try_from(records).unwrap_or(u32::MAX),

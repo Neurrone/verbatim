@@ -20,6 +20,7 @@
 
 mod absent;
 mod devices;
+mod parts;
 mod rig;
 #[cfg(feature = "faults")]
 mod room;

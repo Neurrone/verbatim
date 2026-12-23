@@ -13,6 +13,11 @@
 crates/verbatim-audio-wasapi/src/lib.rs 1
 crates/verbatim-audio/src/lib.rs 1
 crates/verbatim-audio/src/mixer/mod.rs 5
+# reason: what the audio thread drops and whether it holds speech, stored by the
+# speech reducer's thread and read at each pass, which may not lock: a record in
+# the lane would be taken only behind all that a cut is to drop. The mixer's own
+# cancel generation, pause, release count and room flag go with the old lane.
+crates/verbatim-audio/src/mixer/part_lane.rs 3
 crates/verbatim-audio/src/mixer/room_waits.rs 1
 crates/verbatim-audio/src/silent.rs 1
 crates/verbatim-audio/src/sound.rs 1
