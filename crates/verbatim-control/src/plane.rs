@@ -10,13 +10,22 @@
 //! ([`PlaneInbox`]), which takes no lock. A connection's requests are
 //! answered one at a time, in order: while one is out to Core, the next line
 //! waits in the connection's bytes.
+//!
+//! It keeps two facts of speech's, each told it by a post as it changes and
+//! read by nothing else: the synthesizer that runs, for `Status`, and the
+//! last [`LATENCY_KEPT`] finished latency records, for `Latency`. A post
+//! never waits, however far behind the plane is, and is taken in the order
+//! posted, so a client that has read a frame is answered with what was
+//! posted before it. The plane is started once, before speech, and lives as
+//! long as Core serves; a new Core's plane has been told nothing yet, and
+//! answers that no synthesizer runs and no record is there.
 
 mod faults;
 mod pipe;
 mod posting;
 mod serving;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::sync::mpsc;
 use std::thread;
@@ -25,14 +34,14 @@ use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_process::link::RootPort;
 
-use crate::protocol::{LatencyRecord, OutpostStatus};
+use crate::protocol::OutpostStatus;
 use verbatim_model::Pid;
 
 pub use faults::{CoreFault, FAULTS_REFUSED, Keyboard, NO_HOOK};
 use pipe::{build_owner_only_security_descriptor, pipe_handle};
 use posting::ToPlane;
 pub use posting::{Answer, Broadcast, PlaneGone, PlaneInbox, Responder};
-use serving::{Accepting, History, Life, Plane, Speech};
+use serving::{Accepting, History, Life, Plane, Synthesizer};
 
 /// How many bytes one read of a connection asks for.
 const READ_SIZE: usize = 4096;
@@ -46,6 +55,9 @@ const OUTBOUND_QUEUE_DEPTH: usize = 256;
 /// Verbatim says at startup, so a long wait before anyone subscribes cannot
 /// grow the history without bound.
 const STARTUP_HISTORY_LIMIT: usize = 1024;
+
+/// The most finished latency records kept.
+const LATENCY_KEPT: usize = 100;
 
 /// What a client reads when Core drops its request unanswered.
 pub const ABANDONED: &str = "Core dropped the request unanswered";
@@ -110,40 +122,6 @@ pub enum Forwarded {
 /// inbox. A request Core's inbox refuses is dropped, and its responder's
 /// drop answers it.
 pub type CoreSink = Box<dyn FnMut(Forwarded) + Send>;
-
-/// Reads the active synthesizer's id as a `Status` reply is written, on
-/// the plane's thread.
-pub struct SynthName(Box<dyn Fn() -> String + Send>);
-
-impl SynthName {
-    /// The reader `read`.
-    pub fn new(read: impl Fn() -> String + Send + 'static) -> Self {
-        Self(Box::new(read))
-    }
-}
-
-impl std::fmt::Debug for SynthName {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("SynthName")
-    }
-}
-
-/// Reads the latest latency records, at most as many as asked for, newest
-/// first, as a `Latency` reply is written, on the plane's thread.
-pub struct LatencyReader(Box<dyn Fn(u32) -> Vec<LatencyRecord> + Send>);
-
-impl LatencyReader {
-    /// The reader `read`.
-    pub fn new(read: impl Fn(u32) -> Vec<LatencyRecord> + Send + 'static) -> Self {
-        Self(Box::new(read))
-    }
-}
-
-impl std::fmt::Debug for LatencyReader {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("LatencyReader")
-    }
-}
 
 /// What Core answers to `Status`; the plane adds the active synthesizer as
 /// it writes the reply.
@@ -240,7 +218,8 @@ impl ControlPlane {
                     life: Life::Serving,
                     core,
                     keyboard,
-                    speech: Speech::NotStarted,
+                    synthesizer: Synthesizer::NotStarted,
+                    latency: VecDeque::with_capacity(LATENCY_KEPT),
                 };
                 plane.accept(file);
                 plane.run();

@@ -1,4 +1,5 @@
-//! What Core posts to the plane: each answer, and each broadcast.
+//! What Core posts to the plane: each answer, each broadcast, and what it
+//! keeps of speech.
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
@@ -7,8 +8,8 @@ use verbatim_process::link::{Inbox, Unposted};
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
 
-use super::{CoreStatus, LatencyReader, SynthName};
-use crate::protocol::{Frame, JobPlace, ReplyPayload};
+use super::CoreStatus;
+use crate::protocol::{Frame, JobPlace, LatencyRecord, ReplyPayload};
 
 /// Core's answer to a forwarded request.
 #[derive(Debug)]
@@ -188,20 +189,20 @@ pub(super) enum ToPlane {
         ticket: Ticket,
         answered: Answered,
     },
-    /// Speech has started: what the plane reads of it.
-    SpeechReady {
-        synthesizer: SynthName,
-        latency: LatencyReader,
-    },
+    /// The id of the synthesizer that runs from now on.
+    Synthesizer(String),
+    /// A finished latency record.
+    Latency(LatencyRecord),
     Finish,
 }
 
-/// The plane's thread is gone, or its port refused the wake: what was
-/// posted was dropped, and logged.
+/// The plane's thread is gone, and what was posted was dropped; or its port
+/// refused the wake, and what was posted waits for its next. Either is
+/// logged.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PlaneGone;
 
-/// Where any thread posts the frames the plane broadcasts. Never blocks.
+/// Where any thread posts what the plane broadcasts and keeps. Never blocks.
 #[derive(Clone, Debug)]
 pub struct PlaneInbox(pub(super) Inbox<ToPlane>);
 
@@ -217,25 +218,24 @@ impl PlaneInbox {
         self.send("a frame", ToPlane::Broadcast(broadcast))
     }
 
-    /// Tells the plane that speech has started, with the readers of its
-    /// active synthesizer and of its latency records; before, a `Status`
-    /// reply names no synthesizer, and a `Latency` reply is empty.
+    /// Tells the plane that the synthesizer `id` runs from now on, for its
+    /// `Status` replies; before the first, they name none.
     ///
     /// # Errors
     ///
     /// The plane's thread is gone, or its port refused the wake.
-    pub fn speech_ready(
-        &self,
-        synthesizer: SynthName,
-        latency: LatencyReader,
-    ) -> Result<(), PlaneGone> {
-        self.send(
-            "speech's start",
-            ToPlane::SpeechReady {
-                synthesizer,
-                latency,
-            },
-        )
+    pub fn synthesizer(&self, id: String) -> Result<(), PlaneGone> {
+        self.send("the synthesizer's name", ToPlane::Synthesizer(id))
+    }
+
+    /// Tells the plane a finished latency record, for its `Latency` replies;
+    /// before the first, they are empty.
+    ///
+    /// # Errors
+    ///
+    /// The plane's thread is gone, or its port refused the wake.
+    pub fn latency(&self, record: LatencyRecord) -> Result<(), PlaneGone> {
+        self.send("a latency record", ToPlane::Latency(record))
     }
 
     fn send(&self, what: &str, item: ToPlane) -> Result<(), PlaneGone> {
@@ -257,7 +257,7 @@ fn log_unposted(what: &str, unposted: &Unposted<ToPlane>) {
         Unposted::Wake(error) => {
             log::error!(
                 Category::Control,
-                %error, "{what} for the control plane was dropped: the port refused its wake"
+                %error, "{what} for the control plane waits for its next wake: the port refused this one"
             );
         }
     }

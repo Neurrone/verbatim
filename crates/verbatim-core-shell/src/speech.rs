@@ -19,7 +19,8 @@ use serde::Serialize;
 use serde_json::json;
 use verbatim_audio::{MixerBuilder, PassRecorder, SoundRecorder};
 use verbatim_config::{ConfigValue, Settings, SpeechConfig};
-use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
+use verbatim_control::plane::{Broadcast, PlaneInbox};
+use verbatim_control::protocol::LatencyRecord;
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run as clock;
@@ -127,7 +128,8 @@ impl Speech {
     /// none is configured, through the speech queue's port `queue`, the
     /// default audio device or a silent one, `core`, Core's inbox, where
     /// what speech reaches is told, and `plane`, the control plane's, where
-    /// it is reported to speech subscribers.
+    /// it is reported to speech subscribers, and which keeps the
+    /// synthesizer that started and each finished latency record.
     ///
     /// # Errors
     ///
@@ -224,16 +226,15 @@ impl Speech {
         if let Some(path) = record {
             sound.start(path);
         }
-        let host = manager.settings_host();
-        let active = host.active_synthesizer();
+        let active = manager.settings_host().active_synthesizer();
         if active.id != configured {
             let used = active.display_name;
             // Core gone means the process is ending.
             let _ = told.send(Item::Spoke(SpeechProgress::FellBack { chosen, used }));
         }
-        let synthesizer = SynthName::new(move || host.active_synthesizer().id.0);
-        // A plane gone means the process is ending.
-        let _ = started.speech_ready(synthesizer, ledger.reader());
+        // The product changes synthesizer only as it starts. A plane gone
+        // means the process is ending.
+        let _ = started.synthesizer(active.id.0);
         Ok(Self {
             manager,
             token,
@@ -385,13 +386,16 @@ struct ToCoreEvents<S = Shell> {
     lines: Carrier<carrier::Speech>,
 }
 
-/// Where speech's progress goes: what is told, to Core, and what is
-/// reported, to the control plane's speech subscribers.
+/// Where speech's progress goes: what is told, to Core, and to the control
+/// plane, what is reported to its speech subscribers and each finished
+/// latency record.
 trait Sink: Send + Sync + 'static {
     /// Tells Core `progress`.
     fn tell(&self, progress: SpeechProgress);
     /// Reports `broadcast`.
     fn report(&self, broadcast: Broadcast);
+    /// Tells the plane the finished `record`.
+    fn finished(&self, record: LatencyRecord);
 }
 
 /// Core's inbox and the control plane's.
@@ -411,6 +415,11 @@ impl Sink for Shell {
     fn report(&self, broadcast: Broadcast) {
         let _ = self.plane.post(broadcast);
     }
+
+    /// As [`Self::report`].
+    fn finished(&self, record: LatencyRecord) {
+        let _ = self.plane.latency(record);
+    }
 }
 
 impl<S: Sink> ToCoreEvents<S> {
@@ -424,6 +433,15 @@ impl<S: Sink> ToCoreEvents<S> {
 
     fn report(&self, broadcast: Broadcast) {
         self.sink.report(broadcast);
+    }
+
+    /// Tells the plane the record a callback finished, if it finished one,
+    /// before the callback's frame, so a client that has read the frame is
+    /// answered with the record.
+    fn finished(&self, record: Option<LatencyRecord>) {
+        if let Some(record) = record {
+            self.sink.finished(record);
+        }
     }
 
     /// Writes a `speech` line: `what` happened to an utterance, with
@@ -477,13 +495,13 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
             "start",
             &json!({"utterance": utterance, "clocked": clocked, "at": played.0}),
         );
-        self.ledger.audio_started(utterance, clocked, played);
+        self.finished(self.ledger.audio_started(utterance, clocked, played));
         self.report(Broadcast::speech_started(utterance, played));
     }
 
     fn audio_heard(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
-        self.ledger
-            .audio_heard(utterance, clock::at_us(at).map(Time));
+        let heard = clock::at_us(at).map(Time);
+        self.finished(self.ledger.audio_heard(utterance, heard));
     }
 
     fn synthesis_started(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
@@ -562,7 +580,7 @@ impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
             what,
             &json!({"utterance": utterance, "ending": ending, "at": ended.0}),
         );
-        self.ledger.ended(utterance);
+        self.finished(self.ledger.ended(utterance));
         self.report(Broadcast::speech_ended(utterance, ending.clone()));
         self.tell(utterance, SpeechProgress::Ended { utterance });
     }

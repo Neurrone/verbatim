@@ -1,7 +1,7 @@
 //! The plane's thread: its connections, each one's reads and writes, and its
 //! end.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 use std::{io, mem};
 
@@ -15,11 +15,11 @@ use super::faults::{BuildKind, FAULTS_REFUSED, Injecting, Keyboard, NO_HOOK, inj
 use super::pipe::{SecurityDescriptor, pipe_handle};
 use super::posting::{Answer, Answered, Audience, Broadcast, Responder, Ticket, ToPlane};
 use super::{
-    ABANDONED, CoreSink, Forwarded, LatencyReader, OUTBOUND_QUEUE_DEPTH, READ_SIZE,
-    STARTUP_HISTORY_LIMIT, SynthName,
+    ABANDONED, CoreSink, Forwarded, LATENCY_KEPT, OUTBOUND_QUEUE_DEPTH, READ_SIZE,
+    STARTUP_HISTORY_LIMIT,
 };
 use crate::protocol::{
-    Frame, PROTOCOL_VERSION, ReplyPayload, Request, RequestEnvelope, StatusInfo,
+    Frame, LatencyRecord, PROTOCOL_VERSION, ReplyPayload, Request, RequestEnvelope, StatusInfo,
 };
 use crate::send_keys;
 
@@ -39,18 +39,17 @@ pub(super) struct Plane {
     /// Whether Core installed its keyboard hook, as Core told the plane
     /// at its start.
     pub(super) keyboard: Keyboard,
-    pub(super) speech: Speech,
+    pub(super) synthesizer: Synthesizer,
+    /// The newest [`LATENCY_KEPT`] finished latency records, oldest first.
+    pub(super) latency: VecDeque<LatencyRecord>,
 }
 
-/// What the plane reads of speech.
-pub(super) enum Speech {
-    /// A `Status` reply names no synthesizer, and nothing has played, so a
-    /// `Latency` reply is empty.
+/// The synthesizer a `Status` reply names.
+pub(super) enum Synthesizer {
+    /// None has been told: the reply names none.
     NotStarted,
-    Started {
-        synthesizer: SynthName,
-        latency: LatencyReader,
-    },
+    /// The one that runs, by its id.
+    Running(String),
 }
 
 /// The pipe instance waiting for its client.
@@ -314,14 +313,12 @@ impl Plane {
         match item {
             ToPlane::Broadcast(Broadcast { frame, audience }) => self.broadcast(&frame, audience),
             ToPlane::Answer { ticket, answered } => self.answered(ticket, answered),
-            ToPlane::SpeechReady {
-                synthesizer,
-                latency,
-            } => {
-                self.speech = Speech::Started {
-                    synthesizer,
-                    latency,
+            ToPlane::Synthesizer(id) => self.synthesizer = Synthesizer::Running(id),
+            ToPlane::Latency(record) => {
+                if self.latency.len() == LATENCY_KEPT {
+                    self.latency.pop_front();
                 }
+                self.latency.push_back(record);
             }
             ToPlane::Finish => self.finish(),
         }
@@ -442,9 +439,9 @@ impl Plane {
                 payload: ReplyPayload::Status(StatusInfo {
                     pid: status.pid,
                     version: status.version,
-                    active_synth: match &self.speech {
-                        Speech::NotStarted => None,
-                        Speech::Started { synthesizer, .. } => Some((synthesizer.0)()),
+                    active_synth: match &self.synthesizer {
+                        Synthesizer::NotStarted => None,
+                        Synthesizer::Running(id) => Some(id.clone()),
                     },
                     outposts: status.outposts,
                     ready: status.ready,
@@ -574,10 +571,9 @@ impl Plane {
                 Forwarded::OpenMenu(responder())
             }
             Request::Latency { last_n } => {
-                let records = match &self.speech {
-                    Speech::NotStarted => Vec::new(),
-                    Speech::Started { latency, .. } => (latency.0)(last_n),
-                };
+                let last_n = usize::try_from(last_n).unwrap_or(usize::MAX);
+                let newest = self.latency.iter().rev().take(last_n);
+                let records = newest.cloned().collect();
                 connection.send(&reply(ReplyPayload::Latency(records)));
                 return;
             }

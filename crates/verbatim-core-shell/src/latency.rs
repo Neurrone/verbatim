@@ -12,14 +12,13 @@
 //! [`CAPACITY`] live records, the oldest leaves unwritten.
 //!
 //! Its line is made from its [`LatencyRecord`], with its text and the last
-//! key beside it; the last [`FINISHED`] records are kept, for the control
-//! plane's `Latency` ([`Ledger::reader`]).
+//! key beside it; the callback that finishes a record is given it, for the
+//! control plane, which keeps the last ones and answers `Latency`.
 
 use std::collections::VecDeque;
 use std::fmt::{self, Write as _};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use verbatim_control::plane::LatencyReader;
 use verbatim_control::protocol::{LatencyRecord, LatencyStage, LatencyStageKind as Kind};
 use verbatim_core_rewrite::Path;
 use verbatim_input_windows::{LastKey, SeenKey};
@@ -36,9 +35,6 @@ pub const CAPACITY: usize = 256;
 /// The most traces remembered as measured: far more than are still speaking
 /// when a later trace speaks.
 const MEASURED: usize = 256;
-
-/// The most finished records kept.
-pub const FINISHED: usize = 100;
 
 /// One utterance's record: its life is one value, each stage's stamps in
 /// the variant reached. It leaves the ledger at its line or its end.
@@ -80,8 +76,7 @@ struct Synthesis {
     to_mixer: Option<Time>,
 }
 
-/// The live records, the traces measured and the finished records, each
-/// oldest first.
+/// The live records and the traces measured, each oldest first.
 #[derive(Debug, Default)]
 struct Records {
     live: VecDeque<(UtteranceId, Record)>,
@@ -89,8 +84,6 @@ struct Records {
     /// later ones are not measured. Each reader numbers its own, so no order
     /// of their numbers tells which spoke first.
     measured: VecDeque<TraceId>,
-    /// The newest [`FINISHED`] utterances that played and had their line.
-    finished: VecDeque<LatencyRecord>,
 }
 
 /// The ledger: its records and the hook's last key.
@@ -271,19 +264,23 @@ impl Ledger {
     }
 
     /// The device took `utterance`'s first frame at `now`; with no clock,
-    /// its line is written now.
-    pub fn audio_started(&self, utterance: UtteranceId, clocked: bool, now: Time) {
+    /// its line is written now, and its finished record given.
+    #[must_use]
+    pub fn audio_started(
+        &self,
+        utterance: UtteranceId,
+        clocked: bool,
+        now: Time,
+    ) -> Option<LatencyRecord> {
         let mut records = self.records();
-        let Some(record) = find(&mut records.live, utterance) else {
-            return;
-        };
+        let record = find(&mut records.live, utterance)?;
         let (heard, speech) = match std::mem::replace(record, Record::Unmeasured { observed: None })
         {
             Record::Queued { heard } => (heard, None),
             Record::Started { heard, speech } => (heard, Some(speech)),
             other @ (Record::Said { .. } | Record::Playing { .. } | Record::Unmeasured { .. }) => {
                 *record = other;
-                return;
+                return None;
             }
         };
         *record = Record::Playing {
@@ -292,22 +289,27 @@ impl Ledger {
             played: now,
         };
         drop(records);
-        if !clocked {
-            self.write(utterance, None);
+        if clocked {
+            return None;
         }
+        self.write(utterance, None)
     }
 
     /// The device's clock passed `utterance`'s first frame at `at`, placed
-    /// on the run's clock; one that could not be placed leaves it no line,
+    /// on the run's clock: its line is written, and its finished record
+    /// given. One that could not be placed leaves it no line,
     /// which is a warning and no defect: the two clocks disagreeing is the
     /// device's doing, and only the measurement is lost.
-    pub fn audio_heard(&self, utterance: UtteranceId, at: Result<Time, Unplaced>) {
+    #[must_use]
+    pub fn audio_heard(
+        &self,
+        utterance: UtteranceId,
+        at: Result<Time, Unplaced>,
+    ) -> Option<LatencyRecord> {
         match at {
             Ok(heard) => self.write(utterance, Some(heard)),
             Err(unplaced) => {
-                let Some((heard, ..)) = self.take_playing(utterance) else {
-                    return;
-                };
+                let (heard, ..) = self.take_playing(utterance)?;
                 log::under(SpanKind::Speech, heard.path.cause().trace(), || {
                     log::warning!(
                         Category::Speech,
@@ -316,18 +318,22 @@ impl Ledger {
                         "the device clock's time could not be placed on the run's clock; the utterance has no latency line"
                     );
                 });
+                None
             }
         }
     }
 
-    /// `utterance` ended: its line, if it played and has none yet; none if
-    /// it ended before its first frame. Its record leaves.
-    pub fn ended(&self, utterance: UtteranceId) {
-        self.write(utterance, None);
+    /// `utterance` ended: its line and its finished record, if it played and
+    /// has none yet; neither if it ended before its first frame. Its live
+    /// record leaves.
+    #[must_use]
+    pub fn ended(&self, utterance: UtteranceId) -> Option<LatencyRecord> {
+        let finished = self.write(utterance, None);
         let mut records = self.records();
         if let Some(at) = position(&records.live, utterance) {
             records.live.remove(at);
         }
+        finished
     }
 
     /// Takes `utterance`'s record out if it is playing, its line owed.
@@ -351,46 +357,16 @@ impl Ledger {
         }
     }
 
-    /// The control plane's reader of the finished records.
-    #[must_use]
-    pub fn reader(self: &Arc<Self>) -> LatencyReader {
-        let ledger = Arc::clone(self);
-        LatencyReader::new(move |last_n| ledger.latest(last_n))
-    }
-
-    /// The last finished records, at most `last_n`, newest first, copied
-    /// out under the lock, which Core's thread takes in [`Ledger::said`] and
-    /// speech's threads in their callbacks: each waits for at most the copy
-    /// of [`FINISHED`] records.
-    fn latest(&self, last_n: u32) -> Vec<LatencyRecord> {
-        let last_n = usize::try_from(last_n).unwrap_or(usize::MAX);
-        let records = self.records();
-        let newest = records.finished.iter().rev().take(last_n);
-        newest.cloned().collect()
-    }
-
-    /// Keeps `record` as the newest finished one; past [`FINISHED`], the
-    /// oldest leaves.
-    fn keep(&self, record: LatencyRecord) {
-        let mut records = self.records();
-        records.finished.push_back(record);
-        if records.finished.len() > FINISHED {
-            records.finished.pop_front();
-        }
-    }
-
     /// Writes `utterance`'s line, if it is playing, with the device clock's
-    /// time `heard_at` when there is one, and keeps its finished record; its
+    /// time `heard_at` when there is one, and gives its finished record; its
     /// live one leaves. Both are made outside the lock.
-    fn write(&self, utterance: UtteranceId, heard_at: Option<Time>) {
-        let Some((heard, speech, played)) = self.take_playing(utterance) else {
-            return;
-        };
+    fn write(&self, utterance: UtteranceId, heard_at: Option<Time>) -> Option<LatencyRecord> {
+        let (heard, speech, played) = self.take_playing(utterance)?;
         let trace = heard.path.cause().trace();
         match finish(&heard, speech, played, heard_at) {
             Ok((line, record)) => {
                 (self.lines)(trace, &line);
-                self.keep(record);
+                Some(record)
             }
             Err(backwards) => {
                 log::under(SpanKind::Speech, trace, || {
@@ -400,6 +376,7 @@ impl Ledger {
                         "two stamps of an utterance's path came out of order; it has no latency line"
                     );
                 });
+                None
             }
         }
     }

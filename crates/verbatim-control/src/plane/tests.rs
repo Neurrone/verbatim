@@ -3,6 +3,7 @@
 //! drop.
 
 mod recording;
+mod speech;
 
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -21,7 +22,6 @@ use crate::protocol::ReplyPayload;
 use crate::protocol::Request;
 use crate::protocol::RequestEnvelope;
 use crate::protocol::StatusInfo;
-use crate::protocol::{LatencyStage, LatencyStageKind};
 use crate::protocol::{PROTOCOL_VERSION, read_message, write_message};
 
 /// How long a test waits for what it is owed before it fails.
@@ -458,47 +458,6 @@ fn an_answer_for_an_ended_connection_is_dropped() {
     );
 }
 
-/// A status reply names no synthesizer before speech has started, and the
-/// active one, read on the plane's thread as the reply is written, after.
-#[test]
-fn a_status_reply_carries_the_active_synthesizer_once_speech_has_started() {
-    let rig = Rig::new();
-    let mut client = rig.client();
-    let core_status = || CoreStatus {
-        pid: Pid::of::<1>(),
-        version: "v".into(),
-        outposts: Vec::new(),
-        ready: true,
-    };
-    let status = |active_synth: Option<&str>| StatusInfo {
-        pid: Pid::of::<1>(),
-        version: "v".into(),
-        active_synth: active_synth.map(str::to_owned),
-        outposts: Vec::new(),
-        ready: true,
-    };
-    for (id, synth) in [(2, None), (3, Some("espeak"))] {
-        if synth.is_some() {
-            let name = SynthName::new(|| "espeak".to_owned());
-            let latency = LatencyReader::new(|_| Vec::new());
-            let inbox = rig.plane.inbox();
-            inbox.speech_ready(name, latency).expect("posted");
-        }
-        client.send(id, Request::Status);
-        let Forwarded::Status(reply) = rig.forwarded() else {
-            panic!("the status is forwarded");
-        };
-        reply.answer(Answer::Status(core_status()));
-        assert_eq!(
-            client.frame(),
-            Frame::Reply {
-                to: id,
-                payload: ReplyPayload::Status(status(synth)),
-            }
-        );
-    }
-}
-
 /// A dump of the trace is forwarded to Core, whose answer the client reads.
 #[test]
 fn a_dump_of_the_trace_is_forwarded_and_answered() {
@@ -513,46 +472,6 @@ fn a_dump_of_the_trace_is_forwarded_and_answered() {
     };
     reply.answer(Answer::Reply(payload.clone()));
     assert_eq!(client.frame(), Frame::Reply { to: 2, payload });
-}
-
-/// The latency records are read on the plane's own thread, as many as the
-/// client asks for, and nothing is forwarded to Core; before speech has
-/// started there are none.
-#[test]
-fn latency_is_answered_on_the_planes_thread() {
-    let rig = Rig::new();
-    let mut client = rig.client();
-    let record = LatencyRecord {
-        trace_id: "listener-1.1:7".parse().expect("a trace id"),
-        began_at: Time(1),
-        speech_queued_at: Time(5),
-        audio_started_at: Time(9),
-        waited_us: Some(2),
-        stages: vec![LatencyStage {
-            kind: LatencyStageKind::Reads { calls: 3 },
-            duration_us: 4,
-        }],
-    };
-    let reply = |to, records| Frame::Reply {
-        to,
-        payload: ReplyPayload::Latency(records),
-    };
-    client.send(2, Request::Latency { last_n: 3 });
-    assert_eq!(client.frame(), reply(2, Vec::new()));
-    let (read, reads) = mpsc::channel();
-    let given = record.clone();
-    let reader = LatencyReader::new(move |last_n| {
-        let _ = read.send((last_n, thread::current().name().map(str::to_owned)));
-        vec![given.clone()]
-    });
-    let name = SynthName::new(|| "espeak".to_owned());
-    let inbox = rig.plane.inbox();
-    inbox.speech_ready(name, reader).expect("posted");
-    client.send(3, Request::Latency { last_n: 3 });
-    assert_eq!(client.frame(), reply(3, vec![record]));
-    let on = Some("verbatim-control-plane".to_owned());
-    assert_eq!(reads.recv_timeout(BOUND), Ok((3, on)));
-    rig.nothing_forwarded_before(&mut client, 100);
 }
 
 /// A request to open the menu is forwarded to Core, and its answer, `Ok`

@@ -36,6 +36,13 @@ impl Sink for Heard {
             .expect("unpoisoned")
             .push(format!("frame {frame:?}"));
     }
+
+    fn finished(&self, record: verbatim_control::protocol::LatencyRecord) {
+        self.0
+            .lock()
+            .expect("unpoisoned")
+            .push(format!("record {}", record.trace_id));
+    }
 }
 
 /// The events, telling and reporting to a record of both.
@@ -115,26 +122,70 @@ fn speech_is_reported_to_the_plane() {
     );
 }
 
+/// The path of trace `number`, whose key was pressed at 5,000,000.
+fn key_path(number: u64) -> verbatim_core_rewrite::Path {
+    use verbatim_protocol::cause::{Began, Cause};
+    use verbatim_protocol::peer::Time;
+
+    let cause = Cause::new(trace(number), Began::Key(Time(5_000_000)), Time(5_000_100));
+    let ran = (Time(5_000_100), Time(5_000_100));
+    verbatim_core_rewrite::Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4])
+        .said(Time(5_000_200))
+}
+
+/// The record a callback finishes is told to the plane before the frame of
+/// the same callback, and before Core is told of the end: at the start with
+/// no device clock, at the clock's report with one, and at the end when the
+/// clock never reports.
+#[test]
+fn a_finished_record_is_told_before_the_frame_it_comes_with() {
+    /// The kind of each thing told, and a record's trace.
+    fn kinds(events: &ToCoreEvents<Heard>) -> Vec<String> {
+        let told = taken(events);
+        let kind = |line: &String| line.split(" {").next().unwrap_or_default().to_owned();
+        told.iter().map(kind).collect()
+    }
+
+    let events = told();
+    // Apart, since each is placed on the run's clock by itself.
+    let now = crate::tests::instant();
+    let queued = now
+        .checked_sub(std::time::Duration::from_secs(2))
+        .expect("the machine is up");
+    let started = now
+        .checked_sub(std::time::Duration::from_secs(1))
+        .expect("the machine is up");
+    let ids = [1, 2, 3].map(UtteranceId);
+    for (utterance, number) in ids.into_iter().zip(1..) {
+        events.ledger.said(utterance, key_path(number));
+        events.utterance_queued(utterance, trace(number), "hello", queued);
+    }
+    let [unclocked, clocked, unreported] = ids;
+    taken(&events);
+
+    events.audio_started(unclocked, trace(1), false, started);
+    assert_eq!(kinds(&events), ["record core-1:1", "frame SpeechStarted"]);
+    events.audio_started(clocked, trace(2), true, started);
+    assert_eq!(kinds(&events), ["frame SpeechStarted"]);
+    events.audio_heard(clocked, trace(2), now);
+    assert_eq!(kinds(&events), ["record core-1:2"]);
+    events.audio_started(unreported, trace(3), true, started);
+    events.utterance_ended(unreported, trace(3), &UtteranceEnding::Completed, now);
+    let ended = [
+        "frame SpeechStarted",
+        "record core-1:3",
+        "frame SpeechEnded",
+        "told Ended",
+    ];
+    assert_eq!(kinds(&events), ended);
+}
+
 /// The frame of Core's utterance carries the time its key was pressed, which
 /// the ledger read from its path.
 #[test]
 fn cores_speech_frame_carries_its_keys_time() {
-    use verbatim_core_rewrite::Unsaid;
-    use verbatim_protocol::cause::{Began, Cause};
-    use verbatim_protocol::peer::Time;
-
     let events = told();
-    let cause = Cause::new(trace(17), Began::Key(Time(5_000_000)), Time(5_000_100));
-    let asks = (0, 0, (0, 0, 0));
-    let path = Unsaid::fixture(
-        cause,
-        (Time(5_000_100), Time(5_000_100)),
-        asks,
-        (0, 0),
-        [0; 4],
-    )
-    .said(Time(5_000_200));
-    events.ledger.said(CORES, path);
+    events.ledger.said(CORES, key_path(17));
     let trace = trace(17);
     events.utterance_queued(CORES, trace, "hello", crate::tests::instant());
     let reported = taken(&events);
@@ -212,40 +263,78 @@ fn a_start_with_another_synthesizer_than_the_configured_one_is_told_to_core() {
     assert_eq!(told("absent"), [fell_back("absent")]);
 }
 
-/// Speech as it starts hands the plane its ledger's records: what the
-/// ledger then finishes is what the plane answers `Latency` with.
-#[test]
-fn started_speechs_records_are_the_planes_answer() {
-    use verbatim_control::client::Client;
-    use verbatim_control::plane::ControlPlane;
-    use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-    use verbatim_core_rewrite::Unsaid;
+/// How long a test waits for the plane's answers before it fails.
+const BOUND: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Speech started as `configured` says, through a plane of its own, told
+/// what `after` does with it, and what `client` then reads of the plane.
+fn over_the_plane<R: Send + 'static>(
+    synthesizer: &str,
+    after: impl FnOnce(&mut super::Speech),
+    client: impl FnOnce(verbatim_control::client::Client) -> R + Send + 'static,
+) -> R {
+    use verbatim_control::plane::{Answer, ControlPlane, CoreStatus, Forwarded};
     use verbatim_live::core_shell::door::link::{RootPort, port_queue};
-    use verbatim_protocol::cause::{Began, Cause};
-    use verbatim_protocol::peer::Time;
 
     let pipe = crate::shell::test_pipe();
-    let plane = ControlPlane::start_on(&pipe, crate::harness::Keyboard::Unhooked, Box::new(drop))
+    let status = |forwarded| {
+        let Forwarded::Status(reply) = forwarded else {
+            panic!("{forwarded:?}");
+        };
+        reply.answer(Answer::Status(CoreStatus {
+            pid: verbatim_model::Pid::of::<1>(),
+            version: String::new(),
+            outposts: Vec::new(),
+            ready: true,
+        }));
+    };
+    let plane = ControlPlane::start_on(&pipe, crate::harness::Keyboard::Unhooked, Box::new(status))
         .expect("the plane");
     let port = RootPort::<crate::shell::ToCore>::new().expect("Core's port");
-    let recorder = verbatim_recording::recorder::unrecorded();
-    let core = crate::shell::CoreInbox::new(port.inbox(), recorder);
+    let core = crate::shell::CoreInbox::new(port.inbox(), unrecorded());
     let last_key = std::sync::Arc::new(verbatim_input_windows::LastKey::new());
     let ledger = std::sync::Arc::new(crate::latency::Ledger::new(last_key));
-    let start = configured("capture");
     let queue = port_queue().expect("speech's port");
     let inboxes = (core.outside(), plane.inbox());
-    let _speech = super::Speech::start(start, queue, inboxes, ledger.clone()).expect("speech");
+    let mut speech =
+        super::Speech::start(configured(synthesizer), queue, inboxes, ledger).expect("speech");
+    after(&mut speech);
+    let (read, answered) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let connected = verbatim_control::client::Client::connect_pipe_named(&pipe);
+        let _ = read.send(client(connected.expect("a client")));
+    });
+    answered.recv_timeout(BOUND).expect("answered in time")
+}
 
-    let cause = Cause::new(trace(17), Began::Key(Time(1_000)), Time(1_100));
-    let ran = (Time(1_100), Time(1_100));
-    let path = Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4]).said(Time(1_200));
-    ledger.said(CORES, path);
-    ledger.queued(CORES, "hello", Time(1_300));
-    ledger.audio_started(CORES, false, Time(2_000));
+/// Speech tells the plane the record of what it has spoken, before it reports
+/// its end: a client that has read the end and asks for `Latency` is given it.
+#[test]
+fn started_speechs_records_are_the_planes_answer() {
+    use verbatim_control::protocol::{Frame, ReplyPayload, Request};
+    use verbatim_model::{KeySeq, UtteranceSegment};
+    use verbatim_recording::recorder::carrier;
 
-    let mut client = Client::connect_pipe_named(&pipe).expect("a client");
-    let answer = client.request(Request::Latency { last_n: 10 });
+    let says = |speech: &mut super::Speech| {
+        let words = vec![UtteranceSegment::text("hello".to_owned())];
+        let said = verbatim_speech::Renderer::builtin().say(
+            CallerUtteranceId::FIRST,
+            words,
+            (KeySeq::new(1), trace(17)),
+        );
+        let effect = super::SpeechEffect::say(said, Some(key_path(17)));
+        speech.apply(effect, &Carrier::<carrier::Start>::of(unrecorded()));
+    };
+    let answer = over_the_plane("capture", says, |mut client| {
+        client
+            .request(Request::SubscribeSpeech)
+            .expect("subscribed");
+        while !matches!(
+            client.next_frame().expect("a frame"),
+            Frame::SpeechEnded { .. }
+        ) {}
+        client.request(Request::Latency { last_n: 10 })
+    });
     let Ok(Frame::Reply {
         payload: ReplyPayload::Latency(records),
         ..
@@ -255,6 +344,26 @@ fn started_speechs_records_are_the_planes_answer() {
     };
     let traces: Vec<TraceId> = records.iter().map(|record| record.trace_id).collect();
     assert_eq!(traces, [trace(17)]);
+}
+
+/// Speech tells the plane the synthesizer that started, which is not the
+/// configured one when that could not start, before a client can ask.
+#[test]
+fn the_synthesizer_that_started_is_the_planes_answer() {
+    use verbatim_control::protocol::{Frame, ReplyPayload, Request};
+
+    for configured in ["capture", "espeak"] {
+        let status = |mut client: verbatim_control::client::Client| client.request(Request::Status);
+        let answer = over_the_plane(configured, |_| {}, status);
+        let Ok(Frame::Reply {
+            payload: ReplyPayload::Status(status),
+            ..
+        }) = answer
+        else {
+            panic!("a status reply: {answer:?}");
+        };
+        assert_eq!(status.active_synth.as_deref(), Some("capture"));
+    }
 }
 
 /// `frame` with the time of its own moment, its `at` or `queued_at`, written

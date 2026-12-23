@@ -12,7 +12,8 @@ Every process must log without a thread on the event or speech path ever waiting
 
 - **Each thread writing its own file.** Rejected: a write on a deciding thread is I/O on the event path. One writer thread per process takes lines from a bounded queue.
 - **A writer that blocks when its queue is full.** Rejected: a full queue would stall the event path. The writer is `tracing-appender`'s in lossy mode, bounded in lines, and its count of dropped lines fails a run.
-- **Latency answered by Core's thread.** Rejected: each `Latency` request would wake Core and hold the ledger's lock there. The control connection's own thread reads the ledger under its lock, as it answers `SendKeys`.
+- **Latency answered by Core's thread.** Rejected: each `Latency` request would wake Core for what the control plane alone gives out.
+- **The control plane reading the ledger as it answers.** Rejected: speech's threads and Core's would wait for the ledger's lock while it copies. It is told each finished record by a post, which waits for nothing.
 - **Per-process clocks.** Rejected: stamps from different processes could not be compared. Every stamp is on one shared clock.
 
 ## Decisions
@@ -21,7 +22,7 @@ Every process must log without a thread on the event or speech path ever waiting
 - **One writer thread per process**, lossy, and the trace in spans with one trace id from cause to speech.
 - **The log folder** is `logs\<guardian's pid>` beside the executables, made by the guardian, which keeps the last ten launches and any older one still running (its pid says so; Claude, 2026-12-22), and handed to each process in `VERBATIM_LOG_FOLDER` as `folder:` and its path, or `unmade` (Claude, 2026-12-10). A process's log has no limit of size or age.
 - **Deliberate ends only** drain queued lines: `log::finish()` waits for them, at most 1.1 seconds (Claude, 2026-12-10).
-- **Latency stages**: the `LatencyStageKind`s with a count on a stage, in control protocol version 8 (2026-12-07 and 2026-12-17); the ledger keeps the last 100 finished records with no spoken text (2026-12-18); the control connection's own thread answers `Latency` (2026-12-17).
+- **Latency stages**: the `LatencyStageKind`s with a count on a stage, in control protocol version 8 (2026-12-07 and 2026-12-17); the control plane keeps the last 100 finished records, with no spoken text, and answers `Latency` itself (2026-12-17, 2026-12-18 and 2026-12-23).
 - **Scope** (2026-12-17): the trace written beside a dump of Core is the trace's ring item's, and the measurement of the 1-second silence across a restart is containment's, with `InjectFault`.
 
 ## Limits
@@ -40,7 +41,7 @@ Every process must log without a thread on the event or speech path ever waiting
 - A reader whose window of 64 unhandled messages is full replaces a waiting event with a newer one of the same key and logs nothing for it (`Outbox::add`).
 - A write to a child that fails only as it completes, a message Core cannot decode, and an answer whose request is gone are logged with no trace; the last names the request's number.
 - The pipe alone is not a stage: the crossings include the reader's dispatch and Core's rest of the step; the `crossing` example measures the pipe itself.
-- In the skeleton, Core's shell thread takes the ledger's lock once per utterance, until the speech reducer, and can wait there for one copy of at most 100 records.
+- In the skeleton, Core's shell thread takes the ledger's lock once per utterance, until the speech reducer, and can wait there for one of speech's threads to stamp a record.
 - A hung window's event and its hung tell share an id, so at most one has a latency line. A trace whose first utterance is cut before its first frame has no line for its later ones, and one that speaks again after 256 others were measured has a second.
 - A listener batch handled across workers sends only the last worker's `Worked`.
 - The synthesizer host may write no closing line at a quit: Core's job can end it first.

@@ -15,7 +15,7 @@
 //! no authentication. A Verbatim inside a VM is reached by a client running
 //! inside that VM, or through the test agent's control tunnel.
 //!
-//! Tier: Windows-specific. The plane's one thread, `verbatim-control-plane`, owns the pipe's instances and every connection; Core's thread only posts to it, which takes no lock and waits on nothing, except that the plane holds the latency ledger's lock while it copies records out. Start reading at `plane.rs`, and at `protocol.rs` for the messages.
+//! Tier: Windows-specific. The plane's one thread, `verbatim-control-plane`, owns the pipe's instances and every connection; Core's thread only posts to it, which takes no lock and waits on nothing, and the plane reads nothing of another thread's to answer. Start reading at `plane.rs`, and at `protocol.rs` for the messages.
 //!
 //! - The plane makes the next pipe instance before it reads a connection, so a client opening its next connection on an answer never finds every instance busy.
 //! - A connection's requests are taken one at a time: while one is out to Core, its next line waits in its bytes and other connections go on.

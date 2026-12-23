@@ -403,7 +403,7 @@ The uses were found by grep over `crates/` and `xtask/`. "A case" is a unit test
 | `a_failed_synthesis_is_logged_on_its_utterances_trace` | a case: the step runs in the utterance's trace |
 | `ReadOnly`, `SpeechStart`'s section | Core's values ([the settings design](settings-owner.md)) |
 | `SpeechEvents`, `ToCoreEvents`; `a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order`, `an_utterances_progress_is_written_as_speech_lines` | the reducer's effects, as cases; the plane is still told an end before Core |
-| `Ledger` and its tests (`latency_tests.rs`); `LatencyReader`, `SynthName`, `speech_ready`; `SynthTiming` | the reducer's records with the same tests; the plane keeps what it is posted; the times are read from the host's frame |
+| `Ledger` and its tests (`latency_tests.rs`); `SynthTiming` | the reducer's records with the same tests; the times are read from the host's frame |
 | `Fallback`, `SpeechLane::write`, `Published`, `SourceControl::generation`, the room event; `crates/verbatim-audio/tests/mixer/room.rs` | the device's state, the lane above. `room.rs`'s tests go with the wait they test |
 | `a_failed_device_wait_stops_the_mixer`, `a_failed_wait_ends_delivery` | the panic, tested in the containment step |
 | `a_device_that_comes_back_in_another_format_fails_the_unheard_utterance`, `an_utterance_whose_frames_were_converted_for_a_format_the_device_left_fails` | the audio thread drops the old epoch's part with no mark, a mixer test; a case hands it on again |
@@ -426,7 +426,7 @@ The first six change nothing a committed recording holds and land on `main` alon
 1. **The audio device's containment.** Built. Until the reducer, a blocked `write` waits in `Opening` and fails the utterance in `Absent`.
 2. **The reducer's port takes files.** Built, in `verbatim-process` (`port_queue.rs`, `transport/port_reader.rs`): `Received::Io`, `take_one` and `read_on`.
 3. **The guardian's tests speak with eSpeak NG.** Built.
-4. **The control plane keeps the finished latency records and the synthesizer's name.** `verbatim-control`, `verbatim-core-shell` (`latency.rs`, `speech.rs`); 8 files. Deletes `LatencyReader` and `SynthName`; `the_last_hundred_finished_are_given_newest_first` and `started_speechs_records_are_the_planes_answer` pass on the old code and move to the plane. Run: `notepad_caret`.
+4. **The control plane keeps the finished latency records and the synthesizer's name.** Built: `PlaneInbox::latency` and `PlaneInbox::synthesizer`, which today's pipeline posts to until the reducer does. A record is posted before the frame of the event that finished it.
 5. **The reducer's decisions.** `verbatim-speech` (`reducer/`), `verbatim-text` (clauses); 14 files. Final code with its cases, which nothing calls yet.
 6. **The GUI owns its settings host.** `verbatim-gui`, `verbatim-speech` (`host.rs`, `manager/`), `verbatim-core-shell` (`speech.rs`); 14 files. Moves the trait and its answers; deletes the settings lane, change, commit, revert, `settle` and the switch, with their tests.
 7. **Core's shell posts the `Speech` frame and answers idle, and the `Say` carries the last key.** `verbatim-core-rewrite`, `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-input-windows`; 20 files. On the old pipeline. Deletes `after_queued` and `LastKey`.
