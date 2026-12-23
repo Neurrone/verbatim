@@ -20,7 +20,7 @@ Verbatim:
 - when the configured synthesizer cannot start, tries the other registered synthesizers, eSpeak NG first, and does not start when none can, having no silent synthesizer;
 - counts a synthesizer as unable to start when it has not started with its saved settings within a limit, where NVDA waits for as long as it takes: the synthesizers tried as Verbatim starts share 5 seconds, and the last one left has 7 of its own, so one hung synthesizer does not keep Verbatim silent; a slow one is given up too, and the other is used until Verbatim starts again (Claude, 2026-12-23);
 - counts it as unable to start too when its host crashes or hangs on a saved setting, at a start and at a switch, where the previous synthesizer stays; at a start the last one left is kept instead, speaking without that setting and those after it (Claude, 2026-12-23);
-- says once, when it starts with another synthesizer than the configured one, "Windows OneCore voices could not be started. Using eSpeak NG.", in the voice that did start, after the recording's announcement and before the first focus, where NVDA says nothing and only logs it (`setSynth`, 539 and 551 to 559); a configured name that no synthesizer has is said as it is written;
+- says once, when it starts with another synthesizer than the configured one, "Windows OneCore voices could not be started. Using eSpeak NG.", in the voice that did start, after the recording's announcement and before the first focus, where NVDA says nothing and only logs it (`setSynth`, 539 and 551 to 559); a configured name that no synthesizer has is said as it is written. **Approved** (Dickson, 2026-12-23);
 - saves a corrected voice with the next commit of the settings dialog;
 - uses the synthesizer's own default voice.
 
