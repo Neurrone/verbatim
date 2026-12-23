@@ -10,7 +10,6 @@ use verbatim_recording::recorder::{Carrier, Stamp, Stamped};
 use verbatim_windows_calls::api::{Hands, LiveTurns, MenuAt, MenuEnded, MenuPosted, Turn};
 
 use crate::windows::IgnoredProcesses;
-use verbatim_config::ThemeOptions;
 use verbatim_control::client::Client;
 use verbatim_control::plane::ABANDONED;
 use verbatim_control::protocol::{
@@ -27,7 +26,7 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
-use verbatim_speech::{ActiveTheme, EventSound, Renderer};
+use verbatim_speech::EventSound;
 use verbatim_test_log::logged;
 
 use crate::control::MENU_ENDED;
@@ -95,16 +94,6 @@ fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
     start_with(pipe, Dumps::untraced(), Detached::attach)
 }
 
-/// A renderer whose theme finds each of its sound files.
-fn sounding() -> Renderer {
-    let theme = verbatim_config::Theme::builtin_default();
-    let sound = |_: &str| verbatim_audio::Sound::tone(440, 1).ok().map(Ok);
-    Renderer::new(
-        ActiveTheme::new(theme, sound, ThemeOptions::default()),
-        None,
-    )
-}
-
 /// A shell serving `pipe`, writing `dumps`, with the devices `attach`
 /// makes.
 fn start_with<D: Devices>(
@@ -131,7 +120,7 @@ fn start_with<D: Devices>(
     );
     CoreShell::start(
         launcher,
-        (IgnoredProcesses::none(), sounding()),
+        (IgnoredProcesses::none(), super::tests::sounding()),
         NoWindows,
         control,
         (Watched::unwatched().0, Fault::None, dumps),

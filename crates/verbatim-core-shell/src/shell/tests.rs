@@ -885,3 +885,13 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
     let dumps = super::dumping::tests::entries(&folder);
     assert!(dumps.is_empty(), "{dumps:?}");
 }
+
+/// A renderer whose theme finds each of its sound files.
+pub(super) fn sounding() -> verbatim_speech::Renderer {
+    let theme = verbatim_config::Theme::builtin_default();
+    let sound = |_: &str| verbatim_audio::Sound::tone(440, 1).ok().map(Ok);
+    verbatim_speech::Renderer::new(
+        verbatim_speech::ActiveTheme::new(theme, sound, verbatim_config::ThemeOptions::default()),
+        None,
+    )
+}
