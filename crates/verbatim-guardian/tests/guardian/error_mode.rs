@@ -6,14 +6,14 @@
 
 use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle as _;
-use std::path::PathBuf;
 
 use verbatim_process::guardian::job::{Access, ProcessHandle};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Diagnostics::Debug::SEM_NOGPFAULTERRORBOX;
 
+use super::copies::copied;
 use super::low::launched;
-use super::{GUARDIAN, Guardian, Names, core, pid_of, quit};
+use super::{Guardian, Names, pid_of, quit};
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
@@ -83,26 +83,6 @@ pub fn next_reader(guardian: &mut Guardian, image: &str) -> ProcessHandle {
             return watched(pid_of(&line));
         }
     }
-}
-
-/// Copies the guardian, Core, its readers and the recording process to `names`'s own
-/// folder, beside `settings`, the settings they read there: the guardian's copy. No
-/// synthesizer's host is among them, so the capture synthesizer speaks, and no
-/// sound, so each is spoken by its words.
-pub fn copied(names: &Names, settings: &str) -> PathBuf {
-    let copies = names.copies();
-    std::fs::create_dir_all(&copies).expect("a folder for the copies");
-    let copy = |from: PathBuf| {
-        let to = copies.join(from.file_name().expect("a file's name"));
-        std::fs::copy(from, &to).expect("a program is copied");
-        to
-    };
-    copy(core());
-    for beside in [LISTENER, OUTPOST, "verbatim-recorder.exe"] {
-        copy(core().with_file_name(beside));
-    }
-    std::fs::write(copies.join("settings.toml"), settings).expect("the settings are written");
-    copy(GUARDIAN.into())
 }
 
 const LISTENER: &str = "verbatim-listener-rewrite.exe";

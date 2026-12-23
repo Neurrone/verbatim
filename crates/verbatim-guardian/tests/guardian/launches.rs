@@ -7,7 +7,8 @@ use verbatim_process::guardian::pipe::{self, Opened};
 use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 
-use super::{GUARDIAN, Guardian, Names, bound, core, given_to, held, never_ends, quit, traces};
+use super::copies::{copied_without_readers, synthesizer_host};
+use super::{Guardian, Names, bound, given_to, held, never_ends, quit, traces};
 
 /// The highest base priority a thread of a normal process has without the
 /// Multimedia Class Scheduler Service, `THREAD_PRIORITY_TIME_CRITICAL`'s.
@@ -174,14 +175,11 @@ fn a_replacing_launch_that_dies_leaves_verbatim_running() {
 )]
 fn a_squatter_on_the_instance_pipe_is_ended() {
     let names = Names::new("squatter");
-    let copies = names.copies();
-    std::fs::create_dir_all(&copies).expect("a folder for the copies");
-    let squatter_exe = copies.join("verbatim-guardian.exe");
-    std::fs::copy(GUARDIAN, &squatter_exe).expect("the guardian is copied");
-    std::fs::copy(core(), copies.join("verbatim-core-rewrite.exe")).expect("Core is copied");
+    let squatter_exe = copied_without_readers(&names);
     let mut squatter = Guardian::start_at(&squatter_exe, &names, &[], None);
     let squatters_core =
         ProcessHandle::open(squatter.core_started(), Access::Watch).expect("its Core opens");
+    let squatters_host = synthesizer_host(&mut squatter, &squatters_core);
     let mut launch = Guardian::start(&names, &[], None);
     launch.expect("a process that is not Verbatim holds the instance pipe");
     launch.expect("the processes the ended holder started have exited");
@@ -195,6 +193,9 @@ fn a_squatter_on_the_instance_pipe_is_ended() {
     );
     quit(&names);
     assert_eq!(launch.exited(), 0);
+    // Its job ended it with its Core, and its copy cannot be removed while
+    // it runs.
+    assert!(squatters_host.wait_exit(bound()).expect("the wait"));
     drop(squatter);
 }
 

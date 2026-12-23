@@ -275,7 +275,7 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
 fn a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole() {
     on_own_desktop!();
     let names = Names::new("recorded-synth");
-    let exe = super::error_mode::copied(&names, "[speech]\nsynthesizer = \"absent\"\n");
+    let exe = super::copies::copied(&names, "[speech]\nsynthesizer = \"absent\"\n");
     let folder = ends_recorded(&names, recording_at(&exe, &names, None), |guardian| {
         guardian.core_started();
         guardian.expect_once("Core is ready");
@@ -290,7 +290,7 @@ fn a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole() {
         (speech.what == "queued").then(|| item["text"].as_str().expect("its text").to_owned())
     });
     let queued: Vec<String> = queued.collect();
-    let absent = "absent could not be started. Using Capture (test audio).";
+    let absent = "absent could not be started. Using eSpeak NG.";
     let first: Vec<&str> = queued.iter().take(3).map(String::as_str).collect();
     assert_eq!(first, ["Verbatim started", "Recording enabled", absent]);
     assert_eq!(queued.last().map(String::as_str), Some("Exiting Verbatim"));

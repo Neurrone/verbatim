@@ -14,6 +14,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::{FramesLog, load_recorded};
 
+use super::copies::{copied_without_readers, synthesizer_host};
 use super::held::Held;
 use super::{
     GUARDIAN, Guardian, Names, bound, core, find_window, given_to, pid_of, quit, window_of,
@@ -334,12 +335,8 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
         ENDSESSION_LOGOFF, SendMessageW, WM_ENDSESSION, WM_QUERYENDSESSION,
     };
     let names = Names::new("session-end");
-    let copies = names.copies();
-    std::fs::create_dir_all(&copies).expect("a folder for the copies");
-    let exe = copies.join("verbatim-guardian.exe");
-    std::fs::copy(GUARDIAN, &exe).expect("the guardian is copied");
-    std::fs::copy(core(), copies.join("verbatim-core-rewrite.exe")).expect("Core is copied");
-    let recording = copies.join("recording");
+    let exe = copied_without_readers(&names);
+    let recording = names.copies().join("recording");
     let folder = recording.to_str().expect("a path of text");
     let mut guardian = Guardian::start_at(
         &exe,
@@ -348,6 +345,7 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
         None,
     );
     let core = ProcessHandle::open(guardian.core_started(), Access::Watch).expect("Core opens");
+    let host = synthesizer_host(&mut guardian, &core);
     let window = window_of(guardian.child.id(), "Verbatim guardian");
     let logging_off = LPARAM(isize::try_from(ENDSESSION_LOGOFF).expect("it fits"));
     // SAFETY: messages with no pointers, sent to the guardian's window.
@@ -359,9 +357,10 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
     assert_eq!(guardian.exited(), 0);
     let took = told.elapsed();
     assert!(took < Duration::from_secs(5), "{took:?}");
-    // The guardian's job ends Core after the guardian's own exit, and its
-    // copy cannot be removed while it runs.
+    // The guardian's job ends Core and its host after the guardian's own
+    // exit, and their copies cannot be removed while they run.
     assert!(core.wait_exit(bound()).expect("the wait"), "Core stays");
+    assert!(host.wait_exit(bound()).expect("the wait"), "its host stays");
     let log = guardian.whole_log();
     // Core may write on until the guardian's job ends it.
     let guardians = |line: &&String| line.contains(" guardian ");

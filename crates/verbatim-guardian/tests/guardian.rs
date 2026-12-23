@@ -45,6 +45,10 @@ mod desktop;
 #[path = "guardian/logs.rs"]
 mod logs;
 
+/// Verbatim copied to a test's own folder.
+#[path = "guardian/copies.rs"]
+mod copies;
+
 /// A launch that meets another process on its instance pipe.
 #[path = "guardian/launches.rs"]
 mod launches;
