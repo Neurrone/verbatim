@@ -131,23 +131,35 @@ fn a_dropped_part_the_device_holds_is_taken_back_from_it() {
 }
 
 /// A cut empties a full ring in one pass, whatever the source has room for,
-/// and gives each room back once; what is said next plays.
+/// gives each room back once, and neither allocates nor frees, the last of a
+/// dropped sound's memory included; what is said next plays.
 #[test]
 fn a_full_ring_that_is_cut_is_emptied_in_one_pass() {
-    let mut parts = harness();
+    let device = ManualDevice {
+        clockless: true,
+        ..ManualDevice::reserved(1 << 10)
+    };
+    let mut parts = harness_on(device, None);
     let waits = parts.hold();
+    let allocations = parts.device.allocations();
     parts.lane.register(part(1)).unwrap();
-    let pairs = RING / 2 - 1;
+    // With the sound, less than the half of the outbound ring that has the
+    // delivery thread wake this one.
+    let pairs = RING / 2 - 2;
     for number in 0..pairs {
         parts.audio(1, 10, 1_000);
         parts.lane.room(RoomNumber(u64::from(number))).unwrap();
     }
+    parts.lane.sound(part(1), &sound(3, 3_000), 1.0).unwrap();
+    parts.lane.mark(part(1), SpeechMark(1)).unwrap();
+    parts.lane.mark(part(1), SpeechMark(2)).unwrap();
     parts.control.lowest(part(2));
     parts.device.release();
     let back: Vec<Told> = (0..pairs).map(|_| parts.next()).collect();
     assert_eq!(back, (0..pairs).map(room).collect::<Vec<_>>());
     parts.device.wait_failed(waits + 1);
     assert_eq!(parts.device.waits(), waits + 1, "one pass took it all");
+    assert_eq!(parts.device.allocations(), allocations);
 
     parts.speak(2, 10, 2_000);
     assert!(parts.play_until(finished(2)).contains(&started(2)));
