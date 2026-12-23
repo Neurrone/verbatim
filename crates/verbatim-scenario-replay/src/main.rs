@@ -6,6 +6,11 @@
 //! (`verbatim_scenario_replay::whole::check_dump`), and names each reader the
 //! replay lacks, failing for each that is a miss.
 //!
+//! Of several, four are replayed at once, each by this program run again with
+//! that one's name ([`apart`]), so nothing a process holds is shared between two
+//! replays, each has all its memory given back, and a panic or a hang ends its
+//! own alone. What each said is printed whole, in the order they were asked for.
+//!
 //! Each recording or dump is replayed once and judged. `--checks`, anywhere among
 //! the arguments, also has Core and the readers go on from their own saved states
 //! (`verbatim_scenario_replay::checks`), which must change nothing; what
@@ -42,10 +47,11 @@
 )]
 
 use std::fs;
+use std::io;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
-use std::process::{self, ExitCode};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::process::{self, Command, ExitCode, Output};
+use std::sync::{Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -63,53 +69,109 @@ const CHECKS: &str = "--checks";
 /// How long one recording, or one dump, may take: loaded, replayed and checked.
 const LIMIT: Duration = Duration::from_secs(30);
 
-/// The replay under way, told to the thread that ends the process at one past
-/// [`LIMIT`], since Core never returns from a job that goes on for ever
+/// How many recordings are replayed at once.
+const AT_ONCE: usize = 4;
+
+/// Ends the process, naming the replay of `name`, its one, if it goes on past
+/// `limit` from now, since Core never returns from a job that goes on for ever
 /// without waiting.
-struct Watch(Sender<String>);
-
-impl Watch {
-    /// Watches the replays from now, the first unnamed until it begins.
-    fn start() -> Self {
-        let (watch, begun) = mpsc::channel();
-        thread::spawn(move || {
-            if let Some(name) = overdue(&begun, LIMIT) {
-                println!(
-                    "FAILED {name}: its replay ran past {} s: a job goes on for ever without \
-                     waiting, or the replay is too slow",
-                    LIMIT.as_secs()
-                );
-                process::exit(1);
-            }
-        });
-        Self(watch)
-    }
-
-    /// The replay of `name` begins, and any before it is over.
-    fn begins(&self, name: &str) {
-        // Its thread ends before this only with the process.
-        let _ = self.0.send(name.to_owned());
-    }
+#[expect(
+    clippy::disallowed_methods,
+    reason = "nothing but the time that passed tells a replay that never ends"
+)]
+#[expect(
+    clippy::exit,
+    reason = "the replay's own thread, which would return from main, is the one that hangs"
+)]
+fn limited(name: &str, limit: Duration) {
+    let name = name.to_owned();
+    thread::spawn(move || {
+        thread::sleep(limit);
+        println!(
+            "FAILED {name}: its replay ran past {} s: a job goes on for ever without waiting, or \
+             the replay is too slow",
+            limit.as_secs()
+        );
+        process::exit(1);
+    });
 }
 
-/// The replay that ran past `limit`, by the names `begun` gives as each begins;
-/// none once they have all ended.
-fn overdue(begun: &Receiver<String>, limit: Duration) -> Option<String> {
-    let mut now = "the first replay".to_owned();
-    loop {
-        match begun.recv_timeout(limit) {
-            Ok(next) => now = next,
-            Err(RecvTimeoutError::Timeout) => return Some(now),
-            Err(RecvTimeoutError::Disconnected) => return None,
+/// How one of several replays ended.
+#[derive(Debug, PartialEq, Eq)]
+struct Ended {
+    /// Whether it passed.
+    passed: bool,
+    /// All it said, to print.
+    said: String,
+}
+
+impl Ended {
+    /// The end of the replay of `name`, by a program that ran as `ran` says.
+    fn of(name: &str, ran: io::Result<Output>) -> Self {
+        let Output {
+            status,
+            stdout,
+            stderr,
+        } = match ran {
+            Ok(ran) => ran,
+            Err(error) => {
+                let said = format!("FAILED {name}: its replay could not be run: {error}\n");
+                return Self {
+                    passed: false,
+                    said,
+                };
+            }
+        };
+        let [out, errors] = [&stdout, &stderr].map(|bytes| String::from_utf8_lossy(bytes));
+        let mut said = format!("{out}{errors}");
+        // One that fails a check, or passes its limit, names itself.
+        if !matches!(status.code(), Some(0 | 1)) {
+            said = format!("{said}FAILED {name}: its replay broke off: {status}\n");
+        }
+        Self {
+            passed: status.success(),
+            said,
         }
     }
 }
 
+/// Runs each of `replays`, a recording's name with the program that replays it
+/// alone, [`AT_ONCE`] at a time, and tells `told` how each ended and how long it
+/// took, in their order, each as soon as those before it are told.
+fn apart(replays: Vec<(String, Command)>, mut told: impl FnMut(&str, Ended, Duration)) {
+    let with_ends = replays.into_iter().map(|(name, command)| {
+        let (ends, end) = mpsc::channel();
+        ((command, ends), (name, end))
+    });
+    let (replays, ends): (Vec<_>, Vec<_>) = with_ends.unzip();
+    let replays = Mutex::new(replays.into_iter());
+    let next = || {
+        let mut replays = replays.lock().unwrap_or_else(PoisonError::into_inner);
+        replays.next()
+    };
+    thread::scope(|scope| {
+        for _ in 0..AT_ONCE {
+            scope.spawn(|| {
+                while let Some((mut command, ends)) = next() {
+                    let began = Instant::now();
+                    // The ends are taken until each replay's is told.
+                    let _ = ends.send((command.output(), began.elapsed()));
+                }
+            });
+        }
+        for (name, end) in ends {
+            // Only a thread that panicked, which fails the scope, sends none.
+            if let Ok((ran, took)) = end.recv() {
+                told(&name, Ended::of(&name, ran), took);
+            }
+        }
+    });
+}
+
 fn main() -> ExitCode {
-    let watch = Watch::start();
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let checks = asked(&mut arguments);
-    match run(&arguments, checks, &watch) {
+    match run(&arguments, checks) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
@@ -130,16 +192,15 @@ fn asked(arguments: &mut Vec<String>) -> Checks {
     }
 }
 
-/// Does what `arguments` ask, by `checks`, under `watch`; whether all of it
-/// passed.
-fn run(arguments: &[String], checks: Checks, watch: &Watch) -> Result<bool, String> {
+/// Does what `arguments` ask, by `checks`; whether all of it passed.
+fn run(arguments: &[String], checks: Checks) -> Result<bool, String> {
     if let Some((first, rest)) = arguments.split_first()
         && first == "--check-dump"
     {
         let [folder] = rest else {
             return Err("--check-dump takes a dump's folder".to_owned());
         };
-        watch.begins(folder);
+        limited(folder, LIMIT);
         return Ok(dump_replayed(folder, Path::new(folder), Asks::Shown));
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -147,10 +208,10 @@ fn run(arguments: &[String], checks: Checks, watch: &Watch) -> Result<bool, Stri
     match arguments.split_first() {
         Some((first, rest)) if first == "--keep" => {
             let keep = Keep::parse(rest)?;
-            watch.begins(&keep.name);
+            limited(&keep.name, LIMIT);
             keep.run(&found)
         }
-        _ => replay_all(&found, arguments, checks, watch),
+        _ => replay_all(&found, arguments, checks),
     }
 }
 
@@ -223,45 +284,52 @@ fn named<'a>(found: &'a [Found], name: &str) -> Result<&'a Found, String> {
         .ok_or_else(|| format!("no scenario is named {name}"))
 }
 
-/// Replays the recordings `names` names, or every scenario's, by `checks`, each
-/// under `watch`; whether all passed. Of every scenario's, says how long each took,
-/// which `cargo xtask ci` shows.
-fn replay_all(
-    found: &[Found],
-    names: &[String],
-    checks: Checks,
-    watch: &Watch,
-) -> Result<bool, String> {
+/// Replays the recordings `names` names, or every scenario's, by `checks`: one
+/// here, and several [`apart`]. Whether all passed. Of every scenario's, says how
+/// long each took, which `cargo xtask ci` shows.
+fn replay_all(found: &[Found], names: &[String], checks: Checks) -> Result<bool, String> {
     let every = names.is_empty();
     let chosen = chosen(found, names)?;
     for (name, why) in &chosen.awaiting {
         println!("{name}: awaiting its recording: {why}");
     }
-    let mut passed = true;
-    for recording in chosen.replay {
-        watch.begins(&recording.name());
-        let began = Instant::now();
-        if let Recorded::Opened(path) = &recording
-            && !is_dump(path)
-        {
-            print_files(path);
-        }
-        if !replayed(&recording, checks) {
-            passed = false;
-            if let Some(again) = recording.again() {
-                println!("{again}");
-            }
-        }
-        if every {
-            println!(
-                "replay time: {}: {} ms of {} ms",
-                recording.name(),
-                began.elapsed().as_millis(),
-                LIMIT.as_millis()
-            );
-        }
+    if let ([_], [recording]) = (names, chosen.replay.as_slice()) {
+        return Ok(replay_one(recording, checks));
     }
+    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    let replays = chosen.replay.iter().map(|recording| {
+        let mut replay = Command::new(&program);
+        replay.arg(recording.name());
+        if checks == Checks::Restores {
+            replay.arg(CHECKS);
+        }
+        (recording.name(), replay)
+    });
+    let mut passed = true;
+    apart(replays.collect(), |name, ended, took| {
+        print!("{}", ended.said);
+        passed &= ended.passed;
+        if every {
+            let (took, limit) = (took.as_millis(), LIMIT.as_millis());
+            println!("replay time: {name}: {took} ms of {limit} ms");
+        }
+    });
     Ok(passed)
+}
+
+/// Replays `recording`, this process's one, by `checks`; whether it passed.
+fn replay_one(recording: &Recorded, checks: Checks) -> bool {
+    limited(&recording.name(), LIMIT);
+    if let Recorded::Opened(path) = recording
+        && !is_dump(path)
+    {
+        print_files(path);
+    }
+    let passed = replayed(recording, checks);
+    if !passed && let Some(again) = recording.again() {
+        println!("{again}");
+    }
+    passed
 }
 
 /// The sealed database of the recording at `path`, the database's own or
@@ -626,7 +694,7 @@ fn every<'a>(
 mod tests {
     use std::num::{NonZeroU32, NonZeroU64};
     use std::path::PathBuf;
-    use std::sync::mpsc;
+    use std::process::Command;
     use std::time::Duration;
 
     use verbatim_recording::ids::{LogId, ReaderRole};
@@ -838,18 +906,57 @@ mod tests {
         }
     }
 
-    /// A replay past its limit is named, each given the whole limit from where
-    /// it begins, and none is once the replays have ended.
+    /// The variable that has [`one_of_several`] stand for the replay it names.
+    const REPLAYS: &str = "VERBATIM_TEST_REPLAYS";
+
+    /// Not a test of its own: what one of several replays does, by its name, where
+    /// [`apart`](super::apart)'s test runs it.
     #[test]
-    fn a_replay_past_its_limit_is_named() {
-        let limit = Duration::from_millis(1);
-        let (watch, begun) = mpsc::channel();
-        for name in ["one", "two"] {
-            watch.send(name.to_owned()).unwrap();
+    fn one_of_several() {
+        let Ok(name) = std::env::var(REPLAYS) else {
+            return;
+        };
+        match name.as_str() {
+            "hangs" => {
+                super::limited(&name, Duration::from_millis(50));
+                loop {
+                    std::thread::park();
+                }
+            }
+            "panics" => panic!("a defect in a replay"),
+            _ => println!("{name}: same speech"),
         }
-        assert_eq!(super::overdue(&begun, limit).as_deref(), Some("two"));
-        watch.send("three".to_owned()).unwrap();
-        drop(watch);
-        assert_eq!(super::overdue(&begun, limit), None);
+    }
+
+    /// Of several replays, one that hangs past its limit and one that panics each
+    /// fail by name, with what they said, and the others are still told, all in the
+    /// order they were asked for, though more than run at once come after.
+    #[test]
+    fn a_hang_or_a_panic_in_one_replay_is_named_and_the_others_are_told() {
+        let names = ["hangs", "first", "panics", "second", "third", "fourth"];
+        let replays = names.map(|name| {
+            let mut replay = Command::new(std::env::current_exe().unwrap());
+            replay.args(["--exact", "tests::one_of_several", "--nocapture"]);
+            replay.env(REPLAYS, name);
+            (name.to_owned(), replay)
+        });
+        let mut told = Vec::new();
+        super::apart(replays.into(), |name, ended, _| {
+            let said = match name {
+                "hangs" => "FAILED hangs: its replay ran past",
+                "panics" => "FAILED panics: its replay broke off",
+                _ => "same speech",
+            };
+            assert!(ended.said.contains(said), "{name}: {ended:?}");
+            assert_eq!(ended.passed, said == "same speech", "{name}: {ended:?}");
+            if name == "panics" {
+                assert!(ended.said.contains("a defect in a replay"), "{ended:?}");
+            }
+            told.push(name.to_owned());
+        });
+        assert_eq!(told, names);
+        let missing = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let missing = super::Ended::of("missing", Err(missing));
+        assert!(!missing.passed && missing.said.contains("FAILED missing: "));
     }
 }
