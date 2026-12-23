@@ -129,6 +129,17 @@ fn heard_at(core: &Log, what: &str) -> Vec<u64> {
     core.lines.iter().filter_map(at).collect()
 }
 
+/// When the audio thread first gave the device frames of what `core` played from
+/// `from` on. The `sound` line that asked for it comes before the device is opened,
+/// which can take as long as Windows takes.
+fn written_from(core: &Log, from: u64) -> u64 {
+    let wrote = |line: &verbatim_recording::load::Numbered| match &line.line.kind {
+        Kind::Pass(pass) if pass.frames > 0 && pass.at >= from => Some(pass.at),
+        _ => None,
+    };
+    core.lines.iter().find_map(wrote).expect("it was played")
+}
+
 /// When the last utterance of `core` ended.
 fn quiet_from(core: &Log) -> u64 {
     let ends = ["end", "cut"].map(|what| heard_at(core, what).pop());
@@ -261,16 +272,18 @@ fn a_crash_leaves_its_sound_and_the_next_cores_in_one_video() {
     says(&said, WITH_VIDEO);
     kill(first);
     let (mut asker, second) = Asker::of(&mut guardian, &names, 2);
-    // Its start sound is before any speech of its own.
+    // Its start sound begins no later than any speech of its own, so it has been
+    // heard once some speech has been to its end.
     let said = frames(&names);
-    let speaks = |line: String| line.starts_with("SpeechStarted");
-    while !speaks(said.recv_timeout(bound()).expect("the next Core speaks")) {}
+    let spoke = |line: String| line.starts_with("SpeechEnded") && line.contains("Completed");
+    while !spoke(said.recv_timeout(bound()).expect("the next Core speaks")) {}
     let short = asker.stops();
     assert_eq!(of_video(&short), Vec::<&str>::new(), "{short:?}");
     let whole = loaded(&folder);
     let seen = Seen::of(&folder);
     let crashed = quiet_from(of(&whole, &format!("core-{first}-1")));
-    let started = heard_at(of(&whole, &format!("core-{second}-2")), "sound")[0];
+    let second = of(&whole, &format!("core-{second}-2"));
+    let started = written_from(second, heard_at(second, "sound")[0]);
     assert!(seen.loud(0, crashed).is_some(), "the first is not heard");
     let between = seen.loud(crashed + STEP, started - STEP);
     assert_eq!(between, None, "{crashed} {started}");
