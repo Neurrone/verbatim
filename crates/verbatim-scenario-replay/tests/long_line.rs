@@ -2,7 +2,7 @@
 //! whole in pieces, and cut by a key once its first piece was over. The scenario's
 //! snapshot holds an utterance's text, not which of it was given or heard.
 
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::panic)]
 
 use std::path::Path;
 
@@ -80,7 +80,7 @@ fn a_long_line_is_heard_in_pieces_until_a_key_cuts_it() {
         .filter(|(_, text)| text.chars().count() > PIECE.get())
         .collect();
     let [(whole, text), (cut, again)] = long.as_slice() else {
-        unreachable!("the line is said twice: {long:?}");
+        panic!("the line is not said twice: {long:?}");
     };
     assert_eq!(text, again);
 

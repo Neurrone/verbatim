@@ -20,9 +20,12 @@ Ask the views, not the tables. Each begins with a comment that says what its col
 What Verbatim said between 2 and 5 seconds after the recording's start:
 
 ```sql
-SELECT t, content ->> '$.item.text' AS said
+SELECT t, (
+    SELECT group_concat(value ->> '$.Text', '')
+    FROM json_each(content, '$.hand.item.Say.sequence.items')
+) AS said
 FROM lines
-WHERE kind = 'speech' AND content ->> '$.what' = 'queued'
+WHERE kind = 'send' AND content -> '$.hand.item.Say' IS NOT NULL
     AND t - (SELECT MIN(t) FROM line) BETWEEN 2000000 AND 5000000;
 ```
 

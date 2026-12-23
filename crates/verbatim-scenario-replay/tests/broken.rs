@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Kind, Line};
+use verbatim_recording::line::{Kind, Line, Sent};
 use verbatim_recording::load::{Folder, load_sealed_log};
 use verbatim_scenario_replay::parts::split;
 use verbatim_scenario_replay::replay;
@@ -136,26 +136,34 @@ fn utterance(folder: &Folder, said: &str) -> u64 {
     let mut lines = folder.logs.iter().flat_map(|log| &log.lines);
     lines
         .find_map(|line| {
-            let Kind::Speech(speech) = &line.line.kind else {
+            let Kind::Send(Sent::Hand { item, .. }) = &line.line.kind else {
                 return None;
             };
-            let item: serde_json::Value = serde_json::from_str(speech.item.text()).ok()?;
-            let text = item.get("text")?.as_str()?;
-            text.contains(said)
-                .then(|| item.get("utterance")?.as_u64())?
+            let item: serde_json::Value = serde_json::from_str(item.text()).ok()?;
+            let sequence = item.pointer("/Say/sequence")?;
+            let mut items = sequence.get("items")?.as_array()?.iter();
+            let holds = |text: &str| text.contains(said);
+            items
+                .any(|item| {
+                    item.get("Text")
+                        .and_then(|text| text.as_str())
+                        .is_some_and(holds)
+                })
+                .then(|| sequence.get("utterance")?.as_u64())?
         })
         .expect("the utterance")
 }
 
-/// Core forgets an utterance of a focus that the next key cut, once speech tells
-/// it of the end. Told of the end of one it never said instead, it drops the cut
-/// one as stale at the next focus.
+/// Speech's thread tells Core of the end of an utterance that the next key cut. A
+/// line that tells of the end of one never said instead is held against what the
+/// replayed speech tells, which is what the replayed Core takes.
 #[test]
 fn a_cut_utterance_whose_end_is_not_told_is_noticed() {
     let name = "focus/scenarios/dialog_in_notepad";
     let cut = utterance(&recording(name), "Encoding:");
     let ended = |utterance| format!(r#"{{"Spoke":{{"Ended":{{"utterance":{utterance}}}}}}}"#);
-    noticed(name, r#"replayed {"DropStaleSpeech":"#, |_, _, text| {
+    let why = format!("replayed {}, recorded {}", ended(cut), ended(u64::MAX));
+    noticed(name, &why, |_, _, text| {
         instead(text, &ended(cut), &ended(u64::MAX))
     });
 }
