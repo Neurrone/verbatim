@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
@@ -580,7 +580,28 @@ impl Harness {
     }
 
     pub(super) fn write(&mut self, id: u64, frames: usize) -> ControlFlow<()> {
-        self.lane.write(utterance(id), PCM, &samples(frames, 1_000))
+        self.write_at(id, frames, 1_000)
+    }
+
+    /// Writes `frames` frames of the sample `value`. A write still waiting for room
+    /// at [`WAIT`] is cut, which lets it return, and fails the test.
+    pub(super) fn write_at(&mut self, id: u64, frames: usize, value: i16) -> ControlFlow<()> {
+        let control = &self.control;
+        let (done, returned) = mpsc::channel::<()>();
+        std::thread::scope(|scope| {
+            let late = scope.spawn(move || {
+                let late = returned.recv_timeout(WAIT) == Err(RecvTimeoutError::Timeout);
+                if late {
+                    control.cancel();
+                }
+                late
+            });
+            let flow = self.lane.write(utterance(id), PCM, &samples(frames, value));
+            drop(done);
+            let late = late.join().expect("the watch ends");
+            assert!(!late, "{id} is written within {WAIT:?}");
+            flow
+        })
     }
 
     pub(super) fn speak(&mut self, id: u64, frames: usize) -> TraceId {
@@ -590,11 +611,7 @@ impl Harness {
     /// Speaks `frames` frames of the 16-bit sample `value`.
     pub(super) fn speak_at(&mut self, id: u64, frames: usize, value: i16) -> TraceId {
         let trace = self.register(id);
-        assert!(
-            self.lane
-                .write(utterance(id), PCM, &samples(frames, value))
-                .is_continue()
-        );
+        assert!(self.write_at(id, frames, value).is_continue());
         self.lane.finish(utterance(id));
         trace
     }

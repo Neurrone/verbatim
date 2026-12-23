@@ -501,7 +501,7 @@ impl AudioLoop {
     /// room event of a source that let go of frames this pass and has at
     /// least half its room free: a level, so a producer that waits after
     /// this still finds it set.
-    pub(crate) fn publish_room(&mut self) {
+    fn publish_room(&mut self) {
         let capacity = source_capacity(self.shared.format);
         for SourceRun { store, control, .. } in &mut self.sources {
             let Some(released) = store.take_release() else {

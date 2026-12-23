@@ -397,7 +397,7 @@ fn a_tap_turned_on_gets_what_is_written_from_then_on() {
     let speak = |harness: &mut Harness, id: u64, levels: &[i16], written: usize| {
         harness.register(id);
         for &value in levels {
-            let _ = harness.lane.write(utterance(id), PCM, &samples(10, value));
+            let _ = harness.write_at(id, 10, value);
         }
         harness.lane.finish(utterance(id));
         harness

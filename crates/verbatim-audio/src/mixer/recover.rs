@@ -101,7 +101,8 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32) {
 /// All that the sources not paused hold is lost, and what stands in their lanes
 /// with it, or each would try an open of its own. The cuts and pauses made while
 /// the open ran are carried out first, as a pass does, so what a key has cut ends
-/// by the key and what is paused is kept. Each producer waiting for room is woken.
+/// by the key and what is paused is kept. The pass that follows at once wakes each
+/// producer waiting for room.
 fn lose(audio: &mut AudioLoop, device: &mut Timed) {
     let mut queued = 0;
     loop {
@@ -113,7 +114,6 @@ fn lose(audio: &mut AudioLoop, device: &mut Timed) {
             }
         }
         audio.fire(false, Instant::now());
-        audio.publish_room();
         // What there was no room for until all before it was lost.
         if !audio.more_to_take() {
             return;
