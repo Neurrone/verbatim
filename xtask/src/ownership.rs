@@ -163,7 +163,7 @@ const AUDIO_FORBIDDEN: [&str; 20] = [
 ];
 
 /// What the hook thread's modules may `use`.
-const HOOK_ALLOWED: [&str; 24] = [
+const HOOK_ALLOWED: [&str; 25] = [
     "std::cell",
     "std::collections",
     // Types of a value alone, which the reads of a key's decision give
@@ -179,6 +179,9 @@ const HOOK_ALLOWED: [&str; 24] = [
     "verbatim_model",
     // The time a key's cause carries, which moved with the messages.
     "verbatim_protocol::peer::Time",
+    // The last key as the latency line reads it, a plain value that moved
+    // beside the cause; it goes from here with `LastKey`.
+    "verbatim_protocol::cause::SeenKey",
     "verbatim_process::clock",
     // Core's busy stamp, one relaxed load of an atomic.
     "verbatim_process::guardian::page::StampReader",

@@ -216,6 +216,10 @@ crates/verbatim-speech/src/host.rs 2
 crates/verbatim-speech/src/manager.rs 1
 crates/verbatim-speech/src/manager/observer.rs 1
 crates/verbatim-speech/src/manager/synth.rs 1
+# reason: serde's derives pass no context to a field, so the channel a restored
+# utterance's end tells its drop by is a scope of the restoring thread's, set
+# for the one call and cleared as it ends.
+crates/verbatim-speech/src/reducer/saved.rs 1
 crates/verbatim-synth-espeak/src/lib.rs 1
 crates/verbatim-synth-host/src/lib.rs 3
 # reason: ANOTHER is a second subscriber that only has to exist, and Lines
