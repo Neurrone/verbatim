@@ -96,7 +96,7 @@ One completion port carries everything the reducer takes: `PortQueue<ToSpeech>` 
 One queue, first in, first out. `Say` carries no priority, since Core sends none (`Renderer` writes only `SpeechPriority::Queued`).
 
 - **`hand_on` runs at the end of every step**, and is the one function that makes a part: for a first handing-on, a next piece and whatever was handed back. It acts when the device has a format, the host owes no `Speak`, and fewer than 32 parts are handed on, half of what a source tracks (`TRACKED`). It takes the rest of the last utterance handed on, else the front of the queue. If the host is gone, it starts it again instead. A pause does not stop it.
-- **A part** starts with the pitch in force at its place and keeps the sequence's language, the only other voice command a `SpeechSequence` has, as NVDA restores its parameters (`nvda/source/speech/manager.py` 448 to 456). `hand_on` mints its generation, registers it in the lane, then writes `Speak`.
+- **A part** starts with the pitch in force at its place and keeps the sequence's language, the only other voice command a `SpeechSequence` has, as NVDA restores its parameters (`nvda/source/speech/manager.py` 448 to 456). `hand_on` mints its generation, registers it in the lane, then writes `Speak`. A part with no words is not given to the host: its marks and sounds and its `Finish` are pushed at once, behind the part before, which the host has given whole.
 - **A cut** looks only at the next 1,000 characters (Unicode scalar values) of the text, spaces after a cut going with the piece before. `verbatim-text`'s `Segmenter` is given that window alone, and the window's last sentence or word range is no end, since the text goes on past it. A clause ends at a comma, semicolon or colon followed by white space, or its full-width form. A grapheme longer than the window is cut at the 1,000th character, so every piece makes progress. No cut falls inside a mark, a sound or a pitch change.
 - **The latest key.** A `Say` whose key is older than the newest `KeyPressed` ends at once, unspoken; one that no key caused is not judged. `KeyPressed` also stops everything held. The hook posts it before it tells Core of the key, so no later `Say` overtakes it.
 - **Stopping** ends each utterance held with one `Ended`, raises the lowest live generation past every part, writes `Cancel` for the part the host owes, and ends a pause.
@@ -129,7 +129,7 @@ The lane never answers the reducer and never makes it wait. What the audio threa
 | `Device(Opening)`, `Device(Playing { format, epoch })`, `Device(Absent)` | below |
 
 - **What has not come back is one count**, kept by the reducer across all parts and never reset. A `Room` closes a stretch: after each 250 ms of a part's audio, after its `Finish`, and, where it is dropped before that, at once. The reducer notes each stretch's records, audio and generation. The audio thread gives every `Room` back once: when what is before it has played, or as it takes it if it is dropped, with no device too.
-- **The host is read on** only while less than one second of live audio, and few enough records of any kind that the largest read still fits the ring, have not come back. The ring is therefore never full. If it is, the count is wrong, and the reducer panics, which restarts Core.
+- **The host is read on** only while less than one second of live audio, and few enough records of any kind that the largest read still fits the ring, have not come back. The ring is therefore never full. If it is, the count is wrong, and the reducer panics, which restarts Core. A host that is starting is read whatever is out, since it sends no audio.
 - **One second** is a starting value (Claude, 2026-12-23). The host writes a piece's audio on its one thread, so it starts the next only once the last chunk is taken, which today leaves about 80 ms unplayed (the mixer's 40 ms ahead and the device's 40 ms buffer). OneCore took 82 ms for 1,000 characters (main session, 2026-12-23: this machine, idle, Microsoft David, a median of five through PowerShell). The build's own measurement replaces both.
 - **Only the lane holds it.** The mixer's store stays at 90 ms, since `source_capacity` also decides which formats fit (`fits`). The speech ring goes from 1,024 to 4,096 records of 480 samples, about 8 MB, which is 1.28 seconds in the largest format, eight channels at 192 kHz. A dropped ring is emptied in one pass, which the measured worst case then covers (`the_audio_pass_fits_a_device_period_at_its_worst`).
 - **Leading silence** is trimmed at each part's start by the chunk's count of quiet frames (`Trimmer`).
@@ -138,9 +138,10 @@ The lane never answers the reducer and never makes it wait. What the audio threa
 
 ## The synthesizer's hosts
 
-- **A start** tries the list in order: `Launch`, then `Ready`, then every setting's `SettingApplied`. All but the last share `SYNTHS_START_LIMIT`, counted from the first one's start, and the last has `LAST_SYNTH_START_LIMIT`, counted from its own, as today (`start_first_available`). A setting refused is logged and the host's own value stays. A host lost at a setting is given up for the next; the last one is started again without that setting and those after it.
+- **A start** tries the list in order: `Launch`, then `Ready`, then every setting's `SettingApplied`. All but the last share `SYNTHS_START_LIMIT`, counted from the first one's start, and the last has `LAST_SYNTH_START_LIMIT`, counted from its own, as today (`start_first_available`). A setting refused is logged and the host's own value stays. A host lost at a setting is given up for the next; the last one is started again without that setting and those after it, with `LAST_SYNTH_START_LIMIT` anew. Each such start gives at least one setting fewer, so they come to an end.
 - **One given up for time** goes to `ending` as `Finishing`: its `Ready` closes its pipe. After 60 seconds it is ended (Claude, 2026-12-23).
 - **None left**: `NoSpeech(tried)`.
+- **An exit told before its pipe's end** is kept as `Ending::Exited`: what the host had sent is still read, and at the pipe's end no exit is waited for.
 - **A running host ends** when its read ends, a write fails, a frame is malformed or out of turn, or it is hung. The part it owed is dropped from there on and handed back. What it had already sent whole plays on, so nothing heard is said twice.
 - **It is started again** when `hand_on` next has something for it, as today, with the values it ran. The start has `LAST_SYNTH_START_LIMIT` in all (Claude, 2026-12-23) and answers no request. If it fails or passes its limit, the utterance it was started for ends as failed, and the next one tries again; no other synthesizer is tried. An utterance outlives one host's end: at a second while its part is owed, it ends as failed.
 - **Hung** means that `HANG_TIMEOUT` (10 seconds) has passed since the later of the issue of the read in flight and the time the host first owed something. While the reducer holds back its next read, no clock runs.
@@ -162,7 +163,7 @@ Today `Speech::start` runs on Core's thread, before the hook is installed and be
 
 - **Quit** keeps its order (`CoreShell::wind_down`), all within `EXIT_LIMIT`, 2 seconds. As it starts, the shell makes a channel, posts one end in `Quitting`, then plays the exit sound or, where the theme gives words, posts a `Say`, and notes the id. From `Quitting` on the reducer's shell sends each ending of an utterance that is not Core's, and each `SoundEnded`, on that channel; Core's shell waits, until its bound, for the id it noted, so the end of an earlier sound is no answer. A sound refused is not waited for. This replaces `EarconHeard` and its lock. Hosts end with Core's job.
 - **Idle.** The harness needs every utterance's `Speech` frame before the answer. Core's shell posts that frame itself as it applies `Effect::Say`, so `Effect::AnswerAfterSpeech` becomes an ordinary `Effect::Answer` and `after_queued` goes.
-- **Latency.** The ledger's records live in the reducer with no lock ([ADR 0011](../../books/dev/src/reference/adr/0011-logging-and-latency.md)). The line's last key is today an atomic the hook writes, `LastKey`, which no line of the reducer holds. It becomes the last key Core took, carried in the `Say`; a key still on its way to Core is not counted (Claude, 2026-12-23).
+- **Latency.** The ledger's records live in the reducer with no lock ([ADR 0011](../../books/dev/src/reference/adr/0011-logging-and-latency.md)). The line's last key is today an atomic the hook writes, `LastKey`, which no line of the reducer holds. It becomes the last key Core took, carried in the `Say`; a key still on its way to Core is not counted (Claude, 2026-12-23). The host's request is made and written in the step that asks for it, so the stage `SynthRequest` goes and its time is in `ToHost`. A `Heard` whose time cannot be placed on the run's clock carries none, and leaves the utterance no line.
 
 ## Sequences
 
@@ -220,18 +221,22 @@ struct Utterance { end: UtteranceEnd, sequence: SpeechSequence, from: Place, sta
 struct Handed { utterance: Utterance, parts: NonEmpty<Part>, rest: Option<Place> }
 struct Part { generation: OutputGeneration, from: Place }
 enum Pause { Off, On }
-struct Unreturned { stretches: BTreeMap<RoomNumber, Stretch>, open: Option<Stretch>, next: RoomNumber, moved: Time }
-struct Stretch { generation: OutputGeneration, records: u32, audio: Duration, closed: Time }
-enum Synth { Starting(Attempt), Running(Running), Failed }
+struct Unreturned { stretches: BTreeMap<RoomNumber, Closed>, open: Option<Stretch>, next: RoomNumber, watch: Watch }
+struct Stretch { generation: OutputGeneration, records: u32, audio: Duration }
+struct Closed { stretch: Stretch, at: Time }
+enum Watch { Since(Time), Logged }
+enum Synth { Unasked, Starting(Attempt), Running(Running), Failed }
 struct Attempt { request: RequestNumber, trying: Wanted, left: VecDeque<Wanted>, tried: Vec<Unstarted>, due: Time, link: StartingLink }
 struct Running { synthesizer: SynthId, settings: Vec<SettingDescriptor>, values: Values, host: Host }
 enum Host { Up(Up), Gone, Restarting { due: Time, link: StartingLink } }
-enum StartingLink { Launching(HostNumber), Awaiting(Up), Setting(Up) }
+enum StartingLink { Launching(HostNumber), Awaiting(Up), Applying(Applying) }
+struct Applying { up: Up, settings: Vec<SettingDescriptor>, values: Values }
 struct Up { host: HostNumber, read: Read, owes: Owes }
 enum Read { InFlight { since: Time }, HeldBack }
 enum Owes { Nothing, Since { first: Time, owed: NonEmpty<Owed> } }
-enum Owed { Ready, Speak(OutputGeneration), Drain(OutputGeneration), Setting(SettingId) }
-enum Ending { Finishing { due: Time }, Closing { due: Time }, Ended }
+enum Owed { Ready, Speak { generation: OutputGeneration, leading: Leading }, Drain(OutputGeneration), Setting(SettingId) }
+enum Leading { Silence, Passed }
+enum Ending { Finishing { due: Time }, Closing { due: Time }, Ended, Exited }
 enum Device { Opening(Option<Opened>), Playing(Opened), Absent }
 struct Opened { format: DeviceFormat, epoch: Epoch }
 ```
@@ -297,7 +302,7 @@ What each input does; `hand_on` then runs, and a step that leaves nothing held c
 | `Device(Playing)`, same epoch, or `Opening` | the format stands | nothing | kept |
 | `Device(Absent)` | the queue ends as failed | everything held stops, as failed | off |
 
-While the synthesizer is `Starting` or the device is `Opening` for the first time, items queue and nothing is handed on. While `Absent`, nothing is held. `Failed` is left only by Core's end.
+While the synthesizer is `Unasked`, before `ApplySpeech`, or `Starting`, or the device is `Opening` for the first time, items queue and nothing is handed on. While `Absent`, nothing is held. `Failed` is left only by Core's end.
 
 **Nothing but a drop needs to name the range.** A stop, `Absent`, a new epoch, and a drop from the first part each raise the lowest live generation past every generation minted, `to` included, so the range covers nothing live. A failure and a host's end are themselves drops, which widen it or raise past it. `Finished` changes no control: what is before the range is still above the lowest. Every new part is minted at or above `to`.
 

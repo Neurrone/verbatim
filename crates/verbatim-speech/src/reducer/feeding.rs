@@ -22,7 +22,7 @@ pub const RING: u32 = 4_096;
 
 /// The records one read of a host may bring, with those of the parts handed
 /// on beside it: 280 ms of audio in the largest format, eight channels at
-/// 192 kHz, where a host writes at most 60 ms at a time.
+/// 192 kHz, where a host writes 60 ms or 1,102 frames at a time.
 pub const LARGEST_READ: u32 = 896;
 
 /// The samples a record of audio holds.
@@ -139,9 +139,11 @@ impl State {
     }
 }
 
-/// How many records at most `chunk`'s `frames` frames are once converted for
-/// `opened`, and how long they play. A record more than they fill, since a
-/// converter gives back what it held of the chunk before.
+/// How many records `chunk`'s `frames` frames are once converted for
+/// `opened`, one more than they fill, and how long they play. A converter
+/// holds some frames back until a later chunk or the part's end, so a chunk
+/// can bring a few records more than its own count. Over a part the count is
+/// never too low, and [`LARGEST_READ`] leaves room for the few.
 fn measure(chunk: Chunk, frames: u32, opened: Opened) -> (u32, Duration) {
     let rate = NonZeroU64::from(chunk.sample_rate);
     let converted = u64::from(frames)
