@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children};
 use verbatim_protocol::peer::recording::{ShortLog, VideoOf};
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::line::Exit;
@@ -41,6 +41,8 @@ const RECORDER: &str = "the recording process started";
 
 /// The executable of a listener.
 const LISTENER: &str = "verbatim-listener-rewrite.exe";
+/// The executable of an outpost.
+const OUTPOST: &str = "verbatim-outpost-rewrite.exe";
 
 /// A client of one Core's control pipe, which asks it for recordings.
 struct Asker {
@@ -166,12 +168,41 @@ fn waits(what: &str, holds: impl Fn() -> bool) {
 /// Waits until the copier of the process whose log's name begins with `log` has begun
 /// its file in `folder`.
 fn copied(folder: &Path, log: &str) {
-    waits(log, || {
-        let files = std::fs::read_dir(folder.join(LOGS)).into_iter().flatten();
-        files.flatten().any(|file| {
-            let name = file.file_name();
-            let named = name.to_str().is_some_and(|name| name.starts_with(log));
-            named && file.path().metadata().is_ok_and(|file| file.len() > 0)
+    waits(log, || begun(folder, log));
+}
+
+/// Whether the copier of the process whose log's name begins with `log` has begun its
+/// file in `folder`.
+fn begun(folder: &Path, log: &str) -> bool {
+    let files = std::fs::read_dir(folder.join(LOGS)).into_iter().flatten();
+    files.flatten().any(|file| {
+        let name = file.file_name();
+        let named = name.to_str().is_some_and(|name| name.starts_with(log));
+        named && file.path().metadata().is_ok_and(|file| file.len() > 0)
+    })
+}
+
+/// Waits until the copier of each reader that Core `core` runs has begun its file in
+/// `folder`. A stop waits for Core's own copier alone, and names a reader whose copier
+/// had not, so a test that a recording lacks nothing waits for this before it stops.
+fn readers_copied(folder: &Path, core: u32) {
+    let core = ProcessHandle::open(core, Access::Watch).expect("Core opens");
+    waits("a reader's file", || {
+        let started = children(&core).expect("Core's processes");
+        started.into_iter().all(|child| {
+            // One not opened, or with no image, has ended.
+            let Child::Watched { pid, process } = child else {
+                return true;
+            };
+            let image = process.image().unwrap_or_default();
+            let role = if image.ends_with(LISTENER) {
+                "listener"
+            } else if image.ends_with(OUTPOST) {
+                "outpost"
+            } else {
+                return true;
+            };
+            begun(folder, &format!("{role}-{pid}-"))
         })
     });
 }
@@ -219,8 +250,8 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     let mut names = Names::new("asked");
     names.ring = COPIED_RING;
     let mut guardian = Guardian::start(&names, &[], None);
-    let (mut asker, core) = Asker::of(&mut guardian, &names, 1);
-    let core = format!("core-{core}-1");
+    let (mut asker, core_pid) = Asker::of(&mut guardian, &names, 1);
+    let core = format!("core-{core_pid}-1");
     let listener = launched_after(&mut guardian, LISTENER, 0);
     let said = recordings_said(&names);
 
@@ -246,6 +277,7 @@ fn recordings_start_and_stop_while_verbatim_runs() {
     kill(listener);
     let next = launched_after(&mut guardian, LISTENER, 1);
     asker.works(20);
+    readers_copied(&first, core_pid);
     let short = asker.stops();
     assert_eq!(heard(&said), "Saving recording");
     assert_eq!(heard(&said), "Recording saved");
@@ -283,6 +315,7 @@ fn recordings_start_and_stop_while_verbatim_runs() {
 /// it is whole, and replays.
 #[test]
 fn a_quit_saves_a_recording_first() {
+    on_own_desktop!();
     let mut names = Names::new("asked-quit");
     names.ring = COPIED_RING;
     let mut guardian = Guardian::start(&names, &[], None);
@@ -291,6 +324,7 @@ fn a_quit_saves_a_recording_first() {
     let folder = asker.starts("recording");
     let sealing = recorder(&mut guardian);
     asker.works(20);
+    readers_copied(&folder, core);
     quit(&names);
     for words in ["Recording enabled", "Saving recording", "Recording saved"] {
         assert_eq!(heard(&said), words);
@@ -426,6 +460,7 @@ fn a_crash_leaves_a_recording_running_and_a_stop_begun_ends_it() {
 /// sealed with Core's log named, while Core answers on; then another can start.
 #[test]
 fn a_recording_whose_core_copies_no_more_stops_by_itself() {
+    on_own_desktop!();
     let mut names = Names::new("asked-early");
     names.ring = COPIED_RING;
     let mut guardian = Guardian::start(&names, &[], None);
@@ -465,8 +500,9 @@ fn a_recording_whose_core_copies_no_more_stops_by_itself() {
         assert_eq!(asker.refused(Asker::start_of(&long)), RECORDING_ALREADY);
         heard(&said)
     });
-    asker.starts("last");
+    let last = asker.starts("last");
     assert_eq!(heard(&said), "Recording enabled");
+    readers_copied(&last, core);
     let faults = asker.stops();
     assert_eq!(heard(&said), "Saving recording");
     assert_eq!(heard(&said), "Recording saved", "{faults:?}");
