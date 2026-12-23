@@ -116,12 +116,12 @@ The rules, each NVDA's unless marked:
 
 ### Rendering in Core's shell
 
-- **Core's shell renders a `Say`.** NVDA builds the spoken sequence, role and state labels included, before its speech manager sees it (`nvda/source/speech/speech.py` 2013 and 1233). So the theme presenter runs on Core's thread as Core's shell executes `Effect::Say`, and `Say` carries the rendered sequence, sounds inside the utterance included (Claude, 2026-12-08). Reason: Core owns the theme choice and the details it reports, so the speech reducer neither copies the choice nor reads files. The cost is one lookup per segment, a few microseconds per utterance, with no call, lock or wake.
-- **A theme change** is `Work(LoadTheme)` on a worker of Core's shell. Core's shell installs the loaded theme as it hands the `Worked` answer to Core's reducer, which commits the choice in the same step, so every later `Say` is rendered with it and none before. A theme that cannot be loaded leaves the last one, logged.
+- **Core's shell renders a `Say`**, as built: `Renderer` (`crates/verbatim-speech/src/render.rs`), which the replay runs too. NVDA builds the spoken sequence, role and state labels included, before its speech manager sees it (`nvda/source/speech/speech.py` 2013 and 1233). So it runs on Core's thread as Core's shell executes `Effect::Say`, and what is handed to speech carries the rendered sequence, sounds inside the utterance included (Claude, 2026-12-08). Reason: Core owns the theme choice and the details it reports, so the speech reducer neither copies the choice nor reads files. The cost is one lookup per segment, with no call, file read, lock or wake.
+- **A theme change** is `Work(LoadTheme)` on a worker of Core's shell. Core's shell installs the loaded theme (`Renderer::switch`) as it hands the `Worked` answer to Core's reducer, which commits the choice in the same step, so every later `Say` is rendered with it and none before. A theme that cannot be loaded leaves the last one, logged.
 
 ### Sounds outside an utterance
 
-- They go from Core's shell straight to the mixer's sounds lane, never through the speech reducer, so no stopping of speech touches them: the start sound as Core starts, before the focus is spoken; the exit sound; Core's earcons; and the theme page's previews. Where the theme gives words for an earcon, Core says them as an ordinary `Say`.
+- They go from Core's shell straight to the mixer's sounds lane, each by the one right to play it that `Renderer::event` makes as it writes its line, never through the speech reducer, so no stopping of speech touches them: the start sound as Core starts, before the focus is spoken; the exit sound; Core's earcons; and the theme page's previews. Where the theme gives words for an earcon, Core says them as an ordinary `Say`.
 - The exit sound is played with a reply, answered by the device-events thread when the sound is played or unplayable; Core's shell's exit waits for it within the guardian's clean-exit wait, and the reply's drop answers "not heard".
 
 ## 8. The device
@@ -222,18 +222,17 @@ Each is parsed once into a variant naming the miss.
 
 ## 12. The replaced code, mapped
 
-From the public items of `verbatim-speech`, `verbatim-audio`, `verbatim-audio-wasapi`, `verbatim-synth-hosted`, `verbatim-synth-host` and `verbatim-synth-capture`, and their uses in `legacy:old/verbatim-app`, `crates/verbatim-gui`, `crates/verbatim-input-windows`, `crates/verbatim-scenario-replay` and `xtask`. The audio, WASAPI and synthesizer crates, and speech's synthesizer contract, escapes and theme presenter, are kept.
+From the public items of `verbatim-speech`, `verbatim-audio`, `verbatim-audio-wasapi`, `verbatim-synth-hosted`, `verbatim-synth-host` and `verbatim-synth-capture`, and their uses in `legacy:old/verbatim-app`, `crates/verbatim-gui`, `crates/verbatim-input-windows`, `crates/verbatim-scenario-replay` and `xtask`. The audio, WASAPI and synthesizer crates, and speech's synthesizer contract, escapes and renderer, are kept.
 
 | Old | Becomes |
 |---|---|
 | `SpeechManagerConfig`, `SpeechInbox`, `channel_inbox` | the reducer's start and its `RootPort` inbox; the theme to Core's shell |
 | `SpeechManager::speak` with `Utterance { trace_id, priority, segments, source, validity, say_all }` | `Say`: the trace id in `path`; segments rendered by Core's shell, `say_all` read there for the theme's sounds; `validity` gone, Core judging stale speech; `source` with the positional sound item |
 | `SpeechPriority::{Interrupt, Next, Queued}` | `Priority::{Normal, Next, Now}`; `Interrupt` is `StopAllSpeech` then a `Say` |
-| `speak_for_key` | `Say.latest_key` |
+| `Handed`'s key | `Say.latest_key` |
 | `after_queued`, the harness's barrier | Core's idle report waiting for every `Ended` |
-| `play_earcon`, `play_earcon_heard`, `EarconHeard::wait_until`, `Lane::play_to_end` | Core's shell on the sounds lane, the exit sound with its reply |
+| `SpeechManager::play` and `heard`, `EarconHeard::wait_until`, `Lane::play_to_end` | Core's shell on the sounds lane, the exit sound with its reply |
 | The GUI's previews, its `Lane` and `Input::Reported` (`legacy:old/verbatim-app/src/themes.rs`) | messages to Core, which says or plays them; the reported details derived in Core from its theme choice |
-| `themes()` and `ThemeHandle` | the theme choice, Core's setting, and the loaded theme in Core's shell |
 | `SpeechControl::{cancel, cancel_through, is_open, toggle_pause, drop_utterances}` | `StopAllSpeech`, `Pressed`, `Unposted::Gone`, `TogglePause`, `DropStaleSpeech` |
 | `QueueItem` and the hook's `Poster<QueueItem>` | the reducer's input type, sent by `KeyPorts`; `xtask/src/ownership.rs`'s hook rule names it |
 | The `SpeechPostRefused` fault point and `a_refused_utterance_ends_failed_with_its_marks` | the fault point refuses the inbox's wake; the test becomes "a `Say` whose wake was refused is spoken at the next wake, with its one `Ended`" |

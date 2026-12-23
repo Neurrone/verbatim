@@ -96,7 +96,7 @@ pub trait SpeechEvents: Send + Sync {
     }
 
     /// A sound was played at once for an event, outside any utterance
-    /// (`SpeechManager::play_earcon`), reporting `indication`: what the
+    /// (`SpeechManager::play`), reporting `indication`: what the
     /// control plane reports as `sound:` and the indication's id, as the
     /// queued text of an utterance names its sounds. Called on the thread
     /// that asked for the earcon.

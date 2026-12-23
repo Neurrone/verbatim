@@ -161,7 +161,7 @@ pub struct SpeechManager {
     inbox: Arc<dyn SpeechInbox>,
     /// The observer, every ending passing the waiters on its way.
     events: Arc<Observer>,
-    /// Utterances someone waits to end ([`play_earcon_heard`](Self::play_earcon_heard)).
+    /// Utterances someone waits to end ([`play`](Self::play)).
     waiters: Arc<Waiters>,
     /// What the settings host reads, written by the synth thread.
     mirror: Arc<Mirror>,

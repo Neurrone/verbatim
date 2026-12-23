@@ -68,7 +68,7 @@ Values that only look valid:
 22. The part a root part means, the first of its name after it: `Part::Worker` and `Part::Registrations` name their root part by its line number.
 23. A thread's role, worked out from its holding a `delivered` line: the name on its `thread` line, one of `verbatim_recording::threads` for each thread the replay runs again, the event thread among them; for a thread whose `thread` line the log does not hold, the first root part's table of threads, which repeats that line. A thread with no such name is Windows' own, and its opener, `delivered`, says that it calls back. A role beside the name would hold one fact twice.
 
-Failures that have no line become openers, in the `halt` line. How a child's pipe ended for Core needs none: Core's inbox is told only that it ended, whatever the error, and no step reads more. `Act::Sound` holds the sound, and `Route::RootToWorker` the worker's number. A message that does not encode needs no line, since encoding moves into the shared body.
+Failures that have no line become openers, in the `halt` line. How a child's pipe ended for Core needs none: Core's inbox is told only that it ended, whatever the error, and no step reads more. An event's sound is its `CoreSound` line's, which the renderer writes, and `Route::RootToWorker` holds the worker's number. A message that does not encode needs no line, since encoding moves into the shared body.
 
 ## The types
 

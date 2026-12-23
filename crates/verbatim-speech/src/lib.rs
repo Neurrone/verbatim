@@ -1,18 +1,19 @@
 //! Speech pipeline (decisions D12, D17 and D18).
 //!
-//! Stages in order: utterance, presentation (the active theme flattens it
-//! to a [`SpeechSequence`] of words and sounds), silence trimming, synth
-//! driver, PCM, and the audio mixer, which plays the sounds at their places
+//! Stages in order: utterance, rendering on its caller's thread (the
+//! [`Renderer`]'s theme and language make it a [`SpeechSequence`] of words and
+//! sounds), the queue, silence trimming, synth driver, PCM, and the audio mixer, which plays the sounds at their places
 //! and reports when each utterance is heard (decision D17). The
 //! seams are the synchronous [`SynthDriver`] contract, the data-driven
 //! [`SettingDescriptor`] model mirroring NVDA's driver settings, the
 //! [`SpeechEvents`] observer, and the [`SpeechSettingsHost`] handle the GUI
 //! talks to.
 //!
-//! Tier: logic; it runs in Core's process and the replay does not run it. The manager starts the mixer and two threads: the queue thread, which takes every event from one inbox, and the synth thread, which owns the driver. Start reading at `manager`, then `inbox` and `theme`.
+//! Tier: logic; it runs in Core's process. The replay runs `render` and `theme` as Core's shell does, and no other part. The manager starts the mixer and two threads: the queue thread, which takes every event from one inbox, and the synth thread, which owns the driver. Start reading at `render`, then `theme`, `manager` and `inbox`.
 //!
 //! - A `SynthDriver` is synchronous and only produces PCM, so a Wasm component or the synthesizer host can implement it unchanged; Verbatim owns all threading and the mixer plays the audio. A driver that does not place marks never sees one, and one that does not change pitch never sees a pitch change.
 //! - Only the reducer speaks: `SpeakToken` is `Send` but not `Sync`, and its fields are private.
+//! - What is heard is only what a [`Renderer`] made: a [`Handed`] utterance, whose line holds its sequence whole, and an [`EventSound`], made once as its line is written, so a word or a sound that the replay does not compare does not compile. The one other lane is [`PreviewLane`], the theme dialog's.
 //! - Every event the queue thread takes comes through one first-in, first-out inbox, whose order the key fence depends on (`inbox.rs`).
 //! - An utterance the inbox gives back ends `Failed` on the caller's thread and is never reported queued, so say-all reads on past it and a waiter returns at once.
 //! - The rewrite's Core names its own utterances, and the manager's ids start in a range apart, so the two never meet.

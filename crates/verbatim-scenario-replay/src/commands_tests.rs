@@ -2,6 +2,7 @@
 //! case broken for each way they may differ.
 
 use std::num::NonZeroU32;
+use std::rc::Rc;
 
 use serde_json::json;
 use verbatim_audio::Sound;
@@ -18,7 +19,8 @@ use verbatim_speech::hosting::ToHost;
 use verbatim_speech::{ActiveTheme, CoreCommand, IndexMark, Renderer, SpeechItem, SpeechSequence};
 use verbatim_windows_calls::api::route::Route;
 
-use super::unlike;
+use crate::judge::Judge;
+use crate::lost;
 use crate::recording::Process;
 
 /// A line of the log, by the number of its utterance.
@@ -35,6 +37,7 @@ use Step::{Given, Said, Was};
 
 const WORDS: &str = "Save";
 
+/// The misses of a part whose Core's log is `steps`.
 fn log(steps: &[Step]) -> Vec<String> {
     let sounds = IndicationSetting {
         report: Presentation::Sound,
@@ -83,7 +86,9 @@ fn log(steps: &[Step]) -> Vec<String> {
                 .observe(|| Recorded::of(what, &json!({"utterance": id})).map(Observed::Speech)),
         }
     }
-    unlike(&Process::of(memory.log().unwrap()))
+    let mut judge = Judge::default();
+    lost(&[Rc::new(Process::of(memory.log().unwrap()))], &mut judge);
+    judge.misses
 }
 
 #[test]
