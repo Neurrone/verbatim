@@ -2,14 +2,14 @@
 //! it must fit: run with
 //! `cargo test -p verbatim-audio --release --lib -- --ignored --nocapture audio_pass`.
 //!
-//! The worst case is the largest format the mixer accepts (8 channels at
-//! 192 kHz, a 40 ms device queue) with the speech source full: every pass
+//! The worst case is the mixer's one format ([`MIX`]) on a 40 ms device queue
+//! with the speech source full: every pass
 //! drains a lane holding as many frames as the source has room for, copies
 //! them into the store, and mixes and writes a whole device queue, since
-//! the device here plays everything between passes. The same is measured at an
-//! ordinary format, and each with no tap, and with the sound file's off and on.
+//! the device here plays everything between passes. It is measured with no
+//! tap, and with the sound file's off and on.
 
-use std::num::{NonZeroU16, NonZeroU32, NonZeroU64};
+use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,33 +20,20 @@ use super::builder::audio_loop;
 use super::run::Pass;
 use super::timed::{REPORTS, Timed};
 use super::{MixerBuilder, OUTBOUND, recover, source_capacity};
-use crate::{
-    AudioDevice, AudioError, DeviceEvents, DeviceFormat, OpenError, OpenOn, Refusal, SilentWake,
-};
+use crate::{AudioDevice, AudioError, DeviceEvents, MIX, SilentWake};
 
 /// The trace of every utterance here: no test reads it.
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
-/// The largest format the mixer accepts, with a 40 ms queue.
-const WORST: DeviceFormat = DeviceFormat {
-    sample_rate: NonZeroU32::new(192_000).unwrap(),
-    channels: NonZeroU16::new(8).unwrap(),
-    buffer_frames: NonZeroU32::new(7_680).unwrap(),
-};
+/// The device's queue: 40 ms.
+const BUFFER: NonZeroU32 = NonZeroU32::new(1_920).unwrap();
 
 /// What a pass must fit: one device period of 10 ms, the period the
-/// store's margin is sized for (`store::MARGIN_MS`).
+/// store's margin is sized for (`store::RESERVE_MS`).
 const BUDGET: Duration = Duration::from_millis(10);
 
 /// Passes measured, after one that fills the source from empty.
 const PASSES: u64 = 400;
-
-/// An ordinary device's format, with a 10 ms queue.
-const ORDINARY: DeviceFormat = DeviceFormat {
-    sample_rate: NonZeroU32::new(48_000).unwrap(),
-    channels: NonZeroU16::new(2).unwrap(),
-    buffer_frames: NonZeroU32::new(480).unwrap(),
-};
 
 /// Whether the mixer has the tap that records to a sound file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,14 +44,12 @@ enum Sound {
 }
 
 /// A device that has played everything written by each pass's start.
-struct Drained(DeviceFormat);
+struct Drained;
 
 impl AudioDevice for Drained {
-    fn open(&mut self, _on: OpenOn) -> Result<DeviceFormat, OpenError> {
-        Ok(self.0)
+    fn open(&mut self) -> Result<NonZeroU32, AudioError> {
+        Ok(BUFFER)
     }
-
-    fn refuse(&mut self, _refusal: Refusal) {}
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
         Ok(0)
@@ -88,17 +73,14 @@ impl AudioDevice for Drained {
 #[test]
 #[ignore = "a measurement: run in release, as the module says"]
 fn the_audio_pass_fits_a_device_period_at_its_worst() {
-    for format in [WORST, ORDINARY] {
-        for sound in [Sound::NoTap, Sound::Off, Sound::On] {
-            fits(format, sound);
-        }
+    for sound in [Sound::NoTap, Sound::Off, Sound::On] {
+        fits(sound);
     }
 }
 
-fn fits(format: DeviceFormat, sound: Sound) {
+fn fits(sound: Sound) {
     let events = SilentWake::default();
-    let mut builder =
-        MixerBuilder::new(Box::new(events.clone()), move || Box::new(Drained(format)));
+    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, move || Box::new(Drained));
     let speech = builder.source(Arc::new(|_, _| {})).expect("a source");
     let mut lane = builder.speech_lane(speech);
     let folder = verbatim_test_temp::TempFolder::new("audio-measure");
@@ -113,15 +95,14 @@ fn fits(format: DeviceFormat, sound: Sound) {
     } = builder;
     let mut audio = audio_loop(&shared, sources, out, &delivery, tap);
     let (reports, _reported) = RingBuffer::new(REPORTS);
-    let mut device = Timed::new(Box::new(Drained(format)), reports, delivery);
-    recover::open(&mut audio, &mut device, OpenOn::Evidence);
+    let mut device = Timed::new(Box::new(Drained), reports, delivery);
+    recover::open(&mut audio, &mut device);
     if let Some(recorder) = recorder.as_ref().filter(|_| sound == Sound::On) {
         recorder.start(folder.join("speech.wav"));
     }
 
-    let pcm = format.pcm();
-    let capacity = source_capacity(format);
-    let channels = usize::from(format.channels.get());
+    let capacity = source_capacity(MIX);
+    let channels = usize::from(MIX.channels.get());
     let full = vec![1_000_i16; usize::try_from(capacity).unwrap() * channels];
     let mut times = Vec::with_capacity(usize::try_from(PASSES).unwrap());
     for id in 0..=PASSES {
@@ -134,7 +115,7 @@ fn fits(format: DeviceFormat, sound: Sound) {
             .load(std::sync::atomic::Ordering::Acquire);
         let room = capacity - (lane.pushed - released);
         let samples = usize::try_from(room).unwrap() * channels;
-        assert!(lane.write(utterance, pcm, &full[..samples]).is_continue());
+        assert!(lane.write(utterance, MIX, &full[..samples]).is_continue());
         lane.finish(utterance);
 
         let at = Instant::now();
@@ -147,10 +128,7 @@ fn fits(format: DeviceFormat, sound: Sound) {
         while ring.pop().is_ok() {}
     }
     // Every pass mixed and wrote a whole device queue.
-    assert_eq!(
-        audio.queue.written,
-        (PASSES + 1) * u64::from(format.buffer_frames.get())
-    );
+    assert_eq!(audio.queue.written, (PASSES + 1) * u64::from(BUFFER.get()));
 
     times.sort_unstable();
     let median = times[times.len() / 2];
@@ -158,7 +136,7 @@ fn fits(format: DeviceFormat, sound: Sound) {
     let worst = times[times.len() - 1];
     println!(
         "audio pass at {} Hz, {channels} channels, sound file {sound:?}, {PASSES} passes: median {median:?}, p99 {p99:?}, maximum {worst:?}",
-        format.sample_rate
+        MIX.sample_rate
     );
     assert!(
         worst <= BUDGET,

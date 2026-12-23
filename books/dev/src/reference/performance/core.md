@@ -15,7 +15,7 @@ A caret key pressed while the focus has text is held by the hook until its turn 
 
 ## The audio pass
 
-Each pass of the mixer's audio thread must fit one 10 ms device period. Its worst case, the largest format the mixer accepts with the speech source full, is measured in release by `the_audio_pass_fits_a_device_period_at_its_worst` (`crates/verbatim-audio/src/mixer/measure.rs`), which pins the budget.
+Each pass of the mixer's audio thread must fit one 10 ms device period. Its worst case, the mixer's one format with a 40 ms device queue and the speech source full, is measured in release by `the_audio_pass_fits_a_device_period_at_its_worst` (`crates/verbatim-audio/src/mixer/measure.rs`), which pins the budget.
 
 ## A line of a process's log
 

@@ -1,6 +1,6 @@
 //! The audio thread's records for a run's recording:
 //! each pass that wrote frames
-//! or found an underrun, and each change of the device's state. The audio thread
+//! or found an underrun, and what became of each stream. The audio thread
 //! may neither wait, nor allocate, nor take a lock, and its outbound ring is
 //! not to be shared, so with recording on it pushes these into a ring of
 //! their own, which the delivery thread drains each time it wakes for its
@@ -37,7 +37,7 @@ const RECORDS: usize = 8192;
 pub(crate) enum AudioRecord {
     /// A pass that wrote frames or found an underrun.
     Pass(PassRecord),
-    /// The device's state changed, at a time.
+    /// What became of a stream, at a time.
     Device(Instant, Change),
 }
 
@@ -125,7 +125,7 @@ impl Passes {
         self.push(n, AudioRecord::Pass(pass));
     }
 
-    /// Pushes a change of the device's state, at `at`.
+    /// Pushes what became of a stream, at `at`.
     pub(crate) fn device(&mut self, at: Instant, change: Change) {
         self.push(self.next, AudioRecord::Device(at, change));
     }

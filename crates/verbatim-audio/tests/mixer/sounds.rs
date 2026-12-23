@@ -1,11 +1,9 @@
 //! Sounds: their place in an utterance, over speech, cut off and reopened.
 
-use std::sync::atomic::Ordering;
+use verbatim_audio::Sound;
+use verbatim_model::UtteranceEnding;
 
-use verbatim_audio::{DeviceFormat, Sound};
-use verbatim_model::{SpeechMark, UtteranceEnding};
-
-use crate::rig::{FORMAT, PCM, WAIT, ended, harness, samples, started, trace, utterance};
+use crate::rig::{PCM, ended, harness, samples, started, utterance};
 
 /// A sound of `frames` frames, every sample `value`, in the test's PCM
 /// format.
@@ -198,45 +196,6 @@ fn a_sound_played_into_an_idle_mixer_is_mixed_at_once() {
     assert_frames(&harness.device.written(), &[level(2_000) * 2.0; 4]);
 }
 
-/// A sound played to its end, converted for a device format that the
-/// device left before the mixer took it, cannot play: it is reported failed
-/// at once, and nothing is written, so a wait for it, as for the exit
-/// sound, ends. So does an utterance that is such a sound alone.
-#[test]
-fn a_sound_played_to_its_end_for_an_older_format_ends_at_once_with_nothing_written() {
-    let mut harness = harness();
-    harness.device.settle();
-    *harness.device.reopened_format.lock().unwrap() = Some(DeviceFormat {
-        sample_rate: std::num::NonZeroU32::new(2_000).unwrap(),
-        ..FORMAT
-    });
-    // The device asks to be reopened, and the mixer, held in its wait until
-    // everything is pushed, sees it before it takes any of it.
-    harness.device.hold();
-    harness.device.reopen.store(true, Ordering::SeqCst);
-    let event = trace(1);
-    harness
-        .earcons
-        .play_to_end(utterance(1), event, &sound(4, 2_000), 1.0)
-        .expect("the sound converts");
-    let spoken = harness.register(2);
-    harness
-        .lane
-        .sound(utterance(2), &sound(4, 2_000), 1.0)
-        .expect("the sound converts");
-    harness.lane.mark(utterance(2), SpeechMark(1));
-    harness.lane.finish(utterance(2));
-    harness.device.release();
-    let changed = || UtteranceEnding::Failed("the audio device changed format".to_owned());
-    assert_eq!(
-        harness.earcon_events.recv_timeout(WAIT),
-        Ok(ended(1, event, changed()))
-    );
-    assert_eq!(harness.next(), ended(2, spoken, changed()));
-    harness.nothing_more();
-    assert_eq!(harness.device.written(), [0.0_f32; 0]);
-}
-
 #[test]
 fn a_partly_heard_sound_goes_on_where_it_was_after_the_device_reopens() {
     let mut harness = harness();
@@ -251,8 +210,7 @@ fn a_partly_heard_sound_goes_on_where_it_was_after_the_device_reopens() {
 
     // Six frames were queued when the device asked to be reopened; the
     // sound goes on from its fifth frame, so all of it is heard once.
-    harness.device.reopen.store(true, Ordering::SeqCst);
-    harness.device.play(0);
+    harness.device.change_default();
     harness
         .device
         .wait_written(16, "the unplayed frames are written again");

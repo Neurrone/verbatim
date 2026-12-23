@@ -5,9 +5,8 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 
-use super::feeding::Device;
 use super::hosts::{Host, Synth};
-use super::messages::{Control, Effect, Epoch, OutputGeneration, Record, ToHost};
+use super::messages::{Control, Effect, OutputGeneration, Record, ToHost};
 use super::non_empty::NonEmpty;
 use super::utterance::{HandedBack, Place, Utterance, UtteranceEnd};
 use super::{Pause, State, Step};
@@ -54,7 +53,7 @@ impl State {
 }
 
 impl Step<'_> {
-    /// Hands on whatever can be: while the device has a format, the host
+    /// Hands on whatever can be: while the host
     /// owes no part and few enough are handed on, the rest of the last
     /// utterance, else the front of the queue. A host that is gone is started
     /// again instead. A pause does not stop it.
@@ -64,23 +63,20 @@ impl Step<'_> {
             if handed.sum::<usize>() >= MOST_PARTS {
                 return;
             }
-            let (Some(opened), Synth::Running(running)) =
-                (self.state.device.opened(), &self.state.synth)
-            else {
+            let Synth::Running(running) = &self.state.synth else {
                 return;
             };
             match &running.host {
-                Host::Up(up) if up.speaking().is_none() => self.hand_on_part(opened.epoch),
+                Host::Up(up) if up.speaking().is_none() => self.hand_on_part(),
                 Host::Up(_) | Host::Restarting { .. } => return,
                 Host::Gone => return self.start_again(),
             }
         }
     }
 
-    /// Hands on the next part: registers it in the lane as converted for
-    /// `epoch`, then asks the host for it. One with nothing to say has its marks and sounds placed where
+    /// Hands on the next part: registers it in the lane, then asks the host for it. One with nothing to say has its marks and sounds placed where
     /// it stands, and the host is not asked.
-    fn hand_on_part(&mut self, epoch: Epoch) {
+    fn hand_on_part(&mut self) {
         let generation = self.state.next;
         self.state.next = generation.next();
         let on = match self.state.handed.back_mut() {
@@ -112,7 +108,7 @@ impl Step<'_> {
             return;
         };
         self.state.latency.synthesis_started(id, self.now);
-        self.push(generation, Record::Register { generation, epoch });
+        self.push(generation, Record::Register { generation });
         if piece.sequence.has_text() {
             self.ask(generation, piece.sequence);
             return;
@@ -277,17 +273,6 @@ impl Step<'_> {
         self.close_stretch();
         if let Some((host, generation)) = self.state.synth.cancel() {
             self.give(Effect::Host(host, ToHost::Cancel(generation)));
-        }
-    }
-}
-
-impl Device {
-    /// The device's format, while speech is handed on for it.
-    pub(super) const fn opened(&self) -> Option<super::messages::Opened> {
-        match self {
-            Self::Opening(opened) => *opened,
-            Self::Playing(opened) => Some(*opened),
-            Self::Absent => None,
         }
     }
 }

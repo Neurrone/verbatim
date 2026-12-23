@@ -10,7 +10,6 @@ use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
 use crate::PlaybackEvent;
 use crate::numbers::count_u64;
-use crate::sound::Recorded;
 
 /// One request from a producing thread, in its lane, in the order made.
 #[expect(
@@ -25,11 +24,9 @@ pub(crate) enum Record {
         trace_id: TraceId,
         generation: u64,
     },
-    /// A block of `utterance`'s frames in the device format of format
-    /// generation `format`.
+    /// A block of `utterance`'s frames, in the mixer's format.
     Frames {
         utterance: UtteranceId,
-        format: u64,
         block: Block,
     },
     /// An index mark at the current end of `utterance`'s audio.
@@ -60,10 +57,9 @@ pub(crate) enum Record {
     },
 }
 
-/// Samples a block holds: 10 ms of a 48 kHz mono voice. A device format
-/// whose one frame is larger fails the utterance written for it
-/// ([`Framing::of`]); every format the reserve accepts at a real rate
-/// fits.
+/// Samples a block holds: 10 ms of a 48 kHz mono voice. In a format
+/// whose one frame is larger, no utterance can be written
+/// ([`Framing::of`]).
 pub(crate) const BLOCK: usize = 480;
 
 /// Frames carried inside their record, so a record cannot name samples
@@ -146,54 +142,12 @@ impl Block {
     }
 }
 
-/// A sound to play.
+/// A sound to play: its frames in the mixer's format, converted on the
+/// producer's thread, and its gain.
 pub(crate) struct NewVoice {
-    pub(crate) sound: VoiceSound,
+    pub(crate) frames: Arc<[f32]>,
     pub(crate) gain: f32,
 }
-
-/// The frames of a sound to play.
-pub(crate) enum VoiceSound {
-    /// Converted on the producer's thread for the device format of format
-    /// generation `format`.
-    Converted { frames: Arc<[f32]>, format: u64 },
-    /// As it was recorded: asked for before any device had opened, and
-    /// converted once one has, on the audio thread's recovery path.
-    Recorded(Recorded),
-}
-
-impl NewVoice {
-    /// Whether it can play in the device format of format generation
-    /// `generation`.
-    pub(crate) fn current(&self, generation: u64) -> bool {
-        match &self.sound {
-            VoiceSound::Converted { format, .. } => *format == generation,
-            VoiceSound::Recorded(_) => true,
-        }
-    }
-}
-
-/// Why an utterance failed, for want of a device to play it on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Unplayable {
-    /// Its frames were converted for a device format no longer in use.
-    FormatChanged,
-    /// No device can play.
-    NoDevice,
-}
-
-impl Unplayable {
-    /// The reason its ending gives.
-    pub(crate) const fn why(self) -> &'static str {
-        match self {
-            Self::FormatChanged => "the audio device changed format",
-            Self::NoDevice => NO_DEVICE,
-        }
-    }
-}
-
-/// Why nothing plays while no device can.
-pub(crate) const NO_DEVICE: &str = "no audio device can play";
 
 /// What the audio thread hands the delivery thread: a report, or memory it
 /// is done with, which the delivery thread frees so the audio thread never
@@ -206,11 +160,10 @@ pub(crate) enum Outbound {
         event: PlaybackEvent,
         at: Instant,
     },
-    /// Utterance `utterance` of source `source` failed for `why`; the delivery
-    /// thread reports it ended, writing the reason.
+    /// Utterance `utterance` of source `source` was lost, since no device could
+    /// play it; the delivery thread reports it ended, writing the reason.
     Unplayable {
         source: usize,
-        why: Unplayable,
         utterance: UtteranceId,
         trace_id: TraceId,
         at: Instant,
@@ -218,7 +171,7 @@ pub(crate) enum Outbound {
     /// The device ran dry in the middle of an utterance; the count so far.
     Underrun(u64),
     /// A voice's sound, done with.
-    Sound(VoiceSound),
+    Sound(Arc<[f32]>),
     /// A failure's reason, for an utterance already ended.
     Reason(String),
 }

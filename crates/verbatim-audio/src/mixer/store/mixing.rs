@@ -1,67 +1,8 @@
 //! A source's frames and sounds mixed into what the device is given.
 
-use verbatim_model::UtteranceEnding;
-
-use super::{Kind, SEGMENTS, Segment, SourceState, Voice, VoiceState, voice_len, voice_len_of};
-use crate::mixer::records::VoiceSound;
-use crate::{AudioError, DeviceFormat};
+use super::{SEGMENTS, Segment, SourceState, Voice, VoiceState, voice_len, voice_len_of};
 
 impl SourceState {
-    /// The device changed to `channels` channels: nothing of the old format
-    /// is held any more ([`end_all`](Self::end_all) came first).
-    pub(crate) fn set_channels(&mut self, channels: usize) {
-        self.channels = channels;
-    }
-
-    /// Whether a sound waits to be converted to the device's format.
-    pub(crate) fn unconverted(&self) -> bool {
-        self.voices.iter().any(|voice| {
-            voice.state == VoiceState::Waiting && matches!(voice.sound, VoiceSound::Recorded(_))
-        })
-    }
-
-    /// Converts every sound that waited for a device to `format`, of format
-    /// generation `generation`, on the recovery path, since it allocates. One
-    /// that cannot be converted is let go of, failing the utterance it is, and
-    /// its error given.
-    pub(crate) fn convert(&mut self, format: DeviceFormat, generation: u64) -> Vec<AudioError> {
-        let mut errors = Vec::new();
-        for index in 0..self.voices.len() {
-            let Some(voice) = self.voices.get_mut(index) else {
-                continue;
-            };
-            let VoiceSound::Recorded(recorded) = &voice.sound else {
-                continue;
-            };
-            if voice.state == VoiceState::Retired {
-                continue;
-            }
-            match recorded.frames_for(format) {
-                Ok(frames) => {
-                    voice.sound = VoiceSound::Converted {
-                        frames,
-                        format: generation,
-                    };
-                }
-                Err(error) => {
-                    voice.state = VoiceState::Retired;
-                    let its = voice.utterance.filter(|_| voice.ends);
-                    let at = self
-                        .tracked
-                        .iter()
-                        .position(|tracked| Some(tracked.utterance) == its);
-                    if let Some(at) = at {
-                        let tracked = self.tracked.remove(at);
-                        let ending = Kind::Ended(UtteranceEnding::Failed(error.to_string()));
-                        self.end_now(tracked.utterance, tracked.trace_id, ending);
-                    }
-                    errors.push(error);
-                }
-            }
-        }
-        errors
-    }
-
     /// Frames written and not yet mixed.
     fn unmixed(&self) -> u64 {
         self.write_end.saturating_sub(self.mixed_end)
@@ -95,9 +36,7 @@ impl SourceState {
         self.voices
             .iter()
             .map(|voice| {
-                let Some(len) = voice_len(voice, channels) else {
-                    return 0;
-                };
+                let len = voice_len(voice, channels);
                 match voice.state {
                     VoiceState::Retired => 0,
                     _ if self.still_written(voice) => 0,
@@ -119,7 +58,6 @@ impl SourceState {
             .fold(self.unmixed(), u64::max)
     }
 
-    /// Whether the source has an utterance still being written.
     /// Whether the next frame to mix is of an utterance still being
     /// written: the one registered last at or before it, as an utterance's
     /// frames follow the one registered before it.
@@ -182,15 +120,11 @@ impl SourceState {
                 .saturating_mul(channels)
         };
         for voice in &self.voices {
-            let (VoiceState::Playing { start }, VoiceSound::Converted { frames, .. }) =
-                (voice.state, &voice.sound)
-            else {
+            let VoiceState::Playing { start } = voice.state else {
                 continue;
             };
             let from = start.max(written);
-            let to = start
-                .saturating_add(voice_len_of(frames.len(), channels))
-                .min(end);
+            let to = start.saturating_add(voice_len(voice, channels)).min(end);
             if from >= to {
                 continue;
             }
@@ -200,7 +134,7 @@ impl SourceState {
             // Both runs are `count` long, since `to` is within the mix and
             // the voice, so the zip ends with them.
             let mixed = mix.iter_mut().skip(out);
-            let sounding = frames.iter().skip(input);
+            let sounding = voice.frames.iter().skip(input);
             for (sample, frame) in mixed.zip(sounding).take(count) {
                 *sample += frame * voice.gain;
             }

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Sender, channel};
 use std::time::Duration;
 
-use verbatim_audio::{AudioTap, DeviceFormat, Mixer, MixerBuilder, PassRecorder, PcmFormat, Sound};
+use verbatim_audio::{AudioTap, MIX, Mixer, MixerBuilder, PassRecorder, PcmFormat, Sound};
 use verbatim_core_rewrite::Leaving;
 use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_recording::ids::LogId;
@@ -27,8 +27,8 @@ const BOUND: Duration = Duration::from_secs(5);
 struct Played(Sender<u64>);
 
 impl AudioTap for Played {
-    fn played(&mut self, samples: &[f32], format: DeviceFormat) {
-        let frames = samples.len() / usize::from(format.channels.get());
+    fn played(&mut self, samples: &[f32]) {
+        let frames = samples.len() / usize::from(MIX.channels.get());
         // Refused once the test has heard enough.
         let _ = self.0.send(frames as u64);
     }

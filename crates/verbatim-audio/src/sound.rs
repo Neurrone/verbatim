@@ -1,9 +1,9 @@
 //! Sounds: short recorded sounds decoded
 //! once from WAV files, and tones generated in code. A sound is mixed by the
 //! mixer like speech (decision D16), either at its place in an utterance
-//! ([`Source::sound`](crate::Source::sound)) or at once
-//! ([`Source::play`](crate::Source::play)), and is converted to the
-//! device's format the first time it is played in that format.
+//! ([`SpeechLane::sound`](crate::SpeechLane::sound)) or at once
+//! ([`Lane::play`](crate::Lane::play)), and is converted to the
+//! mixer's format the first time it is played.
 
 use std::f64::consts::TAU;
 use std::fmt;
@@ -20,7 +20,7 @@ use verbatim_windows_calls::blob::Hash;
 
 use crate::convert::Converter;
 use crate::numbers::{self, count_u64};
-use crate::{AudioError, DeviceFormat, PcmFormat};
+use crate::{AudioError, PcmFormat};
 
 /// The longest sound accepted: a minute. Theme sounds are short cues; this
 /// keeps a mistaken file from filling memory.
@@ -66,31 +66,12 @@ pub struct Sound {
     id: SoundId,
     format: PcmFormat,
     samples: Arc<[i16]>,
-    /// The sound converted to the last device format it was played in.
+    /// The sound converted to the format of the mixer that last played it.
     converted: Mutex<Option<Converted>>,
 }
 
-/// A sound as it was recorded, to be converted later, off the thread that
-/// played it.
-pub(crate) struct Recorded {
-    format: PcmFormat,
-    samples: Arc<[i16]>,
-}
-
-impl Recorded {
-    /// The sound in `device`'s format, converted now.
-    pub(crate) fn frames_for(&self, device: DeviceFormat) -> Result<Arc<[f32]>, AudioError> {
-        let mut converter = Converter::new(self.format, device)?;
-        let mut frames = Vec::new();
-        converter.push(&self.samples, &mut frames);
-        converter.finish(&mut frames);
-        Ok(frames.into())
-    }
-}
-
 struct Converted {
-    sample_rate: u32,
-    channels: u16,
+    mix: PcmFormat,
     frames: Arc<[f32]>,
 }
 
@@ -239,31 +220,25 @@ impl Sound {
         Duration::from_micros(frames.saturating_mul(1_000_000) / rate)
     }
 
-    /// The sound as it was recorded.
-    pub(crate) fn recorded(&self) -> Recorded {
-        Recorded {
-            format: self.format,
-            samples: Arc::clone(&self.samples),
-        }
-    }
-
-    /// The sound in `device`'s format, converted the first time it is asked
-    /// for in that format.
-    pub(crate) fn frames_for(&self, device: DeviceFormat) -> Result<Arc<[f32]>, AudioError> {
+    /// The sound in the mixer's format `mix`, converted the first time it is
+    /// asked for.
+    pub(crate) fn frames_for(&self, mix: PcmFormat) -> Result<Arc<[f32]>, AudioError> {
         let mut cache = self
             .converted
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if let Some(converted) = cache.as_ref()
-            && converted.sample_rate == device.sample_rate.get()
-            && converted.channels == device.channels.get()
+            && converted.mix == mix
         {
             return Ok(Arc::clone(&converted.frames));
         }
-        let frames = self.recorded().frames_for(device)?;
+        let mut converter = Converter::new(self.format, mix)?;
+        let mut frames = Vec::new();
+        converter.push(&self.samples, &mut frames);
+        converter.finish(&mut frames);
+        let frames: Arc<[f32]> = frames.into();
         *cache = Some(Converted {
-            sample_rate: device.sample_rate.get(),
-            channels: device.channels.get(),
+            mix,
             frames: Arc::clone(&frames),
         });
         Ok(frames)
@@ -516,20 +491,15 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_is_converted_to_the_device_format_once() {
+    fn a_sound_is_converted_to_the_mixers_format_once() {
         let sound = Sound::from_pcm(
-            PcmFormat::parse(1_000, 1).expect("a usable format"),
+            PcmFormat::parse(48_000, 1).expect("a usable format"),
             vec![16_384; 4],
         )
         .expect("sound");
-        let device = DeviceFormat {
-            sample_rate: std::num::NonZeroU32::new(1_000).unwrap(),
-            channels: std::num::NonZeroU16::new(2).unwrap(),
-            buffer_frames: std::num::NonZeroU32::new(10).unwrap(),
-        };
-        let first = sound.frames_for(device).expect("converts");
+        let first = sound.frames_for(crate::MIX).expect("converts");
         assert_eq!(&*first, &[0.5; 8]);
-        let second = sound.frames_for(device).expect("converts");
+        let second = sound.frames_for(crate::MIX).expect("converts");
         assert!(Arc::ptr_eq(&first, &second));
     }
 }

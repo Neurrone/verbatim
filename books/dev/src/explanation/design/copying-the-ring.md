@@ -113,6 +113,6 @@ Core names a folder that the guardian writes into, which any program of the same
 
 ## Limits
 
-- **A Core that crashed cannot say what its sound file lacks.** The recording process names one that is missing. One that ended early or lost blocks, because its disk failed or fell behind or its audio device changed its format, is said only in that Core's log file.
+- **A Core that crashed cannot say what its sound file lacks.** The recording process names one that is missing. One that ended early or lost blocks, because its disk failed or fell behind, is said only in that Core's log file.
 - **A reader's `send` lost** at the two places named under "The files" is not noticed.
 - **A machine crash** loses what Windows had not yet put on the disk.

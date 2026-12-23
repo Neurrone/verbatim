@@ -19,14 +19,13 @@
 )]
 
 use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use verbatim_recording::recorder::testing::by;
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioTap, DeviceEvents, DeviceFormat, MixerBuilder, OpenError, OpenOn,
-    Refusal, SilentDevice, SilentWake, Sound,
+    AudioDevice, AudioError, AudioTap, MIX, MixerBuilder, SilentDevice, SilentWake, Sound,
 };
 use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions,
@@ -151,8 +150,8 @@ struct Tap {
 }
 
 impl AudioTap for Tap {
-    fn played(&mut self, samples: &[f32], format: DeviceFormat) {
-        let channels = usize::from(format.channels.get());
+    fn played(&mut self, samples: &[f32]) {
+        let channels = usize::from(MIX.channels.get());
         self.frames
             .update(|frames| frames.extend(samples.iter().step_by(channels)));
     }
@@ -490,11 +489,8 @@ struct Stalled {
 }
 
 impl AudioDevice for Stalled {
-    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
-        self.device.open(on)
-    }
-    fn refuse(&mut self, refusal: Refusal) {
-        self.device.refuse(refusal);
+    fn open(&mut self) -> Result<NonZeroU32, AudioError> {
+        self.device.open()
     }
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
         self.device.queued_frames()
@@ -537,7 +533,7 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     let (gate, held) = mpsc::channel::<()>();
     let wake = SilentWake::default();
     let device = wake.clone();
-    let mixer = MixerBuilder::new(Box::new(wake), move || {
+    let mixer = MixerBuilder::new(Box::new(wake), MIX, move || {
         Box::new(Stalled {
             device: SilentDevice::waking(device),
             gate: held,
@@ -582,23 +578,21 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     drop(gate);
 }
 
-/// A silent device each open of which stands until the test says what it comes
-/// to, and which asks for another when the test does.
+/// A silent device each open of which comes to what the test says, and counts
+/// them.
 struct Told {
     device: SilentDevice,
-    opens: mpsc::Receiver<Result<(), OpenError>>,
-    asked: Arc<AtomicBool>,
+    /// How many opens find no device, the first ones.
+    refused: u32,
+    opens: Arc<AtomicU32>,
 }
 
 impl AudioDevice for Told {
-    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
-        self.asked.store(false, Ordering::SeqCst);
-        let told = self.opens.recv_timeout(STEP_TIMEOUT);
-        told.expect("the test says what the open comes to")?;
-        self.device.open(on)
-    }
-    fn refuse(&mut self, refusal: Refusal) {
-        self.device.refuse(refusal);
+    fn open(&mut self) -> Result<NonZeroU32, AudioError> {
+        if self.opens.fetch_add(1, Ordering::SeqCst) < self.refused {
+            return Err(AudioError::Device("unplugged".to_owned()));
+        }
+        self.device.open()
     }
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
         self.device.queued_frames()
@@ -615,28 +609,21 @@ impl AudioDevice for Told {
     fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
         self.device.wait(timeout)
     }
-    fn needs_reopen(&self) -> Option<OpenOn> {
-        self.asked
-            .load(Ordering::SeqCst)
-            .then_some(OpenOn::Evidence)
-    }
 }
 
-/// With no audio device, speech and an event's sound that waited for one, and
-/// speech said after, each fail once, their marks not reached; the pause that
-/// held them ends; and what is said once a device has opened is heard.
+/// With no audio device, an event's sound, what is said, what waited behind it and
+/// what is said after each fail once, after one open each, their marks not
+/// reached; and what is said once a device can be opened is heard.
 #[test]
 fn with_no_device_speech_and_sounds_fail_and_what_is_said_after_one_opens_is_heard() {
-    let (say, opens) = mpsc::channel();
-    let asked = Arc::new(AtomicBool::new(false));
+    let opens = Arc::new(AtomicU32::new(0));
     let wake = SilentWake::default();
-    let (device, asks) = (wake.clone(), Arc::clone(&asked));
-    let waker = wake.waker();
-    let mut harness = harness_on(MixerBuilder::new(Box::new(wake), move || {
+    let (device, counted) = (wake.clone(), Arc::clone(&opens));
+    let mut harness = harness_on(MixerBuilder::new(Box::new(wake), MIX, move || {
         Box::new(Told {
             device: SilentDevice::waking(device),
-            opens,
-            asked: asks,
+            refused: 4,
+            opens: counted,
         })
     }));
     harness.renderer.switch(ActiveTheme::new(
@@ -656,32 +643,14 @@ fn with_no_device_speech_and_sounds_fail_and_what_is_said_after_one_opens_is_hea
         ..plain(text)
     };
     let sound = harness.play_heard(Earcon::Exit);
+    assert!(sound.wait_until(Instant::now() + STEP_TIMEOUT));
+    assert_eq!(opens.load(Ordering::SeqCst), 1);
+    let failed = || UtteranceEnding::Failed("no audio device can play".to_owned());
     let held = harness.say(marked("held"));
     let waiting = harness.say(marked("waiting"));
-    assert!(harness.manager.control().toggle_pause());
-    assert_eq!(
-        harness
-            .recorder
-            .pauses
-            .wait_until("the pause", |p| !p.is_empty()),
-        [true]
-    );
-    assert_eq!(harness.recorder.endings.get(), []);
-
-    say.send(Err(OpenError::NoDevice("unplugged".to_owned())))
-        .unwrap();
-    assert!(sound.wait_until(Instant::now() + STEP_TIMEOUT));
-    let failed = || UtteranceEnding::Failed("no audio device can play".to_owned());
     assert_eq!(
         harness.recorder.endings_through(waiting),
         [(held, failed()), (waiting, failed())]
-    );
-    assert_eq!(
-        harness
-            .recorder
-            .pauses
-            .wait_until("the pause's end", |p| p.len() > 1),
-        [true, false]
     );
     let faults = harness.recorder.faults.lock().unwrap().clone();
     assert_eq!(faults.len(), 1, "{faults:?}");
@@ -696,26 +665,15 @@ fn with_no_device_speech_and_sounds_fail_and_what_is_said_after_one_opens_is_hea
     );
     assert_eq!(*harness.recorder.marks.lock().unwrap(), []);
 
-    asked.store(true, Ordering::SeqCst);
-    say.send(Ok(())).unwrap();
-    waker();
-    harness.tap.frames.update(Vec::clear);
-    // Said until one meets the device open, as none before does.
-    let deadline = Instant::now() + STEP_TIMEOUT;
-    let heard = loop {
-        assert!(
-            Instant::now() < deadline,
-            "nothing said is heard within {STEP_TIMEOUT:?} of the device being asked for"
-        );
-        let id = harness.say(marked("heard"));
-        let endings = harness.recorder.endings_through(id);
-        let (_, ending) = endings.last().unwrap();
-        if *ending != failed() {
-            break ending.clone();
-        }
-    };
-    assert_eq!(heard, UtteranceEnding::Completed);
+    assert_eq!(opens.load(Ordering::SeqCst), 4, "one for each");
+
+    let heard = harness.say(marked("heard"));
+    assert_eq!(
+        harness.recorder.endings_through(heard).last(),
+        Some(&(heard, UtteranceEnding::Completed))
+    );
     assert_eq!(*harness.recorder.marks.lock().unwrap(), [SpeechMark(1)]);
+    assert_eq!(opens.load(Ordering::SeqCst), 5);
 }
 
 /// An event's sound is mixed at the volume its line has, not at its file's own,

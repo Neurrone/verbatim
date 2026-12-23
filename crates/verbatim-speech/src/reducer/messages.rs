@@ -1,7 +1,7 @@
 //! What the reducer takes and gives: its inputs, its effects, and what
 //! crosses to a synthesizer's host and the audio thread.
 
-use std::num::{NonZeroU16, NonZeroU32};
+use std::num::NonZeroU32;
 use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
@@ -40,23 +40,6 @@ pub struct HostNumber(pub u64);
 /// The number of a [`Record::Room`], never reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RoomNumber(pub u64);
-
-/// The number of one stretch in which audio converted for the device can
-/// play: it changes with the device's format and after an absence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct Epoch(pub u32);
-
-/// A device that plays: what the reducer counts its records by, and what its
-/// shell converts to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Opened {
-    /// Frames per second.
-    pub sample_rate: NonZeroU32,
-    /// Interleaved channel count.
-    pub channels: NonZeroU16,
-    /// The stretch it opened.
-    pub epoch: Epoch,
-}
 
 /// One input of the reducer's.
 #[derive(Debug)]
@@ -199,19 +182,12 @@ pub enum Played {
     Room(RoomNumber),
     /// A sound outside an utterance, the exit's, played to its end.
     SoundEnded(UtteranceId),
-    /// The device's state changed.
-    Device(DeviceState),
-}
-
-/// The device's state, as the audio thread tells it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DeviceState {
-    /// It is being opened: speech waits.
-    Opening,
-    /// It plays.
-    Playing(Opened),
-    /// There is none: speech is lost.
-    Absent,
+    /// No stream could be opened to play it: everything given up to the part
+    /// `through` is lost, and nothing more of it plays.
+    Lost {
+        /// The newest part lost.
+        through: OutputGeneration,
+    },
 }
 
 /// What the reducer has its shell do, in the order given.
@@ -379,12 +355,10 @@ pub struct Chunk {
 /// A record of the audio thread's lane.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Record {
-    /// A part that comes next, converted for `epoch`.
+    /// A part that comes next.
     Register {
         /// The part.
         generation: OutputGeneration,
-        /// The device's stretch.
-        epoch: Epoch,
     },
     /// Audio: the frames of a message of the read being taken, converted
     /// by the reducer's shell.

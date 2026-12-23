@@ -1,7 +1,7 @@
 //! Making a mixer: its sources, its lanes, and the threads it starts.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 use rtrb::{Producer, RingBuffer};
@@ -12,7 +12,7 @@ use super::lane::Lane;
 use super::room_waits;
 use super::run::{AudioLoop, Device, LaneIn, Pass, Queue, SourceRun};
 use super::speech_lane::SpeechLane;
-use super::state::State;
+use super::state::Stream;
 use super::store::SourceState;
 use super::timed::{REPORTS, Timed};
 use super::{
@@ -20,8 +20,8 @@ use super::{
     Shared, SourceControl, SourceKey, SourceShared, delivery, passes, records, recover,
 };
 use crate::{
-    AudioDevice, AudioError, DeviceEvents, OpenOn, Signal, SilentDevice, SilentWake, SoundRecorder,
-    wav,
+    AudioDevice, AudioError, DeviceEvents, MIX, PcmFormat, Signal, SilentDevice, SilentWake,
+    SoundRecorder, wav,
 };
 
 /// Builds the mixer: its sources, each thread's lane and the speech queue
@@ -52,8 +52,10 @@ pub(super) struct BuiltSource {
 impl MixerBuilder {
     /// A mixer to play through the device `make` makes, which it runs
     /// first on the audio thread, so the device is made, used and dropped
-    /// there, and opens when it starts. `events` are what its other threads
-    /// need of the device before it exists: its waker and its kind of event.
+    /// there, and opens a stream when something wants to play. `format` is what the
+    /// mixer renders for its whole run, [`MIX`] but in a test. `events` are what
+    /// its other threads need of the device before it exists: its waker and its
+    /// kind of event.
     ///
     /// A device made on another thread and moved in does not compile for a
     /// device bound to the audio thread, such as the WASAPI one, which is
@@ -61,13 +63,13 @@ impl MixerBuilder {
     #[must_use]
     pub fn new(
         events: Box<dyn DeviceEvents>,
+        format: PcmFormat,
         make: impl FnOnce() -> Box<dyn AudioDevice> + Send + 'static,
     ) -> Self {
         let shared = Arc::new(Shared {
             waker: events.waker(),
             shutdown: AtomicBool::new(false),
-            format: AtomicU64::new(0),
-            buffer_frames: AtomicU32::new(0),
+            format,
             underruns: AtomicU64::new(0),
         });
         Self {
@@ -82,8 +84,8 @@ impl MixerBuilder {
         }
     }
 
-    /// Records each pass that writes frames or finds an underrun, and each
-    /// change of the device's state, through `recorder`, placing each pass's time
+    /// Records each pass that writes frames or finds an underrun, and what
+    /// became of each stream, through `recorder`, placing each pass's time
     /// on the run's clock with `clock`. What it gives has the passes so far
     /// written. A recorder that is off records nothing, and no ring is made.
     ///
@@ -108,7 +110,7 @@ impl MixerBuilder {
     #[must_use]
     pub fn silent() -> Self {
         let wake = SilentWake::default();
-        Self::new(Box::new(wake.clone()), move || {
+        Self::new(Box::new(wake.clone()), MIX, move || {
             Box::new(SilentDevice::waking(wake))
         })
     }
@@ -171,7 +173,7 @@ impl MixerBuilder {
 
     /// The lane that writes utterances to `source`, for the one thread that
     /// synthesizes them: a ring of records, whose blocks of frames hold
-    /// more than the source's capacity at every format the mixer accepts.
+    /// more than the source's capacity.
     #[expect(
         clippy::indexing_slicing,
         reason = "a SourceKey is made only by this builder's source(), and sources are never removed"
@@ -213,9 +215,8 @@ impl MixerBuilder {
     ///
     /// Its event cannot be made; the mixer needs one of its own.
     pub fn record_sound(&mut self, clock: fn(Instant) -> u64) -> Result<SoundRecorder, AudioError> {
-        let shared = Arc::clone(&self.shared);
-        let format = Box::new(move || shared.format());
         let wake = self.events.signal()?;
+        let format = self.shared.format;
         let (tap, recorder) = wav::sound(wake, format, clock, std::thread::Builder::new());
         self.tap(Box::new(tap));
         Ok(recorder)
@@ -237,9 +238,8 @@ impl MixerBuilder {
         self.on_delivery_thread = Some(start);
     }
 
-    /// Starts the audio thread and the delivery thread, and returns: the audio
-    /// thread opens the device, and what is spoken and played meanwhile waits
-    /// for it, or fails once none can play.
+    /// Starts the audio thread and the delivery thread, and returns. No
+    /// stream is opened until something wants to play.
     ///
     /// # Errors
     ///
@@ -315,7 +315,7 @@ impl MixerBuilder {
     }
 }
 
-/// The audio thread's state, before the device opens: built from the
+/// The audio thread's state, before any stream opens: built from the
 /// builder's sources, each with its lanes, with the outbound ring's
 /// producer and the delivery thread's event.
 pub(super) fn audio_loop(
@@ -330,15 +330,14 @@ pub(super) fn audio_loop(
         sources: sources
             .into_iter()
             .map(|source| SourceRun {
-                store: SourceState::new(source.takes_frames),
+                store: SourceState::new(source.takes_frames, shared.format),
                 control: source.shared,
                 lanes: source.lanes,
             })
             .collect(),
         out,
         delivery: Arc::clone(delivery),
-        state: State::Opening { held: None },
-        generation: 0,
+        stream: Stream::Closed,
         queue: Queue {
             device: Device::Stopped { ran_dry: false },
             written: 0,
@@ -355,16 +354,14 @@ pub(super) fn audio_loop(
     }
 }
 
-/// The audio thread: the device's first open, then passes, each followed by a
-/// wait on the device or a step of the recovery path, and shutdown.
+/// The audio thread: passes, each followed by a wait on the device or a step of
+/// the recovery path, and shutdown.
 fn audio_thread(mut audio: AudioLoop, device: &mut Timed) {
-    recover::open(&mut audio, device, OpenOn::Evidence);
     loop {
         match audio.pass(device) {
             Pass::Wait(timeout) => recover::wait(device, timeout),
             Pass::Failed(error) => recover::failed(&mut audio, device, &error),
-            Pass::Reopen(on) => recover::reopen(&mut audio, device, on),
-            Pass::Convert => recover::convert(&mut audio),
+            Pass::Open => recover::open(&mut audio, device),
             Pass::Shutdown => {
                 recover::shut_down(&mut audio, device);
                 return;
@@ -376,18 +373,16 @@ fn audio_thread(mut audio: AudioLoop, device: &mut Timed) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ClockReading, DeviceFormat, OpenError, Refusal, SilentDevice, SilentWake};
+    use crate::{ClockReading, SilentDevice, SilentWake};
+    use std::num::NonZeroU32;
     use std::time::Duration;
 
     /// A silent device whose wait fails.
     struct Dead(SilentDevice);
 
     impl AudioDevice for Dead {
-        fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
-            self.0.open(on)
-        }
-        fn refuse(&mut self, refusal: Refusal) {
-            self.0.refuse(refusal);
+        fn open(&mut self) -> Result<NonZeroU32, AudioError> {
+            self.0.open()
         }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {
             self.0.queued_frames()
@@ -415,7 +410,7 @@ mod tests {
     #[should_panic(expected = "the audio thread's wait failed")]
     fn a_failed_audio_wait_panics() {
         let events = SilentWake::default();
-        let mut builder = MixerBuilder::new(Box::new(events.clone()), || {
+        let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, || {
             Box::new(Dead(SilentDevice::new()))
         });
         builder.source(Arc::new(|_, _| {})).expect("a source");

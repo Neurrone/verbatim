@@ -325,7 +325,6 @@ fn a_part_that_fails_in_the_read_that_brought_its_audio_is_dropped_after_it() {
     };
     let register = Record::Register {
         generation: part(4),
-        epoch: Epoch(1),
     };
     let expected = [
         Effect::Lane(frames),

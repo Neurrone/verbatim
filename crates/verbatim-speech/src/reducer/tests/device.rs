@@ -6,68 +6,50 @@ fn failed(id: u64) -> (u64, UtteranceEnding) {
     (id, no_device())
 }
 
-/// Nothing is handed on before the device first plays.
+/// The device lost for good: everything held ends, waiting or handed on, and a
+/// pause with it, whether the first part held is the newest lost or before it.
+/// What is said next is handed on, whatever became of the device.
 #[test]
-fn speech_waits_for_the_device_to_open_first() {
-    let mut bench = Bench::new();
-    bench.apply(vec![wanted("espeak", &[])]);
-    bench.up(1);
-    assert_eq!(words(&bench.say(1, "one")), []);
-    bench.device(DeviceState::Opening);
-    let effects = bench.device(DeviceState::Playing(opened(1)));
-    assert_eq!(words(&effects), said(0, "one"));
+fn a_loss_ends_everything_held() {
+    for through in [0, 1] {
+        let mut bench = Bench::speaking();
+        bench.say(1, "playing");
+        bench.synthesized(1, 0);
+        bench.say(2, "handed on");
+        bench.say(3, "waiting");
+        bench.item(ToSpeech::TogglePause);
+        let effects = bench.output_lost(through);
+        assert_eq!(controls(&effects), [lowest(2), Control::Pause(false)]);
+        assert_eq!(
+            std::mem::take(&mut bench.ended),
+            [failed(1), failed(2), failed(3)]
+        );
+        bench.synthesized(1, 1);
+        assert_eq!(words(&bench.say(4, "heard")), said(2, "heard"));
+    }
 }
 
-/// The device lost and back in the same format goes on where it stopped; in
-/// another, what is held is handed on again from its last mark.
+/// "Apples" is cut by a key as its open fails, and "Bananas" is said: the loss,
+/// told after both, is of nothing held. So is one behind a drop.
 #[test]
-fn a_device_back_in_another_format_has_speech_again_from_its_last_mark() {
+fn a_loss_of_what_was_let_go_of_ends_nothing() {
     let mut bench = Bench::speaking();
-    let pitch = SpeechItem::Pitch(30);
-    let items = vec![pitch.clone(), text("one "), mark(0), text("two")];
-    bench.say_items(1, None, items);
-    bench.say(2, "three");
+    assert_eq!(bench.output_lost(0), [], "nothing was held");
+    bench.say(1, "Apples");
     bench.synthesized(1, 0);
-    bench.started(0);
-    bench.marked(0, 0);
-    bench.item(ToSpeech::TogglePause);
-    assert_eq!(bench.device(DeviceState::Opening), []);
-    assert_eq!(bench.device(DeviceState::Playing(opened(1))), []);
-
-    bench.device(DeviceState::Opening);
-    let effects = bench.device(DeviceState::Playing(opened(2)));
-    assert_eq!(controls(&effects), [lowest(2)], "the pause is kept");
-    let again = vec![pitch, text("two")];
-    assert_eq!(spoken(&effects), [(2, again)], "at the pitch in force");
-    let register = Record::Register {
-        generation: part(2),
-        epoch: Epoch(2),
-    };
-    assert!(effects.contains(&Effect::Lane(register)));
-    // Its start is told once.
-    assert_eq!(bench.started(2), []);
+    bench.key(1);
+    bench.ended.clear();
+    bench.say(2, "Bananas");
+    assert_eq!(bench.output_lost(0), []);
+    bench.synthesized(1, 1);
+    bench.item(ToSpeech::DropStaleSpeech(vec![UtteranceId(2)]));
+    bench.ended.clear();
+    bench.say(3, "Cherries");
+    assert_eq!(bench.output_lost(1), []);
     assert_eq!(bench.ends(), []);
-}
-
-/// "Downloads folder" is said with no device, then headphones go in.
-#[test]
-fn speech_with_no_device_is_lost() {
-    let mut bench = Bench::speaking();
-    bench.say(1, "playing");
-    bench.synthesized(1, 0);
-    bench.say(2, "waiting");
-    bench.item(ToSpeech::TogglePause);
-    let effects = bench.device(DeviceState::Absent);
-    assert_eq!(controls(&effects), [lowest(2), Control::Pause(false)]);
-    assert_eq!(std::mem::take(&mut bench.ended), [failed(1), failed(2)]);
-    assert_eq!(
-        to_core(&bench.say(3, "Downloads folder")),
-        [ToCore::Ended(cores(3))]
-    );
-    assert_eq!(std::mem::take(&mut bench.ended), [failed(3)]);
-    let effects = bench.device(DeviceState::Playing(opened(2)));
-    assert_eq!(words(&effects), []);
-    assert_eq!(words(&bench.say(4, "heard")), said(2, "heard"));
+    // One above it was given to the audio thread while the open ran.
+    bench.output_lost(2);
+    assert_eq!(bench.ended, [failed(3)]);
 }
 
 /// Only the silence a part starts with is left out, whichever message ends
@@ -85,6 +67,45 @@ fn a_parts_leading_silence_is_not_pushed() {
     assert_eq!(frames.collect::<Vec<_>>(), [(1, 440), (2, 0)]);
 }
 
+/// A read of marks alone, of the smallest a host can send, brings fewer records
+/// than are kept free for one: a pipe to a host holds this many bytes
+/// (`PIPE_BUFFER`, `crates/verbatim-synth-hosted/src/lib.rs`), and a frame starts
+/// with a line of its length and an empty one.
+#[test]
+fn a_read_of_marks_alone_fits_what_is_kept_free() {
+    use std::io;
+
+    use crate::hosting;
+
+    /// The bytes of the bodies put in it.
+    struct Bodies(Vec<u8>);
+
+    impl hosting::Framing for Bodies {
+        fn body(
+            &mut self,
+            put_body: impl FnOnce(&mut Vec<u8>) -> io::Result<()>,
+        ) -> io::Result<()> {
+            put_body(&mut self.0)
+        }
+        fn body_and_raw(
+            &mut self,
+            put_body: impl FnOnce(&mut Vec<u8>) -> io::Result<()>,
+            put_raw: impl FnOnce(&mut Vec<u8>) -> io::Result<()>,
+        ) -> io::Result<()> {
+            put_body(&mut self.0)?;
+            put_raw(&mut self.0)
+        }
+    }
+
+    const PIPE_BUFFER: usize = 4_096;
+    let mark = hosting::FromHost::Mark(UtteranceId(0), IndexMark::Speech(SpeechMark(0)));
+    let mut bodies = Bodies(Vec::new());
+    hosting::put_from_host(&mark, &mut bodies).unwrap();
+    let frame = "Content-Length: 1\r\n\r\n".len() + bodies.0.len();
+    let marks = u32::try_from(PIPE_BUFFER.div_ceil(frame)).unwrap();
+    assert!(marks < LARGEST_READ, "{marks} marks in a read");
+}
+
 /// The host is read on by what has come back, and a cut does not forget what
 /// has not: the count goes on over it, and comes to nothing once the audio
 /// thread has given everything back.
@@ -98,7 +119,7 @@ fn what_has_not_come_back_is_counted_over_cuts() {
     loop {
         bench.say(cuts + 1, "one");
         let before = bench.reducer.state.unreturned.records();
-        let messages: Vec<FromHost> = (0..12).map(|_| pcm(next, 60, 0)).collect();
+        let messages: Vec<FromHost> = (0..6).map(|_| pcm(next, 60, 0)).collect();
         bench.read(1, messages);
         assert!(bench.reducer.state.unreturned.records() > before);
         cuts += 1;

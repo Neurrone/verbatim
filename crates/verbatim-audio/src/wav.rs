@@ -14,10 +14,7 @@
 //! for, which it names itself, on the run's clock, in a chunk of its own, `vbst`,
 //! between `fmt ` and `data`. Between utterances the mixer plays nothing, so the
 //! writer fills the gaps with silence: a block is placed so that it ends at the
-//! time the tap was given it. A recording asked for before the audio device has
-//! opened, or while none can play, has no format yet: its file is made as the
-//! first sound plays, or at its stop, and runs from when it was asked for all the
-//! same. A stop fills it to the stop's own instant, within
+//! time the tap was given it. Where no device plays it is whole, and silent. A stop fills it to the stop's own instant, within
 //! [`SLACK_MS`], and is answered once the file is closed, with why it lacks sound
 //! if it does.
 //!
@@ -40,7 +37,7 @@ use rtrb::{Consumer, Producer, RingBuffer};
 use verbatim_log::{self as log, Category};
 
 use crate::numbers::{count_u64, float_to_i16};
-use crate::{AudioTap, DeviceFormat, Published, Signal};
+use crate::{AudioTap, PcmFormat, Signal};
 
 /// Block headers the ring holds: a block is a device period or so of
 /// audio, so this is more than a second's.
@@ -67,8 +64,6 @@ pub struct SoundRecorder {
     on: Arc<AtomicBool>,
     requests: Sender<Request>,
     wake: Arc<dyn Signal>,
-    /// The device's format now.
-    format: Box<dyn Fn() -> Published + Send + Sync>,
     /// Places an instant on the run's clock, in microseconds.
     clock: fn(Instant) -> u64,
     /// Blocks lost because the rings were full, which the tap counts.
@@ -83,14 +78,12 @@ enum Request {
         path: PathBuf,
         /// The start, and its reading of the run's clock.
         at: (Instant, u64),
-        format: Published,
         lost: u64,
     },
     /// Write what played by `at`, and close the file.
     Stop {
         at: Instant,
         closed: SoundClosed,
-        format: Published,
         lost: u64,
     },
 }
@@ -99,20 +92,10 @@ enum Request {
 enum Sound {
     /// Nothing: no file is asked for.
     Off,
-    /// It makes this file once there is a format to make it in.
-    Waiting(Asked),
     /// It writes this file.
     Writing(Writer),
     /// Nothing more, for this reason, which the stop is told.
     Ended(String),
-}
-
-/// A file asked for: its path, when it starts, by both clocks, and the blocks
-/// lost before it.
-struct Asked {
-    path: PathBuf,
-    at: (Instant, u64),
-    lost: u64,
 }
 
 /// The audio thread's side: the rings' producers.
@@ -129,7 +112,6 @@ pub(crate) struct SoundTap {
 /// One played block's header: its samples follow in the sample ring.
 struct Block {
     samples: usize,
-    format: DeviceFormat,
     played_at: Instant,
 }
 
@@ -146,28 +128,28 @@ struct Writer {
     started: Instant,
     /// Its start on the run's clock, in microseconds.
     at: u64,
-    format: DeviceFormat,
+    format: PcmFormat,
     /// Frames written so far, silence included.
     frames: u64,
     /// The blocks lost before it.
     lost_before: u64,
 }
 
-/// The tap, for the mixer, and what turns it on and off. `wake` is an event of the
+/// The tap, for the mixer that renders `format`, and what turns it on and off. `wake` is an event of the
 /// device's kind, and `thread` what makes the writer's thread. Where that cannot
 /// start, which is logged, no sound is recorded and every stop of a file says so
 /// ([`SoundRecorder::stop`]): what plays does not depend on it.
 pub(crate) fn sound(
     wake: Arc<dyn Signal>,
-    format: Box<dyn Fn() -> Published + Send + Sync>,
+    format: PcmFormat,
     clock: fn(Instant) -> u64,
     thread: thread::Builder,
 ) -> (SoundTap, SoundRecorder) {
-    let (tap, recorder, asked, played) = parts(Arc::clone(&wake), format, clock);
+    let (tap, recorder, asked, played) = parts(Arc::clone(&wake), clock);
     // Its requests and blocks go with it where it does not start.
     let started = thread
         .name("verbatim-sound-file".to_owned())
-        .spawn(move || write_sound(&asked, played, wake.as_ref()));
+        .spawn(move || write_sound(&asked, played, wake.as_ref(), format));
     if let Err(error) = started {
         log::warning!(Category::Audio, %error, "the sound file's thread cannot start; no sound is recorded");
     }
@@ -177,7 +159,6 @@ pub(crate) fn sound(
 /// What [`sound`] gives, and what its thread is given.
 fn parts(
     wake: Arc<dyn Signal>,
-    format: Box<dyn Fn() -> Published + Send + Sync>,
     clock: fn(Instant) -> u64,
 ) -> (SoundTap, SoundRecorder, Receiver<Request>, Played) {
     let (sample_tap, samples) = RingBuffer::new(SAMPLES);
@@ -197,7 +178,6 @@ fn parts(
         on,
         requests,
         wake,
-        format,
         clock,
         lost,
     };
@@ -213,7 +193,6 @@ impl SoundRecorder {
         let _ = self.requests.send(Request::Start {
             path,
             at: (at, (self.clock)(at)),
-            format: (self.format)(),
             lost: self.lost.load(Ordering::Acquire),
         });
         // After the request, so that the writer has it by the first block.
@@ -231,7 +210,6 @@ impl SoundRecorder {
         let _ = self.requests.send(Request::Stop {
             at: Instant::now(),
             closed,
-            format: (self.format)(),
             lost: self.lost.load(Ordering::Acquire),
         });
         self.wake.set();
@@ -240,7 +218,12 @@ impl SoundRecorder {
 
 /// The writer thread: carries out each request and writes each block, woken by
 /// either, until the tap has gone and every block is written.
-fn write_sound(requests: &Receiver<Request>, mut played: Played, wake: &dyn Signal) {
+fn write_sound(
+    requests: &Receiver<Request>,
+    mut played: Played,
+    wake: &dyn Signal,
+    format: PcmFormat,
+) {
     let mut sound = Sound::Off;
     loop {
         let over = played.blocks.is_abandoned();
@@ -249,40 +232,16 @@ fn write_sound(requests: &Receiver<Request>, mut played: Played, wake: &dyn Sign
         let mut ready = played.blocks.slots();
         while let Ok(request) = requests.try_recv() {
             match request {
-                Request::Start {
-                    path,
-                    at,
-                    format,
-                    lost,
-                } => {
-                    let asked = Asked { path, at, lost };
-                    sound = match format {
-                        Published::Open { format, .. } => asked.made(format),
-                        Published::Opening | Published::Absent => Sound::Waiting(asked),
-                    };
+                Request::Start { path, at, lost } => {
+                    sound = Sound::made(&path, at, format, lost);
                 }
-                Request::Stop {
-                    at,
-                    closed,
-                    format,
-                    lost,
-                } => {
+                Request::Stop { at, closed, lost } => {
                     // A later block may be the next file's.
                     while played.next_by(at) && played.write_next(&mut sound) {
                         ready = ready.saturating_sub(1);
                     }
-                    let written = match std::mem::replace(&mut sound, Sound::Off) {
-                        // It is all silence, in the format there is by now.
-                        Sound::Waiting(asked) => match format {
-                            Published::Open { format, .. } => asked.made(format),
-                            Published::Opening | Published::Absent => {
-                                Sound::Ended("no audio device has opened".to_owned())
-                            }
-                        },
-                        written @ (Sound::Off | Sound::Writing(_) | Sound::Ended(_)) => written,
-                    };
-                    closed(match written {
-                        Sound::Off | Sound::Waiting(_) => Ok(()),
+                    closed(match std::mem::replace(&mut sound, Sound::Off) {
+                        Sound::Off => Ok(()),
                         Sound::Writing(writer) => writer.close(at, lost),
                         Sound::Ended(why) => Err(why),
                     });
@@ -302,18 +261,18 @@ fn write_sound(requests: &Receiver<Request>, mut played: Played, wake: &dyn Sign
     }
 }
 
-impl Asked {
-    /// The file made, for sound in `format`, or why it cannot be, which is
+impl Sound {
+    /// The file at `path` made ([`Writer::create`]), or why it cannot be, which is
     /// logged.
-    fn made(self, format: DeviceFormat) -> Sound {
-        match Writer::create(&self.path, self.at, format, self.lost) {
-            Ok(writer) => Sound::Writing(writer),
+    fn made(path: &Path, at: (Instant, u64), format: PcmFormat, lost: u64) -> Self {
+        match Writer::create(path, at, format, lost) {
+            Ok(writer) => Self::Writing(writer),
             Err(why) => {
                 log::warning!(
                     Category::Audio,
-                    path = %self.path.display(), why, "the sound file cannot be made; no sound is recorded"
+                    path = %path.display(), why, "the sound file cannot be made; no sound is recorded"
                 );
-                Sound::Ended(why)
+                Self::Ended(why)
             }
         }
     }
@@ -335,17 +294,11 @@ impl Played {
         let Ok(chunk) = self.samples.read_chunk(block.samples) else {
             return false;
         };
-        if let Sound::Waiting(asked) = sound
-            && block.played_at >= asked.at.0
-            && let Sound::Waiting(asked) = std::mem::replace(sound, Sound::Off)
-        {
-            *sound = asked.made(block.format);
-        }
         if let Sound::Writing(writer) = sound
             && block.played_at >= writer.started
         {
             let (first, second) = chunk.as_slices();
-            let written = writer.played([first, second], block.format, block.played_at);
+            let written = writer.played([first, second], block.played_at);
             if let Err(why) = written {
                 log::warning!(
                     Category::Audio,
@@ -365,7 +318,7 @@ impl Writer {
     fn create(
         path: &Path,
         (started, at): (Instant, u64),
-        format: DeviceFormat,
+        format: PcmFormat,
         lost: u64,
     ) -> Result<Self, String> {
         let failed = |error: io::Error| format!("the sound file cannot be made: {error}");
@@ -382,19 +335,9 @@ impl Writer {
         Ok(writer)
     }
 
-    /// Writes `samples`, in `format`, which had just played at `played_at`, or why
+    /// Writes `samples`, which had just played at `played_at`, or why
     /// nothing more can be written.
-    fn played(
-        &mut self,
-        samples: [&[f32]; 2],
-        format: DeviceFormat,
-        played_at: Instant,
-    ) -> Result<(), String> {
-        if (self.format.sample_rate, self.format.channels) != (format.sample_rate, format.channels)
-        {
-            // A device reopened in another format; the file keeps its own.
-            return Err("the audio device changed its format, where the sound ends".to_owned());
-        }
+    fn played(&mut self, samples: [&[f32]; 2], played_at: Instant) -> Result<(), String> {
         self.write(samples, played_at)
             .map_err(|error| format!("the sound could not be written, and ends early: {error}"))
     }
@@ -402,7 +345,7 @@ impl Writer {
     /// Fills the file with silence to `at`, and closes it; why it lacks sound, where
     /// it does, `lost` blocks having been lost by now.
     fn close(mut self, at: Instant, lost: u64) -> Result<(), String> {
-        self.played([&[], &[]], self.format, at)?;
+        self.played([&[], &[]], at)?;
         match lost.saturating_sub(self.lost_before) {
             0 => Ok(()),
             lost => Err(format!(
@@ -476,7 +419,7 @@ impl AudioTap for SoundTap {
         self.on.load(Ordering::Acquire)
     }
 
-    fn played(&mut self, samples: &[f32], format: DeviceFormat) {
+    fn played(&mut self, samples: &[f32]) {
         let Some(blocks) = &mut self.blocks else {
             return;
         };
@@ -489,7 +432,6 @@ impl AudioTap for SoundTap {
         }
         let _ = blocks.push(Block {
             samples: samples.len(),
-            format,
             played_at: Instant::now(),
         });
         self.wake.set();
@@ -507,23 +449,14 @@ impl Drop for SoundTap {
 
 #[cfg(test)]
 mod tests {
-    use std::num::{NonZeroU16, NonZeroU32};
+    use std::num::NonZeroU32;
     use std::time::Duration;
 
     use super::*;
     use crate::CondvarSignal;
 
     /// One frame a millisecond, mono.
-    const FORMAT: DeviceFormat = DeviceFormat {
-        sample_rate: NonZeroU32::new(1_000).unwrap(),
-        channels: NonZeroU16::MIN,
-        buffer_frames: NonZeroU32::new(10).unwrap(),
-    };
-
-    const OPEN: Published = Published::Open {
-        generation: 1,
-        format: FORMAT,
-    };
+    const FORMAT: PcmFormat = PcmFormat::mono(NonZeroU32::new(1_000).unwrap());
 
     /// Longer than any answer takes.
     const WAIT: Duration = Duration::from_secs(5);
@@ -535,7 +468,7 @@ mod tests {
     fn started() -> (SoundTap, SoundRecorder) {
         sound(
             Arc::new(CondvarSignal::default()),
-            Box::new(|| OPEN),
+            FORMAT,
             |_| AT,
             thread::Builder::new(),
         )
@@ -602,9 +535,9 @@ mod tests {
         let mut writer = Writer::create(&path, (from, AT), FORMAT, 0).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), file(&[]));
         let block = [0.5; 100];
-        writer.played([&block, &[]], FORMAT, from).unwrap();
+        writer.played([&block, &[]], from).unwrap();
         writer
-            .played([&block[..30], &block[30..]], FORMAT, after(300))
+            .played([&block[..30], &block[30..]], after(300))
             .unwrap();
         let mut expected = [[HALF; 100], [0; 100], [HALF; 100]].concat();
         assert_eq!(std::fs::read(&path).unwrap(), file(&expected));
@@ -613,7 +546,7 @@ mod tests {
 
         let path = dir.join("longer.wav");
         let mut writer = Writer::create(&path, (from, AT), FORMAT, 0).unwrap();
-        writer.played([&block, &[]], FORMAT, after(100)).unwrap();
+        writer.played([&block, &[]], after(100)).unwrap();
         writer.close(after(450), 0).unwrap();
         expected = [vec![HALF; 100], vec![0; 350]].concat();
         assert_eq!(std::fs::read(&path).unwrap(), file(&expected));
@@ -631,12 +564,12 @@ mod tests {
         assert_eq!(stopped(&recorder), Ok(()));
         for (name, value) in [("first.wav", 0.5), ("second.wav", 0.25)] {
             let path = dir.join(name);
-            tap.played(&[1.0; 5], FORMAT);
+            tap.played(&[1.0; 5]);
             let from = Instant::now();
             recorder.start(path.clone());
             assert!(tap.on());
             for _ in 0..3 {
-                tap.played(&[value; 5], FORMAT);
+                tap.played(&[value; 5]);
             }
             assert_eq!(stopped(&recorder), Ok(()));
             let took = from.elapsed().as_millis();
@@ -656,9 +589,8 @@ mod tests {
         }
     }
 
-    /// Why a file lacks sound is its stop's answer: one that cannot be made, a
-    /// device that changed its format, a device that never opened and blocks lost;
-    /// and the next file is whole.
+    /// Why a file lacks sound is its stop's answer: one that cannot be made
+    /// and blocks lost; and the next file is whole.
     #[test]
     fn a_stop_says_why_its_file_lacks_sound() {
         let dir = verbatim_test_temp::TempFolder::new("audio-wav-faults");
@@ -666,74 +598,39 @@ mod tests {
         let there = dir.join("there.wav");
         std::fs::write(&there, b"another's").unwrap();
         recorder.start(there.clone());
-        tap.played(&[0.5; 5], FORMAT);
+        tap.played(&[0.5; 5]);
         let why = stopped(&recorder).unwrap_err();
         assert!(why.contains("cannot be made"), "{why}");
         assert_eq!(std::fs::read(&there).unwrap(), b"another's");
 
-        recorder.start(dir.join("changed.wav"));
-        tap.played(&[0.5; 5], FORMAT);
-        let stereo = DeviceFormat {
-            channels: NonZeroU16::new(2).unwrap(),
-            ..FORMAT
-        };
-        tap.played(&[0.5; 4], stereo);
-        tap.played(&[0.5; 5], FORMAT);
-        let why = stopped(&recorder).unwrap_err();
-        assert!(why.contains("changed its format"), "{why}");
-        assert_eq!(samples(&dir.join("changed.wav")), [HALF; 5]);
-
         recorder.start(dir.join("lost.wav"));
-        tap.played(&vec![0.5; SAMPLES + 1], FORMAT);
+        tap.played(&vec![0.5; SAMPLES + 1]);
         let why = stopped(&recorder).unwrap_err();
         assert!(why.contains("1 short pieces"), "{why}");
 
         recorder.start(dir.join("whole.wav"));
         assert_eq!(stopped(&recorder), Ok(()));
-
-        for none in [Published::Opening, Published::Absent] {
-            let wake = Arc::new(CondvarSignal::default());
-            let (_tap, recorder) =
-                sound(wake, Box::new(move || none), |_| AT, thread::Builder::new());
-            recorder.start(dir.join("no-device.wav"));
-            let why = stopped(&recorder).unwrap_err();
-            assert!(why.contains("no audio device"), "{why}");
-        }
     }
 
-    /// A file asked for before the device has opened is made as the first sound
-    /// plays, or at its stop once a device has opened, and starts when it was
-    /// asked for.
+    /// A file asked for while no device plays, so that the tap is given nothing, is
+    /// whole and silent, from when it was asked for to its stop.
     #[test]
-    fn a_file_asked_for_before_the_device_opens_is_made_once_it_has() {
-        let dir = verbatim_test_temp::TempFolder::new("audio-wav-early");
-        let open = Arc::new(AtomicBool::new(false));
-        let is_open = Arc::clone(&open);
-        let (mut tap, recorder) = sound(
-            Arc::new(CondvarSignal::default()),
-            Box::new(move || {
-                if is_open.load(Ordering::SeqCst) {
-                    OPEN
-                } else {
-                    Published::Opening
-                }
-            }),
-            |_| AT,
-            thread::Builder::new(),
-        );
-        recorder.start(dir.join("played.wav"));
-        tap.played(&[0.5; 5], FORMAT);
-        assert_eq!(stopped(&recorder), Ok(()));
-        let mut held = samples(&dir.join("played.wav"));
-        held.retain(|sample| *sample != 0);
-        assert_eq!(held, [HALF; 5]);
-        let bytes = std::fs::read(dir.join("played.wav")).unwrap();
-        assert_eq!(bytes[44..52], AT.to_le_bytes(), "its start");
-
+    fn a_file_with_no_device_is_whole_and_silent() {
+        let dir = verbatim_test_temp::TempFolder::new("audio-wav-no-device");
+        let (_tap, recorder) = started();
+        let from = Instant::now();
         recorder.start(dir.join("silent.wav"));
-        open.store(true, Ordering::SeqCst);
+        // Longer than the slack, so that its end is filled.
+        let least = Duration::from_millis(SLACK_MS * 2);
+        while from.elapsed() < least {
+            thread::yield_now();
+        }
         assert_eq!(stopped(&recorder), Ok(()));
-        assert!(samples(&dir.join("silent.wav")).iter().all(|s| *s == 0));
+        let held = samples(&dir.join("silent.wav"));
+        assert_ne!(held, Vec::<i16>::new());
+        assert!(held.iter().all(|sample| *sample == 0));
+        let bytes = std::fs::read(dir.join("silent.wav")).unwrap();
+        assert_eq!(bytes[44..52], AT.to_le_bytes(), "its start");
     }
 
     /// A file stopped and the next started before the writer looks at either: each
@@ -742,13 +639,12 @@ mod tests {
     fn a_start_just_after_a_stop_keeps_its_own_sound() {
         let dir = verbatim_test_temp::TempFolder::new("audio-wav-quick-start");
         let wake: Arc<dyn Signal> = Arc::new(CondvarSignal::default());
-        let (mut tap, recorder, asked, played) =
-            parts(Arc::clone(&wake), Box::new(|| OPEN), |_| AT);
+        let (mut tap, recorder, asked, played) = parts(Arc::clone(&wake), |_| AT);
         let (closed, told) = mpsc::channel();
         for (name, value) in [("first.wav", 0.5), ("second.wav", 0.25)] {
             recorder.start(dir.join(name));
             for _ in 0..3 {
-                tap.played(&[value; 5], FORMAT);
+                tap.played(&[value; 5]);
             }
             let closed = closed.clone();
             recorder.stop(Box::new(move |why| closed.send(why).unwrap()));
@@ -756,7 +652,7 @@ mod tests {
             while Instant::now() == stopped {}
         }
         drop(tap);
-        write_sound(&asked, played, wake.as_ref());
+        write_sound(&asked, played, wake.as_ref(), FORMAT);
         assert_eq!(told.try_iter().collect::<Vec<_>>(), [Ok(()), Ok(())]);
         for (name, level) in [("first.wav", HALF), ("second.wav", 8_191)] {
             let mut held = samples(&dir.join(name));
@@ -771,20 +667,19 @@ mod tests {
     fn a_block_lost_before_the_writer_looks_is_told() {
         let dir = verbatim_test_temp::TempFolder::new("audio-wav-lost-early");
         let wake: Arc<dyn Signal> = Arc::new(CondvarSignal::default());
-        let (mut tap, recorder, asked, played) =
-            parts(Arc::clone(&wake), Box::new(|| OPEN), |_| AT);
+        let (mut tap, recorder, asked, played) = parts(Arc::clone(&wake), |_| AT);
         let (closed, told) = mpsc::channel();
         for name in ["lost.wav", "whole.wav"] {
             recorder.start(dir.join(name));
             if name == "lost.wav" {
-                tap.played(&vec![0.5; SAMPLES + 1], FORMAT);
+                tap.played(&vec![0.5; SAMPLES + 1]);
             }
             let closed = closed.clone();
             recorder.stop(Box::new(move |why| closed.send(why).unwrap()));
         }
-        tap.played(&vec![0.5; SAMPLES + 1], FORMAT);
+        tap.played(&vec![0.5; SAMPLES + 1]);
         drop(tap);
-        write_sound(&asked, played, wake.as_ref());
+        write_sound(&asked, played, wake.as_ref(), FORMAT);
         let [Err(why), Ok(())] = &told.try_iter().collect::<Vec<_>>()[..] else {
             panic!("the first lost a block, and the second none");
         };
@@ -800,11 +695,11 @@ mod tests {
         // More than any process's address space.
         let thread = thread::Builder::new().stack_size(1 << 60);
         let wake = Arc::new(CondvarSignal::default());
-        let (mut tap, recorder) = sound(wake, Box::new(|| OPEN), |_| AT, thread);
+        let (mut tap, recorder) = sound(wake, FORMAT, |_| AT, thread);
         assert_eq!(stopped(&recorder), Ok(()));
         recorder.start(dir.join("speech.wav"));
         for _ in 0..=BLOCKS {
-            tap.played(&[0.5; 5], FORMAT);
+            tap.played(&[0.5; 5]);
         }
         let (closed, told) = mpsc::channel();
         recorder.stop(Box::new(move |why| closed.send(why).unwrap()));
@@ -821,7 +716,7 @@ mod tests {
         let path = dir.join("speech.wav");
         let (mut tap, recorder) = started();
         recorder.start(path.clone());
-        tap.played(&[0.5; 5], FORMAT);
+        tap.played(&[0.5; 5]);
         drop(tap);
         let until = Instant::now() + WAIT;
         // The writer's end closes the channel.
@@ -830,7 +725,6 @@ mod tests {
             .send(Request::Stop {
                 at: Instant::now(),
                 closed: Box::new(|_| {}),
-                format: OPEN,
                 lost: 0,
             })
             .is_ok()

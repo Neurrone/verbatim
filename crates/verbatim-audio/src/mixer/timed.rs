@@ -8,15 +8,14 @@
 //! it full, of [`REPORTS`] not yet logged, is lost, and counted: the next that
 //! finds room tells how many were.
 
+use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rtrb::Producer;
 
 use super::state::DeviceReport;
-use crate::{
-    AudioDevice, AudioError, ClockReading, DeviceFormat, OpenError, OpenOn, Refusal, Signal,
-};
+use crate::{AudioDevice, AudioError, ClockReading, Signal};
 
 /// How long a call into the device may take before it is told: longer than
 /// the device's own queue lasts, so a call this slow is a gap in what plays.
@@ -75,12 +74,8 @@ impl Timed {
 }
 
 impl AudioDevice for Timed {
-    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
-        self.timed("open", |device| device.open(on))
-    }
-
-    fn refuse(&mut self, refusal: Refusal) {
-        self.timed("refuse", |device| device.refuse(refusal));
+    fn open(&mut self) -> Result<NonZeroU32, AudioError> {
+        self.timed("open", |device| device.open())
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
@@ -104,7 +99,7 @@ impl AudioDevice for Timed {
         self.device.wait(timeout)
     }
 
-    fn needs_reopen(&self) -> Option<OpenOn> {
+    fn needs_reopen(&self) -> bool {
         self.device.needs_reopen()
     }
 
@@ -122,6 +117,7 @@ mod tests {
     use rtrb::RingBuffer;
 
     use super::*;
+    use crate::mixer::state::Change;
     use crate::{CondvarSignal, SilentDevice};
 
     /// How long each of [`Slow`]'s calls holds its caller, and longer.
@@ -139,12 +135,9 @@ mod tests {
     }
 
     impl AudioDevice for Slow {
-        fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
+        fn open(&mut self) -> Result<NonZeroU32, AudioError> {
             hold();
-            SilentDevice::new().open(on)
-        }
-        fn refuse(&mut self, _: Refusal) {
-            hold();
+            SilentDevice::new().open()
         }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {
             hold();
@@ -178,7 +171,7 @@ mod tests {
         let (reports, mut told) = RingBuffer::new(2);
         let delivery = Arc::new(CondvarSignal::default());
         let mut device = Timed::new(Box::new(SilentDevice::new()), reports, delivery);
-        let failed = |number: u32| DeviceReport::OpenFailed(number.to_string());
+        let failed = |number: u32| DeviceReport::Changed(Change::NotOpened(number.to_string()));
         for number in 1..=5 {
             device.report(failed(number));
         }
@@ -206,8 +199,7 @@ mod tests {
             let delivery = Arc::new(CondvarSignal::default());
             let mut device = Timed::new(Box::new(Slow), reports, delivery);
             device.limit = limit;
-            device.open(OpenOn::Evidence).unwrap();
-            device.refuse(Refusal::Format);
+            device.open().unwrap();
             device.queued_frames().unwrap();
             device.write(&[]).unwrap();
             device.start().unwrap();
@@ -228,7 +220,6 @@ mod tests {
             calls(HELD),
             [
                 "open",
-                "refuse",
                 "read the queue",
                 "write",
                 "start",

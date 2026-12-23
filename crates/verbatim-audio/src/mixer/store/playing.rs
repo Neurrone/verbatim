@@ -26,13 +26,6 @@ impl SourceState {
         std::mem::take(&mut self.released_now).then_some(self.released)
     }
 
-    /// The count of frames let go of, taken whether or not any were let go
-    /// of since: for the recovery path, which tells every producer.
-    pub(crate) fn take_release_count(&mut self) -> u64 {
-        self.released_now = false;
-        self.released
-    }
-
     /// Counts `frames` more frames let go of.
     pub(super) fn release_count(&mut self, frames: u64) {
         self.released = self.released.saturating_add(frames);
@@ -62,7 +55,7 @@ impl SourceState {
                 break;
             }
             let voice = self.voices.swap_remove(index);
-            let _ = out.push(Outbound::Sound(voice.sound));
+            let _ = out.push(Outbound::Sound(voice.frames));
             sent = true;
         }
         sent
@@ -136,7 +129,7 @@ impl SourceState {
                 Kind::Mark(_) | Kind::End => {
                     played.is_some_and(|played| self.played_up_to(pending.position, played))
                 }
-                Kind::Ended(_) | Kind::Unplayable(_) => true,
+                Kind::Ended(_) | Kind::Unplayable => true,
             };
             if !due || out.is_full() {
                 break;
@@ -178,10 +171,9 @@ impl SourceState {
                     trace_id: pending.trace_id,
                     ending,
                 },
-                Kind::Unplayable(why) => {
+                Kind::Unplayable => {
                     let _ = out.push(Outbound::Unplayable {
                         source,
-                        why,
                         utterance: pending.utterance,
                         trace_id: pending.trace_id,
                         at,
@@ -205,8 +197,7 @@ impl SourceState {
         let channels = self.channels;
         for voice in &mut self.voices {
             if let VoiceState::Playing { start } = voice.state
-                && let Some(len) = voice_len(voice, channels)
-                && start.saturating_add(len) <= played
+                && start.saturating_add(voice_len(voice, channels)) <= played
             {
                 if voice.ends
                     && let Some(utterance) = voice.utterance
@@ -260,9 +251,8 @@ impl SourceState {
     pub(crate) fn rewind(&mut self, played: u64) {
         let channels = self.channels;
         for voice in &mut self.voices {
-            if let VoiceState::Playing { start } = voice.state
-                && let Some(len) = voice_len(voice, channels)
-            {
+            if let VoiceState::Playing { start } = voice.state {
+                let len = voice_len(voice, channels);
                 if start >= played {
                     voice.state = VoiceState::Waiting;
                 } else {

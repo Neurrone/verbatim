@@ -9,18 +9,12 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::numbers::{count_u64, float_to_u32, u64_to_f64};
-use std::num::{NonZeroU16, NonZeroU32};
+use std::num::NonZeroU32;
 
-use crate::{
-    AudioDevice, AudioError, DeviceEvents, DeviceFormat, OpenError, OpenOn, Refusal, Waker,
-};
-
-/// The silent device's rate and layout: the usual shared-mode mix format.
-const SAMPLE_RATE: u32 = 48_000;
-const CHANNELS: u16 = 2;
+use crate::{AudioDevice, AudioError, DeviceEvents, MIX, Waker};
 
 /// Its queue: 40 ms, like the WASAPI device's.
-const BUFFER_FRAMES: u32 = SAMPLE_RATE / 25;
+const BUFFER_FRAMES: NonZeroU32 = NonZeroU32::new(1_920).unwrap();
 
 /// How often a running silent device wakes its waiter: 10 ms, a typical
 /// device period.
@@ -82,7 +76,7 @@ impl SilentDevice {
     fn advance(&mut self) {
         if let Silent::Playing { since } = self.state {
             let now = Instant::now();
-            let played = now.duration_since(since).as_secs_f64() * f64::from(SAMPLE_RATE);
+            let played = now.duration_since(since).as_secs_f64() * f64::from(MIX.sample_rate.get());
             self.queued = (self.queued - played).max(0.0);
             self.state = Silent::Playing { since: now };
         }
@@ -105,19 +99,9 @@ impl Default for SilentDevice {
 
 impl AudioDevice for SilentDevice {
     /// Opens the device, which cannot fail: stopped, with nothing queued.
-    fn open(&mut self, _: OpenOn) -> Result<DeviceFormat, OpenError> {
+    fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         self.stop();
-        Ok(DeviceFormat {
-            sample_rate: NonZeroU32::MIN.saturating_add(SAMPLE_RATE - 1),
-            channels: NonZeroU16::MIN.saturating_add(CHANNELS - 1),
-            buffer_frames: NonZeroU32::MIN.saturating_add(BUFFER_FRAMES - 1),
-        })
-    }
-
-    /// Never asked: its one format fits the mixer, and it never fails. It
-    /// stops, and asks for no other open.
-    fn refuse(&mut self, _: Refusal) {
-        self.stop();
+        Ok(BUFFER_FRAMES)
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
@@ -127,7 +111,9 @@ impl AudioDevice for SilentDevice {
 
     fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
         self.advance();
-        let frames = u64_to_f64(count_u64(samples.chunks_exact(usize::from(CHANNELS)).len()));
+        let frames = u64_to_f64(count_u64(
+            samples.chunks_exact(usize::from(MIX.channels.get())).len(),
+        ));
         self.queued += frames;
         Ok(())
     }

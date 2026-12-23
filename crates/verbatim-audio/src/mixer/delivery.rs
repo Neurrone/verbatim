@@ -74,13 +74,12 @@ fn deliver(record: Outbound, listeners: &[PlaybackListener]) {
         }
         Outbound::Unplayable {
             source,
-            why,
             utterance,
             trace_id,
             at,
         } => {
             if let Some(listener) = listeners.get(source) {
-                let ending = UtteranceEnding::Failed(why.why().to_owned());
+                let ending = UtteranceEnding::Failed("no audio device can play".to_owned());
                 let event = PlaybackEvent::Ended {
                     utterance,
                     trace_id,
@@ -102,6 +101,7 @@ fn deliver(record: Outbound, listeners: &[PlaybackListener]) {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -110,8 +110,8 @@ mod tests {
     use verbatim_test_log::{kinds, logged};
 
     use super::*;
-    use crate::mixer::state::{Change, Why};
-    use crate::{AudioDevice, AudioError, OpenOn, SilentDevice};
+    use crate::AudioError;
+    use crate::mixer::state::Change;
 
     /// An event whose wait fails.
     struct Failing;
@@ -141,17 +141,16 @@ mod tests {
     fn what_became_of_the_device_is_logged_once_each() {
         let (audio, ring) = RingBuffer::<Outbound>::new(4);
         let (mut reports, device) = RingBuffer::new(8);
-        let format = SilentDevice::new().open(OpenOn::Evidence).unwrap();
         for report in [
-            DeviceReport::Changed(Change::Playing(format)),
-            DeviceReport::Changed(Change::Opening("unplugged".to_owned())),
-            DeviceReport::OpenFailed("invalidated".to_owned()),
+            DeviceReport::Changed(Change::Opened(NonZeroU32::MIN)),
+            DeviceReport::Changed(Change::Closed("unplugged".to_owned())),
+            DeviceReport::Changed(Change::Unplayed("invalidated".to_owned())),
             DeviceReport::Stalled {
                 call: "open",
                 took: Duration::from_millis(51),
             },
             DeviceReport::Lost(2),
-            DeviceReport::Changed(Change::Absent(Why::Failed("in use".to_owned()))),
+            DeviceReport::Changed(Change::NotOpened("in use".to_owned())),
         ] {
             reports.push(report).unwrap();
         }
@@ -162,7 +161,7 @@ mod tests {
             kinds(&lines),
             [
                 LineKind::Info,
-                LineKind::Warning,
+                LineKind::Info,
                 LineKind::Warning,
                 LineKind::Warning,
                 LineKind::Warning,

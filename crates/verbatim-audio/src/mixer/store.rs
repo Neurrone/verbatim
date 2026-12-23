@@ -25,10 +25,11 @@ mod writing;
 
 use std::collections::VecDeque;
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
-use super::records::{Unplayable, VoiceSound};
 use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
+use crate::PcmFormat;
 use crate::numbers::count_u64;
 
 /// Utterances a source tracks at once.
@@ -45,18 +46,11 @@ pub(crate) const VOICES: usize = 64;
 /// many is not mixed until some have played.
 const SEGMENTS: usize = 1_024;
 
-/// The largest device format the mixer accepts: 8 channels at 192 kHz.
-const MAX_CHANNELS: usize = 8;
-const MAX_RATE: usize = 192_000;
-
-/// The margin a format must leave in the reserve beyond a source's
-/// capacity: one device period of 10 ms, so a source at its bound still
-/// has room for the frames a pass takes before it lets played ones go.
-pub(crate) const MARGIN_MS: usize = 10;
-
-/// The samples a source that takes frames reserves: its capacity, a 40 ms
-/// device queue and 40 ms ahead, and the margin, at the largest format.
-pub(crate) const SAMPLES: usize = MAX_RATE * (80 + MARGIN_MS) / 1_000 * MAX_CHANNELS;
+/// How much audio a source that takes frames reserves room for: its capacity
+/// ([`CAPACITY_MS`](super::CAPACITY_MS)) and one device period of 10 ms, so a
+/// source at its bound still has room for the frames a pass takes before it lets
+/// played ones go.
+const RESERVE_MS: u32 = super::CAPACITY_MS + 10;
 
 /// One frame of one source's pending events.
 pub(crate) struct Pending {
@@ -77,10 +71,10 @@ pub(crate) enum Kind {
     End,
     /// Fires at once: an ending a cancel, a failure or a sound's end made.
     Ended(UtteranceEnding),
-    /// Fires at once: the utterance failed for want of a device to play it
+    /// Fires at once: the utterance was lost for want of a device to play it
     /// on. The delivery thread writes the reason, so the audio thread
     /// allocates nothing for it.
-    Unplayable(Unplayable),
+    Unplayable,
 }
 
 /// One utterance registered and not yet ended.
@@ -116,9 +110,8 @@ struct Voice {
     ends: bool,
     /// The source position it starts at.
     trigger: u64,
-    /// Interleaved device-format frames, or, until the device has opened, the
-    /// sound as recorded, which only waits.
-    sound: VoiceSound,
+    /// Interleaved frames in the mixer's format.
+    frames: Arc<[f32]>,
     gain: f32,
     state: VoiceState,
 }
@@ -138,12 +131,12 @@ enum VoiceState {
 
 /// One source's state, owned by the audio thread.
 pub(crate) struct SourceState {
-    /// Channels per frame of the device format the data is in.
-    pub(crate) channels: usize,
-    /// The samples this source may hold: [`SAMPLES`] for a source that
-    /// takes frames, none for one that only plays sounds.
+    /// Channels per frame of the mixer's format.
+    channels: usize,
+    /// The samples this source may hold: [`RESERVE_MS`] of them for a source
+    /// that takes frames, none for one that only plays sounds.
     sample_room: usize,
-    /// Interleaved device-format frames from `data_start` onward.
+    /// Interleaved frames from `data_start` onward.
     data: VecDeque<f32>,
     data_start: u64,
     /// Position after the last frame written.
@@ -175,12 +168,21 @@ pub(crate) struct SourceState {
 }
 
 impl SourceState {
-    /// A source with room for [`SAMPLES`] samples when `takes_frames`,
-    /// allocated now, before the audio thread starts.
-    pub(crate) fn new(takes_frames: bool) -> Self {
-        let sample_room = if takes_frames { SAMPLES } else { 0 };
+    /// A source of a mixer that renders `format`, with room for
+    /// [`RESERVE_MS`] of it when `takes_frames`, allocated now, before the audio
+    /// thread starts.
+    pub(crate) fn new(takes_frames: bool, format: PcmFormat) -> Self {
+        let channels = usize::from(format.channels.get());
+        let frames = format.sample_rate.get().saturating_mul(RESERVE_MS) / 1_000;
+        let sample_room = if takes_frames {
+            usize::try_from(frames)
+                .unwrap_or(usize::MAX)
+                .saturating_mul(channels)
+        } else {
+            0
+        };
         Self {
-            channels: 0,
+            channels,
             sample_room,
             data: VecDeque::with_capacity(sample_room),
             data_start: 0,
@@ -197,6 +199,18 @@ impl SourceState {
             released: 0,
             released_now: false,
         }
+    }
+
+    /// Whether it wants to play: it is not paused, and holds an utterance or a
+    /// sound. An utterance does from its registering, so that a stream opens
+    /// beside its synthesis.
+    pub(crate) fn wants_to_play(&self) -> bool {
+        !self.paused
+            && (!self.tracked.is_empty()
+                || self
+                    .voices
+                    .iter()
+                    .any(|voice| voice.state != VoiceState::Retired))
     }
 
     /// Frames held, written and not yet played.
@@ -224,12 +238,9 @@ impl SourceState {
     }
 }
 
-/// A voice's length in frames of `channels` channels, once it is converted.
-fn voice_len(voice: &Voice, channels: usize) -> Option<u64> {
-    match &voice.sound {
-        VoiceSound::Converted { frames, .. } => Some(voice_len_of(frames.len(), channels)),
-        VoiceSound::Recorded(_) => None,
-    }
+/// A voice's length in frames of `channels` channels.
+fn voice_len(voice: &Voice, channels: usize) -> u64 {
+    voice_len_of(voice.frames.len(), channels)
 }
 
 /// The frames in `samples` samples of `channels` channels.

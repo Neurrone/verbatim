@@ -6,16 +6,16 @@ use std::sync::atomic::Ordering;
 use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
 use super::lane::Lane;
-use super::records::{Block, Framing, NO_DEVICE, Record};
-use super::{Published, record_generation, source_capacity};
+use super::records::{Block, Framing, Record};
+use super::source_capacity;
 use crate::convert::Converter;
 use crate::numbers::count_u64;
-use crate::{AudioError, DeviceFormat, PcmFormat, Sound};
+use crate::{AudioError, PcmFormat, Sound};
 
 /// The synth thread's lane to the speech source: utterances registered,
-/// their audio converted to the device format on this thread, marks,
-/// sounds, endings and failures. It keeps the source no more than a device
-/// queue and [`AHEAD_MS`](super::AHEAD_MS) ahead of what has played, waiting on the
+/// their audio converted to the mixer's format on this thread, marks,
+/// sounds, endings and failures. It keeps the source no more than
+/// [`CAPACITY_MS`](super::CAPACITY_MS) ahead of what has played, waiting on the
 /// source's room event when it is.
 pub struct SpeechLane {
     pub(super) lane: Lane,
@@ -29,13 +29,10 @@ pub struct SpeechLane {
     pub(super) converted: Vec<f32>,
 }
 
-/// A converter, tied to the format generation and utterance it was built
-/// for, with how that generation's frames are cut into blocks.
+/// A converter, tied to the utterance it was last used for.
 pub(super) struct ActiveConverter {
-    generation: u64,
     utterance: UtteranceId,
     converter: Converter,
-    framing: Framing,
 }
 
 impl SpeechLane {
@@ -54,62 +51,31 @@ impl SpeechLane {
     }
 
     /// Whether `utterance` still accepts audio: it is the one registered
-    /// last, the source has not been cancelled since, and the device format
-    /// is the one its audio was converted for.
-    fn accepts(&self, utterance: UtteranceId, generation: Option<u64>) -> bool {
+    /// last, and the source has not been cancelled since. One lost for want of a
+    /// device does, so that its writer goes on to its end, unheard.
+    fn accepts(&self, utterance: UtteranceId) -> bool {
         let registered = self.utterance.is_some_and(|(registered, cancel)| {
             registered == utterance
                 && self.lane.source.cancel_generation.load(Ordering::Acquire) <= cancel
         });
-        let format = generation.is_none_or(|generation| match self.lane.shared.format() {
-            Published::Open {
-                generation: published,
-                ..
-            } => record_generation(published) == generation,
-            Published::Opening | Published::Absent => false,
-        });
-        registered && format && !self.lane.shared.stopped()
+        registered && !self.lane.shared.stopped()
     }
 
-    /// The device's format and its generation, waited for while the device
-    /// first opens. `Break` when `utterance` is not to be written: it no longer
-    /// accepts audio, or no device can play, which fails it.
-    fn opened(&mut self, utterance: UtteranceId) -> ControlFlow<(), (u64, DeviceFormat)> {
-        loop {
-            match self.lane.shared.format() {
-                Published::Open { generation, format } => {
-                    return ControlFlow::Continue((record_generation(generation), format));
-                }
-                Published::Absent => {
-                    self.fail(utterance, NO_DEVICE.to_owned());
-                    return ControlFlow::Break(());
-                }
-                Published::Opening => {
-                    if !self.accepts(utterance, None) {
-                        return ControlFlow::Break(());
-                    }
-                    self.lane.source.wait_for_room()?;
-                }
-            }
-        }
-    }
-
-    /// Writes PCM for `utterance`, waiting while the device first opens and
-    /// while the source is too far ahead of playback.
+    /// Writes PCM for `utterance`, waiting while the source is too far ahead of playback.
     ///
     /// Returns `Break` when the utterance no longer accepts audio: it was
-    /// cancelled or failed, it was never registered, no device can play, or the
-    /// mixer stopped.
+    /// cancelled or failed, it was never registered, or the mixer stopped.
     pub fn write(
         &mut self,
         utterance: UtteranceId,
         format: PcmFormat,
         samples: &[i16],
     ) -> ControlFlow<()> {
-        let (generation, device) = self.opened(utterance)?;
-        let reusable = self.converter.take().filter(|active| {
-            active.generation == generation && active.converter.source() == format
-        });
+        let mix = self.lane.shared.format;
+        let reusable = self
+            .converter
+            .take()
+            .filter(|active| active.converter.source() == format);
         let mut active = if let Some(mut active) = reusable {
             if active.utterance != utterance {
                 // A new utterance: whatever the last one left in the
@@ -119,19 +85,10 @@ impl SpeechLane {
             }
             active
         } else {
-            // The published format is parsed here, where a lane first meets
-            // it.
-            let Some(framing) = Framing::of(device.channels.get()) else {
-                let reason = format!("no device format to write to: {} channels", device.channels);
-                self.fail(utterance, reason);
-                return ControlFlow::Break(());
-            };
-            match Converter::new(format, device) {
+            match Converter::new(format, mix) {
                 Ok(converter) => ActiveConverter {
-                    generation,
                     utterance,
                     converter,
-                    framing,
                 },
                 Err(error) => {
                     self.fail(utterance, error.to_string());
@@ -142,29 +99,26 @@ impl SpeechLane {
         let mut converted = std::mem::take(&mut self.converted);
         converted.clear();
         active.converter.push(samples, &mut converted);
-        let framing = active.framing;
         self.converter = Some(active);
-        let flow = self.append(utterance, generation, device, framing, &converted);
+        let flow = self.append(utterance, &converted);
         self.converted = converted;
         flow
     }
 
-    /// Pushes `frames`, converted for format generation `generation` of
-    /// `format`, in pieces as room allows.
-    fn append(
-        &mut self,
-        utterance: UtteranceId,
-        generation: u64,
-        format: DeviceFormat,
-        framing: Framing,
-        frames: &[f32],
-    ) -> ControlFlow<()> {
+    /// Pushes `frames`, converted, in pieces as room allows.
+    fn append(&mut self, utterance: UtteranceId, frames: &[f32]) -> ControlFlow<()> {
+        let format = self.lane.shared.format;
+        let Some(framing) = Framing::of(format.channels.get()) else {
+            let reason = format!("no format to write to: {} channels", format.channels);
+            self.fail(utterance, reason);
+            return ControlFlow::Break(());
+        };
         let channels = framing.channels();
         let per_block = count_u64(framing.block_frames().get());
         let capacity = source_capacity(format);
         let mut offset = 0;
         loop {
-            if !self.accepts(utterance, Some(generation)) {
+            if !self.accepts(utterance) {
                 return ControlFlow::Break(());
             }
             if offset >= frames.len() {
@@ -200,11 +154,7 @@ impl SpeechLane {
                 rest = left;
                 let frames = block.frames();
                 let samples = block.samples().len();
-                let record = Record::Frames {
-                    utterance,
-                    format: generation,
-                    block,
-                };
+                let record = Record::Frames { utterance, block };
                 if self.lane.push(record).is_err() {
                     return ControlFlow::Break(());
                 }
@@ -235,9 +185,8 @@ impl SpeechLane {
     ///
     /// # Errors
     ///
-    /// Returns [`AudioError::Device`] when no device can play, and
-    /// [`AudioError::Stream`] when the sound cannot be converted to the device's
-    /// format.
+    /// Returns [`AudioError::Stream`] when the sound cannot be converted to the
+    /// mixer's format.
     pub fn sound(
         &mut self,
         utterance: UtteranceId,
@@ -255,22 +204,13 @@ impl SpeechLane {
     /// always ended.
     pub fn finish(&mut self, utterance: UtteranceId) {
         let mut tail = Vec::new();
-        let mut format = None;
         if let Some(active) = self.converter.as_mut()
             && active.utterance == utterance
         {
             active.converter.finish(&mut tail);
-            format = Some((active.generation, active.framing));
         }
-        if let Some((generation, framing)) = format
-            && !tail.is_empty()
-            && let Published::Open {
-                generation: published,
-                format: device,
-            } = self.lane.shared.format()
-            && record_generation(published) == generation
-        {
-            let _ = self.append(utterance, generation, device, framing, &tail);
+        if !tail.is_empty() {
+            let _ = self.append(utterance, &tail);
         }
         let _ = self.lane.push_waiting(Record::Finish { utterance });
     }

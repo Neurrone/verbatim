@@ -1,29 +1,29 @@
 //! What goes to the audio thread and what comes back: the records pushed,
-//! how much of them has not come back, and the device.
+//! how much of them has not come back, and a loss.
 
 use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use verbatim_audio::MIX;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::UtteranceEnding;
 use verbatim_protocol::peer::Time;
 
 use super::messages::{
-    Chunk, DeviceState, Effect, Opened, OutputGeneration, Played, Record, RoomNumber, ToCore,
-    ToPlane,
+    Chunk, Effect, OutputGeneration, Played, Record, RoomNumber, ToCore, ToPlane,
 };
 use super::utterance::Started;
 use super::{Pause, State, Step, after, no_device};
 
 /// The records the lane's ring holds.
-pub const RING: u32 = 4_096;
+pub const RING: u32 = 1_024;
 
 /// The records one read of a host may bring, with those of the parts handed
-/// on beside it: 280 ms of audio in the largest format, eight channels at
-/// 192 kHz, where a host writes 60 ms or 1,102 frames at a time.
-pub const LARGEST_READ: u32 = 896;
+/// on beside it: 280 ms of audio is 56, where a host writes 60 ms or 1,102 frames
+/// at a time.
+pub const LARGEST_READ: u32 = 256;
 
 /// The samples a record of audio holds.
 const BLOCK: u32 = 480;
@@ -35,18 +35,9 @@ const AHEAD: Duration = Duration::from_secs(1);
 /// How much of a part's audio is asked back at once.
 const STRETCH: Duration = Duration::from_millis(250);
 
-/// How long nothing may come back of a device that plays before it is
+/// How long nothing may come back of the device before it is
 /// logged (Claude, 2026-12-23).
 const STALLED: Duration = Duration::from_secs(5);
-
-/// The device, as the audio thread told it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) enum Device {
-    /// It is being opened, for the first time or after a loss.
-    Opening(Option<Opened>),
-    Playing(Opened),
-    Absent,
-}
 
 /// What was pushed and has not come back: one count over all parts, never
 /// reset.
@@ -121,11 +112,9 @@ impl State {
         audio < AHEAD && self.unreturned.records().saturating_add(LARGEST_READ) <= RING
     }
 
-    /// When a device that plays is judged to have stalled.
+    /// When the device is judged to have stalled.
     pub(super) fn stalled_at(&self) -> Option<Time> {
-        let (Device::Playing(_), Pause::Off, Watch::Since(moved)) =
-            (self.device, self.pause, self.unreturned.watch)
-        else {
+        let (Pause::Off, Watch::Since(moved)) = (self.pause, self.unreturned.watch) else {
             return None;
         };
         let mut closed = self.unreturned.stretches.values();
@@ -134,17 +123,17 @@ impl State {
     }
 }
 
-/// How many records `chunk`'s `frames` frames are once converted for
-/// `opened`, one more than they fill, and how long they play. A converter
+/// How many records `chunk`'s `frames` frames are once converted to
+/// [`MIX`], one more than they fill, and how long they play. A converter
 /// holds some frames back until a later chunk or the part's end, so a chunk
 /// can bring a few records more than its own count. Over a part the count is
 /// never too low, and [`LARGEST_READ`] leaves room for the few.
-fn measure(chunk: Chunk, frames: u32, opened: Opened) -> (u32, Duration) {
+fn measure(chunk: Chunk, frames: u32) -> (u32, Duration) {
     let rate = NonZeroU64::from(chunk.sample_rate);
     let converted = u64::from(frames)
-        .saturating_mul(u64::from(opened.sample_rate.get()))
+        .saturating_mul(u64::from(MIX.sample_rate.get()))
         .div_ceil(rate.get());
-    let block = u64::from(BLOCK / NonZeroU32::from(opened.channels)).max(1);
+    let block = u64::from(BLOCK / NonZeroU32::from(MIX.channels)).max(1);
     let records = converted.div_ceil(block).saturating_add(1);
     let audio = u64::from(frames).saturating_mul(1_000_000) / rate;
     (
@@ -178,11 +167,8 @@ impl Step<'_> {
         chunk: Chunk,
         skip: u32,
     ) {
-        let Some(opened) = self.state.device.opened() else {
-            return;
-        };
         let frames = chunk.frames.saturating_sub(skip);
-        let (records, audio) = measure(chunk, frames, opened);
+        let (records, audio) = measure(chunk, frames);
         self.count(generation, records, audio);
         self.give(Effect::Lane(Record::Frames {
             generation,
@@ -272,7 +258,7 @@ impl Step<'_> {
                 }
             }
             Played::SoundEnded(sound) => self.give(Effect::Told(sound)),
-            Played::Device(device) => self.take_device(device),
+            Played::Lost { through } => self.lost(through),
         }
     }
 
@@ -339,39 +325,25 @@ impl Step<'_> {
         }
     }
 
-    fn take_device(&mut self, device: DeviceState) {
-        match (device, self.state.device) {
-            (DeviceState::Opening, Device::Playing(opened)) => {
-                self.state.device = Device::Opening(Some(opened));
-            }
-            // With none, it is told as it plays.
-            (DeviceState::Opening, Device::Opening(_) | Device::Absent) => {}
-            (DeviceState::Playing(opened), before) => {
-                self.state.device = Device::Playing(opened);
-                // What was converted for the epoch before cannot play.
-                if before
-                    .opened()
-                    .is_some_and(|before| before.epoch != opened.epoch)
-                    && let Some(on) = self.state.handed.front()
-                {
-                    self.drop_from(on.parts.first().generation);
-                }
-            }
-            (DeviceState::Absent, _) => {
-                self.state.device = Device::Absent;
-                self.stop(&no_device());
-            }
+    /// The audio thread could open no stream, and lost all up to `through`:
+    /// everything held ends with it, unless the first part held is later, since a
+    /// key or a drop has then let go of what was lost. An earlier end of that part
+    /// would have come first, so it was lost with the rest.
+    fn lost(&mut self, through: OutputGeneration) {
+        let first = self.state.handed.front();
+        if first.is_some_and(|on| on.parts.first().generation <= through) {
+            self.stop(&no_device());
         }
     }
 
-    /// Logs a device that plays and from which nothing has come back for
+    /// Logs a device from which nothing has come back for
     /// [`STALLED`], once.
     pub(super) fn judge_stall(&mut self) {
         if self.state.stalled_at().is_some_and(|at| at <= self.now) {
             self.state.unreturned.watch = Watch::Logged;
             log::defect!(
                 Category::Audio,
-                "speech was given to a playing device and nothing came back of it for {STALLED:?}"
+                "speech was given to the audio device and nothing came back of it for {STALLED:?}"
             );
         }
     }

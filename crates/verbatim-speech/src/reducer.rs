@@ -54,14 +54,14 @@ use verbatim_protocol::peer::Time;
 
 pub use feeding::{LARGEST_READ, RING};
 pub use messages::{
-    Chunk, Control, DeviceState, Effect, Epoch, FromHost, HostDescription, HostNumber, Input,
-    Measured, Opened, OutputGeneration, Played, Record, RoomNumber, RunningSynth, Say, ToCore,
-    ToHost, ToHosts, ToPlane, ToSpeech, Unstarted, Values, Wanted,
+    Chunk, Control, Effect, FromHost, HostDescription, HostNumber, Input, Measured,
+    OutputGeneration, Played, Record, RoomNumber, RunningSynth, Say, ToCore, ToHost, ToHosts,
+    ToPlane, ToSpeech, Unstarted, Values, Wanted,
 };
 pub use saved::Unsaved;
 pub use utterance::PIECE;
 
-use feeding::{Device, Unreturned};
+use feeding::Unreturned;
 use handing::HandedOn;
 use hosts::{Ending, Synth};
 use latency::Records;
@@ -97,7 +97,6 @@ struct State<E = UtteranceEnd> {
     next_host: HostNumber,
     /// The hosts let go of, each until its process has exited.
     ending: BTreeMap<HostNumber, Ending>,
-    device: Device,
     latency: Records,
 }
 
@@ -141,7 +140,6 @@ impl SpeechReducer {
                 synth: Synth::Unasked,
                 next_host: HostNumber(1),
                 ending: BTreeMap::new(),
-                device: Device::Opening(None),
                 latency: Records::default(),
             },
             ends,
@@ -238,7 +236,7 @@ impl Step<'_> {
         }
     }
 
-    /// Queues what is said, or ends it at once: with no device, and where a
+    /// Queues what is said, or ends it at once, where a
     /// later key cut speech before it came. While paused, everything held
     /// ends first (`nvda/source/speech/speech.py` 1159 to 1160).
     fn say(&mut self, say: Say) {
@@ -253,9 +251,7 @@ impl Step<'_> {
             self.state.latency.queued(id, measured, text, self.now);
         }
         let utterance = Utterance::new(sequence, self.drops.clone());
-        if matches!(self.state.device, Device::Absent) {
-            self.end(utterance, no_device(), self.now);
-        } else if handed.key.is_some() && handed.key < self.state.latest_key {
+        if handed.key.is_some() && handed.key < self.state.latest_key {
             self.end(utterance, UtteranceEnding::Cancelled, self.now);
         } else {
             if self.state.pause == Pause::On {

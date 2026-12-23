@@ -45,7 +45,9 @@ audio while it speaks — or be excluded from being ducked itself.
 Default device changes and device removal arrive as
 `IMMNotificationClient` callbacks and must be handled by reopening the
 stream: a screen reader that goes silent on headphone unplug has failed
-this. How NVDA's C++ player handles all of the above is in
+this. Verbatim gives Windows one format whatever the device's
+(`AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`), so another device is only another
+stream. How NVDA's C++ player handles all of the above is in
 [Audio output](https://github.com/Neurrone/verbatim/blob/main/docs/nvda/audio.md).
 
 ## References

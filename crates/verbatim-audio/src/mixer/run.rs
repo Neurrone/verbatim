@@ -3,13 +3,13 @@
 //! the device. It takes no lock, waits on nothing, allocates nothing and
 //! frees nothing; `cargo xtask ci` holds this module to the audio rule
 //! (`xtask/src/ownership.rs`). Its thread waits only in the device's own
-//! wait, between passes, and opens the device, recovers from its errors and
-//! converts the sounds that waited for it on the recovery path (`recover.rs`),
-//! outside this module.
+//! wait, between passes, and opens a stream and recovers from its errors on the
+//! recovery path (`recover.rs`), outside this module.
 //!
-//! While the device is opening a pass takes every record and acts on every
-//! cancel and pause, but mixes nothing and tells nothing as reached. While none can play it ends as failed
-//! whatever it took.
+//! With no stream open a pass takes every record and acts on every cancel and
+//! pause, but mixes nothing and tells nothing as reached. Whether one is to be
+//! opened is decided after that, from what then wants to play
+//! ([`AudioLoop::should_open`]).
 //!
 //! The order of a pass is what makes a cancel exact: a record pushed after
 //! the synth thread saw a cancel is drained in the same pass as the raised
@@ -24,11 +24,11 @@ use std::time::{Duration, Instant};
 
 use rtrb::{Consumer, Producer};
 
-use super::records::{Outbound, Record, Unplayable};
-use super::state::State;
-use super::store::{Kind, SourceState};
+use super::records::{Outbound, Record};
+use super::state::Stream;
+use super::store::SourceState;
 use super::{Shared, SourceShared, source_capacity};
-use crate::{AudioDevice, AudioError, AudioTap, OpenOn, Signal};
+use crate::{AudioDevice, AudioError, AudioTap, Signal};
 
 /// How much audio must be ready before a stopped device is started, unless
 /// the utterance whose audio plays next is already complete: 10 ms. A
@@ -44,9 +44,8 @@ const START_MS: u32 = 10;
 const PLAYING_WAIT: Duration = Duration::from_millis(100);
 
 /// The audio thread's wait while idle: until a producer, a cancel, a pause
-/// or the device wakes it. A device that will ask to be reopened ends the
-/// wait itself ([`AudioDevice::needs_reopen`]), so idle the thread does not
-/// wake to look.
+/// or the default device's change wakes it, so idle the thread does not wake to
+/// look.
 const IDLE_WAIT: Duration = Duration::MAX;
 
 /// What the audio thread does after a pass.
@@ -55,11 +54,9 @@ pub(crate) enum Pass {
     Wait(Duration),
     /// Recovers the open stream, which failed with the error.
     Failed(AudioError),
-    /// Opens the device, which asked to be.
-    Reopen(OpenOn),
-    /// Converts the sounds asked for before the device had opened, which the
-    /// pass took and could not mix.
-    Convert,
+    /// Opens a stream, since something wants to play and none is open on the
+    /// default device.
+    Open,
     /// Stops: the mixer is being dropped.
     Shutdown,
 }
@@ -161,10 +158,8 @@ pub(crate) struct AudioLoop {
     pub(crate) out: Producer<Outbound>,
     /// The delivery thread's event.
     pub(crate) delivery: Arc<dyn Signal>,
-    /// The device's state, changed only on the recovery path.
-    pub(crate) state: State,
-    /// The format generation, as records name it.
-    pub(crate) generation: u64,
+    /// The stream it plays through.
+    pub(crate) stream: Stream,
     pub(crate) queue: Queue,
     /// The mix position at which the device's clock last started from zero.
     pub(crate) clock_base: u64,
@@ -186,23 +181,19 @@ impl AudioLoop {
             return Pass::Shutdown;
         }
         let at = Instant::now();
-        // A device asking to be reopened can still say how much it has
-        // played, so that is read before it is reopened: reopening from the
-        // position of an earlier poll would write again frames already
-        // heard.
-        let reopen = device.needs_reopen();
         let mut queued = 0;
-        if self.state.playing().is_some() {
+        if self.stream.buffer().is_some() {
             queued = match device.queued_frames() {
                 Ok(queued) => u64::from(queued),
                 Err(error) => return Pass::Failed(error),
             };
             let queue = &mut self.queue;
             queued = queued.min(queue.written.saturating_sub(queue.played));
-            queue.played = queue.written.saturating_sub(queued);
-        }
-        if let Some(on) = reopen {
-            return Pass::Reopen(on);
+            let played = queue.written.saturating_sub(queued);
+            if played > queue.played {
+                queue.played = played;
+                self.stream = self.stream.used();
+            }
         }
         self.feed_tap();
         let padding = queued;
@@ -214,19 +205,16 @@ impl AudioLoop {
         }
 
         self.drain(device, &mut queued);
-        if self.state.playing().is_some() && self.sources.iter().any(|run| run.store.unconverted())
-        {
-            // Before anything after them is mixed: they keep their places.
-            self.end_pass();
-            return Pass::Convert;
-        }
         self.read_controls(device, &mut queued);
-        if matches!(self.state, State::Absent(_)) {
-            self.fail_all();
-        }
         self.fire(device.has_clock(), at);
         self.heard_by_clock(device, at);
         self.publish_room();
+        // What the old stream had played was read and told above, so that
+        // another is given nothing again that was heard.
+        if self.should_open(device.needs_reopen(), at) {
+            self.end_pass();
+            return Pass::Open;
+        }
 
         let frames = self.frames_to_mix(queued);
         if frames > 0 {
@@ -265,15 +253,29 @@ impl AudioLoop {
             PLAYING_WAIT
         } else if self.more_to_take() {
             Duration::ZERO
+        } else if let Stream::Reopening { due } = self.stream {
+            due.saturating_duration_since(at)
         } else {
             IDLE_WAIT
         })
     }
 
-    /// Ends all that the sources hold as failed, since nothing can play.
-    pub(crate) fn fail_all(&mut self) {
-        for run in &mut self.sources {
-            run.store.end_all(|| Kind::Unplayable(Unplayable::NoDevice));
+    /// Whether another stream is to be opened now, `at`, where `changed` says
+    /// that the default device has changed since the last was. Only for what
+    /// wants to play: an open stream is kept while nothing does, and one that
+    /// failed is then waited for no longer.
+    fn should_open(&mut self, changed: bool, at: Instant) -> bool {
+        if !self.sources.iter().any(|run| run.store.wants_to_play()) {
+            self.stream = match self.stream {
+                Stream::Reopening { .. } => Stream::Closed,
+                Stream::Closed | Stream::Fresh(_) | Stream::Used(_) => self.stream.used(),
+            };
+            return false;
+        }
+        match self.stream {
+            Stream::Closed => true,
+            Stream::Fresh(_) | Stream::Used(_) => changed,
+            Stream::Reopening { due } => changed || at >= due,
         }
     }
 
@@ -281,7 +283,7 @@ impl AudioLoop {
     /// there is room for now, by what the pass ended: nothing else would bring
     /// another pass. With the outbound ring full, the delivery thread wakes
     /// this one once it has made room there.
-    fn more_to_take(&self) -> bool {
+    pub(crate) fn more_to_take(&self) -> bool {
         !self.out.is_full()
             && self.sources.iter().any(|run| {
                 run.lanes.iter().any(|lane| {
@@ -324,7 +326,7 @@ impl AudioLoop {
 
     /// Gives the tap the frames that have played since it was last fed.
     fn feed_tap(&mut self) {
-        let (Some(tap), Some(format)) = (self.tap.as_mut(), self.state.playing()) else {
+        let Some(tap) = self.tap.as_mut() else {
             return;
         };
         let queue = &mut self.queue;
@@ -333,10 +335,10 @@ impl AudioLoop {
         } else if queue.played > queue.tapped {
             let count = usize::try_from(queue.played.saturating_sub(queue.tapped))
                 .unwrap_or(usize::MAX)
-                .saturating_mul(usize::from(format.channels.get()));
+                .saturating_mul(usize::from(self.shared.format.channels.get()));
             let count = count.min(queue.tap_pending.len());
             if let Some(played) = queue.tap_pending.make_contiguous().get(..count) {
-                tap.played(played, format);
+                tap.played(played);
             }
             queue.tap_pending.drain(..count);
             queue.tapped = queue.played;
@@ -352,8 +354,7 @@ impl AudioLoop {
     /// A failure discards the device's queue, which rewinds every source,
     /// those before and after the failing one as well as itself, before the
     /// next record is taken.
-    fn drain(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
-        let generation = self.generation;
+    pub(crate) fn drain(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
         let mut index: usize = 0;
         loop {
             let (before, rest) = self.sources.split_at_mut(index);
@@ -385,20 +386,14 @@ impl AudioLoop {
                             trace_id,
                             generation: registered,
                         } => store.register(utterance, trace_id, registered),
-                        Record::Frames {
-                            utterance,
-                            format,
-                            block,
-                        } => store.frames(utterance, &block, format == generation),
+                        Record::Frames { utterance, block } => store.frames(utterance, &block),
                         Record::Mark { utterance, mark } => store.mark(utterance, mark),
                         Record::Sound { utterance, voice } => {
-                            let current = voice.current(generation);
-                            store.voice(Some(utterance), voice, current, &mut self.out);
+                            store.voice(Some(utterance), voice, &mut self.out);
                             self.sent = true;
                         }
                         Record::Play { voice } => {
-                            let current = voice.current(generation);
-                            store.voice(None, voice, current, &mut self.out);
+                            store.voice(None, voice, &mut self.out);
                             self.sent = true;
                         }
                         Record::PlayToEnd {
@@ -406,9 +401,7 @@ impl AudioLoop {
                             trace_id,
                             voice,
                         } => {
-                            let current = voice.current(generation);
-                            store.play_to_end(utterance, trace_id, voice, current, &mut self.out);
-                            self.sent = true;
+                            store.play_to_end(utterance, trace_id, voice);
                         }
                         Record::Finish { utterance } => store.finish(utterance),
                         Record::Fail { utterance, reason } => {
@@ -438,7 +431,7 @@ impl AudioLoop {
     /// Reads each source's cancel generation and pause: a raised
     /// generation or a changed pause discards the device's queue, then the
     /// cancel or the pause is applied against what has played.
-    fn read_controls(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
+    pub(crate) fn read_controls(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) {
         let changed = self.sources.iter().any(|run| {
             run.control.cancel_generation.load(Ordering::Acquire) > run.store.generation
                 || run.control.paused.load(Ordering::Acquire) != run.store.paused
@@ -472,10 +465,11 @@ impl AudioLoop {
 
     /// Sends every event whose moment has played, and what each source is
     /// done with, voices retired in this pass included, while the ring has
-    /// room. With no stream open nothing is reached or completed. A start waits for the device's clock when `clocked`, the
-    /// device having one ([`AudioDevice::has_clock`]).
+    /// room. With no stream open nothing is reached or
+    /// completed. A start waits for the device's clock when `clocked`, the device
+    /// having one ([`AudioDevice::has_clock`]).
     pub(crate) fn fire(&mut self, clocked: bool, at: Instant) {
-        let played = self.state.playing().map(|_| self.queue.played);
+        let played = self.stream.buffer().map(|_| self.queue.played);
         for (index, run) in self.sources.iter_mut().enumerate() {
             let fired = run.store.fire(index, played, clocked, at, &mut self.out);
             let flushed = run.store.flush_retired(&mut self.out);
@@ -491,11 +485,10 @@ impl AudioLoop {
         {
             return;
         }
-        // A running device has opened, so has a format.
-        let (Some(reading), Some(format)) = (device.clock_position(), self.state.playing()) else {
+        let Some(reading) = device.clock_position() else {
             return;
         };
-        let rate = f64::from(format.sample_rate.get());
+        let rate = f64::from(self.shared.format.sample_rate.get());
         let clock = self.clock_base.saturating_add(reading.frames);
         for (index, run) in self.sources.iter_mut().enumerate() {
             self.sent |=
@@ -508,14 +501,8 @@ impl AudioLoop {
     /// room event of a source that let go of frames this pass and has at
     /// least half its room free: a level, so a producer that waits after
     /// this still finds it set.
-    fn publish_room(&mut self) {
-        // Before a device first opens no source has frames to let go of, and
-        // while none can play nobody waits for room: the count is told as one
-        // opens.
-        let Some(format) = self.state.held() else {
-            return;
-        };
-        let capacity = source_capacity(format);
+    pub(crate) fn publish_room(&mut self) {
+        let capacity = source_capacity(self.shared.format);
         for SourceRun { store, control, .. } in &mut self.sources {
             let Some(released) = store.take_release() else {
                 continue;
@@ -541,10 +528,10 @@ impl AudioLoop {
     /// means wait; each record wakes the audio thread).
     fn frames_to_mix(&self, queued: u64) -> u64 {
         // Nothing is mixed while no stream is open.
-        let Some(format) = self.state.playing() else {
+        let Some(buffer) = self.stream.buffer() else {
             return 0;
         };
-        let room = u64::from(format.buffer_frames.get()).saturating_sub(queued);
+        let room = u64::from(buffer.get()).saturating_sub(queued);
         let written = self.queue.written;
         let available = self
             .sources
@@ -553,7 +540,14 @@ impl AudioLoop {
             .max()
             .unwrap_or(0);
         let frames = room.min(available);
-        let start_frames = u64::from(format.sample_rate.get().saturating_mul(START_MS) / 1_000);
+        let start_frames = u64::from(
+            self.shared
+                .format
+                .sample_rate
+                .get()
+                .saturating_mul(START_MS)
+                / 1_000,
+        );
         let still_writing = self
             .sources
             .iter()
@@ -585,11 +579,7 @@ impl AudioLoop {
 
     /// Sums the next `frames` frames of every source into the mix.
     fn mix_sources(&mut self, frames: u64) {
-        // Frames are mixed only for an open stream (`frames_to_mix`).
-        let Some(format) = self.state.playing() else {
-            return;
-        };
-        let channels = usize::from(format.channels.get());
+        let channels = usize::from(self.shared.format.channels.get());
         let samples = usize::try_from(frames)
             .unwrap_or(usize::MAX)
             .saturating_mul(channels);
@@ -613,7 +603,7 @@ fn admits(store: &SourceState, ring: bool, record: &Record) -> bool {
         Record::Frames { block, .. } => store.admits_frames(block.samples().len()),
         Record::Mark { .. } | Record::Finish { .. } => store.admits_event(),
         Record::Sound { .. } | Record::Play { .. } => ring && store.admits_voice(),
-        Record::PlayToEnd { .. } => ring && store.admits_voice() && store.admits_register(),
+        Record::PlayToEnd { .. } => store.admits_voice() && store.admits_register(),
         Record::Fail { .. } => ring && store.admits_event(),
     }
 }

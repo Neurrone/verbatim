@@ -71,7 +71,6 @@ impl State<Traced> {
             synth: self.synth,
             next_host: self.next_host,
             ending: self.ending,
-            device: self.device,
             latency: self.latency,
         }
     }

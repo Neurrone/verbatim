@@ -1,22 +1,17 @@
 //! The WASAPI output device (decisions D5 and D17).
 //!
-//! An event-driven shared-mode stream on the system's default render device,
-//! in the device's own mix rate and channel layout as 32-bit float, so the
-//! mixer's output needs no further conversion. The buffer is small (about
-//! 40 ms) so a discarded queue is a short one; the mixer measures underruns
-//! to check that it is not too small.
+//! An event-driven shared-mode stream on the system's default render device, in
+//! the mixer's format ([`MIX`]), which Windows converts for the device: it
+//! inserts a channel matrixer and a sample rate converter between any
+//! uncompressed format and the engine's. The buffer is small (about 40 ms) so a
+//! discarded queue is a short one; the mixer measures underruns to check that it
+//! is not too small.
 //!
-//! Recovery. The device registers once, on the audio thread, for Windows'
-//! endpoint notifications, and passes them to [`DeviceNotices`]: an open
-//! stream is reopened when the default render device changes, and any
-//! failure of the stream (a headset unplugged reports
-//! `AUDCLNT_E_DEVICE_INVALIDATED`) is an error the mixer answers by
-//! reopening. When an open fails, the device asks to be opened again on the
-//! evidence for its failure ([`open_error`]): when there is no render device,
-//! at the next notification that a device arrived, became active, or became
-//! the default; for any other failure, which Windows need send no such
-//! notification for clearing, also a second after the first that failed. What becomes of speech
-//! meanwhile, and what is logged of the device, is the mixer's
+//! The device registers once, on the audio thread at its first open, for
+//! Windows' endpoint notifications, and keeps one: how often the default render
+//! device has changed ([`Defaults`]), which it compares with the count its stream
+//! was opened at. A device that arrives is found by the next open. When a stream
+//! is opened, and what becomes of speech where none can be, is the mixer's
 //! (`verbatim-audio`, "The device").
 //!
 //! Tier: Windows-specific. The WASAPI implementation of `verbatim-audio`'s `AudioDevice` seam (decisions D5 and D17), a separate crate so the mixer and everything coded against it carries no Windows dependency. Start reading at `mixer(recorder)` and `WasapiDevice`.
@@ -24,7 +19,7 @@
 //! - The mixer's audio thread makes the device and calls `open`, so COM (MTA) and the stream live on that thread, which its owner registers with MMCSS (`MixerBuilder::on_audio_thread`), and the device is dropped there. The device is not `Send`, which a `compile_fail` doctest on `WasapiDevice` pins.
 //! - The stream's own running state and the mixer's `Device` record of what it asked are two facts, and neither judges the other's.
 //! - `WasapiEvents::signal` makes auto-reset events, whose set stays until the next wait takes it, so no wake is lost; a wait Windows answers `WAIT_FAILED` is an `AudioError::Device`, never taken for a wake; when Windows cannot make an event the mixer does not build, so no thread waits on a lock in its place.
-//! - A reopen is asked only by a notice (default device changed, a device available, a device's property changed), never at a deadline, except after a failure that can come from a device still there, since Windows sends no notification when such a failure clears: `open_error` decides, and a missing render device waits for a notification with no timer.
+//! - The default device's change wakes the audio thread, which may be waiting for it with no stream open (`Stream::Reopening`).
 //! - The mixer reopens with its shared state unlocked, so speech is never held up behind the device.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -49,15 +44,16 @@
 #![allow(unsafe_code)]
 
 use std::marker::PhantomData;
+use std::num::NonZeroU32;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use verbatim_log::{self as log, Category};
-use verbatim_recording::recorder::Recorder;
+use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, ClockReading, DeviceEvents, DeviceFormat, DeviceNotices, MixerBuilder,
-    OPEN_RETRY, OpenError, OpenOn, Refusal, Signal, Waker,
+    AudioDevice, AudioError, ClockReading, DeviceEvents, MIX, MixerBuilder, Signal, Waker,
 };
 use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED};
 use windows::Win32::Media::Audio::{
@@ -68,7 +64,7 @@ use windows::Win32::Media::Audio::{
     eRender,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::{
@@ -87,10 +83,8 @@ const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
 /// `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT`: 32-bit float samples.
 const SUBTYPE_IEEE_FLOAT: GUID = GUID::from_u128(0x0000_0003_0000_0010_8000_00aa_0038_9b71);
 
-/// `E_NOTFOUND`, what `GetDefaultAudioEndpoint` returns when the system has
-/// no render device: `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`, the bit
-/// pattern of a `u32` read as the signed value the type holds.
-const E_NOTFOUND: HRESULT = HRESULT(0x8007_0490_u32.cast_signed());
+/// `SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT`: the mixer's two channels.
+const FRONT_LEFT_AND_RIGHT: u32 = 0x3;
 
 /// A wait's `result`: any but `WAIT_FAILED` is one that ended, by an event
 /// or the time; `WAIT_FAILED` is the error Windows gives, which only a
@@ -152,40 +146,34 @@ impl Signal for Event {
 mod watcher {
     #![allow(clippy::inline_always, clippy::ref_as_ptr)]
 
-    use verbatim_audio::{DeviceNotice, DeviceNotices};
+    use std::sync::Arc;
+
+    use super::Defaults;
     use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::Media::Audio::{
-        DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole, IMMNotificationClient,
-        IMMNotificationClient_Impl, eConsole, eRender,
+        DEVICE_STATE, EDataFlow, ERole, IMMNotificationClient, IMMNotificationClient_Impl,
+        eConsole, eRender,
     };
     use windows::core::PCWSTR;
     use windows_core::implement;
 
-    /// Passes Windows' endpoint notifications to the device's notices,
-    /// which ask for a reopen and wake the audio thread when one could
-    /// help. An arrival or activation is not filtered by data flow, since
-    /// telling a capture device from a render one would take a call into
-    /// the enumerator from the callback; it costs a reopen only while an
-    /// open has failed.
+    /// Counts the default render device's changes, of all that Windows tells of
+    /// its endpoints.
     #[implement(IMMNotificationClient)]
     pub(super) struct DeviceWatcher {
-        pub(super) notices: DeviceNotices,
+        pub(super) defaults: Arc<Defaults>,
     }
 
     impl IMMNotificationClient_Impl for DeviceWatcher_Impl {
         fn OnDeviceStateChanged(
             &self,
             _device: &PCWSTR,
-            state: DEVICE_STATE,
+            _state: DEVICE_STATE,
         ) -> windows::core::Result<()> {
-            if state == DEVICE_STATE_ACTIVE {
-                self.notices.notify(DeviceNotice::Available);
-            }
             Ok(())
         }
 
         fn OnDeviceAdded(&self, _device: &PCWSTR) -> windows::core::Result<()> {
-            self.notices.notify(DeviceNotice::Available);
             Ok(())
         }
 
@@ -200,21 +188,44 @@ mod watcher {
             _device: &PCWSTR,
         ) -> windows::core::Result<()> {
             if flow == eRender && role == eConsole {
-                self.notices.notify(DeviceNotice::DefaultChanged);
+                self.defaults.changed();
             }
             Ok(())
         }
 
-        /// Changing a device's format in place raises only property
-        /// changes, which a device refused for its format reopens on.
         fn OnPropertyValueChanged(
             &self,
             _device: &PCWSTR,
             _key: &PROPERTYKEY,
         ) -> windows::core::Result<()> {
-            self.notices.notify(DeviceNotice::PropertyChanged);
             Ok(())
         }
+    }
+}
+
+/// How often the default render device has changed: raised on Windows' thread,
+/// read on the audio thread.
+struct Defaults {
+    changes: AtomicU64,
+    waker: Waker,
+    /// What writes each change to the process's recording.
+    lines: Carrier<carrier::Speech>,
+}
+
+impl Defaults {
+    /// Counts a change, then wakes the audio thread, whose next pass finds it.
+    fn changed(&self) {
+        // Written on Windows' thread, which may take the recorder's lock, and
+        // says how long after a stream failed the next default was named.
+        self.lines.observe(|| {
+            verbatim_recording::line::Recorded::of("default changed", &()).map(Observed::Device)
+        });
+        self.changes.fetch_add(1, Ordering::AcqRel);
+        (self.waker)();
+    }
+
+    fn count(&self) -> u64 {
+        self.changes.load(Ordering::Acquire)
     }
 }
 
@@ -222,51 +233,12 @@ mod watcher {
 struct Stream {
     client: IAudioClient,
     render: IAudioRenderClient,
-    /// The stream's clock, with its frequency in units a second and the
-    /// stream's sample rate, for the latency ledger's device clock stage.
+    /// The stream's clock, with its frequency in units a second, for the latency
+    /// ledger's device clock stage.
     clock: IAudioClock,
     clock_frequency: u64,
-    sample_rate: u32,
     event: Event,
-    channels: usize,
     running: bool,
-}
-
-/// `context` and the Windows `error`, as an open that failed, by what its
-/// next open waits for.
-///
-/// - No render device (`GetDefaultAudioEndpoint` returns `E_NOTFOUND`) waits
-///   for a notification alone: Windows reports the next one as it arrives
-///   (`OnDeviceAdded`), becomes
-///   active (`OnDeviceStateChanged`) and becomes the default
-///   (`OnDefaultDeviceChanged`).
-/// - Anything else is tried again at a deadline, [`OPEN_RETRY`], as well,
-///   since the endpoint notifications report endpoints arriving, leaving,
-///   changing state or becoming the default, and an endpoint's properties
-///   changing, never that a failure on a device still there has cleared.
-///   An active device refuses the stream when another program holds it in
-///   exclusive mode (`AUDCLNT_E_DEVICE_IN_USE`), the audio service is not
-///   running, or the engine lacked a resource. Checked on 2026-10-21: with
-///   the default device held in exclusive mode, a shared open failed with
-///   `AUDCLNT_E_DEVICE_IN_USE`, releasing the device raised no
-///   notification in the five seconds after, and a shared open then
-///   succeeded.
-/// - `AUDCLNT_E_DEVICE_INVALIDATED` is among them: besides a device that
-///   went away, it reports a device reconfigured in place, which stays the
-///   default and active. Checked on 2026-10-21 by changing the default
-///   device's format: every open stream failed with it, and an open made
-///   while the engine was still reconfiguring failed with it too. Windows
-///   raised only property changes, all before that open returned (in one
-///   trial before it began, so even passing them on would not have asked
-///   for another open), and nothing in the five seconds after; an open
-///   about 60 ms later succeeded.
-fn open_error(context: &str, error: &windows::core::Error) -> OpenError {
-    let told = format!("{context}: {error}");
-    if error.code() == E_NOTFOUND {
-        OpenError::NoDevice(told)
-    } else {
-        OpenError::Failed(told)
-    }
 }
 
 /// A mixer playing through the WASAPI device: its events made here, the
@@ -280,7 +252,7 @@ fn open_error(context: &str, error: &windows::core::Error) -> OpenError {
 pub fn mixer(recorder: &'static Recorder) -> Result<MixerBuilder, AudioError> {
     let events = WasapiEvents::new()?;
     let device = events.clone();
-    Ok(MixerBuilder::new(Box::new(events), move || {
+    Ok(MixerBuilder::new(Box::new(events), MIX, move || {
         Box::new(WasapiDevice::new(&device, recorder))
     }))
 }
@@ -324,12 +296,12 @@ impl DeviceEvents for WasapiEvents {
 /// dropped, and one made on another thread cannot be moved there:
 ///
 /// ```compile_fail
-/// use verbatim_audio::{AudioDevice, MixerBuilder};
+/// use verbatim_audio::{AudioDevice, MIX, MixerBuilder};
 /// use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
 ///
 /// let events = WasapiEvents::new().unwrap();
 /// let device = WasapiDevice::new(&events, verbatim_recording::recorder::unrecorded());
-/// let _mixer = MixerBuilder::new(Box::new(events), move || {
+/// let _mixer = MixerBuilder::new(Box::new(events), MIX, move || {
 ///     Box::new(device) as Box<dyn AudioDevice>
 /// });
 /// ```
@@ -338,7 +310,9 @@ pub struct WasapiDevice {
     /// The notification client, once registered with `enumerator`.
     watcher: Option<IMMNotificationClient>,
     stream: Option<Stream>,
-    notices: DeviceNotices,
+    defaults: Arc<Defaults>,
+    /// The default device's changes when the last open began.
+    opened_at: u64,
     events: WasapiEvents,
     /// Bound to the thread that made it, the mixer's audio thread.
     _audio_thread: PhantomData<*const ()>,
@@ -346,14 +320,19 @@ pub struct WasapiDevice {
 
 impl WasapiDevice {
     /// A device that opens the default render endpoint when the mixer asks,
-    /// woken by `events`' waker, its notices written to `recorder`.
+    /// woken by `events`' waker, the default device's changes written to `recorder`.
     #[must_use]
     pub fn new(events: &WasapiEvents, recorder: &'static Recorder) -> Self {
         Self {
             enumerator: None,
             watcher: None,
             stream: None,
-            notices: DeviceNotices::new(waker(&events.wake), recorder),
+            defaults: Arc::new(Defaults {
+                changes: AtomicU64::new(0),
+                waker: waker(&events.wake),
+                lines: Carrier::of(recorder),
+            }),
+            opened_at: 0,
             events: events.clone(),
             _audio_thread: PhantomData,
         }
@@ -379,7 +358,7 @@ impl WasapiDevice {
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
                 .map_err(|error| device_error("create device enumerator", &error))?;
         let watcher: IMMNotificationClient = DeviceWatcher {
-            notices: self.notices.clone(),
+            defaults: Arc::clone(&self.defaults),
         }
         .into();
         // SAFETY: the watcher is kept alive in `self` for as long as the
@@ -389,7 +368,7 @@ impl WasapiDevice {
             Err(error) => {
                 log::warning!(
                     Category::Audio,
-                    %error, "device changes will not be followed, and a failed open is tried again each second"
+                    %error, "the default audio device's changes will not be followed; another is opened only when this one fails"
                 );
             }
         }
@@ -397,50 +376,29 @@ impl WasapiDevice {
         Ok(enumerator)
     }
 
-    /// Opens a shared-mode stream on the current default render device.
-    fn open_stream(&mut self) -> Result<(Stream, DeviceFormat), OpenError> {
+    /// Opens a shared-mode stream on the current default render device, with the
+    /// frames its buffer holds.
+    ///
+    /// A failure may clear with no notification from Windows, so none is waited
+    /// for: an active device refuses a stream while another program holds it in
+    /// exclusive mode (`AUDCLNT_E_DEVICE_IN_USE`), and one reconfigured in place
+    /// refuses with `AUDCLNT_E_DEVICE_INVALIDATED` while the engine is still at
+    /// it. Checked on 2026-10-21 by changing the default device's format: every
+    /// open stream failed with that, so did an open made at once, and one about
+    /// 60 ms later succeeded.
+    fn open_stream(&mut self) -> Result<(Stream, NonZeroU32), AudioError> {
         let enumerator = self.enumerator()?;
         // The COM calls below are plain calls on objects this thread owns.
         // SAFETY: as above.
         let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
-            .map_err(|error| open_error("find the default render device", &error))?;
+            .map_err(|error| device_error("find the default render device", &error))?;
         // SAFETY: as above.
         let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
-            .map_err(|error| open_error("activate audio client", &error))?;
-        // SAFETY: as above; the mix format pointer is read once and freed
-        // with CoTaskMemFree below.
-        let mix = unsafe { client.GetMixFormat() }
-            .map_err(|error| open_error("read the mix format", &error))?;
-        // SAFETY: `mix` points to the format the call allocated, at least a
-        // WAVEFORMATEX, which is packed, so any alignment will do.
-        let header = unsafe { mix.read_unaligned() };
-        // Parsed once, where Windows gives it: a format with no rate or no
-        // channels is no device's.
-        let pcm = verbatim_audio::PcmFormat::parse(header.nSamplesPerSec, header.nChannels)?;
-        let (sample_rate, channels) = (pcm.sample_rate.get(), pcm.channels.get());
-        let channel_mask = if header.wFormatTag == WAVE_FORMAT_EXTENSIBLE {
-            // SAFETY: the tag says the allocation is a WAVEFORMATEXTENSIBLE,
-            // also packed.
-            unsafe { mix.cast::<WAVEFORMATEXTENSIBLE>().read_unaligned() }.dwChannelMask
-        } else {
-            0
-        };
-        // SAFETY: the format was allocated for this caller with the COM task
-        // allocator and is not used again.
-        unsafe { CoTaskMemFree(Some(mix.cast_const().cast())) };
-
-        // Four bytes a sample, the float format asked for below.
-        let block_align = channels.checked_mul(4).ok_or_else(|| {
-            AudioError::Device(format!("a mix format of {channels} channels is too wide"))
-        })?;
-        let bytes_per_second =
-            sample_rate
-                .checked_mul(u32::from(block_align))
-                .ok_or_else(|| {
-                    AudioError::Device(format!(
-                        "a mix format of {sample_rate} Hz and {channels} channels is too fast"
-                    ))
-                })?;
+            .map_err(|error| device_error("activate audio client", &error))?;
+        let (sample_rate, channels) = (MIX.sample_rate.get(), MIX.channels.get());
+        // Four bytes a sample; neither product comes near its type's end.
+        let block_align = channels.saturating_mul(4);
+        let bytes_per_second = sample_rate.saturating_mul(u32::from(block_align));
         let format = WAVEFORMATEXTENSIBLE {
             Format: WAVEFORMATEX {
                 wFormatTag: WAVE_FORMAT_EXTENSIBLE,
@@ -454,7 +412,7 @@ impl WasapiDevice {
             Samples: WAVEFORMATEXTENSIBLE_0 {
                 wValidBitsPerSample: 32,
             },
-            dwChannelMask: channel_mask,
+            dwChannelMask: FRONT_LEFT_AND_RIGHT,
             SubFormat: SUBTYPE_IEEE_FLOAT,
         };
         // SAFETY: as for the calls above; `format` outlives the call, which
@@ -471,42 +429,36 @@ impl WasapiDevice {
                 None,
             )
         }
-        .map_err(|error| open_error("initialize the stream", &error))?;
+        .map_err(|error| device_error("initialize the stream", &error))?;
         let event = Event::new()?;
         // SAFETY: as above; the event outlives the client, as `Stream`'s
         // field order ensures.
         unsafe { client.SetEventHandle(event.raw()) }
-            .map_err(|error| open_error("set the render event", &error))?;
+            .map_err(|error| device_error("set the render event", &error))?;
         // SAFETY: as above.
         let buffer_frames = unsafe { client.GetBufferSize() }
-            .map_err(|error| open_error("read the buffer size", &error))?;
-        let buffer_frames = std::num::NonZeroU32::new(buffer_frames)
+            .map_err(|error| device_error("read the buffer size", &error))?;
+        let buffer_frames = NonZeroU32::new(buffer_frames)
             .ok_or_else(|| AudioError::Device("the stream's buffer holds no frames".to_owned()))?;
         // SAFETY: as above.
         let render: IAudioRenderClient = unsafe { client.GetService() }
-            .map_err(|error| open_error("get the render client", &error))?;
+            .map_err(|error| device_error("get the render client", &error))?;
         // SAFETY: as above.
         let clock: IAudioClock = unsafe { client.GetService() }
-            .map_err(|error| open_error("get the stream's clock", &error))?;
+            .map_err(|error| device_error("get the stream's clock", &error))?;
         // SAFETY: a plain COM call on the clock just obtained.
         let clock_frequency = unsafe { clock.GetFrequency() }
-            .map_err(|error| open_error("read the clock's frequency", &error))?;
+            .map_err(|error| device_error("read the clock's frequency", &error))?;
         Ok((
             Stream {
                 client,
                 render,
                 clock,
                 clock_frequency,
-                sample_rate,
                 event,
-                channels: usize::from(channels),
                 running: false,
             },
-            DeviceFormat {
-                sample_rate: pcm.sample_rate,
-                channels: pcm.channels,
-                buffer_frames,
-            },
+            buffer_frames,
         ))
     }
 }
@@ -543,39 +495,14 @@ impl WasapiDevice {
 }
 
 impl AudioDevice for WasapiDevice {
-    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
+    fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         self.stop();
         self.stream = None;
-        self.notices.opening(on);
-        match self.open_stream() {
-            Ok((stream, format)) => {
-                self.notices.opened();
-                self.stream = Some(stream);
-                Ok(format)
-            }
-            Err(error) => {
-                // Without a registered watcher no notification comes, so
-                // every failure waits for the deadline.
-                let notified = matches!(error, OpenError::NoDevice(_)) && self.watcher.is_some();
-                self.notices.failed((!notified).then_some(OPEN_RETRY));
-                Err(error)
-            }
-        }
-    }
-
-    /// The stream is closed. One that failed asks for another open as a failed
-    /// open does. One refused for its format asks when
-    /// Windows reports the default device changing, a device arriving, or a
-    /// device's properties changing, as changing its format raises
-    /// ([`DeviceNotices::refused`]); never at a deadline, so a format that
-    /// stays too large is not opened again and again.
-    fn refuse(&mut self, refusal: Refusal) {
-        self.stop();
-        self.stream = None;
-        match refusal {
-            Refusal::Format => self.notices.refused(),
-            Refusal::Stream => self.notices.failed(Some(OPEN_RETRY)),
-        }
+        // Read first: a change while this runs asks for another.
+        self.opened_at = self.defaults.count();
+        let (stream, buffer) = self.open_stream()?;
+        self.stream = Some(stream);
+        Ok(buffer)
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
@@ -587,10 +514,8 @@ impl AudioDevice for WasapiDevice {
 
     fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
         let stream = self.stream()?;
-        let frames = samples
-            .len()
-            .checked_div(stream.channels)
-            .ok_or_else(|| AudioError::Stream("the stream has no channels".to_owned()))?;
+        let channels = std::num::NonZeroUsize::from(MIX.channels);
+        let frames = samples.len() / channels;
         if frames == 0 {
             // Less than a frame is nothing to play, and GetBuffer(0) need
             // not return a pointer to copy into.
@@ -601,7 +526,7 @@ impl AudioDevice for WasapiDevice {
         })?;
         // At most `samples.len()` floats, which already fit in memory.
         let bytes = frames
-            .saturating_mul(stream.channels)
+            .saturating_mul(channels.get())
             .saturating_mul(std::mem::size_of::<f32>());
         // SAFETY: GetBuffer returns room for `frames` frames of the stream's
         // float format, `bytes` bytes, which is exactly what is copied, byte
@@ -674,7 +599,7 @@ impl AudioDevice for WasapiDevice {
             .checked_div(u128::try_from(frequency).ok()?)?;
         let age_units = now.saturating_sub(u128::from(taken));
         let frames = u128::from(position)
-            .checked_mul(u128::from(stream.sample_rate))?
+            .checked_mul(u128::from(MIX.sample_rate.get()))?
             .checked_div(u128::from(stream.clock_frequency))?;
         Some(ClockReading {
             frames: u64::try_from(frames).ok()?,
@@ -683,10 +608,8 @@ impl AudioDevice for WasapiDevice {
     }
 
     fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
-        // A notification that asks for a reopen signals `wake` from its
-        // callback; a failure retried at a deadline ends the wait by then.
-        let timeout = self.notices.wait_limit(timeout);
-        let timeout_ms = u32::try_from(timeout.as_millis()).unwrap_or(INFINITE);
+        // Rounded up, so that a wait for a time does not end just before it.
+        let timeout_ms = u32::try_from(timeout.as_micros().div_ceil(1_000)).unwrap_or(INFINITE);
         // Each wait is on event handles this device owns.
         let result = match &self.stream {
             Some(stream) if stream.running => {
@@ -707,26 +630,34 @@ impl AudioDevice for WasapiDevice {
         waited("wait on the device", result)
     }
 
-    fn needs_reopen(&self) -> Option<OpenOn> {
-        self.notices.needs_reopen()
+    fn needs_reopen(&self) -> bool {
+        self.defaults.count() != self.opened_at
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use windows::Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED;
-
     use super::*;
 
+    /// The default device's change asks for one more open, until that begins, and
+    /// ends the audio thread's wait. The open here is only counted, as `open`
+    /// counts it: whether this machine has a device does not matter.
     #[test]
-    fn an_open_that_finds_the_device_invalidated_is_tried_again_at_the_deadline() {
-        let error = windows::core::Error::from_hresult(AUDCLNT_E_DEVICE_INVALIDATED);
-        assert!(matches!(open_error("open", &error), OpenError::Failed(_)));
-        let missing = windows::core::Error::from_hresult(E_NOTFOUND);
-        assert!(matches!(
-            open_error("open", &missing),
-            OpenError::NoDevice(_)
-        ));
+    fn a_change_of_the_default_device_asks_for_one_open_and_wakes() {
+        let events = WasapiEvents::new().expect("an event");
+        let recorder = verbatim_recording::recorder::unrecorded();
+        let mut device = WasapiDevice::new(&events, recorder);
+        assert!(!device.needs_reopen());
+        device.defaults.changed();
+        device.defaults.changed();
+        assert!(device.needs_reopen());
+        // SAFETY: waiting on an event this test owns.
+        let woken = unsafe { WaitForSingleObject(events.wake.raw(), 0) };
+        assert_eq!(woken, windows::Win32::Foundation::WAIT_OBJECT_0);
+        let _ = device.open();
+        assert!(!device.needs_reopen(), "answered, whether or not it opened");
+        device.defaults.changed();
+        assert!(device.needs_reopen());
     }
 
     /// A wait on a handle that is no event fails, and is an error; a wait

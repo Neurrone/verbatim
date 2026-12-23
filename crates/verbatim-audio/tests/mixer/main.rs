@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use verbatim_audio::{AudioTap, ClockReading, DeviceFormat, PlaybackEvent};
+use verbatim_audio::{AudioTap, ClockReading, PlaybackEvent};
 use verbatim_model::{SpeechMark, UtteranceEnding};
 
 use rig::{
@@ -349,7 +349,7 @@ impl AudioTap for Collected {
         self.1.load(Ordering::SeqCst)
     }
 
-    fn played(&mut self, samples: &[f32], _format: DeviceFormat) {
+    fn played(&mut self, samples: &[f32]) {
         let (frames, fed) = &*self.0;
         frames.lock().unwrap().extend_from_slice(samples);
         fed.notify_all();
@@ -551,8 +551,7 @@ fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
         first,
         &(
             "device",
-            r#"{"what":"playing","item":{"at":7,"state":{"buffer":10,"channels":1,"rate":1000}}}"#
-                .to_owned()
+            r#"{"what":"opened","item":{"at":7,"state":{"buffer":10}}}"#.to_owned()
         )
     );
     let mut frames = 0;

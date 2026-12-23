@@ -1,131 +1,73 @@
-//! The audio device's state, which the audio thread owns and changes on its
-//! recovery path (`recover.rs`), and what it tells the delivery thread of the
-//! device: each change of state, an open that failed and is tried again, and
-//! a call that stalled.
+//! The audio stream, one value the audio thread owns, and what that thread
+//! tells the delivery thread of the device: each stream opened, closed or not
+//! opened, and a call that stalled.
 
-use std::fmt;
+use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use verbatim_log::{self as log, Category};
-
 use verbatim_model::Tenths;
 
-use crate::{DeviceFormat, OpenOn};
-
-/// What the audio device is to the mixer now.
-#[derive(Debug)]
-pub(crate) enum State {
-    /// No stream is open, and one may open soon: before the first open, and
-    /// after a loss, until an open succeeds, the system has no device, or the
-    /// retry of a failed open fails too. Speech and sounds wait.
-    Opening {
-        /// The format of the frames the sources hold, after a loss.
-        held: Option<DeviceFormat>,
+/// The stream the mixer plays through. An open one holds the frames of its
+/// buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stream {
+    /// None: at the start, and after an open, or a stream that was not playing,
+    /// failed. One is opened when something wants to play.
+    Closed,
+    /// Opened for what is held now, and has played none of it: if it fails, that
+    /// was the one try.
+    Fresh(NonZeroU32),
+    /// Has played a frame, or has ended a pass with nothing wanting to play.
+    Used(NonZeroU32),
+    /// The last one failed while it played: another is opened, once, when the
+    /// default device changes or at `due`, whichever is first.
+    Reopening {
+        /// [`REOPEN_WAIT`](super::recover::REOPEN_WAIT) after it failed.
+        due: Instant,
     },
-    /// A stream is open.
-    Playing(Stream),
-    /// Nothing can play: all that the sources held has ended, and what comes
-    /// ends in the pass that takes it. A notice or a retry can still open a
-    /// stream.
-    Absent(Why),
 }
 
-/// The open stream.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Stream {
-    pub(crate) format: DeviceFormat,
-    /// The mix position it opened at, and when: one that fails with nothing
-    /// played past it, sooner than [`OPEN_RETRY`](crate::OPEN_RETRY) after it
-    /// opened, counts as an open that failed, so that a device which opens and
-    /// then fails is not opened again at once for ever. One that had long been
-    /// open with nothing said is lost as any other.
-    pub(crate) from: u64,
-    pub(crate) opened: Instant,
-    /// What the open that gave it was tried on.
-    pub(crate) on: OpenOn,
-}
-
-/// Why nothing can play.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Why {
-    /// The system has no output device.
-    NoDevice(String),
-    /// The device opened in a format larger than the mixer reserves for.
-    TooLarge(DeviceFormat),
-    /// The open failed, and its retry too.
-    Failed(String),
-}
-
-impl State {
-    /// The open stream's format.
-    pub(crate) fn playing(&self) -> Option<DeviceFormat> {
+impl Stream {
+    /// The open stream's buffer, in frames.
+    pub(crate) fn buffer(self) -> Option<NonZeroU32> {
         match self {
-            Self::Playing(stream) => Some(stream.format),
-            Self::Opening { .. } | Self::Absent(_) => None,
+            Self::Fresh(buffer) | Self::Used(buffer) => Some(buffer),
+            Self::Closed | Self::Reopening { .. } => None,
         }
     }
 
-    /// The format of the frames the sources hold: the open stream's, or, while
-    /// another is opened, the lost one's.
-    pub(crate) fn held(&self) -> Option<DeviceFormat> {
+    /// The stream once it has played, or has had nothing to play.
+    pub(crate) fn used(self) -> Self {
         match self {
-            Self::Playing(stream) => Some(stream.format),
-            Self::Opening { held } => *held,
-            Self::Absent(_) => None,
+            Self::Fresh(buffer) => Self::Used(buffer),
+            Self::Closed | Self::Used(_) | Self::Reopening { .. } => self,
         }
     }
 }
 
-/// A change of the device's state, as it is logged and recorded.
+/// What became of a stream, as it is logged and recorded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Change {
-    /// The stream was lost, for this reason, and another is opened.
-    Opening(String),
-    /// A stream opened.
-    Playing(DeviceFormat),
-    /// Nothing can play.
-    Absent(Why),
+    /// One opened, its buffer of this many frames.
+    Opened(NonZeroU32),
+    /// It was let go of, for this reason; what is held goes on in the next.
+    Closed(String),
+    /// It failed before it had played, for this reason: what was held is lost.
+    Unplayed(String),
+    /// None opened, for this reason: what was held is lost.
+    NotOpened(String),
 }
 
 impl Change {
     /// Its name and content in the recording's `device` line.
     pub(crate) fn recorded(&self) -> (&'static str, Value) {
         match self {
-            Self::Opening(why) => ("opening", json!({ "why": why })),
-            Self::Playing(format) => ("playing", format_json(*format)),
-            Self::Absent(Why::NoDevice(error)) => {
-                ("absent", json!({"why": "no device", "error": error}))
-            }
-            Self::Absent(Why::TooLarge(format)) => (
-                "absent",
-                json!({"why": "format too large", "format": format_json(*format)}),
-            ),
-            Self::Absent(Why::Failed(error)) => {
-                ("absent", json!({"why": "failed", "error": error}))
-            }
-        }
-    }
-}
-
-fn format_json(format: DeviceFormat) -> Value {
-    json!({
-        "rate": format.sample_rate,
-        "channels": format.channels,
-        "buffer": format.buffer_frames,
-    })
-}
-
-impl fmt::Display for Why {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoDevice(error) => write!(f, "there is no output device ({error})"),
-            Self::TooLarge(format) => write!(
-                f,
-                "its format is larger than the mixer reserves for: {} Hz, {} channels, a buffer of {} frames",
-                format.sample_rate, format.channels, format.buffer_frames
-            ),
-            Self::Failed(error) => write!(f, "it could not be opened ({error})"),
+            Self::Opened(buffer) => ("opened", json!({ "buffer": buffer })),
+            Self::Closed(why) => ("closed", json!({ "why": why })),
+            Self::Unplayed(why) => ("closed unplayed", json!({ "why": why })),
+            Self::NotOpened(why) => ("open failed", json!({ "why": why })),
         }
     }
 }
@@ -133,11 +75,8 @@ impl fmt::Display for Why {
 /// What the audio thread tells the delivery thread of the device, to log.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum DeviceReport {
-    /// Its state changed.
+    /// What became of a stream.
     Changed(Change),
-    /// An open failed, for this reason, and is tried again while what is held
-    /// waits.
-    OpenFailed(String),
     /// A call into the device took longer than
     /// [`STALLED`](super::timed::STALLED).
     Stalled {
@@ -151,30 +90,30 @@ pub(crate) enum DeviceReport {
 }
 
 impl DeviceReport {
-    /// Logs it, on the delivery thread.
+    /// Logs it, on the delivery thread. Speech lost is a warning and no defect:
+    /// a defect would play the error sound, whose own open would fail and log
+    /// another, without end.
     pub(crate) fn log(&self) {
         match self {
-            Self::Changed(Change::Opening(why)) => log::warning!(
+            Self::Changed(Change::Opened(buffer)) => log::info!(
                 Category::Audio,
-                why,
-                "the audio device was lost and is opened again; speech and sounds wait"
-            ),
-            Self::Changed(Change::Playing(format)) => log::info!(
-                Category::Audio,
-                sample_rate = format.sample_rate,
-                channels = format.channels,
-                buffer_frames = format.buffer_frames,
+                buffer_frames = buffer,
                 "the audio device opened"
             ),
-            Self::Changed(Change::Absent(why)) => log::warning!(
-                Category::Audio,
-                %why,
-                "no audio device can play; speech and sounds fail until one opens"
-            ),
-            Self::OpenFailed(why) => log::warning!(
+            Self::Changed(Change::Closed(why)) => log::info!(
                 Category::Audio,
                 why,
-                "opening the audio device failed; speech and sounds wait for another try"
+                "the audio stream was closed; another is opened for what is to play"
+            ),
+            Self::Changed(Change::Unplayed(why)) => log::warning!(
+                Category::Audio,
+                why,
+                "the audio device failed before it had played; what was to play is lost"
+            ),
+            Self::Changed(Change::NotOpened(why)) => log::warning!(
+                Category::Audio,
+                why,
+                "no audio device could be opened; what was to play is lost"
             ),
             Self::Stalled { call, took } => log::warning!(
                 Category::Audio,

@@ -59,7 +59,6 @@ fn a_start_gives_the_saved_settings_and_answers_with_what_runs() {
     );
 
     let mut bench = Bench::new();
-    bench.device(DeviceState::Playing(opened(1)));
     bench.say(1, "early");
     let settings = [("pitch", 400), ("rate", 70), ("gone", 1)];
     assert_eq!(
@@ -105,7 +104,6 @@ fn a_start_gives_the_saved_settings_and_answers_with_what_runs() {
 #[test]
 fn a_synthesizer_too_slow_at_the_start_is_given_up_for_the_next() {
     let mut bench = Bench::new();
-    bench.device(DeviceState::Playing(opened(1)));
     bench.apply(vec![wanted("onecore", &[]), wanted("espeak", &[])]);
     bench.item(ToSpeech::Launched(HostNumber(1)));
     bench.say(1, "what waited");
@@ -208,7 +206,6 @@ fn the_last_synthesizer_is_started_again_without_the_setting_it_was_lost_at() {
 #[test]
 fn a_host_that_ends_is_replaced_and_its_part_said_again_once() {
     let mut bench = Bench::new();
-    bench.device(DeviceState::Playing(opened(1)));
     bench.apply(vec![wanted("espeak", &[("rate", 70)])]);
     bench.up(1);
     bench.say(1, "Line 2");
@@ -250,7 +247,6 @@ fn a_host_that_ends_is_replaced_and_its_part_said_again_once() {
 #[test]
 fn a_host_lost_at_a_setting_as_it_starts_again_is_not_given_it_twice() {
     let mut bench = Bench::new();
-    bench.device(DeviceState::Playing(opened(1)));
     bench.apply(vec![wanted("espeak", &[("rate", 70), ("pitch", 40)])]);
     let rate = || vec![applied(&[("rate", 70), ("pitch", 50)])];
     for host in [1, 2] {
@@ -285,7 +281,6 @@ fn a_host_lost_at_a_setting_as_it_starts_again_is_not_given_it_twice() {
 #[test]
 fn a_host_too_slow_to_start_again_costs_no_setting() {
     let mut bench = Bench::new();
-    bench.device(DeviceState::Playing(opened(1)));
     let ran = [("rate", 70), ("pitch", 40)];
     bench.apply(vec![wanted("espeak", &ran)]);
     bench.up(1);
@@ -310,7 +305,6 @@ fn a_host_too_slow_to_start_again_costs_no_setting() {
 #[test]
 fn a_host_that_dies_at_every_setting_runs_once_none_is_left() {
     let mut bench = Bench::new();
-    bench.device(DeviceState::Playing(opened(1)));
     bench.apply(vec![wanted("espeak", &[("rate", 70), ("pitch", 40)])]);
     bench.up(1);
     bench.lost(1);

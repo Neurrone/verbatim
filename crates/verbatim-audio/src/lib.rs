@@ -12,17 +12,19 @@
 //! delivery thread of its own.
 //!
 //! The WASAPI device lives in `verbatim-audio-wasapi`, so nothing here
-//! depends on Windows. While no device can play, what is spoken and played
-//! fails, until [`DeviceNotices`] report that an open could now succeed.
+//! depends on Windows. Every sound is converted once, to the mixer's one format,
+//! [`MIX`], and the device converts that for itself, so nothing but the audio
+//! thread knows that a device exists. Where none can be opened, what was to play
+//! is lost, and the next thing said tries again.
 //! [`SilentDevice`] plays at real-time speed without a sound card, for test
 //! audio, which chooses it; it never stands for a real device.
 //!
-//! Tier: vocabulary. The audio thread is the mixer's, and its delivery thread reports playback events; each thread that plays on a source has a lane of its own. Start reading at `mixer`, then `device.rs`.
+//! Tier: vocabulary. The audio thread is the mixer's, and its delivery thread reports playback events; each thread that plays on a source has a lane of its own. Start reading at `mixer`, then [`AudioDevice`].
 //!
-//! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. Only where the device opens or fails, on the recovery path, does that thread convert the sounds that waited for the device, and allocate.
+//! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. Only where a stream opens or fails, on the recovery path, does that thread allocate.
 //! - Everything audible, speech and sounds alike, goes through the one mixer, so each utterance and index mark is reported as heard whichever synthesizer made it.
-//! - Nothing is ever told as heard that was not: while a device opens speech and sounds wait, and once none can play they end as failed, with no mark reached, until a notice or a retry opens one (`mixer`, "The device").
-//! - Only the audio thread waits for the device, and nothing waits for the audio thread without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. A producer that waits to write is released by an open, by there being no device, by a cancel and by the mixer's stop.
+//! - Nothing is ever told as heard that was not: a stream is opened only when something wants to play, once, and what one that does not open leaves unheard ends as failed, with no mark reached (`mixer`, "The device").
+//! - Only the audio thread waits for the device, and nothing waits for the audio thread without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. A producer waits only for room, and is released by what plays, by a loss, by a cancel and by the mixer's stop.
 //! - A failed wait of the audio thread's or the delivery thread's panics, which has Core started again. A call into the device that takes over 50 ms is logged.
 //! - What is played is recorded to a file by a tap that a [`SoundRecorder`] turns on and off while the audio thread runs, for a recording's video. Off, it costs the audio thread an atomic load or two a pass; the file is opened, written and closed on a thread of its own.
 //! - `PcmFormat` refuses a zero sample rate or channel count where it is parsed, so no later code checks either.
@@ -49,7 +51,6 @@
 
 mod convert;
 mod mixer;
-mod notices;
 mod numbers;
 mod silent;
 mod sound;
@@ -61,16 +62,16 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 pub use mixer::{
-    AudioTap, Lane, Mixer, MixerBuilder, PassRecorder, PlaybackEvent, PlaybackListener, Published,
+    AudioTap, Lane, Mixer, MixerBuilder, PassRecorder, PlaybackEvent, PlaybackListener,
     SourceControl, SourceKey, SpeechLane,
 };
-pub use notices::{DeviceNotice, DeviceNotices, OPEN_RETRY};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};
 pub use wav::{SoundClosed, SoundRecorder};
 
-/// The PCM format a synthesizer produces: signed 16-bit, interleaved, with
-/// a sample rate and at least one channel.
+/// The sample rate and channels of interleaved audio, neither of them zero: of
+/// what a synthesizer produces, in signed 16-bit samples, and of what the mixer
+/// renders, in 32-bit float.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PcmFormat {
     /// Samples per second per channel, e.g. 22050 or 48000.
@@ -108,64 +109,13 @@ impl PcmFormat {
     }
 }
 
-/// The format a device renders: 32-bit float, interleaved, plus how many
-/// frames its buffer holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DeviceFormat {
-    /// Frames per second.
-    pub sample_rate: NonZeroU32,
-    /// Interleaved channel count.
-    pub channels: NonZeroU16,
-    /// Frames the device can hold queued at once.
-    pub buffer_frames: NonZeroU32,
-}
-
-impl DeviceFormat {
-    /// Its sample rate and channels as a PCM format.
-    #[must_use]
-    pub const fn pcm(self) -> PcmFormat {
-        PcmFormat {
-            sample_rate: self.sample_rate,
-            channels: self.channels,
-        }
-    }
-}
-
-/// Why an open gave no stream.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum OpenError {
-    /// The system has no output device, which an open tried again soon would
-    /// find too.
-    NoDevice(String),
-    /// Anything else, which may clear by itself.
-    Failed(String),
-}
-
-impl From<AudioError> for OpenError {
-    fn from(error: AudioError) -> Self {
-        Self::Failed(error.to_string())
-    }
-}
-
-/// What an open of the device is tried on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OpenOn {
-    /// Something that says it could succeed: the mixer's start, a loss of the
-    /// stream, or a notification from the system.
-    Evidence,
-    /// The deadline of an open that failed, with nothing to say it could.
-    Retry,
-}
-
-/// Why the mixer lets go of a stream that opened.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
-    /// Its format is larger than the mixer reserves for.
-    Format,
-    /// It failed before it had played a frame, less than [`OPEN_RETRY`] after
-    /// it opened.
-    Stream,
-}
+/// The mixer's one format for the whole run, in 32-bit float: 48 kHz stereo. A
+/// device in another format converts it (`docs/design/speech-reducer.md`, "The
+/// audio device").
+pub const MIX: PcmFormat = PcmFormat {
+    sample_rate: NonZeroU32::new(48_000).unwrap(),
+    channels: NonZeroU16::new(2).unwrap(),
+};
 
 /// Error from audio output.
 #[derive(Debug)]
@@ -284,25 +234,15 @@ pub trait DeviceEvents: Send + Sync {
 /// [`write`](Self::write), and learns how far playback has got from how
 /// many of the frames it wrote are no longer queued.
 pub trait AudioDevice {
-    /// Opens the device, or reopens it after an error or a request to, and
-    /// returns the format the mixer must render. Nothing is queued after
-    /// opening, and playback is stopped. `on` is what it is tried on, which
-    /// says whether the deadline of a failed open has had its try
-    /// ([`DeviceNotices::opening`]).
+    /// Opens a stream in the mixer's format on the default device, letting go of
+    /// the one before, and returns how many frames its buffer holds. Nothing is
+    /// queued after opening, and playback is stopped. The audio thread opens one
+    /// only when something wants to play, and never again for the same.
     ///
     /// # Errors
     ///
-    /// Why no device opened. The mixer calls `open` again only once
-    /// [`needs_reopen`](Self::needs_reopen) asks, so a device that fails to
-    /// open must ask when there is evidence an open could succeed, and at a
-    /// deadline for a failure whose end the system does not tell
-    /// ([`DeviceNotices`]).
-    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError>;
-
-    /// The mixer lets go of the stream the device last opened, for `refusal`:
-    /// the device stops, closes it, and counts this as an open that failed,
-    /// asking to be reopened as it does then.
-    fn refuse(&mut self, refusal: Refusal);
+    /// [`AudioError::Device`] when no stream opened, for whatever reason.
+    fn open(&mut self) -> Result<NonZeroU32, AudioError>;
 
     /// Frames written but not yet played.
     ///
@@ -338,14 +278,12 @@ pub trait AudioDevice {
     /// thread panics, so that Core is started again.
     fn wait(&mut self, timeout: Duration) -> Result<(), AudioError>;
 
-    /// Whether the device asks to be reopened, and on what, for example because the
-    /// system's default output device changed, or because a device became
-    /// available after an open failed. A device ends any
-    /// [`wait`](Self::wait) once it asks, by its waker or by a deadline of
-    /// its own, since the mixer waits idle with no time limit; the mixer
-    /// waits on the device's `wait` even while no stream is open.
-    fn needs_reopen(&self) -> Option<OpenOn> {
-        None
+    /// Whether the system's default output device has changed since the last
+    /// [`open`](Self::open) began, so that another should be opened for what
+    /// plays. A change ends any [`wait`](Self::wait) by the waker, since the
+    /// mixer may be waiting for it with no stream open. `false` by default.
+    fn needs_reopen(&self) -> bool {
+        false
     }
 
     /// Where the device's own clock has got to, while it plays, for a

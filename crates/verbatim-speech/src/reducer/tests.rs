@@ -15,7 +15,7 @@ mod pieces;
 mod queue;
 
 use std::collections::{BTreeSet, VecDeque};
-use std::num::{NonZeroU16, NonZeroU32, NonZeroU64};
+use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use verbatim_audio::{Sound, SoundId};
@@ -55,15 +55,6 @@ fn sound_id() -> SoundId {
 
 fn part(number: u32) -> OutputGeneration {
     OutputGeneration(number)
-}
-
-/// A device's stretch: stereo at 48 kHz.
-fn opened(epoch: u32) -> Opened {
-    Opened {
-        sample_rate: NonZeroU32::new(48_000).unwrap(),
-        channels: NonZeroU16::new(2).unwrap(),
-        epoch: Epoch(epoch),
-    }
 }
 
 /// `ms` of a host's audio, `quiet` ms of it silence at its start.
@@ -136,10 +127,9 @@ impl Bench {
         }
     }
 
-    /// One whose device plays and whose synthesizer runs in the host 1.
+    /// One whose synthesizer runs in the host 1.
     fn speaking() -> Self {
         let mut bench = Self::new();
-        bench.device(DeviceState::Playing(opened(1)));
         bench.apply(vec![wanted("espeak", &[])]);
         bench.up(1);
         bench
@@ -194,8 +184,9 @@ impl Bench {
         self.step(Input::Item(item))
     }
 
-    fn device(&mut self, state: DeviceState) -> Vec<Effect> {
-        self.item(ToSpeech::Played(Played::Device(state)))
+    fn output_lost(&mut self, through: u32) -> Vec<Effect> {
+        let through = part(through);
+        self.item(ToSpeech::Played(Played::Lost { through }))
     }
 
     fn apply(&mut self, synthesizers: Vec<Wanted>) -> Vec<Effect> {

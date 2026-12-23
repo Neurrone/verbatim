@@ -6,8 +6,8 @@ use std::sync::Arc;
 use rtrb::Producer;
 use verbatim_model::{TraceId, UtteranceId};
 
-use super::records::{NO_DEVICE, NewVoice, Record, VoiceSound};
-use super::{Published, Shared, SourceShared, record_generation};
+use super::records::{NewVoice, Record};
+use super::{Shared, SourceShared};
 use crate::{AudioError, Sound};
 
 /// Why a lane refused a record.
@@ -47,30 +47,21 @@ impl Lane {
         Ok(())
     }
 
-    /// `sound` in the device format now, with the format generation to name
-    /// it by, or as recorded while the device first opens.
+    /// `sound` in the mixer's format, at `gain`.
     pub(super) fn voice(&self, sound: &Sound, gain: f32) -> Result<NewVoice, AudioError> {
-        let sound = match self.shared.format() {
-            Published::Open { generation, format } => VoiceSound::Converted {
-                frames: sound.frames_for(format)?,
-                format: record_generation(generation),
-            },
-            Published::Opening => VoiceSound::Recorded(sound.recorded()),
-            Published::Absent => return Err(AudioError::Device(NO_DEVICE.to_owned())),
-        };
-        Ok(NewVoice { sound, gain })
+        let frames = sound.frames_for(self.shared.format)?;
+        Ok(NewVoice { frames, gain })
     }
 
     /// Plays `sound` at once, mixed over whatever else is playing, at `gain`
     /// (1.0 for as recorded): for a source that carries only sounds, such as
-    /// the earcons of events. A cancel of the source stops it. While the device
-    /// opens it waits, and is dropped if none can.
+    /// the earcons of events. A cancel of the source stops it. It is lost
+    /// where no device can be opened to play it.
     ///
     /// # Errors
     ///
-    /// Returns [`AudioError::Device`] when no device can play, and
-    /// [`AudioError::Stream`] when the sound cannot be converted to the
-    /// device's format, or when the lane is full or the mixer stopped: the
+    /// Returns [`AudioError::Stream`] when the sound cannot be converted to the
+    /// mixer's format, or when the lane is full or the mixer stopped: the
     /// sound is not played.
     pub fn play(&mut self, sound: &Sound, gain: f32) -> Result<(), AudioError> {
         let voice = self.voice(sound, gain)?;

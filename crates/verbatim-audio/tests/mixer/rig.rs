@@ -12,9 +12,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, DeviceFormat, DeviceNotices,
-    Lane, Mixer, MixerBuilder, OpenError, OpenOn, PassRecorder, PcmFormat, PlaybackEvent,
-    Published, Refusal, SoundRecorder, SourceControl, SpeechLane, Waker,
+    AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, Lane, Mixer, MixerBuilder,
+    PassRecorder, PcmFormat, PlaybackEvent, SoundRecorder, SourceControl, SpeechLane, Waker,
 };
 use verbatim_model::{Origin, TraceId, UtteranceEnding, UtteranceId};
 
@@ -66,16 +65,12 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// One frame per millisecond, mono, a ten-frame device queue: small numbers
-/// that make positions easy to follow. A source may then run 50 frames
-/// ahead of playback (the queue plus the mixer's 40 ms).
-pub(super) const FORMAT: DeviceFormat = DeviceFormat {
-    sample_rate: std::num::NonZeroU32::new(1_000).unwrap(),
-    channels: std::num::NonZeroU16::new(1).unwrap(),
-    buffer_frames: std::num::NonZeroU32::new(10).unwrap(),
-};
+/// One frame per millisecond, mono: small numbers that make positions easy to
+/// follow. A source may then hold 80 frames unplayed.
+pub(super) const PCM: PcmFormat = PcmFormat::mono(NonZeroU32::new(1_000).unwrap());
 
-pub(super) const PCM: PcmFormat = PcmFormat::mono(std::num::NonZeroU32::new(1_000).unwrap());
+/// The device's queue, in frames.
+const BUFFER: NonZeroU32 = NonZeroU32::new(10).unwrap();
 
 pub(super) const WAIT: Duration = Duration::from_secs(5);
 
@@ -131,10 +126,11 @@ impl DeviceState {
 }
 
 /// A device that plays only when the test says so.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct ManualDevice {
     pub(super) state: Arc<(Mutex<DeviceState>, Condvar)>,
-    pub(super) reopen: Arc<AtomicBool>,
+    /// The default device has changed since the last open.
+    pub(super) changed: Arc<AtomicBool>,
     /// The next poll fails, as a device that was unplugged does.
     pub(super) fail: Arc<AtomicBool>,
     /// The next write fails, as a device invalidated under it does.
@@ -142,52 +138,15 @@ pub(super) struct ManualDevice {
     /// Every wait fails at once, as one on a handle that is no live event
     /// does.
     pub(super) fail_wait: Arc<AtomicBool>,
-    /// The format the device comes back in when reopened, if not [`FORMAT`].
-    pub(super) reopened_format: Arc<Mutex<Option<DeviceFormat>>>,
     /// What the device's clock reads, if it has one.
     pub(super) clock: Arc<Mutex<Option<ClockReading>>>,
     /// The device has no clock, as the silent device has none.
     pub(super) clockless: bool,
-    /// What the next opens come to that do not succeed, in order.
-    pub(super) open_failures: Arc<Mutex<VecDeque<OpenError>>>,
-    /// The retry of a failed open is due.
-    pub(super) retry: Arc<AtomicBool>,
-    /// Why the mixer has let go of the device's streams, in order.
-    pub(super) refusals: Arc<Mutex<Vec<Refusal>>>,
+    /// Why the next opens fail, in order.
+    pub(super) open_failures: Arc<Mutex<VecDeque<&'static str>>>,
     /// The audio thread's allocations and frees, as counted at its last
     /// write or wait.
     pub(super) allocations: Arc<(AtomicU64, AtomicU64)>,
-    /// The production notices, which the test notifies as Windows would.
-    pub(super) notices: DeviceNotices,
-}
-
-impl Default for ManualDevice {
-    fn default() -> Self {
-        let state: Arc<(Mutex<DeviceState>, Condvar)> = Arc::default();
-        let woken = Arc::clone(&state);
-        Self {
-            state,
-            reopen: Arc::default(),
-            fail: Arc::default(),
-            fail_write: Arc::default(),
-            fail_wait: Arc::default(),
-            reopened_format: Arc::default(),
-            clock: Arc::default(),
-            clockless: false,
-            open_failures: Arc::default(),
-            retry: Arc::default(),
-            refusals: Arc::default(),
-            allocations: Arc::default(),
-            notices: DeviceNotices::new(
-                Arc::new(move || {
-                    let (state, condvar) = &*woken;
-                    state.lock().unwrap().woken = true;
-                    condvar.notify_all();
-                }),
-                verbatim_recording::recorder::unrecorded(),
-            ),
-        }
-    }
 }
 
 impl ManualDevice {
@@ -203,11 +162,28 @@ impl ManualDevice {
         device
     }
 
-    /// A device whose next opens fail with `failures`, in order.
-    pub(super) fn failing(failures: impl IntoIterator<Item = OpenError>) -> Self {
-        let device = Self::default();
-        device.open_failures.lock().unwrap().extend(failures);
-        device
+    /// Has the next `opens` opens find no device.
+    pub(super) fn refuse_opens(&self, opens: usize) {
+        let refused = std::iter::repeat_n("no render device", opens);
+        self.open_failures.lock().unwrap().extend(refused);
+    }
+
+    /// The default device changes, and the mixer is woken, as Windows' callback
+    /// wakes it.
+    pub(super) fn change_default(&self) {
+        self.changed.store(true, Ordering::SeqCst);
+        self.play(0);
+    }
+
+    /// The device is unplugged: the mixer's next look at it fails.
+    pub(super) fn unplug(&self) {
+        self.fail.store(true, Ordering::SeqCst);
+        self.play(0);
+    }
+
+    /// How many times the mixer has opened the device.
+    pub(super) fn opens(&self) -> u32 {
+        self.state.0.lock().unwrap().opens
     }
 
     /// A device whose opens each stand, once begun, until
@@ -228,12 +204,6 @@ impl ManualDevice {
         let (state, condvar) = &*self.state;
         state.lock().unwrap().opening = Opening::Free;
         condvar.notify_all();
-    }
-
-    /// Has the retry of the open that failed be due, and wakes the mixer.
-    pub(super) fn retry(&self) {
-        self.retry.store(true, Ordering::SeqCst);
-        self.play(0);
     }
 
     /// Plays `frames` of what is queued and wakes the mixer.
@@ -355,10 +325,8 @@ impl DeviceEvents for ManualDevice {
 }
 
 impl AudioDevice for ManualDevice {
-    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
-        self.reopen.store(false, Ordering::SeqCst);
-        self.retry.store(false, Ordering::SeqCst);
-        self.notices.opening(on);
+    fn open(&mut self) -> Result<NonZeroU32, AudioError> {
+        self.changed.store(false, Ordering::SeqCst);
         {
             let (state, condvar) = &*self.state;
             let mut state = state.lock().unwrap();
@@ -371,21 +339,9 @@ impl AudioDevice for ManualDevice {
                 .unwrap();
             assert!(!wait.timed_out(), "the test lets the open return");
         }
-        if let Some(error) = self.open_failures.lock().unwrap().pop_front() {
-            // Its retry is due when the test says so, never by time.
-            self.notices.failed(None);
-            return Err(error);
-        }
-        self.notices.opened();
-        Ok(self.reopened_format.lock().unwrap().unwrap_or(FORMAT))
-    }
-
-    fn refuse(&mut self, refusal: Refusal) {
-        self.stop();
-        self.refusals.lock().unwrap().push(refusal);
-        match refusal {
-            Refusal::Format => self.notices.refused(),
-            Refusal::Stream => self.notices.failed(None),
+        match self.open_failures.lock().unwrap().pop_front() {
+            Some(why) => Err(AudioError::Device(why.to_owned())),
+            None => Ok(BUFFER),
         }
     }
 
@@ -442,14 +398,8 @@ impl AudioDevice for ManualDevice {
         Ok(())
     }
 
-    fn needs_reopen(&self) -> Option<OpenOn> {
-        if self.retry.load(Ordering::SeqCst) {
-            return Some(OpenOn::Retry);
-        }
-        let reopen = self.reopen.load(Ordering::SeqCst);
-        reopen
-            .then_some(OpenOn::Evidence)
-            .or_else(|| self.notices.needs_reopen())
+    fn needs_reopen(&self) -> bool {
+        self.changed.load(Ordering::SeqCst)
     }
 
     fn clock_position(&mut self) -> Option<ClockReading> {
@@ -506,25 +456,8 @@ pub(super) fn harness() -> Harness {
     harness_on(ManualDevice::default(), None)
 }
 
-/// The format of a device that has opened.
-#[track_caller]
-pub(super) fn opened(published: Published) -> DeviceFormat {
-    let Published::Open { format, .. } = published else {
-        panic!("no device has opened: {published:?}");
-    };
-    format
-}
-
 pub(super) fn harness_on(device: ManualDevice, tap: Option<Box<dyn AudioTap>>) -> Harness {
     harness_recorded(device, tap, None)
-}
-
-/// A harness on a device whose first opens fail with `failures`, in order, once
-/// the first has returned and the mixer waits.
-pub(super) fn opening(failures: impl IntoIterator<Item = OpenError>) -> Harness {
-    let harness = harness_on(ManualDevice::failing(failures), None);
-    harness.device.settle();
-    harness
 }
 
 /// A harness whose mixer records through `recorder`, when given.
@@ -534,7 +467,7 @@ pub(super) fn harness_recorded(
     recorder: Option<&'static verbatim_recording::recorder::Recorder>,
 ) -> Harness {
     let made = device.clone();
-    let mut builder = MixerBuilder::new(Box::new(device.clone()), move || Box::new(made));
+    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, move || Box::new(made));
     let passes = recorder.and_then(|recorder| {
         builder
             .record(recorder, |_| 7)

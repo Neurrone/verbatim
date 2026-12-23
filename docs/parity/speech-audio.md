@@ -34,10 +34,11 @@ By the same lines, speech that no key caused stays unspoken after the loss until
 
 Verbatim:
 
-- speech and sounds wait while the device opens, and no mark is reached: until an open succeeds, Windows says there is no device, or the retry one second after the first failed open fails too. The first open after a device's format is changed fails and one about 60 ms later succeeds, so NVDA's single try loses speech that this keeps. What was cut short goes on from where it stopped, in the same format, and in another it fails, a sound with it;
-- with no device able to play, what is being said and what is said next is lost, and say-all stops where it was and stays stopped, both as in NVDA. A device that opens later plays only what is said from then on. That speech is lost is **Approved** (Dickson, 2026-12-23).
+- opens a stream only when something is to play and none is open on the default device, once. When none opens, or one fails before it has played, what is held and waiting is lost with its marks, a warning is logged, and the next thing said tries again. A device that returns plays only what is said from then on, and say-all stops where it was and stays stopped, both as in NVDA. That speech is lost is **Approved** (Dickson, 2026-12-23);
+- after a stream that failed as it played, opens another as soon as Windows names another default device, or 200 ms after, the longest NVDA waits before it looks. What was cut short goes on from where it stopped, where NVDA loses up to 400 ms, and a mark is told only once what is before it has been heard;
+- loses unpaused speech with a sound whose open fails, and a sound with speech, since both play through one stream; and keeps paused speech, whose resume tries again, where NVDA's player starts it as it finds the loss (`wasapi.cpp` 409 to 415, 448 to 458).
 
-**Pending**: the one second is Claude's choice (Claude, 2026-12-23), and goes when the device is handled as [the speech reducer's design](../design/speech-reducer.md) says, with one try, at most 100 ms after a stream fails as it plays, and what is held lost when it fails; and NVDA's fault not ported.
+**Pending**: these differences, of which the first words after a loss heard with no key first, and a pause that a loss does not end, are faults of NVDA's not ported. [The speech reducer's design](../design/speech-reducer.md), "The audio device", gives each with NVDA's lines.
 
 ### Settings dialog during a synthesizer switch
 

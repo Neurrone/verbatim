@@ -1,81 +1,75 @@
-//! The audio thread's recovery path, kept out of the loop's module: opening
-//! the device, a stream lost, no device to play on, sounds converted for a
-//! device that has just opened, and stopping at shutdown. The one place the
-//! device's [`State`] changes. Here the audio thread may log, convert and
-//! allocate, since it runs only when the device opens or fails.
+//! The audio thread's recovery path, kept out of the loop's module: a stream
+//! opened, lost, or not opened with what was held lost for it, and stopping at
+//! shutdown. Here the audio thread may allocate, since it runs only when a
+//! stream opens or fails.
 
-use std::sync::atomic::Ordering;
+use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
-use verbatim_log::{self as log, Category};
 use verbatim_model::UtteranceEnding;
 
-use super::records::Unplayable;
 use super::run::AudioLoop;
-use super::state::{Change, DeviceReport, State, Stream, Why};
-use super::store::{Kind, MARGIN_MS, SAMPLES};
+use super::state::{Change, DeviceReport, Stream};
+use super::store::Kind;
 use super::timed::Timed;
-use super::{PUBLISHED_ABSENT, pack_format, record_generation, source_capacity};
-use crate::{AudioDevice, AudioError, DeviceFormat, OPEN_RETRY, OpenError, OpenOn, Refusal};
+use crate::{AudioDevice, AudioError};
 
-/// Whether the mixer can play `format`: a source's capacity of it, with a
-/// device period's margin, fits the samples each source reserves.
-fn fits(format: DeviceFormat) -> bool {
-    let margin = u64::from(format.sample_rate.get())
-        .saturating_mul(u64::try_from(MARGIN_MS).unwrap_or(u64::MAX))
-        / 1_000;
-    source_capacity(format)
-        .saturating_add(margin)
-        .saturating_mul(u64::from(format.channels.get()))
-        <= u64::try_from(SAMPLES).unwrap_or(u64::MAX)
-}
+/// How long after a stream failed while it played another is opened, unless the
+/// default device changes first: NVDA's longest look, half its 400 ms buffer
+/// waited for before it asks the device again (`nvda/nvdaHelper/local/wasapi.cpp`,
+/// 409 to 415). Windows may tell of a lost device before it has named the next
+/// default, and a device reconfigured in place refuses a stream for some 60 ms.
+pub(crate) const REOPEN_WAIT: Duration = Duration::from_millis(200);
 
-/// Opens the device, on `on`.
-pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed, on: OpenOn) {
-    match device.open(on) {
-        Ok(format) if fits(format) => opened(audio, device, format, on),
-        Ok(format) => {
-            device.refuse(Refusal::Format);
-            absent(audio, device, Why::TooLarge(format));
+/// Opens a stream, for what is held now, letting go of an open one first, since
+/// the default device has changed. If none opens, all that wants to play is lost,
+/// and nothing opens another until something more is given.
+pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
+    if audio.stream.buffer().is_some() {
+        close(audio, device);
+        let why = "the default output device changed".to_owned();
+        changed(audio, device, Change::Closed(why));
+    }
+    match device.open() {
+        Ok(buffer) => opened(audio, device, buffer),
+        Err(error) => {
+            audio.stream = Stream::Closed;
+            changed(audio, device, Change::NotOpened(error.to_string()));
+            lose(audio, device);
         }
-        Err(error) => unopened(audio, device, error, on),
     }
     audio.end_pass();
 }
 
-/// Opens the device again as it asked, on `on`, an open stream let go first.
-pub(crate) fn reopen(audio: &mut AudioLoop, device: &mut Timed, on: OpenOn) {
-    if audio.state.playing().is_some() {
-        lose(audio, device, "the device asked to be reopened".to_owned());
-    }
-    open(audio, device, on);
-}
-
-/// The stream failed with `error`: another is opened at once, unless this one
-/// had played nothing and had been open for less than [`OPEN_RETRY`], which
-/// counts as an open that failed and waits for a notice or the retry as one
-/// does.
+/// The open stream failed with `error`. One that had not played was the one try.
+/// After one that was playing, another is opened once its wait is over
+/// ([`Stream::Reopening`]); after one that was not, which may have failed long
+/// before, as soon as something wants to play.
 pub(crate) fn failed(audio: &mut AudioLoop, device: &mut Timed, error: &AudioError) {
-    // Only an open stream is asked anything that can fail.
-    let State::Playing(stream) = audio.state else {
-        return;
-    };
-    let never_played = audio.queue.played == stream.from && stream.opened.elapsed() < OPEN_RETRY;
-    lose(audio, device, error.to_string());
-    if never_played {
-        device.refuse(Refusal::Stream);
-        let error = OpenError::Failed(format!("it failed before it had played: {error}"));
-        unopened(audio, device, error, stream.on);
-        audio.end_pass();
-    } else {
-        open(audio, device, OpenOn::Evidence);
+    let was = audio.stream;
+    let playing = audio.queue.device.running();
+    close(audio, device);
+    let why = error.to_string();
+    match was {
+        // Only an open stream is asked anything that can fail.
+        Stream::Closed | Stream::Reopening { .. } => {}
+        Stream::Fresh(_) => {
+            changed(audio, device, Change::Unplayed(why));
+            lose(audio, device);
+        }
+        Stream::Used(_) => {
+            if playing && let Some(due) = Instant::now().checked_add(REOPEN_WAIT) {
+                audio.stream = Stream::Reopening { due };
+            }
+            changed(audio, device, Change::Closed(why));
+        }
     }
+    audio.end_pass();
 }
 
-/// Lets go of the open stream, for `why`: what it had queued is discarded,
-/// every source rewound to what had played and what is due reported. The
-/// sources keep what they hold until the next open says what becomes of it.
-fn lose(audio: &mut AudioLoop, device: &mut Timed, why: String) {
+/// Lets go of the open stream: what it had queued is discarded, every source
+/// rewound to what had played and what is due reported.
+fn close(audio: &mut AudioLoop, device: &mut Timed) {
     let clocked = device.has_clock();
     device.stop();
     let queue = &mut audio.queue;
@@ -87,94 +81,44 @@ fn lose(audio: &mut AudioLoop, device: &mut Timed, why: String) {
         run.store.discarded(played, true);
     }
     audio.fire(clocked, Instant::now());
-    audio.state = State::Opening {
-        held: audio.state.held(),
-    };
-    changed(audio, device, Change::Opening(why));
+    audio.stream = Stream::Closed;
 }
 
-/// A stream opened in `format`: ready for it, the mix and the tap's pending
-/// frames have their room, and the format is published to the producers, each
-/// woken. The next pass has the sounds that waited converted ([`convert`]).
-fn opened(audio: &mut AudioLoop, device: &mut Timed, format: DeviceFormat, on: OpenOn) {
-    let samples = usize::try_from(format.buffer_frames.get())
+/// A stream opened with a buffer of `buffer` frames: the mix and the tap's
+/// pending frames have their room.
+fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32) {
+    let samples = usize::try_from(buffer.get())
         .unwrap_or(usize::MAX)
-        .saturating_mul(usize::from(format.channels.get()));
+        .saturating_mul(usize::from(audio.shared.format.channels.get()));
     audio.mix.clear();
     audio.mix.reserve(samples);
     audio.queue.keep_nothing_for_the_tap();
     audio.queue.tap_pending.reserve(samples);
-    let held = audio.state.held();
-    let same = held.is_some_and(|was| {
-        (was.sample_rate, was.channels) == (format.sample_rate, format.channels)
-    });
-    if !same {
-        if held.is_some() {
-            // The frames converted for the old format cannot play in this
-            // one, so every utterance not yet ended fails.
-            for run in &mut audio.sources {
-                run.store
-                    .end_all(|| Kind::Unplayable(Unplayable::FormatChanged));
+    audio.stream = Stream::Fresh(buffer);
+    changed(audio, device, Change::Opened(buffer));
+}
+
+/// All that the sources not paused hold is lost, and what stands in their lanes
+/// with it, or each would try an open of its own. The cuts and pauses made while
+/// the open ran are carried out first, as a pass does, so what a key has cut ends
+/// by the key and what is paused is kept. Each producer waiting for room is woken.
+fn lose(audio: &mut AudioLoop, device: &mut Timed) {
+    let mut queued = 0;
+    loop {
+        audio.drain(device, &mut queued);
+        audio.read_controls(device, &mut queued);
+        for run in &mut audio.sources {
+            if !run.store.paused {
+                run.store.end_all(|| Kind::Unplayable);
             }
         }
-        // Modular: records name only the generation's low bits. Raised too
-        // when no device had opened or none could play, so that frames
-        // converted before then, still in a lane, never play in this stream.
-        audio.generation = record_generation(audio.generation.wrapping_add(1));
-        for run in &mut audio.sources {
-            run.store.set_channels(usize::from(format.channels.get()));
+        audio.fire(false, Instant::now());
+        audio.publish_room();
+        // What there was no room for until all before it was lost.
+        if !audio.more_to_take() {
+            return;
         }
     }
-    audio.state = State::Playing(Stream {
-        format,
-        from: audio.queue.played,
-        opened: Instant::now(),
-        on,
-    });
-    // The buffer first: a producer that reads the format has it.
-    audio
-        .shared
-        .buffer_frames
-        .store(format.buffer_frames.get(), Ordering::Release);
-    audio
-        .shared
-        .format
-        .store(pack_format(audio.generation, format), Ordering::Release);
-    changed(audio, device, Change::Playing(format));
-    audio.fire(device.has_clock(), Instant::now());
-    tell_producers(audio);
-}
-
-/// An open failed with `error`. While the device was opening, and this was not
-/// yet the retry, what is held waits for that; else nothing can play.
-fn unopened(audio: &mut AudioLoop, device: &mut Timed, error: OpenError, on: OpenOn) {
-    match (error, &audio.state, on) {
-        (OpenError::NoDevice(error), _, _) => absent(audio, device, Why::NoDevice(error)),
-        (OpenError::Failed(error), State::Opening { .. }, OpenOn::Evidence) => {
-            device.report(DeviceReport::OpenFailed(error));
-        }
-        (OpenError::Failed(error), _, _) => absent(audio, device, Why::Failed(error)),
-    }
-}
-
-/// Nothing can play, for `why`: all that is held ends failed, now, so that
-/// none of it plays when a device opens later, and every producer waiting for
-/// the device or for room is woken to find so.
-fn absent(audio: &mut AudioLoop, device: &mut Timed, why: Why) {
-    if let State::Absent(was) = &audio.state
-        && *was == why
-    {
-        return;
-    }
-    audio.state = State::Absent(why.clone());
-    audio
-        .shared
-        .format
-        .store(PUBLISHED_ABSENT, Ordering::Release);
-    changed(audio, device, Change::Absent(why));
-    audio.fail_all();
-    audio.fire(false, Instant::now());
-    tell_producers(audio);
 }
 
 /// Has the delivery thread log `change`, and writes it to the recording.
@@ -183,35 +127,6 @@ fn changed(audio: &mut AudioLoop, device: &mut Timed, change: Change) {
         passes.device(Instant::now(), change.clone());
     }
     device.report(DeviceReport::Changed(change));
-}
-
-/// Tells each producer how many of its frames have been let go of, and wakes
-/// it, whatever it waits for.
-fn tell_producers(audio: &mut AudioLoop) {
-    for run in &mut audio.sources {
-        let released = run.store.take_release_count();
-        run.control.released.store(released, Ordering::Release);
-        run.control.room.set();
-    }
-}
-
-/// Converts the sounds asked for before a device had opened, for the open
-/// stream's format, each on the one thread that knows both; with no open
-/// stream they go on waiting.
-pub(crate) fn convert(audio: &mut AudioLoop) {
-    let Some(format) = audio.state.playing() else {
-        return;
-    };
-    let generation = audio.generation;
-    for run in &mut audio.sources {
-        for error in run.store.convert(format, generation) {
-            log::warning!(
-                Category::Audio,
-                %error,
-                "a sound that waited for the audio device cannot be converted to its format; it is not played"
-            );
-        }
-    }
 }
 
 /// Waits on the device, for at most `timeout`. A failed wait, which only an
@@ -260,40 +175,42 @@ pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::VecDeque;
-    use std::sync::{Arc, Mutex};
+    use std::num::{NonZeroU32, NonZeroU64};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-    use rtrb::RingBuffer;
+    use rtrb::{Consumer, RingBuffer};
+    use verbatim_model::{Origin, TraceId, UtteranceId};
 
     use super::super::builder::audio_loop;
+    use super::super::records::Outbound;
+    use super::super::run::Pass;
     use super::super::timed::REPORTS;
-    use super::super::{MixerBuilder, OUTBOUND};
+    use super::super::{MixerBuilder, OUTBOUND, SourceControl, SpeechLane};
     use super::*;
-    use crate::{DeviceEvents, SilentDevice, SilentWake};
+    use crate::{DeviceEvents, MIX, SilentDevice, SilentWake};
 
-    /// What a [`Flaky`] device's next opens come to that do not succeed, how
-    /// many it has made, and why its streams were let go of.
+    /// What a test sees and says of its device.
     #[derive(Default)]
-    struct Asked {
-        failures: VecDeque<OpenError>,
-        opens: u32,
-        refusals: Vec<Refusal>,
+    struct Told {
+        opens: AtomicU32,
+        /// The default device has changed since the last open.
+        changed: AtomicBool,
+        /// The next open fails.
+        refuses: AtomicBool,
     }
 
-    /// A silent device some of whose opens fail.
-    struct Flaky(SilentDevice, Arc<Mutex<Asked>>);
+    /// A silent device that counts its opens.
+    struct Counted(SilentDevice, Arc<Told>);
 
-    impl AudioDevice for Flaky {
-        fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
-            let mut asked = self.1.lock().unwrap();
-            asked.opens += 1;
-            match asked.failures.pop_front() {
-                Some(error) => Err(error),
-                None => self.0.open(on),
+    impl AudioDevice for Counted {
+        fn open(&mut self) -> Result<NonZeroU32, AudioError> {
+            self.1.opens.fetch_add(1, Ordering::SeqCst);
+            self.1.changed.store(false, Ordering::SeqCst);
+            if self.1.refuses.load(Ordering::SeqCst) {
+                return Err(AudioError::Device("none".to_owned()));
             }
-        }
-        fn refuse(&mut self, refusal: Refusal) {
-            self.1.lock().unwrap().refusals.push(refusal);
+            self.0.open()
         }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {
             self.0.queued_frames()
@@ -310,68 +227,178 @@ mod tests {
         fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
             self.0.wait(timeout)
         }
+        fn needs_reopen(&self) -> bool {
+            self.1.changed.load(Ordering::SeqCst)
+        }
     }
 
-    /// The open stream has been open for [`OPEN_RETRY`].
-    fn age(audio: &mut AudioLoop) {
-        let State::Playing(stream) = &mut audio.state else {
-            panic!("a stream is open: {:?}", audio.state);
-        };
-        stream.opened = Instant::now().checked_sub(OPEN_RETRY).unwrap();
+    /// An audio thread's state run by hand, with an utterance half written.
+    struct Bench {
+        audio: AudioLoop,
+        device: Timed,
+        told: Arc<Told>,
+        lane: SpeechLane,
+        control: SourceControl,
+        out: Consumer<Outbound>,
     }
 
-    /// A stream lost after it was open a while with nothing said is opened again
-    /// at once, and one whose first reopen then fails waits for the retry,
-    /// though the lost stream was itself opened by one. One that fails as soon as
-    /// it has opened is not.
+    const SPOKEN: UtteranceId = UtteranceId(1);
+
+    impl Bench {
+        /// One whose stream has been used.
+        fn new() -> Self {
+            let events = SilentWake::default();
+            let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, || {
+                Box::new(SilentDevice::new())
+            });
+            let source = builder.source(Arc::new(|_, _| {})).unwrap();
+            let mut lane = builder.speech_lane(source);
+            let control = builder.control(source);
+            let (out, ring) = RingBuffer::new(OUTBOUND);
+            let (reports, _) = RingBuffer::new(REPORTS);
+            let delivery = events.signal().unwrap();
+            let MixerBuilder {
+                shared, sources, ..
+            } = builder;
+            let audio = audio_loop(&shared, sources, out, &delivery, None);
+            let told = Arc::new(Told::default());
+            let counted = Box::new(Counted(SilentDevice::new(), Arc::clone(&told)));
+            let trace = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
+            lane.register(SPOKEN, trace, 0);
+            let samples = vec![1_000; 1_920];
+            assert!(lane.write(SPOKEN, MIX, &samples).is_continue());
+            Self {
+                audio,
+                device: Timed::new(counted, reports, delivery),
+                told,
+                lane,
+                control,
+                out: ring,
+            }
+        }
+
+        fn opens(&self) -> u32 {
+            self.told.opens.load(Ordering::SeqCst)
+        }
+
+        /// One pass, carried out: whether it opened a stream.
+        fn pass(&mut self) -> bool {
+            match self.audio.pass(&mut self.device) {
+                Pass::Open => {
+                    open(&mut self.audio, &mut self.device);
+                    true
+                }
+                Pass::Wait(_) => false,
+                Pass::Failed(_) | Pass::Shutdown => panic!("nothing fails here"),
+            }
+        }
+
+        /// The stream fails while it plays, with `due` this far off.
+        fn fail_as_it_plays(&mut self, due: Duration) {
+            assert!(self.pass(), "opened for the utterance");
+            assert!(!self.pass(), "it plays");
+            self.audio.stream = self.audio.stream.used();
+            let error = AudioError::Device("unplugged".to_owned());
+            failed(&mut self.audio, &mut self.device, &error);
+            assert!(matches!(self.audio.stream, Stream::Reopening { .. }));
+            let due = Instant::now().checked_add(due).unwrap();
+            self.audio.stream = Stream::Reopening { due };
+        }
+    }
+
+    /// Longer than any test runs.
+    const FAR: Duration = Duration::from_hours(1);
+
+    /// Records and a pause wake the thread while it waits to open again, and open
+    /// nothing; the wait ends by `due`.
     #[test]
-    fn an_idle_stream_that_is_lost_is_opened_again_at_once() {
-        let events = SilentWake::default();
-        let make = || -> Box<dyn AudioDevice> { Box::new(SilentDevice::new()) };
-        let builder = MixerBuilder::new(Box::new(events.clone()), make);
-        let (out, _ring) = RingBuffer::new(OUTBOUND);
-        let (reports, _reported) = RingBuffer::new(REPORTS);
-        let delivery = events.signal().unwrap();
-        let mut audio = audio_loop(&builder.shared, Vec::new(), out, &delivery, None);
-        let asked = Arc::new(Mutex::new(Asked::default()));
-        let flaky = Box::new(Flaky(SilentDevice::new(), Arc::clone(&asked)));
-        let mut device = Timed::new(flaky, reports, delivery);
-        let lost = AudioError::Device("invalidated".to_owned());
-        let fail_next = || {
-            let error = OpenError::Failed("still reconfiguring".to_owned());
-            asked.lock().unwrap().failures.push_back(error);
+    fn no_other_wake_opens_a_stream_that_is_to_be_opened_again() {
+        let mut bench = Bench::new();
+        bench.fail_as_it_plays(FAR);
+        assert!(bench.lane.write(SPOKEN, MIX, &[1_000; 96]).is_continue());
+        for _ in 0..3 {
+            let Pass::Wait(limit) = bench.audio.pass(&mut bench.device) else {
+                panic!("a wake that is neither opened a stream");
+            };
+            assert!(
+                limit <= FAR && limit > FAR / 2,
+                "it waits until due: {limit:?}"
+            );
+        }
+        assert_eq!(bench.opens(), 1);
+    }
+
+    /// The default device's change opens it before `due`, once.
+    #[test]
+    fn the_defaults_change_opens_it_again_before_it_is_due() {
+        let mut bench = Bench::new();
+        bench.fail_as_it_plays(FAR);
+        assert!(!bench.pass());
+        bench.told.changed.store(true, Ordering::SeqCst);
+        assert!(bench.pass());
+        assert!(matches!(bench.audio.stream, Stream::Fresh(_)));
+        assert!(!bench.pass());
+        assert_eq!(bench.opens(), 2);
+    }
+
+    /// It is opened once `due` is reached, though nothing changed.
+    #[test]
+    fn it_is_opened_again_once_it_is_due_with_no_change() {
+        let mut bench = Bench::new();
+        bench.fail_as_it_plays(Duration::ZERO);
+        assert!(bench.pass());
+        assert!(!bench.pass());
+        assert_eq!(bench.opens(), 2);
+    }
+
+    /// A cut while it waits leaves nothing to open for, and so does a pause, after
+    /// which the resume opens at once.
+    #[test]
+    fn a_cut_or_a_pause_while_it_waits_leaves_nothing_to_open_for() {
+        let mut bench = Bench::new();
+        bench.fail_as_it_plays(FAR);
+        bench.control.pause(true);
+        assert!(!bench.pass());
+        assert_eq!(bench.audio.stream, Stream::Closed);
+        bench.control.pause(false);
+        assert!(bench.pass());
+
+        bench.audio.stream = Stream::Reopening {
+            due: Instant::now(),
         };
+        bench.control.cancel();
+        assert!(!bench.pass());
+        assert_eq!(bench.audio.stream, Stream::Closed);
+        assert_eq!(bench.opens(), 2);
+    }
 
-        open(&mut audio, &mut device, OpenOn::Evidence);
-        age(&mut audio);
-        failed(&mut audio, &mut device, &lost);
-        assert!(audio.state.playing().is_some(), "{:?}", audio.state);
-        assert_eq!(asked.lock().unwrap().opens, 2);
-
-        // The format changes twice, with nothing said between.
-        fail_next();
-        reopen(&mut audio, &mut device, OpenOn::Evidence);
-        open(&mut audio, &mut device, OpenOn::Retry);
-        assert_eq!(asked.lock().unwrap().opens, 4);
-        age(&mut audio);
-        fail_next();
-        failed(&mut audio, &mut device, &lost);
+    /// A cut made while an open that fails runs ends the speech, not the failure.
+    #[test]
+    fn a_cut_made_while_an_open_fails_ends_what_it_cut() {
+        let mut bench = Bench::new();
+        bench.told.refuses.store(true, Ordering::SeqCst);
+        assert!(matches!(bench.audio.pass(&mut bench.device), Pass::Open));
+        bench.control.cancel();
+        open(&mut bench.audio, &mut bench.device);
+        let mut ends = Vec::new();
+        while let Ok(sent) = bench.out.pop() {
+            match sent {
+                Outbound::Event { event, .. } => ends.push(event),
+                Outbound::Unplayable { .. } => panic!("the key ended it"),
+                Outbound::Underrun(_) | Outbound::Sound(_) | Outbound::Reason(_) => {}
+            }
+        }
         assert!(
-            matches!(audio.state, State::Opening { held: Some(_) }),
-            "{:?}",
-            audio.state
+            matches!(
+                ends[..],
+                [crate::PlaybackEvent::Ended {
+                    ending: UtteranceEnding::Cancelled,
+                    ..
+                }]
+            ),
+            "{ends:?}"
         );
-        assert_eq!(asked.lock().unwrap().opens, 5);
-        assert_eq!(asked.lock().unwrap().refusals, []);
-
-        open(&mut audio, &mut device, OpenOn::Retry);
-        failed(&mut audio, &mut device, &lost);
-        assert!(
-            matches!(audio.state, State::Absent(Why::Failed(_))),
-            "{:?}",
-            audio.state
-        );
-        let asked = asked.lock().unwrap();
-        assert_eq!((asked.opens, &*asked.refusals), (6, &[Refusal::Stream][..]));
+        assert!(!bench.pass());
+        assert_eq!(bench.opens(), 1);
     }
 }
