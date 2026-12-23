@@ -52,7 +52,7 @@ pub(super) struct Attempt {
 }
 
 /// The synthesizer that runs, with the values its next host is given: those
-/// its host last told, less any that a host was lost at as it started again.
+/// its host last told, less each that a host was lost at as it started again.
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Running {
     synthesizer: SynthId,
@@ -353,6 +353,18 @@ impl State {
     }
 }
 
+/// Takes `dropped` out of the `values` that the next start of `synthesizer`
+/// gives, and logs which they are.
+fn leave_out(synthesizer: &SynthId, values: &mut Values, dropped: &[SettingId]) {
+    log::warning!(
+        Category::Synthesizers,
+        synth = %synthesizer,
+        ?dropped,
+        "the synthesizer's next start goes without these settings"
+    );
+    values.retain(|(id, _)| !dropped.contains(id));
+}
+
 impl Step<'_> {
     /// Starts the first of `synthesizers` that can. Core asks once.
     pub(super) fn apply(&mut self, request: RequestNumber, synthesizers: Vec<Wanted>) {
@@ -545,10 +557,18 @@ impl Step<'_> {
             Synth::Running(mut running) => {
                 let host = std::mem::replace(&mut running.host, Host::Gone);
                 if let Host::Restarting { link, .. } = host {
+                    // One lost was at the first it had not answered, and the
+                    // next goes without that. One too slow is no setting's
+                    // fault: the next is given them all again.
+                    if let (LetGo::Lost, Some(at)) = (how, link.unanswered().first()) {
+                        self.unstarted(&running.synthesizer, Some(at), why);
+                        leave_out(
+                            &running.synthesizer,
+                            &mut running.values,
+                            std::slice::from_ref(at),
+                        );
+                    }
                     self.let_go(&link, how);
-                    // As at a start: the next goes without them.
-                    let unanswered = link.unanswered();
-                    running.values.retain(|(id, _)| !unanswered.contains(id));
                 }
                 self.state.synth = Synth::Running(running);
                 // What it was started for ends, and the next utterance tries
@@ -565,9 +585,30 @@ impl Step<'_> {
         }
     }
 
-    /// Gives up the synthesizer tried for the next. The last left, lost at a
-    /// setting, is started again without that one and those after it: speech
-    /// with default settings is better than none.
+    /// Logs a start of `synthesizer` that failed for `why`, `at` a setting or
+    /// before any, and tells the plane.
+    fn unstarted(&mut self, synthesizer: &SynthId, at: Option<&SettingId>, why: &str) -> Unstarted {
+        let step = match at {
+            Some(setting) => format!("applying the saved setting {setting}"),
+            None => "starting".to_owned(),
+        };
+        let unstarted = Unstarted {
+            synthesizer: synthesizer.clone(),
+            step,
+            why: why.to_owned(),
+        };
+        log::warning!(
+            Category::Synthesizers,
+            ?unstarted,
+            "a synthesizer's start failed"
+        );
+        self.give(Effect::Plane(ToPlane::Unstarted(unstarted.clone())));
+        unstarted
+    }
+
+    /// Gives up the synthesizer tried for the next. The last left, lost or
+    /// too slow at a setting, is started again without that one and those after
+    /// it: speech with default settings is better than none.
     fn give_up(&mut self, attempt: Attempt, why: &str, how: LetGo) {
         let Attempt {
             request,
@@ -578,27 +619,12 @@ impl Step<'_> {
             link,
         } = attempt;
         let unanswered = link.unanswered();
-        let step = match unanswered.first() {
-            Some(setting) => format!("applying the saved setting {setting}"),
-            None => "starting".to_owned(),
-        };
-        let unstarted = Unstarted {
-            synthesizer: trying.synthesizer.clone(),
-            step,
-            why: why.to_owned(),
-        };
-        log::warning!(
-            Category::Synthesizers,
-            ?unstarted,
-            "a synthesizer's start failed"
-        );
-        self.give(Effect::Plane(ToPlane::Unstarted(unstarted.clone())));
-        tried.push(unstarted);
+        tried.push(self.unstarted(&trying.synthesizer, unanswered.first(), why));
         self.let_go(&link, how);
         if !left.is_empty() || unanswered.is_empty() {
             return self.try_next(request, left, tried, due);
         }
-        trying.settings.retain(|(id, _)| !unanswered.contains(id));
+        leave_out(&trying.synthesizer, &mut trying.settings, &unanswered);
         self.try_next(request, VecDeque::from([trying]), tried, due);
     }
 
@@ -854,6 +880,8 @@ impl Step<'_> {
         let HostDescription { settings, values } = description;
         log::info!(Category::Synthesizers, synth = %synthesizer, "synthesizer started");
         if let Some(request) = request {
+            // The plane first: a client may ask it once Core is ready.
+            self.give(Effect::Plane(ToPlane::Synthesizer(synthesizer.clone())));
             self.give(Effect::Core(ToCore::SpeechApplied {
                 request,
                 running: RunningSynth {
@@ -862,7 +890,6 @@ impl Step<'_> {
                     values: values.clone(),
                 },
             }));
-            self.give(Effect::Plane(ToPlane::Synthesizer(synthesizer.clone())));
         }
         self.state.synth = Synth::Running(Running {
             synthesizer,

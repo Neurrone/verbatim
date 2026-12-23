@@ -288,13 +288,14 @@ impl Step<'_> {
         }
         on.utterance.started = Started::Yes;
         let (utterance, trace) = (on.utterance.id(), on.utterance.trace());
+        // The record the start finishes goes ahead of it, as at an end.
+        let latency = self.state.latency.started(utterance, clocked, at);
+        self.finish_latency(latency);
         self.give(Effect::Plane(ToPlane::Started {
             utterance,
             trace,
             at,
         }));
-        let latency = self.state.latency.started(utterance, clocked, at);
-        self.finish_latency(latency);
     }
 
     /// The part `generation` played to its end: its utterance ends if it was

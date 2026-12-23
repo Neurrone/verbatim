@@ -102,7 +102,8 @@ fn line(lines: &[Line]) -> Option<(&str, Option<TraceId>)> {
 const LINE: &str = "11.6 ms for \"Voice combo box\": 8.9 ms to speech and 2.7 ms to sound, not counting 0.1 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.0 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0.";
 
 /// With no device clock, the line is written as the device takes the first
-/// frame, on its trace, and the record given to the plane, once.
+/// frame, on its trace, and the record given to the plane, once and ahead of
+/// the start that finished it.
 #[test]
 fn the_line_is_written_as_the_device_takes_the_first_frame() {
     let mut bench = waiting();
@@ -110,6 +111,15 @@ fn the_line_is_written_as_the_device_takes_the_first_frame() {
     say(&mut bench, 1, key_path(17), SeenKey::NoneYet);
     let (effects, lines) = verbatim_test_log::logged(|| speaks(&mut bench, 1, None, false));
     assert_eq!(line(&lines), Some((LINE, Some(trace(17)))));
+    let plane = effects.iter().filter_map(|effect| match effect {
+        Effect::Plane(plane) => Some(plane),
+        _ => None,
+    });
+    let plane: Vec<_> = plane.collect();
+    assert!(
+        matches!(plane[..], [ToPlane::Latency(_), ToPlane::Started { .. }]),
+        "{plane:?}"
+    );
     let record = record(&effects).expect("a record");
     let moments = [
         record.began_at,

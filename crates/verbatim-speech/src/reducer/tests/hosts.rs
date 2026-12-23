@@ -27,6 +27,26 @@ fn tried(effects: &[Effect]) -> Option<Vec<(String, String)>> {
     })
 }
 
+/// The settings a host is given in `effects`.
+fn given(effects: &[Effect]) -> Values {
+    let given = effects.iter().filter_map(|effect| match effect {
+        Effect::Host(_, ToHost::SetSetting { id, value }) => Some((id.clone(), value.clone())),
+        _ => None,
+    });
+    given.collect()
+}
+
+/// The step of each start the plane is told failed, with its synthesizer.
+fn unstarted(effects: &[Effect]) -> Vec<(String, String)> {
+    let told = effects.iter().filter_map(|effect| match effect {
+        Effect::Plane(ToPlane::Unstarted(one)) => {
+            Some((one.synthesizer.0.clone(), one.step.clone()))
+        }
+        _ => None,
+    });
+    told.collect()
+}
+
 /// Each saved setting is given in the host's order before the first part; a
 /// value refused, by its range or by the host, is told and the host's own
 /// kept, and what moves with a value is taken from its answer.
@@ -70,6 +90,13 @@ fn a_start_gives_the_saved_settings_and_answers_with_what_runs() {
     assert_eq!(refused(&effects), ["rate"]);
     let runs = values(&[("rate", 55), ("pitch", 45)]);
     assert_eq!(running(&effects), Some(("espeak".to_owned(), runs)));
+    // Whoever hears from Core that speech is ready can ask the plane which
+    // synthesizer runs.
+    let named = Effect::Plane(ToPlane::Synthesizer(SynthId::new("espeak")));
+    let named = effects.iter().position(|effect| *effect == named);
+    let core = |effect: &Effect| matches!(effect, Effect::Core(ToCore::SpeechApplied { .. }));
+    let core = effects.iter().position(core);
+    assert!(named.is_some() && named < core, "{effects:?}");
     assert_eq!(words(&effects), said(0, "early"));
 }
 
@@ -251,6 +278,71 @@ fn a_host_lost_at_a_setting_as_it_starts_again_is_not_given_it_twice() {
     });
     assert_eq!(set.collect::<Vec<_>>(), ["rate"]);
     assert_eq!(words(&bench.read(4, rate())), said(0, "two"));
+}
+
+/// The machine is busy, and a start's time passes with no setting answered:
+/// the next start is given every value again.
+#[test]
+fn a_host_too_slow_to_start_again_costs_no_setting() {
+    let mut bench = Bench::new();
+    bench.device(DeviceState::Playing(opened(1)));
+    let ran = [("rate", 70), ("pitch", 40)];
+    bench.apply(vec![wanted("espeak", &ran)]);
+    bench.up(1);
+    bench.lost(1);
+    bench.say(1, "one");
+    bench.item(ToSpeech::Launched(HostNumber(2)));
+    assert_eq!(given(&bench.read(2, vec![ready()])), values(&ran));
+    let began = bench.now;
+    // The first host's exit is overdue before the start is.
+    bench.timer();
+    let effects = bench.timer();
+    assert_eq!(bench.now, Time(began.0 + 7 * SECOND));
+    assert_eq!(bench.ends(), [(1, false)]);
+    assert_eq!(unstarted(&effects), []);
+    assert_eq!(to_hosts(&bench.say(2, "two")), [launch(3, "espeak")]);
+    bench.item(ToSpeech::Launched(HostNumber(3)));
+    assert_eq!(given(&bench.read(3, vec![ready()])), values(&ran));
+}
+
+/// An engine that dies at every setting costs one setting and one utterance a
+/// start, each setting named, until it runs with its own values.
+#[test]
+fn a_host_that_dies_at_every_setting_runs_once_none_is_left() {
+    let mut bench = Bench::new();
+    bench.device(DeviceState::Playing(opened(1)));
+    bench.apply(vec![wanted("espeak", &[("rate", 70), ("pitch", 40)])]);
+    bench.up(1);
+    bench.lost(1);
+    for (id, words) in [(1, "one"), (2, "two"), (3, "three")] {
+        bench.say(id, words);
+    }
+    let left: [(&str, &[(&str, i32)]); 2] = [
+        ("rate", &[("rate", 70), ("pitch", 40)]),
+        ("pitch", &[("pitch", 40)]),
+    ];
+    for (host, (setting, left)) in (2..).zip(left) {
+        bench.item(ToSpeech::Launched(HostNumber(host)));
+        assert_eq!(given(&bench.read(host, vec![ready()])), values(left));
+        let (effects, lines) = verbatim_test_log::logged(|| bench.lost(host));
+        assert_eq!(bench.ends(), [(host - 1, false)]);
+        let step = format!("applying the saved setting {setting}");
+        assert_eq!(unstarted(&effects), [("espeak".to_owned(), step)]);
+        let left_out = lines.iter().find(|line| {
+            line.kind == verbatim_log::LineKind::Warning && line.message.contains("goes without")
+        });
+        let left_out = left_out.expect("what is dropped is logged");
+        let mut fields = left_out.fields.iter();
+        assert!(
+            fields.any(|(_, value)| value.contains(setting)),
+            "{left_out:?}"
+        );
+        assert_eq!(to_hosts(&effects)[1], launch(host + 1, "espeak"));
+    }
+    bench.item(ToSpeech::Launched(HostNumber(4)));
+    let effects = bench.read(4, vec![ready()]);
+    assert_eq!(given(&effects), []);
+    assert_eq!(words(&effects), said(0, "three"));
 }
 
 /// An idle host that dies is started again when there is something for it,

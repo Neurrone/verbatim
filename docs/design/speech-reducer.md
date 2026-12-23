@@ -138,12 +138,14 @@ The lane never answers the reducer and never makes it wait. What the audio threa
 
 ## The synthesizer's hosts
 
-- **A start** tries the list in order: `Launch`, then `Ready`, then every setting's `SettingApplied`. All but the last share `SYNTHS_START_LIMIT`, counted from the first one's start, and the last has `LAST_SYNTH_START_LIMIT`, counted from its own, as today (`start_first_available`). A setting refused is logged and the host's own value stays. A host lost at a setting is given up for the next; the last one is started again without that setting and those after it, with `LAST_SYNTH_START_LIMIT` anew. Each such start gives at least one setting fewer, so they come to an end.
+- **A start** tries the list in order: `Launch`, then `Ready`, then every setting's `SettingApplied`. All but the last share `SYNTHS_START_LIMIT`, counted from the first one's start, and the last has `LAST_SYNTH_START_LIMIT`, counted from its own, as today (`start_first_available`). A setting refused is logged and the host's own value stays. A host lost or too slow at a setting is given up for the next; the last one is started again without that setting and those after it, as the old start kept it, with `LAST_SYNTH_START_LIMIT` anew. Each such start gives at least one setting fewer, so they come to an end.
 - **One given up for time** goes to `ending` as `Finishing`: its `Ready` closes its pipe. After 60 seconds it is ended (Claude, 2026-12-23).
 - **None left**: `NoSpeech(tried)`.
 - **An exit told before its pipe's end** is kept as `Ending::Exited`: what the host had sent is still read, and at the pipe's end no exit is waited for.
 - **A running host ends** when its read ends, a write fails, a frame is malformed or out of turn, or it is hung. The part it owed is dropped from there on and handed back. What it had already sent whole plays on, so nothing heard is said twice.
-- **It is started again** when `hand_on` next has something for it, as today, with the values it ran. The start has `LAST_SYNTH_START_LIMIT` in all (Claude, 2026-12-23) and answers no request. If it fails or passes its limit, the utterance it was started for ends as failed, and the next one tries again, without the setting the host was lost at and those after it; no other synthesizer is tried. An utterance outlives one host's end: at a second while its part is owed, it ends as failed.
+- **It is started again** when `hand_on` next has something for it, as today, with the values it ran. The start has `LAST_SYNTH_START_LIMIT` in all (Claude, 2026-12-23) and answers no request. If it fails or passes its limit, the utterance it was started for ends as failed, and the next one tries again; no other synthesizer is tried. An utterance outlives one host's end: at a second while its part is owed, it ends as failed.
+- **What a restart costs the settings** (Claude, 2026-12-23). One that passes its limit costs none, since a busy machine is no fault of a setting: the next start gives every value again. One whose host is lost with settings unanswered costs the first of them, which is what the host was at, and no other. So an engine that dies at every setting ends one utterance for each, and then runs with its own values.
+- **What a start drops is named**: a warning lists the settings, and the plane is told `Unstarted`, whose step names the setting the host was at.
 - **Hung** means that `HANG_TIMEOUT` (10 seconds) has passed since the later of the issue of the read in flight and the time the host first owed something. While the reducer holds back its next read, no clock runs.
 - **Closing.** On `ClosePipe` the reducer's shell closes its writer, cancels the read in flight (`PortReader::cancel`) and keeps the reader until that read's completion has come (`settle`), when it drops both ends. Core's shell starts the wait for the exit, which comes as `Exited`; not within a second, `EndChild`.
 - **In Core's shell** a host is a second kind of child in its table: launched on a launch thread like a reader's (`launch.rs`), its pipe's ends handed to the reducer, its exit waited for and its code read as a reader's is. It is no `Peer` of Core's reducer.
@@ -324,7 +326,9 @@ Invalid values the types still hold:
 | One `Ended` for each utterance | `UtteranceEnd`, consumed |
 | A part is registered before its `Speak` | `hand_on` alone mints a generation |
 | Settings before the first `Speak` | only the last `SettingApplied` makes a host `Up`, and `hand_on` takes one |
-| What is let go is dropped before anything new plays | the controls are stored before the new parts are pushed, and read before the records |
+| What is let go is dropped before anything new plays | in a step no control follows a part's registering or its `Speak`: `hand_on` runs last; the pass reads the controls before the records |
+| The plane has the synthesizer's name before Core has `SpeechApplied`, and an utterance's end before Core has it | the order of the step's effects |
+| A latency record before the frame of the event that finished it | the order of the step's effects, at a start and at an end |
 | Nothing stopped plays as a pause ends | the lowest live generation is stored before the pause and read after it |
 | A range is replaced only when its generations are below the lowest live one, or inside the new range | the drop's one function; the range is stored after the lowest and read before it |
 | `Device(Playing)` before any record of the new epoch | the reducer converts to an epoch only once it has taken it |
@@ -361,7 +365,9 @@ Invalid values the types still hold:
 | Failure | Becomes |
 |---|---|
 | A launch fails, or none by its due | `LaunchFailed`, or the timer: the next synthesizer; at a restart, the utterance's end |
-| `Unavailable`, or a host lost at a setting | the next synthesizer; at a restart, the utterance's end |
+| `Unavailable` | the next synthesizer; at a restart, the utterance's end |
+| A host lost at a setting | the next synthesizer, or the last again without that setting and those after it; at a restart, the utterance's end, and the next start without that setting alone |
+| A start too slow at a setting | the same at the first start; at a restart, the utterance's end, and the next start with every setting |
 | `Failed(generation)` | that utterance's `Ended`; a warning |
 | The pipe ends or fails; a malformed frame; a hang | the host's end: its owed part handed back, once |
 | No device, or one refused | `Device(Absent)`: every utterance's `Ended`, as failed |
@@ -397,8 +403,8 @@ The uses were found by grep over `crates/` and `xtask/`. "A case" is a unit test
 | `a_synth_that_cannot_place_marks_gets_the_sequence_split_and_marks_stay_exact`; the split at marks and pitch | gone with the capture synthesizer, the only one that cannot |
 | `SynthDriver` in Core's process, `verbatim-synth-capture` | gone; `SynthDriver` stays, for the hosts. Silent test audio still registers the capture synthesizer. No guardian's test speaks through it any more: those that copy Verbatim (`crates/verbatim-guardian/tests/guardian/copies.rs`) copy the host and eSpeak NG's data too |
 | `crates/verbatim-speech/tests/sounds.rs`, all on the capture synthesizer | `a_sound_plays_at_its_place_between_the_words_and_the_synth_never_sees_it`: a case, the host given a mark in its place; `an_event_without_a_sound_to_play_is_spoken_instead` and `an_events_sound_plays_at_the_volume_of_its_line`: tests of Core's shell and the lane; the two of waiting for an event and `an_events_sound_the_mixer_refuses_is_told_and_not_waited_for`: tests of the exit's channel, with an earlier sound's end among them |
-| `HostedSynth`, the whole crate `verbatim-synth-hosted` | host links in the reducer, pipes in its shell. The cases of `hosting.rs` and `protocol.rs` that decide become the reducer's; those of a real host run against the shell's link. One changes: an utterance partly heard as its host dies is said again from its last place, where today it fails |
-| `start_first_available` and its four tests in `manager/synth.rs`; `startup_falls_back_in_registration_order_when_the_configured_synth_cannot_start` | cases; the order is Core's list |
+| `HostedSynth`, the whole crate `verbatim-synth-hosted` | host links in the reducer, pipes in its shell. The cases of `hosting.rs` and `protocol.rs` that decide become the reducer's; those of a real host run against the shell's link. Two things change: an utterance partly heard as its host dies is said again from its last place, where today it fails; and a restart lost at a setting costs that setting, where today every value is kept for the next host, which an engine that dies at one would never survive. One too slow keeps them all, as today |
+| `start_first_available` and its four tests in `manager/synth.rs`; `startup_falls_back_in_registration_order_when_the_configured_synth_cannot_start` | cases; the order is Core's list. `the_last_synthesizer_lost_at_a_saved_setting_is_kept` pins that the first start goes on without the settings after the one lost at too, so that rule stays apart from a restart's |
 | `a_refused_saved_setting_keeps_the_synths_value_and_the_others_apply` | a case |
 | `values_a_driver_changes_by_itself_reach_the_mirror_and_are_saved` | gone with the mirror. That the driver answers with its new host's own value stays `a_value_a_new_host_refuses_is_answered_as_the_new_hosts_own`, and becomes a case: `SettingApplied`'s values replace those kept. Saving is the second part's |
 | `the_active_synthesizer_is_named_as_the_registry_names_it` | the phrase's test, of two ids |
@@ -451,6 +457,7 @@ Not built now, since Core sends `ApplySpeech` once: `SetSpeechSetting`, a second
 - **Another synthesizer while one runs** stops all speech, as NVDA's profile switch does (`nvda/source/synthDriverHandler.py` 592 to 599), and starts beside the old one, which is closed at the new one's last `SettingApplied`. If none in the list starts, the running one stays and `SpeechApplied` holds the failure. A synthesizer the user picks is a list of one.
 - **A second request** replaces one not yet applied, which is answered as replaced.
 - **The same synthesizer with other values** gets a `SetSetting` for each that differs, applied from the next `Speak`, as `loadSettings(onlyChanged=True)`; the answer goes after the last.
+- **Saving** must not save a value a start dropped, at the first start or a restart: `Running.values` then holds the synthesizer's own value for that setting, which is not the user's.
 - **`Now` and `Next`**, for the notifications, add queues in front of this one and use the same drop.
 
 ## Limits

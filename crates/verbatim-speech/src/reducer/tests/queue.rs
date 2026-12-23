@@ -293,6 +293,51 @@ fn a_failed_synthesis_ends_its_utterance_and_speech_carries_on() {
     assert_eq!(bench.ends(), [(1, true), (3, true)]);
 }
 
+/// Audio and the failure of its part come in one read, with the range in
+/// force below what is held: the audio has gone before the part is dropped,
+/// and what waits is handed on after.
+#[test]
+fn a_part_that_fails_in_the_read_that_brought_its_audio_is_dropped_after_it() {
+    let mut bench = Bench::speaking();
+    for (id, words) in [(1, "title"), (2, "stale")] {
+        bench.say(id, words);
+    }
+    bench.synthesized(1, 0);
+    bench.synthesized(1, 1);
+    assert_eq!(controls(&bench.stale(&[2])), [dropped(1..2)]);
+    for (id, words) in [(3, "valid"), (4, "fails"), (5, "waits")] {
+        bench.say(id, words);
+    }
+    bench.synthesized(1, 2);
+    bench.finished(0);
+    let failed = FromHost::Failed(part(3), "no voice".to_owned());
+    let effects = bench.read(1, vec![pcm(3, 100, 0), failed]);
+    let order = effects.iter().filter(|effect| {
+        matches!(
+            effect,
+            Effect::Control(_) | Effect::Lane(Record::Frames { .. } | Record::Register { .. })
+        )
+    });
+    let frames = Record::Frames {
+        generation: part(3),
+        message: 0,
+        skip: 0,
+    };
+    let register = Record::Register {
+        generation: part(4),
+        epoch: Epoch(1),
+    };
+    let expected = [
+        Effect::Lane(frames),
+        Effect::Control(lowest(2)),
+        Effect::Control(dropped(3..4)),
+        Effect::Lane(register),
+    ];
+    assert_eq!(order.cloned().collect::<Vec<_>>(), expected);
+    assert_eq!(words(&effects), said(4, "waits"));
+    assert_eq!(bench.ends(), [(2, false), (1, true), (4, false)]);
+}
+
 /// At most 32 parts are handed on.
 #[test]
 fn no_more_parts_are_handed_on_than_the_mixer_tracks() {
