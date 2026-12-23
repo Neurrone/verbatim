@@ -11,6 +11,7 @@ use verbatim_core_rewrite::{
     KeySpeech, LaunchTicket, Path, Peer, Press, Reducer, Reply, StartWindow, ToChild, WindowRead,
     sim,
 };
+use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
@@ -370,6 +371,7 @@ impl Outside for Commits {
     type Process = ();
     type Acts = Acts;
     type Copying = ();
+    type Judged = ();
     type Exited = ExitAsked;
 
     fn stepped(&mut self) {}
@@ -378,7 +380,7 @@ impl Outside for Commits {
         self.publisher.published()
     }
 
-    fn publish(&mut self, view: Option<HookForeground>) {
+    fn publish(&mut self, view: Option<HookForeground>, _: Acted) {
         self.publisher.set(view);
     }
 
@@ -429,7 +431,7 @@ impl Outside for Commits {
 
     fn ended(&mut self, _: PeerGeneration, _: Pid, _: ExitRead) {}
 
-    fn watch(&mut self, _: ProcessRun, _: &impl Hands) {}
+    fn watch(&mut self, _: ProcessRun, _: Acted, _: &impl Hands) {}
 
     fn unwatch(&mut self, _: ProcessRun) {}
 
@@ -437,7 +439,7 @@ impl Outside for Commits {
         Ok(())
     }
 
-    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind) {
+    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind, _: Acted) {
         let pid = Pid::of::<1000>();
         let launched = Item::Launched(
             ticket,
@@ -464,7 +466,7 @@ impl Outside for Commits {
         Ok(())
     }
 
-    fn end_child(&mut self, _: PeerGeneration, _: EndWhy) {}
+    fn end_child(&mut self, _: PeerGeneration, _: EndWhy, _: Acted) {}
 
     fn renderer(&mut self) -> &mut Renderer {
         &mut self.renderer
@@ -480,7 +482,7 @@ impl Outside for Commits {
 
     fn play(&mut self, _: EventSound) {}
 
-    fn stop_keys(&mut self) {}
+    fn stop_keys(&mut self, _: Acted) {}
 
     fn lost(&mut self, _: Lost) -> Result<Lost, ExitAsked> {
         panic!("no thread is lost")
@@ -512,7 +514,9 @@ impl Outside for Commits {
         panic!("no recording is asked for: {request:?}")
     }
 
-    fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) {}
+    fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) -> ((), ()) {
+        ((), ())
+    }
 
     fn record_sound(&mut self, _: &Utf16) {}
 

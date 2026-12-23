@@ -38,9 +38,12 @@ pub enum Route {
     CoreToLauncher,
     /// Core's end of a child's process, which no thread takes.
     CoreEndsChild,
-    /// The view Core gives the keyboard hook, which no line takes: the hook
-    /// reads the newest at each key, and the key's line holds it.
+    /// The view Core gives the keyboard hook, or its stop, which no line takes:
+    /// the hook reads the newest view at each key, and the key's line holds it.
     CoreToHook,
+    /// A program whose exit Core has watched for, which no line takes: the exit is
+    /// an item of Core's inbox.
+    CoreWatches,
     /// What Core, the hook and the audio pass give the speech queue.
     ToSpeech,
     /// An event Core reports, with the sound played for it, which no line takes.
@@ -83,6 +86,7 @@ impl Route {
             | Self::CoreToLauncher
             | Self::CoreEndsChild
             | Self::CoreToHook
+            | Self::CoreWatches
             | Self::ToSpeech
             | Self::CoreSound
             | Self::RootToWorker(_)

@@ -1,6 +1,6 @@
 //! What Core's thread has done outside its own thread that no other line of
-//! its log holds: a launch asked, a child's process ended and the view the
-//! keyboard hook has. Each is written as a hand-off, in a `send` line of the
+//! its log holds: a launch asked, a child's process ended, a program watched, the
+//! view the keyboard hook has and its stop. Each is written as a hand-off, in a `send` line of the
 //! turn that does it, just before it is done, so that the replay holds the one
 //! its own Core makes against it: one that differs, is extra or is missing is
 //! listed. No thread takes one, so no `take` names its line. An event reported
@@ -9,8 +9,8 @@
 
 use verbatim_core_rewrite::ChildKind;
 use verbatim_model::HookForeground;
-use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::EndWhy;
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{HandOff, Hands};
 
@@ -35,22 +35,34 @@ pub enum Act {
     },
     /// The keyboard hook is given this view, another than it had.
     HookView(Option<HookForeground>),
+    /// The keyboard hook is to stop, so that a key pressed as Core quits reaches
+    /// the application.
+    StopKeys,
+    /// The exit of this program is to be watched for.
+    Watch(ProcessRun),
 }
+
+/// That an act's line is written: only [`Act::told`] makes one, and each method
+/// of [`Outside`](crate::outside::Outside) that does an act takes it.
+#[derive(Debug)]
+pub struct Acted(());
 
 impl HandOff for Act {
     fn route(&self) -> Route {
         match self {
             Self::Launch { .. } => Route::CoreToLauncher,
             Self::EndChild { .. } => Route::CoreEndsChild,
-            Self::HookView(_) => Route::CoreToHook,
+            Self::HookView(_) | Self::StopKeys => Route::CoreToHook,
+            Self::Watch(_) => Route::CoreWatches,
         }
     }
 }
 
 impl Act {
     /// Writes it by `by`, the turn that is to do it.
-    pub(crate) fn told(self, by: &impl Hands) {
+    pub(crate) fn told(self, by: &impl Hands) -> Acted {
         // Its line is all that is made of it: no channel carries it.
         let _ = by.send(self);
+        Acted(())
     }
 }

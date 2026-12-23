@@ -1,22 +1,23 @@
 //! What Core does outside its thread, held against its own lines: a launch, an
-//! end of a child and the keyboard hook's view.
+//! end of a child, a program watched, and the keyboard hook's view and stop.
 
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
 use verbatim_core_shell_logic::act::Act;
-use verbatim_core_shell_logic::serve::Shell;
-use verbatim_model::{FocusTextKind, HookForeground, WindowHandle};
+use verbatim_core_shell_logic::inbox::{Item, Waking};
+use verbatim_core_shell_logic::serve::{Shell, Taken};
+use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
-use verbatim_protocol::peer::{PeerGeneration, RequestNumber, Time};
+use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_recording::line::Kind;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_windows_calls::api::HandOff as _;
 use verbatim_windows_calls::api::route::Route;
 
-use super::Core;
 use super::stop_tests::{GENERATION, running_to};
+use super::{Core, State};
 
 const OTHER: PeerGeneration = PeerGeneration(RequestNumber(NonZeroU64::MAX));
 
@@ -29,6 +30,11 @@ fn launch(kind: ChildKind) -> Act {
 
 fn end(generation: PeerGeneration, why: EndWhy) -> Act {
     Act::EndChild { generation, why }
+}
+
+fn watch(created: u64) -> Act {
+    let pid = Pid::of::<4>();
+    Act::Watch(ProcessRun { pid, created })
 }
 
 fn view(focus_text: FocusTextKind) -> Act {
@@ -46,7 +52,17 @@ fn does(core: &mut Core, act: Act) {
     let effect = match act {
         Act::Launch { generation, kind } => Effect::Launch(LaunchTicket::fixture(generation), kind),
         Act::EndChild { generation, why } => Effect::EndChild(generation, why),
+        Act::Watch(run) => Effect::Watch(NonEmpty::of(run, [])),
         Act::HookView(view) => return Shell::publish(&mut core.shell, view, &core.turns),
+        Act::StopKeys => {
+            let State::Running(reducer) = &core.state else {
+                panic!("it runs: {:?}", core.state);
+            };
+            let quit = Waking::Item(Item::Quit);
+            let taken = core.shell.take(quit, &**reducer, &core.turns);
+            assert!(matches!(taken, Ok(Taken::Inputs(_))));
+            return;
+        }
     };
     let applied = core
         .shell
@@ -105,6 +121,8 @@ fn acts_done_as_recorded_list_nothing() {
         end(GENERATION, EndWhy::Hung),
         view(FocusTextKind::None),
         end(OTHER, EndWhy::Unwanted),
+        watch(1),
+        Act::StopKeys,
     ];
     assert_eq!(listed(&recorded, &recorded), (0, 0, false));
     let [first, ..] = recorded;
@@ -112,7 +130,8 @@ fn acts_done_as_recorded_list_nothing() {
 }
 
 /// An act that differs from its line is a departure: another child ended, or
-/// for another reason, another kind launched, and another view.
+/// for another reason, another kind launched, another program watched, and another
+/// view or a stop.
 #[test]
 fn an_act_that_differs_departs() {
     for (recorded, done) in [
@@ -123,6 +142,8 @@ fn an_act_that_differs_departs() {
         ),
         (launch(ChildKind::Listener), launch(ChildKind::Outpost)),
         (view(FocusTextKind::Field), view(FocusTextKind::None)),
+        (view(FocusTextKind::Field), Act::StopKeys),
+        (watch(1), watch(2)),
     ] {
         let listed = listed(&[recorded], &[done]);
         assert_eq!(listed, (0, 1, false), "{done:?}");
@@ -137,6 +158,8 @@ fn an_extra_or_a_missing_act_is_listed() {
         launch(ChildKind::Outpost),
         end(GENERATION, EndWhy::Hung),
         view(FocusTextKind::Field),
+        watch(1),
+        Act::StopKeys,
     ] {
         let (misses, departures, unused) = listed(&[], &[act]);
         assert_eq!((misses + departures, unused), (1, false), "{act:?}");

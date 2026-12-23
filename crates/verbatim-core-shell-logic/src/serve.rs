@@ -214,8 +214,8 @@ impl<O: Outside> Shell for O {
     fn publish(&mut self, view: Option<HookForeground>, by: &impl Hands) {
         self.stepped();
         if self.published() != view {
-            Act::HookView(view).told(by);
-            Outside::publish(self, view);
+            let line = Act::HookView(view).told(by);
+            Outside::publish(self, view, line);
         }
     }
 

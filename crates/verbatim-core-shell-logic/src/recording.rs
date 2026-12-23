@@ -122,7 +122,8 @@ pub(crate) fn start<O: Outside>(outside: &mut O, folder: String, video: bool, re
     let recording = outside.recording();
     if !matches!(recording, Recording::Off) {
         let refused = recording.refuses();
-        return outside.recording_told(Some(reply), refused);
+        outside.recording_told(Some(reply), refused);
+        return;
     }
     *recording = Recording::Starting {
         folder: Utf16::from(folder.as_str()),
@@ -191,7 +192,7 @@ pub(crate) fn guardian_answered<O: Outside>(
             Recording::Starting { folder, reply },
             FromGuardian::RecordingStarted(Started::Ready(video)),
         ) => {
-            let copying = outside.begin_copying(&folder, by);
+            let (copying, _) = outside.begin_copying(&folder, by);
             *outside.recording() = Recording::On {
                 folder: folder.clone(),
                 copying,

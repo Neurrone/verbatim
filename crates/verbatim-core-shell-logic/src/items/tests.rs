@@ -23,6 +23,7 @@ use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::take;
+use crate::act::Acted;
 use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, Waking};
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording::{Answered, Recording};
@@ -217,6 +218,7 @@ impl Outside for Noting {
     type Process = ();
     type Acts = Recorded<Acts>;
     type Copying = ();
+    type Judged = ();
     type Exited = ExitAsked;
 
     fn stepped(&mut self) {
@@ -227,7 +229,7 @@ impl Outside for Noting {
         panic!("no item or effect publishes")
     }
 
-    fn publish(&mut self, _: Option<HookForeground>) {
+    fn publish(&mut self, _: Option<HookForeground>, _: Acted) {
         panic!("no item or effect publishes")
     }
 
@@ -288,7 +290,7 @@ impl Outside for Noting {
         self.see(format_args!("unwatch {}", run.pid.get()));
     }
 
-    fn watch(&mut self, run: ProcessRun, _: &impl Hands) {
+    fn watch(&mut self, run: ProcessRun, _: Acted, _: &impl Hands) {
         self.see(format_args!("watch {}", run.pid.get()));
     }
 
@@ -297,7 +299,7 @@ impl Outside for Noting {
         if self.open { Ok(()) } else { Err(NotOpen) }
     }
 
-    fn launch(&mut self, _: LaunchTicket, kind: ChildKind) {
+    fn launch(&mut self, _: LaunchTicket, kind: ChildKind, _: Acted) {
         self.see(kind);
     }
 
@@ -341,11 +343,11 @@ impl Outside for Noting {
         self.see(sound.indication());
     }
 
-    fn end_child(&mut self, _: PeerGeneration, why: EndWhy) {
+    fn end_child(&mut self, _: PeerGeneration, why: EndWhy, _: Acted) {
         self.see(why);
     }
 
-    fn stop_keys(&mut self) {
+    fn stop_keys(&mut self, _: Acted) {
         self.see(format_args!("stop keys"));
     }
 
@@ -381,8 +383,9 @@ impl Outside for Noting {
         self.see(request);
     }
 
-    fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) {
+    fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) -> ((), ()) {
         self.see(format_args!("begin copying"));
+        ((), ())
     }
 
     fn record_sound(&mut self, _: &Utf16) {

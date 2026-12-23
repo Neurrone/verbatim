@@ -8,6 +8,7 @@ use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, ToChild,
 };
+use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::recording::Answered;
@@ -43,6 +44,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     type Process = <Recorded<verbatim_live::System> as Objects>::Process;
     type Acts = Acts;
     type Copying = Option<OwnCopying>;
+    type Judged = ();
     type Exited = ExitAsked;
 
     fn stepped(&mut self) {}
@@ -51,7 +53,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.published()
     }
 
-    fn publish(&mut self, view: Option<HookForeground>) {
+    fn publish(&mut self, view: Option<HookForeground>, _: Acted) {
         self.devices.publish(view);
     }
 
@@ -116,7 +118,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.let_go(generation, pid, read);
     }
 
-    fn watch(&mut self, run: ProcessRun, by: &impl Hands) {
+    fn watch(&mut self, run: ProcessRun, _: Acted, by: &impl Hands) {
         self.watch_run(run, by);
     }
 
@@ -128,7 +130,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.close_pipe(generation, by)
     }
 
-    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind) {
+    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind, _: Acted) {
         let recording = self.recording.folder().cloned();
         (self.launcher).launch(ticket, kind, recording, self.inbox.outside());
     }
@@ -167,11 +169,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.play(sound);
     }
 
-    fn end_child(&mut self, generation: PeerGeneration, why: EndWhy) {
+    fn end_child(&mut self, generation: PeerGeneration, why: EndWhy, _: Acted) {
         self.end_process(generation, why);
     }
 
-    fn stop_keys(&mut self) {
+    fn stop_keys(&mut self, _: Acted) {
         self.devices.stop_keys();
     }
 
@@ -213,8 +215,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.ask(&request);
     }
 
-    fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> Option<OwnCopying> {
-        self.begin(folder, by)
+    fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> (Option<OwnCopying>, ()) {
+        (self.begin(folder, by), ())
     }
 
     fn record_sound(&mut self, folder: &Utf16) {

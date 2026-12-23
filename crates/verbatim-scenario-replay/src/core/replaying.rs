@@ -9,10 +9,11 @@ use std::rc::Rc;
 use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, ToChild,
 };
+use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::child::child_log;
 use verbatim_core_shell_logic::effects;
 use verbatim_core_shell_logic::inbox::{LaunchedChild, Read};
-use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
+use verbatim_core_shell_logic::outside::{Defect, Judged, NotOpen, Outside, Told, Why};
 use verbatim_core_shell_logic::recording::{Answered, Recording};
 use verbatim_core_shell_logic::serve::{ExitAsked, Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
@@ -201,11 +202,13 @@ impl Outside for Replaying {
     type Process = ObjectId;
     type Acts = Replayed<Turns>;
     type Copying = ();
+    type Judged = Judged;
     type Exited = Stopped;
 
-    fn stepped(&mut self) {
+    fn stepped(&mut self) -> Judged {
         self.breaking.step();
         self.settle();
+        Judged::Here
     }
 
     fn published(&self) -> Option<HookForeground> {
@@ -214,8 +217,9 @@ impl Outside for Replaying {
 
     /// Kept for the next step alone: the replayed hook decides each key by the
     /// view the key's line holds, as the live hook read it.
-    fn publish(&mut self, view: Option<HookForeground>) {
+    fn publish(&mut self, view: Option<HookForeground>, line: Acted) -> Judged {
         self.view = view;
+        Judged::ByItsLine(line)
     }
 
     fn applying(
@@ -284,29 +288,35 @@ impl Outside for Replaying {
     }
 
     /// What a child leaves is its process's, for the live shell's dumps.
-    fn ended(&mut self, generation: PeerGeneration, _: Pid, _: ExitRead) {
+    fn ended(&mut self, generation: PeerGeneration, _: Pid, _: ExitRead) -> Judged {
         let _ = self.children.exited(generation, |_| ());
+        Judged::Not(Why::LetsGo)
     }
 
     /// Each watched run's exit comes as recorded, one whose watch could not
     /// be started told by Core's own thread.
-    fn watch(&mut self, _: ProcessRun, _: &impl Hands) {}
+    fn watch(&mut self, _: ProcessRun, line: Acted, _: &impl Hands) -> Judged {
+        Judged::ByItsLine(line)
+    }
 
-    fn unwatch(&mut self, _: ProcessRun) {}
+    fn unwatch(&mut self, _: ProcessRun) -> Judged {
+        Judged::Not(Why::LetsGo)
+    }
 
     /// The child's exit comes as recorded, one that could not be waited for
-    /// told by Core's own thread.
-    fn close(&mut self, generation: PeerGeneration, _: &impl Hands) -> Result<(), NotOpen> {
+    /// told by Core's own thread: a miss where the pipe was not closed first.
+    fn close(&mut self, generation: PeerGeneration, _: &impl Hands) -> Result<Judged, NotOpen> {
         match self.children.close(generation, |_| Some(())) {
-            Closed::Waiting | Closed::Ended => Ok(()),
+            Closed::Waiting | Closed::Ended => Ok(Judged::Here),
             Closed::NotOpen => Err(NotOpen),
         }
     }
 
     /// The launch's answer comes as recorded; that it was asked is held
     /// against its own line, as an end of a child and a view are.
-    fn launch(&mut self, ticket: LaunchTicket, _: ChildKind) {
+    fn launch(&mut self, ticket: LaunchTicket, _: ChildKind, line: Acted) -> Judged {
         self.tickets.insert(ticket.generation(), ticket);
+        Judged::ByItsLine(line)
     }
 
     /// Kept for the scheduler, which holds its place against the recorded
@@ -317,14 +327,14 @@ impl Outside for Replaying {
         message: ToChild,
         _: &Body,
         _: &impl Sends,
-    ) -> Result<(), NotOpen> {
+    ) -> Result<Judged, NotOpen> {
         let Some(ToChildPipe(places)) = self.children.writer(generation) else {
             return Err(NotOpen);
         };
         let at = places.next_place();
         self.world.borrow_mut().sends(at);
         self.outbox.push((at, message));
-        Ok(())
+        Ok(Judged::Here)
     }
 
     fn renderer(&mut self) -> &mut Renderer {
@@ -332,7 +342,7 @@ impl Outside for Replaying {
     }
 
     /// Held whole against its line: its words, its voice and its sounds.
-    fn say(&mut self, said: Handed, _: Option<Path>, _: &impl Hands) {
+    fn say(&mut self, said: Handed, _: Option<Path>, _: &impl Hands) -> Judged {
         let id = said.id().0;
         match CoreCommand::speak(said).content() {
             Ok(content) => {
@@ -342,47 +352,57 @@ impl Outside for Replaying {
             }
             Err(error) => self.wrong(format_args!("an utterance: {error}")),
         }
+        Judged::Here
     }
 
-    fn stop_speech(&mut self, _: &impl Hands) {
+    fn stop_speech(&mut self, _: &impl Hands) -> Judged {
         self.handed(&CoreCommand::cancel());
         self.spoken.push((self.at, Spoken::StopAll));
+        Judged::Here
     }
 
-    fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) {
+    fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) -> Judged {
         let dropped: Vec<u64> = ids.iter().map(|each| each.0).collect();
         self.handed(&CoreCommand::drop_utterances(ids));
         self.spoken.push((self.at, Spoken::DropStale(dropped)));
+        Judged::Here
     }
 
     /// Given at once: speech is no thread of the replay's, and no step reads
     /// when an answer was given.
-    fn after_speech(&mut self, answer: IdleAnswer, _: &impl Hands) {
+    fn after_speech(&mut self, answer: IdleAnswer, _: &impl Hands) -> Judged {
         self.handed(&CoreCommand::after_queued(|| {}));
         answer.give();
+        Judged::Here
     }
 
     /// Its event's own line is held where it is made, and the sound with those
     /// recorded, at the end, as an utterance is.
-    fn play(&mut self, sound: EventSound) {
+    fn play(&mut self, sound: EventSound) -> Judged {
         match serde_json::to_value(&sound) {
             Ok(sound) => self.spoken.push((self.at, Spoken::Sound(sound))),
             Err(error) => self.wrong(format_args!("a sound: {error}")),
         }
+        Judged::Here
     }
 
     /// The child's exit comes as recorded.
-    fn end_child(&mut self, _: PeerGeneration, _: EndWhy) {}
+    fn end_child(&mut self, _: PeerGeneration, _: EndWhy, line: Acted) -> Judged {
+        Judged::ByItsLine(line)
+    }
 
     /// The hook's keys come as recorded.
-    fn stop_keys(&mut self) {}
+    fn stop_keys(&mut self, line: Acted) -> Judged {
+        Judged::ByItsLine(line)
+    }
 
     fn lost(&mut self, named: Lost) -> Result<Lost, Stopped> {
         Ok(named)
     }
 
-    /// The control plane's answer, which nothing compares.
-    fn read(&mut self, _: Read<()>, _: &impl Steps) {}
+    fn read(&mut self, _: Read<()>, _: &impl Steps) -> Judged {
+        Judged::Not(Why::AnswersAClient)
+    }
 
     fn idle(&mut self, (): ()) -> Reply<Idleness> {
         Reply::new(self.finished.answer())
@@ -392,11 +412,14 @@ impl Outside for Replaying {
         Reply::new(self.finished.answer())
     }
 
-    /// The control plane's answer, which nothing compares.
-    fn menu_told(&mut self, (): (), _: MenuPosted) {}
+    fn menu_told(&mut self, (): (), _: MenuPosted) -> Judged {
+        Judged::Not(Why::AnswersAClient)
+    }
 
     /// The live shell's dump thread's work.
-    fn dump(&mut self, (): ()) {}
+    fn dump(&mut self, (): ()) -> Judged {
+        Judged::Not(Why::AnswersAClient)
+    }
 
     fn recording(&mut self) -> &mut Recording<(), ()> {
         &mut self.recording
@@ -407,20 +430,28 @@ impl Outside for Replaying {
     }
 
     /// The guardian's answer comes as recorded.
-    fn ask_guardian(&mut self, _: ToGuardian) {}
+    fn ask_guardian(&mut self, _: ToGuardian) -> Judged {
+        Judged::Not(Why::MakesTheRecording)
+    }
 
     /// A replayed Core copies nothing, and the item its start posted comes as
     /// recorded.
-    fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) {}
+    fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) -> ((), Judged) {
+        ((), Judged::Not(Why::MakesTheRecording))
+    }
 
-    /// A replayed Core plays nothing.
-    fn record_sound(&mut self, _: &Utf16) {}
+    fn record_sound(&mut self, _: &Utf16) -> Judged {
+        Judged::Not(Why::MakesTheRecording)
+    }
 
     /// Their end comes as recorded.
-    fn save_rests(&mut self, _: &Utf16, (): ()) {}
+    fn save_rests(&mut self, _: &Utf16, (): ()) -> Judged {
+        Judged::Not(Why::MakesTheRecording)
+    }
 
-    /// The control plane's answer, which nothing compares.
-    fn recording_told(&mut self, _: Option<()>, _: Answered) {}
+    fn recording_told(&mut self, _: Option<()>, _: Answered) -> Judged {
+        Judged::Not(Why::AnswersAClient)
+    }
 
     /// A fault that ended Core is a call it never left, which stops its turn
     /// there as any other does.
@@ -429,7 +460,7 @@ impl Outside for Replaying {
     }
 
     /// The decisions are kept; the rest is nothing the replay compares.
-    fn tell(&mut self, told: Told) {
+    fn tell(&mut self, told: Told) -> Judged {
         match told {
             Told::Decided(decision) => self.decisions.push(decision),
             Told::StopAsked(_)
@@ -446,9 +477,11 @@ impl Outside for Replaying {
             | Told::KeysSent(_)
             | Told::KeysReleased { .. } => {}
         }
+        Judged::Not(Why::Logs)
     }
 
-    fn defect(&mut self, defect: Defect) {
+    fn defect(&mut self, defect: Defect) -> Judged {
         self.wrong(format_args!("a defect of Core's shell's: {defect:?}"));
+        Judged::Here
     }
 }

@@ -8,9 +8,10 @@ use verbatim_input::FromHook;
 use verbatim_model::Message;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
-use verbatim_windows_calls::api::{MenuAt, Sends};
+use verbatim_windows_calls::api::{Hands, MenuAt, Sends};
 
 use crate::Windows as _;
+use crate::act::Act;
 use crate::effects;
 use crate::inbox::{Control, Item, Parts, Stop, Waking};
 use crate::outside::{Defect, Outside, Told};
@@ -88,7 +89,7 @@ fn item_taken<O: Outside, D: Steps>(
         }
         Item::Spoke(progress) => vec![Input::SpeechProgress(progress)],
         Item::Hooked => vec![Input::Hooked],
-        Item::Control(control) => controlled(outside, control, reducer)?,
+        Item::Control(control) => controlled(outside, control, reducer, by)?,
         // A replaced Core leaves with no exit sound
         // (`docs/parity/system.md`, "Replacing a running instance").
         Item::Stop(stop) => {
@@ -99,11 +100,12 @@ fn item_taken<O: Outside, D: Steps>(
                     Stop::Quit => Leaving::Quit,
                     Stop::Replaced => Leaving::Replaced,
                 },
+                by,
             )
         }
         Item::Quit => {
             outside.tell(Told::ExitChosen);
-            quit(outside, Leaving::Quit)
+            quit(outside, Leaving::Quit, by)
         }
         Item::Guardian(answer) => said(recording::guardian_answered(outside, answer, by)),
         Item::RestsSaved(sound) => said(recording::rests_saved(outside, sound, by)),
@@ -123,8 +125,9 @@ fn said(message: Option<Message>) -> Vec<Input> {
 
 /// Each quit: the hook stops before it is stepped, so that no key joins the
 /// unsent keys after it.
-fn quit(outside: &mut impl Outside, leaving: Leaving) -> Vec<Input> {
-    outside.stop_keys();
+fn quit(outside: &mut impl Outside, leaving: Leaving, by: &impl Hands) -> Vec<Input> {
+    let line = Act::StopKeys.told(by);
+    outside.stop_keys(line);
     vec![Input::Quit(leaving)]
 }
 
@@ -168,6 +171,7 @@ fn controlled<O: Outside, D: Steps>(
     outside: &mut O,
     control: Control<<O::Parts as Parts>::Reply>,
     reducer: &D,
+    by: &impl Hands,
 ) -> Result<Vec<Input>, O::Exited> {
     Ok(match control {
         Control::Read(read) => {
@@ -189,7 +193,7 @@ fn controlled<O: Outside, D: Steps>(
                 reply: outside.tree(reply),
             })]
         }
-        Control::Quit => quit(outside, Leaving::Quit),
+        Control::Quit => quit(outside, Leaving::Quit, by),
         // As a click on the tray icon: at the pointer, without Core's queue
         // (`verbatim_control::protocol::Request::OpenMenu`).
         Control::OpenMenu(reply) => {

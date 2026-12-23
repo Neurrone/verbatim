@@ -155,7 +155,7 @@ fn a_lost_threads_word_ends_core() {
             }
             recorder.line(&Kind::Over(Over::Stopped(CoreStop::ThreadLost)));
         });
-        core.shell.publish(None);
+        core.shell.view = None;
         wake(&mut core);
         assert!(matches!(core.state, State::Exited), "{:?}", core.state);
         core.world().borrow_mut().every_line_used();
@@ -175,7 +175,7 @@ fn a_failed_wait_ends_core() {
         recorder.line(&Kind::Halt(Halt::Wait(IoFailure::of(&error))));
         recorder.line(&Kind::Over(Over::Stopped(CoreStop::WaitFailed)));
     });
-    core.shell.publish(None);
+    core.shell.view = None;
     let halt = {
         let world = core.world().borrow();
         let mut lines = world.process().lines.iter();
@@ -342,6 +342,7 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
                 created: 1,
             };
             windows.open_run(own).unwrap();
+            watches(recorder, own);
             recorder.clock(5);
             if item == "Unwaited" {
                 launches(recorder, 3, verbatim_core_rewrite::ChildKind::Outpost);
@@ -355,6 +356,12 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
         assert_eq!(misses, usize::from(!closes), "{item}: {:?}", judge.borrow());
         assert_eq!(core.shell.exiting(GENERATION), None, "{item}");
     }
+}
+
+/// Writes that Core has the exit of `run` watched for.
+fn watches(recorder: &'static Recorder, run: ProcessRun) {
+    let act = verbatim_core_shell_logic::act::Act::Watch(run);
+    let _ = recorder.send(Route::CoreWatches, act);
 }
 
 /// Writes the sound that Core's first step plays, and the listener's launch.
@@ -529,6 +536,7 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
                         created: 1,
                     };
                     windows.open_run(own).unwrap();
+                    watches(recorder, own);
                     recorder.clock(5);
                     launches(recorder, 3, verbatim_core_rewrite::ChildKind::Outpost);
                 }

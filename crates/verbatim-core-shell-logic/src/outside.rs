@@ -20,6 +20,7 @@ use verbatim_windows_calls::api::{
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
+use crate::act::Acted;
 #[cfg(doc)]
 use crate::inbox::Item;
 use crate::inbox::{Parts, Read, Stop};
@@ -32,7 +33,9 @@ use crate::{ExitRead, RunOpened, Windows};
 /// The outside of Core's thread: Windows, the children, the devices and the
 /// control plane live, and the recording in the replay. No method has a
 /// default, so neither side can leave one out unsaid, and none decides
-/// anything the reducer is told: what a body needs back is in its answer.
+/// anything the reducer is told: what a body needs back is in its answer. One
+/// that a body needs nothing back from gives [`Outside::Judged`], so that the
+/// replay's cannot be left empty without saying why.
 pub trait Outside {
     /// The parts of an inbox item this side holds.
     type Parts: Parts;
@@ -53,19 +56,23 @@ pub trait Outside {
     /// Core's copying of its own log, whose default is none.
     type Copying: Default;
 
+    /// What holds the replay's doing of a method against the recording
+    /// ([`Judged`]); live, nothing.
+    type Judged;
+
     /// How Core's loop ends here ([`crate::serve::Shell::Exited`]). A miss
     /// is one such end, so no body goes on past one, and Core's exit another.
     type Exited: From<Self::Miss> + From<ExitAsked>;
 
     /// A step finished, and its effects are not yet applied.
-    fn stepped(&mut self);
+    fn stepped(&mut self) -> Self::Judged;
 
     /// The view the keyboard hook has, as it was last published; none before
     /// the first.
     fn published(&self) -> Option<HookForeground>;
 
     /// Gives the keyboard hook `view`, another than it has.
-    fn publish(&mut self, view: Option<HookForeground>);
+    fn publish(&mut self, view: Option<HookForeground>, line: Acted) -> Self::Judged;
 
     /// Runs `apply`, which applies one effect, made for `trace` when it is
     /// of one: live, all that it writes shows the trace, and in the replay,
@@ -128,14 +135,14 @@ pub trait Outside {
 
     /// The exit of the child of `generation` is taken, its code read as
     /// `read`: what it left is let go.
-    fn ended(&mut self, generation: PeerGeneration, pid: Pid, read: ExitRead);
+    fn ended(&mut self, generation: PeerGeneration, pid: Pid, read: ExitRead) -> Self::Judged;
 
     /// Watches `run` for its exit. Whatever that posts to Core's inbox, `by`
     /// writes.
-    fn watch(&mut self, run: ProcessRun, by: &impl Hands);
+    fn watch(&mut self, run: ProcessRun, line: Acted, by: &impl Hands) -> Self::Judged;
 
     /// The exit of a program's run is taken: its watch ends.
-    fn unwatch(&mut self, run: ProcessRun);
+    fn unwatch(&mut self, run: ProcessRun) -> Self::Judged;
 
     /// Closes the pipe of the child of `generation` and has its exit
     /// awaited. Whatever that posts to Core's inbox, `by` writes.
@@ -143,10 +150,14 @@ pub trait Outside {
     /// # Errors
     ///
     /// The child has no open pipe.
-    fn close(&mut self, generation: PeerGeneration, by: &impl Hands) -> Result<(), NotOpen>;
+    fn close(
+        &mut self,
+        generation: PeerGeneration,
+        by: &impl Hands,
+    ) -> Result<Self::Judged, NotOpen>;
 
     /// Starts a child of `kind`, whose launch answers with `ticket`.
-    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind);
+    fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind, line: Acted) -> Self::Judged;
 
     /// Writes `message`, whose frame's body is `body`, to the child of
     /// `generation`, its `send` line by `by`.
@@ -161,32 +172,32 @@ pub trait Outside {
         message: ToChild,
         body: &Body,
         by: &impl Sends,
-    ) -> Result<(), NotOpen>;
+    ) -> Result<Self::Judged, NotOpen>;
 
     /// Ends the process of the child of `generation`, for `why`.
-    fn end_child(&mut self, generation: PeerGeneration, why: EndWhy);
+    fn end_child(&mut self, generation: PeerGeneration, why: EndWhy, line: Acted) -> Self::Judged;
 
     /// What renders all that Core says and plays.
     fn renderer(&mut self) -> &mut Renderer;
 
     /// Hands speech `said`, with the `path` it took to be said if it is an
     /// utterance of Core's own, and none for an event's words.
-    fn say(&mut self, said: Handed, path: Option<Path>, by: &impl Hands);
+    fn say(&mut self, said: Handed, path: Option<Path>, by: &impl Hands) -> Self::Judged;
 
     /// Has speech stop all it says.
-    fn stop_speech(&mut self, by: &impl Hands);
+    fn stop_speech(&mut self, by: &impl Hands) -> Self::Judged;
 
     /// Has speech drop each of these utterances it still holds.
-    fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands);
+    fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands) -> Self::Judged;
 
     /// Gives `answer` once speech has taken everything said before it.
-    fn after_speech(&mut self, answer: IdleAnswer, by: &impl Hands);
+    fn after_speech(&mut self, answer: IdleAnswer, by: &impl Hands) -> Self::Judged;
 
     /// Plays an event's sound, whose line is written.
-    fn play(&mut self, sound: EventSound);
+    fn play(&mut self, sound: EventSound) -> Self::Judged;
 
     /// Stops the keyboard hook, so that it tells Core no later key.
-    fn stop_keys(&mut self);
+    fn stop_keys(&mut self, line: Acted) -> Self::Judged;
 
     /// The thread of Core's an item says is lost.
     ///
@@ -196,7 +207,11 @@ pub trait Outside {
     fn lost(&mut self, named: <Self::Parts as Parts>::Lost) -> Result<Lost, Self::Exited>;
 
     /// Answers a read of `reducer`'s records.
-    fn read(&mut self, read: Read<<Self::Parts as Parts>::Reply>, reducer: &impl Steps);
+    fn read(
+        &mut self,
+        read: Read<<Self::Parts as Parts>::Reply>,
+        reducer: &impl Steps,
+    ) -> Self::Judged;
 
     /// The reducer's token of an `AwaitIdle`'s `reply`.
     fn idle(&mut self, reply: <Self::Parts as Parts>::Reply) -> Reply<Idleness>;
@@ -205,10 +220,14 @@ pub trait Outside {
     fn tree(&mut self, reply: <Self::Parts as Parts>::Reply) -> Reply<DumpAnswer>;
 
     /// Answers an `OpenMenu`'s `reply` with what became of the menu's post.
-    fn menu_told(&mut self, reply: <Self::Parts as Parts>::Reply, posted: MenuPosted);
+    fn menu_told(
+        &mut self,
+        reply: <Self::Parts as Parts>::Reply,
+        posted: MenuPosted,
+    ) -> Self::Judged;
 
     /// Starts the dump a `DumpRecorder` asks for, which answers its `reply`.
-    fn dump(&mut self, reply: <Self::Parts as Parts>::Reply);
+    fn dump(&mut self, reply: <Self::Parts as Parts>::Reply) -> Self::Judged;
 
     /// Whether Core records.
     fn recording(&mut self) -> &mut Recording<Self::Copying, <Self::Parts as Parts>::Reply>;
@@ -218,25 +237,29 @@ pub trait Outside {
 
     /// Asks the guardian, whose answer comes as [`Item::Guardian`], whatever
     /// fails.
-    fn ask_guardian(&mut self, request: ToGuardian);
+    fn ask_guardian(&mut self, request: ToGuardian) -> Self::Judged;
 
     /// Begins copying Core's own log into the recording in `folder`: `by`
     /// posts [`Item::RecordingBegun`] first.
-    fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> Self::Copying;
+    fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> (Self::Copying, Self::Judged);
 
     /// Records what Core plays from now on to its sound file in `folder`, for the
     /// recording's video.
-    fn record_sound(&mut self, folder: &Utf16);
+    fn record_sound(&mut self, folder: &Utf16) -> Self::Judged;
 
     /// Saves, away from Core's thread, the rest of Core's log, whose `copying`
     /// ends there and then, and of each reader's, ending each, and closes Core's
     /// sound file, if it writes one; [`Item::RestsSaved`] comes then, whatever
     /// fails.
-    fn save_rests(&mut self, folder: &Utf16, copying: Self::Copying);
+    fn save_rests(&mut self, folder: &Utf16, copying: Self::Copying) -> Self::Judged;
 
     /// Answers a request about a recording; one that ended early, which nobody
     /// asked, is only logged.
-    fn recording_told(&mut self, reply: Option<<Self::Parts as Parts>::Reply>, answer: Answered);
+    fn recording_told(
+        &mut self,
+        reply: Option<<Self::Parts as Parts>::Reply>,
+        answer: Answered,
+    ) -> Self::Judged;
 
     /// Acts `fault` on Core's process.
     ///
@@ -247,10 +270,42 @@ pub trait Outside {
 
     /// Says `told`, in the log or to the control plane's subscribers, which
     /// nothing of Core's reads back.
-    fn tell(&mut self, told: Told);
+    fn tell(&mut self, told: Told) -> Self::Judged;
 
     /// A defect of Core's a body found: logged live, a miss in the replay.
-    fn defect(&mut self, defect: Defect);
+    fn defect(&mut self, defect: Defect) -> Self::Judged;
+}
+
+/// What holds the replay's doing of a method of [`Outside`] against the
+/// recording.
+#[derive(Debug)]
+pub enum Judged {
+    /// The line written just before it, which the replay has matched.
+    ByItsLine(Acted),
+    /// The method itself: against its line, by a miss, or by what it keeps for
+    /// the end.
+    Here,
+    /// Nothing: what a user would notice of it is held elsewhere, or there is
+    /// nothing.
+    Not(Why),
+}
+
+/// Why nothing holds what a method of [`Outside`] did against the recording.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// It lets go of what the recorded item just taken says has ended, which
+    /// nobody sees.
+    LetsGo,
+    /// It answers a client of the control plane, as the tests are: no user hears
+    /// it, and the replay has no client.
+    AnswersAClient,
+    /// It asks for, writes or ends a recording: the asking comes before a
+    /// recording's first line and after its last, so none can hold it, and a
+    /// replay makes no files.
+    MakesTheRecording,
+    /// It writes the log or tells the control plane's subscribers: what was
+    /// done is held where it is done.
+    Logs,
 }
 
 /// What Core's shell says of its work.

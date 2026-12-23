@@ -47,7 +47,9 @@ pub(crate) fn write<O: Outside>(
                 outside.defect(Defect::Unwritten(generation));
             }
         }
-        Err(error) => outside.defect(Defect::Unencodable(generation, error.to_string())),
+        Err(error) => {
+            outside.defect(Defect::Unencodable(generation, error.to_string()));
+        }
     }
 }
 
@@ -96,14 +98,15 @@ fn applied<O: Outside>(
         }
         Effect::Watch(runs) => {
             for run in runs.iter() {
-                outside.watch(*run, by);
+                let line = Act::Watch(*run).told(by);
+                outside.watch(*run, line, by);
             }
         }
         Effect::ClosePipe(open) => close(outside, open.close(), by),
         Effect::Launch(ticket, kind) => {
             let generation = ticket.generation();
-            Act::Launch { generation, kind }.told(by);
-            outside.launch(ticket, kind);
+            let line = Act::Launch { generation, kind }.told(by);
+            outside.launch(ticket, kind, line);
         }
         Effect::Open(generation, run) => {
             let (windows, ignored) = outside.windows();
@@ -133,13 +136,19 @@ fn applied<O: Outside>(
             let handed = outside.renderer().say(id, segments, said);
             outside.say(handed, Some(path), by);
         }
-        Effect::StopAllSpeech => outside.stop_speech(by),
-        Effect::DropStaleSpeech(ids) => outside.drop_speech(ids, by),
+        Effect::StopAllSpeech => {
+            outside.stop_speech(by);
+        }
+        Effect::DropStaleSpeech(ids) => {
+            outside.drop_speech(ids, by);
+        }
         Effect::Play(earcon, trace) => {
             report(outside, earcon, trace, by);
         }
         Effect::Answer(answer) => answer.give(),
-        Effect::AnswerAfterSpeech(answer) => outside.after_speech(answer, by),
+        Effect::AnswerAfterSpeech(answer) => {
+            outside.after_speech(answer, by);
+        }
         Effect::Ready => {
             outside.tell(Told::Ready);
             if let Some(name) = outside.ready_event() {
@@ -163,15 +172,22 @@ fn applied<O: Outside>(
             });
         }
         // No command presses a chord yet.
-        Effect::Press(_) => outside.defect(Defect::PressedChord),
+        Effect::Press(_) => {
+            outside.defect(Defect::PressedChord);
+        }
         Effect::Exit(leaving, trace) => return Err(ExitAsked { leaving, trace }.into()),
-        Effect::Log(_, decision) => outside.tell(Told::Decided(decision)),
-        Effect::Gesture(_, raised) => outside.tell(Told::Gesture(raised)),
-        Effect::OutpostEnded(program, end) => outside.tell(Told::OutpostEnded(program, end)),
-        Effect::Started(started) => outside.tell(Told::Started(started)),
-        Effect::Profiles(stack) => outside.tell(Told::Profiles(stack)),
+        Effect::Log(_, decision) => tell(outside, Told::Decided(decision)),
+        Effect::Gesture(_, raised) => tell(outside, Told::Gesture(raised)),
+        Effect::OutpostEnded(program, end) => tell(outside, Told::OutpostEnded(program, end)),
+        Effect::Started(started) => tell(outside, Told::Started(started)),
+        Effect::Profiles(stack) => tell(outside, Told::Profiles(stack)),
     }
     Ok(())
+}
+
+/// Says `told`.
+fn tell(outside: &mut impl Outside, told: Told) {
+    outside.tell(told);
 }
 
 /// Closes the pipe of the child of `generation`; a close of none open is a
@@ -189,8 +205,8 @@ pub(crate) fn end_child(
     why: EndWhy,
     by: &impl Hands,
 ) {
-    Act::EndChild { generation, why }.told(by);
-    outside.end_child(generation, why);
+    let line = Act::EndChild { generation, why }.told(by);
+    outside.end_child(generation, why, line);
 }
 
 /// The trace `effect` is made for, none for one that is of no one trace.
