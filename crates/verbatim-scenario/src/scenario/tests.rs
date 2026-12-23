@@ -67,6 +67,31 @@ fn a_scenario_holds_its_header_fixtures_and_steps() {
     );
 }
 
+/// A Shift is pressed once what is to be paused plays, and what comes after it
+/// once the pause it turned over has turned; a Shift with another key is none.
+#[test]
+fn what_follows_a_shift_waits_for_its_pause() {
+    let after = |body: &str| -> Vec<After> {
+        let text = format!("body\n{body}\n  until handled");
+        let scenario = Scenario::parse("x", &text).expect("parses");
+        let then = scenario.steps[0].then_after();
+        then.map(|(after, _)| after).collect()
+    };
+    let paused = After::Paused;
+    assert_eq!(
+        after("press a\n  then hold shift 2\n  then press shift\n  then press b"),
+        [After::Playing, paused(true), paused(false)]
+    );
+    assert_eq!(
+        after("press shift\n  then press b\n  then press shift\n  then press b"),
+        [paused(true), After::Playing, paused(true)]
+    );
+    assert_eq!(
+        after("press shift+a\n  then press shift shift\n  then close"),
+        [After::Speech, After::Speech]
+    );
+}
+
 #[test]
 fn a_theme_is_named_once_in_the_header_of_a_scenario_nvda_does_not_run() {
     let body = "body\npress a\n  until handled";

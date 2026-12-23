@@ -13,3 +13,7 @@ say_all_in_notepad: needs say-all's commands (docs/roadmap/review.md)
 say_all_stopped: needs say-all's commands (docs/roadmap/review.md)
 terminal_in_use: needs the terminals (docs/roadmap/terminals.md)
 terminal_output: needs the terminals (docs/roadmap/terminals.md)
+#
+# It is recorded with every other scenario, once the speech reducer is built:
+long_line_in_text_box: awaits that recording (docs/design/speech-reducer.md, "The scenarios recorded again")
+pause_in_notepad: awaits that recording (docs/design/speech-reducer.md, "The scenarios recorded again")

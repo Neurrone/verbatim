@@ -12,6 +12,7 @@ sent is `[count, kind, value]`, with `count` the performance counter:
 - `say`: speech was requested. Its number and its text, as `pre_speech` sees it.
 - `said`: that speech was heard to its end.
 - `cancel`: NVDA cancelled its speech.
+- `paused`: NVDA paused its speech, or resumed it. Which.
 - `sound` and `tone`: one was played. Its name, or its hertz and milliseconds.
 - `key`: a key reached NVDA's hook. Its virtual key code, its scan code, the
   hook's flags, the characters it types, its lock's state after it, and the
@@ -43,7 +44,7 @@ import speech.speech
 import tones
 import winInputHook
 from speech.commands import CallbackCommand
-from speech.extensions import filter_speechSequence, pre_speech, speechCanceled
+from speech.extensions import filter_speechSequence, post_speechPaused, pre_speech, speechCanceled
 
 #: The events whose object a step's evidence names.
 _NAMED = ("gainFocus", "foreground")
@@ -117,6 +118,10 @@ def _onSpeech(speechSequence, **kwargs):
 
 def _onCancel(**kwargs):
 	_send("cancel")
+
+
+def _onPause(switch, **kwargs):
+	_send("paused", switch)
 
 
 def _onBeep(hz, length, **kwargs):
@@ -219,6 +224,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		filter_speechSequence.register(_markEnd)
 		pre_speech.register(_onSpeech)
 		speechCanceled.register(_onCancel)
+		post_speechPaused.register(_onPause)
 		tones.decide_beep.register(_onBeep)
 		nvwave.decide_playWaveFile.register(_onSound)
 		core.postNvdaStartup.register(_onStarted)

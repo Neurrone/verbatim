@@ -1,0 +1,15 @@
+# A line of more than 1,000 characters, which Verbatim gives the synthesizer in
+# four pieces, cut at a sentence, a clause and a word: heard whole, then cut by
+# the held key's repeat once its first piece, the word "Go.", is over. In the
+# Windows Forms text box, since Notepad wraps its lines at its window's edge; its
+# edit control breaks a line at 1,024 characters, so the line is just short of it.
+parity docs/parity/speech-audio.md#a-long-text-is-synthesized-in-pieces
+fixture text-box text=long-line.txt
+
+body
+press downarrow
+  until caret 4
+press uparrow
+  until caret 0
+hold downarrow 2
+  until caret 1025

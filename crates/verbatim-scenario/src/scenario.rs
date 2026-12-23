@@ -193,6 +193,11 @@ impl Keys {
         self.0.split('+').count()
     }
 
+    /// Whether it is Shift alone, which pauses speech and resumes it.
+    fn is_pause(&self) -> bool {
+        self.0 == "shift"
+    }
+
     /// Whether it moves an edit's caret: an arrow, Home, End, Page Up or
     /// Page Down, with at most Control and Shift held.
     #[must_use]
@@ -400,6 +405,21 @@ impl Action {
         }
     }
 
+    /// Whether it is Shift alone, pressed or held, whose repeats do nothing.
+    fn is_pause(&self) -> bool {
+        match self {
+            Self::Press(keys) => matches!(keys.as_slice(), [key] if key.is_pause()),
+            Self::Hold(key, _) => key.is_pause(),
+            Self::Type(_)
+            | Self::Front(_)
+            | Self::Close
+            | Self::StartReader
+            | Self::QuitReader
+            | Self::Fault(_)
+            | Self::Unheard(_) => false,
+        }
+    }
+
     /// Its verb.
     #[must_use]
     pub fn verb(&self) -> &'static str {
@@ -498,6 +518,17 @@ impl fmt::Display for Evidence {
     }
 }
 
+/// What of the reader's a step's next action waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+    /// It has begun to speak: its speech is queued.
+    Speech,
+    /// Its speech has begun to play, for a Shift that is to pause it.
+    Playing,
+    /// Its speech is paused, or with `false` resumed, by the Shift before.
+    Paused(bool),
+}
+
 /// A step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Step {
@@ -505,7 +536,8 @@ pub struct Step {
     pub n: u32,
     /// What it does.
     pub action: Action,
-    /// What it does next, each once the reader speaks of the one before.
+    /// What it does next, each once the reader has done something of the one
+    /// before ([`Step::then_after`]).
     pub then: Vec<Action>,
     /// What ends it.
     pub until: Evidence,
@@ -515,6 +547,21 @@ impl Step {
     /// All it does, in order.
     pub fn actions(&self) -> impl Iterator<Item = &Action> {
         std::iter::once(&self.action).chain(&self.then)
+    }
+
+    /// Its `then` actions in order, each with what it waits for. Each Shift
+    /// alone in a row of them turns the pause over.
+    pub fn then_after(&self) -> impl Iterator<Item = (After, &Action)> {
+        let mut paused = None;
+        self.actions().zip(&self.then).map(move |(before, next)| {
+            paused = before.is_pause().then(|| !paused.unwrap_or(false));
+            let after = match paused {
+                Some(paused) => After::Paused(paused),
+                None if next.is_pause() => After::Playing,
+                None => After::Speech,
+            };
+            (after, next)
+        })
     }
 
     /// Which step it is, as its heading begins.

@@ -13,7 +13,7 @@ use std::time::Duration;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::instance;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::scenario::{Reference, Scenario as File, Step};
+use verbatim_scenario::scenario::{After, Reference, Scenario as File, Step};
 use verbatim_scenario::speech::{self, Both, Steps};
 
 use crate::nvda_capture::{self, Nvda};
@@ -281,8 +281,12 @@ fn ran(found: &'static Found, scenario: &mut ScenarioRun, dir: &Path) -> io::Res
         let windows = scenario_file::open(found, scenario, &mut |_, _, text| run.hear(text))?;
         Ok(move |step: &Step, nvda: &mut Nvda| {
             let mut from = nvda.log.0.len();
-            windows.step(step, scenario, &mut |_| {
-                from = nvda.speaking(from)?;
+            windows.step(step, scenario, &mut |_, after| {
+                from = match after {
+                    // Shift pauses what NVDA has not begun to play too.
+                    After::Speech | After::Playing => nvda.speaking(from)?,
+                    After::Paused(paused) => nvda.paused(from, paused)?,
+                };
                 Ok(())
             })
         })
@@ -536,6 +540,16 @@ mod tests {
         let end = run.nvda.speaking(from).expect("it speaks again");
         let said = run.nvda.log.speech(from..end);
         assert_eq!(said, [speech::Line::Cut("two".to_owned())]);
+    }
+
+    #[test]
+    fn a_step_goes_on_once_nvda_has_paused_or_resumed() {
+        let (mut run, mut plugin) = run(|_, number| quiet(number));
+        plugin.send(r#"[2,"paused",true]"#);
+        let from = run.nvda.paused(0, true).expect("it pauses");
+        plugin.send(r#"[3,"paused",false]"#);
+        let end = run.nvda.paused(from, false).expect("it resumes");
+        assert!(from < end);
     }
 
     #[test]

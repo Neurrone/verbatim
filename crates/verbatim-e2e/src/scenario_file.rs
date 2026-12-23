@@ -13,7 +13,7 @@ use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::held::{Held, Run, Said, spoken};
 use verbatim_scenario::scenario::{
-    Action, Check, Evidence, Fault, Fixture, Keys, Start, Step, Text,
+    Action, After, Check, Evidence, Fault, Fixture, Keys, Start, Step, Text,
 };
 use verbatim_scenario::speech;
 
@@ -251,13 +251,13 @@ impl Windows {
     }
 
     /// Marks `step` in the run's recording, does it, and waits for its
-    /// evidence. `speaking` waits for the
-    /// reader to speak of what the step did last.
+    /// evidence. `wait` waits for what the reader does of what the step did
+    /// last.
     pub(crate) fn step(
         &self,
         step: &Step,
         scenario: &mut ScenarioRun,
-        speaking: &mut dyn FnMut(&mut ScenarioRun) -> io::Result<()>,
+        wait: &mut dyn FnMut(&mut ScenarioRun, After) -> io::Result<()>,
     ) -> io::Result<()> {
         scenario.mark_step(step)?;
         // The application shows it did the step before the listener is
@@ -270,8 +270,8 @@ impl Windows {
             return scenario.crash_readers(verbatim_scenario::scenario::ReaderCrash::Listener);
         }
         self.act(&step.action, scenario)?;
-        for action in &step.then {
-            speaking(scenario)?;
+        for (after, action) in step.then_after() {
+            wait(scenario, after)?;
             self.act(action, scenario)?;
         }
         held(&step.until, scenario)
@@ -451,12 +451,19 @@ impl Live {
         for step in &self.found.scenario.steps {
             let heading = step.heading();
             let mut heard = Vec::new();
-            let speaking = &mut |scenario: &mut ScenarioRun| {
+            let wait = &mut |scenario: &mut ScenarioRun, after| {
                 heard.extend(scenario.speech().take_collected());
-                heard.push({
-                    let speech = scenario.speech();
-                    speech.take_next(speech.bound())
-                });
+                let speech = scenario.speech();
+                match after {
+                    After::Speech => heard.push(speech.take_next(speech.bound())),
+                    After::Playing => {
+                        let next = speech.take_next(speech.bound());
+                        speech.await_started(&next);
+                        heard.push(next);
+                    }
+                    After::Paused(true) => speech.expect_paused(),
+                    After::Paused(false) => speech.expect_resumed(),
+                }
                 Ok(())
             };
             let end = match step.until {
@@ -468,7 +475,7 @@ impl Live {
             };
             let heard = self
                 .windows
-                .step(step, scenario, speaking)
+                .step(step, scenario, wait)
                 .map_err(|error| error.to_string())
                 .and_then(|()| self.hear(step, heard, end, scenario))
                 .unwrap_or_else(|problem| panic!("{heading}: {problem}"));

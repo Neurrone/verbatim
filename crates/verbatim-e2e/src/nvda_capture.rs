@@ -46,6 +46,8 @@ pub(crate) enum Did {
     Said(u32),
     /// It cancelled its speech.
     Cancel,
+    /// It paused its speech, or with `false` resumed it.
+    Paused(bool),
     /// It played a sound.
     Sound(String),
     /// It played a tone: its hertz and milliseconds.
@@ -119,6 +121,7 @@ impl Log {
                 | Did::Say(..)
                 | Did::Said(_)
                 | Did::Cancel
+                | Did::Paused(_)
                 | Did::Sound(_)
                 | Did::Tone(..)
                 | Did::Key(..)
@@ -168,6 +171,7 @@ impl Log {
                 | Did::Say(..)
                 | Did::Said(_)
                 | Did::Cancel
+                | Did::Paused(_)
                 | Did::Sound(_)
                 | Did::Tone(..)
                 | Did::Key(..)
@@ -210,6 +214,7 @@ impl Log {
                 Did::Ready(_)
                 | Did::Said(_)
                 | Did::Cancel
+                | Did::Paused(_)
                 | Did::Key(..)
                 | Did::Resent(..)
                 | Did::Event(..)
@@ -257,6 +262,7 @@ impl Log {
                 | Did::Say(..)
                 | Did::Said(_)
                 | Did::Cancel
+                | Did::Paused(_)
                 | Did::Sound(_)
                 | Did::Tone(..)
                 | Did::Event(..)
@@ -488,6 +494,20 @@ impl Nvda {
     /// where what it does from now on starts.
     pub(crate) fn speaking(&mut self, from: usize) -> io::Result<usize> {
         self.hear(from, "")?;
+        self.take_arrived()?;
+        Ok(self.log.0.len())
+    }
+
+    /// Waits until NVDA has paused its speech, or with `paused` false resumed
+    /// it, since `from` in the log. Answers as [`Self::speaking`].
+    pub(crate) fn paused(&mut self, from: usize, paused: bool) -> io::Result<usize> {
+        let deadline = Instant::now() + LIMIT;
+        while !self.log.0[from..]
+            .iter()
+            .any(|entry| entry.did == Did::Paused(paused))
+        {
+            self.next(deadline)?;
+        }
         self.take_arrived()?;
         Ok(self.log.0.len())
     }

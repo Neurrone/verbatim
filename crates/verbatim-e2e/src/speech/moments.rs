@@ -34,11 +34,31 @@ impl SpeechCollector {
                 got.utterance,
             );
         }
-        while !self.started.contains(&got.utterance) {
-            if let Some(ending) = self.endings.get(&got.utterance) {
+        let heard = Heard {
+            text: got.text,
+            utterance: got.utterance,
+        };
+        self.started_by(&heard, deadline);
+        heard
+    }
+
+    /// Waits until the audio of `heard` has started to play.
+    ///
+    /// # Panics
+    ///
+    /// Panics if it ends without having played, or if it does not start
+    /// within the reader's bound ([`Self::bound`]).
+    pub(crate) fn await_started(&mut self, heard: &Heard) {
+        self.started_by(heard, Instant::now() + self.step_timeout);
+    }
+
+    fn started_by(&mut self, heard: &Heard, deadline: Instant) {
+        let Heard { text, utterance } = heard;
+        while !self.started.contains(utterance) {
+            if let Some(ending) = self.endings.get(utterance) {
                 self.fail_at(
                     &format!("{text:?} ended {ending:?} without playing"),
-                    got.utterance,
+                    *utterance,
                 );
             }
             if Instant::now() >= deadline {
@@ -47,16 +67,12 @@ impl SpeechCollector {
                         "{text:?} did not start playing within {:?}",
                         self.step_timeout
                     ),
-                    got.utterance,
+                    *utterance,
                 );
             }
             if let Err(error) = self.read_by(deadline) {
                 self.fail(&format!("the speech connection failed: {error}"));
             }
-        }
-        Heard {
-            text: got.text,
-            utterance: got.utterance,
         }
     }
 
