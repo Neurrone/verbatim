@@ -16,6 +16,7 @@
 //! - What is heard is only what a [`Renderer`] made: a [`Handed`] utterance, whose line holds its sequence whole, and an [`EventSound`], made once as its line is written, so a word or a sound that the replay does not compare does not compile. The one other lane is [`PreviewLane`], the theme dialog's.
 //! - Every event the queue thread takes comes through one first-in, first-out inbox, whose order the key fence depends on (`inbox.rs`).
 //! - An utterance the inbox gives back ends `Failed` on the caller's thread and is never reported queued, so say-all reads on past it and a waiter returns at once.
+//! - [`reducer`] holds the decisions of the pipeline that replaces the manager, the inbox and the driver threads: one pure step, whose module docs say how it works. Nothing runs it yet, so `hosting`'s messages, the trimming and Core's shell's latency ledger each have a second form there until speech runs on it.
 //! - The rewrite's Core names its own utterances, and the manager's ids start in a range apart, so the two never meet.
 
 #![forbid(unsafe_code)]
@@ -44,6 +45,7 @@ mod host;
 pub mod hosting;
 mod inbox;
 mod manager;
+pub mod reducer;
 mod registry;
 mod render;
 mod settings;

@@ -1,0 +1,324 @@
+//! The speech reducer: everything said, from Core's `Say` to the audio
+//! thread, and the synthesizer that runs, decided in one pure step. Nothing
+//! runs it yet: its shell comes with speech's move onto it
+//! (`docs/design/speech-reducer.md`).
+//!
+//! [`SpeechReducer::step`] takes one [`Input`] with the time it was taken at
+//! and gives the [`Effect`]s its shell carries out in order. It holds no
+//! handle, lock, thread or clock, so all its state is data, which
+//! [`SpeechReducer::save`] writes and [`SpeechReducer::restore`] reads. Start
+//! reading at [`SpeechReducer::step`], then `handing`, `feeding` and `hosts`.
+//!
+//! - **One queue**, first in, first out. An utterance goes to its host and
+//!   the audio thread in parts of at most [`PIECE`] characters, each with an
+//!   [`OutputGeneration`] of its own. `hand_on` alone makes one, at the end of
+//!   every step.
+//! - **Taking back** what was handed on is one function, `drop_from`; ending
+//!   everything is another, `stop`.
+//! - **Every utterance ends once**: `UtteranceEnd` is the duty to say so.
+//! - **Order.** In a step's effects the controls come before the records made
+//!   after them, and the lowest live generation before the pause.
+//! - What the audio thread did comes back only as [`Played`]. The number of
+//!   its records and the audio that have not come back is one count, never
+//!   reset, by which a host is read on.
+//!
+//! Its shell takes a completed read before a due [`wake`](SpeechReducer::wake),
+//! so that a host is not judged hung by an answer that waits.
+
+mod feeding;
+mod handing;
+mod hosts;
+mod latency;
+mod messages;
+mod non_empty;
+mod saved;
+#[cfg(test)]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a case picks the one kind of effect it is about"
+)]
+mod tests;
+mod utterance;
+
+use std::collections::{BTreeMap, VecDeque};
+use std::marker::PhantomData;
+use std::ops::Range;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use verbatim_log::{self as log, Category, SpanKind};
+use verbatim_model::{KeySeq, UtteranceEnding};
+use verbatim_protocol::peer::Time;
+
+pub use feeding::{LARGEST_READ, RING};
+pub use messages::{
+    Chunk, Control, DeviceState, Effect, Epoch, FromHost, HostDescription, HostNumber, Input,
+    Measured, Opened, OutputGeneration, Played, Record, RoomNumber, RunningSynth, Say, ToCore,
+    ToHost, ToHosts, ToPlane, ToSpeech, Unstarted, Values, Wanted,
+};
+pub use saved::Unsaved;
+pub use utterance::PIECE;
+
+use feeding::{Device, Unreturned};
+use handing::HandedOn;
+use hosts::{Ending, Synth};
+use latency::Records;
+use utterance::{Dropped, Utterance, UtteranceEnd};
+
+/// Whether speech is held where it is. Never on with nothing held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+enum Pause {
+    Off,
+    On,
+}
+
+/// All that the reducer holds, as data.
+#[derive(Debug, Serialize, Deserialize)]
+struct State {
+    /// What waits.
+    queue: VecDeque<Utterance>,
+    /// What the host and the audio thread have, in order.
+    handed: VecDeque<HandedOn>,
+    pause: Pause,
+    /// The lowest live generation, as the audio thread's control has it.
+    lowest: OutputGeneration,
+    /// The dropped range, as the control has it.
+    dropped: Option<Range<OutputGeneration>>,
+    /// The next generation to give out.
+    next: OutputGeneration,
+    unreturned: Unreturned,
+    /// The newest key whose cut speech took.
+    latest_key: Option<KeySeq>,
+    synth: Synth,
+    /// The next host to ask for.
+    next_host: HostNumber,
+    /// The hosts let go of, each until its process has exited.
+    ending: BTreeMap<HostNumber, Ending>,
+    device: Device,
+    latency: Records,
+}
+
+/// The speech reducer. It stays on the thread that made it:
+///
+/// ```compile_fail,E0277
+/// fn sent<T: Send>(_: T) {}
+/// sent(verbatim_speech::reducer::SpeechReducer::new());
+/// ```
+#[derive(Debug)]
+pub struct SpeechReducer {
+    state: State,
+    /// Where an utterance let go of without its end being told says so.
+    ends: Receiver<Dropped>,
+    drops: Sender<Dropped>,
+    _not_send: PhantomData<*const ()>,
+}
+
+impl Default for SpeechReducer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SpeechReducer {
+    /// One with nothing said, no synthesizer asked for and the device still
+    /// to open.
+    #[must_use]
+    pub fn new() -> Self {
+        let (drops, ends) = channel();
+        Self {
+            state: State {
+                queue: VecDeque::new(),
+                handed: VecDeque::new(),
+                pause: Pause::Off,
+                lowest: OutputGeneration(0),
+                dropped: None,
+                next: OutputGeneration(0),
+                unreturned: Unreturned::new(),
+                latest_key: None,
+                synth: Synth::Unasked,
+                next_host: HostNumber(1),
+                ending: BTreeMap::new(),
+                device: Device::Opening(None),
+                latency: Records::default(),
+            },
+            ends,
+            drops,
+            _not_send: PhantomData,
+        }
+    }
+
+    /// Takes `input` at `now`: what its shell does then, in order.
+    #[must_use]
+    pub fn step(&mut self, input: Input, now: Time) -> Vec<Effect> {
+        let mut step = Step {
+            state: &mut self.state,
+            drops: &self.drops,
+            now,
+            effects: Vec::new(),
+        };
+        step.take(input);
+        step.hand_on();
+        if step.state.queue.is_empty() && step.state.handed.is_empty() {
+            step.set_pause(Pause::Off);
+        }
+        step.read_on();
+        while let Ok(Dropped { utterance, trace }) = self.ends.try_recv() {
+            log::under(SpanKind::Speech, trace, || {
+                log::defect!(Category::Speech, %utterance, "an utterance was let go of unended");
+            });
+            step.tell_end((utterance, trace), UtteranceEnding::Cancelled, now);
+        }
+        step.effects
+    }
+
+    /// When it next wants [`Input::Timer`], if it does.
+    #[must_use]
+    pub fn wake(&self) -> Option<Time> {
+        let state = &self.state;
+        [state.hosts_due(), state.stalled_at()]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+}
+
+/// One step: the state, the time and the effects so far.
+struct Step<'a> {
+    state: &'a mut State,
+    drops: &'a Sender<Dropped>,
+    now: Time,
+    effects: Vec<Effect>,
+}
+
+impl Step<'_> {
+    fn give(&mut self, effect: Effect) {
+        self.effects.push(effect);
+    }
+
+    fn take(&mut self, input: Input) {
+        match input {
+            Input::Item(item) => self.take_item(item),
+            Input::Read { host, frames } => self.take_read(host, frames),
+            Input::Lost { host, why } => self.lose(host, &why),
+            Input::Timer => {
+                self.hosts_timer();
+                self.judge_stall();
+            }
+        }
+    }
+
+    fn take_item(&mut self, item: ToSpeech) {
+        match item {
+            ToSpeech::Say(say) => self.say(*say),
+            ToSpeech::ApplySpeech {
+                request,
+                synthesizers,
+            } => self.apply(request, synthesizers),
+            ToSpeech::StopAllSpeech => self.stop(&UtteranceEnding::Cancelled),
+            ToSpeech::DropStaleSpeech(stale) => self.drop_stale(&stale),
+            ToSpeech::Launched(host) => self.launched(host),
+            ToSpeech::LaunchFailed { host, why } => self.launch_failed(host, &why),
+            ToSpeech::Exited { host, code } => self.exited(host, code),
+            // The channel it brings is the shell's, which has it by now.
+            ToSpeech::Quitting => {}
+            ToSpeech::KeyPressed(key) => {
+                self.state.latest_key = self.state.latest_key.max(Some(key));
+                self.stop(&UtteranceEnding::Cancelled);
+            }
+            ToSpeech::TogglePause => match self.state.pause {
+                Pause::On => self.set_pause(Pause::Off),
+                Pause::Off if self.state.queue.is_empty() && self.state.handed.is_empty() => {}
+                Pause::Off => self.set_pause(Pause::On),
+            },
+            ToSpeech::Played(played) => self.take_played(played),
+        }
+    }
+
+    /// Queues what is said, or ends it at once: with no device, and where a
+    /// later key cut speech before it came. While paused, everything held
+    /// ends first (`nvda/source/speech/speech.py` 1159 to 1160).
+    fn say(&mut self, say: Say) {
+        let Say { handed, measured } = say;
+        let sequence = handed.sequence;
+        let (id, trace) = (sequence.utterance, sequence.trace_id);
+        let text = sequence.text();
+        log::under(SpanKind::Speech, trace, || {
+            log::io!(Category::Speech, utterance = %id, "speaking {text:?}");
+        });
+        if let Some(measured) = measured {
+            self.state.latency.queued(id, measured, text, self.now);
+        }
+        let end = UtteranceEnd::new(id, trace, self.drops.clone());
+        let utterance = Utterance::new(sequence, end);
+        if matches!(self.state.device, Device::Absent) {
+            self.end(utterance, no_device(), self.now);
+        } else if handed.key.is_some() && handed.key < self.state.latest_key {
+            self.end(utterance, UtteranceEnding::Cancelled, self.now);
+        } else {
+            if self.state.pause == Pause::On {
+                self.stop(&UtteranceEnding::Cancelled);
+            }
+            self.state.queue.push_back(utterance);
+        }
+    }
+
+    fn set_pause(&mut self, pause: Pause) {
+        if self.state.pause == pause {
+            return;
+        }
+        self.state.pause = pause;
+        let paused = pause == Pause::On;
+        if !paused {
+            self.state.unreturned.moved(self.now);
+        }
+        self.give(Effect::Control(Control::Pause(paused)));
+        let at = self.now;
+        self.give(Effect::Plane(ToPlane::Paused { paused, at }));
+    }
+
+    /// Ends `utterance`, which nothing holds any more, as `ending`.
+    fn end(&mut self, utterance: Utterance, ending: UtteranceEnding, at: Time) {
+        let told = utterance.end.told();
+        self.tell_end(told, ending, at);
+    }
+
+    fn tell_end(
+        &mut self,
+        (utterance, trace): (verbatim_model::UtteranceId, verbatim_model::TraceId),
+        ending: UtteranceEnding,
+        at: Time,
+    ) {
+        let latency = self.state.latency.ended(utterance);
+        self.finish_latency(latency);
+        self.give(Effect::Plane(ToPlane::Ended {
+            utterance,
+            trace,
+            ending,
+            at,
+        }));
+        self.give(match utterance.caller() {
+            Some(cores) => Effect::Core(ToCore::Ended(cores)),
+            None => Effect::Told(utterance),
+        });
+    }
+
+    fn finish_latency(&mut self, record: Option<verbatim_protocol::latency::LatencyRecord>) {
+        if let Some(record) = record {
+            self.give(Effect::Plane(ToPlane::Latency(Box::new(record))));
+        }
+    }
+}
+
+/// How speech ends that no device could play.
+fn no_device() -> UtteranceEnding {
+    UtteranceEnding::Failed("there is no audio device".to_owned())
+}
+
+/// The time `delay` after `time`.
+fn after(time: Time, delay: Duration) -> Time {
+    Time(
+        time.0
+            .saturating_add(u64::try_from(delay.as_micros()).unwrap_or(u64::MAX)),
+    )
+}
