@@ -17,8 +17,8 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use serde::{Deserialize, Serialize, Serializer};
-use verbatim_audio::{PcmFormat, Sound};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use verbatim_audio::{PcmFormat, Sound, SoundId};
 use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
 use crate::settings::{SettingDescriptor, SettingId, SettingValue, SynthId};
@@ -77,29 +77,42 @@ pub enum SpeechItem {
     /// A sound that starts when playback reaches this place and plays on
     /// over the speech that follows, ended with the utterance (decision
     /// D17). A driver never sees one: the speech manager places it in the
-    /// mixer itself. A recording's line of the sequence writes which it is,
-    /// and none is read back.
-    #[serde(skip_deserializing)]
+    /// mixer itself. It is written as which it is, and read back as that
+    /// sound with no samples.
     Sound(SoundCue),
 }
 
 /// A sound in a [`SpeechSequence`], or an event's: which indication it reports, the
 /// decoded sound, and its gain.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SoundCue {
     /// The id of the indication the sound reports, such as
     /// `spelling-error`; the queued text names the sound by it.
     pub indication: String,
     /// The sound, written as which it is.
-    #[serde(serialize_with = "sound_id")]
+    #[serde(serialize_with = "sound_id", deserialize_with = "silent_sound")]
     pub sound: Arc<Sound>,
     /// Its gain, 1.0 for as recorded.
-    #[serde(serialize_with = "exact_gain")]
+    #[serde(serialize_with = "exact_gain", deserialize_with = "read_gain")]
     pub gain: f32,
 }
 
 fn sound_id<S: Serializer>(sound: &Arc<Sound>, serializer: S) -> Result<S::Ok, S::Error> {
     sound.id().serialize(serializer)
+}
+
+fn silent_sound<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Arc<Sound>, D::Error> {
+    SoundId::deserialize(deserializer).map(|id| Arc::new(Sound::silent(id)))
+}
+
+/// A gain [`exact_gain`] wrote, which was an `f32`.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "the number was an `f32` when it was written"
+)]
+fn read_gain<'de, D: Deserializer<'de>>(deserializer: D) -> Result<f32, D::Error> {
+    f64::deserialize(deserializer).map(|gain| gain as f32)
 }
 
 /// Written as the `f64` it is, whose text reads back as the same number.

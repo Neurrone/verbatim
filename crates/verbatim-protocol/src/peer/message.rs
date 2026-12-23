@@ -47,7 +47,7 @@ impl Time {
 
 /// Two stamps on the run's one clock taken out of order: `earlier`, which
 /// should come first, is after `later`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Backwards {
     /// The stamp that should be the earlier.
     pub earlier: Time,

@@ -18,6 +18,8 @@
 //! - Sentences ([`Segmenter::sentences`]) follow Unicode's sentence rules.
 //! - Speech without pauses ([`last_pause`]) splits text after its last
 //!   sentence end, as say-all speaks it.
+//! - Pieces ([`Segmenter::piece_end`]) are what a text too long for a
+//!   synthesizer is cut into, at the best end within a limit.
 //! - Lines ([`lines`], [`line_at`]) end at any line break
 //!   ([`is_line_break`]): a carriage return and line feed together, either
 //!   alone, or Unicode's line and paragraph separators.
@@ -73,6 +75,7 @@ use icu_segmenter::options::{
 use icu_segmenter::{GraphemeClusterSegmenter, SentenceSegmenter, WordSegmenter};
 use jieba_rs::Jieba;
 
+mod pieces;
 pub mod terminal_reading;
 pub mod terminal_rows;
 

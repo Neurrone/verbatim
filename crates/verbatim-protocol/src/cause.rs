@@ -82,3 +82,18 @@ impl Cause {
         self.stepped
     }
 }
+
+/// The last key pressed before something was said, which the latency line
+/// times the speech after it from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum SeenKey {
+    /// No key yet.
+    NoneYet,
+    /// A key pressed at `at`, which typed text when `typed`.
+    Pressed {
+        /// When the hook saw it, on the run's clock.
+        at: Time,
+        /// Whether it typed text.
+        typed: bool,
+    },
+}

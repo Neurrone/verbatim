@@ -22,6 +22,7 @@ use verbatim_input::{DecidedKey, FromHook, KeySpeechEffect};
 use verbatim_model::KeySeq;
 use verbatim_process::link::{RingPoster, RingRefused, RingSent};
 use verbatim_process::port_queue::Poster;
+pub use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::Time;
 use verbatim_recording::recorder::Stamped;
 use verbatim_recording::recorder::carrier::HookStamp;
@@ -71,20 +72,6 @@ impl LastKey {
             },
         }
     }
-}
-
-/// The last key the hook saw, as [`LastKey::read`] parses it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SeenKey {
-    /// No key yet.
-    NoneYet,
-    /// A key pressed at `at`, which typed text when `typed`.
-    Pressed {
-        /// When the hook saw it, on the run's clock.
-        at: Time,
-        /// Whether it typed text.
-        typed: bool,
-    },
 }
 
 /// What the hook thread carries out for each key: its effect on speech,

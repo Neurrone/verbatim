@@ -12,7 +12,6 @@
 
 mod dump;
 mod job;
-mod latency;
 mod message;
 mod state;
 
@@ -24,7 +23,7 @@ use verbatim_protocol::peer::{ProcessRun, Time};
 
 pub use dump::{DumpEnd, DumpedNode, DumpedProperties, Location, TreeDump, TreeNotDumped};
 pub use job::JobPlace;
-pub use latency::{LatencyRecord, LatencyStage, LatencyStageKind};
+pub use verbatim_protocol::latency::{LatencyRecord, LatencyStage, LatencyStageKind};
 pub use message::{MessageReader, read_message, write_message};
 pub use state::{
     AncestryEntry, AskedOf, AskedRequest, CommittedFocus, FocusAncestry, FocusEntry, HeldIds,

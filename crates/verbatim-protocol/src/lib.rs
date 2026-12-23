@@ -37,6 +37,7 @@
 extern crate self as verbatim_protocol;
 
 pub mod cause;
+pub mod latency;
 pub mod peer;
 
 /// The model, for the paths `property_set!` writes in other crates.

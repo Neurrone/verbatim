@@ -42,7 +42,7 @@ pub(crate) struct Turn {
 /// the reducer holds already, so no time is held twice
 /// (ADR 0011, "Logging and latency"). Only requests the job
 /// awaits itself count.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Asks {
     answered: u32,
     calls: u32,
@@ -295,7 +295,7 @@ impl Turn {
 /// joined the queue and began running, and its figures so far. Only
 /// [`Unsaid::said`], called by Core's shell as it applies the `Say`, makes
 /// it a [`Path`] (ADR 0011, "Logging and latency").
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Unsaid {
     cause: Cause,
     joined: Time,
@@ -356,7 +356,7 @@ impl Unsaid {
 
 /// An utterance's path: its saying job's cause, times and figures, and when
 /// Core's shell handed it to speech.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Path {
     unsaid: Unsaid,
     said: Time,

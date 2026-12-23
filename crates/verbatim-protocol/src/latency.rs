@@ -1,8 +1,10 @@
-//! A trace's latency, stage by stage: its first utterance's.
+//! A trace's latency, stage by stage: its first utterance's. Speech makes it
+//! and the control plane answers with it.
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::Time;
+
+use crate::peer::Time;
 
 /// The latency of the first utterance of one trace, once it has played: its
 /// moments and its stages, and nothing of what it said
