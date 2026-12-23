@@ -260,10 +260,11 @@ pub(crate) fn exit<O: Outside>(outside: &mut O) -> Option<Vec<Input>> {
     Some(vec![Input::Remind(QUIT_WAITS)])
 }
 
-/// Has `message` said, after which Core quits.
+/// Has `message` said, after which Core quits. Its time is asked for first, since the
+/// step that has it said fires a timer due by then, which the wait before may have left.
 fn last_said(outside: &mut impl Outside, message: Message) -> Vec<Input> {
     *outside.recording() = Recording::Quitting(LastWords::Queued(message));
-    vec![Input::Say(message), Input::Remind(QUIT_WAITS)]
+    vec![Input::Remind(QUIT_WAITS), Input::Say(message)]
 }
 
 /// Core says `speech` as `utterance`, which may be the last words of a quit.

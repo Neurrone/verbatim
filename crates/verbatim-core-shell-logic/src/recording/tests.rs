@@ -8,7 +8,7 @@ use verbatim_model::{Message, Pid, UtteranceId};
 use verbatim_protocol::peer::recording::{
     FromGuardian, Named, ShortLog, Started, Stopped, ToReader, VideoOf,
 };
-use verbatim_protocol::peer::{ToAssignedOutpost, ToListener, ToUnassignedOutpost};
+use verbatim_protocol::peer::{Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost};
 use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -399,12 +399,40 @@ fn a_quit_says_what_came_of_the_recording() {
             let item = Item::Guardian(stopped.clone().into());
             let (state, asked) = takes(stopping(Then::Quit(reply)), item);
             assert_eq!(state, format!("Quitting(Queued({said:?}))"));
-            assert_eq!(asked, [answer, format!("say {said:?}"), remind()]);
+            assert_eq!(asked, [answer, remind(), format!("say {said:?}")]);
         }
     }
     // It waits no longer: the rests are still for the guardian to seal, unsaid.
     let (_, asked) = takes(quitting(), Item::RestsSaved(None));
     assert_eq!(asked, told[..2]);
+}
+
+/// An answer that is taken as the wait for it is over, its timer not fired yet, still has
+/// its words said: the old wait does not end the new one.
+#[test]
+fn an_answer_as_the_wait_ends_is_still_said() {
+    let mut reducer = reducer();
+    let end = u64::try_from(QUIT_WAITS.as_micros()).expect("a time");
+    let _ = reducer.step(Input::Remind(QUIT_WAITS), Time(0));
+    let mut outside = Noting::new(ExitRead::Code(0), false);
+    outside.recording = stopping(Then::Quit(None));
+    let item = Waking::Item(sealed(Vec::new()));
+    let Ok(Taken::Inputs(inputs)) = crate::items::take(&mut outside, item, &reducer, &by()) else {
+        panic!("no thread is lost");
+    };
+    let mut reminded = |input, at| {
+        let effects = reducer.step(input, Time(at));
+        effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::Reminded))
+    };
+    for input in inputs {
+        assert!(!reminded(input, end));
+    }
+    assert!(
+        reminded(Input::Hooked, end * 2),
+        "the words have their own time"
+    );
 }
 
 /// Core quits as its last words end, and not as others do, whichever way they end; and
@@ -434,7 +462,7 @@ fn a_quit_ends_with_its_last_words_or_its_time() {
         let mut outside = Noting::new(ExitRead::Code(0), false);
         outside.recording = state;
         let mut inline = Vec::new();
-        let now = verbatim_protocol::peer::Time(0);
+        let now = Time(0);
         let applied =
             crate::effects::apply(&mut outside, Effect::Reminded, now, &by(), &mut inline);
         assert!(applied.is_ok(), "Core goes on");
@@ -452,7 +480,7 @@ fn a_quit_ends_with_its_last_words_or_its_time() {
         let quitting = "Quitting(Queued(RecordingStillSaving))".to_owned();
         assert_eq!(
             reminded(stopping(Then::Quit(reply))),
-            (quitting, vec![answer, said, remind()])
+            (quitting, vec![answer, remind(), said])
         );
     }
     for (at, state) in states().into_iter().enumerate() {
