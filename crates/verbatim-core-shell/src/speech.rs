@@ -17,7 +17,7 @@ pub use links::HostEnds;
 
 use std::collections::BTreeSet;
 use std::io;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
@@ -35,7 +35,7 @@ use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
 use verbatim_recording::extra;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::recorder::{Carrier, Hands};
+use verbatim_recording::recorder::{Carrier, Hands, carrier};
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::ToSpeech;
 
@@ -99,6 +99,8 @@ pub struct Speech {
     plane: PlaneInbox,
     told: ToOthers,
     lines: Lines,
+    /// What tells speech what no turn of Core's hands it.
+    by: Carrier<carrier::Inbox>,
     /// What Core's exit waits for, from the time it asks to.
     leaving: Option<Leaving>,
 }
@@ -166,7 +168,7 @@ impl Speech {
         mixer.on_delivery_thread(Box::new(|| {
             prioritize_role("the audio events delivery", ThreadPriority::Highest);
         }));
-        let (played, sounds_played) = reducing::listeners(&posts);
+        let (played, sounds_played) = reducing::listeners(&posts, recorder);
         let parts = mixer.parts(played);
         let source = mixer.source(sounds_played);
         let sounds = mixer.lane(source);
@@ -195,6 +197,7 @@ impl Speech {
             plane: plane.clone(),
             told,
             lines: Lines(Carrier::of(recorder)),
+            by: Carrier::of(recorder),
             leaving: None,
         })
     }
@@ -213,6 +216,14 @@ impl Speech {
     /// What has the audio passes so far written, where Core is recorded.
     pub fn passes(&self) -> Option<PassRecorder> {
         self.passes.clone()
+    }
+
+    /// Has speech's thread write its part of the root part numbered `root`,
+    /// behind all that Core gave it before.
+    pub fn checkpoint(&self, root: NonZeroU64) {
+        if self.posts.send(ForSpeech::checkpoint(root)).is_err() && self.posts.is_open() {
+            log::defect!(Category::Speech, "speech's port refused a checkpoint");
+        }
     }
 
     /// Takes what is asked of a synthesizer host's process, or came of it.
@@ -274,7 +285,9 @@ impl Speech {
             | ToSpeech::Quitting
             | ToSpeech::KeyPressed(_)
             | ToSpeech::TogglePause
-            | ToSpeech::Played(_) => {}
+            | ToSpeech::Played(_)
+            | ToSpeech::Read { .. }
+            | ToSpeech::Lost { .. } => {}
         }
     }
 
@@ -295,7 +308,7 @@ impl Speech {
             // The mixer never ends it, so it is ended here.
             Err(error) => {
                 let ended = UtteranceEnding::Failed(error.to_string());
-                let ended = ForSpeech::sound_ended(id, ended);
+                let ended = ForSpeech::sound_ended(id, ended, &self.by);
                 if self.posts.send(ended).is_err() && self.posts.is_open() {
                     log::defect!(Category::Speech, "speech's port refused a sound's end");
                 }
@@ -316,7 +329,11 @@ impl Speech {
     /// Has every event reported from now on be waited for by [`Self::heard`].
     pub fn await_events(&mut self) {
         let (told, ended) = channel();
-        if self.posts.send(ForSpeech::quitting(told)).is_err() {
+        if self
+            .posts
+            .send(ForSpeech::quitting(told, &self.by))
+            .is_err()
+        {
             log::defect!(
                 Category::Speech,
                 "speech's port refused that Core quits, so its last sound is not waited for"

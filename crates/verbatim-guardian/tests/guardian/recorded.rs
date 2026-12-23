@@ -577,7 +577,7 @@ fn quit_of(core: &Log) -> Vec<String> {
         };
         let sent = core.lines.iter().find(|line| line.n == *number);
         matches!(sent.map(|line| &line.line.kind),
-            Some(Kind::Send(Sent::Hand { item, .. })) if item.text().contains("Quit"))
+            Some(Kind::Send(Sent::Hand { item, .. })) if item.text().contains("\"Quit\""))
     };
     let quit = core.lines.iter().rposition(|line| quits(&line.line.kind));
     let from = &core.lines[quit.expect("Core took the quit")..];
@@ -601,7 +601,7 @@ fn quit_of(core: &Log) -> Vec<String> {
 }
 
 /// Core's quit is recorded in the order it is made: speech cut, its loop over
-/// at an exit, the GUI asked to end, the exit reported and its sound, the GUI's end, then the
+/// at an exit, the GUI asked to end, speech told of the quit, the exit reported and its sound, the GUI's end, then the
 /// takes of what its inbox still brings, each reader's exit with its code among
 /// them, and at last why its log stopped. The order is judged from the quit's
 /// cut on, the last there is: a timer of Core's already due as the quit is
@@ -637,15 +637,16 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
     let [begins @ .., stopped, ended] = quit.as_slice() else {
         panic!("too few lines: {quit:?}");
     };
-    let (leaves, exits) = begins.split_at(begins.len().min(6));
+    let (leaves, exits) = begins.split_at(begins.len().min(7));
     // The exit's own line, which says which sound it is.
-    let exit = leaves.get(3).map_or("", String::as_str);
+    let exit = leaves.get(4).map_or("", String::as_str);
     let reported = "send {\"Sound\":{\"earcon\":\"Exit\",";
     assert!(exit.starts_with(reported), "{quit:?}");
     let asked = [
         "send \"StopAllSpeech\"",
         "Over(Exit)",
         "end menu",
+        "send \"Quitting\"",
         exit,
         "sound",
         "menu ended",

@@ -255,26 +255,30 @@ Each stream opened, closed or not opened is a `device` line of the audio thread,
 
 The reducer's thread is a replayed thread on the same `Turns` as Core's (`crates/verbatim-windows-calls`), named in `threads.rs`.
 
-| Input or output | Line | Missing today |
-|---|---|---|
-| Core's items | the `send` on `ToSpeech` in Core's turn; the reducer's `take` names it | the `take` |
-| The hook's items | `Take::Key`, with content | the `take` |
-| The delivery thread's | `Take::Pass`, with the pass's number and content; it exists and no live code makes it | the pass's number in the event |
-| A host's frame | its `synth` answer, written as it is taken, named by the `take`; a chunk's audio as rate, channels, samples, quiet frames and hash | the host's number, the generation, the `take`; the loader lets a `take` name an answer |
-| A read's end or a failed write | a `synth` answer `Ended` with its reason | all of it, today a log line |
-| Its timer | `Take::Timer` | the `take` |
-| Its clock | the input's line's own time; `clock` for each later step of the turn | the lines |
-| To a host | a `synth` command | the generation |
-| To Core | `send` on `SpeechToCore` | nothing |
-| To the lane and its controls | `send` on a new route, `SpeechToAudio`: every record but `Frames`, which the answers determine | the route and lines |
-| What it tells the plane | the `speech` lines, as now | nothing |
-| Its state | `Part::Speech` at its `Checkpoint` item, named by Core's root part, which names none today | the part; a sound inside an utterance is written as which it is and not read back (`SpeechItem::Sound`), so the replay reads it as an id with no samples |
+Each input is opened by the thread's `Turns` alone, whose `take` line's time is the step's; a turn has one step. What an input is, its line holds whole and is read back as the reducer's own type (`ToSpeech`). Built, but for the replay's side (Claude, 2026-12-24).
 
+| Input or output | Line |
+|---|---|
+| Core's items | the `send` on `ToSpeech` in Core's turn |
+| The hook's items | none; the content is in the `take`, `Take::Key` |
+| What the audio thread did, a host's launch, failed launch and exit, `Quitting` | a `send` on `SpeechInbox` by the thread that posts it |
+| A read's whole frames, or none; the loss of a host's pipe | a `send` on `SpeechInbox` by speech's own thread, one for a read, so its line is the step's boundary; a chunk's audio as rate, channels, frames, quiet frames and hash |
+| Its timer | `Take::Timer` |
+| To a host, and `ReadOn` | a `send` on `SpeechToHost` |
+| To Core | the `send` on `SpeechToCore` |
+| To the lane and its controls | a `send` on `SpeechToAudio` |
+| To Core's shell, of a host's process, and `Told` | a `send` on `SpeechToShell` |
+| What it tells the plane | a `speech` line each |
+| Its state | `Part::Speech`, named by Core's root part and written by speech's thread at a word Core posts right behind that part, so it holds all that Core gave before the part and nothing given after; a sound inside an utterance is written as which it is and not read back (`SpeechItem::Sound`), so the replay reads it as an id with no samples |
+
+- **An event of the audio thread's names no pass.** A loss is told with no stream open, and a room given back by a pass that wrote no frame, so neither has a `pass` line; and the event's own time is its pass's. A `send` by the delivery thread also formats nothing on speech's thread. So `Take::Pass` went, and the `synth` lines, whose content the `send`s hold.
+- **An `Effect` with no line does not compile**: `Effect::carried` matches every variant, as `ToSpeech`'s route and `Lines::plane` do.
+- **What the shell alone knows** has no input's line: that a sound outside an utterance is about to play, and how it ended. The reducer takes only that it ended; a sound not heard is a `fault` line, which the replay cannot make and does not compare.
 - **The replay runs the reducer's own code** over these takes, and its Core's: `SpeechToCore` stops being a route from outside, so Core takes the replayed reducer's marks and endings. Each thing it hands on is held against its thread's next line; a difference is a departure.
 - **Samples are opaque.** The reducer decides on a chunk's format, count and quiet frames only. Its shell converts and pushes; the replay's lane keeps nothing.
 - **The audio thread is not run.** Its events are its takes. One that names a generation or a `Room` the replayed reducer never gave is a miss.
 - **`commands.rs`** (`crates/verbatim-scenario-replay/src/`) keeps the whole-run checks that no replayed code makes: an utterance that never ended though a later one was heard, one heard that no host was given, and an event's sound with no line that it was played. Its comparisons of commands, order and endings go, since the replay makes those again.
-- The line format's `VERSION` goes to 2. No older recording is read.
+- The line format's `VERSION` is 2. No older recording is read.
 
 ## Types
 
@@ -531,7 +535,7 @@ The steps up to "The device as NVDA handles it" change nothing a committed recor
     - What the port refuses, as only a system out of memory has it do, Core's thread answers for: an utterance ends failed, by `Item::Unsaid` for one of Core's, and a list of synthesizers comes to `NoSpeech` (Claude, 2026-12-24).
     - The mixer's source of sounds tells one thing, `SoundEnded`; all that is told of speech is `Played` (Claude, 2026-12-24).
     - The guardian's limit for a start no longer counts the synthesizers' limits, since Core waits for none (Claude, 2026-12-24).
-11. **The replay runs the reducer.** `verbatim-scenario-replay`, `verbatim-recording-line`, `verbatim-recording`, `verbatim-core-shell` (`shell/checkpoint.rs`); 16 files. Each fault that `commands.rs`'s deleted checks catch is first shown to be caught by the replay. Run: two scenarios recorded and replayed with their checks, one from a checkpoint.
+11. **The replay runs the reducer.** The recording is complete, which `crates/verbatim-core-shell/src/speech/again_tests.rs` shows by stepping a second reducer over a real run's lines; the replay's side is left. `verbatim-scenario-replay`, `verbatim-recording-line`, `verbatim-recording`, `verbatim-core-shell` (`shell/checkpoint.rs`); 16 files. Each fault that `commands.rs`'s deleted checks catch is first shown to be caught by the replay. Run: two scenarios recorded and replayed with their checks, one from a checkpoint.
 12. **The scenarios recorded again**, once, with the two new ones.
 
 **Beside each other**, one cargo build at a time: the port, the guardian's tests and the reducer's decisions touch no file of the containment's or of each other's. The control plane's step follows the containment, since both change Core's `speech.rs`. The GUI's follows the control plane's, for the same file, and the reducer's decisions, for the same crate. "The device as NVDA handles it" may be built beside Core's side of the settings, which changes none of its crates but `verbatim-core-shell`, where it changes one test file; it lands before "Speech runs on the reducer", which changes the same lane. On the branch, nothing else is beside anything.

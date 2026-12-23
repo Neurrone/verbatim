@@ -62,7 +62,7 @@ pub struct RoomNumber(pub u64);
 
 /// What the audio thread did, each with the time of the pass that did it, on
 /// the clock `At`: the mixer's is [`Instant`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Played<At = Instant> {
     /// The device took a part's first frame.
     Started {

@@ -13,7 +13,7 @@ use verbatim_model::{
     Earcon, KeySeq, Role, SegmentContent, TraceId, UtteranceId, UtteranceSegment,
 };
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Json, Recorded, Synth};
+use verbatim_recording::line::{Json, Recorded};
 use verbatim_recording::load::Lacks;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
@@ -106,7 +106,8 @@ fn log_lacking(steps: &[Step], count: usize) -> Vec<String> {
                         ],
                     },
                 };
-                lines.observe(|| Json::of(&given).map(|it| Observed::Synth(Synth::Command(it))));
+                let given = Json::of(&json!({"Host": [1, given]})).unwrap();
+                let _ = memory.recorder.send(Route::SpeechToHost, given);
             }
             Was(what, id) => lines
                 .observe(|| Recorded::of(what, &json!({"utterance": id})).map(Observed::Speech)),

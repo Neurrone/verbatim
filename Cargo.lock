@@ -2670,6 +2670,7 @@ dependencies = [
  "serde_json",
  "verbatim-audio",
  "verbatim-control",
+ "verbatim-core-rewrite",
  "verbatim-core-shell",
  "verbatim-log",
  "verbatim-model",

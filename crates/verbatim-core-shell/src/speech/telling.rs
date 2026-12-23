@@ -10,18 +10,18 @@ use verbatim_live::core_shell::door::run::ToldAt;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_recording::line::Recorded;
-use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
+use verbatim_recording::recorder::{Carrier, Hands, Observed, SpeechLines as _, Stamped, carrier};
 use verbatim_speech::SpeechFault;
 use verbatim_speech::reducer::{ToCore, ToHosts, ToPlane};
 
 use super::children::{HostInbox, HostItem};
-use crate::shell::{Item, OutsideInbox};
+use crate::shell::{self, Item, OutsideInbox};
 
 /// Where what speech tells goes. Nothing here waits, and a receiver that has
 /// gone means the process is ending.
 pub trait Told: Send {
     /// Core's inbox.
-    fn core(&self, told: ToCore);
+    fn core(&self, told: Stamped<Item>);
     /// Core's thread, for a host's process.
     fn hosts(&self, asked: ToHosts);
     /// The control plane's subscribers.
@@ -58,23 +58,8 @@ impl std::fmt::Debug for ToOthers {
 }
 
 impl Told for ToOthers {
-    fn core(&self, told: ToCore) {
-        let _ = self.core.send(match told {
-            ToCore::Mark {
-                utterance,
-                mark,
-                reached,
-            } => Item::Spoke(SpeechProgress::Mark {
-                utterance: utterance.id(),
-                mark,
-                reached,
-            }),
-            ToCore::Ended(utterance) => Item::Spoke(SpeechProgress::Ended {
-                utterance: utterance.id(),
-            }),
-            ToCore::SpeechApplied { request, running } => Item::SpeechApplied { request, running },
-            ToCore::NoSpeech(tried) => Item::NoSpeech(tried),
-        });
+    fn core(&self, told: Stamped<Item>) {
+        let _ = self.core.inbox().send(shell::ToCore::Item(told));
     }
 
     fn hosts(&self, asked: ToHosts) {
@@ -94,7 +79,27 @@ impl Told for ToOthers {
     }
 }
 
-/// Speech's lines of the recording.
+/// The item of Core's inbox that tells it `told`.
+fn cores(told: ToCore) -> Item {
+    match told {
+        ToCore::Mark {
+            utterance,
+            mark,
+            reached,
+        } => Item::Spoke(SpeechProgress::Mark {
+            utterance: utterance.id(),
+            mark,
+            reached,
+        }),
+        ToCore::Ended(utterance) => Item::Spoke(SpeechProgress::Ended {
+            utterance: utterance.id(),
+        }),
+        ToCore::SpeechApplied { request, running } => Item::SpeechApplied { request, running },
+        ToCore::NoSpeech(tried) => Item::NoSpeech(tried),
+    }
+}
+
+/// Speech's lines of the recording that hold no hand-off.
 pub(super) struct Lines(pub(super) Carrier<carrier::Speech>);
 
 impl Lines {
@@ -103,8 +108,8 @@ impl Lines {
             .observe(|| Recorded::of(what, item).map(Observed::Speech));
     }
 
-    /// Tells Core `told`, a mark after its line.
-    pub(super) fn core(&self, told: ToCore, to: &dyn Told) {
+    /// Tells Core `told`, a mark after its line, in the turn `by`.
+    pub(super) fn core(&self, told: ToCore, by: &impl Hands, to: &dyn Told) {
         if let ToCore::Mark {
             utterance,
             mark,
@@ -115,7 +120,7 @@ impl Lines {
             let line = json!({"utterance": utterance, "mark": mark, "at": reached.0});
             self.line("mark", &line);
         }
-        to.core(told);
+        to.core(by.send(cores(told)));
     }
 
     /// Tells the plane `told`, after its line.
@@ -150,12 +155,19 @@ impl Lines {
                 self.line(what, &line);
                 to.broadcast(Broadcast::speech_ended(utterance, ending));
             }
-            ToPlane::Paused { paused, .. } => {
+            ToPlane::Paused { paused, at } => {
+                self.line("paused", &json!({"paused": paused, "at": at.0}));
                 log::debug!(Category::Speech, paused, "speech was paused or resumed");
                 to.broadcast(Broadcast::speech_paused(paused, ToldAt::now()));
             }
-            ToPlane::Latency(record) => to.latency(*record),
-            ToPlane::Synthesizer(synthesizer) => to.synthesizer(synthesizer.0),
+            ToPlane::Latency(record) => {
+                self.line("latency", &record);
+                to.latency(*record);
+            }
+            ToPlane::Synthesizer(synthesizer) => {
+                self.line("synthesizer", &synthesizer);
+                to.synthesizer(synthesizer.0);
+            }
             ToPlane::Unstarted(unstarted) => self.fault(&SpeechFault::Unstarted {
                 synth: &unstarted.synthesizer,
                 step: &unstarted.step,

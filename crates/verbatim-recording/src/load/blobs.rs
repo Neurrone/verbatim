@@ -58,7 +58,6 @@ pub(super) fn named(
         | Kind::End(_)
         | Kind::Key(_)
         | Kind::Speech(_)
-        | Kind::Synth(_)
         | Kind::Device(_)
         | Kind::Pass(_)
         | Kind::Generation(_)

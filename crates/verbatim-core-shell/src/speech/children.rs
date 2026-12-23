@@ -77,6 +77,7 @@ pub struct HostChildren {
     inbox: HostInbox,
     speech: Poster<ForSpeech>,
     lines: Carrier<carrier::Speech>,
+    by: Carrier<carrier::Inbox>,
     held: BTreeMap<HostNumber, Held>,
 }
 
@@ -121,6 +122,7 @@ impl HostChildren {
             inbox,
             speech,
             lines: Carrier::of(recorder),
+            by: Carrier::of(recorder),
             held: BTreeMap::new(),
         }
     }
@@ -142,6 +144,7 @@ impl HostChildren {
         let reply = Reply {
             host,
             speech: self.speech.clone(),
+            by: self.by,
             unanswered: Some("its launch ended with no answer".to_owned()),
         };
         let (exe, inbox) = (self.exe.clone(), Arc::clone(&self.inbox));
@@ -179,7 +182,8 @@ impl HostChildren {
                 exit: None,
             },
         );
-        if self.speech.send(ForSpeech::launched(host, ends)).is_err() {
+        let told = ForSpeech::launched(host, ends, &self.by);
+        if self.speech.send(told).is_err() {
             log::defect!(
                 Category::Processes,
                 ?host,
@@ -258,7 +262,11 @@ impl HostChildren {
     }
 
     fn tell(&self, item: ToSpeech) {
-        if self.speech.send(ForSpeech::item(item)).is_err() {
+        if self
+            .speech
+            .send(ForSpeech::outside(item, &self.by))
+            .is_err()
+        {
             log::defect!(Category::Processes, "speech could not be told of a host");
         }
     }
@@ -273,6 +281,7 @@ impl HostChildren {
 struct Reply {
     host: HostNumber,
     speech: Poster<ForSpeech>,
+    by: Carrier<carrier::Inbox>,
     /// What is told as it is dropped, unless it was answered.
     unanswered: Option<String>,
 }
@@ -293,7 +302,7 @@ impl Drop for Reply {
             return;
         };
         let host = self.host;
-        let failed = ForSpeech::item(ToSpeech::LaunchFailed { host, why });
+        let failed = ForSpeech::outside(ToSpeech::LaunchFailed { host, why }, &self.by);
         if self.speech.send(failed).is_err() {
             log::defect!(
                 Category::Processes,

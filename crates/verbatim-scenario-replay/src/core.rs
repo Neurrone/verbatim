@@ -301,10 +301,7 @@ impl Core {
                         .numbered(*number)
                         .and_then(|(sent, _)| received.remove(&sent))
                         .map(|(_, message)| message),
-                    Take::Key { .. }
-                    | Take::Pass { .. }
-                    | Take::Off { .. }
-                    | Take::Timer { .. } => None,
+                    Take::Key { .. } | Take::Off { .. } | Take::Timer { .. } => None,
                 };
                 self.take(&take, message);
             }
@@ -334,7 +331,7 @@ impl Core {
     fn start(&mut self, take: &Take) {
         let reducing = match take {
             Take::Line(number) => self.shell.hand(*number),
-            Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer { .. } => None,
+            Take::Key { .. } | Take::Off { .. } | Take::Timer { .. } => None,
         };
         let Some(text) = reducing else {
             self.shell

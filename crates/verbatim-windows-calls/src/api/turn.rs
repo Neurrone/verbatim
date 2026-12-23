@@ -37,8 +37,6 @@ pub enum Stamp {
         /// The item's place among the key's posts.
         place: u32,
     },
-    /// Given by the audio thread, which writes no line: its pass's number.
-    Pass(u64),
 }
 
 /// An item crossing between threads with its stamp, made by a [`Turn`] or a

@@ -646,7 +646,6 @@ impl Recorder {
         let take = match stamp {
             Stamp::Line(n) => Ok(Take::Line(n)),
             Stamp::Key { seq, place } => item().map(|item| Take::Key { seq, place, item }),
-            Stamp::Pass(n) => item().map(|item| Take::Pass { n, item }),
             Stamp::Off => item().map(|item| Take::Off { item }),
         };
         match take {

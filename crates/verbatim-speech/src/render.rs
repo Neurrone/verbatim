@@ -54,7 +54,7 @@ impl std::fmt::Debug for Renderer {
 /// sounds in it, beside the parts it was made from. Only a [`Renderer`] makes
 /// one, and nothing else reaches the synthesizer or the sounds in speech: its
 /// line is written as it is handed on.
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Handed {
     /// What was to be said, for whoever reads the recording: speech reads
     /// only its priority.

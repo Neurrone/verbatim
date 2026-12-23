@@ -487,6 +487,12 @@ impl Devices for Noting {
         assert!(!panics, "the test's panic as Core leaves");
     }
 
+    fn parts(&self) -> Vec<verbatim_recording::line::PartName> {
+        Vec::new()
+    }
+
+    fn checkpoint(&self, _: std::num::NonZeroU64) {}
+
     fn await_events(&mut self) {
         self.note("await events".to_owned());
     }

@@ -213,7 +213,7 @@ fn a_panic_closes_its_callback_and_writes_nothing_as_it_unwinds() {
 fn a_loops_last_lines_say_what_ended_it() {
     let memory = Memory::clocked(READER, Box::new(|| 77)).unwrap();
     let mut turns = LiveTurns::of_thread(Late, Carrier::of(memory.recorder)).unwrap();
-    let item = || api::Stamped::made(api::Stamp::Pass(1), ());
+    let item = || api::Stamped::made(api::Stamp::Key { seq: 1, place: 0 }, ());
     for due in [None, Some(78), Some(77)] {
         let Ok(((), mut turn)) = Turn::start(&mut turns, item());
         assert_eq!(turn.came(due), Ok(due == Some(77)));
@@ -284,7 +284,16 @@ fn a_loops_guard_ends_it_but_in_an_unwind() {
 
 fn input(th: u32) -> Line {
     let item = Json::of(&()).unwrap();
-    line(READER, th, 9, Kind::Take(Take::Pass { n: 1, item }))
+    line(
+        READER,
+        th,
+        9,
+        Kind::Take(Take::Key {
+            seq: 1,
+            place: 0,
+            item,
+        }),
+    )
 }
 
 fn own(kind: Kind) -> Line {

@@ -32,7 +32,8 @@ What lets the faults be written today:
 | Core: the hook's records | live only | live only, by `Carrier<Keys>` | the replay checks each key's decision against its line |
 | Core: exit (`await_exits`, `drop_items`) | live only | live only, by the `AfterTurns` its `LiveTurns` end as | its last turn has closed and it steps no more; its takes are a listed exception |
 | Hook thread | decisions shared (`KeyDecider::decide`), procedure live | the same, its posts stamped by a `HookStamp` | Windows calls it; decisions are checked from Core's start only |
-| Speech and audio threads | live only | live only, by `Carrier<Speech>` and, for what they post, `Carrier<Inbox>`, with routes | until the speech reducer makes them a replayed thread |
+| Speech's thread | live only | live, by its `LiveTurns`, with routes | until the replay runs it over its lines |
+| The audio and delivery threads | live only | live only, by `Carrier<Speech>` and, for what they post, `Carrier<Inbox>`, with routes | they are sources of speech's inputs, each on its line |
 | Core's pipe read, control and exit-wait threads | live only | live only, by `Carrier<Pipe>` and `Carrier<Inbox>` | they only carry outside input |
 | Reader main: messages, items, effects | shared | shared, through the turn | |
 | Reader main: its root's start's effects | shared | shared, by `Carrier<Start>` | |

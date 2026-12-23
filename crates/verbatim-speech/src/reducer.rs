@@ -53,8 +53,8 @@ use verbatim_protocol::peer::Time;
 
 pub use feeding::LARGEST_READ;
 pub use messages::{
-    Chunk, Control, Effect, FromHost, HostDescription, HostNumber, Input, Measured, Played, Record,
-    Say, ToCore, ToHost, ToHosts, ToPlane, ToSpeech,
+    Carried, Chunk, Control, Effect, FromHost, HostDescription, HostNumber, Input, Measured,
+    Played, Record, Say, ToCore, ToHost, ToHosts, ToPlane, ToSpeech,
 };
 pub use saved::Unsaved;
 pub use utterance::PIECE;
@@ -199,8 +199,6 @@ impl Step<'_> {
     fn take(&mut self, input: Input) {
         match input {
             Input::Item(item) => self.take_item(item),
-            Input::Read { host, frames } => self.take_read(host, frames),
-            Input::Lost { host, why } => self.lose(host, &why),
             Input::Timer => {
                 self.hosts_timer();
                 self.judge_stall();
@@ -232,6 +230,8 @@ impl Step<'_> {
                 Pause::Off => self.set_pause(Pause::On),
             },
             ToSpeech::Played(played) => self.take_played(played),
+            ToSpeech::Read { host, frames } => self.take_read(host, frames),
+            ToSpeech::Lost { host, why } => self.lose(host, &why),
         }
     }
 

@@ -10,71 +10,104 @@
 //!   reducer's count; one that is means a broken count, and a panic.
 //! - A read's audio is kept until its step's effects are carried out, which
 //!   name it by its place in the read.
+//! - **A recording holds every input.** The thread's inputs are opened by its
+//!   [`LiveTurns`] alone, one [`Turn`] each, so each has its `take` line, whose
+//!   time is the step's. What it hands on has its line before it is carried
+//!   out: a `send` ([`Effect::carried`], or Core's own item), or a `speech`
+//!   line ([`Lines::plane`]). Its state is in a checkpoint, at Core's word.
 //! - The delivery thread's post that the port refuses, as only a system out
 //!   of memory has it do, is kept and posted ahead of the next.
 //! - The port ends once every poster has gone, which only the process's end
 //!   and a test do. A read then still in flight leaks its slot.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::convert::Infallible;
 use std::io;
+use std::num::NonZeroU64;
 use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{NotPushed, PartControl, PartLane, Played, PlayedListener};
 use verbatim_audio::{SoundEnded, SoundListener};
+use verbatim_live::System;
 use verbatim_live::core_shell::door::link::{PortQueue, Poster, Received, port_queue};
 use verbatim_live::core_shell::door::run::{ThreadPriority, ToldAt, at_us, prioritize_role};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
-use verbatim_recording::recorder::{Carrier, Hands, Recorder, Stamped};
+use verbatim_recording::line::{Json, PartName};
+use verbatim_recording::recorder::{Carrier, Hands, Parts as _, Recorder, Stamped, carrier};
+use verbatim_recording::threads::SPEECH;
 use verbatim_speech::hosting::Samples;
 use verbatim_speech::reducer::{
     Control, Effect, HostNumber, Input, Record, SpeechReducer, ToHosts, ToSpeech,
 };
+use verbatim_windows_calls::api::{LiveTurns, Opened, Over, Turn, Turns, Untaken};
 
-use super::links::{Came, HostEnds, Links};
+use super::links::{Found, HostEnds, Links};
 use super::telling::{Lines, Told};
 
 /// What is posted to speech's port.
 #[derive(Debug)]
 pub struct ForSpeech(Posted);
 
+#[derive(Debug)]
+enum Posted {
+    /// An item for the reducer, stamped, with what its thread keeps of it.
+    Item(Stamped<ToSpeech>, Beside),
+    /// A sound outside an utterance is about to be played, of this indication.
+    Sounding(UtteranceId, String),
+    /// Speech's part of the root part of this number is to be written.
+    Checkpoint(NonZeroU64),
+}
+
+/// What comes beside an item, which only speech's own thread keeps: no input
+/// of the reducer's, so its line says nothing of it.
+#[derive(Debug)]
+enum Beside {
+    Nothing,
+    /// The ends of the launched host's pipe.
+    Ends(HostNumber, HostEnds),
+    /// How the sound ended.
+    SoundEnded(UtteranceId, UtteranceEnding),
+    /// Where Core's exit waits.
+    Quitting(Sender<UtteranceId>),
+}
+
 impl ForSpeech {
     /// An item of Core's thread, stamped by its `send` line.
     #[must_use]
     pub const fn cores(item: Stamped<ToSpeech>) -> Self {
-        Self(Posted::Stamped(item))
+        Self(Posted::Item(item, Beside::Nothing))
     }
 
     /// `item` again, refused, its line written by `by`; none for what is not
     /// one of Core's thread's.
     pub fn refused(self, by: &impl Hands) -> Option<ToSpeech> {
         match self.0 {
-            Posted::Stamped(item) => Some(by.refused(item)),
-            Posted::Item(_)
-            | Posted::Launched(..)
-            | Posted::Sounding(..)
-            | Posted::SoundEnded(..)
-            | Posted::Quitting(_) => None,
+            Posted::Item(item, Beside::Nothing) => Some(by.refused(item)),
+            Posted::Item(..) | Posted::Sounding(..) | Posted::Checkpoint(_) => None,
         }
     }
 
-    /// An item for the reducer.
+    /// An item from outside Core's turns, its line written by `by`.
     #[must_use]
-    pub const fn item(item: ToSpeech) -> Self {
-        Self(Posted::Item(item))
+    pub fn outside(item: ToSpeech, by: &Carrier<carrier::Inbox>) -> Self {
+        Self(Posted::Item(by.send(item), Beside::Nothing))
     }
 
     /// Core's shell launched `host`, whose pipe's ends are `ends`.
     #[must_use]
-    pub const fn launched(host: HostNumber, ends: HostEnds) -> Self {
-        Self(Posted::Launched(host, ends))
+    pub fn launched(host: HostNumber, ends: HostEnds, by: &Carrier<carrier::Inbox>) -> Self {
+        let item = by.send(ToSpeech::Launched(host));
+        Self(Posted::Item(item, Beside::Ends(host, ends)))
     }
 
     /// Core's thread is about to have the mixer play the sound `id`, outside any
-    /// utterance, of `indication`, which names it if it is not heard.
+    /// utterance, of `indication`, which names it if it is not heard. The
+    /// reducer never learns of it, so no line says that it came: the `fault`
+    /// line of a sound not heard names it.
     #[must_use]
     pub const fn sounding(id: UtteranceId, indication: String) -> Self {
         Self(Posted::Sounding(id, indication))
@@ -82,15 +115,27 @@ impl ForSpeech {
 
     /// The sound `id` ended, or was refused, as `ending` says.
     #[must_use]
-    pub const fn sound_ended(id: UtteranceId, ending: UtteranceEnding) -> Self {
-        Self(Posted::SoundEnded(id, ending))
+    pub fn sound_ended(
+        id: UtteranceId,
+        ending: UtteranceEnding,
+        by: &Carrier<carrier::Inbox>,
+    ) -> Self {
+        let item = by.send(ToSpeech::Played(Played::SoundEnded(id)));
+        Self(Posted::Item(item, Beside::SoundEnded(id, ending)))
     }
 
     /// Core quits. From then on each ending of an utterance that is not
     /// Core's, and of a sound outside one, is sent on `told`.
     #[must_use]
-    pub const fn quitting(told: Sender<UtteranceId>) -> Self {
-        Self(Posted::Quitting(told))
+    pub fn quitting(told: Sender<UtteranceId>, by: &Carrier<carrier::Inbox>) -> Self {
+        let item = by.send(ToSpeech::Quitting);
+        Self(Posted::Item(item, Beside::Quitting(told)))
+    }
+
+    /// Speech's part of the root part numbered `root` is to be written.
+    #[must_use]
+    pub const fn checkpoint(root: NonZeroU64) -> Self {
+        Self(Posted::Checkpoint(root))
     }
 }
 
@@ -99,17 +144,6 @@ impl From<Stamped<ToSpeech>> for ForSpeech {
     fn from(item: Stamped<ToSpeech>) -> Self {
         Self::cores(item)
     }
-}
-
-#[derive(Debug)]
-enum Posted {
-    /// Core's thread's or the hook's, whose take is written.
-    Stamped(Stamped<ToSpeech>),
-    Item(ToSpeech),
-    Launched(HostNumber, HostEnds),
-    Sounding(UtteranceId, String),
-    SoundEnded(UtteranceId, UtteranceEnding),
-    Quitting(Sender<UtteranceId>),
 }
 
 /// Makes speech's port: where every thread posts, and the end speech's thread
@@ -126,6 +160,7 @@ pub fn port() -> io::Result<(Poster<ForSpeech>, PortQueue<ForSpeech>)> {
 #[derive(Debug)]
 struct Delivered {
     speech: Poster<ForSpeech>,
+    by: Carrier<carrier::Inbox>,
     /// What the port refused, oldest first.
     refused: VecDeque<ForSpeech>,
 }
@@ -134,7 +169,7 @@ impl Delivered {
     fn post(&mut self, played: Played<Time>) {
         let refused = &mut self.refused;
         let first = refused.is_empty();
-        refused.push_back(ForSpeech::item(ToSpeech::Played(played)));
+        refused.push_back(ForSpeech::outside(ToSpeech::Played(played), &self.by));
         while let Some(item) = refused.pop_front() {
             if let Err(item) = self.speech.send(item) {
                 // The thread gone means the process is ending.
@@ -157,16 +192,21 @@ impl Delivered {
 /// of the speech source's parts, and of the sounds outside an utterance. A
 /// sound's end the port refuses is not told, and who waits for it goes on at its
 /// bound.
-pub fn listeners(speech: &Poster<ForSpeech>) -> (PlayedListener, SoundListener) {
+pub fn listeners(
+    speech: &Poster<ForSpeech>,
+    recorder: &'static Recorder,
+) -> (PlayedListener, SoundListener) {
+    let by = Carrier::of(recorder);
     let mut to = Delivered {
         speech: speech.clone(),
+        by,
         refused: VecDeque::new(),
     };
     let sounds = speech.clone();
     (
         Box::new(move |played| to.post(on_the_runs_clock(played))),
         Box::new(move |SoundEnded { sound, ending }| {
-            let ended = ForSpeech::sound_ended(sound, ending);
+            let ended = ForSpeech::sound_ended(sound, ending, &by);
             if sounds.send(ended).is_err() && sounds.is_open() {
                 log::defect!(Category::Speech, "speech's port refused a sound's end");
             }
@@ -225,7 +265,7 @@ pub fn start(
     recorder: &'static Recorder,
 ) -> io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
-        .name("verbatim-speech".to_owned())
+        .name(SPEECH.to_owned())
         .spawn(move || {
             prioritize_role("speech", ThreadPriority::Highest);
             let shell = SpeechShell {
@@ -236,10 +276,18 @@ pub fn start(
                 lane,
                 control,
                 told,
+                part: Carrier::of(recorder),
                 quitting: None,
                 sounding: BTreeMap::new(),
+                found: VecDeque::new(),
+                audio: Vec::new(),
             };
-            shell.run();
+            // A new thread's turns are opened once, here.
+            let Ok(turns) = LiveTurns::of_thread(System, Carrier::of(recorder)) else {
+                log::defect!(Category::Speech, "speech's turns are open already");
+                return;
+            };
+            shell.run(turns);
         })
 }
 
@@ -252,10 +300,15 @@ struct SpeechShell {
     lane: PartLane,
     control: PartControl,
     told: Box<dyn Told>,
+    part: Carrier<carrier::Part>,
     quitting: Option<Sender<UtteranceId>>,
     /// The indication of each sound outside an utterance whose end is to come,
     /// posted before it was given to the mixer.
     sounding: BTreeMap<UtteranceId, String>,
+    /// What this thread handed itself, to be taken before the port's next.
+    found: VecDeque<Found>,
+    /// The audio of the read being taken, by the index of its message.
+    audio: Vec<Option<Samples>>,
 }
 
 fn now() -> Time {
@@ -263,83 +316,123 @@ fn now() -> Time {
 }
 
 impl SpeechShell {
-    fn run(mut self) {
+    fn run(mut self, mut turns: LiveTurns<System>) {
+        while let Some(mut woken) = self.wait() {
+            loop {
+                let Ok(opened) = woken.open(&mut turns);
+                match opened {
+                    Some(Opened::Item(item, turn)) => self.step(Input::Item(item), turn),
+                    Some(Opened::Timer(turn)) => self.step(Input::Timer, turn),
+                    None => break,
+                }
+            }
+        }
+        let _after = turns.over(&Over::Ended);
+    }
+
+    /// What wakes the reducer next, what this thread found first; none once
+    /// every poster has gone.
+    fn wait(&mut self) -> Option<Untaken<ToSpeech>> {
         loop {
+            if let Some((item, audio)) = self.found.pop_front() {
+                self.audio = audio;
+                return Some(Untaken::items([item]));
+            }
             let due = self.reducer.wake();
             let left = due.map_or(Duration::MAX, |due| {
                 Duration::from_micros(due.0.saturating_sub(now().0))
             });
-            let came = match self.queue.recv_timeout(left) {
-                Received::Item(item) => self.taken(item),
-                Received::Io(completion) => self.links.complete(&completion),
-                // A wait may end up to a clock tick early.
-                Received::TimedOut if due.is_some_and(|due| due <= now()) => Came::of(Input::Timer),
-                Received::TimedOut => Came::default(),
-                Received::Closed => return,
-            };
-            self.step(came);
+            match self.queue.recv_timeout(left) {
+                Received::Item(item) => {
+                    if let Some(item) = self.given(item) {
+                        return Some(Untaken::items([item]));
+                    }
+                }
+                Received::Io(completion) => self.found.extend(self.links.complete(&completion)),
+                // A wait may end up to a clock tick early, and is then no turn.
+                Received::TimedOut => {
+                    if let Some(due) = due {
+                        return Some(Untaken::due(due.0));
+                    }
+                }
+                Received::Closed => return None,
+            }
         }
     }
 
-    /// What `item` has the reducer step.
-    fn taken(&mut self, item: ForSpeech) -> Came {
-        match item.0 {
-            Posted::Stamped(item) => Came::of(Input::Item(self.lines.0.take(item))),
-            Posted::Item(item) => Came::of(Input::Item(item)),
+    /// The item of `posted`, what came beside it kept or done here, since the
+    /// reducer never sees it.
+    fn given(&mut self, posted: ForSpeech) -> Option<Stamped<ToSpeech>> {
+        let (item, beside) = match posted.0 {
+            Posted::Item(item, beside) => (item, beside),
             Posted::Sounding(sound, indication) => {
                 self.sounding.insert(sound, indication);
-                Came::default()
+                return None;
             }
-            Posted::SoundEnded(sound, ending) => {
+            Posted::Checkpoint(root) => {
+                self.checkpoint(root);
+                return None;
+            }
+        };
+        match beside {
+            Beside::Nothing => {}
+            Beside::Ends(host, ends) => {
+                self.found
+                    .extend(self.links.open(host, ends, &mut self.queue));
+            }
+            Beside::SoundEnded(sound, ending) => {
                 let indication = self.sounding.remove(&sound);
                 if let UtteranceEnding::Failed(why) = ending {
                     let indication = indication.as_deref().unwrap_or("not told");
                     self.lines.unplayed(sound, indication, why);
                 }
-                let ended = Played::SoundEnded(sound);
-                Came::of(Input::Item(ToSpeech::Played(ended)))
             }
-            Posted::Launched(host, ends) => {
-                let mut came = Came::of(Input::Item(ToSpeech::Launched(host)));
-                if let Err(error) = self.links.open(host, ends, &mut self.queue) {
-                    let why = format!("its pipe could not join speech's port: {error}");
-                    came.push(Input::Lost { host, why });
-                }
-                came
+            Beside::Quitting(told) => self.quitting = Some(told),
+        }
+        Some(item)
+    }
+
+    /// Writes speech's part of the root part numbered `root`. One lost leaves
+    /// the checkpoint not whole, which the loader tells.
+    fn checkpoint(&self, root: NonZeroU64) {
+        let saved = self.reducer.save().map_err(|unsaved| unsaved.to_string());
+        let state = saved
+            .and_then(|saved| Json::parse(saved.as_bytes()).map_err(|error| error.to_string()));
+        match state {
+            Ok(state) => {
+                let _written = self.part.part(PartName::Speech, root, state);
             }
-            Posted::Quitting(told) => {
-                self.quitting = Some(told);
-                Came::of(Input::Item(ToSpeech::Quitting))
-            }
+            Err(why) => log::defect!(Category::Speech, why, "speech's part was not written"),
         }
     }
 
-    /// Steps the reducer with each of what `came`, and with what carrying a
-    /// step out found lost, each after the one before.
-    fn step(&mut self, came: Came) {
-        let (inputs, audio) = came.into_parts();
-        let mut inputs = VecDeque::from(inputs);
-        while let Some(input) = inputs.pop_front() {
-            for effect in self.reducer.step(input, now()) {
-                inputs.extend(self.carry_out(effect, &audio));
+    /// Steps the reducer with `input` at its turn's time, and carries out what
+    /// the step gives.
+    fn step<S: Turns<Miss = Infallible>>(&mut self, input: Input, mut turn: Turn<'_, S>) {
+        let Ok(now) = turn.next_time();
+        for effect in self.reducer.step(input, Time(now)) {
+            if let Some(carried) = effect.carried() {
+                let _ = turn.send(carried);
             }
+            let found = self.carry_out(effect, &turn);
+            self.found.extend(found);
         }
+        self.audio.clear();
     }
 
-    /// Carries out `effect`, of a step on a read with `audio`: the loss of a
-    /// host it found.
-    fn carry_out(&mut self, effect: Effect, audio: &[Option<Samples>]) -> Option<Input> {
+    /// Carries out `effect`, of the turn `by`: the loss of a host it found.
+    fn carry_out(&mut self, effect: Effect, by: &impl Hands) -> Option<Found> {
         match effect {
             Effect::Host(host, message) => return self.links.send(host, &message),
             Effect::ReadOn(host) => return self.links.read_on(host, &self.queue),
-            Effect::Core(told) => self.lines.core(told, &*self.told),
+            Effect::Core(told) => self.lines.core(told, by, &*self.told),
             Effect::Hosts(asked) => {
                 if let ToHosts::ClosePipe(host) = asked {
                     self.links.close(host);
                 }
                 self.told.hosts(asked);
             }
-            Effect::Lane(record) => self.push(record, audio),
+            Effect::Lane(record) => self.push(record),
             Effect::Control(Control::Lowest(lowest)) => self.control.lowest(lowest),
             Effect::Control(Control::Dropped(range)) => self.control.dropped(&range),
             Effect::Control(Control::Pause(paused)) => self.control.pause(paused),
@@ -358,7 +451,7 @@ impl SpeechShell {
         clippy::panic,
         reason = "a full ring means that what is out was miscounted: Core is started again"
     )]
-    fn push(&mut self, record: Record, audio: &[Option<Samples>]) {
+    fn push(&mut self, record: Record) {
         let pushed = match record {
             Record::Register { generation } => self.lane.register(generation),
             Record::Frames {
@@ -366,7 +459,7 @@ impl SpeechShell {
                 message,
                 skip,
             } => {
-                let Some(Some(Samples { format, samples })) = audio.get(message) else {
+                let Some(Some(Samples { format, samples })) = self.audio.get(message) else {
                     log::defect!(
                         Category::Speech,
                         message,
@@ -416,15 +509,20 @@ mod tests {
     use verbatim_audio::{Mixer, MixerBuilder, OutputGeneration, RoomNumber};
     use verbatim_control::plane::Broadcast;
     use verbatim_control::protocol::LatencyRecord;
-    use verbatim_speech::reducer::ToCore;
+    use verbatim_windows_calls::api::At;
 
     use super::*;
+    use crate::shell::Item;
+
+    fn by() -> Carrier<carrier::Inbox> {
+        Carrier::of(verbatim_recording::recorder::unrecorded())
+    }
 
     /// Notes each frame for the plane.
     struct Noted(Sender<String>);
 
     impl Told for Noted {
-        fn core(&self, _: ToCore) {}
+        fn core(&self, _: Stamped<Item>) {}
         fn hosts(&self, _: ToHosts) {}
         fn broadcast(&self, broadcast: Broadcast) {
             let _ = self.0.send(format!("{broadcast:?}"));
@@ -454,8 +552,11 @@ mod tests {
             lane,
             control,
             told: Box::new(Noted(told)),
+            part: Carrier::of(recorder),
             quitting: None,
             sounding: BTreeMap::new(),
+            found: VecDeque::new(),
+            audio: Vec::new(),
         };
         (shell, mixer, noted)
     }
@@ -465,7 +566,7 @@ mod tests {
     fn a_full_lane_panics() {
         let (mut shell, _mixer, _noted) = shell();
         for room in 0..=u64::from(verbatim_audio::RING) {
-            shell.push(Record::Room(RoomNumber(room)), &[]);
+            shell.push(Record::Room(RoomNumber(room)));
         }
     }
 
@@ -483,15 +584,15 @@ mod tests {
             let _mixer = mixer.start().unwrap();
             assert!(
                 shell
-                    .carry_out(Effect::Control(Control::Pause(true)), &[])
+                    .carry_out(Effect::Control(Control::Pause(true)), &by())
                     .is_none()
             );
             let generation = part(1);
-            shell.push(Record::Register { generation }, &[]);
-            shell.push(Record::Finish { generation }, &[]);
-            shell.push(Record::Room(RoomNumber(1)), &[]);
+            shell.push(Record::Register { generation });
+            shell.push(Record::Finish { generation });
+            shell.push(Record::Room(RoomNumber(1)));
             assert!(given.recv_timeout(Duration::from_millis(100)).is_err());
-            assert!(shell.carry_out(Effect::Control(cut), &[]).is_none());
+            assert!(shell.carry_out(Effect::Control(cut), &by()).is_none());
             let given = given.recv_timeout(Duration::from_secs(10));
             assert_eq!(given, Ok(Played::Room(RoomNumber(1))));
         }
@@ -503,17 +604,22 @@ mod tests {
     fn an_events_sound_that_was_lost_is_told_with_its_indication() {
         let (mut shell, _mixer, _noted) = shell();
         let (told, waits) = std::sync::mpsc::channel();
-        let _ = shell.taken(ForSpeech::quitting(told));
+        let _ = shell.given(ForSpeech::quitting(told, &by()));
         let id = |number| UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number);
         for (number, ending) in [
             (1, UtteranceEnding::Failed("there is no device".to_owned())),
             (2, UtteranceEnding::Completed),
         ] {
             let warns = matches!(ending, UtteranceEnding::Failed(_));
-            let _ = shell.taken(ForSpeech::sounding(id(number), "focus".to_owned()));
+            let _ = shell.given(ForSpeech::sounding(id(number), "focus".to_owned()));
             let ((), lines) = verbatim_test_log::logged(|| {
-                let came = shell.taken(ForSpeech::sound_ended(id(number), ending));
-                shell.step(came);
+                let ended = shell.given(ForSpeech::sound_ended(id(number), ending, &by()));
+                let mut turns = At(1);
+                let Ok(opened) = Untaken::items(ended).open(&mut turns);
+                let Some(Opened::Item(item, turn)) = opened else {
+                    panic!("an end is an item");
+                };
+                shell.step(Input::Item(item), turn);
             });
             let told = lines
                 .iter()
@@ -529,6 +635,6 @@ mod tests {
     fn a_stopped_mixer_is_no_panic() {
         let (mut shell, mixer, _noted) = shell();
         drop::<Mixer>(mixer.start().unwrap());
-        shell.push(Record::Room(RoomNumber(1)), &[]);
+        shell.push(Record::Room(RoomNumber(1)));
     }
 }

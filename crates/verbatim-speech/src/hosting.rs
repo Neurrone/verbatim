@@ -22,6 +22,7 @@ use std::io;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use verbatim_audio::{OutputGeneration, PcmFormat};
+use verbatim_recording::hash::fnv1a;
 
 use crate::driver::{IndexMark, SpeechSequence};
 use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue, Values};
@@ -68,11 +69,33 @@ pub struct Samples {
     pub samples: Vec<i16>,
 }
 
+/// As a recording holds it: its measure, which is read back as a
+/// [`Chunk`](crate::reducer::Chunk), its channels and a hash of its samples,
+/// never its audio.
+impl Serialize for Samples {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+        let crate::reducer::Chunk {
+            sample_rate,
+            frames,
+            quiet,
+        } = crate::reducer::Chunk::of(self);
+        let mut line = serializer.serialize_struct("Samples", 5)?;
+        line.serialize_field("sample_rate", &sample_rate)?;
+        line.serialize_field("channels", &self.format.channels)?;
+        line.serialize_field("frames", &frames)?;
+        line.serialize_field("quiet", &quiet)?;
+        let samples = self.samples.iter().flat_map(|sample| sample.to_le_bytes());
+        line.serialize_field("hash", &fnv1a(samples))?;
+        line.end()
+    }
+}
+
 /// A message from a synthesizer host to Core. Everything said about a part
 /// names it, so Core can tell a cancelled part's last frames, still on their
 /// way when the next is asked for, from the next one's. `Audio` is what is
 /// held of a chunk: its samples, or, as the reducer takes it, its measure.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FromHost<Audio = Samples> {
     /// The synthesizer started; the first message a host sends.
     Ready(HostDescription),

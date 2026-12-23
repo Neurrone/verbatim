@@ -183,6 +183,7 @@ where
                     .bench
                     .restore_worker(WorkerId::mint(*worker), saved)?,
                 PartName::Registrations => reading.bench.restore_registrations(saved)?,
+                PartName::Speech => return Err("a reader's checkpoint holds speech's part".into()),
             }
         }
         Ok(reading)

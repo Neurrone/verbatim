@@ -44,7 +44,7 @@ pub use text::{Untimed, assemble, header_text};
 /// kind, to what a hand-off, a message or a saved part in a line may hold,
 /// or to the sealed database's tables, changes it, since a replay reads
 /// each back; a recording of another version is not read.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +198,14 @@ pub enum Part {
         /// Its state, as its process writes it.
         state: Json,
     },
+    /// The speech reducer's, written by speech's thread, behind all that
+    /// Core's thread gave it before the root part.
+    Speech {
+        /// The number of the root part whose checkpoint it is of.
+        root: NonZeroU64,
+        /// Its state, as its process writes it.
+        state: Json,
+    },
 }
 
 /// A part a root part names, which its checkpoint holds.
@@ -211,6 +219,8 @@ pub enum PartName {
     },
     /// The registration thread's.
     Registrations,
+    /// The speech reducer's.
+    Speech,
 }
 
 impl Part {
@@ -221,6 +231,7 @@ impl Part {
             Self::Root { .. } => None,
             Self::Worker { worker, .. } => Some(PartName::Worker { worker: *worker }),
             Self::Registrations { .. } => Some(PartName::Registrations),
+            Self::Speech { .. } => Some(PartName::Speech),
         }
     }
 
@@ -229,7 +240,9 @@ impl Part {
     pub const fn root(&self) -> Option<NonZeroU64> {
         match self {
             Self::Root { .. } => None,
-            Self::Worker { root, .. } | Self::Registrations { root, .. } => Some(*root),
+            Self::Worker { root, .. }
+            | Self::Registrations { root, .. }
+            | Self::Speech { root, .. } => Some(*root),
         }
     }
 }
@@ -516,14 +529,6 @@ pub enum Take {
         /// The item.
         item: Json,
     },
-    /// An item the audio thread gave, which writes no line, with its
-    /// content.
-    Pass {
-        /// The pass's number.
-        n: u64,
-        /// The item.
-        item: Json,
-    },
     /// An item stamped by a recorder that did not record, with its
     /// content, so that none is taken unrecorded: it can come only from a
     /// hand-off made before its process started recording, which the
@@ -760,17 +765,6 @@ impl Recorded {
             item,
         })
     }
-}
-
-/// The synthesizer link, recorded by Core's speech side.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Synth {
-    /// A command as it was written to the host's pipe.
-    Command(Json),
-    /// An answer as it was read: a chunk's length and hash, never its
-    /// audio; a mark; the end; a failure.
-    Answer(Json),
 }
 
 /// An audio pass that wrote frames or found an underrun.

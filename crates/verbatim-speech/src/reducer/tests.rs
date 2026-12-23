@@ -214,14 +214,14 @@ impl Bench {
     fn read(&mut self, host: u64, frames: Vec<FromHost>) -> Vec<Effect> {
         let host = HostNumber(host);
         assert!(self.reading.remove(&host), "no read of {host:?}");
-        self.step(Input::Read { host, frames })
+        self.step(Input::Item(ToSpeech::Read { host, frames }))
     }
 
     fn lost(&mut self, host: u64) -> Vec<Effect> {
         let host = HostNumber(host);
         self.reading.remove(&host);
         let why = "its pipe closed".to_owned();
-        self.step(Input::Lost { host, why })
+        self.step(Input::Item(ToSpeech::Lost { host, why }))
     }
 
     fn say_items(&mut self, id: u64, key: Option<u64>, items: Vec<SpeechItem>) -> Vec<Effect> {

@@ -181,6 +181,7 @@ impl Log {
                 state,
             },
             PartName::Registrations => Part::Registrations { root, state },
+            PartName::Speech => Part::Speech { root, state },
         };
         let minted = match self.own() {
             Own::Numbered { minted, .. } => minted,

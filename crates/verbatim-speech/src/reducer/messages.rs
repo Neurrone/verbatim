@@ -27,36 +27,19 @@ use verbatim_model::synth::{RunningSynth, SettingId, SynthId, Unstarted, Wanted}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct HostNumber(pub u64);
 
-/// One input of the reducer's.
+/// One input of the reducer's: a `take` line of its thread's.
 #[derive(Debug)]
 pub enum Input {
-    /// What was posted to its port.
+    /// An item.
     Item(ToSpeech),
-    /// A read of a host's pipe completed with these whole frames, none
-    /// where it brought only part of one. No other read is issued until
-    /// [`Effect::ReadOn`].
-    Read {
-        /// The host.
-        host: HostNumber,
-        /// Its frames, in order.
-        frames: Vec<FromHost>,
-    },
-    /// A host's pipe can be used no longer: its read ended or failed, a
-    /// write failed, or a frame was malformed.
-    Lost {
-        /// The host.
-        host: HostNumber,
-        /// Why.
-        why: String,
-    },
     /// The time [`SpeechReducer::wake`](super::SpeechReducer::wake) gave has
     /// come.
     Timer,
 }
 
-/// An item of the reducer's port, on which every poster shares one order. Its
-/// `send` and `take` lines hold it whole.
-#[derive(Debug, Serialize)]
+/// An item the reducer takes, in the one order of its port. The line its
+/// `take` names, or the `take` itself, holds it whole and is read back as it.
+#[derive(Debug, Serialize, Deserialize)]
 pub enum ToSpeech {
     /// Core's shell says something.
     Say(Box<Say>),
@@ -97,17 +80,48 @@ pub enum ToSpeech {
     TogglePause,
     /// The delivery thread reports what the audio thread did.
     Played(Played),
+    /// A read of a host's pipe completed with these whole frames, none
+    /// where it brought only part of one. No other read is issued until
+    /// [`Effect::ReadOn`].
+    Read {
+        /// The host.
+        host: HostNumber,
+        /// Its frames, in order.
+        frames: Vec<FromHost>,
+    },
+    /// A host's pipe can be used no longer: its read ended or failed, a
+    /// write failed, a frame was malformed, or it could not join the port.
+    Lost {
+        /// The host.
+        host: HostNumber,
+        /// Why.
+        why: String,
+    },
 }
 
 impl HandOff for ToSpeech {
     fn route(&self) -> Route {
-        Route::ToSpeech
+        match self {
+            Self::Say(_)
+            | Self::ApplySpeech { .. }
+            | Self::StopAllSpeech
+            | Self::DropStaleSpeech(_) => Route::ToSpeech,
+            Self::Launched(_)
+            | Self::LaunchFailed { .. }
+            | Self::Exited { .. }
+            | Self::Quitting
+            | Self::KeyPressed(_)
+            | Self::TogglePause
+            | Self::Played(_)
+            | Self::Read { .. }
+            | Self::Lost { .. } => Route::SpeechInbox,
+        }
     }
 }
 
 /// An utterance said, whole as its line holds it: the parts of what was
 /// handed on beside what it is measured from.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Say {
     /// Its finished sequence, with the newest key as it was said if a key
     /// caused it.
@@ -130,7 +144,7 @@ pub struct Measured {
 pub type Played = verbatim_audio::Played<Time>;
 
 /// What the reducer has its shell do, in the order given.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum Effect {
     /// Post this to Core's inbox.
     Core(ToCore),
@@ -151,8 +165,42 @@ pub enum Effect {
     Told(UtteranceId),
 }
 
+/// An effect as its `send` line holds it, written before it is carried out.
+#[derive(Debug, Serialize)]
+#[serde(transparent)]
+pub struct Carried<'a> {
+    effect: &'a Effect,
+    #[serde(skip)]
+    route: Route,
+}
+
+impl HandOff for Carried<'_> {
+    fn route(&self) -> Route {
+        self.route
+    }
+}
+
+impl Effect {
+    /// It as its `send` line holds it; none for what Core is told, whose line
+    /// is that of Core's own item, and for what the plane is told, whose is a
+    /// `speech` line.
+    #[must_use]
+    pub const fn carried(&self) -> Option<Carried<'_>> {
+        let route = match self {
+            Self::Core(_) | Self::Plane(_) => return None,
+            Self::Host(..) | Self::ReadOn(_) => Route::SpeechToHost,
+            Self::Hosts(_) | Self::Told(_) => Route::SpeechToShell,
+            Self::Lane(_) | Self::Control(_) => Route::SpeechToAudio,
+        };
+        Some(Carried {
+            effect: self,
+            route,
+        })
+    }
+}
+
 /// What Core is told.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum ToCore {
     /// Playback reached a mark of an utterance's.
     Mark {
@@ -177,7 +225,7 @@ pub enum ToCore {
 }
 
 /// What Core's shell does for a host.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum ToHosts {
     /// Launch a host.
     Launch {
@@ -201,8 +249,9 @@ pub enum ToHosts {
 /// samples staying with the reducer's shell.
 pub type FromHost = hosting::FromHost<Chunk>;
 
-/// The measure of a chunk of audio.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The measure of a chunk of audio. Its line holds more
+/// ([`Samples`]' own), which the reducer does not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chunk {
     /// Frames per second.
     pub sample_rate: NonZeroU32,
@@ -229,7 +278,7 @@ impl Chunk {
 }
 
 /// A record of the audio thread's lane.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum Record {
     /// A part that comes next.
     Register {
@@ -272,7 +321,7 @@ pub enum Record {
 }
 
 /// A control the audio thread reads at each pass.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum Control {
     /// Every part below this one is dropped.
     Lowest(OutputGeneration),
@@ -283,7 +332,7 @@ pub enum Control {
 }
 
 /// What the control plane and the recording are told.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum ToPlane {
     /// An utterance's first frame played.
     Started {

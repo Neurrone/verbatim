@@ -10,8 +10,9 @@
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
-use verbatim_recording::line::{Kind, Line, Synth};
+use verbatim_recording::line::{Kind, Line, Sent};
 use verbatim_speech::reducer::PIECE;
+use verbatim_windows_calls::api::route::Route;
 
 use crate::recording::{Process, hand_of};
 use crate::world::SPOKEN;
@@ -90,10 +91,14 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
             continue;
         }
         let place = |id: u64| handed.iter().rposition(|said| said.id == id);
-        if let Kind::Synth(Synth::Command(command)) = &line.kind {
+        if let Kind::Send(Sent::Hand {
+            route: Route::SpeechToHost,
+            item: command,
+        }) = &line.kind
+        {
             let command = serde_json::from_str::<Value>(command.text()).unwrap_or_default();
-            let Some(speak) = command.pointer("/Speak/sequence") else {
-                if command.is_null() || command.get("Speak").is_some() {
+            let Some(speak) = command.pointer("/Host/1/Speak/sequence") else {
+                if command.is_null() || command.pointer("/Host/1/Speak").is_some() {
                     found.push(format!("a synthesizer's command does not read: {command}"));
                 }
                 continue;

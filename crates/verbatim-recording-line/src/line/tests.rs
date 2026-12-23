@@ -133,10 +133,6 @@ fn every_kind_reads_back_as_written() {
             place: 1,
             item: json(&serde_json::json!("down")),
         }),
-        Kind::Take(Take::Pass {
-            n: 3,
-            item: json(&serde_json::json!(null)),
-        }),
         Kind::Take(Take::Off {
             item: json(&serde_json::json!("hooked")),
         }),
@@ -201,8 +197,6 @@ fn every_kind_reads_back_as_written() {
             what: "open".to_owned(),
             item: json(&serde_json::json!({"rate": 48000})),
         }),
-        Kind::Synth(Synth::Command(json(&serde_json::json!({"say": "a"})))),
-        Kind::Synth(Synth::Answer(json(&serde_json::json!({"samples": 480})))),
         Kind::Pass(Pass {
             n: 7,
             at: 11,

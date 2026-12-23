@@ -472,7 +472,6 @@ const fn passed(kind: &Kind) -> bool {
         | Kind::End(_)
         // Speech's, audio's and the guardian's.
         | Kind::Speech(_)
-        | Kind::Synth(_)
         | Kind::Device(_)
         | Kind::Pass(_)
         | Kind::Generation(_)

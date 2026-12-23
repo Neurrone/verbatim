@@ -44,8 +44,21 @@ pub enum Route {
     /// A program whose exit Core has watched for, which no line takes: the exit is
     /// an item of Core's inbox.
     CoreWatches,
-    /// What Core, the hook and the audio pass give speech.
+    /// What Core's turns give speech.
     ToSpeech,
+    /// What anything else gives speech: the keyboard hook, whose posts write
+    /// no line, a host's launch and exit, what the audio thread did, that Core
+    /// quits, and what speech's own thread reads of a host's pipe.
+    SpeechInbox,
+    /// What speech writes to a synthesizer's host, or that it reads on, which
+    /// no line takes: what the host answers is an item of speech's inbox.
+    SpeechToHost,
+    /// What speech gives the audio thread, which no line takes: what became of
+    /// it is an item of speech's inbox.
+    SpeechToAudio,
+    /// What speech asks of Core's shell, which no line takes: a host's process
+    /// started or ended, and an end that Core's exit waits for.
+    SpeechToShell,
     /// An event Core reports, with the sound played for it, which no line takes.
     CoreSound,
     /// A reader's root's message to its worker of this number.
@@ -79,6 +92,7 @@ impl Route {
             | Self::HookToCore
             | Self::CoreInbox
             | Self::SpeechToCore
+            | Self::SpeechInbox
             | Self::UnstartedWorker
             | Self::ReaderRecording => true,
             Self::CoreToReader
@@ -88,6 +102,9 @@ impl Route {
             | Self::CoreToHook
             | Self::CoreWatches
             | Self::ToSpeech
+            | Self::SpeechToHost
+            | Self::SpeechToAudio
+            | Self::SpeechToShell
             | Self::CoreSound
             | Self::RootToWorker(_)
             | Self::WorkerToRoot

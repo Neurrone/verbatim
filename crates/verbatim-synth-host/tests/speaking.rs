@@ -29,6 +29,8 @@ use verbatim_audio::{
 };
 use verbatim_control::plane::Broadcast;
 use verbatim_control::protocol::LatencyRecord;
+use verbatim_core_rewrite::SpeechProgress;
+use verbatim_core_shell::shell::Item;
 use verbatim_core_shell::speech::children::{HostChildren, HostInbox, HostItem};
 use verbatim_core_shell::speech::reducing::{self, ForSpeech};
 use verbatim_core_shell::speech::telling::Told;
@@ -39,8 +41,8 @@ use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::unrecorded;
-use verbatim_speech::reducer::{HostNumber, Say, ToCore, ToHosts, ToSpeech};
+use verbatim_recording::recorder::{Carrier, Stamped, carrier, unrecorded};
+use verbatim_speech::reducer::{HostNumber, Say, ToHosts, ToSpeech};
 use verbatim_speech::{
     Renderer, SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
     SynthId, SynthSink,
@@ -269,16 +271,26 @@ struct Teller {
     hold: Option<Mutex<Receiver<()>>>,
 }
 
+/// What a test posts by, which writes nothing.
+fn by() -> Carrier<carrier::Inbox> {
+    Carrier::of(unrecorded())
+}
+
 impl Told for Teller {
-    fn core(&self, told: ToCore) {
-        let _ = self.heard.send(match told {
-            ToCore::SpeechApplied { running, .. } => Heard::Applied(running.synthesizer),
-            ToCore::NoSpeech(tried) => Heard::NoSpeech(
+    #[expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "every other item is one speech never tells"
+    )]
+    fn core(&self, told: Stamped<Item>) {
+        let _ = self.heard.send(match told.item() {
+            Item::SpeechApplied { running, .. } => Heard::Applied(running.synthesizer.clone()),
+            Item::NoSpeech(tried) => Heard::NoSpeech(
                 tried.len(),
                 tried.iter().all(|one| one.why.starts_with("launch ")),
             ),
-            ToCore::Ended(utterance) => Heard::Ended(utterance.id()),
-            ToCore::Mark { .. } => return,
+            Item::Spoke(SpeechProgress::Ended { utterance }) => Heard::Ended(*utterance),
+            Item::Spoke(SpeechProgress::Mark { .. }) => return,
+            other => panic!("speech told Core {other:?}"),
         });
     }
 
@@ -347,7 +359,7 @@ impl Rig {
 
     fn with(exe: PathBuf, mut mixer: MixerBuilder, hold: Option<Receiver<()>>) -> Self {
         let (speech, queue) = reducing::port().expect("a port");
-        let (parts, sounds) = reducing::listeners(&speech);
+        let (parts, sounds) = reducing::listeners(&speech, unrecorded());
         let lane = mixer.parts(parts);
         let (hosts, items) = channel();
         let inbox: HostInbox = {
@@ -379,7 +391,9 @@ impl Rig {
     }
 
     fn post(&self, item: ToSpeech) {
-        self.speech.send(ForSpeech::item(item)).expect("posted");
+        self.speech
+            .send(ForSpeech::outside(item, &by()))
+            .expect("posted");
     }
 
     /// Has the first of `synths` that can start run, and waits for it.
@@ -734,7 +748,9 @@ fn the_end_of_a_sound_is_told_to_who_waits_to_quit() {
     let sound = |number| UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number);
     (rig.sounds)(ended(sound(1)));
     let (told, waits) = channel();
-    rig.speech.send(ForSpeech::quitting(told)).expect("posted");
+    rig.speech
+        .send(ForSpeech::quitting(told, &by()))
+        .expect("posted");
     rig.apply(&[&synth("good")]);
     rig.say(1, "one", 1);
     rig.completed(1);

@@ -28,6 +28,13 @@ use verbatim_test_temp::TempFolder;
 use super::telling::Told;
 use super::*;
 
+#[path = "speech/again_tests.rs"]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "each match picks the few kinds of line it is about"
+)]
+mod again;
+
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(20);
 
@@ -39,12 +46,14 @@ fn trace(number: u64) -> TraceId {
     format!("core-1:{number}").parse().expect("a trace id")
 }
 
+/// A recorder on the run's clock, by whose lines speech's thread steps.
 fn memory() -> Memory {
-    Memory::start(LogId::Core {
+    let core = LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
-    })
-    .expect("a recorder")
+    };
+    let clock = Box::new(|| clock::ToldAt::now().micros());
+    Memory::clocked(core, clock).expect("a recorder")
 }
 
 /// Core's inbox and a control plane of the test's own, and speech on them.
@@ -248,7 +257,8 @@ fn a_synthesizer_that_starts_speaks_and_core_the_plane_and_the_recording_are_tol
     let whats: Vec<&str> = lines.iter().map(|(what, _)| what.as_str()).collect();
     let spoken = whats.iter().filter(|what| !what.starts_with("host_"));
     let spoken: Vec<_> = spoken.copied().collect();
-    assert_eq!(spoken, ["fault", "start", "end"], "{lines:?}");
+    let expected = ["fault", "synthesizer", "latency", "start", "end"];
+    assert_eq!(spoken, expected, "{lines:?}");
     let hosts: Vec<_> = (whats.iter().filter(|what| **what == "host_started")).collect();
     assert_eq!(hosts.len(), 2, "{lines:?}");
 }
@@ -412,7 +422,10 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     let sound = sound.expect("a sound");
     // Told of its end, though it is not waited for.
     let (told, ended) = channel();
-    let quitting = rig.speech.posts.send(ForSpeech::quitting(told));
+    let quitting = rig
+        .speech
+        .posts
+        .send(ForSpeech::quitting(told, &Carrier::of(memory.recorder)));
     quitting.expect("posted");
     rig.speech.leaving = Some(Leaving {
         ended: channel().1,
@@ -465,8 +478,8 @@ impl Noted {
 }
 
 impl Told for Noted {
-    fn core(&self, told: verbatim_speech::reducer::ToCore) {
-        self.note(format!("core {told:?}"));
+    fn core(&self, told: verbatim_recording::recorder::Stamped<Item>) {
+        self.note(format!("core {:?}", told.item()));
     }
     fn hosts(&self, asked: ToHosts) {
         self.note(format!("hosts {asked:?}"));
@@ -505,7 +518,7 @@ fn what_speech_tells_is_logged() {
             mark: SpeechMark(3),
             reached: at,
         };
-        lines.core(mark, &told);
+        lines.core(mark, &by(), &told);
         lines.plane(
             ToPlane::Ended {
                 utterance,
@@ -554,7 +567,7 @@ fn what_speech_tells_is_written_as_speech_lines() {
         mark: SpeechMark(3),
         reached: at,
     };
-    lines.core(mark, &told);
+    lines.core(mark, &by(), &told);
     for ending in [
         UtteranceEnding::Completed,
         UtteranceEnding::Cancelled,
@@ -650,17 +663,18 @@ fn what_speech_tells_core_is_an_item_of_its_inbox() {
     };
     let utterance = CallerUtteranceId::FIRST;
     let told = &rig.speech.told;
-    told.core(ToldCore::Mark {
+    let core = |what| rig.speech.lines.core(what, &by(), told);
+    core(ToldCore::Mark {
         utterance,
         mark: SpeechMark(3),
         reached: Time(5),
     });
-    told.core(ToldCore::Ended(utterance));
-    told.core(ToldCore::SpeechApplied {
+    core(ToldCore::Ended(utterance));
+    core(ToldCore::SpeechApplied {
         request: request(1),
         running,
     });
-    told.core(ToldCore::NoSpeech(Vec::new()));
+    core(ToldCore::NoSpeech(Vec::new()));
     told.hosts(ToHosts::ClosePipe(HostNumber(7)));
     let mut items = Vec::new();
     for _ in 0..5 {

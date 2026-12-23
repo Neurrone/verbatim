@@ -192,7 +192,9 @@ pub(crate) fn reader_from(
 /// A part's saved form, as its line holds it; none for a root part.
 fn part_state(part: &Part) -> Option<&str> {
     match part {
-        Part::Worker { state, .. } | Part::Registrations { state, .. } => Some(state.text()),
+        Part::Worker { state, .. }
+        | Part::Registrations { state, .. }
+        | Part::Speech { state, .. } => Some(state.text()),
         Part::Root { .. } => None,
     }
 }

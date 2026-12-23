@@ -1,6 +1,7 @@
 //! The devices Core's effects reach: the keyboard hook, speech, the menu and
 //! the control plane, attached or left out.
 
+use std::num::NonZeroU64;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,7 @@ use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort};
 use verbatim_log::{self as log, Category};
 use verbatim_model::HookForeground;
+use verbatim_recording::line::PartName;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, Stamped, carrier};
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::ToSpeech;
@@ -69,6 +71,12 @@ pub trait Devices {
 
     /// Plays an event's sound outside any utterance.
     fn play(&mut self, sound: EventSound);
+
+    /// The parts of Core's checkpoint that other threads than Core's write.
+    fn parts(&self) -> Vec<PartName>;
+
+    /// Has each of [`Devices::parts`] written, of the root part numbered `root`.
+    fn checkpoint(&self, root: NonZeroU64);
 
     /// Has every event reported from now on be waited for by
     /// [`Devices::heard`].
@@ -311,6 +319,14 @@ impl Devices for Attached {
         self.speech.play(&sound);
     }
 
+    fn parts(&self) -> Vec<PartName> {
+        vec![PartName::Speech]
+    }
+
+    fn checkpoint(&self, root: NonZeroU64) {
+        self.speech.checkpoint(root);
+    }
+
     fn await_events(&mut self) {
         self.speech.await_events();
     }
@@ -416,6 +432,12 @@ impl Devices for Detached {
             "a shell with no speech drops an event's sound"
         );
     }
+
+    fn parts(&self) -> Vec<PartName> {
+        Vec::new()
+    }
+
+    fn checkpoint(&self, _: NonZeroU64) {}
 
     fn await_events(&mut self) {}
 

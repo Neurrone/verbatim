@@ -80,7 +80,7 @@ impl Replaying {
                     Some(Waking::Hooked(told))
                 }
             },
-            Take::Pass { .. } | Take::Off { .. } | Take::Timer { .. } => {
+            Take::Off { .. } | Take::Timer { .. } => {
                 self.wrong(format_args!("a take Core's thread never makes: {take:?}"));
                 None
             }

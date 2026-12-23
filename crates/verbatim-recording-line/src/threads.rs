@@ -8,6 +8,9 @@ pub const MAIN: &str = "main";
 /// Core's thread, which runs its reducer.
 pub const CORE: &str = "verbatim-core";
 
+/// Speech's thread, which runs the speech reducer.
+pub const SPEECH: &str = "verbatim-speech";
+
 /// The listener's event thread, which holds its `WinEvent` hooks.
 pub const EVENTS: &str = "verbatim-event";
 

@@ -288,9 +288,7 @@ pub(super) fn check(
             }
             Kind::Send(_)
             | Kind::Receive(_)
-            | Kind::Take(
-                Take::Key { .. } | Take::Pass { .. } | Take::Off { .. } | Take::Timer { .. },
-            )
+            | Kind::Take(Take::Key { .. } | Take::Off { .. } | Take::Timer { .. })
             | Kind::Refused(_)
             | Kind::Unwritten(_)
             | Kind::Halt(_)
@@ -300,7 +298,6 @@ pub(super) fn check(
             | Kind::Panic(_)
             | Kind::Key(_)
             | Kind::Speech(_)
-            | Kind::Synth(_)
             | Kind::Device(_)
             | Kind::Pass(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
@@ -385,7 +382,6 @@ fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
         | Kind::Stopped(_)
         | Kind::Key(_)
         | Kind::Speech(_)
-        | Kind::Synth(_)
         | Kind::Device(_)
         | Kind::Pass(_)
         | Kind::Generation(_)

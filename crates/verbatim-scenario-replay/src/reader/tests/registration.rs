@@ -115,7 +115,7 @@ fn a_registration_threads_panic_ends_the_reader_unlisted() {
     };
     *logged.judge.borrow_mut() = Judge::default();
     // The turn that told the root it.
-    let input = place(|kind| matches!(kind, Kind::Take(Take::Pass { .. })));
+    let input = place(|kind| matches!(kind, Kind::Take(Take::Key { .. })));
     world.borrow_mut().enter(logged.thread, input);
     reading.hand(told());
     let kind = world.borrow().process().lines[take].kind.clone();

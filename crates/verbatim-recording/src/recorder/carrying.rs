@@ -8,9 +8,7 @@ use std::num::NonZeroU64;
 use verbatim_windows_calls::api::carrier;
 
 use super::{Checkpoints, Recorder};
-use crate::line::{
-    ExitLine, GenerationLine, Json, KeyRecord, Kind, PartName, Pass, Recorded, Synth,
-};
+use crate::line::{ExitLine, GenerationLine, Json, KeyRecord, Kind, PartName, Pass, Recorded};
 
 /// A [`carrier::Carrier`] that writes through a process's recorder, which no
 /// holder of one reaches:
@@ -31,14 +29,12 @@ impl carrier::Owned for Recorder {
     type Own = Own;
 }
 
-/// A line of speech's, the synthesizer's or the audio device's, which no
+/// A line of speech's or the audio device's, which no
 /// reducer takes back.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Observed {
     /// An utterance's start, mark, end or cut.
     Speech(Recorded),
-    /// The synthesizer link.
-    Synth(Synth),
     /// The audio device.
     Device(Recorded),
     /// An audio pass.
@@ -50,7 +46,6 @@ impl Observed {
     fn into_kind(self) -> Kind {
         match self {
             Self::Speech(speech) => Kind::Speech(speech),
-            Self::Synth(synth) => Kind::Synth(synth),
             Self::Device(device) => Kind::Device(device),
             Self::Pass(pass) => Kind::Pass(pass),
         }

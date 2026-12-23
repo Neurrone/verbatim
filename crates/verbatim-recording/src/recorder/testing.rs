@@ -58,7 +58,7 @@ impl TestLines for Recorder {
     }
 
     fn input(&self) {
-        self.take(Stamped::made(Stamp::Pass(1), ()));
+        self.take(Stamped::made(Stamp::Key { seq: 1, place: 0 }, ()));
     }
 
     fn send<T: Serialize>(&self, route: Route, item: T) -> Stamped<T> {

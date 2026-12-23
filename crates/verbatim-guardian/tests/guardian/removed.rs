@@ -167,10 +167,7 @@ const MAY_GO: [(&str, Is); 12] = [
         "speech's, audio's and the guardian's own, but an utterance's end or a sound",
         |of| {
             let guards = matches!(of.kind(), Kind::Generation(_) | Kind::Exit(_));
-            let speaks = matches!(
-                of.kind(),
-                Kind::Speech(_) | Kind::Synth(_) | Kind::Device(_) | Kind::Pass(_)
-            );
+            let speaks = matches!(of.kind(), Kind::Speech(_) | Kind::Device(_) | Kind::Pass(_));
             let sounds = matches!(of.kind(), Kind::Speech(speech) if speech.what == "sound");
             guards || speaks && !sounds && !of.ends_before_another()
         },
@@ -272,7 +269,9 @@ fn without(log: &Log, place: usize) -> Vec<Line> {
             Kind::Delivered(delivered) => delivered.inside.as_mut(),
             Kind::Panic(panic) => panic.input.as_mut(),
             Kind::Checkpoint(checkpoint) => match &mut checkpoint.part {
-                Saved::Worker { root, .. } | Saved::Registrations { root, .. } => Some(root),
+                Saved::Worker { root, .. }
+                | Saved::Registrations { root, .. }
+                | Saved::Speech { root, .. } => Some(root),
                 Saved::Root { .. } => None,
             },
             _ => None,

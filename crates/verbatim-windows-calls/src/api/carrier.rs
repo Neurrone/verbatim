@@ -76,13 +76,12 @@ carriers! {
     /// callback's event, a pipe's end; and, whichever thread posts it, a
     /// defect the log's callback tells, a lost thread, and a dropped open
     /// pipe. So does whatever posts to speech but Core's turns and
-    /// the hook: speech's own threads. It writes the item's `send` line. The
-    /// replay takes Core's from the line, and a reader's from the replayed
-    /// callback that made it; it reads none of speech's.
+    /// the hook ([`Route::SpeechInbox`](super::route::Route::SpeechInbox)). It
+    /// writes the item's `send` line. The replay takes Core's and speech's from
+    /// the line, and a reader's from the replayed callback that made it.
     Inbox,
-    /// The speech, synthesizer and audio threads': it writes speech's own
-    /// lines, and speech's takes. No replayed thread reads them:
-    /// the replay compares the words Core says, not these lines.
+    /// The speech and audio threads': it writes what is told of speech and
+    /// the device, which hands nothing on. No replayed thread reads them.
     Speech,
     /// A thread's that writes its part, between two of its turns: it writes a
     /// `checkpoint`. The replay never writes one; it may start from one.
@@ -115,10 +114,6 @@ impl Shared for Guardian {}
 pub trait Gives: Carries {}
 impl Gives for Inbox {}
 impl Gives for Start {}
-
-/// A kind that takes items outside a replayed turn, each in a `take` line.
-pub trait Takes: Carries {}
-impl Takes for Speech {}
 
 /// The right to write the lines of the kind `K`, and no others, through the
 /// recorder `R`. The lines whose content this crate does not name are
@@ -282,13 +277,6 @@ impl<R: Writes> Sends for Carrier<Start, R> {
 
     fn unwritten(&self, at: PipePlace, error: &io::Error) {
         self.recorder.unwritten(at, error, Only(()));
-    }
-}
-
-impl<K: Takes, R: Writes> Carrier<K, R> {
-    /// Takes `given`, writing its `take` line.
-    pub fn take<T: Serialize>(&self, given: Stamped<T>) -> T {
-        given.taken(self.recorder).0
     }
 }
 

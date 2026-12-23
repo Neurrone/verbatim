@@ -337,7 +337,7 @@ fn an_item_that_cannot_be_written_stops_recording_with_a_stopped_line() {
 /// of its own, so its take writes it whole, with the key's number and its
 /// place, or the pass's number; the item is given back as it was.
 #[test]
-fn a_take_of_a_hooks_or_a_passs_item_writes_the_item() {
+fn a_take_of_a_hooks_item_writes_the_item() {
     let core = core_id(46);
     let Recorded {
         recorder, bytes, ..
@@ -346,9 +346,6 @@ fn a_take_of_a_hooks_or_a_passs_item_writes_the_item() {
     assert_eq!(key.stamp(), Stamp::Key { seq: 9, place: 2 });
     assert_eq!(key.item(), "down");
     assert_eq!(recorder.take(key), "down");
-    let pass = Stamped::made(Stamp::Pass(4), 17_u32);
-    assert_eq!(pass.stamp(), Stamp::Pass(4));
-    assert_eq!(recorder.take(pass), 17);
     let log = load(core, &bytes).unwrap();
     let takes: Vec<&Kind> = log
         .lines
@@ -358,17 +355,11 @@ fn a_take_of_a_hooks_or_a_passs_item_writes_the_item() {
         .collect();
     assert_eq!(
         takes,
-        [
-            &Kind::Take(Take::Key {
-                seq: 9,
-                place: 2,
-                item: json(&serde_json::json!("down")),
-            }),
-            &Kind::Take(Take::Pass {
-                n: 4,
-                item: json(&serde_json::json!(17)),
-            }),
-        ]
+        [&Kind::Take(Take::Key {
+            seq: 9,
+            place: 2,
+            item: json(&serde_json::json!("down")),
+        })]
     );
 }
 

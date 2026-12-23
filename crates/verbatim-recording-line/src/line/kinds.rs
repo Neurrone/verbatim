@@ -6,7 +6,7 @@ use serde::de::{self, MapAccess};
 use super::{
     Answer, Call, Checkpoint, Clock, Copied, Cut, Delivered, Due, End, Ended, ExitLine, Gap,
     GenerationLine, Halt, KeyRecord, Over, Panic, Pass, ProcessStart, Receive, Recorded, Refused,
-    Release, Returned, Sent, Stopped, Synth, Take, ThreadStart, Typed, Unwritten, VERSION,
+    Release, Returned, Sent, Stopped, Take, ThreadStart, Typed, Unwritten, VERSION,
 };
 
 /// Declares [`Kind`] from its list. A large content of a rare kind is boxed, since a
@@ -117,8 +117,6 @@ kinds! {
     /// An utterance's start, mark, end or cut, as the speech side reports
     /// it.
     Speech(Recorded) = "speech", "sp";
-    /// The synthesizer link: a command as written, or an answer as read.
-    Synth(Synth) = "synth", "sy";
     /// The audio device: a stream opened, closed or not opened, or the
     /// default device changed.
     Device(Recorded) = "device", "dv";

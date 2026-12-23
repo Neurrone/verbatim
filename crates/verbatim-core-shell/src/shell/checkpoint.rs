@@ -11,7 +11,9 @@
 //! which starts the count again, so the next attempt comes half a window
 //! later and never at the next turn, which the defect's error sound wakes
 //! ([`verbatim_recording::recorder::DueCheckpoint`]). The replay never
-//! decides one.
+//! decides one. Speech's own thread writes the speech reducer's part of it, at
+//! a word posted right after the root part: behind all that Core gave speech
+//! before it, and ahead of all it gives after.
 
 use std::convert::Infallible;
 
@@ -65,7 +67,9 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             // A lost line starts the count again, as any failed attempt
             // does; a stop is the recorder's to write.
             Ok(state) => {
-                let _written = due.write(state, Vec::new());
+                if let Some(root) = due.write(state, self.devices.parts()) {
+                    self.devices.checkpoint(root);
+                }
             }
             Err(unwritten) => {
                 verbatim_log::defect!(Category::Processes, %unwritten, "Core's root part was not written");
