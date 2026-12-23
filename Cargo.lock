@@ -2405,6 +2405,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "verbatim-config",
  "verbatim-faults",
  "verbatim-ia2",
  "verbatim-input",
@@ -2416,6 +2417,7 @@ dependencies = [
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
  "verbatim-scenario-replay",
+ "verbatim-speech",
  "verbatim-test-log",
  "verbatim-uia",
  "verbatim-uia-rops",

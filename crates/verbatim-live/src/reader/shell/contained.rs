@@ -20,6 +20,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
+use verbatim_config::Settings;
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
@@ -32,6 +33,7 @@ use verbatim_protocol::peer::{
 use verbatim_reader_rules_rewrite::crew::WorkerId;
 use verbatim_reader_rules_rewrite::platform::Runs;
 use verbatim_recording::blob::Hash;
+use verbatim_recording::files::Disk;
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Apartment, Kind, Sent};
 use verbatim_recording::load::Folder;
@@ -43,6 +45,8 @@ use verbatim_recording::utf16::Utf16;
 use verbatim_scenario_replay::alone::{ReaderReplayed, replay_reader};
 use verbatim_scenario_replay::recording::Process;
 use verbatim_scenario_replay::whole::{Listed, Of, check};
+use verbatim_speech::Renderer;
+use verbatim_windows_calls::api;
 
 use self::focus::{Heard, told_focus};
 use super::{Shell, Started};
@@ -50,6 +54,10 @@ use crate::reader::platform::Element;
 use crate::reader::worker::cancel::WorkerThread;
 
 pub(crate) mod focus;
+
+/// The folder of the Core that a case's recording is checked beside, which holds
+/// nothing.
+const CORES_FOLDER: &str = "C:\\verbatim";
 
 /// Set in a child to the case it runs.
 const CHILD: &str = "VERBATIM_TEST_CONTAINED_CHILD";
@@ -553,6 +561,14 @@ impl Recorded {
         })
         .expect("a Core's log");
         let recorder = memory.recorder;
+        let reads = move || {
+            let main = recorder.thread(threads::MAIN, "main", Apartment::None);
+            assert_eq!(main, Registered::Now);
+            let mut files = api::Recorded::new(Disk, recorder);
+            let _renderer =
+                Renderer::read(&mut files, Path::new(CORES_FOLDER), &Settings::default());
+        };
+        std::thread::spawn(reads).join().expect("its main thread");
         let start = move || recorder.thread(threads::CORE, "core", Apartment::None);
         let registered = std::thread::spawn(start).join().expect("Core's thread");
         assert_eq!(registered, Registered::Now);
@@ -561,7 +577,7 @@ impl Recorded {
             if let Kind::Process(process) = &mut line.line.kind {
                 process.start = Start::Core(CoreStart {
                     arguments: Vec::new(),
-                    folder: Utf16::from("C:\\verbatim"),
+                    folder: Utf16::from(CORES_FOLDER),
                     settings: FileRead::Code(2),
                     variables: Vec::new(),
                 });

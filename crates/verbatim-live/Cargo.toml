@@ -31,11 +31,13 @@ windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+verbatim-config.workspace = true
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-faults.workspace = true
 verbatim-listener-logic-rewrite.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-scenario-replay.workspace = true
+verbatim-speech.workspace = true
 verbatim-test-log.workspace = true
 verbatim-uia = { workspace = true, features = ["test-support"] }
 
