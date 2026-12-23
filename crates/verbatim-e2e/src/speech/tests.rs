@@ -455,6 +455,23 @@ fn a_sound_played_at_once_is_an_utterance_of_its_own() {
 }
 
 #[test]
+fn an_utterance_that_begins_with_a_sound_is_no_sound_played_at_once() {
+    let played = Frame::Sound {
+        indication: "blank".to_owned(),
+        at: Time(0),
+    };
+    let mut speech = collector(vec![
+        played,
+        queued(1, "sound: blank"),
+        queued(2, "sound: role-editable-text Alt+ n"),
+    ]);
+    let bound = speech.bound();
+    let heard = [(); 3].map(|()| speech.take_next(bound));
+    let sounds = heard.each_ref().map(|heard| speech.sound_of(heard));
+    assert_eq!(sounds, [Some("blank"), None, None]);
+}
+
+#[test]
 fn the_not_responding_sound_is_noted_once_read() {
     let mut speech = collector(vec![
         Frame::Sound {

@@ -28,7 +28,7 @@ use crate::scenarios::{terminal, text_box};
 /// press, then about 30 a second.
 const REPEAT_DELAY: Duration = Duration::from_millis(500);
 const REPEAT_INTERVAL: Duration = Duration::from_millis(33);
-use crate::speech::Heard;
+use crate::speech::{Heard, SpeechCollector};
 
 /// What Verbatim said in a live run, in the snapshot's layout, in its
 /// artifacts.
@@ -535,7 +535,10 @@ impl Live {
         }
         heard.extend(scenario.speech().take_collected());
         loop {
-            let so_far: Vec<Said> = heard.iter().map(|heard| said(heard, None)).collect();
+            let so_far: Vec<Said> = heard
+                .iter()
+                .map(|heard| said(heard, None, scenario.speech()))
+                .collect();
             if !self.held.more_to_come(step, &so_far)? {
                 break;
             }
@@ -563,7 +566,7 @@ impl Live {
             .iter()
             .map(|heard| {
                 let ending = scenario.speech().ending_of(heard, wait);
-                said(heard, ending)
+                said(heard, ending, scenario.speech())
             })
             .collect();
         let judged = self.held.step(step, &whole);
@@ -601,8 +604,8 @@ enum StepEnd {
 }
 
 /// What was `heard`, for the comparison, with how it ended, if it has.
-fn said(heard: &Heard, ending: Option<UtteranceEnding>) -> Said {
-    match heard.text.strip_prefix("sound: ") {
+fn said(heard: &Heard, ending: Option<UtteranceEnding>, speech: &SpeechCollector) -> Said {
+    match speech.sound_of(heard) {
         Some(sound) => Said::Sound(sound.to_owned()),
         None => Said::Utterance {
             text: heard.text.clone(),

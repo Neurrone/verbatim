@@ -84,6 +84,14 @@ impl SpeechCollector {
         self.ending_by(heard.utterance, Instant::now() + timeout)
     }
 
+    /// The indication of the sound `heard` is, where it is one played at once:
+    /// none for an utterance, one that begins with a sound included.
+    pub(crate) fn sound_of<'a>(&self, heard: &'a Heard) -> Option<&'a str> {
+        (heard.utterance.0 > self.next_sound)
+            .then(|| heard.text.strip_prefix("sound: "))
+            .flatten()
+    }
+
     /// Asserts that nothing more was said: Verbatim is asked, on this
     /// connection, to answer once it has handled the input numbered
     /// `after_input` (the last key or character the scenario injected, if
