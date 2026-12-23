@@ -14,6 +14,7 @@ use verbatim_model::{
 };
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Json, Recorded, Synth};
+use verbatim_recording::load::Lacks;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
@@ -36,6 +37,8 @@ enum Step {
     Given(u64, u32),
     /// This happened to it.
     Was(&'static str, u64),
+    /// Speech told Core that it ended.
+    Told(u64),
     /// Core reported its start, by a sound.
     Started,
     /// The sound of this indication was played.
@@ -43,12 +46,18 @@ enum Step {
     /// The sound of the event of this number, from the first, was not played.
     Unplayed(u64),
 }
-use Step::{Given, Played, Said, Started, Unplayed, Was};
+use Step::{Given, Played, Said, Started, Told, Unplayed, Was};
 
 const WORDS: &str = "Save";
 
 /// The misses of a part whose Core's log is `steps`.
 fn log(steps: &[Step]) -> Vec<String> {
+    log_lacking(steps, 0)
+}
+
+/// The misses of a part whose Core's log is `steps` but the first `count`, which
+/// it lacks, as one begun in mid-run lacks what followed its process's first line.
+fn log_lacking(steps: &[Step], count: usize) -> Vec<String> {
     let sounds = IndicationSetting {
         report: Presentation::Sound,
         sound: Some(SoundSource::File("it.wav".to_owned())),
@@ -96,6 +105,10 @@ fn log(steps: &[Step]) -> Vec<String> {
             }
             Was(what, id) => lines
                 .observe(|| Recorded::of(what, &json!({"utterance": id})).map(Observed::Speech)),
+            Told(id) => {
+                let told = Json::of(&json!({"Spoke": {"Ended": {"utterance": id}}})).unwrap();
+                let _ = memory.recorder.send(Route::SpeechToCore, told);
+            }
             Started => assert!(
                 renderer
                     .event(Earcon::Start, trace, &events)
@@ -116,8 +129,17 @@ fn log(steps: &[Step]) -> Vec<String> {
             }
         }
     }
+    let mut log = memory.log().unwrap();
+    if count > 0 {
+        let first = log.lines.len() - steps.len();
+        log.lacks = Some(Lacks {
+            first: log.lines[first].n,
+            count: u64::try_from(count).unwrap(),
+        });
+        log.lines.drain(first..first + count);
+    }
     let mut judge = Judge::default();
-    lost(&[Rc::new(Process::of(memory.log().unwrap()))], &mut judge);
+    lost(&[Rc::new(Process::of(log))], &mut judge);
     judge.misses
 }
 
@@ -179,6 +201,33 @@ fn a_sound_reported_and_not_played_is_noticed() {
         let found = log(steps);
         assert!(
             matches!(found.as_slice(), [only] if only.contains("a sound it never played")),
+            "{found:?}"
+        );
+    }
+}
+
+/// An ending told to Core has its line just before it, though what Core said was
+/// before the log; a log that begins between the two says nothing of it.
+#[test]
+fn an_ending_told_to_core_without_its_line_is_noticed() {
+    let sound: [&[Step]; 2] = [
+        &[Was("start", 1), Was("end", 1), Told(1)],
+        &[Was("cut", 1), Told(1), Was("cut", 2), Told(2)],
+    ];
+    for steps in sound {
+        assert_eq!(log(steps), Vec::<String>::new());
+        assert_eq!(log_lacking(steps, 1), Vec::<String>::new());
+    }
+    assert_eq!(log_lacking(&sound[0][1..], 1), Vec::<String>::new());
+    let missing: [&[Step]; 3] = [
+        &[Was("start", 1), Told(1)],
+        &[Was("end", 2), Told(1)],
+        &[Was("end", 1), Told(1), Told(2)],
+    ];
+    for steps in missing {
+        let found = log(steps);
+        assert!(
+            matches!(found.as_slice(), [only] if only.contains("ended, by no line")),
             "{found:?}"
         );
     }

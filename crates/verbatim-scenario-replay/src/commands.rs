@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
-use verbatim_recording::line::{Kind, Synth};
+use verbatim_recording::line::{Kind, Line, Synth};
 
 use crate::recording::{Process, hand_of};
 use crate::world::SPOKEN;
@@ -56,13 +56,15 @@ impl Handed {
 /// sequence, or out of the order handed on, but for a resend; an utterance that
 /// ended twice, that ended with later speech heard and no end of its own, or that
 /// was spoken to its end uncommanded, where the synthesizer takes commands; and
-/// an event's sound neither played nor said not to be ([`unplayed`]). What
+/// an event's sound neither played nor said not to be ([`unplayed`]), or an
+/// ending told to Core that has no line ([`unended`]). What
 /// was handed on before the log's first line is unknown, and passed over. Each
 /// host there is places marks and changes pitch itself, so one command holds an
 /// utterance whole.
 pub(crate) fn unlike(process: &Process) -> Vec<String> {
     let mut handed: Vec<Handed> = Vec::new();
     let mut found = unplayed(process);
+    found.extend(unended(process));
     let mut last = 0;
     let mut heard = BTreeSet::new();
     let mut commands = false;
@@ -145,35 +147,71 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
     found
 }
 
+/// Each line of each thread with the thread's next, but where the log lacks what
+/// came between them.
+fn neighbours(process: &Process) -> impl Iterator<Item = (&Line, &Line)> {
+    let window = process.window_start().unwrap_or_default();
+    process.threads.values().flat_map(move |thread| {
+        let places = thread.lines.iter().copied();
+        let pairs = places.clone().zip(places.skip(1));
+        let whole = pairs.filter(move |(at, next)| *at >= window || *next < window);
+        whole.filter_map(|(at, next)| Some((process.lines.get(at)?, process.lines.get(next)?)))
+    })
+}
+
 /// Each event's sound that Core's thread did not give the mixer as soon as it had
 /// written its line: the thread's next line says that it was played, or the fault
 /// that kept it from being.
 fn unplayed(process: &Process) -> Vec<String> {
     let mut found = Vec::new();
-    for thread in process.threads.values() {
-        let lines = thread.lines.iter().filter_map(|at| process.lines.get(*at));
-        for (line, next) in lines.clone().zip(lines.skip(1)) {
-            let Some(event) = hand_of(&line.kind)
-                .and_then(|hand| serde_json::from_str::<Value>(hand).ok())
-                .and_then(|hand| hand.pointer("/Sound/sound").cloned())
-                .filter(|sound| !sound.is_null())
-            else {
-                continue;
-            };
-            let told = if let Kind::Speech(speech) = &next.kind {
-                let item = serde_json::from_str::<Value>(speech.item.text());
-                let item = item.unwrap_or_default();
-                match speech.what.as_str() {
-                    "sound" => item.get("indication") == event.get("indication"),
-                    "fault" => item.pointer("/SoundUnplayed/utterance") == event.get("id"),
-                    _ => false,
-                }
-            } else {
-                false
-            };
-            if !told {
-                found.push(format!("Core reported a sound it never played: {event}"));
+    for (line, next) in neighbours(process) {
+        let Some(event) = hand_of(&line.kind)
+            .and_then(|hand| serde_json::from_str::<Value>(hand).ok())
+            .and_then(|hand| hand.pointer("/Sound/sound").cloned())
+            .filter(|sound| !sound.is_null())
+        else {
+            continue;
+        };
+        let told = if let Kind::Speech(speech) = &next.kind {
+            let item = serde_json::from_str::<Value>(speech.item.text());
+            let item = item.unwrap_or_default();
+            match speech.what.as_str() {
+                "sound" => item.get("indication") == event.get("indication"),
+                "fault" => item.pointer("/SoundUnplayed/utterance") == event.get("id"),
+                _ => false,
             }
+        } else {
+            false
+        };
+        if !told {
+            found.push(format!("Core reported a sound it never played: {event}"));
+        }
+    }
+    found
+}
+
+/// Each ending that a thread of speech told Core of without having written the
+/// utterance's end just before, whoever said it and when.
+fn unended(process: &Process) -> Vec<String> {
+    let mut found = Vec::new();
+    for (before, line) in neighbours(process) {
+        let Some(told) = hand_of(&line.kind)
+            .and_then(|hand| serde_json::from_str::<Value>(hand).ok())
+            .and_then(|hand| hand.pointer("/Spoke/Ended/utterance").cloned())
+        else {
+            continue;
+        };
+        let written = if let Kind::Speech(speech) = &before.kind {
+            let item = serde_json::from_str::<Value>(speech.item.text()).unwrap_or_default();
+            matches!(speech.what.as_str(), "end" | "cut" | "failed")
+                && item.get("utterance") == Some(&told)
+        } else {
+            false
+        };
+        if !written {
+            found.push(format!(
+                "Core was told that utterance {told} ended, by no line"
+            ));
         }
     }
     found
