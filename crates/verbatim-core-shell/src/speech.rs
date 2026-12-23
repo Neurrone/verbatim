@@ -346,7 +346,8 @@ impl Speech {
     }
 
     /// Waits until every event reported since [`Self::await_events`] has
-    /// ended, or `until`; whether they all have.
+    /// ended, or `until`; whether they all have. Then speech's thread ends, so
+    /// that the recording says that it did nothing after its last line.
     #[expect(
         clippy::disallowed_methods,
         reason = "what is left of the exit's bound, after Core's last step"
@@ -363,6 +364,16 @@ impl Speech {
                 }
                 Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return false,
             }
+        }
+        let (written, over) = channel();
+        // Refused only where the thread has ended or Windows is out of memory.
+        let _ = self.posts.send(ForSpeech::over(written));
+        let left = until.saturating_duration_since(Instant::now());
+        if over.recv_timeout(left) == Err(RecvTimeoutError::Timeout) {
+            log::warning!(
+                Category::Speech,
+                "speech's thread had not ended by the exit's bound"
+            );
         }
         true
     }

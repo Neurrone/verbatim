@@ -182,7 +182,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// each until `deadline` ([`EXIT_LIMIT`] says how). The sound last: it
     /// takes over half of that time, and more on a slow device, while the
     /// readers' exits come in the first of it, and what each lacks in the
-    /// recording is saved as its exit is taken. Then the last audio passes
+    /// recording is saved as its exit is taken. Speech's thread ends once the
+    /// sound was heard. Then the last audio passes
     /// are written to Core's log: the sound's end brings those before it
     /// there, but a Core that is replaced plays none, and one not heard by
     /// the deadline has not ended.

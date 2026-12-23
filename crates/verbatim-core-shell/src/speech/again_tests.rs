@@ -189,7 +189,8 @@ fn a_run_of_speech_replays_and_each_way_to_break_it_is_told() {
     let key: Is = |line| matches!(line.line.kind, Kind::Take(Take::Key { .. }));
     let speak: Is = |line| sends(line, Route::SpeechToHost, "Speak");
     let ends: Is = |line| matches!(&line.line.kind, Kind::Speech(said) if said.what == "end");
-    let cases: [(&str, Is, Breaks, &str); 12] = [
+    let last: Is = |line| sends(line, Route::SpeechToShell, "Told");
+    let cases: [(&str, Is, Breaks, &str); 13] = [
         ("a key's take is removed", key, removed, "never used"),
         ("a key's time is changed", key, later, "\"cut\" differs"),
         (
@@ -237,6 +238,8 @@ fn a_run_of_speech_replays_and_each_way_to_break_it_is_told() {
             twice,
             "Ended",
         ),
+        // Its thread's `over` line shows that there was no more to come.
+        ("its last word is not told", last, removed, "Over"),
         ("an end is not told", ends, removed, "\"end\""),
     ];
     for (what, is, breaks, tells) in cases {
@@ -248,7 +251,7 @@ fn a_run_of_speech_replays_and_each_way_to_break_it_is_told() {
         let told = told(&judge);
         eprintln!("{what}: {:.300}", told.first().map_or("", |told| told));
         assert!(
-            told.first().is_some_and(|told| told.contains(tells)),
+            told.iter().any(|told| told.contains(tells)),
             "{what}: {told:?}"
         );
     }

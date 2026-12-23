@@ -88,7 +88,7 @@ impl<'a> Base<'a> {
         self.whole
     }
 
-    /// The checkpoint check. Gives how many times it restored Core and the
+    /// The checkpoint check. Gives how many times it restored Core, speech and the
     /// readers' roots.
     ///
     /// # Errors

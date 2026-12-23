@@ -82,7 +82,8 @@ pub trait Devices {
     /// [`Devices::heard`].
     fn await_events(&mut self);
 
-    /// Waits until each of those events has been heard, or `until`.
+    /// Waits until each of those events has been heard, or `until`. Once they
+    /// were, speech ends.
     fn heard(&mut self, until: Instant) -> Heard;
 
     /// Records what is played from now on to `path`, a new sound file.

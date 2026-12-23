@@ -12,10 +12,11 @@ use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children};
 use verbatim_recording::closes::closes;
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::ids::{LogId, ReaderRole};
-use verbatim_recording::line::{Exit, Kind, Sent, Take, Typed};
+use verbatim_recording::line::{Exit, Kind, Over, Sent, Take, Typed};
 use verbatim_recording::load::{Ending, Folder, Log, Numbered};
 use verbatim_recording::threads;
 use verbatim_recording_db::{DATABASE, files, load};
+use verbatim_scenario_replay::recording::{Process, Role};
 use verbatim_scenario_replay::whole::{Checked, Checks, Of, check};
 use verbatim_windows_calls::api::{Call, MenuCall, ProcessCall};
 
@@ -629,7 +630,13 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
         begins_with_its_main_thread(reader);
     }
     let core = whole.logs.iter().find(|log| is_core(&log.id));
-    let mut quit = quit_of(core.expect("Core's log"));
+    let core = core.expect("Core's log");
+    let process = Process::of(core.clone());
+    let speech = process.thread_as(Role::Speech).expect("speech's thread");
+    let last = process.threads[&speech].lines.last();
+    let last = last.map(|place| &core.lines[*place].line.kind);
+    assert_eq!(last, Some(&Kind::Over(Over::Ended)), "speech's last line");
+    let mut quit = quit_of(core);
     let cut = quit
         .iter()
         .rposition(|line| line == "send \"StopAllSpeech\"");

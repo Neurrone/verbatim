@@ -21,6 +21,7 @@
 //!   and a test do. A read then still in flight leaks its slot.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::convert::Infallible;
 use std::io;
 use std::num::NonZeroU64;
 use std::sync::mpsc::Sender;
@@ -61,6 +62,9 @@ enum Posted {
     Sounding(UtteranceId, String),
     /// Speech's part of the root part of this number is to be written.
     Checkpoint(NonZeroU64),
+    /// Core's exit has nothing more for speech: the thread ends, and drops this
+    /// once its `over` line is written.
+    Over(Sender<Infallible>),
 }
 
 /// What comes beside an item, which only speech's own thread keeps: no input
@@ -88,7 +92,9 @@ impl ForSpeech {
     pub fn refused(self, by: &impl Hands) -> Option<ToSpeech> {
         match self.0 {
             Posted::Item(item, Beside::Nothing) => Some(by.refused(item)),
-            Posted::Item(..) | Posted::Sounding(..) | Posted::Checkpoint(_) => None,
+            Posted::Item(..) | Posted::Sounding(..) | Posted::Checkpoint(_) | Posted::Over(_) => {
+                None
+            }
         }
     }
 
@@ -137,6 +143,13 @@ impl ForSpeech {
     #[must_use]
     pub const fn checkpoint(root: NonZeroU64) -> Self {
         Self(Posted::Checkpoint(root))
+    }
+
+    /// Core's exit has nothing more for speech, whose thread ends, dropping
+    /// `written` once its `over` line is written.
+    #[must_use]
+    pub const fn over(written: Sender<Infallible>) -> Self {
+        Self(Posted::Over(written))
     }
 }
 
@@ -253,8 +266,8 @@ fn on_the_runs_clock(played: Played<Instant>) -> Played<Time> {
 }
 
 /// Starts speech's thread, which takes from `queue`, plays through `lane` and
-/// its `control`, and tells the rest through `told`. It ends once every poster
-/// has gone.
+/// its `control`, and tells the rest through `told`. It ends as Core's exit says
+/// ([`ForSpeech::over`]), or once every poster has gone.
 ///
 /// # Errors
 ///
@@ -278,6 +291,7 @@ pub fn start(
                 told,
                 part: Carrier::of(recorder),
                 quitting: None,
+                over: None,
                 sounding: BTreeMap::new(),
                 found: VecDeque::new(),
                 audio: Vec::new(),
@@ -301,6 +315,8 @@ struct SpeechShell {
     told: Box<dyn Told>,
     part: Carrier<carrier::Part>,
     quitting: Option<Sender<UtteranceId>>,
+    /// What Core's exit waits on once it ended the thread.
+    over: Option<Sender<Infallible>>,
     /// The indication of each sound outside an utterance whose end is to come,
     /// posted before it was given to the mixer.
     sounding: BTreeMap<UtteranceId, String>,
@@ -320,10 +336,11 @@ impl SpeechShell {
             let Ok(()) = speech::turn(&mut reducer, &mut self, &mut turns, woken);
         }
         let _after = turns.over(&Over::Ended);
+        drop(self.over);
     }
 
     /// What wakes `reducer` next, what this thread found first; none once
-    /// every poster has gone.
+    /// the thread is to end.
     fn wait(&mut self, reducer: &SpeechReducer) -> Option<Untaken<ToSpeech>> {
         loop {
             if let Some((item, audio)) = self.found.pop_front() {
@@ -337,6 +354,10 @@ impl SpeechShell {
             match self.queue.recv_timeout(left) {
                 Received::Item(ForSpeech(Posted::Checkpoint(root))) => {
                     self.checkpoint(reducer, root);
+                }
+                Received::Item(ForSpeech(Posted::Over(written))) => {
+                    self.over = Some(written);
+                    return None;
                 }
                 Received::Item(ForSpeech(Posted::Sounding(sound, indication))) => {
                     self.sounding.insert(sound, indication);
@@ -547,6 +568,7 @@ mod tests {
             told: Box::new(Noted(told)),
             part: Carrier::of(recorder),
             quitting: None,
+            over: None,
             sounding: BTreeMap::new(),
             found: VecDeque::new(),
             audio: Vec::new(),

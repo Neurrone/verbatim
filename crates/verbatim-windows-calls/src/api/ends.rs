@@ -28,7 +28,7 @@ pub enum Halt<'a> {
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Over {
     /// It was told to end, or what it takes from was closed: a worker's, the
-    /// registration thread's and the event thread's.
+    /// registration thread's, the event thread's and speech's.
     Ended,
     /// A reader's root's, with the exit code its process ends with.
     Reader {
