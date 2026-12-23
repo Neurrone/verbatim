@@ -10,7 +10,7 @@ use super::World;
 use crate::judge::{Lack, same};
 
 /// Where a hand-off to speech holds the number of the utterance it says.
-pub const SPOKEN: &str = "/Speak/sequence/utterance";
+pub const SPOKEN: &str = "/Say/sequence/utterance";
 
 impl World {
     /// Matches the hand-off `content`, its JSON text, on `route`, made now, to its

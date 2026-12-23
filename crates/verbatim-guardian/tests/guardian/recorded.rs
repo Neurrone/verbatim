@@ -360,17 +360,19 @@ fn a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole() {
     });
     let whole = loaded(&folder);
     let core = whole.logs.iter().find(|log| is_core(&log.id));
-    let queued = core.expect("Core's log").lines.iter().filter_map(|line| {
-        let Kind::Speech(speech) = &line.line.kind else {
+    let said = core.expect("Core's log").lines.iter().filter_map(|line| {
+        let Kind::Send(Sent::Hand { item, .. }) = &line.line.kind else {
             return None;
         };
-        let item: serde_json::Value = serde_json::from_str(speech.item.text()).unwrap();
-        (speech.what == "queued").then(|| item["text"].as_str().expect("its text").to_owned())
+        let item: serde_json::Value = serde_json::from_str(item.text()).unwrap();
+        let items = item.pointer("/Say/sequence/items")?.as_array()?;
+        let words = items.iter().filter_map(|item| item.get("Text")?.as_str());
+        Some(words.collect::<Vec<_>>().join(" "))
     });
-    let queued: Vec<String> = queued.collect();
+    let queued: Vec<String> = said.collect();
     let absent = "absent could not be started. Using eSpeak NG.";
-    let first: Vec<&str> = queued.iter().take(3).map(String::as_str).collect();
-    assert_eq!(first, ["Verbatim started", "Recording enabled", absent]);
+    let first: Vec<&str> = queued.iter().take(2).map(String::as_str).collect();
+    assert_eq!(first, ["Verbatim started", "Recording enabled"]);
     assert_eq!(queued.last().map(String::as_str), Some("Exiting Verbatim"));
     assert_eq!(queued.iter().filter(|text| *text == absent).count(), 1);
     replays(&names, whole, &[1]);
@@ -631,7 +633,7 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
     let mut quit = quit_of(core.expect("Core's log"));
     let cut = quit
         .iter()
-        .rposition(|line| line == "send {\"Cancel\":null}");
+        .rposition(|line| line == "send \"StopAllSpeech\"");
     quit.drain(..cut.unwrap_or_else(|| panic!("speech is not cut: {quit:?}")));
     let [begins @ .., stopped, ended] = quit.as_slice() else {
         panic!("too few lines: {quit:?}");
@@ -642,7 +644,7 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
     let reported = "send {\"Sound\":{\"earcon\":\"Exit\",";
     assert!(exit.starts_with(reported), "{quit:?}");
     let asked = [
-        "send {\"Cancel\":null}",
+        "send \"StopAllSpeech\"",
         "Over(Exit)",
         "end menu",
         exit,

@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 use verbatim_recording::line::{Kind, Line, Synth};
+use verbatim_speech::reducer::PIECE;
 
 use crate::recording::{Process, hand_of};
 use crate::world::SPOKEN;
@@ -28,7 +29,7 @@ struct Handed {
 
 impl Handed {
     fn new(id: u64, hand: &Value) -> Self {
-        let mut command = hand.pointer("/Speak/sequence").cloned().unwrap_or_default();
+        let mut command = hand.pointer("/Say/sequence").cloned().unwrap_or_default();
         let items = command.get_mut("items").and_then(Value::as_array_mut);
         let sounds = items
             .into_iter()
@@ -46,9 +47,21 @@ impl Handed {
     }
 
     fn has_text(&self) -> bool {
-        let items = self.command.get("items").and_then(Value::as_array);
-        items.is_some_and(|items| items.iter().any(|item| item.get("Text").is_some()))
+        texts(&self.command).next().is_some()
     }
+
+    /// Whether the synthesizer is given it in more than one piece, as a text
+    /// longer than one is.
+    fn in_pieces(&self) -> bool {
+        texts(&self.command).any(|text| text.chars().count() > PIECE.get())
+    }
+}
+
+/// Each text of `sequence`.
+fn texts(sequence: &Value) -> impl Iterator<Item = &str> {
+    let items = sequence.get("items").and_then(Value::as_array);
+    let items = items.into_iter().flatten();
+    items.filter_map(|item| item.get("Text")?.as_str())
 }
 
 /// Each way in which `process`'s commands to its synthesizer, or the ends of its
@@ -60,7 +73,7 @@ impl Handed {
 /// ending told to Core that has no line ([`unended`]). What
 /// was handed on before the log's first line is unknown, and passed over. Each
 /// host there is places marks and changes pitch itself, so one command holds an
-/// utterance whole.
+/// utterance whole, but for one with a long text, whose pieces are not compared.
 pub(crate) fn unlike(process: &Process) -> Vec<String> {
     let mut handed: Vec<Handed> = Vec::new();
     let mut found = unplayed(process);
@@ -103,7 +116,7 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
             last = last.max(at);
             if let Some(said) = handed.get_mut(at) {
                 said.commanded = true;
-                if said.command != *speak {
+                if said.command != *speak && !said.in_pieces() {
                     found.push(format!(
                         "the synthesizer was given {speak}, where Core said {}",
                         said.command
@@ -163,10 +176,21 @@ fn neighbours(process: &Process) -> impl Iterator<Item = (&Line, &Line)> {
 }
 
 /// Each event's sound that Core's thread did not give the mixer as soon as it had
-/// written its line: the thread's next line says that it was played, or the fault
-/// that kept it from being.
+/// written its line: the thread's next line says that it was played, or else a
+/// fault, which speech's thread writes, says why it was not.
 fn unplayed(process: &Process) -> Vec<String> {
     let mut found = Vec::new();
+    let faults: Vec<Value> = process
+        .lines
+        .iter()
+        .filter_map(|line| {
+            let Kind::Speech(speech) = &line.kind else {
+                return None;
+            };
+            let item = serde_json::from_str::<Value>(speech.item.text()).ok()?;
+            item.pointer("/SoundUnplayed/utterance").cloned()
+        })
+        .collect();
     for (line, next) in neighbours(process) {
         let Some(event) = hand_of(&line.kind)
             .and_then(|hand| serde_json::from_str::<Value>(hand).ok())
@@ -175,18 +199,15 @@ fn unplayed(process: &Process) -> Vec<String> {
         else {
             continue;
         };
-        let told = if let Kind::Speech(speech) = &next.kind {
+        let played = if let Kind::Speech(speech) = &next.kind {
             let item = serde_json::from_str::<Value>(speech.item.text());
             let item = item.unwrap_or_default();
-            match speech.what.as_str() {
-                "sound" => item.get("indication") == event.get("indication"),
-                "fault" => item.pointer("/SoundUnplayed/utterance") == event.get("id"),
-                _ => false,
-            }
+            speech.what == "sound" && item.get("indication") == event.get("indication")
         } else {
             false
         };
-        if !told {
+        let refused = event.get("id").is_some_and(|id| faults.contains(id));
+        if !played && !refused {
             found.push(format!("Core reported a sound it never played: {event}"));
         }
     }

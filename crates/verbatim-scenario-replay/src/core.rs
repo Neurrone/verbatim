@@ -108,7 +108,7 @@ impl std::convert::From<serve::ExitAsked> for Stopped {
 /// ([`crate::checks`]) compare them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spoken {
-    /// An utterance said: its id, and its `Speak` hand-off's content, whole.
+    /// An utterance said: its id, and its `Say` hand-off's content, whole.
     Say(u64, serde_json::Value),
     /// An event's sound played: which, how loud and its number, as its line
     /// writes it.

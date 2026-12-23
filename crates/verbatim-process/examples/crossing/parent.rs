@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use verbatim_process::overlapped::{Completions, End, Flow, Port, pipe};
-use verbatim_process::port_queue::port_queue;
+use verbatim_process::port_queue::{Received, port_queue};
 use verbatim_process::scheduling::ThreadPriority;
 use verbatim_process::transport::{EVENT_PIPE_BUFFER, PortReader, Reading, Sender};
 use verbatim_process::{ChildEnds, ChildSpec, launch_with_ends};
@@ -294,9 +294,9 @@ fn relay_core(
         })
     };
     while !core.done() {
-        let relayed = inbox
-            .recv()
-            .unwrap_or_else(|| fail("the relay ended before the last round"));
+        let Received::Item(relayed) = inbox.recv_timeout(Duration::MAX) else {
+            fail("the relay ended before the last round");
+        };
         let message = Message::parse(&relayed.body, bytes);
         if let Some(request) = core.take(message, relayed.at) {
             sender

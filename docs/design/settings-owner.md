@@ -2,7 +2,7 @@
 
 Status: reviewed once; the saver thread and the speech messages approved.
 
-Built in halves. The skeleton half is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech` and Core's side of it, is built with [the speech reducer](speech-reducer.md); `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The skeleton half is not built: Core holds only the file's `ReaderSettings` and speech's section. Core's side of the speech half's first part is built, but for `FellBack`, `ReadOnly` and `SpeechStart`'s settings, which go once speech runs on the reducer. Each section says which half it belongs to.
+Built in halves. The skeleton half is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech` and Core's side of it, is built with [the speech reducer](speech-reducer.md); `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The skeleton half is not built: Core holds only the file's `ReaderSettings` and speech's section. The speech half's first part is built. Each section says which half it belongs to.
 
 Terms used here:
 
@@ -81,7 +81,7 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 | The file read once, recorded raw and parsed by the start shared with the replay: `read_settings`, `settings_of` over `ConfigStore::from_read`, the defaults with the error for a bad file, nothing written | `crates/verbatim-core-shell/src/first.rs` 44; `crates/verbatim-core-shell-logic/src/start.rs` 56 to 63 | `settings_of` returns `Loaded { File(Settings), Missing, Unreadable(LoadError) }`, for the live shell and the replay alike; the consumers take the file's values or the defaults; `Loaded` then moves to the saver, whose first act backs up, writes the defaults and makes `themes` |
 | The warning "the settings file could not be read; the defaults are used" | `crates/verbatim-core-shell/src/main.rs` 152 to 154 | Kept for `Unreadable`; the first act logs how the backup went |
 | Read-at-start consumers: `log_level` (124), `uia` (172), `KeysStart::new` (180), the locale (219), `SpeechStart::new` (220), `settings.reader` into `Start::new` (226) | `main.rs` | Unchanged, except that `Start::new` takes the whole `Settings` for Core's base, after the others have read it, and before `Saver::start` takes `Loaded` |
-| `SpeechStart`'s settings and `ReadOnly` | `crates/verbatim-core-shell/src/speech.rs` | `Reducing`'s `SpeechSettings` and Core's first `ApplySpeech`. `a_start_with_another_synthesizer_than_the_configured_one_is_told_to_core` passes on the old code, then on the new |
+| `SpeechStart`'s settings and `ReadOnly` | `crates/verbatim-core-shell/src/speech.rs` | `Reducing`'s `SpeechSettings` and Core's first `ApplySpeech`. Built |
 | `SpeechProgress::FellBack` | `reducer/inputs.rs`, `speech_progress` in `reducer/arrivals.rs` | `Input::SpeechApplied` |
 | `Effect::Profiles(Stack)`, logged by the shell; `told_stack` | `reducer/inputs.rs`, `Shared::tell_stack` in `reducer.rs`; `effects::apply` in `crates/verbatim-core-shell-logic` | with the second part, `Effect::ApplySpeech` and `told_speech` |
 | `Profile::base`, the base's file keys as `Option`s | `crates/verbatim-core-rewrite/src/machinery/settings.rs` 103 to 133 | `Base { file: verbatim_config::Settings, unfiled: Unfiled }`: every filed key held as a value, the unfiled ones (`MultiPressTimeout`, `AllowSkimReadingInSayAll`) optional |
@@ -123,7 +123,7 @@ Rows naming speech, the hook or the theme are the speech half's, as "The apply s
 | `settings.toml`, its temporary file, its backup, `themes\` | the saver | the saver | Core's main thread once, before the saver starts; the harness; the user |
 | `Loaded` | Core's main thread, then the saver | the read, once | the consumers at start, then the first act |
 
-No saved value is held outside Core: checked by grep, the copies today are `SpeechStart`'s settings and `ReadOnly` (read only, a clone of what Core is given, gone once speech runs on the reducer), and the old app's `ReaderView` and theme mutex (deleted with it). The host's values and the hook's config are separate facts, and Core never judges them.
+No saved value is held outside Core: checked by grep, the copies are the old app's `ReaderView` and theme mutex (deleted with it). The host's values and the hook's config are separate facts, and Core never judges them.
 
 ### Decisions made outside Core's running job
 

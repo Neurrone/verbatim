@@ -9,8 +9,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber, SpeechProgress};
 use verbatim_input::FromHook;
-use verbatim_model::TraceId;
 use verbatim_model::synth::{RunningSynth, Unstarted};
+use verbatim_model::{TraceId, UtteranceId};
 use verbatim_protocol::peer::recording::{FromGuardian, ShortLog};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, UndecodedFrame};
 use verbatim_windows_calls::utf16::Utf16;
@@ -84,6 +84,9 @@ pub enum Item<P: Parts> {
     Strayed(PeerGeneration),
     /// What speech reached of an utterance Core said.
     Spoke(SpeechProgress),
+    /// Speech's port refused an utterance Core said, which so ended: posted by
+    /// Core's thread to itself, since speech never had it.
+    Unsaid(UtteranceId),
     /// The answer to Core's ask for its synthesizers: what runs.
     SpeechApplied {
         /// The request it answers.
@@ -143,6 +146,7 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
             | Self::Unwaited(_)
             | Self::Unjoined(_)
             | Self::Strayed(_)
+            | Self::Unsaid(_)
             | Self::Control(_)
             | Self::Stop(_)
             | Self::ReleaseHeldKeys(_)

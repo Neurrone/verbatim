@@ -37,7 +37,7 @@ fn described(spoken: &Spoken) -> String {
     match spoken {
         Spoken::Sound(cue) => sound(cue),
         Spoken::Say(_, content) => {
-            let items = content.pointer("/Speak/sequence/items");
+            let items = content.pointer("/Say/sequence/items");
             let items = items.and_then(serde_json::Value::as_array);
             let items: Vec<String> = items.into_iter().flatten().map(item).collect();
             format!("the utterance {}", items.join(", "))

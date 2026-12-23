@@ -104,11 +104,8 @@ pub enum LatencyStageKind {
     /// [`HostFirstChunk`](Self::HostFirstChunk) and
     /// [`HostReturn`](Self::HostReturn) instead.
     Synthesis,
-    /// From the synthesizer's driver asked to speak to its request's write
-    /// to the synthesizer host beginning.
-    SynthRequest,
-    /// From the request's write beginning to the synthesizer host having
-    /// read it: the encoding, the pipe, and the host's reader.
+    /// From the synthesizer host asked to speak to it having read that: the
+    /// encoding, the pipe, and the host's reader.
     ToHost,
     /// From the synthesizer host taking the request to its synthesizer's
     /// first chunk of audio.
@@ -151,7 +148,6 @@ impl LatencyStageKind {
             Self::Reducer => "reducer",
             Self::ToSpeech => "to speech",
             Self::Synthesis => "synthesis",
-            Self::SynthRequest => "synthesizer request",
             Self::ToHost => "to the synthesizer host",
             Self::HostFirstChunk => "the host's first chunk",
             Self::HostReturn => "back from the synthesizer host",
@@ -182,7 +178,6 @@ impl LatencyStageKind {
             | Self::Reducer
             | Self::ToSpeech
             | Self::Synthesis
-            | Self::SynthRequest
             | Self::ToHost
             | Self::HostFirstChunk
             | Self::HostReturn

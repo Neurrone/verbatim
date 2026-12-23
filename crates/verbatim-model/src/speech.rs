@@ -22,9 +22,8 @@ use crate::tree::{Rect, Role, State};
 pub const SYNTHS_START_LIMIT: Duration = Duration::from_secs(5);
 
 /// How long the last synthesizer left to try as Core starts has, from when
-/// it is tried. Longer, since without it Verbatim has no speech; with
-/// [`SYNTHS_START_LIMIT`] it stays within the guardian's limit for a start,
-/// which the guardian checks as it is compiled (Claude, 2026-12-23).
+/// it is tried. Longer, since without it Verbatim has no speech (Claude,
+/// 2026-12-23).
 pub const LAST_SYNTH_START_LIMIT: Duration = Duration::from_secs(7);
 
 /// Identifies one utterance from the moment the speech pipeline accepts it

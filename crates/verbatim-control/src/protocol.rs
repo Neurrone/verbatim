@@ -302,7 +302,8 @@ pub enum Frame {
         /// as the startup announcement.
         #[serde(deserialize_with = "verbatim_model::required::present")]
         event_observed_at: Option<Time>,
-        /// When Core said it, which queues it.
+        /// When Core said it, just before it handed it to speech; a latency
+        /// record's `speech_queued_at` is when speech took it.
         queued_at: Time,
     },
     /// An utterance's first audio frame has played (subscription frame).

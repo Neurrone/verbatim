@@ -2153,6 +2153,7 @@ dependencies = [
 name = "verbatim-core-shell"
 version = "0.1.0"
 dependencies = [
+ "hound",
  "serde",
  "serde_json",
  "verbatim-audio",
@@ -2161,6 +2162,7 @@ dependencies = [
  "verbatim-control",
  "verbatim-core-rewrite",
  "verbatim-core-shell-logic",
+ "verbatim-faults",
  "verbatim-gui",
  "verbatim-i18n",
  "verbatim-input",
@@ -2172,8 +2174,6 @@ dependencies = [
  "verbatim-protocol",
  "verbatim-recording",
  "verbatim-speech",
- "verbatim-synth-capture",
- "verbatim-synth-hosted",
  "verbatim-test-console",
  "verbatim-test-log",
  "verbatim-test-temp",
@@ -2631,7 +2631,6 @@ dependencies = [
 name = "verbatim-speech"
 version = "0.1.0"
 dependencies = [
- "crossbeam-channel",
  "hound",
  "serde",
  "serde_json",
@@ -2643,20 +2642,10 @@ dependencies = [
  "verbatim-model",
  "verbatim-protocol",
  "verbatim-recording",
- "verbatim-synth-capture",
  "verbatim-test-log",
  "verbatim-test-temp",
  "verbatim-text",
  "verbatim-windows-calls",
- "workspace-hack",
-]
-
-[[package]]
-name = "verbatim-synth-capture"
-version = "0.1.0"
-dependencies = [
- "verbatim-audio",
- "verbatim-speech",
  "workspace-hack",
 ]
 

@@ -261,8 +261,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// among them.
     fn drop_items(&mut self, items: impl IntoIterator<Item = ToCore>, after: &AfterTurns) {
         for item in items {
-            let ToCore::Item(item) = item else {
-                continue;
+            let item = match item {
+                ToCore::Item(item) => item,
+                // The exit's words may still need a host.
+                ToCore::Host(item) => {
+                    self.devices.host(item);
+                    continue;
+                }
+                ToCore::Arrived(_) | ToCore::IoFailed(_) | ToCore::PlaneFailed(_) => continue,
             };
             // Taken, so that the recording shows what Core's inbox gave
             // it after its last step.

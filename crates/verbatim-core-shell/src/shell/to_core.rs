@@ -17,6 +17,7 @@ use verbatim_windows_calls::json::Body;
 
 use crate::Lost;
 use crate::launch::Resources;
+use crate::speech::children::HostItem;
 use verbatim_core_shell_logic::table::Settles;
 
 /// How a child of `kind` has its frames decoded, as its pair's, on the I/O
@@ -66,6 +67,9 @@ pub enum ToCore {
     /// What the I/O thread read: a frame, stamped by its `receive` line, or
     /// a pipe's end, an item.
     Arrived(Arrived<FromChild, Item>),
+    /// What is asked of a synthesizer host's process, or came of it. Core's
+    /// reducer never sees it, so it takes no turn and has no line.
+    Host(HostItem),
     /// The shell I/O thread's wait failed, and nothing reads the children's
     /// pipes: Core's wait fails with it, so that both failed waits end the
     /// process on one path (ADR 0010, "The guardian").

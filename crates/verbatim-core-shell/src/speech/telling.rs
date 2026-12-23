@@ -33,6 +33,7 @@ pub trait Told: Send {
 }
 
 /// The product's.
+#[derive(Clone)]
 pub struct ToOthers {
     /// Core's inbox.
     core: OutsideInbox,
@@ -169,6 +170,15 @@ impl Lines {
             indication,
             why,
         });
+    }
+
+    /// Tells that the mixer took an event's sound, of `indication`, at `at`.
+    pub(super) fn sound(&self, indication: &str, at: ToldAt, to: &dyn Told) {
+        self.line(
+            "sound",
+            &json!({"indication": indication, "at": at.micros()}),
+        );
+        to.broadcast(Broadcast::sound(indication.to_owned(), at));
     }
 
     fn fault(&self, fault: &SpeechFault<'_>) {

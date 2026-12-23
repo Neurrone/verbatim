@@ -1,7 +1,7 @@
 //! The keyboard hook in Core's process: `verbatim-input-windows`' hook
 //! thread, deciding every key against the gesture table and telling Core
 //! each key it takes something from through Core's ring, behind the key's
-//! effect on speech, which it posts to the speech queue's port itself.
+//! effect on speech, which it posts to speech's port itself.
 //! Core resolves each key as it takes it
 //! ([`crate::Steps::key`]).
 
@@ -14,7 +14,8 @@ use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::link::RingPoster;
 use verbatim_recording::recorder::{Recorder, Stamped};
-use verbatim_speech::QueueItem;
+
+use crate::speech::reducing::ForSpeech;
 
 /// How many keys Core's ring holds before the hook keeps the rest on its
 /// own thread for the next key: far more than a hand can press while
@@ -37,7 +38,7 @@ pub const RING_KEYS: usize = 1024;
 /// The error of a hook that could not be installed.
 pub fn start(
     start: KeysStart,
-    (core, speech): (RingPoster<Stamped<FromHook>>, Poster<QueueItem>),
+    (core, speech): (RingPoster<Stamped<FromHook>>, Poster<ForSpeech>),
     (view, stamp): (Arc<ForegroundView>, StampReader),
     recorder: &'static Recorder,
 ) -> std::io::Result<(InputHook, Option<KeyRecords>)> {

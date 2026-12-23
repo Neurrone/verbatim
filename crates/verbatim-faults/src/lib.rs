@@ -64,8 +64,8 @@ pub enum Fault {
     /// in an event handler, in a modal dialog's loop or in the popup menu's
     /// loop. Subject: the failure, a `verbatim_gui::GuiFault`.
     GuiFails,
-    /// The speech queue's port refuses an utterance (`verbatim-app`'s
-    /// `PortInbox`). Subject: the utterance's id.
+    /// Speech's port refuses what Core's thread hands it (`verbatim-core-shell`'s
+    /// `Speech::hand`). Subject: what it is, a `Subject` of that module.
     SpeechPostRefused,
     /// A thread on a request's path cannot be started: the listener's
     /// reading thread, subject `(name, pid, generation)`, and the outpost's

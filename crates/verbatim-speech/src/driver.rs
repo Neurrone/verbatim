@@ -69,15 +69,13 @@ pub enum SpeechItem {
     /// A point to report when playback reaches it.
     Mark(IndexMark),
     /// Speak what follows with the pitch setting raised (or lowered) by
-    /// this much from its configured value; `0` returns to it. Only a
-    /// driver whose [`SynthDriver::changes_pitch`] is `true` receives these;
-    /// for any other, the manager splits the sequence at them and changes
-    /// the driver's `pitch` setting between the pieces.
+    /// this much from its configured value; `0` returns to it. A driver changes
+    /// pitch within one synthesis, as NVDA's do.
     Pitch(i32),
     /// A sound that starts when playback reaches this place and plays on
     /// over the speech that follows, ended with the utterance (decision
-    /// D17). A driver never sees one: the speech manager places it in the
-    /// mixer itself. It is written as which it is, and read back as that
+    /// D17). A driver never sees one: the reducer gives it a mark of the
+    /// place and has the mixer play the sound there. It is written as which it is, and read back as that
     /// sound with no samples.
     Sound(SoundCue),
 }
@@ -160,12 +158,17 @@ impl SpeechSequence {
     /// what is synthesized.
     #[must_use]
     pub fn text(&self) -> String {
-        let mut joined = String::new();
-        let words = self.items.iter().filter_map(|item| match item {
+        Self::text_of(self.items.iter().filter_map(|item| match item {
             SpeechItem::Text(text) => Some(text.clone()),
             SpeechItem::Sound(cue) => Some(format!("sound: {}", cue.indication)),
             SpeechItem::Mark(_) | SpeechItem::Pitch(_) => None,
-        });
+        }))
+    }
+
+    /// [`text`](Self::text) of its `words`, its texts and sounds in order, for
+    /// a sequence read from its line, which holds no samples.
+    pub fn text_of(words: impl Iterator<Item = String>) -> String {
+        let mut joined = String::new();
         for (index, words) in words.enumerate() {
             if index > 0
                 && !joined.ends_with(char::is_whitespace)
@@ -193,100 +196,6 @@ impl SpeechSequence {
             .iter()
             .any(|item| matches!(item, SpeechItem::Mark(_)))
     }
-
-    /// The sequence's index marks, in order.
-    #[must_use]
-    pub fn marks(&self) -> Vec<IndexMark> {
-        self.items
-            .iter()
-            .filter_map(|item| match item {
-                SpeechItem::Mark(mark) => Some(*mark),
-                SpeechItem::Text(_) | SpeechItem::Pitch(_) | SpeechItem::Sound(_) => None,
-            })
-            .collect()
-    }
-
-    /// The marks of the utterance's own among them, in order.
-    #[must_use]
-    pub fn speech_marks(&self) -> Vec<SpeechMark> {
-        let marks = self.marks().into_iter();
-        marks
-            .filter_map(|mark| match mark {
-                IndexMark::Speech(mark) => Some(mark),
-                IndexMark::Sound(_) => None,
-            })
-            .collect()
-    }
-
-    /// The sequence with its pitch changes left out.
-    #[must_use]
-    pub fn without_pitch_changes(&self) -> Self {
-        self.with_items(
-            self.items
-                .iter()
-                .filter(|item| !matches!(item, SpeechItem::Pitch(_)))
-                .cloned()
-                .collect(),
-        )
-    }
-
-    /// Whether the sequence holds any pitch change.
-    #[must_use]
-    pub fn has_pitch_changes(&self) -> bool {
-        self.items
-            .iter()
-            .any(|item| matches!(item, SpeechItem::Pitch(_)))
-    }
-
-    /// Splits the sequence at its marks when `at_marks`, and at its pitch
-    /// changes when `at_pitch`: each piece is followed by the item that
-    /// ended it, and the last piece by none. Items not split at stay in
-    /// their pieces.
-    #[must_use]
-    pub fn split(&self, at_marks: bool, at_pitch: bool) -> Vec<(Self, Option<Boundary>)> {
-        let mut pieces = Vec::new();
-        let mut items = Vec::new();
-        for item in &self.items {
-            match item {
-                SpeechItem::Mark(mark) if at_marks => {
-                    pieces.push((
-                        self.with_items(std::mem::take(&mut items)),
-                        Some(Boundary::Mark(*mark)),
-                    ));
-                }
-                SpeechItem::Pitch(offset) if at_pitch => {
-                    pieces.push((
-                        self.with_items(std::mem::take(&mut items)),
-                        Some(Boundary::Pitch(*offset)),
-                    ));
-                }
-                other @ (SpeechItem::Text(_)
-                | SpeechItem::Mark(_)
-                | SpeechItem::Pitch(_)
-                | SpeechItem::Sound(_)) => items.push(other.clone()),
-            }
-        }
-        pieces.push((self.with_items(items), None));
-        pieces
-    }
-
-    fn with_items(&self, items: Vec<SpeechItem>) -> Self {
-        Self {
-            utterance: self.utterance,
-            trace_id: self.trace_id,
-            language: self.language.clone(),
-            items,
-        }
-    }
-}
-
-/// The item a piece of a split sequence ends at ([`SpeechSequence::split`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Boundary {
-    /// An index mark.
-    Mark(IndexMark),
-    /// A pitch change, as [`SpeechItem::Pitch`] holds it.
-    Pitch(i32),
 }
 
 /// Error from a synth driver.
@@ -480,22 +389,6 @@ pub trait SynthDriver: Send {
         self.set_setting(id, value)
     }
 
-    /// Whether the driver reports each index mark at its exact place in its
-    /// audio. When it cannot, the speech manager splits sequences at their
-    /// marks and speaks the pieces one after another, so every mark is
-    /// still exact (decision D17); a driver that says `false` never sees a
-    /// mark.
-    fn places_marks(&self) -> bool;
-
-    /// Whether the driver speaks a [`SpeechItem::Pitch`] itself, changing
-    /// pitch within one synthesis as NVDA's drivers do. When it cannot, the
-    /// speech manager splits the sequence at pitch changes and changes the
-    /// driver's `pitch` setting between the pieces, which can leave a short
-    /// pause; a driver that says `false` never sees a pitch change.
-    fn changes_pitch(&self) -> bool {
-        false
-    }
-
     /// Synthesizes one sequence, blocking until it finishes or the sink
     /// requests cancellation via `ControlFlow::Break`. Its values may change
     /// meanwhile by themselves, as a hosted driver's do when a new host,
@@ -542,40 +435,6 @@ mod tests {
 
     /// The trace of every utterance here: no test reads it.
     const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
-
-    #[test]
-    fn splitting_at_marks_keeps_each_mark_after_the_text_before_it() {
-        let sequence = SpeechSequence {
-            utterance: UtteranceId(1),
-            trace_id: TRACE,
-            language: None,
-            items: vec![
-                SpeechItem::Text("one".to_owned()),
-                SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
-                SpeechItem::Text("two".to_owned()),
-                SpeechItem::Mark(IndexMark::Speech(SpeechMark(2))),
-            ],
-        };
-        let pieces: Vec<(String, Option<Boundary>)> = sequence
-            .split(true, false)
-            .into_iter()
-            .map(|(piece, mark)| (piece.text(), mark))
-            .collect();
-        assert_eq!(
-            pieces,
-            vec![
-                (
-                    "one".to_owned(),
-                    Some(Boundary::Mark(IndexMark::Speech(SpeechMark(1))))
-                ),
-                (
-                    "two".to_owned(),
-                    Some(Boundary::Mark(IndexMark::Speech(SpeechMark(2))))
-                ),
-                (String::new(), None),
-            ]
-        );
-    }
 
     #[test]
     fn text_items_are_joined_by_one_space() {

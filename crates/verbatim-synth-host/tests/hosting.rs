@@ -162,7 +162,6 @@ fn kill(pid: u32) {
 #[test]
 fn a_hosted_synthesizer_streams_audio_and_marks_in_order() {
     let mut synth = onecore();
-    assert!(synth.places_marks(), "OneCore places marks itself");
     let received = spoken(
         &mut synth,
         1,
@@ -191,7 +190,7 @@ fn a_hosted_synthesizer_streams_audio_and_marks_in_order() {
     );
 }
 
-/// `OneCore` speaks a pitch change inside its SSML: the host says so, and a
+/// `OneCore` speaks a pitch change inside its SSML: a
 /// raised capital is spoken at the raised pitch, neither refused, ignored,
 /// nor read aloud. Each utterance is a new host's first, so the same letter
 /// twice is the same speech, and the raised letter's differing from it is
@@ -199,7 +198,6 @@ fn a_hosted_synthesizer_streams_audio_and_marks_in_order() {
 /// text.
 #[test]
 fn onecore_speaks_a_raised_capital_within_one_utterance() {
-    assert!(onecore().changes_pitch(), "OneCore changes pitch itself");
     let first = |items| samples(&spoken(&mut onecore(), 1, items));
     let plain = first(text("B"));
     assert_eq!(first(text("B")), plain);

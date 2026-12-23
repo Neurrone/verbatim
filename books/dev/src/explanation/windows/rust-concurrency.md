@@ -23,7 +23,7 @@ deliberate fit for the domain: the blocking calls are Windows calls (COM, pipe r
 synth `speak`), which an async runtime cannot await anyway without
 parking a thread per call — so the thread-per-role design pays the
 same thread cost with far less machinery. Examples of the pattern:
-the speech queue thread and synth thread (`verbatim-speech`), the
+the speech reducer's thread (`verbatim-core-shell`, `speech/reducing.rs`), the
 input hook thread (`verbatim-input-windows`), the relay thread, which
 serves every child's pipe to Core and every child's writes on one
 completion port (`verbatim-supervisor`), the outpost's worker, and the
@@ -43,9 +43,8 @@ Two channel families appear:
   nothing fancier is needed.
 - `crossbeam_channel` — the de-facto standard upgrade
   (multi-consumer, `select!` over several channels, better
-  performance). The speech manager's threads
-  (`crates/verbatim-speech/src/manager.rs`) and the GUI
-  (`crates/verbatim-gui/src/gui_core.rs`) use it.
+  performance). The GUI
+  (`crates/verbatim-gui/src/gui_core.rs`) uses it.
 
 A third queue is not a channel: verbatim.exe's reducer takes its
 inputs from an I/O completion port
@@ -79,10 +78,10 @@ Vocabulary that matters when reading call sites:
   `crates/verbatim-agent/src/jobs.rs`); most sharing is message
   passing instead.
 - Atomics (`AtomicU64`, `AtomicBool` with `Ordering`) — lock-free
-  counters and flags, e.g. the audio mixer's per-source cancel
-  generation, which the speech queue thread raises and the audio
-  thread reads, and its pause flag
-  (`crates/verbatim-audio/src/mixer/mod.rs`, `SourceShared`). For counters and flags, `Ordering::Relaxed` vs
+  counters and flags, e.g. the lowest part of speech that is still to be
+  heard, which speech's thread raises and the audio thread reads, and
+  the pause flag (`crates/verbatim-audio/src/mixer/part_lane.rs`,
+  `PartControl`). For counters and flags, `Ordering::Relaxed` vs
   `SeqCst` subtleties rarely matter; treat any *pair* of atomics that
   must be observed consistently as a red flag in review.
 - `OnceLock` — thread-safe lazy one-time initialization (a modern

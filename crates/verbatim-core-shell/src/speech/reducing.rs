@@ -1,7 +1,6 @@
 //! Speech's thread, `verbatim-speech`: it takes every fact of speech in one
 //! order from one port, steps the speech reducer with each, and carries out
-//! what the step gives, in order. Nothing in the product starts it yet: the
-//! next step of `docs/design/speech-reducer.md` does.
+//! what the step gives, in order.
 //!
 //! - **One wait.** Core's and the hook's items, the audio thread's events and
 //!   the hosts' reads and writes come through one port, first in, first out.
@@ -30,7 +29,7 @@ use verbatim_live::core_shell::door::run::{ThreadPriority, ToldAt, at_us, priori
 use verbatim_log::{self as log, Category};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
-use verbatim_recording::recorder::{Carrier, Recorder};
+use verbatim_recording::recorder::{Carrier, Hands, Recorder, Stamped};
 use verbatim_speech::hosting::Samples;
 use verbatim_speech::reducer::{
     Control, Effect, HostNumber, Input, Record, SpeechReducer, ToHosts, ToSpeech,
@@ -44,6 +43,25 @@ use super::telling::{Lines, Told};
 pub struct ForSpeech(Posted);
 
 impl ForSpeech {
+    /// An item of Core's thread, stamped by its `send` line.
+    #[must_use]
+    pub const fn cores(item: Stamped<ToSpeech>) -> Self {
+        Self(Posted::Stamped(item))
+    }
+
+    /// `item` again, refused, its line written by `by`; none for what is not
+    /// one of Core's thread's.
+    pub fn refused(self, by: &impl Hands) -> Option<ToSpeech> {
+        match self.0 {
+            Posted::Stamped(item) => Some(by.refused(item)),
+            Posted::Item(_)
+            | Posted::Launched(..)
+            | Posted::Sounding(..)
+            | Posted::SoundEnded(..)
+            | Posted::Quitting(_) => None,
+        }
+    }
+
     /// An item for the reducer.
     #[must_use]
     pub const fn item(item: ToSpeech) -> Self {
@@ -77,8 +95,17 @@ impl ForSpeech {
     }
 }
 
+/// The keyboard hook's posts, each stamped by its key.
+impl From<Stamped<ToSpeech>> for ForSpeech {
+    fn from(item: Stamped<ToSpeech>) -> Self {
+        Self::cores(item)
+    }
+}
+
 #[derive(Debug)]
 enum Posted {
+    /// Core's thread's or the hook's, whose take is written.
+    Stamped(Stamped<ToSpeech>),
     Item(ToSpeech),
     Launched(HostNumber, HostEnds),
     Sounding(UtteranceId, String),
@@ -263,6 +290,7 @@ impl SpeechShell {
     /// What `item` has the reducer step.
     fn taken(&mut self, item: ForSpeech) -> Came {
         match item.0 {
+            Posted::Stamped(item) => Came::of(Input::Item(self.lines.0.take(item))),
             Posted::Item(item) => Came::of(Input::Item(item)),
             Posted::Sounding(sound, indication) => {
                 self.sounding.insert(sound, indication);

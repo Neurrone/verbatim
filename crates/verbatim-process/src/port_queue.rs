@@ -269,46 +269,12 @@ impl<T: Send> PortQueue<T> {
         self.shared.port.post(file.key())
     }
 
-    /// The next item, waiting for one as long as it takes; `None` once
-    /// every [`Poster`] has gone and every item has been taken. For a queue
-    /// with no files: a file's completion is passed over as a defect.
-    pub fn recv(&mut self) -> Option<T> {
-        self.next_item(None)
-    }
-
     /// The next item or file's completion, waiting up to `timeout` for one,
     /// or what ended the wait without one: the time running out, which
     /// leaves the queue open, or the queue's end.
     pub fn recv_timeout(&mut self, timeout: Duration) -> Received<T> {
         // A timeout too long to be a time waits for ever.
-        self.next(Instant::now().checked_add(timeout))
-    }
-
-    /// The next item if one is already on the port, without waiting: a
-    /// zero-timeout dequeue. For a queue with no files, as
-    /// [`recv`](Self::recv) is.
-    pub fn try_recv(&mut self) -> Option<T> {
-        self.next_item(Some(Instant::now()))
-    }
-
-    /// The next item of a queue with no files, waiting until `deadline`, or
-    /// for ever when `None`.
-    fn next_item(&mut self, deadline: Option<Instant>) -> Option<T> {
-        loop {
-            match self.next(deadline) {
-                Received::Item(item) => return Some(item),
-                Received::Io(completion) => log::defect!(
-                    Category::Processes,
-                    key = completion.key,
-                    "a file's completion came to a wait for items alone"
-                ),
-                Received::TimedOut | Received::Closed => return None,
-            }
-        }
-    }
-
-    /// The next item or completion, waiting until `deadline`, or for ever when `None`.
-    fn next(&mut self, deadline: Option<Instant>) -> Received<T> {
+        let deadline = Instant::now().checked_add(timeout);
         loop {
             match self.ready.pop_front() {
                 Some(Taken::Item(item)) => return Received::Item(item),
@@ -382,7 +348,10 @@ mod tests {
             })
             .collect();
         assert_eq!(taken, ["first", "second", "third"]);
-        assert_eq!(queue.try_recv(), None);
+        assert!(matches!(
+            queue.recv_timeout(Duration::ZERO),
+            Received::TimedOut
+        ));
     }
 
     #[test]
@@ -392,8 +361,8 @@ mod tests {
         other.send(7).expect("posted");
         drop(other);
         drop(poster);
-        assert_eq!(queue.recv(), Some(7));
-        assert_eq!(queue.recv(), None);
+        assert!(matches!(queue.recv_timeout(BOUND), Received::Item(7)));
+        assert!(matches!(queue.recv_timeout(BOUND), Received::Closed));
     }
 
     #[test]

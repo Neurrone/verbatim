@@ -24,6 +24,7 @@ use verbatim_input::{
 };
 use verbatim_input_windows::{ForegroundView, ViewPublisher};
 use verbatim_log::LineKind;
+use verbatim_model::synth::Wanted;
 use verbatim_model::{
     GestureId, HookForeground, KeySeq, Pid, ReaderSettings, Role, TraceId, UtteranceId,
     WindowHandle,
@@ -480,6 +481,8 @@ impl Outside for Commits {
     fn stop_speech(&mut self, _: &impl Hands) {}
 
     fn drop_speech(&mut self, _: Vec<UtteranceId>, _: &impl Hands) {}
+
+    fn apply_speech(&mut self, _: RequestNumber, _: Vec<Wanted>, _: &impl Hands) {}
 
     fn play(&mut self, _: EventSound) {}
 

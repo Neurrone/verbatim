@@ -19,8 +19,8 @@ use verbatim_protocol::peer::Time;
 use verbatim_recording::line::Kind;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
-use verbatim_speech::reducer::Say;
-use verbatim_speech::{ActiveTheme, CoreCommand, Renderer};
+use verbatim_speech::reducer::{Say, ToSpeech};
+use verbatim_speech::{ActiveTheme, Renderer};
 use verbatim_windows_calls::api::route::Route;
 
 use super::Core;
@@ -158,7 +158,7 @@ fn judged(
                 Cause::Span(content) => Some(said(&renderer, content)),
             };
             if let Some(words) = words {
-                let content = CoreCommand::speak(words).content().unwrap();
+                let content = serde_json::to_value(ToSpeech::Say(Box::new(words))).unwrap();
                 let _ = recorder.send(Route::ToSpeech, content);
             }
         }

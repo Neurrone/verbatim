@@ -207,7 +207,7 @@ Goals served: extensions and size, with the hot path kept in Core for performanc
 ## The speech reducer
 
 - Keep the speech manager's shared locks (its cancel state, utterance counter, waiters and theme lock), listed so that their count only falls, and make it one reducer in a later build. Rejected: each lock is a hand-off between threads, which ADR 0006 allows only where it cannot be removed. The per-priority lane states also let two lanes be speaking at once.
-- One reducer, with no shared locks. Taken. It holds the speech settings ring and the per-profile speech values, so each speech value has one owner. Its output is one value that names the one current utterance.
+- One reducer, with no shared locks. Taken. It holds the running synthesizer and the values it runs with; the speech settings ring and the per-profile speech values are Core's, so each speech value has one owner. Its output is one value that names the one current utterance.
 
 ADR 0006's rules for the audio thread are unchanged.
 

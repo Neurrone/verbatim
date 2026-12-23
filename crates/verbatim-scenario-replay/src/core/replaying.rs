@@ -19,14 +19,15 @@ use verbatim_core_shell_logic::serve::{ExitAsked, Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::table::{Closed, Settles, Table};
 use verbatim_core_shell_logic::{Composing, ExitRead};
+use verbatim_model::synth::Wanted;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::Kind;
-use verbatim_speech::reducer::Say;
-use verbatim_speech::{CoreCommand, EventSound, Renderer};
+use verbatim_speech::reducer::{Say, ToSpeech};
+use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
     Hands, MenuApi as _, MenuAt, MenuPosted, Missed, Replayed, Sends, ShellApi as _, TestFault,
@@ -173,8 +174,8 @@ impl Replaying {
 
     /// Core's command to speech, made now, held against its thread's next line.
     /// Its content is written by the type the live shell posts.
-    fn handed(&self, command: &CoreCommand) {
-        match command.content() {
+    fn handed(&self, command: &ToSpeech) {
+        match serde_json::to_value(command) {
             Ok(content) => {
                 let mut world = self.world.borrow_mut();
                 let _ = world.match_send(Route::ToSpeech, &content.to_string());
@@ -346,7 +347,7 @@ impl Outside for Replaying {
     /// what its latency is measured from.
     fn say(&mut self, said: Say, _: &impl Hands) -> Judged {
         let id = said.handed.id().0;
-        match CoreCommand::speak(said).content() {
+        match serde_json::to_value(ToSpeech::Say(Box::new(said))) {
             Ok(content) => {
                 if self.world.borrow_mut().says(id, &content) {
                     self.spoken.push((self.at, Spoken::Say(id, content)));
@@ -358,14 +359,27 @@ impl Outside for Replaying {
     }
 
     fn stop_speech(&mut self, _: &impl Hands) -> Judged {
-        self.handed(&CoreCommand::cancel());
+        self.handed(&ToSpeech::StopAllSpeech);
         self.spoken.push((self.at, Spoken::StopAll));
+        Judged::Here
+    }
+
+    fn apply_speech(
+        &mut self,
+        request: RequestNumber,
+        synthesizers: Vec<Wanted>,
+        _: &impl Hands,
+    ) -> Judged {
+        self.handed(&ToSpeech::ApplySpeech {
+            request,
+            synthesizers,
+        });
         Judged::Here
     }
 
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) -> Judged {
         let dropped: Vec<u64> = ids.iter().map(|each| each.0).collect();
-        self.handed(&CoreCommand::drop_utterances(ids));
+        self.handed(&ToSpeech::DropStaleSpeech(ids));
         self.spoken.push((self.at, Spoken::DropStale(dropped)));
         Judged::Here
     }
@@ -464,7 +478,6 @@ impl Outside for Replaying {
             | Told::OutpostEnded(..)
             | Told::Started(_)
             | Told::Profiles(_)
-            | Told::ApplySpeech { .. }
             | Told::Opened(..)
             | Told::Ready
             | Told::ReadySet(..)

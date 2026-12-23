@@ -313,7 +313,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 - [ ] `verbatim-gui`: `g_wake_window` copying `Shell.frame`.
 - [ ] `verbatim-synth-host`: its current, cancelled, ended and clean-end flags.
 - [ ] `verbatim-agent`, `verbatim-term-sim`, `verbatim-test-console` and `verbatim-faults`.
-- [ ] The tools: `verbatim-trace-waits`, `verbatim-inspect`, `verbatim-synth-hosted`, `verbatim-synth-capture`, `workspace-hack` and the `cargo xtask` commands.
+- [ ] The tools: `verbatim-trace-waits`, `verbatim-inspect`, `verbatim-synth-hosted`, `workspace-hack` and the `cargo xtask` commands.
 
 ### NVDA items in the prototype slice
 

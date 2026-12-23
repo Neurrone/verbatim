@@ -57,7 +57,7 @@
 //!   microseconds against the gesture map it owns.
 //! - It reports through one concrete type, [`KeyPorts`], never a callback,
 //!   so no code that blocks can be handed to it: it puts keys in Core's
-//!   ring and posts to the speech queue's completion port, neither of
+//!   ring and posts to speech's completion port, neither of
 //!   which waits or takes a lock; a backlog waits in memory in front of
 //!   Core, as every backlog between Verbatim's processes does.
 //! - It touches no lock, and makes no call that dispatches sent messages,
@@ -80,7 +80,7 @@
 //! press takes the next number in the order the thread handles it, and
 //! every report of what it caused carries it. A press cancels speech at once, from this
 //! thread, while the previous press's speech may still be on its way; the
-//! cancel therefore names its press's number, and the speech manager drops
+//! cancel therefore names its press's number, and the speech reducer drops
 //! speech caused by an earlier press that reaches it after the cancel, as
 //! NVDA, which queues a key's cancel in order behind the earlier keys'
 //! scripts, never speaks it (`nvda/source/inputCore.py` 584 to 612,

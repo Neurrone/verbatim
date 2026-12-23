@@ -46,7 +46,7 @@ Verbatim:
 
 NVDA gives the synthesizer an utterance's text whole, however long: OneCore as one SSML document (`synthDrivers/oneCore.py`, `speak`, 304 to 322), eSpeak NG in one call (`synthDrivers/espeak.py` 243 and 244; `synthDrivers/_espeak.py`, `_speak`, 228 to 241).
 
-Verbatim, once speech runs on [its reducer](../design/speech-reducer.md), gives it a text over 1,000 characters in pieces of at most 1,000, cut at the last sentence end, else clause, else word, and asks for a piece only as the audio before it nears its end. So the first words of a long line are not held up by the synthesis of all of it, and a cut inside a sentence is heard as a sentence's end.
+Verbatim gives it a text over 1,000 characters in pieces of at most 1,000, cut at the last sentence end, else clause, else word, and asks for a piece only as the audio before it nears its end. So the first words of a long line are not held up by the synthesis of all of it, and a cut inside a sentence is heard as a sentence's end.
 
 **Approved** (Dickson, 2026-12-24).
 

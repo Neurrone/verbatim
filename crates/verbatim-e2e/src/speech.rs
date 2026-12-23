@@ -567,10 +567,13 @@ impl SpeechCollector {
     pub fn require_asserted_before(&mut self, when: &str, expected: &[Expected]) {
         self.read_arrived();
         // A pause or resume no step asserted is left behind here, on the
-        // timeline: every Shift pressed with another key pauses speech,
-        // which the key after it resumes, as in NVDA, and only a step
+        // timeline: every Shift pressed with another key while something
+        // is spoken pauses it, which the key after it ends, and only a step
         // about pausing asserts it. So a pause asserted after an input
-        // is one that input caused.
+        // is one that input caused. The idle answer does not wait for
+        // speech's own thread, so the pause of a step just ended can still
+        // arrive after this: a step that asserts a pause must first have
+        // taken the one before it.
         self.pauses.clear();
         if self.mode == Mode::CollectOnly {
             let pending = self.pending.drain(..).map(|utterance| Heard {

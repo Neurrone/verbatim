@@ -13,7 +13,7 @@ Every process must log without a thread on the event or speech path ever waiting
 - **Each thread writing its own file.** Rejected: a write on a deciding thread is I/O on the event path. One writer thread per process takes lines from a bounded queue.
 - **A writer that blocks when its queue is full.** Rejected: a full queue would stall the event path. The writer is `tracing-appender`'s in lossy mode, bounded in lines, and its count of dropped lines fails a run.
 - **Latency answered by Core's thread.** Rejected: each `Latency` request would wake Core for what the control plane alone gives out.
-- **The control plane reading the ledger as it answers.** Rejected: speech's threads and Core's would wait for the ledger's lock while it copies. It is told each finished record by a post, which waits for nothing.
+- **The control plane reading speech's latency records as it answers.** Rejected: speech's thread would wait for a lock while they are copied. It is told each finished record by a post, which waits for nothing.
 - **Per-process clocks.** Rejected: stamps from different processes could not be compared. Every stamp is on one shared clock.
 
 ## Decisions
@@ -42,7 +42,6 @@ Every process must log without a thread on the event or speech path ever waiting
 - A reader whose window of 64 unhandled messages is full replaces a waiting event with a newer one of the same key and logs nothing for it (`Outbox::add`).
 - A write to a child that fails only as it completes, a message Core cannot decode, and an answer whose request is gone are logged with no trace; the last names the request's number.
 - The pipe alone is not a stage: the crossings include the reader's dispatch and Core's rest of the step; the `crossing` example measures the pipe itself.
-- In the skeleton, Core's shell thread takes the ledger's lock once per utterance, until the speech reducer, and can wait there for one of speech's threads to stamp a record.
 - A hung window's event and its hung tell share an id, so at most one has a latency line. A trace whose first utterance is cut before its first frame has no line for its later ones, and one that speaks again after 256 others were measured has a second.
 - A listener batch handled across workers sends only the last worker's `Worked`.
 - The synthesizer host may write no closing line at a quit: Core's job can end it first.

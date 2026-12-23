@@ -61,9 +61,8 @@
 //! ([`PartControl`]), read before its records. What is not live is dropped, from
 //! the middle of what is held where a range says so, and the device's queue is
 //! discarded only if it holds some of it. All that is done with a part comes back
-//! as [`Played`]. Nothing in the product makes this source until speech runs on
-//! its reducer; the utterances' lane, its cancel generation and its waits for
-//! room then go.
+//! as [`Played`]. The utterances' lane, its cancel generation and its waits for
+//! room have no caller in the product.
 //!
 //! Endings. Every utterance a lane registers ends exactly once with a
 //! [`PlaybackEvent::Ended`]: completed when the device has played its last

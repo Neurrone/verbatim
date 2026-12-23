@@ -725,7 +725,6 @@ fn every_latency_stage_is_pinned() {
         Kind::Reducer => [Kind::Reducer => r#""Reducer""#],
         Kind::ToSpeech => [Kind::ToSpeech => r#""ToSpeech""#],
         Kind::Synthesis => [Kind::Synthesis => r#""Synthesis""#],
-        Kind::SynthRequest => [Kind::SynthRequest => r#""SynthRequest""#],
         Kind::ToHost => [Kind::ToHost => r#""ToHost""#],
         Kind::HostFirstChunk => [Kind::HostFirstChunk => r#""HostFirstChunk""#],
         Kind::HostReturn => [Kind::HostReturn => r#""HostReturn""#],

@@ -26,6 +26,7 @@ use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
 use verbatim_speech::EventSound;
+use verbatim_speech::reducer::ToSpeech;
 use verbatim_test_log::logged;
 
 use crate::control::MENU_ENDED;
@@ -428,10 +429,17 @@ impl Noting {
 impl Devices for Noting {
     type MenuEnding = ();
 
-    fn speak(&mut self, effect: crate::speech::SpeechEffect, _: &impl Hands) {
-        if let (Some(plane), Some(said)) = (&self.4, effect.says()) {
-            let _ = plane.post(Broadcast::speech_started(said, Time(0)));
+    fn speak(&mut self, item: ToSpeech, _: &impl Hands) {
+        if let (Some(plane), ToSpeech::Say(said)) = (&self.4, &item) {
+            let _ = plane.post(Broadcast::speech_started(said.handed.id(), Time(0)));
         }
+        if let ToSpeech::ApplySpeech { synthesizers, .. } = &item {
+            self.note(format!("apply speech of {}", synthesizers.len()));
+        }
+    }
+
+    fn host(&mut self, item: crate::speech::children::HostItem) {
+        self.note(format!("host {item:?}"));
     }
 
     fn drain_keys(&mut self) {
@@ -665,6 +673,7 @@ fn each_steps_view_is_published_to_the_devices_before_its_effects() {
     let noted = noted.lock().expect("noted");
     let noted_steps = [
         "publish None",
+        "apply speech of 2",
         "play Start core-1:1",
         "play Error listener-1.1:7",
         "publish None",
@@ -897,6 +906,7 @@ fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
     assert_eq!(
         asked,
         [
+            "apply speech of 2",
             "play Start core-1:1",
             "stop keys",
             "end menu",

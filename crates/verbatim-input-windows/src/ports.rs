@@ -1,5 +1,5 @@
 //! Where the hook thread sends what each key caused ([`KeyPorts`]): each
-//! key's effect on speech to the speech queue's port, and each key Core
+//! key's effect on speech to speech's port, and each key Core
 //! takes something from put in Core's ring, in the order the hook decided
 //! them, with nothing between the hook and the ports to reorder them.
 //!
@@ -22,7 +22,7 @@ use verbatim_process::link::{RingPoster, RingRefused, RingSent};
 use verbatim_process::port_queue::Poster;
 use verbatim_recording::recorder::Stamped;
 use verbatim_recording::recorder::carrier::HookStamp;
-use verbatim_speech::QueueItem;
+use verbatim_speech::reducer::ToSpeech;
 
 use crate::KeyReport;
 
@@ -48,7 +48,7 @@ pub struct KeyPorts(Box<dyn Outlet>);
 
 impl KeyPorts {
     /// Ports for the rewrite's Core: each key's effect on speech posted to
-    /// the speech queue's port `speech`, then each key Core takes something
+    /// speech's port `speech`, then each key Core takes something
     /// from ([`DecidedKey::for_core`]) put in Core's ring `core`, which Core
     /// resolves as it takes it, and a harness's numbered stroke's end
     /// behind it. Core is told nothing else: it makes its own commands
@@ -68,7 +68,10 @@ impl KeyPorts {
     /// let _ = KeyPorts::to_core(port.inbox(), speech);
     /// ```
     #[must_use]
-    pub fn to_core(core: RingPoster<Stamped<FromHook>>, speech: Poster<QueueItem>) -> Self {
+    pub fn to_core<S>(core: RingPoster<Stamped<FromHook>>, speech: Poster<S>) -> Self
+    where
+        S: From<Stamped<ToSpeech>> + Send + 'static,
+    {
         Self(Box::new(ToCore {
             posts: Posts::new(core, speech),
         }))
@@ -165,7 +168,7 @@ impl Place {
     }
 }
 
-/// A key's effect on speech, for the speech queue's port: its cancel, or
+/// A key's effect on speech, for speech's port: its cancel, or
 /// Shift's pause toggle.
 #[derive(Clone, Copy)]
 enum SpeechPost {
@@ -184,11 +187,11 @@ struct PostSubject {
 
 /// [`KeyPorts`]' form for the rewrite's Core: its ring and the speech
 /// queue's port.
-struct ToCore {
-    posts: Posts<RingPoster<Stamped<FromHook>>>,
+struct ToCore<S> {
+    posts: Posts<RingPoster<Stamped<FromHook>>, S>,
 }
 
-/// Core's port and the speech queue's port, and the posts each refused
+/// Core's port and speech's port, and the posts each refused
 /// while it was still taken, in the hook's order, with the key each is
 /// of: empty but while a system out of memory refuses packets, or Core's
 /// ring is full. Each port's posts are kept apart, so that a key's cut
@@ -198,18 +201,18 @@ struct ToCore {
 /// hook makes, at its next key: the hook thread takes no work from
 /// another thread (`xtask/src/ownership.rs`, the hook rule), so nothing
 /// else can tell it that Core has drained its ring.
-struct Posts<L: CorePort> {
+struct Posts<L: CorePort, S> {
     core: L,
-    speech: Poster<QueueItem>,
+    speech: Poster<S>,
     kept_speech: VecDeque<(SpeechPost, KeySeq, Place)>,
     kept_core: VecDeque<(L::Item, Option<KeySeq>, Place)>,
     /// The place of the last post made.
     last: Place,
 }
 
-impl<L: CorePort> Posts<L> {
+impl<L: CorePort, S: From<Stamped<ToSpeech>> + Send + 'static> Posts<L, S> {
     /// Posts over `core` and `speech`, nothing kept.
-    fn new(core: L, speech: Poster<QueueItem>) -> Self {
+    fn new(core: L, speech: Poster<S>) -> Self {
         Self {
             core,
             speech,
@@ -289,10 +292,10 @@ impl<L: CorePort> Posts<L> {
     fn try_speech(&mut self, post: SpeechPost, key_seq: KeySeq, place: Place) -> bool {
         if !refused(true, Some(key_seq)) {
             let item = match post {
-                SpeechPost::Cancel(key) => QueueItem::cancel_through(key, place.number),
-                SpeechPost::TogglePause => QueueItem::toggle_pause(place.key, place.number),
+                SpeechPost::Cancel(key) => ToSpeech::KeyPressed(key),
+                SpeechPost::TogglePause => ToSpeech::TogglePause,
             };
-            if self.speech.send(item).is_ok() {
+            if self.speech.send(place.stamp(item).into()).is_ok() {
                 return false;
             }
         }
@@ -325,7 +328,7 @@ impl<L: CorePort> Posts<L> {
     }
 }
 
-/// Whether the hook's fault point refuses a post, for the speech queue's
+/// Whether the hook's fault point refuses a post, for speech's
 /// port when `speech`, of key `key_seq`; never outside tests.
 #[cfg(test)]
 fn refused(speech: bool, key_seq: Option<KeySeq>) -> bool {
@@ -341,7 +344,7 @@ const fn refused(_: bool, _: Option<KeySeq>) -> bool {
     false
 }
 
-impl Outlet for ToCore {
+impl<S: From<Stamped<ToSpeech>> + Send + 'static> Outlet for ToCore<S> {
     /// A cancel names the key's number to the speech queue, which fences
     /// off speech earlier keys caused; Core's say-all stops at the key's
     /// press, which carries its cut. Shift's pause toggles.
@@ -385,11 +388,13 @@ impl Outlet for ToCore {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use verbatim_input::{KeyEvent, KeyRead, KeySource, KeyboardLayout, RaisedGesture, Tables};
     use verbatim_model::stroke::Stroke;
     use verbatim_model::{CaretKey, CoreReading, GestureId};
     use verbatim_process::link::{RingTaker, RootPort};
-    use verbatim_process::port_queue::{PortQueue, port_queue};
+    use verbatim_process::port_queue::{PortQueue, Received, port_queue};
     use verbatim_recording::recorder::Stamp;
 
     use super::*;
@@ -420,12 +425,20 @@ mod tests {
 
     const PRESSED_AT_US: u64 = 1_700_000_000_123_000;
 
-    /// The key each cancel waiting on `port` names, `None` for any other
-    /// item, a pause toggle being the only other these tests post.
-    fn cancelled_keys(port: &mut PortQueue<QueueItem>) -> Vec<Option<KeySeq>> {
-        std::iter::from_fn(|| port.try_recv())
-            .map(|item| item.cancels_through())
-            .collect()
+    /// The key each cancel waiting on `port` names, `None` for a pause toggle.
+    fn cancelled_keys(port: &mut PortQueue<Stamped<ToSpeech>>) -> Vec<Option<KeySeq>> {
+        std::iter::from_fn(|| match port.recv_timeout(Duration::ZERO) {
+            Received::Item(item) => {
+                let item = item.item();
+                if let ToSpeech::KeyPressed(key) = item {
+                    return Some(Some(*key));
+                }
+                assert!(matches!(item, ToSpeech::TogglePause), "{item:?}");
+                Some(None)
+            }
+            Received::Io(_) | Received::TimedOut | Received::Closed => None,
+        })
+        .collect()
     }
 
     fn typed(key_seq: KeySeq) -> KeyReport {
@@ -436,7 +449,7 @@ mod tests {
         }
     }
 
-    /// A key's cancel the speech queue's port refuses is kept and posted
+    /// A key's cancel speech's port refuses is kept and posted
     /// ahead of the next key's posts, once.
     #[test]
     fn a_refused_speech_cancel_is_posted_before_the_next_keys_posts() {
@@ -506,20 +519,23 @@ mod tests {
         drop(refusal);
     }
 
+    /// Speech's port's taking end.
+    type SpeechTaken = PortQueue<Stamped<ToSpeech>>;
+
     /// The hook's ports for the rewrite's Core over a ring of `capacity`
-    /// items and the speech queue's port, with the ring's taking end, its
-    /// port, and the speech queue's taking end.
+    /// items and speech's port, with the ring's taking end, its
+    /// port, and speech's taking end.
     fn to_core(
         capacity: usize,
     ) -> (
         KeyPorts,
         RingTaker<Stamped<FromHook>>,
         RootPort<()>,
-        PortQueue<QueueItem>,
+        SpeechTaken,
     ) {
         let mut port = RootPort::<()>::new().expect("Core's port");
         let (ring, taker) = port.ring(capacity).expect("Core's ring");
-        let (speech, speech_taken) = port_queue().expect("the speech queue's port");
+        let (speech, speech_taken) = port_queue::<Stamped<ToSpeech>>().expect("speech's port");
         (KeyPorts::to_core(ring, speech), taker, port, speech_taken)
     }
 
@@ -636,7 +652,7 @@ mod tests {
         assert_eq!(cancelled_keys(&mut speech), []);
     }
 
-    /// A key's cut the speech queue's port refuses holds the key back from
+    /// A key's cut speech's port refuses holds the key back from
     /// Core, so that Core never hears of a key before its cut; both go,
     /// cut first, with the next key's.
     #[test]
@@ -675,8 +691,12 @@ mod tests {
     /// key's posts, the cut first; a report of no key by the last key's.
     #[test]
     fn each_post_is_placed_among_its_keys_posts() {
-        let (mut ports, mut ring, _port, _speech) = to_core(8);
+        let (mut ports, mut ring, _port, mut speech) = to_core(8);
         down_arrow(&mut ports, KeySeq::new(3));
+        let Received::Item(cut) = speech.recv_timeout(Duration::ZERO) else {
+            panic!("the key's cut was posted");
+        };
+        assert_eq!(cut.stamp(), Stamp::Key { seq: 3, place: 0 });
         ports.report(KeyReport::Handled(9));
         down_arrow(&mut ports, KeySeq::new(4));
         let stamps: Vec<_> = ring.take().iter().map(Stamped::stamp).collect();
@@ -753,7 +773,7 @@ mod tests {
             },
             2,
         );
-        let (speech, _speech_taken) = port_queue().expect("the speech queue's port");
+        let (speech, _speech_taken) = port_queue::<Stamped<ToSpeech>>().expect("speech's port");
         let mut posts = Posts::new(Unwoken(Vec::new()), speech);
         posts.speech(KeySpeechEffect::Cancel, key);
         posts.core(FromHook::Handled(1), None);

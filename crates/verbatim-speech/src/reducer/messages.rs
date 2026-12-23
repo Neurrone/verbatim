@@ -13,6 +13,8 @@ use verbatim_model::{
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::latency::LatencyRecord;
 use verbatim_protocol::peer::{RequestNumber, Time};
+use verbatim_recording::recorder::HandOff;
+use verbatim_recording::recorder::route::Route;
 
 use crate::driver::SoundCue;
 use crate::hosting::{self, Samples};
@@ -52,8 +54,9 @@ pub enum Input {
     Timer,
 }
 
-/// An item of the reducer's port, on which every poster shares one order.
-#[derive(Debug)]
+/// An item of the reducer's port, on which every poster shares one order. Its
+/// `send` and `take` lines hold it whole.
+#[derive(Debug, Serialize)]
 pub enum ToSpeech {
     /// Core's shell says something.
     Say(Box<Say>),
@@ -94,6 +97,12 @@ pub enum ToSpeech {
     TogglePause,
     /// The delivery thread reports what the audio thread did.
     Played(Played),
+}
+
+impl HandOff for ToSpeech {
+    fn route(&self) -> Route {
+        Route::ToSpeech
+    }
 }
 
 /// An utterance said, whole as its line holds it: the parts of what was

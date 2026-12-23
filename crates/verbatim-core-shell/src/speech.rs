@@ -1,13 +1,11 @@
-//! Speech in Core's process: today's
-//! `verbatim-speech` pipeline, run until the speech reducer replaces it in
-//! the product phase. Core's speech effects are carried
-//! out on Core's thread, each a post to the speech queue's completion port,
-//! and what speech reaches comes back to Core's inbox as
-//! `Input::SpeechProgress`.
+//! Speech as Core's thread holds it ([`Speech`]): the port of speech's own
+//! thread ([`reducing`]), to which each of Core's speech effects is one post,
+//! the synthesizer hosts' processes ([`children`]), and the mixer, with the
+//! lane of the sounds outside an utterance, which speech's thread never sees.
 //!
-//! An event's words have numbers of their own, from 2^63 up; Core's
-//! utterances keep Core's ids, so that their progress is told by the ids Core
-//! holds
+//! What speech reaches comes back to Core's inbox ([`telling`]). An event's
+//! words have numbers of their own, from 2^63 up; Core's utterances keep
+//! Core's ids, so that their progress is told by the ids Core holds
 //! (`verbatim_speech::Renderer`).
 
 pub mod children;
@@ -17,43 +15,35 @@ pub mod telling;
 
 pub use links::HostEnds;
 
+use std::collections::BTreeSet;
+use std::io;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Instant;
 
-use serde::Serialize;
-use serde_json::json;
-use verbatim_audio::{MixerBuilder, PassRecorder, SoundRecorder};
+use verbatim_audio::{Lane, Mixer, MixerBuilder, PassRecorder, SoundRecorder};
 use verbatim_control::plane::{Broadcast, PlaneInbox};
-use verbatim_control::protocol::LatencyRecord;
-use verbatim_core_rewrite::SpeechProgress;
+use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run as clock;
+use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
 use verbatim_log::{self as log, Category};
+use verbatim_model::synth::Unstarted;
+use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
 use verbatim_recording::extra;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::Recorded;
-use verbatim_recording::recorder::{Carrier, Hands, Observed, Recorder, SpeechLines as _, carrier};
-
-use verbatim_config::Indication;
-use verbatim_live::core_shell::door::link::{PortQueue, Poster};
-use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
-use verbatim_model::synth::SpeechSettings;
-use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
-use verbatim_speech::hosting::synth_ids;
-use verbatim_speech::reducer::Say;
-use verbatim_speech::{
-    EarconHeard, EventSound, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
-    SpeechFault, SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig,
-    SpeechSettingsStore, SynthId, SynthRegistry, SynthTiming,
-};
-use verbatim_synth_capture::CaptureSynth;
+use verbatim_recording::recorder::{Carrier, Hands};
+use verbatim_speech::EventSound;
+use verbatim_speech::reducer::ToSpeech;
 
 use crate::harness::Audio;
-use crate::latency::Ledger;
-use crate::shell::{Item, OutsideInbox};
+use crate::shell::{CoreInbox, Item, ToCore};
+use children::{HostChildren, HostInbox, HostItem};
+use reducing::ForSpeech;
+use telling::{Lines, ToOthers};
 
 /// The synthesizer host beside Core's executable, which runs every native
 /// synthesizer (decision D18).
@@ -66,11 +56,9 @@ pub fn sound_file(folder: &Path, generation: NonZeroU32) -> PathBuf {
     folder.join(extra::sound_file(LogId::Core { pid, generation }))
 }
 
-/// What speech is started with, read from the settings at start.
+/// What speech is started with.
+#[derive(Debug)]
 pub struct SpeechStart {
-    /// The settings file's speech section, as Core holds it. Nothing is
-    /// saved.
-    settings: SpeechSettings,
     /// The synthesizer host's executable.
     host: PathBuf,
     /// Where speech is played.
@@ -80,27 +68,12 @@ pub struct SpeechStart {
     record: Option<PathBuf>,
 }
 
-impl std::fmt::Debug for SpeechStart {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("SpeechStart")
-            .field("host", &self.host)
-            .finish_non_exhaustive()
-    }
-}
-
 impl SpeechStart {
-    /// Speech as `settings`, the file's speech section, configure it, with the synthesizer host in
-    /// `folder`. It plays on `audio`, and records to `record` at a recording's
-    /// `video` level.
+    /// Speech with the synthesizer host in `folder`. It plays on `audio`, and
+    /// records to `record` at a recording's `video` level.
     #[must_use]
-    pub fn new(
-        settings: SpeechSettings,
-        folder: &Path,
-        (audio, record): (Audio, Option<PathBuf>),
-    ) -> Self {
+    pub fn new(folder: &Path, (audio, record): (Audio, Option<PathBuf>)) -> Self {
         Self {
-            settings,
             host: folder.join(SYNTH_HOST_EXE),
             audio,
             record,
@@ -108,19 +81,35 @@ impl SpeechStart {
     }
 }
 
-/// Today's speech pipeline as Core's shell holds it: the manager and the one
-/// right to speak.
+/// Speech, on Core's thread.
 pub struct Speech {
-    manager: SpeechManager,
-    token: SpeakToken,
+    /// Speech's port.
+    posts: Poster<ForSpeech>,
+    hosts: HostChildren,
+    /// The lane of the sounds outside an utterance.
+    sounds: Lane,
+    /// Held for its drop, which stops it.
+    _mixer: Mixer,
     /// Records what is played, for a recording's video.
     sound: SoundRecorder,
     /// Has the audio passes so far written, while Core is recorded.
     passes: Option<PassRecorder>,
+    /// Core's own inbox, for what the port refuses.
+    core: CoreInbox,
+    plane: PlaneInbox,
+    told: ToOthers,
+    lines: Lines,
     /// What Core's exit waits for, from the time it asks to.
-    heard: Option<EarconHeard>,
-    /// The latency ledger, which the speech callbacks complete.
-    ledger: Arc<Ledger>,
+    leaving: Option<Leaving>,
+}
+
+/// What is to be heard before Core exits.
+struct Leaving {
+    /// Each ending of an utterance that is not Core's and of a sound outside
+    /// one, from [`ForSpeech::quitting`] on.
+    ended: Receiver<UtteranceId>,
+    /// The ones waited for, so that the end of an earlier one is no answer.
+    awaited: BTreeSet<UtteranceId>,
 }
 
 impl std::fmt::Debug for Speech {
@@ -130,69 +119,42 @@ impl std::fmt::Debug for Speech {
 }
 
 impl Speech {
-    /// Starts the pipeline: the configured synthesizer, or eSpeak NG when
-    /// none is configured, through the speech queue's port `queue`, the
-    /// default audio device or a silent one, `core`, Core's inbox, where
-    /// what speech reaches is told, and `plane`, the control plane's, where
-    /// it is reported to speech subscribers, and which keeps the
-    /// synthesizer that started and each finished latency record.
+    /// Starts the mixer and speech's thread, which wait for nothing: no
+    /// synthesizer is asked for until Core's [`ToSpeech::ApplySpeech`], and no
+    /// audio device is opened until something is to be heard. What speech
+    /// reaches is told to `core` and `plane`.
     ///
     /// # Errors
     ///
-    /// The error when a thread or an event cannot be made or no registered
-    /// synthesizer can start. The audio device is not waited for.
-    pub fn start(
-        start: SpeechStart,
-        queue: (Poster<QueueItem>, PortQueue<QueueItem>),
-        (core, plane): (OutsideInbox, PlaneInbox),
-        ledger: Arc<Ledger>,
-    ) -> std::io::Result<Self> {
+    /// The error when a port, a thread or an event cannot be made.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "this is the lane by which `Speech::play` plays"
+    )]
+    pub fn start(start: SpeechStart, (core, plane): (&CoreInbox, &PlaneInbox)) -> io::Result<Self> {
         let recorder = core.recorder();
         let SpeechStart {
-            settings,
             host,
             audio,
             record,
         } = start;
-        let mut registry = SynthRegistry::new();
-        // eSpeak NG is the default, so it is listed first, and is the
-        // fallback tried first.
-        for (id, name) in [
-            (synth_ids::ESPEAK, verbatim_i18n::t!("synth-name-espeak")),
-            (synth_ids::ONECORE, verbatim_i18n::t!("synth-name-onecore")),
-        ] {
-            let factory = verbatim_synth_hosted::factory(host.clone(), SynthId::new(id), recorder);
-            registry.register(SynthId::new(id), name, factory);
-        }
-        let chosen = settings.chosen.clone();
-        let initial_synth = chosen.unwrap_or_else(|| SynthId::new(synth_ids::ESPEAK));
+        let (posts, queue) = reducing::port()?;
         let mut mixer = match audio {
-            Audio::Device => {
-                verbatim_audio_wasapi::mixer(recorder).map_err(std::io::Error::other)?
-            }
+            Audio::Device => verbatim_audio_wasapi::mixer(recorder).map_err(io::Error::other)?,
             Audio::Silent => {
                 log::info!(
                     Category::Speech,
-                    "test audio: the capture synthesizer is registered, and speech plays silently in real time"
-                );
-                registry.register(
-                    SynthId::new("capture"),
-                    "Capture (test audio)",
-                    Box::new(|_| {
-                        let synth: Box<dyn verbatim_speech::SynthDriver> =
-                            Box::new(CaptureSynth::new());
-                        Ok(synth)
-                    }),
+                    "test audio: speech plays silently in real time"
                 );
                 MixerBuilder::silent()
             }
         };
         let passes = mixer
             .record(recorder, |at| placed(at, "an audio pass").0)
-            .map_err(std::io::Error::other)?;
+            .map_err(io::Error::other)?;
         let sound = mixer
             .record_sound(|at| placed(at, "a sound file's start").0)
-            .map_err(std::io::Error::other)?;
+            .map_err(io::Error::other)?;
         // Audio is rendered ahead of ordinary work, so that the small buffer
         // stays fed while the system is busy, and whichever device plays: the
         // silent one keeps real time too, and a quit waits for its last sound.
@@ -204,47 +166,43 @@ impl Speech {
         mixer.on_delivery_thread(Box::new(|| {
             prioritize_role("the audio events delivery", ThreadPriority::Highest);
         }));
-        let (posts, waiting) = queue;
-        let started = plane.clone();
-        let told = core.clone();
-        let chosen = initial_synth.clone();
-        let (manager, token) = SpeechManager::new(SpeechManagerConfig {
-            registry,
-            initial_synth,
-            settings: Box::new(ReadOnly(settings)),
-            mixer,
-            events: Arc::new(ToCoreEvents {
-                lines: Carrier::of(recorder),
-                sink: Shell { core, plane },
-                ledger: Arc::clone(&ledger),
-            }),
-            inbox: (
-                Arc::new(PortInbox(posts, recorder)),
-                Box::new(PortTaker(waiting)),
-            ),
-        })
-        .map_err(std::io::Error::other)?;
+        let (played, sounds_played) = reducing::listeners(&posts);
+        let parts = mixer.parts(played).map_err(io::Error::other)?;
+        let source = mixer.source(sounds_played).map_err(io::Error::other)?;
+        let sounds = mixer.lane(source);
+        let mixer = mixer.start().map_err(io::Error::other)?;
         // Nothing has played.
         if let Some(path) = record {
             sound.start(path);
         }
-        let used = manager.synthesizer().id.clone();
-        let running = used.0.clone();
-        if used != chosen {
-            // Core gone means the process is ending.
-            let _ = told.send(Item::Spoke(SpeechProgress::FellBack { chosen, used }));
-        }
-        // The product changes synthesizer only as it starts. A plane gone
-        // means the process is ending.
-        let _ = started.synthesizer(running);
+        let hosts: HostInbox = {
+            let inbox = core.outside();
+            Arc::new(move |item| {
+                // Core gone means the process is ending.
+                let _ = inbox.inbox().send(ToCore::Host(item));
+            })
+        };
+        let told = ToOthers::new(core.outside(), Arc::clone(&hosts), plane.clone());
+        reducing::start(queue, parts, Box::new(told.clone()), recorder)?;
         Ok(Self {
-            manager,
-            token,
+            hosts: HostChildren::new(host, hosts, posts.clone(), recorder),
+            posts,
+            sounds,
+            _mixer: mixer,
             sound,
             passes,
-            heard: None,
-            ledger,
+            core: core.clone(),
+            plane: plane.clone(),
+            told,
+            lines: Lines(Carrier::of(recorder)),
+            leaving: None,
         })
+    }
+
+    /// Where the keyboard hook posts each key's effect on speech.
+    #[must_use]
+    pub fn posts(&self) -> Poster<ForSpeech> {
+        self.posts.clone()
     }
 
     /// What records the sound played to a file.
@@ -257,178 +215,171 @@ impl Speech {
         self.passes.clone()
     }
 
-    /// Carries out one of Core's speech effects, the line of what it hands
-    /// the speech queue written by `by`.
-    pub fn apply(&mut self, effect: SpeechEffect, by: &impl Hands) {
-        match effect.0 {
-            // The ledger has what the utterance is measured from before
-            // speech's first callback, which comes after `say`.
-            Said::Say(said) => {
-                if let Some(measured) = said.measured {
-                    self.ledger.said(said.handed.id(), measured);
-                }
-                self.manager
-                    .say(&self.token, *said, self.heard.as_mut(), by);
+    /// Takes what is asked of a synthesizer host's process, or came of it.
+    pub fn host(&mut self, item: HostItem) {
+        self.hosts.take(item);
+    }
+
+    /// Hands speech `item`, one of Core's effects, its line written by `by`.
+    pub fn hand(&mut self, item: ToSpeech, by: &impl Hands) {
+        if let ToSpeech::Say(said) = &item {
+            self.awaits(said.handed.id());
+        }
+        let refuses = refused_in_a_test(&item);
+        let item = ForSpeech::cores(by.send(item));
+        let posted = if refuses {
+            Err(item)
+        } else {
+            self.posts.send(item)
+        };
+        if let Err(refused) = posted {
+            // Speech's thread gone means that Core is ending.
+            if self.posts.is_open()
+                && let Some(item) = refused.refused(by)
+            {
+                self.refused(item, by);
             }
-            Said::StopAll => self.manager.control().cancel(by),
-            Said::DropStale(ids) => self.manager.control().drop_utterances(ids, by),
         }
     }
 
-    /// Plays an event's sound.
-    pub fn play(&mut self, sound: EventSound) {
-        self.manager
-            .play(&mut self.token, sound, self.heard.as_mut());
+    /// Answers for `item`, which speech's port refused, as only a system out of
+    /// memory has it do.
+    fn refused(&mut self, item: ToSpeech, by: &impl Hands) {
+        const WHY: &str = "speech's port refused it";
+        log::defect!(Category::Speech, "speech's port refused what Core asked");
+        match item {
+            ToSpeech::Say(said) => {
+                let utterance = said.handed.id();
+                let failed = UtteranceEnding::Failed(WHY.to_owned());
+                let _ = self.plane.post(Broadcast::speech_ended(utterance, failed));
+                if utterance.caller().is_some() {
+                    let _ = self.core.send(Item::Unsaid(utterance), by);
+                } else if let Some(leaving) = &mut self.leaving {
+                    leaving.awaited.remove(&utterance);
+                }
+            }
+            ToSpeech::ApplySpeech { synthesizers, .. } => {
+                let untried = synthesizers.into_iter().map(|wanted| Unstarted {
+                    synthesizer: wanted.synthesizer,
+                    step: "asking speech for it".to_owned(),
+                    why: WHY.to_owned(),
+                });
+                let _ = self.core.send(Item::NoSpeech(untried.collect()), by);
+            }
+            ToSpeech::StopAllSpeech
+            | ToSpeech::DropStaleSpeech(_)
+            | ToSpeech::Launched(_)
+            | ToSpeech::LaunchFailed { .. }
+            | ToSpeech::Exited { .. }
+            | ToSpeech::Quitting
+            | ToSpeech::KeyPressed(_)
+            | ToSpeech::TogglePause
+            | ToSpeech::Played(_) => {}
+        }
     }
 
-    /// Has every event reported from now on be waited for.
+    /// Plays an event's sound at once, over any speech, which no cut of speech
+    /// touches. Speech's thread has its indication first, and tells of one that
+    /// the mixer refuses, or that no device could play, by it.
+    pub fn play(&mut self, sound: &EventSound) {
+        let (id, cue) = (sound.id(), sound.cue());
+        let sounding = ForSpeech::sounding(id, cue.indication.clone());
+        if self.posts.send(sounding).is_err() && self.posts.is_open() {
+            log::defect!(Category::Speech, "speech's port refused a sound's name");
+        }
+        match (self.sounds).play_to_end(id, sound.trace(), &cue.sound, cue.gain) {
+            Ok(()) => {
+                self.awaits(id);
+                (self.lines).sound(&cue.indication, clock::ToldAt::now(), &self.told);
+            }
+            // The mixer never ends it, so it is ended here.
+            Err(error) => {
+                let ended = UtteranceEnding::Failed(error.to_string());
+                let ended = ForSpeech::sound_ended(id, ended);
+                if self.posts.send(ended).is_err() && self.posts.is_open() {
+                    log::defect!(Category::Speech, "speech's port refused a sound's end");
+                }
+            }
+        }
+    }
+
+    /// Waits for the end of `id` at Core's exit, where it has begun and `id` is
+    /// no utterance of Core's, whose ends its own inbox takes.
+    fn awaits(&mut self, id: UtteranceId) {
+        if let Some(leaving) = &mut self.leaving
+            && id.caller().is_none()
+        {
+            leaving.awaited.insert(id);
+        }
+    }
+
+    /// Has every event reported from now on be waited for by [`Self::heard`].
     pub fn await_events(&mut self) {
-        self.heard = Some(self.manager.heard());
+        let (told, ended) = channel();
+        if self.posts.send(ForSpeech::quitting(told)).is_err() {
+            log::defect!(
+                Category::Speech,
+                "speech's port refused that Core quits, so its last sound is not waited for"
+            );
+        }
+        self.leaving = Some(Leaving {
+            ended,
+            awaited: BTreeSet::new(),
+        });
     }
 
-    /// Waits until every event reported since [`Self::await_events`] has been
-    /// heard, or `until`; whether they all were.
+    /// Waits until every event reported since [`Self::await_events`] has
+    /// ended, or `until`; whether they all have.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "what is left of the exit's bound, after Core's last step"
+    )]
     pub fn heard(&mut self, until: Instant) -> bool {
-        self.heard
-            .take()
-            .is_none_or(|heard| heard.wait_until(until))
+        let Some(mut leaving) = self.leaving.take() else {
+            return true;
+        };
+        while !leaving.awaited.is_empty() {
+            let left = until.saturating_duration_since(Instant::now());
+            match leaving.ended.recv_timeout(left) {
+                Ok(ended) => {
+                    leaving.awaited.remove(&ended);
+                }
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return false,
+            }
+        }
+        true
     }
 }
 
-/// What today's speech carries out for Core.
-#[derive(Debug)]
-pub struct SpeechEffect(Said);
-
-#[derive(Debug)]
-enum Said {
-    Say(Box<Say>),
-    StopAll,
-    DropStale(Vec<UtteranceId>),
-}
-
-impl SpeechEffect {
-    /// An utterance as Core's thread rendered it, of `Effect::Say`, or an
-    /// event's words.
-    #[must_use]
-    pub fn say(said: Say) -> Self {
-        Self(Said::Say(Box::new(said)))
-    }
-
-    /// `Effect::StopAllSpeech`.
-    #[must_use]
-    pub const fn stop_all() -> Self {
-        Self(Said::StopAll)
-    }
-
-    /// `Effect::DropStaleSpeech`.
-    #[must_use]
-    pub const fn drop_stale(ids: Vec<UtteranceId>) -> Self {
-        Self(Said::DropStale(ids))
-    }
-}
-
+/// What a test's refusal of a post to speech picks it by.
 #[cfg(test)]
-impl SpeechEffect {
-    /// The utterance it says, if it says one.
-    pub(crate) const fn says(&self) -> Option<UtteranceId> {
-        match &self.0 {
-            Said::Say(said) => Some(said.handed.id()),
-            Said::StopAll | Said::DropStale(_) => None,
-        }
-    }
+#[derive(Debug)]
+enum Subject {
+    Utterance(UtteranceId),
+    Synthesizers(verbatim_protocol::peer::RequestNumber),
+    Other,
 }
 
-/// The speech section, read only: the values it holds are applied as a
-/// synthesizer starts, and nothing is saved.
-struct ReadOnly(SpeechSettings);
-
-impl SpeechSettingsStore for ReadOnly {
-    fn saved(&self, synth: &SynthId) -> Vec<(SettingId, SettingValue)> {
-        let own = self.0.synths.get(synth).into_iter().flatten();
-        own.map(|(id, value)| (id.clone(), value.clone())).collect()
-    }
+/// Whether a test has speech's port refuse `item`.
+#[cfg(test)]
+fn refused_in_a_test(item: &ToSpeech) -> bool {
+    let subject = if let ToSpeech::Say(said) = item {
+        Subject::Utterance(said.handed.id())
+    } else if let ToSpeech::ApplySpeech { request, .. } = item {
+        Subject::Synthesizers(*request)
+    } else {
+        Subject::Other
+    };
+    verbatim_faults::hit(verbatim_faults::Fault::SpeechPostRefused, &subject)
 }
 
-/// Tells Core what speech reached of the utterances Core said, each mark
-/// reached and each ending, and reports each start and ending to the control
-/// plane's speech subscribers, whom Core's shell has told what is said. An id the pipeline minted itself
-/// ([`UtteranceId::caller`] none) is no utterance of Core's and is not told
-/// to Core.
-struct ToCoreEvents<S = Shell> {
-    sink: S,
-    /// The latency ledger, which keeps only Core's utterances.
-    ledger: Arc<Ledger>,
-    /// What writes each utterance's queueing, start, marks and end.
-    lines: Carrier<carrier::Speech>,
+/// Never outside tests.
+#[cfg(not(test))]
+const fn refused_in_a_test(_: &ToSpeech) -> bool {
+    false
 }
 
-/// Where speech's progress goes: what is told, to Core, and to the control
-/// plane, what is reported to its speech subscribers and each finished
-/// latency record.
-trait Sink: Send + Sync + 'static {
-    /// Tells Core `progress`.
-    fn tell(&self, progress: SpeechProgress);
-    /// Reports `broadcast`.
-    fn report(&self, broadcast: Broadcast);
-    /// Tells the plane the finished `record`.
-    fn finished(&self, record: LatencyRecord);
-}
-
-/// Core's inbox and the control plane's.
-struct Shell {
-    core: OutsideInbox,
-    plane: PlaneInbox,
-}
-
-impl Sink for Shell {
-    /// Core gone means the process is ending.
-    fn tell(&self, progress: SpeechProgress) {
-        let _ = self.core.send(Item::Spoke(progress));
-    }
-
-    /// A plane gone means the process is ending, and the plane logs a
-    /// refused wake itself.
-    fn report(&self, broadcast: Broadcast) {
-        let _ = self.plane.post(broadcast);
-    }
-
-    /// As [`Self::report`].
-    fn finished(&self, record: LatencyRecord) {
-        let _ = self.plane.latency(record);
-    }
-}
-
-impl<S: Sink> ToCoreEvents<S> {
-    /// Tells Core `progress` of utterance `utterance`, when it is Core's.
-    fn tell(&self, utterance: UtteranceId, progress: SpeechProgress) {
-        if utterance.caller().is_none() {
-            return;
-        }
-        self.sink.tell(progress);
-    }
-
-    fn report(&self, broadcast: Broadcast) {
-        self.sink.report(broadcast);
-    }
-
-    /// Tells the plane the record a callback finished, if it finished one,
-    /// before the callback's frame, so a client that has read the frame is
-    /// answered with the record.
-    fn finished(&self, record: Option<LatencyRecord>) {
-        if let Some(record) = record {
-            self.sink.finished(record);
-        }
-    }
-
-    /// Writes a `speech` line: `what` happened to an utterance, with
-    /// `item` as its content.
-    fn record<T: Serialize>(&self, what: &str, item: &T) {
-        self.lines
-            .observe(|| Recorded::of(what, item).map(Observed::Speech));
-    }
-}
-
-/// When `at`, a callback's own time, was on the run's clock. One that
+/// When `at`, a time of the mixer's, was on the run's clock. One that
 /// cannot be placed is a defect, stamped as it is told.
 fn placed(at: Instant, what: &'static str) -> Time {
     match clock::at_us(at) {
@@ -442,144 +393,6 @@ fn placed(at: Instant, what: &'static str) -> Time {
             );
             Time(clock::ToldAt::now().micros())
         }
-    }
-}
-
-impl<S: Sink> SpeechEvents for ToCoreEvents<S> {
-    /// The line's and the ledger's time are the callback's own. Its frame
-    /// was posted by Core's shell before speech was handed it.
-    fn utterance_queued(&self, utterance: UtteranceId, _: TraceId, text: &str, at: Instant) {
-        let queued = placed(at, "queued");
-        self.record(
-            "queued",
-            &json!({"utterance": utterance, "text": text, "at": queued.0}),
-        );
-        if utterance.caller().is_some() {
-            self.ledger.queued(utterance, text, queued);
-        }
-    }
-
-    fn audio_started(&self, utterance: UtteranceId, _: TraceId, clocked: bool, at: Instant) {
-        let played = placed(at, "audio started");
-        self.record(
-            "start",
-            &json!({"utterance": utterance, "clocked": clocked, "at": played.0}),
-        );
-        self.finished(self.ledger.audio_started(utterance, clocked, played));
-        self.report(Broadcast::speech_started(utterance, played));
-    }
-
-    fn audio_heard(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
-        let heard = clock::at_us(at).map(Time);
-        self.finished(self.ledger.audio_heard(utterance, heard));
-    }
-
-    fn synthesis_started(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
-        let at = placed(at, "synthesis started");
-        self.ledger.synthesis_started(utterance, at);
-    }
-
-    fn synthesizer_audio(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
-        let at = placed(at, "synthesizer audio");
-        self.ledger.synthesizer_audio(utterance, at);
-    }
-
-    fn synth_timing(&self, utterance: UtteranceId, _: TraceId, timing: SynthTiming) {
-        self.ledger.synth_timing(utterance, timing);
-    }
-
-    fn audio_to_mixer(&self, utterance: UtteranceId, _: TraceId, at: Instant) {
-        let at = placed(at, "audio to mixer");
-        self.ledger.audio_to_mixer(utterance, at);
-    }
-
-    /// Stamped with the time the mixer's delivery thread reached it, the
-    /// callback's own: the time that begins the trace of what its job
-    /// says. One that cannot be placed on the run's clock is a defect, and
-    /// is stamped as it is told.
-    fn mark_reached(&self, utterance: UtteranceId, _: TraceId, mark: SpeechMark, at: Instant) {
-        let reached = placed(at, "mark reached");
-        self.record(
-            "mark",
-            &json!({"utterance": utterance, "mark": mark, "at": reached.0}),
-        );
-        self.tell(
-            utterance,
-            SpeechProgress::Mark {
-                utterance,
-                mark,
-                reached,
-            },
-        );
-    }
-
-    fn sound_played(&self, indication: Indication, at: Instant) {
-        let played = placed(at, "sound played");
-        self.record(
-            "sound",
-            &json!({"indication": indication.id(), "at": played.0}),
-        );
-        self.report(Broadcast::sound(indication.id(), clock::ToldAt::now()));
-    }
-
-    fn fault(&self, fault: &SpeechFault<'_>) {
-        self.record("fault", fault);
-    }
-
-    fn speech_paused(&self, paused: bool, _: Instant) {
-        self.report(Broadcast::speech_paused(paused, clock::ToldAt::now()));
-    }
-
-    /// Reported to the plane before Core is told, so a harness answered
-    /// idle, which Core answers only once it has taken the end, has been
-    /// sent the end first.
-    fn utterance_ended(
-        &self,
-        utterance: UtteranceId,
-        _: TraceId,
-        ending: &UtteranceEnding,
-        at: Instant,
-    ) {
-        let what = match ending {
-            UtteranceEnding::Completed => "end",
-            UtteranceEnding::Cancelled => "cut",
-            UtteranceEnding::Failed(_) => "failed",
-        };
-        let ended = placed(at, "ended");
-        self.record(
-            what,
-            &json!({"utterance": utterance, "ending": ending, "at": ended.0}),
-        );
-        self.finished(self.ledger.ended(utterance));
-        self.report(Broadcast::speech_ended(utterance, ending.clone()));
-        self.tell(utterance, SpeechProgress::Ended { utterance });
-    }
-}
-
-/// The speech queue's inbox as a completion port's posting end: one
-/// `PostQueuedCompletionStatus`, which takes no lock and never waits.
-struct PortInbox(Poster<QueueItem>, &'static Recorder);
-
-impl SpeechInbox for PortInbox {
-    fn post(&self, item: QueueItem) -> Result<(), QueueItem> {
-        self.0.send(item)
-    }
-
-    fn is_open(&self) -> bool {
-        self.0.is_open()
-    }
-
-    fn recorder(&self) -> &'static Recorder {
-        self.1
-    }
-}
-
-/// The speech queue thread's end of its completion port.
-struct PortTaker(PortQueue<QueueItem>);
-
-impl SpeechInboxTaker for PortTaker {
-    fn take(&mut self) -> Option<QueueItem> {
-        self.0.recv()
     }
 }
 

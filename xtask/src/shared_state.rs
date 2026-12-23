@@ -27,17 +27,16 @@ pub(crate) const BASELINE: &str = "xtask/ownership-baseline/shared-state.txt";
 
 /// The workspace's crates whose code is not product code: the test
 /// harness and its agent, the stand-ins tests drive (`mockapp`, the
-/// simulated terminal, the test console, the capture synthesizer), the
+/// simulated terminal, the test console), the
 /// fault points compiled only into tests, the developer tools (the
 /// inspection CLI, the event recorder, the trace reader), and the
 /// generated workspace-hack crate. `uia-facts` is a workspace of its own.
-pub(crate) const EXCLUDED: [&str; 11] = [
+pub(crate) const EXCLUDED: [&str; 10] = [
     "mockapp",
     "verbatim-agent",
     "verbatim-e2e",
     "verbatim-term-sim",
     "verbatim-test-console",
-    "verbatim-synth-capture",
     "verbatim-faults",
     "verbatim-inspect",
     "verbatim-event-record",

@@ -9,10 +9,11 @@ use verbatim_core_rewrite::{
 };
 use verbatim_input::FromHook;
 use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_model::synth::Wanted;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::unrecorded;
 use verbatim_speech::reducer::Say;
@@ -337,6 +338,10 @@ impl Outside for Noting {
 
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) {
         self.see(ids);
+    }
+
+    fn apply_speech(&mut self, request: RequestNumber, synths: Vec<Wanted>, _: &impl Hands) {
+        self.see((request, synths));
     }
 
     fn play(&mut self, sound: EventSound) {

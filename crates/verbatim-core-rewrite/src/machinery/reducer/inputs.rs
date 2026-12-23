@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::synth::{RunningSynth, SynthId, Wanted};
+use verbatim_model::synth::{RunningSynth, Wanted};
 use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, Pid, SpeechMark, TraceId, UtteranceId, WindowHandle,
 };
@@ -156,14 +156,6 @@ pub enum SpeechProgress {
     Ended {
         /// The utterance.
         utterance: UtteranceId,
-    },
-    /// Speech started with another synthesizer than the one chosen in the
-    /// settings, which could not be started: told before anything is said.
-    FellBack {
-        /// The chosen one.
-        chosen: SynthId,
-        /// The one that speaks.
-        used: SynthId,
     },
 }
 

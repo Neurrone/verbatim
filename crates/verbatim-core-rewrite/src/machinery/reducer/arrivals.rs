@@ -200,8 +200,8 @@ impl Shared {
     }
 
     /// Takes what speech reached.
-    pub(super) fn speech_progress(&mut self, progress: SpeechProgress) {
-        match progress {
+    pub(super) fn speech_progress(&mut self, progress: &SpeechProgress) {
+        match *progress {
             SpeechProgress::Mark {
                 utterance,
                 mark,
@@ -216,7 +216,6 @@ impl Shared {
             }
             // The jobs of the marks it reached stay in the queue.
             SpeechProgress::Ended { utterance } => self.core.utterances.ended(utterance),
-            SpeechProgress::FellBack { chosen, used } => self.fell_back(chosen, used),
         }
     }
 

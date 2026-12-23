@@ -16,13 +16,13 @@
 //! still waiting answers it with `Done` when its turn comes, unspoken.
 //!
 //! Audio goes to Core by paced writes: a write the pipe cannot take at
-//! once, since Core's synth thread has not yet read what is ahead of it,
+//! once, since speech's thread in Core has not yet read what is ahead of it,
 //! is waited for together with the command event, so commands are read
 //! while it waits. The write is never cancelled, whatever comes: the frame
 //! is finished whole, and only then is a cancelled utterance stopped, so
 //! the pipe never holds part of a frame.
 //!
-//! Tier: Windows-specific. `verbatim-synth-host.exe` runs one synthesizer in its own process (decision D18); the speech manager starts one per hosted synthesizer through `verbatim-synth-hosted`, contained in a kill-on-close job, and the two talk over a pair of inherited overlapped pipes, each message a frame of `verbatim_process::transport`, with the protocol in `verbatim_speech::hosting`. The host renders nothing: Core's mixer plays the audio, so recording, device recovery and mixing stay in one place (decision D17). It must sit next to `verbatim.exe` and, for eSpeak NG, `espeak-ng-data`. Start reading at `serve`; the library lets a test run the host with a scripted driver through the same code.
+//! Tier: Windows-specific. `verbatim-synth-host.exe` runs one synthesizer in its own process (decision D18); the speech reducer has Core's thread start one for the synthesizer that is to run (`verbatim-core-shell`, `speech::children`), contained in a kill-on-close job, and the two talk over a pair of inherited overlapped pipes, each message a frame of `verbatim_process::transport`, with the protocol in `verbatim_speech::hosting`. The host renders nothing: Core's mixer plays the audio, so recording, device recovery and mixing stay in one place (decision D17). It must sit next to `verbatim.exe` and, for eSpeak NG, `espeak-ng-data`. Start reading at `serve`; the library lets a test run the host with a scripted driver through the same code.
 //!
 //! - It has one thread, the main thread, which waits only on events: the command pipe is read through a `transport::EventReader`, and a write the pipe cannot take at once waits on the write's completion and the command event together, which is the backpressure that paces the driver.
 //! - Every frame about an utterance names it, so the driver writes the next `Speak` right behind a `Cancel` and drops the cancelled utterance's late frames. Cancellation is the arrival of the command itself, never a timer; a `Cancel` of an utterance already ended does nothing, so a cancel crossing its utterance's `Done` never stops the next.

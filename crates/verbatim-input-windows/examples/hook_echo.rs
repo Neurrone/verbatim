@@ -46,7 +46,8 @@ fn main() {
     let mut port = RootPort::<()>::new().expect("Core's port");
     let (ring, mut taker) = port.ring(1024).expect("Core's ring");
     let (speech, _speech_taken) =
-        port_queue::<verbatim_speech::QueueItem>().expect("the speech queue's port");
+        port_queue::<verbatim_recording::recorder::Stamped<verbatim_speech::reducer::ToSpeech>>()
+            .expect("speech's port");
     let _hook = InputHook::start(
         DecisionConfig::default(),
         tables.gesture_map(),

@@ -2,7 +2,7 @@
 //! scenario's snapshot by the comparison the live run uses
 //! ([`verbatim_scenario::held`]).
 //!
-//! - The speech is the recording's: what Core's speech side queued and played
+//! - The speech is the recording's: what Core's thread handed speech and played
 //!   and how each utterance ended, the Cores in order. [`crate::whole::check`]
 //!   holds what the replayed Core says to it.
 //! - The runner's markers bound the steps: what was queued belongs to the last
@@ -22,6 +22,9 @@ use verbatim_recording::start::Start;
 use verbatim_scenario::held::{Held, Level, Run, Said, ends_with_the_reader};
 use verbatim_scenario::scenario::{Scenario, Step};
 use verbatim_scenario::speech::{Expected, Steps};
+use verbatim_speech::SpeechSequence;
+
+use crate::recording::hand_of;
 
 /// Why a recording's speech is not its scenario's.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -198,12 +201,32 @@ fn level(folder: &Folder) -> Result<Level, Unheard> {
 /// `verbatim_process::recording::args` writes it, which only Windows builds.
 const RECORDING: &str = "--recording";
 
-/// A `queued` line's item.
+/// How a hand-off to speech that says an utterance begins.
+const SAY: &str = r#"{"Say":"#;
+
+/// What a hand-off to speech holds of the utterance it says.
 #[derive(Deserialize)]
-struct Queued {
+enum Handed {
+    Say { sequence: Sequence },
+}
+
+#[derive(Deserialize)]
+struct Sequence {
     utterance: u64,
-    text: String,
-    at: u64,
+    items: Vec<serde_json::Value>,
+}
+
+impl Sequence {
+    fn text(&self) -> String {
+        SpeechSequence::text_of(self.items.iter().filter_map(|item| {
+            let words = item.get("Text").and_then(|text| text.as_str());
+            let sound = item.pointer("/Sound/indication");
+            words.map(str::to_owned).or_else(|| {
+                let sound = sound?.as_str()?;
+                Some(format!("sound: {sound}"))
+            })
+        }))
+    }
 }
 
 /// An `end`, `cut` or `failed` line's item.
@@ -221,7 +244,7 @@ struct Sounded {
 }
 
 /// What `folder`'s Cores said, each Core after the one before it, with when it
-/// was queued or played.
+/// was handed on or played.
 fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
     let mut cores: Vec<_> = folder
         .logs
@@ -237,6 +260,22 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
         // Each utterance's place in `said`: a Core gives each its own number.
         let mut places = BTreeMap::new();
         for numbered in &log.lines {
+            // Core's thread's other hand-offs to speech say nothing.
+            if let Some(hand) = hand_of(&numbered.line.kind)
+                && hand.starts_with(SAY)
+            {
+                let Handed::Say { sequence } =
+                    serde_json::from_str(hand).map_err(|error| Unheard::Unread {
+                        log: log.id,
+                        n: numbered.n.get(),
+                        why: error.to_string(),
+                    })?;
+                places.insert(sequence.utterance, said.len());
+                let text = sequence.text();
+                let at = numbered.line.t;
+                said.push((at, Said::Utterance { text, ending: None }));
+                continue;
+            }
             let Kind::Speech(speech) = &numbered.line.kind else {
                 continue;
             };
@@ -246,15 +285,6 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
                 why: error.to_string(),
             };
             match &*speech.what {
-                "queued" => {
-                    let Queued {
-                        utterance,
-                        text,
-                        at,
-                    } = item(speech).map_err(unread)?;
-                    places.insert(utterance, said.len());
-                    said.push((at, Said::Utterance { text, ending: None }));
-                }
                 "end" | "cut" | "failed" => {
                     let Ended {
                         utterance,

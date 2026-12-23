@@ -192,6 +192,15 @@ pub trait Outside {
     /// Has speech drop each of these utterances it still holds.
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands) -> Self::Judged;
 
+    /// Has speech run the first of `synthesizers` that starts, its answer
+    /// naming `request`.
+    fn apply_speech(
+        &mut self,
+        request: RequestNumber,
+        synthesizers: Vec<Wanted>,
+        by: &impl Hands,
+    ) -> Self::Judged;
+
     /// Plays an event's sound, whose line is written.
     fn play(&mut self, sound: EventSound) -> Self::Judged;
 
@@ -327,13 +336,6 @@ pub enum Told {
     OutpostEnded(ProcessRun, ChildEnd),
     /// An entry's job starts running.
     Started(Started),
-    /// Speech is to run the first of these synthesizers that starts.
-    ApplySpeech {
-        /// The number the answer repeats.
-        request: RequestNumber,
-        /// The synthesizers to try, in order.
-        synthesizers: Vec<Wanted>,
-    },
     /// The profile stack changed.
     Profiles(Stack),
     /// What the opening of a program for the outpost of this generation

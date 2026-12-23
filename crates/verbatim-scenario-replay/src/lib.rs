@@ -107,7 +107,7 @@ pub struct Replayed {
     /// The number of the line of Core's turn each of `spoken` was made
     /// in, one for each.
     pub spoken_at: Vec<u64>,
-    /// What the recording's Core said, as its `Speak` hand-offs wrote it.
+    /// What the recording's Core said, as its `Say` hand-offs wrote it.
     pub recorded: Vec<Spoken>,
     /// The misses and departures.
     pub judge: Judge,
@@ -635,7 +635,7 @@ fn receive_of(processes: &[Rc<Process>], at: PipePlace) -> Option<(usize, &str)>
     Some((place, receive.item.text()))
 }
 
-/// What the recording's Core said, as its thread's `Speak` hand-offs wrote
+/// What the recording's Core said, as its thread's `Say` hand-offs wrote
 /// it, in the turns the replay runs, as `runs` says by a process's index and
 /// a line's place: from a root part of Core's, what was said in the turns
 /// before it is not the replay's to say again (a dump of a run that spoke,

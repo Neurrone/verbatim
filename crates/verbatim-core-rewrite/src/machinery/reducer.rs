@@ -327,13 +327,6 @@ impl Reducer {
         owed.push(SegmentContent::Message(said));
     }
 
-    /// Takes speech as started: today's pipeline has its synthesizer before
-    /// Core's reducer is made, and answers no [`Effect::ApplySpeech`]. It goes
-    /// as speech runs on its reducer, whose answer readiness then waits for.
-    pub fn speech_already_started(&mut self) {
-        self.shared.borrow_mut().core.reducer.speech_answer = SpeechAnswer::Taken;
-    }
-
     /// The generation that serves `peer`, whose pipe carries its messages.
     #[must_use]
     pub fn serving(&self, peer: Peer) -> Option<PeerGeneration> {
@@ -556,7 +549,7 @@ impl Shared {
             Input::Checked(hung, in_use) => self.checked(hung, in_use),
             Input::Worked(answered) => self.worked(answered),
             Input::Time => {}
-            Input::SpeechProgress(progress) => self.speech_progress(progress),
+            Input::SpeechProgress(progress) => self.speech_progress(&progress),
             Input::SpeechApplied { request, running } => self.speech_applied(request, running),
             Input::HarnessKey(number) => self.harness_key(number),
             Input::Control(input) => self.control(input),

@@ -99,8 +99,8 @@ use verbatim_speech::hosting::{
     FromHost, HostDescription, HostTiming, Samples, ToHost, decode_from_host, encode_to_host,
 };
 use verbatim_speech::{
-    SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
-    SynthFactory, SynthId, SynthSink, SynthTiming, quiet_frames,
+    SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError, SynthId,
+    SynthSink, SynthTiming, quiet_frames,
 };
 
 /// How long a host may stay silent while it owes the driver a message (its
@@ -682,14 +682,6 @@ impl SynthDriver for HostedSynth {
         self.keep(id, value, result)
     }
 
-    fn places_marks(&self) -> bool {
-        true
-    }
-
-    fn changes_pitch(&self) -> bool {
-        true
-    }
-
     fn speak(
         &mut self,
         sequence: &SpeechSequence,
@@ -890,20 +882,6 @@ fn split_synthesis(driver: &DriverStamps, host: HostTiming) -> SynthTiming {
         first_chunk_us: host.first_chunk_us,
         return_us: driver.taken.saturating_sub(host.sent_at_us),
     }
-}
-
-/// A [`SynthFactory`] that starts a host for `synth` from `exe`, its
-/// commands and answers written to `recorder`.
-pub fn factory(exe: PathBuf, synth: SynthId, recorder: &'static Recorder) -> SynthFactory {
-    Box::new(move |give_up_at| {
-        let synth: Box<dyn SynthDriver> = Box::new(HostedSynth::start(
-            exe.clone(),
-            synth.clone(),
-            recorder,
-            give_up_at,
-        )?);
-        Ok(synth)
-    })
 }
 
 #[cfg(test)]

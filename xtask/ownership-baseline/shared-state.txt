@@ -45,12 +45,6 @@ crates/verbatim-core-rewrite/src/machinery/saved.rs 1
 # inbox, set once at the start, is how another thread's panic asks Core's
 # thread to end the process.
 crates/verbatim-core-shell/src/core_exit.rs 1
-# reason: the latency ledger's records, which Core's thread opens at each
-# Say and speech's callback threads complete, and its last finished ones,
-# which the control plane's thread copies out to answer Latency; one lock
-# over the one record of each utterance, held for a short update or copy
-# (logging-latency design 4.4).
-crates/verbatim-core-shell/src/latency.rs 1
 # reason: what the close of the sound file told, set once by its writer's
 # thread in the token that it shares with the threads saving the rests, and
 # taken by whichever lets go of the token last.
@@ -215,9 +209,6 @@ crates/verbatim-scenario-replay/src/world/cursor.rs 1
 # of a process shares to the one world that answers its calls.
 crates/verbatim-scenario-replay/src/world/turns.rs 1
 crates/verbatim-speech/src/driver.rs 1
-crates/verbatim-speech/src/manager.rs 1
-crates/verbatim-speech/src/manager/observer.rs 1
-crates/verbatim-speech/src/manager/synth.rs 1
 crates/verbatim-synth-espeak/src/lib.rs 1
 crates/verbatim-synth-host/src/lib.rs 3
 # reason: ANOTHER is a second subscriber that only has to exist, and Lines

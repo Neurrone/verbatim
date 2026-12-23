@@ -1,17 +1,7 @@
-//! What a synthesizer is started with: its saved settings, which the
-//! application gives, and the check of each against what the synthesizer
-//! takes. This crate never reads the settings file.
+//! The check of a setting's value against what its synthesizer takes.
 
 use crate::driver::SynthError;
-use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue, SynthId};
-
-/// The speech section of the settings: what a synthesizer starts with.
-pub trait SpeechSettingsStore: Send {
-    /// The saved setting values of `synth`, applied as it starts. A value the
-    /// synthesizer refuses is skipped with a warning, and the synthesizer
-    /// keeps its own value for it.
-    fn saved(&self, synth: &SynthId) -> Vec<(SettingId, SettingValue)>;
-}
+use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue};
 
 /// Validates a value against the descriptor with the given id, returning the
 /// descriptor-appropriate [`SynthError::Setting`] when it does not fit.

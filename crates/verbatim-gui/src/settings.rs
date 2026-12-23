@@ -7,7 +7,9 @@
 //! index, which [`SpeechControls`] turns into setting values.
 
 use verbatim_log::{self as log, Category};
-use verbatim_speech::{SettingDescriptor, SettingId, SettingValue, SynthChoice, SynthId};
+use verbatim_speech::{SettingDescriptor, SettingId, SettingValue, SynthId};
+
+use crate::speech_host::SynthChoice;
 
 use crate::bridge::ffi;
 use crate::plan::accessible_name;

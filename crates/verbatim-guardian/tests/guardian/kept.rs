@@ -491,9 +491,12 @@ fn speech_cases(made: &Made) {
         "a line of speech does not read back",
         |why| matches!(why, Unheard::Unread { .. }),
         &|made| {
-            speech(made, "queued", |speech| {
-                speech.item = Json::of(&"none").expect("JSON");
-            });
+            let says = |kind: &Kind| matches!(kind, Kind::Send(Sent::Hand { item, .. }) if item.text().starts_with("{\"Say\":"));
+            if let Kind::Send(Sent::Hand { item, .. }) =
+                &mut line(log(made, is_core), says).line.kind
+            {
+                *item = Json::of(&serde_json::json!({"Say": "none"})).expect("JSON");
+            }
         },
     );
     expect(

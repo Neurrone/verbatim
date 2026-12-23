@@ -186,13 +186,9 @@ fn applied<O: Outside>(
         Effect::ApplySpeech {
             request,
             synthesizers,
-        } => tell(
-            outside,
-            Told::ApplySpeech {
-                request,
-                synthesizers,
-            },
-        ),
+        } => {
+            outside.apply_speech(request, synthesizers, by);
+        }
         Effect::Profiles(stack) => tell(outside, Told::Profiles(stack)),
     }
     Ok(())

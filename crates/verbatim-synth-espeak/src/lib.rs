@@ -710,14 +710,6 @@ impl SynthDriver for EspeakSynth {
         Ok(())
     }
 
-    fn changes_pitch(&self) -> bool {
-        true
-    }
-
-    fn places_marks(&self) -> bool {
-        true
-    }
-
     fn speak(
         &mut self,
         sequence: &SpeechSequence,

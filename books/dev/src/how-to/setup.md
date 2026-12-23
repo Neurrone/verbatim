@@ -284,8 +284,7 @@ thread of its own:
 - Shared state against its baseline (`xtask/src/shared_state.rs`), which
   holds CLAUDE.md's rule of one owner per fact: in every crate's `src`
   folder, but the test harness, its agent, the stand-ins
-  (`verbatim-term-sim`, `verbatim-test-console`,
-  `verbatim-synth-capture`), `verbatim-faults`, the developer tools
+  (`verbatim-term-sim`, `verbatim-test-console`), `verbatim-faults`, the developer tools
   (`verbatim-inspect`, `verbatim-event-record`, `verbatim-trace-waits`)
   and `workspace-hack`, it counts per file the fields and statics, a
   `thread_local!`'s among them, whose type names an atomic, `Cell`,

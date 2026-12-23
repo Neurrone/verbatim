@@ -33,6 +33,7 @@ const fn in_a_run(item: &Item) -> bool {
         | Item::Hooked
         | Item::SpeechApplied { .. }
         | Item::NoSpeech(_)
+        | Item::Unsaid(_)
         | Item::Control(_)
         | Item::Stop(_)
         | Item::Quit
@@ -78,6 +79,7 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
             },
         },
         Item::NoSpeech(vec![unstarted()]),
+        Item::Unsaid(verbatim_model::UtteranceId(9)),
         Item::Stop(Stop::Replaced),
         Item::Control(crate::control::Control::Quit),
         Item::Quit,

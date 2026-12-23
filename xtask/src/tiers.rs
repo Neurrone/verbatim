@@ -135,7 +135,6 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // The recording process: a run recording's folder, its video,
             // finalizing and sealing.
             "verbatim-recorder",
-            "verbatim-synth-capture",
             "verbatim-synth-espeak",
             "verbatim-synth-host",
             "verbatim-synth-hosted",
@@ -212,7 +211,6 @@ pub const DOORS: &[Door] = &[
             ("verbatim-control", OUTSIDE),
             ("verbatim-gui", OUTSIDE),
             ("verbatim-input-windows", OUTSIDE),
-            ("verbatim-synth-capture", OUTSIDE),
             ("verbatim-synth-hosted", OUTSIDE),
         ],
     },

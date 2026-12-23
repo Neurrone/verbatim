@@ -115,6 +115,18 @@ pub struct EventSound {
 }
 
 impl EventSound {
+    /// The number its end is told by.
+    #[must_use]
+    pub const fn id(&self) -> UtteranceId {
+        self.id
+    }
+
+    /// Its indication, its sound and its gain.
+    #[must_use]
+    pub const fn cue(&self) -> &SoundCue {
+        &self.cue
+    }
+
     /// The catalogue's entry of its event.
     #[must_use]
     pub const fn indication(&self) -> Indication {

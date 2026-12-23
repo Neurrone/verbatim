@@ -190,8 +190,8 @@ const HOOK_ALLOWED: [&str; 22] = [
     "verbatim_process::link::RingPoster",
     "verbatim_process::link::RingRefused",
     "verbatim_process::link::RingSent",
-    // Its cancel and pause toggle, posted to the speech queue's completion port.
-    "verbatim_speech::QueueItem",
+    // Its key and pause toggle, posted to speech's completion port.
+    "verbatim_speech::reducer::ToSpeech",
     // A post's stamp, its key's number and place. It holds no recorder, so
     // it writes no line and takes no lock; no carrier is here.
     "verbatim_recording::recorder::Stamped",

@@ -1,454 +1,633 @@
-//! The bridge between Core and today's speech pipeline: what it tells Core
-//! of what speech reached, and the settings it gives a synthesizer.
+//! Speech as Core's thread holds it, with speech's own thread, the mixer, the
+//! control plane and, where a test asks for one, eSpeak NG's real host.
 
-use verbatim_recording::recorder::{Carrier, unrecorded};
-
+use std::collections::VecDeque;
 use std::sync::Mutex;
-use verbatim_config::Indication;
-use verbatim_model::synth::SpeechSettings;
-use verbatim_model::{
-    CallerUtteranceId, Earcon, SpeechMark, TraceId, UtteranceEnding, UtteranceId,
-};
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
-use verbatim_control::plane::Broadcast;
+use serde_json::json;
+use verbatim_config::{Indication, IndicationSetting, Presentation, SoundSource, Theme};
+use verbatim_control::client::Client;
+use verbatim_control::plane::{Answer, ControlPlane, CoreStatus, Forwarded};
+use verbatim_control::protocol::{Frame, LatencyRecord, ReplyPayload, Request};
 use verbatim_core_rewrite::SpeechProgress;
-use verbatim_speech::{SettingId, SettingValue, SpeechEvents, SpeechSettingsStore, SynthId};
+use verbatim_live::core_shell::door::link::{RootPort, Woke};
+use verbatim_model::synth::{RunningSynth, SettingId, SynthId, Wanted};
+use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceSegment};
+use verbatim_protocol::cause::{Began, Cause, SeenKey};
+use verbatim_protocol::peer::RequestNumber;
+use verbatim_protocol::peer::fixtures::{TRACE, request};
+use verbatim_recording::memory::Memory;
+use verbatim_recording::recorder::testing::{TestLines, by};
+use verbatim_recording::recorder::{Recorder, unrecorded};
+use verbatim_speech::reducer::{HostNumber, Measured, Say, ToHosts, ToPlane};
+use verbatim_speech::{ActiveTheme, Renderer};
+use verbatim_test_temp::TempFolder;
 
-use super::{ReadOnly, Sink, ToCoreEvents};
+use super::telling::Told;
+use super::*;
 
-/// What Core is told and the plane is reported, in the one order they
-/// were sent in, each as its `Debug` text.
-#[derive(Default)]
-struct Heard(Mutex<Vec<String>>);
+/// How long a test waits for what it is owed before it fails.
+const BOUND: Duration = Duration::from_secs(20);
 
-impl Sink for Heard {
-    fn tell(&self, progress: SpeechProgress) {
-        self.0
-            .lock()
-            .expect("unpoisoned")
-            .push(format!("told {progress:?}"));
-    }
-
-    fn report(&self, broadcast: Broadcast) {
-        let frame = broadcast.frame();
-        self.0
-            .lock()
-            .expect("unpoisoned")
-            .push(format!("frame {frame:?}"));
-    }
-
-    fn finished(&self, record: verbatim_control::protocol::LatencyRecord) {
-        self.0
-            .lock()
-            .expect("unpoisoned")
-            .push(format!("record {}", record.trace_id));
-    }
-}
-
-/// The events, telling and reporting to a record of both.
-fn told() -> ToCoreEvents<Heard> {
-    ToCoreEvents {
-        sink: Heard::default(),
-        ledger: std::sync::Arc::new(crate::latency::Ledger::default()),
-        lines: Carrier::of(unrecorded()),
-    }
-}
-
-/// Everything told and reported since the last call, in order.
-fn taken(events: &ToCoreEvents<Heard>) -> Vec<String> {
-    std::mem::take(&mut *events.sink.0.lock().expect("unpoisoned"))
-}
+/// Core's first utterance.
+const CORES: UtteranceId = CallerUtteranceId::FIRST.id();
 
 /// The trace Core numbers `number`.
 fn trace(number: u64) -> TraceId {
     format!("core-1:{number}").parse().expect("a trace id")
 }
 
-/// Core's first utterance.
-const CORES: UtteranceId = CallerUtteranceId::FIRST.id();
-
-#[test]
-fn a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order() {
-    let events = told();
-    let before = verbatim_process::clock::now_us();
-    let now = crate::tests::instant();
-    let after = verbatim_process::clock::now_us();
-    events.mark_reached(CORES, trace(1), SpeechMark(3), now);
-    events.utterance_ended(CORES, trace(1), &UtteranceEnding::Completed, now);
-    let mut told = taken(&events);
-    // The mark is stamped with the callback's own time, on the run's clock,
-    // within a microsecond and the gap between `at_us`'s two readings.
-    let reached = told[0]
-        .strip_prefix("told Mark { utterance: UtteranceId(1), mark: SpeechMark(3), reached: Time(")
-        .and_then(|rest| rest.strip_suffix(") }"))
-        .and_then(|us| us.parse::<u64>().ok())
-        .expect("a stamped mark");
-    assert!(
-        (before.saturating_sub(1)..=after.saturating_add(1_000)).contains(&reached),
-        "{reached} outside {before}..={after}"
-    );
-    "told Mark".clone_into(&mut told[0]);
-    assert_eq!(
-        told,
-        [
-            "told Mark",
-            "frame SpeechEnded { utterance: UtteranceId(1), ending: Completed }",
-            "told Ended { utterance: UtteranceId(1) }",
-        ]
-    );
+fn memory() -> Memory {
+    Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .expect("a recorder")
 }
 
-/// Every utterance's start is reported to the plane, the pipeline's own
-/// too; that it was queued is not, since Core's shell has posted its frame.
-#[test]
-fn speech_is_reported_to_the_plane() {
-    let events = told();
-    let now = crate::tests::instant();
-    let own = UtteranceId::PIPELINE_FIRST;
-    let trace = trace(1);
-    events.utterance_queued(own, trace, "hello", now);
-    events.audio_started(own, trace, false, now);
-    let reported = taken(&events);
-    let reported: Vec<_> = reported.iter().map(|frame| strip_times(frame)).collect();
-    assert_eq!(
-        reported,
-        [format!(
-            "frame SpeechStarted {{ utterance: {own:?}, at: Time(_) }}"
-        )]
-    );
+/// Core's inbox and a control plane of the test's own, and speech on them.
+struct Rig {
+    speech: Speech,
+    port: RootPort<ToCore>,
+    /// What came by the last wait and is not taken yet.
+    come: VecDeque<ToCore>,
+    pipe: String,
+    _plane: ControlPlane,
 }
 
-/// What an utterance of trace `number`, whose key was pressed at 5,000,000,
-/// is measured from.
-pub(crate) fn key_measured(number: u64) -> verbatim_speech::reducer::Measured {
-    use verbatim_protocol::cause::{Began, Cause, SeenKey};
-    use verbatim_protocol::peer::Time;
+impl Rig {
+    /// Speech that plays silently and records to `record`, its hosts run from
+    /// where this build's executables are.
+    fn start(recorder: &'static Recorder, record: Option<PathBuf>) -> Self {
+        let test = std::env::current_exe().expect("this test");
+        let mut folders = test.ancestors();
+        let built = folders.find(|folder| folder.join(SYNTH_HOST_EXE).exists());
+        let built = built.expect("the synthesizer host is built");
+        let port = RootPort::<ToCore>::new().expect("Core's port");
+        let core = CoreInbox::new(port.inbox(), recorder);
+        let pipe = crate::shell::test_pipe();
+        let status = |forwarded| {
+            let Forwarded::Status(reply) = forwarded else {
+                panic!("{forwarded:?}");
+            };
+            reply.answer(Answer::Status(CoreStatus {
+                pid: verbatim_model::Pid::of::<1>(),
+                version: String::new(),
+                outposts: Vec::new(),
+                ready: true,
+            }));
+        };
+        let unhooked = crate::harness::Keyboard::Unhooked;
+        let plane = ControlPlane::start_on(&pipe, unhooked, Box::new(status)).expect("the plane");
+        let start = SpeechStart::new(built, (Audio::Silent, record));
+        let speech = Speech::start(start, (&core, &plane.inbox())).expect("speech");
+        Self {
+            speech,
+            port,
+            come: VecDeque::new(),
+            pipe,
+            _plane: plane,
+        }
+    }
 
-    let cause = Cause::new(trace(number), Began::Key(Time(5_000_000)), Time(5_000_100));
+    /// Core's next item, what is asked of a host done on the way.
+    fn item(&mut self) -> Item {
+        loop {
+            match self.next() {
+                ToCore::Host(item) => self.speech.host(item),
+                ToCore::Item(item) => return TestLines::take(unrecorded(), item),
+                other @ (ToCore::Arrived(_) | ToCore::IoFailed(_) | ToCore::PlaneFailed(_)) => {
+                    panic!("no item: {other:?}")
+                }
+            }
+        }
+    }
+
+    /// What came to Core's inbox next.
+    fn next(&mut self) -> ToCore {
+        loop {
+            if let Some(next) = self.come.pop_front() {
+                return next;
+            }
+            match self.port.wait(Some(BOUND)).expect("a wait") {
+                Woke::Inbox(items) => self.come.extend(items),
+                other @ (Woke::Io(_) | Woke::Due) => panic!("nothing came: {other:?}"),
+            }
+        }
+    }
+
+    /// Has the first of `synths` that can start run: which it is.
+    fn apply(&mut self, synths: &[&str]) -> SynthId {
+        self.speech.hand(asking(request(1), synths), &by());
+        let told = self.item();
+        let Item::SpeechApplied { running, .. } = told else {
+            panic!("no synthesizer runs: {told:?}");
+        };
+        running.synthesizer
+    }
+}
+
+fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
+    let wanted = synths.iter().map(|synth| Wanted {
+        synthesizer: SynthId::new(*synth),
+        settings: Vec::new(),
+    });
+    ToSpeech::ApplySpeech {
+        request,
+        synthesizers: wanted.collect(),
+    }
+}
+
+/// Core's utterance `id` of `text`, on the trace 17 and measured from a key.
+fn say(id: CallerUtteranceId, text: &str) -> ToSpeech {
+    let words = vec![UtteranceSegment::text(text)];
+    let handed = Renderer::builtin().say(id, words, (KeySeq::new(1), trace(17)));
+    let cause = Cause::new(trace(17), Began::Key(Time(5_000_000)), Time(5_000_100));
     let ran = (Time(5_000_100), Time(5_000_100));
-    let path =
-        verbatim_core_rewrite::Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4])
-            .said(Time(5_000_200));
-    let last_key = SeenKey::Pressed(Time(5_000_000));
-    verbatim_speech::reducer::Measured { path, last_key }
-}
-
-/// The record a callback finishes is told to the plane before the frame of
-/// the same callback, and before Core is told of the end: at the start with
-/// no device clock, at the clock's report with one, and at the end when the
-/// clock never reports.
-#[test]
-fn a_finished_record_is_told_before_the_frame_it_comes_with() {
-    /// The kind of each thing told, and a record's trace.
-    fn kinds(events: &ToCoreEvents<Heard>) -> Vec<String> {
-        let told = taken(events);
-        let kind = |line: &String| line.split(" {").next().unwrap_or_default().to_owned();
-        told.iter().map(kind).collect()
-    }
-
-    let events = told();
-    // Apart, since each is placed on the run's clock by itself.
-    let now = crate::tests::instant();
-    let queued = now
-        .checked_sub(std::time::Duration::from_secs(2))
-        .expect("the machine is up");
-    let started = now
-        .checked_sub(std::time::Duration::from_secs(1))
-        .expect("the machine is up");
-    let ids = [1, 2, 3].map(UtteranceId);
-    for (utterance, number) in ids.into_iter().zip(1..) {
-        events.ledger.said(utterance, key_measured(number));
-        events.utterance_queued(utterance, trace(number), "hello", queued);
-    }
-    let [unclocked, clocked, unreported] = ids;
-    taken(&events);
-
-    events.audio_started(unclocked, trace(1), false, started);
-    assert_eq!(kinds(&events), ["record core-1:1", "frame SpeechStarted"]);
-    events.audio_started(clocked, trace(2), true, started);
-    assert_eq!(kinds(&events), ["frame SpeechStarted"]);
-    events.audio_heard(clocked, trace(2), now);
-    assert_eq!(kinds(&events), ["record core-1:2"]);
-    events.audio_started(unreported, trace(3), true, started);
-    events.utterance_ended(unreported, trace(3), &UtteranceEnding::Completed, now);
-    let ended = [
-        "frame SpeechStarted",
-        "record core-1:3",
-        "frame SpeechEnded",
-        "told Ended",
-    ];
-    assert_eq!(kinds(&events), ended);
-}
-
-/// Speech's start with silent audio and no synthesizer host, so that the
-/// capture synthesizer alone starts, whatever `synthesizer` is.
-fn configured(synthesizer: &str) -> super::SpeechStart {
-    super::SpeechStart {
-        settings: SpeechSettings {
-            chosen: Some(SynthId::new(synthesizer)),
-            ..SpeechSettings::default()
-        },
-        host: std::path::PathBuf::new(),
-        audio: crate::harness::Audio::Silent,
-        record: None,
-    }
-}
-
-/// A start with another synthesizer than the configured one, which failed or
-/// has no such id, is told to Core before anything else, once, with their
-/// ids, in the form its line holds; a start with the configured one tells
-/// nothing.
-#[test]
-fn a_start_with_another_synthesizer_than_the_configured_one_is_told_to_core() {
-    use crate::shell::{CoreInbox, Item, ToCore};
-    use verbatim_control::plane::ControlPlane;
-    use verbatim_live::core_shell::door::link::{RootPort, Woke, port_queue};
-
-    let pipe = crate::shell::test_pipe();
-    let plane = ControlPlane::start_on(&pipe, crate::harness::Keyboard::Unhooked, Box::new(drop))
-        .expect("the plane");
-    let told = |synthesizer: &str| {
-        let mut port = RootPort::<ToCore>::new().expect("Core's port");
-        let core = CoreInbox::new(port.inbox(), unrecorded());
-        let ledger = std::sync::Arc::new(crate::latency::Ledger::default());
-        let queue = port_queue().expect("speech's port");
-        let inboxes = (core.outside(), plane.inbox());
-        let _speech =
-            super::Speech::start(configured(synthesizer), queue, inboxes, ledger).expect("speech");
-        // What it told is on the port before it has started.
-        let waiting = || match port.wait(Some(std::time::Duration::ZERO)).expect("a wait") {
-            Woke::Inbox(told) => Some(told),
-            Woke::Due => None,
-            Woke::Io(io) => panic!("{io:?}"),
-        };
-        std::iter::from_fn(waiting)
-            .flatten()
-            .map(|told| {
-                let ToCore::Item(item) = told else {
-                    panic!("{told:?}");
-                };
-                let Item::Spoke(progress) = item.item() else {
-                    panic!("{item:?}");
-                };
-                let line = serde_json::to_string(progress).expect("its line");
-                serde_json::from_str::<SpeechProgress>(&line).expect("read back")
-            })
-            .collect::<Vec<_>>()
+    let unsaid =
+        verbatim_core_rewrite::Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4]);
+    let measured = Measured {
+        path: unsaid.said(Time(5_000_200)),
+        last_key: SeenKey::Pressed(Time(5_000_000)),
     };
-    let fell_back = |chosen: &str| SpeechProgress::FellBack {
-        chosen: SynthId::new(chosen),
-        used: SynthId::new("capture"),
-    };
-    assert_eq!(told("capture"), []);
-    assert_eq!(told("espeak"), [fell_back("espeak")]);
-    assert_eq!(told("absent"), [fell_back("absent")]);
+    ToSpeech::Say(Box::new(Say {
+        handed,
+        measured: Some(measured),
+    }))
 }
 
-/// How long a test waits for the plane's answers before it fails.
-const BOUND: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// Speech started as `configured` says, through a plane of its own, told
-/// what `after` does with it, and what `client` then reads of the plane.
-fn over_the_plane<R: Send + 'static>(
-    synthesizer: &str,
-    after: impl FnOnce(&mut super::Speech),
-    client: impl FnOnce(verbatim_control::client::Client) -> R + Send + 'static,
-) -> R {
-    use verbatim_control::plane::{Answer, ControlPlane, CoreStatus, Forwarded};
-    use verbatim_live::core_shell::door::link::{RootPort, port_queue};
-
-    let pipe = crate::shell::test_pipe();
-    let status = |forwarded| {
-        let Forwarded::Status(reply) = forwarded else {
-            panic!("{forwarded:?}");
-        };
-        reply.answer(Answer::Status(CoreStatus {
-            pid: verbatim_model::Pid::of::<1>(),
-            version: String::new(),
-            outposts: Vec::new(),
-            ready: true,
-        }));
-    };
-    let plane = ControlPlane::start_on(&pipe, crate::harness::Keyboard::Unhooked, Box::new(status))
-        .expect("the plane");
-    let port = RootPort::<crate::shell::ToCore>::new().expect("Core's port");
-    let core = crate::shell::CoreInbox::new(port.inbox(), unrecorded());
-    let ledger = std::sync::Arc::new(crate::latency::Ledger::default());
-    let queue = port_queue().expect("speech's port");
-    let inboxes = (core.outside(), plane.inbox());
-    let mut speech =
-        super::Speech::start(configured(synthesizer), queue, inboxes, ledger).expect("speech");
-    after(&mut speech);
-    let (read, answered) = std::sync::mpsc::channel();
+/// A client subscribed to speech: each frame it then reads.
+fn subscribed(pipe: &str) -> (Client, Receiver<Frame>) {
+    let mut client = Client::connect_pipe_named(pipe).expect("a client");
+    client
+        .request(Request::SubscribeSpeech)
+        .expect("subscribed");
+    let asks = Client::connect_pipe_named(pipe).expect("another client");
+    let (read, frames) = channel();
     std::thread::spawn(move || {
-        let connected = verbatim_control::client::Client::connect_pipe_named(&pipe);
-        let _ = read.send(client(connected.expect("a client")));
+        while let Ok(frame) = client.next_frame() {
+            if read.send(frame).is_err() {
+                return;
+            }
+        }
     });
-    answered.recv_timeout(BOUND).expect("answered in time")
+    (asks, frames)
 }
 
-/// Speech tells the plane the record of what it has spoken, before it reports
-/// its end: a client that has read the end and asks for `Latency` is given it.
-#[test]
-fn started_speechs_records_are_the_planes_answer() {
-    use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-    use verbatim_model::{KeySeq, UtteranceSegment};
-    use verbatim_recording::recorder::carrier;
+/// Each `speech` line in `memory`: what it says and its item.
+fn lines(memory: &Memory) -> Vec<(String, serde_json::Value)> {
+    let written = memory.written().expect("a log").into_iter();
+    let speech = written.filter(|(kind, _)| *kind == "speech");
+    speech
+        .map(|(_, content)| {
+            let mut line: serde_json::Value = serde_json::from_str(&content).expect("JSON");
+            let what = line["what"].as_str().expect("what").to_owned();
+            (what, line["item"].take())
+        })
+        .collect()
+}
 
-    let says = |speech: &mut super::Speech| {
-        let words = vec![UtteranceSegment::text("hello".to_owned())];
-        let handed = verbatim_speech::Renderer::builtin().say(
-            CallerUtteranceId::FIRST,
-            words,
-            (KeySeq::new(1), trace(17)),
-        );
-        let effect = super::SpeechEffect::say(verbatim_speech::reducer::Say {
-            handed,
-            measured: Some(key_measured(17)),
-        });
-        speech.apply(effect, &Carrier::<carrier::Start>::of(unrecorded()));
+/// The synthesizer Core asked for first cannot start, so the next runs, which
+/// Core and the plane are told; what it says is told as it starts and ends, the
+/// plane having the record of it before its end, and Core its end behind that;
+/// and each is a line.
+#[test]
+fn a_synthesizer_that_starts_speaks_and_core_the_plane_and_the_recording_are_told() {
+    let memory = memory();
+    let mut rig = Rig::start(memory.recorder, None);
+    let (mut client, frames) = subscribed(&rig.pipe);
+    assert_eq!(rig.apply(&["absent", "espeak"]), SynthId::new("espeak"));
+    let status = client.request(Request::Status).expect("an answer");
+    let Frame::Reply {
+        payload: ReplyPayload::Status(status),
+        ..
+    } = status
+    else {
+        panic!("a status reply: {status:?}");
     };
-    let answer = over_the_plane("capture", says, |mut client| {
-        client
-            .request(Request::SubscribeSpeech)
-            .expect("subscribed");
-        while !matches!(
-            client.next_frame().expect("a frame"),
-            Frame::SpeechEnded { .. }
-        ) {}
-        client.request(Request::Latency { last_n: 10 })
-    });
+    assert_eq!(status.active_synth.as_deref(), Some("espeak"));
+
+    rig.speech
+        .hand(say(CallerUtteranceId::FIRST, "hello"), &by());
+    let told = rig.item();
+    let ended = SpeechProgress::Ended { utterance: CORES };
+    assert!(
+        matches!(&told, Item::Spoke(progress) if *progress == ended),
+        "{told:?}"
+    );
+    let started = frames.recv_timeout(BOUND).expect("its start");
+    assert!(
+        matches!(
+            started,
+            Frame::SpeechStarted {
+                utterance: CORES,
+                ..
+            }
+        ),
+        "{started:?}"
+    );
+    let ended = Frame::SpeechEnded {
+        utterance: CORES,
+        ending: UtteranceEnding::Completed,
+    };
+    assert_eq!(frames.recv_timeout(BOUND), Ok(ended));
+    let latency = client.request(Request::Latency { last_n: 10 });
     let Ok(Frame::Reply {
         payload: ReplyPayload::Latency(records),
         ..
-    }) = answer
+    }) = latency
     else {
-        panic!("a latency reply: {answer:?}");
+        panic!("a latency reply: {latency:?}");
     };
     let traces: Vec<TraceId> = records.iter().map(|record| record.trace_id).collect();
     assert_eq!(traces, [trace(17)]);
+
+    let lines = lines(&memory);
+    let whats: Vec<&str> = lines.iter().map(|(what, _)| what.as_str()).collect();
+    let spoken = whats.iter().filter(|what| !what.starts_with("host_"));
+    let spoken: Vec<_> = spoken.copied().collect();
+    assert_eq!(spoken, ["fault", "start", "end"], "{lines:?}");
+    let hosts: Vec<_> = (whats.iter().filter(|what| **what == "host_started")).collect();
+    assert_eq!(hosts.len(), 2, "{lines:?}");
 }
 
-/// Speech tells the plane the synthesizer that started, which is not the
-/// configured one when that could not start, before a client can ask.
+/// What speech's port refuses is answered for: an utterance of Core's ends
+/// failed, for the plane and Core; no synthesizer runs; and an event's words
+/// are not waited for as Core quits.
 #[test]
-fn the_synthesizer_that_started_is_the_planes_answer() {
-    use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-
-    for configured in ["capture", "espeak"] {
-        let status = |mut client: verbatim_control::client::Client| client.request(Request::Status);
-        let answer = over_the_plane(configured, |_| {}, status);
-        let Ok(Frame::Reply {
-            payload: ReplyPayload::Status(status),
-            ..
-        }) = answer
-        else {
-            panic!("a status reply: {answer:?}");
-        };
-        assert_eq!(status.active_synth.as_deref(), Some("capture"));
-    }
-}
-
-/// `frame` with the time of its own moment, its `at`, written as `_`.
-fn strip_times(frame: &str) -> String {
-    let field = " at: Time(";
-    if let Some((before, after)) = frame.split_once(field)
-        && let Some((us, rest)) = after.split_once(')')
-    {
-        assert!(us.parse::<u64>().is_ok(), "{frame}");
-        return format!("{before}{field}_){rest}");
-    }
-    frame.to_owned()
-}
-
-/// The pipeline's own utterances, its sounds and its own speech, are no
-/// utterances of Core's.
-#[test]
-fn what_speech_reached_of_the_pipelines_own_utterance_is_not_told() {
-    let events = told();
-    let now = crate::tests::instant();
-    let own = UtteranceId::PIPELINE_FIRST;
-    events.mark_reached(own, trace(1), SpeechMark(3), now);
-    events.utterance_ended(own, trace(1), &UtteranceEnding::Completed, now);
-    assert_eq!(
-        taken(&events),
-        ["frame SpeechEnded { utterance: UtteranceId(9223372036854775808), ending: Completed }"]
+fn what_speechs_port_refuses_is_answered_for() {
+    let mut rig = Rig::start(unrecorded(), None);
+    let (_client, frames) = subscribed(&rig.pipe);
+    // Numbers no other test uses, so the selector names this test's posts.
+    let (asked, said) = (request(77_001), UtteranceId(77_002));
+    let mut renderer = Renderer::builtin();
+    let words = (0..100).filter_map(|_| renderer.event(Earcon::Exit, TRACE, &by()).words);
+    let words = words.last().expect("the exit's words");
+    let own = words.id();
+    let refusal = verbatim_faults::arm(
+        verbatim_faults::Fault::SpeechPostRefused,
+        move |post: &Subject| match post {
+            Subject::Utterance(id) => *id == said || *id == own,
+            Subject::Synthesizers(request) => *request == asked,
+            Subject::Other => false,
+        },
+        3,
     );
+    rig.speech
+        .hand(asking(asked, &["espeak", "onecore"]), &by());
+    let told = rig.item();
+    let Item::NoSpeech(tried) = &told else {
+        panic!("no speech: {told:?}");
+    };
+    assert_eq!(tried.len(), 2);
+    let id = said.caller().expect("an id of Core's");
+    rig.speech.hand(say(id, "unheard"), &by());
+    let told = rig.item();
+    assert!(
+        matches!(told, Item::Unsaid(utterance) if utterance == said),
+        "{told:?}"
+    );
+    let ended = frames.recv_timeout(BOUND).expect("its end");
+    assert!(
+        matches!(
+            &ended,
+            Frame::SpeechEnded { utterance, ending: UtteranceEnding::Failed(_) } if *utterance == said
+        ),
+        "{ended:?}"
+    );
+    rig.speech.await_events();
+    let words = ToSpeech::Say(Box::new(Say {
+        handed: words,
+        measured: None,
+    }));
+    rig.speech.hand(words, &by());
+    assert!(
+        rig.speech.heard(crate::tests::instant()),
+        "nothing is waited for"
+    );
+    drop(refusal);
 }
 
-/// The pipeline gives a synthesizer its own settings, and one with none, none.
+/// How loud a test's sound is, and how many frames it has, at the mixer's rate.
+const LOUD: i16 = 24_000;
+const SOUND_FRAMES: usize = 14_400;
+
+/// The exit reported by a sound of `frames` frames at half its volume.
+fn exits_by_sound(frames: usize) -> Renderer {
+    let mut theme = Theme::new("sounded", "Sounded");
+    theme.gain = 50;
+    theme.indications.insert(
+        Indication::Exit,
+        IndicationSetting {
+            report: Presentation::Sound,
+            sound: Some(SoundSource::File("exit.wav".to_owned())),
+            ..IndicationSetting::default()
+        },
+    );
+    let mono = verbatim_audio::PcmFormat::mono(verbatim_audio::MIX.sample_rate);
+    let sound = |_: &str| Some(verbatim_audio::Sound::from_pcm(mono, vec![LOUD; frames]));
+    let options = verbatim_config::ThemeOptions::default();
+    Renderer::new(ActiveTheme::new(theme, sound, options), None)
+}
+
+/// Core's exit waits until its sound has played to its end, the end of an
+/// earlier one being no answer; it plays at the volume its line has; and that it
+/// was played is a line and a frame.
 #[test]
-fn a_synthesizer_is_given_its_own_settings() {
-    let rate = (SettingId::new("rate"), SettingValue::Number(40));
-    let read = ReadOnly(SpeechSettings {
-        synths: [(SynthId::new("espeak"), [rate.clone()].into())].into(),
-        ..SpeechSettings::default()
+fn an_exit_waits_for_its_sounds_end_which_plays_at_its_lines_volume() {
+    let folder = TempFolder::new("speech-exit-sound");
+    let wav = folder.join("played.wav");
+    let memory = memory();
+    let mut rig = Rig::start(memory.recorder, Some(wav.clone()));
+    let (_client, frames) = subscribed(&rig.pipe);
+    let earlier = exits_by_sound(480).event(Earcon::Exit, TRACE, &by());
+    let mut renderer = exits_by_sound(SOUND_FRAMES);
+    // Its own number, which the earlier one has not.
+    let _ = renderer.event(Earcon::Exit, TRACE, &by());
+    let exit = renderer.event(Earcon::Exit, TRACE, &by());
+    let (earlier, exit) = (earlier.sound.expect("one"), exit.sound.expect("one"));
+    let gain = f64::from(exit.cue().gain);
+    assert!(gain < 0.9, "it is quieter than its file: {gain}");
+    rig.speech.play(&earlier);
+    rig.speech.await_events();
+    rig.speech.play(&exit);
+    assert!(rig.speech.heard(crate::tests::instant() + BOUND));
+
+    let (closed, file) = channel();
+    let closed: verbatim_audio::SoundClosed = Box::new(move |ending| {
+        let _ = closed.send(ending.is_ok());
     });
-    assert_eq!(read.saved(&SynthId::new("espeak")), [rate]);
-    assert_eq!(read.saved(&SynthId::new("onecore")), []);
+    rig.speech.sound().stop(closed);
+    assert_eq!(file.recv_timeout(BOUND), Ok(true));
+    let mut read = hound::WavReader::open(&wav).expect("the file");
+    let channels = usize::from(read.spec().channels);
+    let played: Vec<f64> = match read.spec().sample_format {
+        hound::SampleFormat::Float => read
+            .samples::<f32>()
+            .map(|sample| f64::from(sample.expect("a sample")))
+            .collect(),
+        hound::SampleFormat::Int => read
+            .samples::<i16>()
+            .map(|sample| f64::from(sample.expect("a sample")) / 32_768.0)
+            .collect(),
+    };
+    let one: Vec<f64> = played.into_iter().step_by(channels).collect();
+    let sounded = one.iter().filter(|sample| **sample != 0.0).count();
+    assert!(sounded >= SOUND_FRAMES, "all of it was heard: {sounded}");
+    let expected = f64::from(LOUD) / 32_768.0 * gain;
+    let last = one.iter().rev().find(|sample| **sample != 0.0);
+    let last = *last.expect("a sound");
+    assert!((last - expected).abs() < 1e-3, "{last}, not {expected}");
+
+    for _ in 0..2 {
+        let frame = frames.recv_timeout(BOUND).expect("a frame");
+        assert!(
+            matches!(&frame, Frame::Sound { indication, .. } if indication == "exit"),
+            "{frame:?}"
+        );
+    }
+    let lines = lines(&memory);
+    let sounds: Vec<_> = lines
+        .iter()
+        .map(|(what, item)| (what.as_str(), item["indication"].as_str()))
+        .collect();
+    assert_eq!(sounds, [("sound", Some("exit")); 2]);
 }
 
-/// Each utterance's queueing, start, mark and end is written as a
-/// `speech` line while the process records, its time aside, as is a cut, and
-/// a sound played on its own.
+/// An event's sound that the mixer refuses is told as a fault, by the number its
+/// line has, and not as played, and is not waited for.
 #[test]
-fn an_utterances_progress_is_written_as_speech_lines() {
-    let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
-        pid: std::num::NonZeroU32::MIN,
-        generation: std::num::NonZeroU32::MIN,
-    })
-    .expect("a recorder");
-    let mut events = told();
-    events.lines = Carrier::of(memory.recorder);
-    let now = crate::tests::instant();
-    let next = UtteranceId(CORES.0 + 1);
-    events.utterance_queued(CORES, trace(1), "hello", now);
-    events.audio_started(CORES, trace(1), true, now);
-    events.mark_reached(CORES, trace(1), SpeechMark(3), now);
-    events.utterance_ended(CORES, trace(1), &UtteranceEnding::Completed, now);
-    events.utterance_ended(next, trace(1), &UtteranceEnding::Cancelled, now);
-    events.sound_played(Indication::of_earcon(Earcon::Start), now);
-    let written: Vec<(&str, serde_json::Value)> = memory
-        .written()
-        .expect("a log")
-        .into_iter()
-        .map(|(kind, content)| {
-            let mut content: serde_json::Value = serde_json::from_str(&content).expect("JSON");
-            content["item"]
-                .as_object_mut()
-                .expect("an item")
-                .remove("at")
-                .expect("a time");
-            (kind, content)
-        })
-        .collect();
+#[expect(
+    clippy::used_underscore_binding,
+    reason = "the mixer is stopped under speech, as nothing else does"
+)]
+fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
+    let memory = memory();
+    let mut rig = Rig::start(memory.recorder, None);
+    let stopped = MixerBuilder::silent().start().expect("a mixer");
+    drop(std::mem::replace(&mut rig.speech._mixer, stopped));
+    let sound = exits_by_sound(480).event(Earcon::Exit, TRACE, &by()).sound;
+    let sound = sound.expect("a sound");
+    // Told of its end, though it is not waited for.
+    let (told, ended) = channel();
+    let quitting = rig.speech.posts.send(ForSpeech::quitting(told));
+    quitting.expect("posted");
+    rig.speech.leaving = Some(Leaving {
+        ended: channel().1,
+        awaited: BTreeSet::new(),
+    });
+    rig.speech.play(&sound);
+    assert!(
+        rig.speech.heard(crate::tests::instant()),
+        "it is not waited for"
+    );
+    assert_eq!(ended.recv_timeout(BOUND), Ok(sound.id()));
+    let fault = json!({"SoundUnplayed": {
+        "utterance": sound.id(),
+        "indication": "exit",
+        "why": "audio stream error: the mixer has stopped",
+    }});
+    assert_eq!(lines(&memory), [("fault".to_owned(), fault)]);
+}
+
+/// An event's words are waited for until they have been heard.
+#[test]
+fn an_exit_waits_for_its_words_end() {
+    let memory = memory();
+    let mut rig = Rig::start(memory.recorder, None);
+    rig.apply(&["espeak"]);
+    let words = Renderer::builtin().event(Earcon::Exit, TRACE, &by()).words;
+    let words = words.expect("the exit's words");
+    rig.speech.await_events();
+    rig.speech.hand(
+        ToSpeech::Say(Box::new(Say {
+            handed: words,
+            measured: None,
+        })),
+        &by(),
+    );
+    assert!(rig.speech.heard(crate::tests::instant() + BOUND));
+    let lines = lines(&memory);
+    let last = lines.last().map(|(what, _)| what.as_str());
+    assert_eq!(last, Some("end"), "{lines:?}");
+}
+
+/// Everything told of the plane, in order, as its `Debug` text.
+#[derive(Default)]
+struct Noted(Mutex<Vec<String>>);
+
+impl Noted {
+    fn note(&self, what: String) {
+        self.0.lock().expect("unpoisoned").push(what);
+    }
+}
+
+impl Told for Noted {
+    fn core(&self, told: verbatim_speech::reducer::ToCore) {
+        self.note(format!("core {told:?}"));
+    }
+    fn hosts(&self, asked: ToHosts) {
+        self.note(format!("hosts {asked:?}"));
+    }
+    fn broadcast(&self, broadcast: Broadcast) {
+        self.note(format!("{:?}", broadcast.frame()));
+    }
+    fn latency(&self, _: LatencyRecord) {
+        self.note("latency".to_owned());
+    }
+    fn synthesizer(&self, id: String) {
+        self.note(format!("synthesizer {id}"));
+    }
+}
+
+/// Each start, mark and ending of an utterance, a sound and each fault is
+/// written as a `speech` line while the process records.
+#[test]
+fn what_speech_tells_is_written_as_speech_lines() {
+    let memory = memory();
+    let lines = Lines(Carrier::of(memory.recorder));
+    let told = Noted::default();
+    let (trace, at) = (trace(1), Time(5));
+    let utterance = CORES;
+    lines.plane(
+        ToPlane::Started {
+            utterance,
+            trace,
+            at,
+        },
+        &told,
+    );
+    let mark = verbatim_speech::reducer::ToCore::Mark {
+        utterance: CallerUtteranceId::FIRST,
+        mark: SpeechMark(3),
+        reached: at,
+    };
+    lines.core(mark, &told);
+    for ending in [
+        UtteranceEnding::Completed,
+        UtteranceEnding::Cancelled,
+        UtteranceEnding::Failed("why".to_owned()),
+    ] {
+        lines.plane(
+            ToPlane::Ended {
+                utterance,
+                trace,
+                ending,
+                at,
+            },
+            &told,
+        );
+    }
+    lines.sound("start", clock::ToldAt::now(), &told);
+    lines.unplayed(utterance, "exit", "why".to_owned());
+    lines.plane(
+        ToPlane::Unstarted(Unstarted {
+            synthesizer: SynthId::new("espeak"),
+            step: "launch".to_owned(),
+            why: "why".to_owned(),
+        }),
+        &told,
+    );
+    lines.plane(
+        ToPlane::SettingRefused {
+            synthesizer: SynthId::new("espeak"),
+            setting: SettingId::new("rate"),
+            why: "why".to_owned(),
+        },
+        &told,
+    );
+    let mut written = self::lines(&memory);
+    // The one stamped as it is told.
+    let sounded = &mut written[5].1["at"];
+    assert!(sounded.as_u64().is_some_and(|at| at > 0), "{sounded}");
+    *sounded = json!(0);
+    let expected = [
+        ("start", json!({"utterance": 1, "at": 5})),
+        ("mark", json!({"utterance": 1, "mark": 3, "at": 5})),
+        (
+            "end",
+            json!({"utterance": 1, "ending": "Completed", "at": 5}),
+        ),
+        (
+            "cut",
+            json!({"utterance": 1, "ending": "Cancelled", "at": 5}),
+        ),
+        (
+            "failed",
+            json!({"utterance": 1, "ending": {"Failed": "why"}, "at": 5}),
+        ),
+        ("sound", json!({"indication": "start", "at": 0})),
+        (
+            "fault",
+            json!({"SoundUnplayed": {"utterance": 1, "indication": "exit", "why": "why"}}),
+        ),
+        (
+            "fault",
+            json!({"Unstarted": {"synth": "espeak", "step": "launch", "why": "why"}}),
+        ),
+        (
+            "fault",
+            json!({"SettingRefused": {"synth": "espeak", "setting": "rate", "why": "why"}}),
+        ),
+    ];
     assert_eq!(
         written,
-        [
-            (
-                "speech",
-                serde_json::json!({"what": "queued", "item": {"utterance": 1, "text": "hello"}})
-            ),
-            (
-                "speech",
-                serde_json::json!({"what": "start", "item": {"utterance": 1, "clocked": true}})
-            ),
-            (
-                "speech",
-                serde_json::json!({"what": "mark", "item": {"utterance": 1, "mark": 3}})
-            ),
-            (
-                "speech",
-                serde_json::json!({"what": "end", "item": {"utterance": 1, "ending": "Completed"}})
-            ),
-            (
-                "speech",
-                serde_json::json!({"what": "cut", "item": {"utterance": 2, "ending": "Cancelled"}})
-            ),
-            (
-                "speech",
-                serde_json::json!({"what": "sound", "item": {"indication": "start"}})
-            ),
-        ]
+        expected.map(|(what, item)| (what.to_owned(), item))
     );
+    let told = told.0.into_inner().expect("unpoisoned");
+    let kinds = told
+        .iter()
+        .map(|told| told.split([' ', '{']).next().unwrap());
+    let kinds: Vec<_> = kinds.collect();
+    let ends = ["SpeechEnded"; 3];
+    assert_eq!(kinds[..2], ["SpeechStarted", "core"]);
+    assert_eq!(kinds[2..5], ends);
+    assert_eq!(kinds[5..], ["Sound"]);
+}
+
+/// What speech's thread tells reaches Core's inbox as the item Core's reducer
+/// takes, in order, and what it asks of a host Core's thread.
+#[test]
+fn what_speech_tells_core_is_an_item_of_its_inbox() {
+    use verbatim_speech::reducer::ToCore as ToldCore;
+    let mut rig = Rig::start(unrecorded(), None);
+    let running = RunningSynth {
+        synthesizer: SynthId::new("espeak"),
+        settings: Vec::new(),
+        values: Vec::new(),
+    };
+    let utterance = CallerUtteranceId::FIRST;
+    let told = &rig.speech.told;
+    told.core(ToldCore::Mark {
+        utterance,
+        mark: SpeechMark(3),
+        reached: Time(5),
+    });
+    told.core(ToldCore::Ended(utterance));
+    told.core(ToldCore::SpeechApplied {
+        request: request(1),
+        running,
+    });
+    told.core(ToldCore::NoSpeech(Vec::new()));
+    told.hosts(ToHosts::ClosePipe(HostNumber(7)));
+    let mut items = Vec::new();
+    for _ in 0..5 {
+        items.push(match rig.next() {
+            ToCore::Item(item) => format!("{:?}", item.item()),
+            ToCore::Host(item) => format!("{item:?}"),
+            other @ (ToCore::Arrived(_) | ToCore::IoFailed(_) | ToCore::PlaneFailed(_)) => {
+                panic!("{other:?}")
+            }
+        });
+    }
+    let expected = [
+        "Spoke(Mark { utterance: UtteranceId(1), mark: SpeechMark(3), reached: Time(5) })",
+        "Spoke(Ended { utterance: UtteranceId(1) })",
+        "SpeechApplied { request: RequestNumber(1), running: RunningSynth { synthesizer: SynthId(\"espeak\"), settings: [], values: [] } }",
+        "NoSpeech([])",
+        "HostItem(Asked(ClosePipe(HostNumber(7))))",
+    ];
+    assert_eq!(items, expected);
 }

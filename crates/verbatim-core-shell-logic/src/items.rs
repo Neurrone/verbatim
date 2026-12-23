@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving};
+use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving, SpeechProgress};
 use verbatim_input::FromHook;
 use verbatim_model::Message;
 use verbatim_protocol::peer::PeerGeneration;
@@ -87,14 +87,8 @@ fn item_taken<O: Outside, D: Steps>(
             effects::end_child(outside, generation, EndWhy::Unwanted, by);
             Vec::new()
         }
-        Item::Spoke(progress) => {
-            let last = recording::spoken(outside, &progress);
-            let mut inputs = vec![Input::SpeechProgress(progress)];
-            if last {
-                inputs.extend(quit(outside, Leaving::Quit, by));
-            }
-            inputs
-        }
+        Item::Spoke(progress) => spoke(outside, progress, by),
+        Item::Unsaid(utterance) => spoke(outside, SpeechProgress::Ended { utterance }, by),
         Item::SpeechApplied { request, running } => {
             vec![Input::SpeechApplied { request, running }]
         }
@@ -246,3 +240,13 @@ fn controlled<O: Outside, D: Steps>(
 
 #[cfg(test)]
 pub(crate) mod tests;
+
+/// Takes what speech reached, and quits behind the last words of a quit.
+fn spoke<O: Outside>(outside: &mut O, progress: SpeechProgress, by: &impl Sends) -> Vec<Input> {
+    let last = recording::spoken(outside, &progress);
+    let mut inputs = vec![Input::SpeechProgress(progress)];
+    if last {
+        inputs.extend(quit(outside, Leaving::Quit, by));
+    }
+    inputs
+}

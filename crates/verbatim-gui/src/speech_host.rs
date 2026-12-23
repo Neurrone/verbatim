@@ -6,9 +6,16 @@
 //! opened by nothing until Core can change a speech setting while it runs.
 
 use verbatim_log::{self as log, Category};
-use verbatim_speech::{
-    SettingDescriptor, SettingId, SettingValue, SynthChoice, SynthError, SynthId,
-};
+use verbatim_speech::{SettingDescriptor, SettingId, SettingValue, SynthError, SynthId};
+
+/// One entry in the synthesizer list: id plus display name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SynthChoice {
+    /// Stable identifier.
+    pub id: SynthId,
+    /// Human-readable name shown in the Select Synthesizer dialog.
+    pub display_name: String,
+}
 
 /// Takes the outcome of [`SpeechSettingsHost::switch_synthesizer`]: a
 /// responder, so that a path that drops the request still answers it, as

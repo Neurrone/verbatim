@@ -130,7 +130,7 @@ sits beside the speech it measures; and when playback stopped first, or
 the clock could not be read, when the utterance ends.
 For example:
 
-`12.3 ms for "Voice combo box English (Great Britain) collapsed Alt+v": 9.5 ms to speech and 2.8 ms to sound, not counting 0.4 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: synthesis 0.6, leading silence 0.1, mixer and device 2.0.`
+`12.3 ms for "Voice combo box English (Great Britain) collapsed Alt+v": 9.5 ms to speech and 2.8 ms to sound, not counting 0.4 ms waiting behind earlier speech. Event: hook to Core 0.1, waiting in Core's queue 0.0, to the readers 0.3 (1 asks), reads 8.6 (36 calls), back from the readers 0.2, reducer 0.1, to speech 0.2. Speech: to the synthesizer host 0.1, the host's first chunk 0.4, back from the synthesizer host 0.1, leading silence 0.1, mixer and device 2.0.`
 
 The total is everything from the key or the reader's observing the event
 to the audio engine taking the first sample, except time spent waiting
@@ -157,17 +157,16 @@ milliseconds:
   into applications they took.
 - Asks never answered, blocking work, sleeping, running other jobs: the
   job's other waits.
-- Reducer, to speech: the saying job's own work, and the hand-off to the
-  speech manager.
-- Synthesis: from synthesis starting to the synthesizer's first audio,
-  for a synthesizer in Verbatim's own process. A synthesizer host's is
-  split in four: synthesizer request (the driver asked to speak until its
-  request's write begins), to the synthesizer host (from that write until
-  the host has read the request), the host's first chunk (the host's
-  synthesizer to its first audio), and back from the synthesizer host
-  (from the host beginning to write that audio until the synth thread,
-  which reads the host's pipe itself, handles it).
-- Leading silence: the leading silence the trimmer dropped.
+- Reducer, to speech: the saying job's own work, and the hand-off to
+  speech's thread.
+- To the synthesizer host: from speech's thread asking the host to speak
+  until the host has read the request. Then the host's first chunk: the
+  host's synthesizer to its first audio. Then back from the synthesizer
+  host: from the host beginning to write that audio until speech's thread,
+  which reads the host's pipe itself, takes it.
+- Synthesis: in place of those three, from asking to the first audio, when
+  the host gave no times of its own.
+- Leading silence: the silence before the first sound, which is not played.
 - Mixer and device: until the audio engine took the first sample.
 - Device clock: from the engine taking the first sample until the
   device's own clock passed it, read from the audio device's clock; only
@@ -176,7 +175,9 @@ milliseconds:
 Once a key has been pressed, the line ends with one more sentence: "From
 the last key to speech 3.4.", the time from the hook seeing the last key
 that Core had taken when it said the utterance to the speech queued. A key
-still on its way to Core then is not counted. It is measured whatever trace the speech came
+still on its way to Core then is not counted. Every press Core takes counts,
+a modifier alone and a repeat of a held key among them; a release, and a
+key Verbatim sends itself, do not. It is measured whatever trace the speech came
 on, so it compares two builds that start an announcement's line at
 different points, such as one that speaks a key's answer from the read
 the program's own event caused and one that speaks it for the key. It

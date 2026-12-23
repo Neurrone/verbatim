@@ -44,7 +44,7 @@ pub enum Route {
     /// A program whose exit Core has watched for, which no line takes: the exit is
     /// an item of Core's inbox.
     CoreWatches,
-    /// What Core, the hook and the audio pass give the speech queue.
+    /// What Core, the hook and the audio pass give speech.
     ToSpeech,
     /// An event Core reports, with the sound played for it, which no line takes.
     CoreSound,

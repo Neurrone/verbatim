@@ -291,14 +291,3 @@ fn a_wake_for_another_ports_file_is_refused() {
     }
     empty(&mut queue);
 }
-
-#[test]
-fn a_wait_for_items_alone_passes_over_a_files_completion() {
-    let (poster, mut queue) = port_queue::<u32>().expect("a queue");
-    let (mut reader, mut writer) = reader(&mut queue);
-    waits(&reader.read_on(&queue));
-    writer.write_all(&framed(b"frame")).expect("written");
-    poster.send(1).expect("posted");
-    assert_eq!(queue.recv(), Some(1));
-    assert_eq!(queue.try_recv(), None);
-}

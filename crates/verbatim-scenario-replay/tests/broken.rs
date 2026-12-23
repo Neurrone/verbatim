@@ -141,7 +141,7 @@ fn a_cut_utterance_whose_end_is_not_told_is_noticed() {
     let name = "focus/scenarios/dialog_in_notepad";
     let cut = utterance(&recording(name), "Encoding:");
     let ended = |utterance| format!(r#"{{"Spoke":{{"Ended":{{"utterance":{utterance}}}}}}}"#);
-    noticed(name, r#"replayed {"Drop":"#, |_, _, text| {
+    noticed(name, r#"replayed {"DropStaleSpeech":"#, |_, _, text| {
         instead(text, &ended(cut), &ended(u64::MAX))
     });
 }

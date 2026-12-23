@@ -189,15 +189,12 @@ fn the_recordings_announcement_is_said_after_the_first_focus_cancel_and_before_i
 /// nothing is cut for it.
 #[test]
 fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
-    let mut rig = Rig::pooled();
+    let mut rig = unanswered();
     rig.reducer
         .announce_recording(verbatim_model::Message::RecordingEnabled);
     rig.listening();
-    rig.step(Input::SpeechProgress(crate::SpeechProgress::FellBack {
-        chosen: SynthId::new("espeak"),
-        used: SynthId::new("onecore"),
-    }))
-    .nothing();
+    rig.step(super::effects::runs(fixtures::request(1), ids::ESPEAK))
+        .nothing();
     let did = rig.step(Input::Hooked);
     assert_eq!(did, [READS]);
     let did = answered(&mut rig, program("RAIL_WINDOW"));
@@ -212,7 +209,7 @@ fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
             "ready",
             "stop all speech",
             "say RecordingEnabled",
-            "say SynthesizerNotStarted { chosen: SynthId(\"espeak\"), used: SynthId(\"onecore\") }",
+            FELL_BACK,
             "say c20"
         ]
     );

@@ -175,10 +175,6 @@ impl SynthDriver for Scripted {
         }
     }
 
-    fn places_marks(&self) -> bool {
-        true
-    }
-
     fn speak(
         &mut self,
         sequence: &SpeechSequence,

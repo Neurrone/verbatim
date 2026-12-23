@@ -79,7 +79,6 @@ impl Reducing {
         if let Some(said) = announcement {
             reducer.announce_recording(said);
         }
-        reducer.speech_already_started();
         Ok(reducer)
     }
 }
@@ -306,12 +305,10 @@ mod tests {
     }
 
     /// The reducer Core starts with asks for the synthesizers of the settings
-    /// it was handed, and takes speech as started, so that its readiness
-    /// waits for no answer that today's pipeline never gives.
+    /// it was handed.
     #[test]
     fn cores_reducer_asks_by_the_settings_it_was_handed() {
-        use verbatim_core_rewrite::{Decision, Effect, Input, Integrity};
-        use verbatim_model::synth::RunningSynth;
+        use verbatim_core_rewrite::{Effect, Input, Integrity};
         use verbatim_protocol::peer::{ProcessRun, Time};
         let speech = SpeechSettings {
             chosen: Some(SynthId::new("onecore")),
@@ -333,28 +330,11 @@ mod tests {
             crate::serve::tests::started(|mut turn| reducing.reducer(&mut turn, generation));
         let now = Time(u64::MAX / 2);
         let effects = reducer.step(Input::Time, now);
-        let Some(Effect::ApplySpeech {
-            request,
-            synthesizers,
-        }) = effects.first()
-        else {
+        let Some(Effect::ApplySpeech { synthesizers, .. }) = effects.first() else {
             panic!("{effects:?}");
         };
         let asked = synthesizers.iter().map(|one| one.synthesizer.0.as_str());
         assert_eq!(asked.collect::<Vec<_>>(), ["onecore", "espeak"]);
-        let answer = Input::SpeechApplied {
-            request: *request,
-            running: RunningSynth {
-                synthesizer: SynthId::new("espeak"),
-                settings: Vec::new(),
-                values: Vec::new(),
-            },
-        };
-        let effects = reducer.step(answer, now);
-        assert!(
-            matches!(effects.first(), Some(Effect::Log(None, Decision::Late(late))) if late == request),
-            "{effects:?}"
-        );
     }
 
     /// Each value of a synthesizer's section is taken as its kind, whether

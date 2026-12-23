@@ -19,11 +19,8 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
 use verbatim_speech::hosting::ToHost;
-use verbatim_speech::reducer::OutputGeneration;
-use verbatim_speech::reducer::Say;
-use verbatim_speech::{
-    ActiveTheme, CoreCommand, IndexMark, Renderer, SpeechFault, SpeechItem, SpeechSequence,
-};
+use verbatim_speech::reducer::{OutputGeneration, Say, ToSpeech};
+use verbatim_speech::{ActiveTheme, IndexMark, Renderer, SpeechFault, SpeechItem, SpeechSequence};
 use verbatim_windows_calls::api::route::Route;
 
 use crate::judge::Judge;
@@ -90,12 +87,10 @@ fn log_lacking(steps: &[Step], count: usize) -> Vec<String> {
                 ];
                 let id = UtteranceId(id).caller().unwrap();
                 let handed = renderer.say(id, segments, (KeySeq::new(1), trace));
-                let content = CoreCommand::speak(Say {
+                let content = ToSpeech::Say(Box::new(Say {
                     handed,
                     measured: None,
-                })
-                .content()
-                .unwrap();
+                }));
                 let _ = memory.recorder.send(Route::ToSpeech, content);
             }
             Given(id, place) => {
@@ -189,12 +184,13 @@ fn a_command_or_an_end_that_is_not_of_what_core_said_is_noticed() {
     }
 }
 
-/// An event's sound that its line reports is played at once, or a fault says that
-/// it was not; a log that ends at the line says nothing of it.
+/// An event's sound that its line reports is played at once, or a fault says,
+/// sooner or later, that it was not; a log that ends at the line says nothing of it.
 #[test]
 fn a_sound_reported_and_not_played_is_noticed() {
-    let sound: [&[Step]; 3] = [
+    let sound: [&[Step]; 4] = [
         &[Started, Played("start"), Started, Unplayed(1), Said(1)],
+        &[Started, Said(1), Unplayed(0)],
         &[Said(1), Started],
         &[Started, Played("start"), Was("cut", 1)],
     ];

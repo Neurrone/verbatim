@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use verbatim_model::objects::MsaaIds;
-use verbatim_model::synth::{SpeechSettings, SynthId};
+use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{KeySeq, SpeechMark, UtteranceId};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
@@ -342,15 +342,14 @@ fn a_listeners_registration_out() {
 #[test]
 fn the_messages_owed_and_core_ready() {
     let owed = || {
-        let mut rig = Rig::pooled();
+        let mut rig = Rig::starting_pooled(SpeechSettings::default());
+        rig.synthesizer = crate::tests::rig::Synthesizer::Awaited;
+        let mut rig = rig.pool_up("apply speech espeak, onecore");
         rig.reducer
             .announce_recording(verbatim_model::Message::RecordingVideoEnabled);
         rig.listening();
-        rig.step(Input::SpeechProgress(SpeechProgress::FellBack {
-            chosen: SynthId::new("espeak"),
-            used: SynthId::new("onecore"),
-        }))
-        .nothing();
+        rig.step(crate::tests::effects::runs(fixtures::request(1), "onecore"))
+            .nothing();
         rig
     };
     let both = [

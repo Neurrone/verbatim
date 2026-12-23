@@ -128,7 +128,10 @@ fn a_read_past_cores_last_line_is_a_note() {
         let (mut core, judge) = running_to(went_on, |recorder| {
             taken(recorder, serde_json::json!({ "Exited": 1 }));
             if ahead {
-                drop(recorder.send(Route::ToSpeech, serde_json::json!({ "Drop": [1] })));
+                drop(recorder.send(
+                    Route::ToSpeech,
+                    serde_json::json!({ "DropStaleSpeech": [1] }),
+                ));
             }
         });
         core.shell.close(GENERATION, &by()).unwrap();
@@ -384,10 +387,15 @@ fn watches(recorder: &'static Recorder, run: ProcessRun) {
     let _ = recorder.send(Route::CoreWatches, act);
 }
 
-/// Writes the sound that Core's first step plays, and the listener's launch.
+/// Writes what Core's first step does: it asks speech for a synthesizer, reports
+/// its start and launches the listener.
 fn starts(recorder: &'static Recorder) {
     use verbatim_core_rewrite::ChildKind;
     use verbatim_recording::recorder::{Carrier, carrier};
+    let synths =
+        ["espeak", "onecore"].map(|id| serde_json::json!({"synthesizer": id, "settings": []}));
+    let asked = serde_json::json!({"ApplySpeech": {"request": 1, "synthesizers": synths}});
+    let _ = recorder.send(Route::ToSpeech, asked);
     let mut renderer = verbatim_speech::Renderer::builtin();
     let trace = "core-1:1".parse().unwrap();
     let start = renderer.event(
@@ -395,11 +403,12 @@ fn starts(recorder: &'static Recorder) {
         trace,
         &Carrier::<carrier::Start>::of(recorder),
     );
-    let words = verbatim_speech::CoreCommand::speak(verbatim_speech::reducer::Say {
+    let words = verbatim_speech::reducer::ToSpeech::Say(Box::new(verbatim_speech::reducer::Say {
         handed: start.words.unwrap(),
         measured: None,
-    });
-    let _ = recorder.send(Route::ToSpeech, words.content().unwrap());
+    }));
+    let words = serde_json::to_value(&words).unwrap();
+    let _ = recorder.send(Route::ToSpeech, words);
     launches(recorder, 2, ChildKind::Listener);
 }
 

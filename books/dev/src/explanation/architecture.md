@@ -80,9 +80,9 @@ one reducer, whose calls are its effects
    ([`verbatim-core-shell`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/lib.rs)).
    The speech reducer runs on its own thread in Core's process, with no shared
    locks, and owns the speech settings and the one current utterance, with its own audio thread for the mixer (D17).
-   Until the speech reducer is built, Core's process runs the speech
-   pipeline of `verbatim-speech`, Core's thread posting to it
-   ([`verbatim-core-shell`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/speech.rs)).
+   Core's thread, the keyboard hook, the audio thread and the synthesizers'
+   hosts all reach it by one port
+   ([`reducing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-shell/src/speech/reducing.rs)).
 3. **The focus listener**, one for the desktop (D13): it holds every
    desktop-wide registration and hook from its start, tells Core of each
    event, watches the exit of each program Core tells it to, and reads a

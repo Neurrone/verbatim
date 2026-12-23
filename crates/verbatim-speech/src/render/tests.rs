@@ -16,8 +16,7 @@ use verbatim_windows_calls::start::FileRead;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::*;
-use crate::CoreCommand;
-use crate::reducer::Say;
+use crate::reducer::{Say, ToSpeech};
 
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
@@ -74,12 +73,11 @@ fn said(renderer: &Renderer) -> (String, serde_json::Value) {
     ];
     let handed = renderer.say(CallerUtteranceId::FIRST, segments, (KeySeq::new(3), TRACE));
     let text = handed.sequence.text();
-    let line = CoreCommand::speak(Say {
+    let said = ToSpeech::Say(Box::new(Say {
         handed,
         measured: None,
-    })
-    .content()
-    .expect("plain data");
+    }));
+    let line = serde_json::to_value(said).expect("plain data");
     (text, line)
 }
 
@@ -100,13 +98,13 @@ fn a_renderer_speaks_the_folders_language_and_theme() {
     let bytes = fs::read(&file).expect("the sound");
     let id = SoundId::File(verbatim_recording::recorder::hash_of(&bytes));
     assert_eq!(
-        line.pointer("/Speak/sequence/items/1/Sound"),
+        line.pointer("/Say/sequence/items/1/Sound"),
         Some(&serde_json::json!({
             "indication": "spelling-error", "sound": id, "gain": 1.0
         }))
     );
     assert_eq!(
-        line.pointer("/Speak/utterance/segments/1/content"),
+        line.pointer("/Say/utterance/segments/1/content"),
         Some(&serde_json::json!({"Role": "List"}))
     );
 }
@@ -241,22 +239,22 @@ fn an_utterances_line_holds_what_it_is_measured_from() {
         let segments = vec![UtteranceSegment::text("words")];
         let said = (KeySeq::new(3), TRACE);
         let handed = Renderer::builtin().say(CallerUtteranceId::FIRST, segments, said);
-        let said = CoreCommand::speak(Say { handed, measured });
-        said.content().expect("plain data")
+        let said = ToSpeech::Say(Box::new(Say { handed, measured }));
+        serde_json::to_value(said).expect("plain data")
     };
     let of_key = line(Some(Measured { path, last_key }));
     let at = |line: &serde_json::Value, pointer| line.pointer(pointer).cloned();
-    assert_eq!(at(&of_key, "/Speak/sequence/utterance"), Some(1.into()));
+    assert_eq!(at(&of_key, "/Say/sequence/utterance"), Some(1.into()));
     assert_eq!(
-        at(&of_key, "/Speak/measured/last_key/Pressed"),
+        at(&of_key, "/Say/measured/last_key/Pressed"),
         Some(1_200.into())
     );
     assert_eq!(
-        at(&of_key, "/Speak/measured/path"),
+        at(&of_key, "/Say/measured/path"),
         Some(serde_json::to_value(path).expect("plain data"))
     );
     assert_eq!(
-        at(&line(None), "/Speak/measured"),
+        at(&line(None), "/Say/measured"),
         Some(serde_json::Value::Null)
     );
 }

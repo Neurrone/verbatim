@@ -377,8 +377,8 @@ fn spoken(case: Case) -> Record {
     Record::read(&bytes)
 }
 
-fn a_process_has_one_driver_which_places_marks_and_changes_pitch() {
-    let synth = new_driver();
+fn a_process_has_one_driver() {
+    let _synth = new_driver();
     assert_eq!(
         EspeakSynth::new().err(),
         Some(SynthError::Unavailable(
@@ -386,11 +386,6 @@ fn a_process_has_one_driver_which_places_marks_and_changes_pitch() {
         )),
         "eSpeak NG keeps global state, so a process has one driver"
     );
-    assert!(
-        synth.places_marks(),
-        "eSpeak NG reports where each mark falls in its audio"
-    );
-    assert!(synth.changes_pitch());
 }
 
 fn an_unknown_voice_is_refused_and_the_voice_kept() {
@@ -567,10 +562,7 @@ fn main() -> std::process::ExitCode {
             "a_control_a_and_v_switch_no_voice",
             a_control_a_and_v_switch_no_voice,
         ),
-        (
-            "a_process_has_one_driver_which_places_marks_and_changes_pitch",
-            a_process_has_one_driver_which_places_marks_and_changes_pitch,
-        ),
+        ("a_process_has_one_driver", a_process_has_one_driver),
         (
             "an_unknown_voice_is_refused_and_the_voice_kept",
             an_unknown_voice_is_refused_and_the_voice_kept,

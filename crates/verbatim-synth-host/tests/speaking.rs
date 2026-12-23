@@ -23,8 +23,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, MIX, Mixer, MixerBuilder, PcmFormat, PlaybackEvent, PlaybackListener,
-    SilentDevice, SilentWake,
+    AudioDevice, AudioError, AudioTap, MIX, Mixer, MixerBuilder, PcmFormat, PlaybackEvent,
+    PlaybackListener, SilentDevice, SilentWake,
 };
 use verbatim_control::plane::Broadcast;
 use verbatim_control::protocol::LatencyRecord;
@@ -120,10 +120,6 @@ impl SynthDriver for Scripted {
         Err(SynthError::Setting(format!("no setting {id}")))
     }
 
-    fn places_marks(&self) -> bool {
-        true
-    }
-
     fn speak(
         &mut self,
         sequence: &SpeechSequence,
@@ -178,7 +174,7 @@ fn stand_in(args: &[String]) -> ExitCode {
     })
 }
 
-/// A device that opens only while `there`.
+/// A device that opens, and plays on, only while `there`.
 struct Unplugged {
     device: SilentDevice,
     there: Arc<AtomicBool>,
@@ -194,7 +190,11 @@ impl AudioDevice for Unplugged {
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
-        self.device.queued_frames()
+        if self.there.load(Ordering::SeqCst) {
+            self.device.queued_frames()
+        } else {
+            Err(AudioError::Device("the device left".to_owned()))
+        }
     }
 
     fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
@@ -211,6 +211,32 @@ impl AudioDevice for Unplugged {
 
     fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
         self.device.wait(timeout)
+    }
+}
+
+/// A mixer on a device that is there while the flag beside it says so.
+fn unplugged(is_there: bool) -> (MixerBuilder, Arc<AtomicBool>) {
+    let there = Arc::new(AtomicBool::new(is_there));
+    let (wake, at) = (SilentWake::default(), Arc::clone(&there));
+    let mixer = MixerBuilder::new(Box::new(wake.clone()), MIX, move || {
+        Box::new(Unplugged {
+            device: SilentDevice::waking(wake),
+            there: at,
+        })
+    });
+    (mixer, there)
+}
+
+/// Tells how many frames that sound each piece of what plays has.
+struct Sounding(Sender<u32>);
+
+impl AudioTap for Sounding {
+    fn played(&mut self, samples: &[f32]) {
+        let channels = usize::from(MIX.channels.get());
+        let frames = samples.chunks(channels);
+        let sound = frames.filter(|frame| frame.iter().any(|sample| *sample != 0.0));
+        let sound = u32::try_from(sound.count()).expect("a few frames");
+        let _ = self.0.send(sound);
     }
 }
 
@@ -257,9 +283,15 @@ impl Told for Teller {
     fn broadcast(&self, broadcast: Broadcast) {
         let shown = format!("{broadcast:?}");
         for id in (1..=9).map(UtteranceId) {
-            for ending in [UtteranceEnding::Completed, UtteranceEnding::Cancelled] {
-                let ended = Broadcast::speech_ended(id, ending.clone());
-                if shown == format!("{ended:?}") {
+            for ending in [
+                UtteranceEnding::Completed,
+                UtteranceEnding::Cancelled,
+                UtteranceEnding::Failed(String::new()),
+            ] {
+                let ended = format!("{:?}", Broadcast::speech_ended(id, ending.clone()));
+                // Whatever why one failed for.
+                let ended = ended.split_inclusive("Failed").next().unwrap_or_default();
+                if shown.starts_with(ended) {
                     let _ = self.heard.send(Heard::How(id, ending));
                 }
             }
@@ -413,6 +445,15 @@ fn espeak_ngs_host_speaks_what_is_said_to_its_end() {
     assert_eq!(rig.count(&Heard::Started(UtteranceId(1))), 1);
 }
 
+fn onecores_host_speaks_what_is_said_to_its_end() {
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
+    let mut rig = Rig::with(exe, MixerBuilder::silent(), None);
+    rig.apply(&["onecore"]);
+    rig.say(1, "one two", 1);
+    rig.completed(1);
+    assert_eq!(rig.count(&Heard::Started(UtteranceId(1))), 1);
+}
+
 /// The first dies as it starts and the second hangs: the third speaks what
 /// waited.
 fn a_host_that_dies_or_hangs_as_it_starts_is_given_up_for_the_next() {
@@ -514,14 +555,7 @@ fn an_answer_that_waits_is_taken_before_its_host_is_judged_hung() {
 }
 
 fn speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard() {
-    let there = Arc::new(AtomicBool::new(false));
-    let (wake, at) = (SilentWake::default(), Arc::clone(&there));
-    let mixer = MixerBuilder::new(Box::new(wake.clone()), MIX, move || {
-        Box::new(Unplugged {
-            device: SilentDevice::waking(wake),
-            there: at,
-        })
-    });
+    let (mixer, there) = unplugged(false);
     let test = std::env::current_exe().expect("the test's own path");
     let mut rig = Rig::with(test, mixer, None);
     rig.apply(&[&synth("good")]);
@@ -534,6 +568,57 @@ fn speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard() {
     there.store(true, Ordering::SeqCst);
     rig.say(3, "heard", 1);
     rig.completed(3);
+}
+
+/// The device leaves in the midst of a long text and cannot be opened again: what
+/// was handed to it and what waited behind end, unheard, and what is said once
+/// there is a device again is heard, by the same host.
+fn a_device_lost_in_mid_speech_ends_what_it_had_and_the_next_is_heard() {
+    let (mixer, there) = unplugged(true);
+    let test = std::env::current_exe().expect("the test's own path");
+    let mut rig = Rig::with(test, mixer, None);
+    rig.apply(&[&synth("good")]);
+    rig.say(1, &"word ".repeat(190), 1);
+    rig.say(2, "behind", 1);
+    rig.until(&Heard::Started(UtteranceId(1)));
+    there.store(false, Ordering::SeqCst);
+    rig.until(&Heard::Ended(UtteranceId(1)));
+    let failed = Heard::How(UtteranceId(1), UtteranceEnding::Failed(String::new()));
+    assert_eq!(rig.count(&failed), 1, "{:?}", rig.all);
+    rig.until(&Heard::Ended(UtteranceId(2)));
+    let heard = Heard::How(UtteranceId(2), UtteranceEnding::Completed);
+    assert_eq!(rig.count(&heard), 0, "{:?}", rig.all);
+    there.store(true, Ordering::SeqCst);
+    rig.say(3, "heard", 1);
+    rig.completed(3);
+    assert_eq!(rig.count(&Heard::Launch), 1);
+}
+
+/// A key posted as the hook posts it silences nineteen seconds of speech, and what
+/// is said for it is heard next.
+fn a_keys_cut_silences_what_plays() {
+    let (sounds, sounded) = channel();
+    let mut mixer = MixerBuilder::silent();
+    mixer.tap(Box::new(Sounding(sounds)));
+    let test = std::env::current_exe().expect("the test's own path");
+    let mut rig = Rig::with(test, mixer, None);
+    rig.apply(&[&synth("good")]);
+    rig.say(1, &"word ".repeat(190), 1);
+    rig.until(&Heard::Started(UtteranceId(1)));
+    let half = MIX.sample_rate.get() / 2;
+    // By then a second of speech is given to the mixer ahead.
+    let mut before = 0;
+    while before < half {
+        before += sounded.recv_timeout(BOUND).expect("speech goes on");
+    }
+    rig.post(ToSpeech::KeyPressed(KeySeq::new(2)));
+    rig.say(2, "next", 2);
+    rig.completed(2);
+    let cut = Heard::How(UtteranceId(1), UtteranceEnding::Cancelled);
+    assert_eq!(rig.count(&cut), 1, "{:?}", rig.all);
+    // A cut that reached the host alone would let that second be heard.
+    let after: u32 = sounded.try_iter().sum();
+    assert!(after < half, "{after} frames were heard after the key");
 }
 
 /// A thousand keys, as the hook posts them, while a host writes audio that no
@@ -603,6 +688,7 @@ fn main() -> ExitCode {
     }
     let trials = trials![
         espeak_ngs_host_speaks_what_is_said_to_its_end,
+        onecores_host_speaks_what_is_said_to_its_end,
         a_host_that_dies_or_hangs_as_it_starts_is_given_up_for_the_next,
         no_host_launched_is_no_speech,
         a_host_that_crashes_as_it_speaks_is_started_again,
@@ -610,6 +696,8 @@ fn main() -> ExitCode {
         a_host_that_hangs_as_it_speaks_is_ended_and_started_again,
         an_answer_that_waits_is_taken_before_its_host_is_judged_hung,
         speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard,
+        a_device_lost_in_mid_speech_ends_what_it_had_and_the_next_is_heard,
+        a_keys_cut_silences_what_plays,
         a_flood_of_keys_as_a_host_writes_ends_each_utterance_once,
         the_end_of_a_sound_is_told_to_who_waits_to_quit,
     ];

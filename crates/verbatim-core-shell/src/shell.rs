@@ -10,9 +10,9 @@
 //! child's `PipeWriter`.
 //!
 //! The keyboard hook's thread ([`crate::keys`]) puts each key Core takes
-//! something from in Core's ring, which wakes Core's port, and today's
-//! speech pipeline ([`crate::speech`]) carries out Core's speech effects
-//! and tells Core's inbox what speech reached.
+//! something from in Core's ring, which wakes Core's port, and speech's
+//! thread ([`crate::speech`]) carries out Core's speech effects, tells Core's
+//! inbox what speech reached, and asks it for the synthesizers' hosts.
 //!
 //! The control plane's thread (`verbatim_control::plane`) serves the
 //! control pipe, and posts each request it forwards to Core's inbox
@@ -410,7 +410,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
         loop {
             // Of what one wake brought, the stamp stays busy throughout.
             if let Some(next) = self.port.next_waiting() {
-                return Ok(Untaken::items([given(next)?]));
+                match self.given(next)? {
+                    Some(item) => return Ok(Untaken::items([item])),
+                    None => continue,
+                }
             }
             // The stamp covers the whole turn: 0 just before the wait, busy
             // as it returns (ADR 0010, "The guardian"). This is the one
@@ -419,7 +422,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
             let came = self.port.wait(due, || watched.idle());
             self.watched.stamp.busy();
             match came? {
-                Came::Item(item) => return Ok(Untaken::items([given(item)?])),
+                Came::Item(item) => {
+                    if let Some(item) = self.given(item)? {
+                        return Ok(Untaken::items([item]));
+                    }
+                }
                 Came::Due(due) | Came::Slept(due) => return Ok(Untaken::due(due.0)),
                 Came::Io(completion) => match self.devices.keys(&completion) {
                     // A wake whose posts an earlier drain took, or the hook's
@@ -437,19 +444,27 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
     }
 }
 
-/// The turn's item of what the inbox gave.
-///
-/// # Errors
-///
-/// The failed wait another thread of Core's posted.
-fn given(next: ToCore) -> std::io::Result<Stamped<Woken>> {
-    match next {
-        ToCore::Item(item) | ToCore::Arrived(Arrived::Ended(item)) => Ok(item.map(Woken::Item)),
-        ToCore::Arrived(Arrived::Message(generation, message)) => {
-            Ok(message.map(|message| Woken::Message(generation, message)))
-        }
-        ToCore::Arrived(Arrived::Undecoded(frame)) => Ok(frame.map(Woken::Undecoded)),
-        ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => Err(error),
+impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
+    /// The turn's item of what the inbox gave: none for what is asked of a
+    /// synthesizer host's process, which is done here, as a write's completion
+    /// is, since the reducer never sees it.
+    ///
+    /// # Errors
+    ///
+    /// The failed wait another thread of Core's posted.
+    fn given(&mut self, next: ToCore) -> std::io::Result<Option<Stamped<Woken>>> {
+        Ok(Some(match next {
+            ToCore::Item(item) | ToCore::Arrived(Arrived::Ended(item)) => item.map(Woken::Item),
+            ToCore::Arrived(Arrived::Message(generation, message)) => {
+                message.map(|message| Woken::Message(generation, message))
+            }
+            ToCore::Arrived(Arrived::Undecoded(frame)) => frame.map(Woken::Undecoded),
+            ToCore::Host(item) => {
+                self.devices.host(item);
+                return Ok(None);
+            }
+            ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => return Err(error),
+        }))
     }
 }
 

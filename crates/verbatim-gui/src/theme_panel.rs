@@ -48,7 +48,7 @@ use list::{Configured, ThemeList};
 
 /// What the Theme page needs from the rest of Verbatim: where themes live,
 /// the theme the configuration names, and the live effects of choosing
-/// one. The app implements it over its configuration and speech manager.
+/// one. The app implements it over its configuration and speech.
 pub trait ThemeHost: Send + Sync {
     /// The user's themes folder.
     fn themes_dir(&self) -> PathBuf;

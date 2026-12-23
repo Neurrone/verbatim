@@ -2,7 +2,6 @@
 //! the control plane, attached or left out.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{PassRecorder, SoundClosed};
@@ -11,19 +10,20 @@ use verbatim_gui::MenuHandle;
 use verbatim_input::FromHook;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyRecords, ViewPublisher};
 use verbatim_live::core_shell::door::guardian::StampReader;
-use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort, port_queue};
+use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort};
 use verbatim_log::{self as log, Category};
 use verbatim_model::HookForeground;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, Stamped, carrier};
 use verbatim_speech::EventSound;
+use verbatim_speech::reducer::ToSpeech;
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
 use super::to_core::{CoreInbox, Item, ToCore};
 use crate::harness::Keyboard;
 use crate::keys::{KeysStart, RING_KEYS};
-use crate::latency::Ledger;
 use crate::menu::{Gui, GuiEnding};
-use crate::speech::{Speech, SpeechEffect, SpeechStart};
+use crate::speech::children::HostItem;
+use crate::speech::{Speech, SpeechStart};
 
 /// Whether the events waited for were heard to its end by the exit's deadline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,7 +43,10 @@ pub trait Devices {
 
     /// Carries out one of Core's speech effects, in a turn, by which, as
     /// `by`, it writes the line of what it hands to speech.
-    fn speak(&mut self, effect: SpeechEffect, by: &impl Hands);
+    fn speak(&mut self, item: ToSpeech, by: &impl Hands);
+
+    /// Takes what is asked of a synthesizer host's process, or came of it.
+    fn host(&mut self, item: HostItem);
 
     /// What the hook told, when `completion` is its ring's wake; `None`
     /// for any other completion.
@@ -139,7 +142,7 @@ impl Menu {
 #[derive(Debug)]
 pub struct MenuEnding(Held<GuiEnding>);
 
-/// The keyboard hook and today's speech pipeline, started with Core's
+/// The keyboard hook and speech, started with Core's
 /// shell and held for the process's life.
 pub struct Attached {
     /// Where the keyboard hook's keys wait for Core's thread, each stamped
@@ -207,7 +210,7 @@ impl Attached {
     /// Starts speech, telling Core's inbox `core` what it reaches and
     /// reporting it to the control plane's `plane`, then installs the
     /// keyboard hook, whose ring wakes `port`, unless `keyboard` is
-    /// unhooked: speech first, so that the hook's first cut has a queue.
+    /// unhooked: speech first, so that the hook's first cut has a port.
     /// It holds `menu`, the GUI's handle, and the hook's view's publisher,
     /// made here on Core's thread, which it cannot leave. `before` writes
     /// the line of what it hands Core, before Core's first turn.
@@ -226,20 +229,17 @@ impl Attached {
         (core, plane): (&CoreInbox, &PlaneInbox),
         before: &Carrier<carrier::Start>,
     ) -> std::io::Result<Self> {
-        let (cuts, queue) = port_queue()?;
-        let ledger = Arc::new(Ledger::default());
-        let speech = Speech::start(
-            speech,
-            (cuts.clone(), queue),
-            (core.outside(), plane.clone()),
-            ledger,
-        )?;
+        let speech = Speech::start(speech, (core, plane))?;
         let (ring, taker) = port.ring(RING_KEYS)?;
         let (view, reader) = ForegroundView::new();
         let hook = match keyboard {
             Keyboard::Hooked => {
-                let (held, records) =
-                    crate::keys::start(keys, (ring, cuts), (reader, stamp), core.recorder())?;
+                let (held, records) = crate::keys::start(
+                    keys,
+                    (ring, speech.posts()),
+                    (reader, stamp),
+                    core.recorder(),
+                )?;
                 Hook::Installed { held, records }
             }
             Keyboard::Unhooked => {
@@ -270,8 +270,12 @@ impl Attached {
 impl Devices for Attached {
     type MenuEnding = MenuEnding;
 
-    fn speak(&mut self, effect: SpeechEffect, by: &impl Hands) {
-        self.speech.apply(effect, by);
+    fn speak(&mut self, item: ToSpeech, by: &impl Hands) {
+        self.speech.hand(item, by);
+    }
+
+    fn host(&mut self, item: HostItem) {
+        self.speech.host(item);
     }
 
     fn keys(&mut self, completion: &Completion) -> Option<Vec<Stamped<FromHook>>> {
@@ -304,7 +308,7 @@ impl Devices for Attached {
     }
 
     fn play(&mut self, sound: EventSound) {
-        self.speech.play(sound);
+        self.speech.play(&sound);
     }
 
     fn await_events(&mut self) {
@@ -379,13 +383,15 @@ impl Detached {
 impl Devices for Detached {
     type MenuEnding = MenuEnding;
 
-    fn speak(&mut self, effect: SpeechEffect, _: &impl Hands) {
+    fn speak(&mut self, item: ToSpeech, _: &impl Hands) {
         log::debug!(
             Category::Speech,
-            ?effect,
+            ?item,
             "a shell with no speech drops a speech effect"
         );
     }
+
+    fn host(&mut self, _: HostItem) {}
 
     fn keys(&mut self, _: &Completion) -> Option<Vec<Stamped<FromHook>>> {
         None

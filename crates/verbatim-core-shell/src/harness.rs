@@ -15,8 +15,7 @@ pub type Acts = Recorded<Shell>;
 pub use verbatim_core_shell_logic::start::READY_EVENT;
 use verbatim_core_shell_logic::start::{BadReadyName, ready_name};
 
-/// `null` plays speech through a silent device, in real time, with the
-/// capture synthesizer registered.
+/// `null` plays speech through a silent device, in real time.
 pub const TEST_AUDIO: &str = "VERBATIM_TEST_AUDIO";
 
 /// The event to set at readiness.
@@ -70,7 +69,7 @@ impl ReadyEvent {
 pub enum Audio {
     /// The default audio device.
     Device,
-    /// A silent device, in real time, with the capture synthesizer.
+    /// A silent device, in real time.
     Silent,
 }
 

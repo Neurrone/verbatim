@@ -15,11 +15,12 @@ use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_log::{Category, SpanKind};
+use verbatim_model::synth::Wanted;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
-use verbatim_speech::reducer::Say;
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
+use verbatim_speech::reducer::{Say, ToSpeech};
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
     Hands, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
@@ -32,7 +33,6 @@ use super::to_core::{Item, Live};
 use super::{CoreShell, Devices, sending};
 use crate::harness::Acts;
 use crate::launch::Resources;
-use crate::speech::SpeechEffect;
 use crate::windows::Windows;
 use crate::{Lost, Steps};
 
@@ -153,15 +153,23 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     /// ending.
     fn say(&mut self, said: Say, by: &impl Hands) {
         let _ = self.frames.post(crate::control::speech_frame(&said));
-        self.devices.speak(SpeechEffect::say(said), by);
+        self.devices.speak(ToSpeech::Say(Box::new(said)), by);
     }
 
     fn stop_speech(&mut self, by: &impl Hands) {
-        self.devices.speak(SpeechEffect::stop_all(), by);
+        self.devices.speak(ToSpeech::StopAllSpeech, by);
     }
 
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands) {
-        self.devices.speak(SpeechEffect::drop_stale(ids), by);
+        self.devices.speak(ToSpeech::DropStaleSpeech(ids), by);
+    }
+
+    fn apply_speech(&mut self, request: RequestNumber, synthesizers: Vec<Wanted>, by: &impl Hands) {
+        let applied = ToSpeech::ApplySpeech {
+            request,
+            synthesizers,
+        };
+        self.devices.speak(applied, by);
     }
 
     fn play(&mut self, sound: EventSound) {
@@ -255,24 +263,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             Told::Started(started) => {
                 let _ = self.frames.post(crate::control::job_frame(started));
             }
-            // Today's speech started its synthesizer before Core's reducer
-            // was made; the speech reducer takes this.
-            Told::ApplySpeech {
-                request,
-                synthesizers,
-            } => verbatim_log::debug!(
-                Category::Speech,
-                ?request,
-                ?synthesizers,
-                "today's speech has started its synthesizer already"
-            ),
-            // Today's speech speaks under the settings it started with:
-            // configuration profiles come with the speech reducer.
-            Told::Profiles(stack) => verbatim_log::debug!(
-                Category::Processes,
-                ?stack,
-                "today's speech takes no profile stack"
-            ),
+            // Speech is asked for its synthesizers once, as Core starts:
+            // nothing yet applies a profile's.
+            Told::Profiles(stack) => {
+                verbatim_log::debug!(Category::Processes, ?stack, "speech takes no profile stack");
+            }
             Told::Opened(generation, run, opened) => log_opened(generation, run, opened),
             Told::Ready => verbatim_log::info!(Category::Processes, "Core is ready"),
             Told::ReadySet(name, set) => log_ready_set(&name.lossy(), &set),
