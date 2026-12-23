@@ -139,7 +139,7 @@ The lane never answers the reducer and never makes it wait. What the audio threa
 
 ## The synthesizer's hosts
 
-- **A start** tries the list in order: `Launch`, then `Ready`, then every setting's `SettingApplied`. All but the last share `SYNTHS_START_LIMIT` and the last has `LAST_SYNTH_START_LIMIT`, each counted from the request, as today (`start_first_available`). A setting refused is logged and the host's own value stays. A host lost at a setting is given up for the next; the last one is started again without that setting and those after it.
+- **A start** tries the list in order: `Launch`, then `Ready`, then every setting's `SettingApplied`. All but the last share `SYNTHS_START_LIMIT`, counted from the first one's start, and the last has `LAST_SYNTH_START_LIMIT`, counted from its own, as today (`start_first_available`). A setting refused is logged and the host's own value stays. A host lost at a setting is given up for the next; the last one is started again without that setting and those after it.
 - **One given up for time** goes to `ending` as `Finishing`: its `Ready` closes its pipe. After 60 seconds it is ended (Claude, 2026-12-23).
 - **None left**: `NoSpeech(tried)` at Core's start, else `SpeechApplied` with the failure, the running one staying.
 - **Another synthesizer while one runs** stops all speech, as NVDA's profile switch does (`nvda/source/synthDriverHandler.py` 592 to 599), and starts beside the old one, which is closed at the new one's last `SettingApplied`. A second request replaces the first, whose answer is its failure, `Replaced`. Core sends only its first request in this part, since no profile holds a speech value yet; the rest is built so that every `ApplySpeech` has an answer, and it keeps the old switch's cases (Claude, 2026-12-23).
@@ -168,7 +168,7 @@ Today `Speech::start` runs on Core's thread, before the hook is installed and be
 
 ## Sequences
 
-The recorded lines are the reducer's own thread's unless named; every turn's time is its `clock` line. NVDA says the same unless stated.
+The recorded lines are the reducer's own thread's unless named; every turn's time is its input's line's own, and a later step's in the same turn is a `clock` line. NVDA says the same unless stated.
 
 | Sequence | Heard | NVDA | What holds each input |
 |---|---|---|---|
@@ -199,7 +199,7 @@ The reducer's thread is a replayed thread on the same `Turns` as Core's (`crates
 | A host's frame | its `synth` answer, written as it is taken, named by the `take`; a chunk's audio as rate, channels, samples, quiet frames and hash | the host's number, the generation, the `take`; the loader lets a `take` name an answer |
 | A read's end or a failed write | a `synth` answer `Ended` with its reason | all of it, today a log line |
 | Its timer | `Take::Timer` | the `take` |
-| Its clock | `clock` | the line |
+| Its clock | the input's line's own time; `clock` for each later step of the turn | the lines |
 | To a host | a `synth` command | the generation |
 | To Core | `send` on `SpeechToCore` | nothing |
 | To the lane and its controls | `send` on a new route, `SpeechToAudio`: every record but `Frames`, which the answers determine | the route and lines |
