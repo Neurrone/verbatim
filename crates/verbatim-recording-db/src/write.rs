@@ -113,7 +113,7 @@ pub(crate) fn int(value: u64, what: &'static str) -> Result<i64, SealFolderError
 
 /// The most a seal holds of the values it has written, to store each once: their
 /// text, with [`ENTRY`] for each.
-const HELD: usize = 64 << 20;
+const HELD: usize = 16 << 20;
 
 /// About what the map and the heap take for a value besides its text.
 const ENTRY: usize = 96;

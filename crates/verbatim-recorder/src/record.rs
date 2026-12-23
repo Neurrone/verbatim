@@ -54,21 +54,17 @@ fn follow(
     // The thread's own: the process's would hold back the video and its encoder.
     prioritize_role("recording follower", ThreadPriority::BelowNormal);
     let end = loop {
-        let writes = following.as_mut().filter(|following| following.writes());
-        // One that writes no more has nothing to wake for.
-        let within = writes.as_ref().map_or(Duration::MAX, |_| every);
+        let within = match &following {
+            Some(following) if following.writes() => every,
+            // Nothing to wake for.
+            Some(_) | None => Duration::MAX,
+        };
         if let Some(end) = wait_end(stop, guardian, within)? {
             break end;
         }
-        if let Some(following) = writes {
+        if let Some(following) = &mut following {
             // An error is met again by the wait above.
             following.look(|| !matches!(wait_end(stop, guardian, Duration::ZERO), Ok(None)));
-            if !following.writes() {
-                log::warning!(
-                    Category::Recording,
-                    "the database could not be written; the recording goes on in its logs"
-                );
-            }
         }
     };
     prioritize_role("recording follower", ThreadPriority::Normal);

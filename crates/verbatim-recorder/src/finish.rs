@@ -154,7 +154,7 @@ impl Following {
     /// Of `unsealed`, none of whose logs is read.
     pub fn begin(unsealed: Unsealed) -> Self {
         Self {
-            sealing: unsealed.begin(),
+            sealing: unsealed.begin().inspect_err(unwritten),
             unsealed,
             logs: BTreeMap::new(),
         }
@@ -347,8 +347,14 @@ fn write(
     if let Ok(open) = sealing
         && let Err(why) = write(open)
     {
+        unwritten(&why);
         *sealing = Err(why);
     }
+}
+
+/// Logs that the database could not be written, for `why`.
+fn unwritten(why: &SealFolderError) {
+    log::warning!(Category::Recording, %why, "the recording's database could not be written; its logs are kept");
 }
 
 /// Finishes `folder`: joins the video of one not sealed with `join`, given the
