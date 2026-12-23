@@ -42,7 +42,7 @@ use verbatim_recording::threads;
 use verbatim_recording::utf16::Utf16;
 use verbatim_scenario_replay::alone::{ReaderReplayed, replay_reader};
 use verbatim_scenario_replay::recording::Process;
-use verbatim_scenario_replay::whole::{Listed, check};
+use verbatim_scenario_replay::whole::{Listed, Of, check};
 
 use self::focus::{Heard, told_focus};
 use super::{Shell, Started};
@@ -568,7 +568,7 @@ impl Recorded {
             }
         }
         let logs = vec![core, self.log()];
-        let mut checked = check(Folder { logs }).expect("one Core");
+        let mut checked = check(Folder { logs }, Of::Scenario).expect("one Core");
         let only = checked.pop().expect("its part");
         assert!(checked.is_empty(), "{checked:?}");
         only.outcome
