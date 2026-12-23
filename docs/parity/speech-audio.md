@@ -28,7 +28,7 @@ Verbatim:
 
 ### An audio device lost or missing
 
-NVDA opens its device again once, at once, when what it plays on is invalidated or the default changes; when that open fails, the audio fed is lost, with its marks, the error is only logged, and the next audio fed tries again (`feed` and `reopenUsingNewDev`, `nvdaHelper/local/wasapi.cpp` 326 to 341 and 375 to 405; `nvwave.py` 342 to 358). What it had queued on the old device is not played again, though its marks are told. After such a loss say-all stops at about the line being read, and stays stopped when a device returns: the mark after the lost audio is never told (`nvwave.py` 350 to 361), so the speech manager believes the synthesizer still speaks and pushes nothing more until a key cancels speech (`speech/manager.py` 236 to 262 and 705 to 715, `_reset` 220 to 234).
+NVDA opens its device again once, at once, when what it plays on is invalidated or the default changes; when that open fails, the audio fed is lost, with its marks, the error is only logged, and the next audio fed tries again (`feed` and `reopenUsingNewDev`, `nvdaHelper/local/wasapi.cpp` 326 to 341 and 375 to 405; `nvwave.py` 342 to 358). What it had queued on the old device is not played again, though its marks are told. It looks for a loss only as it feeds, up to 200 ms after the device went. After a loss say-all stops at about the line being read, and stays stopped when a device returns, unless audio of the same utterance fed later finds a device: the mark after the lost audio is never told (`nvwave.py` 350 to 361), so the speech manager believes the synthesizer still speaks and pushes nothing more until a key cancels speech (`speech/manager.py` 236 to 262 and 705 to 715, `_reset` 220 to 234).
 
 By the same lines, speech that no key caused stays unspoken after the loss until a key is pressed, though a device is back. That is a fault of NVDA's, not ported: in Verbatim the next thing said tries the device again.
 
@@ -37,7 +37,7 @@ Verbatim:
 - speech and sounds wait while the device opens, and no mark is reached: until an open succeeds, Windows says there is no device, or the retry one second after the first failed open fails too. The first open after a device's format is changed fails and one about 60 ms later succeeds, so NVDA's single try loses speech that this keeps. What was cut short goes on from where it stopped, in the same format, and in another it fails, a sound with it;
 - with no device able to play, what is being said and what is said next is lost, and say-all stops where it was and stays stopped, both as in NVDA. A device that opens later plays only what is said from then on. That speech is lost is **Approved** (Dickson, 2026-12-23).
 
-**Pending**: the one second is Claude's choice (Claude, 2026-12-23), and goes when the device is handled as [the speech reducer's design](../design/speech-reducer.md) says; and NVDA's fault not ported.
+**Pending**: the one second is Claude's choice (Claude, 2026-12-23), and goes when the device is handled as [the speech reducer's design](../design/speech-reducer.md) says, with one try, at most 100 ms after a stream fails as it plays, and what is held lost when it fails; and NVDA's fault not ported.
 
 ### Settings dialog during a synthesizer switch
 
