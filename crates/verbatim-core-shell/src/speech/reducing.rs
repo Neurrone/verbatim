@@ -15,11 +15,8 @@
 //!   of memory has it do, is kept and posted ahead of the next.
 //! - The port ends once every poster has gone, which only the process's end
 //!   and a test do. A read then still in flight leaks its slot.
-//! - Limit: a sound inside an utterance is told as played once its part has
-//!   played to its end, since the audio thread has no event of its own for it.
-//!   One heard in a part cut later is not told.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -31,12 +28,12 @@ use verbatim_audio::{Played, PlayedListener};
 use verbatim_live::core_shell::door::link::{PortQueue, Poster, Received, port_queue};
 use verbatim_live::core_shell::door::run::{ThreadPriority, ToldAt, at_us, prioritize_role};
 use verbatim_log::{self as log, Category};
-use verbatim_model::UtteranceId;
+use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
 use verbatim_recording::recorder::{Carrier, Recorder};
 use verbatim_speech::hosting::Samples;
 use verbatim_speech::reducer::{
-    Control, Effect, HostNumber, Input, OutputGeneration, Record, SpeechReducer, ToHosts, ToSpeech,
+    Control, Effect, HostNumber, Input, Record, SpeechReducer, ToHosts, ToSpeech,
 };
 
 use super::links::{Came, HostEnds, Links};
@@ -59,6 +56,19 @@ impl ForSpeech {
         Self(Posted::Launched(host, ends))
     }
 
+    /// Core's thread is about to have the mixer play the sound `id`, outside any
+    /// utterance, of `indication`, which names it if it is not heard.
+    #[must_use]
+    pub const fn sounding(id: UtteranceId, indication: String) -> Self {
+        Self(Posted::Sounding(id, indication))
+    }
+
+    /// The sound `id` ended, or was refused, as `ending` says.
+    #[must_use]
+    pub const fn sound_ended(id: UtteranceId, ending: UtteranceEnding) -> Self {
+        Self(Posted::SoundEnded(id, ending))
+    }
+
     /// Core quits. From then on each ending of an utterance that is not
     /// Core's, and of a sound outside one, is sent on `told`.
     #[must_use]
@@ -71,6 +81,8 @@ impl ForSpeech {
 enum Posted {
     Item(ToSpeech),
     Launched(HostNumber, HostEnds),
+    Sounding(UtteranceId, String),
+    SoundEnded(UtteranceId, UtteranceEnding),
     Quitting(Sender<UtteranceId>),
 }
 
@@ -128,9 +140,12 @@ pub fn listeners(speech: &Poster<ForSpeech>) -> (PlayedListener, PlaybackListene
     (
         Box::new(move |played| to.post(on_the_runs_clock(played))),
         Arc::new(move |event, _| {
-            if let PlaybackEvent::Ended { utterance, .. } = event {
-                let ended = ToSpeech::Played(Played::SoundEnded(utterance));
-                if sounds.send(ForSpeech::item(ended)).is_err() && sounds.is_open() {
+            if let PlaybackEvent::Ended {
+                utterance, ending, ..
+            } = event
+            {
+                let ended = ForSpeech::sound_ended(utterance, ending);
+                if sounds.send(ended).is_err() && sounds.is_open() {
                     log::defect!(Category::Speech, "speech's port refused a sound's end");
                 }
             }
@@ -201,7 +216,7 @@ pub fn start(
                 control,
                 told,
                 quitting: None,
-                sounds: VecDeque::new(),
+                sounding: BTreeMap::new(),
             };
             shell.run();
         })
@@ -217,8 +232,9 @@ struct SpeechShell {
     control: PartControl,
     told: Box<dyn Told>,
     quitting: Option<Sender<UtteranceId>>,
-    /// The sounds given to the lane with their parts, whose ends are to come.
-    sounds: VecDeque<(OutputGeneration, String)>,
+    /// The indication of each sound outside an utterance whose end is to come,
+    /// posted before it was given to the mixer.
+    sounding: BTreeMap<UtteranceId, String>,
 }
 
 fn now() -> Time {
@@ -247,11 +263,19 @@ impl SpeechShell {
     /// What `item` has the reducer step.
     fn taken(&mut self, item: ForSpeech) -> Came {
         match item.0 {
-            Posted::Item(item) => {
-                if let ToSpeech::Played(played) = &item {
-                    self.sounds_played(played);
+            Posted::Item(item) => Came::of(Input::Item(item)),
+            Posted::Sounding(sound, indication) => {
+                self.sounding.insert(sound, indication);
+                Came::default()
+            }
+            Posted::SoundEnded(sound, ending) => {
+                let indication = self.sounding.remove(&sound);
+                if let UtteranceEnding::Failed(why) = ending {
+                    let indication = indication.as_deref().unwrap_or("not told");
+                    self.lines.unplayed(sound, indication, why);
                 }
-                Came::of(Input::Item(item))
+                let ended = Played::SoundEnded(sound);
+                Came::of(Input::Item(ToSpeech::Played(ended)))
             }
             Posted::Launched(host, ends) => {
                 let mut came = Came::of(Input::Item(ToSpeech::Launched(host)));
@@ -340,13 +364,9 @@ impl SpeechShell {
                 cue,
             } => {
                 let pushed = self.lane.sound(generation, &cue.sound, cue.gain);
-                match pushed {
-                    Err(NotPushed::Unconvertible(why)) => {
-                        self.lines.unplayed(utterance, &cue.indication, why);
-                        return;
-                    }
-                    Ok(()) => self.sounds.push_back((generation, cue.indication)),
-                    Err(NotPushed::Full | NotPushed::Stopped) => {}
+                if let Err(NotPushed::Unconvertible(why)) = pushed {
+                    self.lines.unplayed(utterance, &cue.indication, why);
+                    return;
                 }
                 pushed
             }
@@ -367,35 +387,11 @@ impl SpeechShell {
             }
         }
     }
-
-    /// Tells of the sounds that `played` shows have played, and forgets those
-    /// it shows never will.
-    fn sounds_played(&mut self, played: &Played<Time>) {
-        let (ended, at) = match played {
-            Played::Finished { generation, at } => (*generation, Some(at.0)),
-            Played::Lost { through } => (*through, None),
-            Played::Started { .. }
-            | Played::Heard { .. }
-            | Played::Mark { .. }
-            | Played::Room(_)
-            | Played::SoundEnded(_) => return,
-        };
-        while let Some((generation, indication)) = self.sounds.front()
-            && *generation <= ended
-        {
-            if *generation == ended
-                && let Some(at) = at
-            {
-                self.lines.sound(indication, at, &*self.told);
-            }
-            self.sounds.pop_front();
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use verbatim_audio::{Mixer, MixerBuilder, RoomNumber};
+    use verbatim_audio::{Mixer, MixerBuilder, OutputGeneration, RoomNumber};
     use verbatim_control::plane::Broadcast;
     use verbatim_control::protocol::LatencyRecord;
     use verbatim_speech::reducer::ToCore;
@@ -437,7 +433,7 @@ mod tests {
             control,
             told: Box::new(Noted(told)),
             quitting: None,
-            sounds: VecDeque::new(),
+            sounding: BTreeMap::new(),
         };
         (shell, mixer, noted)
     }
@@ -479,26 +475,31 @@ mod tests {
         }
     }
 
-    /// A sound is told as played at the end of its part, and one whose part
-    /// was dropped or lost never is.
+    /// A sound outside an utterance that ended unheard is told with its
+    /// indication, one heard is not, and each ends for who waits to quit.
     #[test]
-    fn a_sound_in_an_utterance_is_told_once_its_part_has_played() {
-        let (mut shell, _mixer, noted) = shell();
-        let part = OutputGeneration;
-        let sounds = [(1, "cut"), (2, "played"), (3, "lost"), (4, "to come")];
-        shell.sounds = sounds.map(|(at, id)| (part(at), id.to_owned())).into();
-        let at = Time(5);
-        shell.sounds_played(&Played::Finished {
-            generation: part(2),
-            at,
-        });
-        shell.sounds_played(&Played::Lost { through: part(3) });
-        let told: Vec<String> = noted.try_iter().collect();
-        assert!(
-            matches!(&told[..], [one] if one.contains("played")),
-            "{told:?}"
-        );
-        assert_eq!(shell.sounds.len(), 1);
+    fn an_events_sound_that_was_lost_is_told_with_its_indication() {
+        let (mut shell, _mixer, _noted) = shell();
+        let (told, waits) = std::sync::mpsc::channel();
+        let _ = shell.taken(ForSpeech::quitting(told));
+        let id = |number| UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number);
+        for (number, ending) in [
+            (1, UtteranceEnding::Failed("there is no device".to_owned())),
+            (2, UtteranceEnding::Completed),
+        ] {
+            let warns = matches!(ending, UtteranceEnding::Failed(_));
+            let _ = shell.taken(ForSpeech::sounding(id(number), "focus".to_owned()));
+            let ((), lines) = verbatim_test_log::logged(|| {
+                let came = shell.taken(ForSpeech::sound_ended(id(number), ending));
+                shell.step(came);
+            });
+            let told = lines
+                .iter()
+                .any(|line| format!("{line:?}").contains("focus"));
+            assert_eq!(told, warns, "{lines:?}");
+            assert_eq!(waits.try_recv(), Ok(id(number)));
+        }
+        assert!(shell.sounding.is_empty());
     }
 
     /// The mixer stopped, which is the process ending, stops nothing here.

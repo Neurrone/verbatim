@@ -46,7 +46,7 @@ impl State {
     }
 
     /// Whether there is anything to hand on.
-    fn waits(&self) -> bool {
+    pub(super) fn waits(&self) -> bool {
         let last = self.handed.back();
         last.is_some_and(|on| on.rest.is_some()) || !self.queue.is_empty()
     }
@@ -56,11 +56,13 @@ impl Step<'_> {
     /// Hands on whatever can be: while the host
     /// owes no part and few enough are handed on, the rest of the last
     /// utterance, else the front of the queue. A host that is gone is started
-    /// again instead. A pause does not stop it.
+    /// again instead. Nothing is while the ring has too little free, and it
+    /// waits, where a key ends it: what gives records back is a step, which ends
+    /// here again. A pause does not stop it.
     pub(super) fn hand_on(&mut self) {
         while self.state.waits() {
             let handed = self.state.handed.iter().map(|on| on.parts.len());
-            if handed.sum::<usize>() >= MOST_PARTS {
+            if handed.sum::<usize>() >= MOST_PARTS || !self.state.fits_part() {
                 return;
             }
             let Synth::Running(running) = &self.state.synth else {
@@ -228,7 +230,7 @@ impl Step<'_> {
     /// one range: one in force above the first part held is widened to both,
     /// and what it leaves out in between, which has not begun to play, is
     /// taken back too; one below it is covered by raising the lowest live
-    /// generation first.
+    /// generation to its end first.
     pub(super) fn drop_from(&mut self, from: OutputGeneration) {
         let first = self.state.handed.front();
         let Some(first) = first.map(|on| on.parts.first().generation) else {
@@ -238,10 +240,13 @@ impl Step<'_> {
             self.raise(self.state.next);
             first
         } else {
-            let from = match self.state.dropped.as_ref().map(|range| range.start) {
-                Some(start) if start > first => start.min(from),
-                Some(_) => {
-                    self.raise(first);
+            let in_force = self.state.dropped.as_ref();
+            let from = match in_force.map(|range| (range.start, range.end)) {
+                Some((start, _)) if start > first => start.min(from),
+                // No further than its end: a finished part after it may still
+                // sound.
+                Some((_, end)) => {
+                    self.raise(end);
                     from
                 }
                 None => from,

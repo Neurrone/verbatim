@@ -82,8 +82,8 @@ pub enum ToSpeech {
     Exited {
         /// The host.
         host: HostNumber,
-        /// Its exit code.
-        code: u32,
+        /// Its exit code, where it could be read.
+        code: Option<u32>,
     },
     /// Core quits. The channel it waits on is the reducer's shell's, which
     /// sends it each [`Effect::Told`] from then on.

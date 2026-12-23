@@ -7,6 +7,7 @@ use verbatim_control::plane::{Broadcast, PlaneInbox};
 use verbatim_control::protocol::LatencyRecord;
 use verbatim_core_rewrite::SpeechProgress;
 use verbatim_live::core_shell::door::run::ToldAt;
+use verbatim_log::{self as log, Category};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
@@ -159,14 +160,10 @@ impl Lines {
         }
     }
 
-    /// Tells that the sound of `indication` in an utterance has played.
-    pub(super) fn sound(&self, indication: &str, at: u64, to: &dyn Told) {
-        self.line("sound", &json!({"indication": indication, "at": at}));
-        to.broadcast(Broadcast::sound(indication.to_owned(), ToldAt::now()));
-    }
-
-    /// Writes that a sound of `utterance` was not played.
+    /// Tells that a sound in the utterance `utterance`, or outside one of that
+    /// number, was not played.
     pub(super) fn unplayed(&self, utterance: UtteranceId, indication: &str, why: String) {
+        log::warning!(Category::Speech, %utterance, indication, why, "a sound was not played");
         self.fault(&SpeechFault::SoundUnplayed {
             utterance,
             indication,

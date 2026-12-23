@@ -144,9 +144,6 @@ pub(super) enum Ending {
     Closing { due: Time },
     /// Core's shell was told to end it.
     Ended,
-    /// It exited, and what it had sent is still read: it is let go of at its
-    /// pipe's end.
-    Exited,
 }
 
 /// How a host that was starting is let go of.
@@ -334,7 +331,7 @@ impl State {
         };
         let ending = self.ending.values().filter_map(|ending| match ending {
             Ending::Finishing { due } | Ending::Closing { due } => Some(*due),
-            Ending::Ended | Ending::Exited => None,
+            Ending::Ended => None,
         });
         synth.into_iter().chain(ending).min()
     }
@@ -439,7 +436,7 @@ impl Step<'_> {
     pub(super) fn launched(&mut self, host: HostNumber) {
         match self.state.ending.get(&host) {
             Some(Ending::Finishing { .. }) => return self.give(Effect::ReadOn(host)),
-            Some(Ending::Closing { .. } | Ending::Ended | Ending::Exited) => {
+            Some(Ending::Closing { .. } | Ending::Ended) => {
                 self.give(Effect::Hosts(ToHosts::ClosePipe(host)));
                 let why = "it was launched after it was given up";
                 return self.give(Effect::Hosts(ToHosts::EndChild { host, why }));
@@ -467,23 +464,19 @@ impl Step<'_> {
         }
     }
 
-    /// The process of `host` exited. What it had sent before is still read:
-    /// its pipe's end follows.
-    pub(super) fn exited(&mut self, host: HostNumber, code: u32) {
+    /// The process of `host`, whose pipe was closed, exited with `code`, where it
+    /// could be read. Its exit is waited for from [`ToHosts::ClosePipe`] on, so
+    /// none comes of a host still used.
+    pub(super) fn exited(&mut self, host: HostNumber, code: Option<u32>) {
         log::debug!(
             Category::Synthesizers,
             ?host,
-            code,
+            ?code,
             "a synthesizer host exited"
         );
         match self.state.ending.remove(&host) {
             Some(Ending::Finishing { .. }) => self.give(Effect::Hosts(ToHosts::ClosePipe(host))),
-            Some(Ending::Closing { .. } | Ending::Ended) => {}
-            Some(Ending::Exited) | None => {
-                if self.state.synth.host() == Some(host) {
-                    self.state.ending.insert(host, Ending::Exited);
-                }
-            }
+            Some(Ending::Closing { .. } | Ending::Ended) | None => {}
         }
     }
 
@@ -492,7 +485,7 @@ impl Step<'_> {
         match self.state.ending.get(&host) {
             Some(Ending::Finishing { .. }) => return self.close_pipe(host),
             Some(Ending::Closing { .. } | Ending::Ended) => return,
-            Some(Ending::Exited) | None => {}
+            None => {}
         }
         if self.state.synth.host() != Some(host) {
             return;
@@ -521,21 +514,15 @@ impl Step<'_> {
     /// Lets go of the pipe of `host`, which exits by it.
     fn close_pipe(&mut self, host: HostNumber) {
         self.give(Effect::Hosts(ToHosts::ClosePipe(host)));
-        if self.state.ending.get(&host) == Some(&Ending::Exited) {
-            self.state.ending.remove(&host);
-        } else {
-            let due = after(self.now, CLOSING_LIMIT);
-            self.state.ending.insert(host, Ending::Closing { due });
-        }
+        let due = after(self.now, CLOSING_LIMIT);
+        self.state.ending.insert(host, Ending::Closing { due });
     }
 
     fn let_go(&mut self, link: &StartingLink, how: LetGo) {
         let host = link.host();
         match (link, how) {
             (_, LetGo::Unlaunched) => {}
-            (StartingLink::Launching(_) | StartingLink::Awaiting(_), LetGo::Late)
-                if self.state.ending.get(&host) != Some(&Ending::Exited) =>
-            {
+            (StartingLink::Launching(_) | StartingLink::Awaiting(_), LetGo::Late) => {
                 let due = after(self.now, FINISHING_LIMIT);
                 self.state.ending.insert(host, Ending::Finishing { due });
             }
@@ -628,7 +615,7 @@ impl Step<'_> {
             Some(Ending::Finishing { .. }) if !frames.is_empty() => return self.close_pipe(host),
             Some(Ending::Finishing { .. }) => return self.give(Effect::ReadOn(host)),
             Some(Ending::Closing { .. } | Ending::Ended) => return,
-            Some(Ending::Exited) | None => {}
+            None => {}
         }
         if self.state.synth.host() != Some(host) {
             return;
@@ -926,10 +913,7 @@ impl Step<'_> {
                 Ending::Closing { due: at } if due(*at) => {
                     "its pipe was closed and it did not exit"
                 }
-                Ending::Finishing { .. }
-                | Ending::Closing { .. }
-                | Ending::Ended
-                | Ending::Exited => continue,
+                Ending::Finishing { .. } | Ending::Closing { .. } | Ending::Ended => continue,
             };
             let end = ToHosts::EndChild { host, why };
             self.effects.push(Effect::Hosts(end));

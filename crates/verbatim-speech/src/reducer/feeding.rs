@@ -104,13 +104,22 @@ impl State {
         audio < AHEAD && self.unreturned.records().saturating_add(LARGEST_READ) <= RING
     }
 
-    /// When the device is judged to have stalled.
+    /// Whether a part may be handed on: a read in flight, issued while
+    /// [`has_room`](Self::has_room) held, still fits beside it.
+    pub(super) fn fits_part(&self) -> bool {
+        let kept = LARGEST_READ.saturating_mul(2);
+        self.unreturned.records().saturating_add(kept) <= RING
+    }
+
+    /// When the device is judged to have stalled: something live, or
+    /// anything at all where what waits is held back for it, has not come back.
     pub(super) fn stalled_at(&self) -> Option<Time> {
         let (Pause::Off, Watch::Since(moved)) = (self.pause, self.unreturned.watch) else {
             return None;
         };
+        let held_back = self.waits() && !self.fits_part();
         let mut closed = self.unreturned.stretches.values();
-        let oldest = closed.find(|closed| self.is_live(closed.stretch.generation))?;
+        let oldest = closed.find(|closed| held_back || self.is_live(closed.stretch.generation))?;
         Some(after(oldest.at.max(moved), STALLED))
     }
 }

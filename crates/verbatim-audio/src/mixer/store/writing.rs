@@ -251,8 +251,14 @@ impl SourceState {
     pub(crate) fn end_all(&mut self, ending: impl Fn() -> Kind) {
         let cut = self.mixed_end;
         self.truncate(cut);
-        self.events
-            .retain(|pending| matches!(pending.kind, Kind::Ended(_) | Kind::Unplayable));
+        let returned = &mut self.returned;
+        self.events.retain(|pending| {
+            // A room is given back whatever became of what is before it.
+            if let Kind::Room(room) = pending.kind {
+                returned.push_back(room);
+            }
+            matches!(pending.kind, Kind::Ended(_) | Kind::Unplayable)
+        });
         self.retire_voices(|_| true);
         while let Some(tracked) = self.tracked.pop() {
             if let Owner::Utterance(utterance, trace_id) = tracked.owner {

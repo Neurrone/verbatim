@@ -80,6 +80,9 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
         if let Kind::Synth(Synth::Command(command)) = &line.kind {
             let command = serde_json::from_str::<Value>(command.text()).unwrap_or_default();
             let Some(speak) = command.pointer("/Speak/sequence") else {
+                if command.is_null() || command.get("Speak").is_some() {
+                    found.push(format!("a synthesizer's command does not read: {command}"));
+                }
                 continue;
             };
             commands = true;

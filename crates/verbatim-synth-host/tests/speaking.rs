@@ -543,16 +543,19 @@ fn a_flood_of_keys_as_a_host_writes_ends_each_utterance_once() {
     rig.apply(&[&synth("good")]);
     let long = "word ".repeat(190);
     for id in 1..=8 {
-        rig.say(id, &long, id);
+        rig.say(id, &long, id * 1_000);
         // Its host now writes far more than has been read.
         rig.until(&Heard::Started(UtteranceId(id)));
-        for _ in 0..125 {
-            rig.post(ToSpeech::KeyPressed(KeySeq::new(id + 1)));
+        for more in 0..125 {
+            rig.post(ToSpeech::KeyPressed(KeySeq::new(id * 1_000 + more)));
+            rig.say(id * 1_000 + more, "more", id * 1_000 + more);
         }
+        rig.post(ToSpeech::KeyPressed(KeySeq::new((id + 1) * 1_000 - 1)));
     }
-    rig.say(9, "last", 9);
+    rig.say(9, "last", 9_000);
     rig.completed(9);
-    for id in 1..=9 {
+    let more = (1..=8).flat_map(|id| (id * 1_000)..(id * 1_000 + 125));
+    for id in (1..=9).chain(more) {
         assert_eq!(
             rig.count(&Heard::Ended(UtteranceId(id))),
             1,

@@ -133,7 +133,7 @@ fn a_synthesizer_too_slow_at_the_start_is_given_up_for_the_next() {
     assert_eq!(end_child(&bench.timer()), [1]);
     let exited = |host| ToSpeech::Exited {
         host: HostNumber(host),
-        code: 0,
+        code: Some(0),
     };
     assert_eq!(bench.item(exited(1)), []);
     assert!(bench.reducer.state.ending.is_empty());
@@ -356,7 +356,7 @@ fn a_dead_idle_host_is_started_again_only_for_speech() {
     assert_eq!(bench.lost(1), [closed]);
     bench.item(ToSpeech::Exited {
         host: HostNumber(1),
-        code: 1,
+        code: Some(1),
     });
     assert_eq!(bench.reducer.wake(), None);
     assert_eq!(to_hosts(&bench.say(1, "one")), [launch(2, "espeak")]);
@@ -452,23 +452,6 @@ fn a_host_that_answers_out_of_turn_is_replaced() {
     let effects = bench.read(1, messages);
     assert_eq!(to_hosts(&effects)[1], launch(2, "espeak"));
     assert_eq!(words(&bench.up(2)), said(1, "one"));
-}
-
-/// An exit told before its pipe's end leaves what was sent to be read, and
-/// nothing to wait for after.
-#[test]
-fn a_host_that_exits_is_let_go_of_at_its_pipes_end() {
-    let mut bench = Bench::speaking();
-    bench.say(1, "one");
-    bench.item(ToSpeech::Exited {
-        host: HostNumber(1),
-        code: 3,
-    });
-    bench.synthesized(1, 0);
-    bench.lost(1);
-    assert!(bench.reducer.state.ending.is_empty());
-    bench.finished(0);
-    assert_eq!(bench.ends(), [(1, true)]);
 }
 
 /// The write of a part to a host fails as speech is paused, with all the

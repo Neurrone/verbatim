@@ -80,6 +80,16 @@ pub struct HostChildren {
     held: BTreeMap<HostNumber, Held>,
 }
 
+/// As Core ends, each host still held exits by its pipes' closing, and in every
+/// build but one for coverage is ended with it.
+impl Drop for HostChildren {
+    fn drop(&mut self) {
+        for held in std::mem::take(&mut self.held).into_values() {
+            held.contained.end_when_pipes_close();
+        }
+    }
+}
+
 /// One host's process.
 struct Held {
     synthesizer: SynthId,
@@ -198,8 +208,7 @@ impl HostChildren {
             Ok(wait) => held.exit = Some(wait),
             Err(error) => {
                 log::warning!(Category::Processes, ?host, %error, "a host's exit cannot be awaited; it is ended");
-                self.held.remove(&host);
-                self.tell(ToSpeech::Exited { host, code: 0 });
+                self.let_go(host, None);
             }
         }
     }
@@ -216,11 +225,11 @@ impl HostChildren {
     }
 
     fn exited(&mut self, host: HostNumber) {
-        let Some(held) = self.held.remove(&host) else {
+        let Some(held) = self.held.get(&host) else {
             return;
         };
         let code = match held.contained.exit() {
-            ExitRead::Exited(code) => code,
+            ExitRead::Exited(code) => Some(code),
             other @ (ExitRead::Running | ExitRead::Unread(_) | ExitRead::WaitFailed(_)) => {
                 log::defect!(
                     Category::Processes,
@@ -228,8 +237,17 @@ impl HostChildren {
                     ?other,
                     "a host's exit code could not be read"
                 );
-                0
+                None
             }
+        };
+        self.let_go(host, code);
+    }
+
+    /// Lets go of `host`, whose process is ending or has exited with `code`,
+    /// where that is known, and tells speech.
+    fn let_go(&mut self, host: HostNumber, code: Option<u32>) {
+        let Some(held) = self.held.remove(&host) else {
+            return;
         };
         let why = held.ended.unwrap_or("its pipe was closed");
         let pid = held.contained.pid;

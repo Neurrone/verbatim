@@ -103,7 +103,7 @@ One completion port carries everything the reducer takes: `PortQueue<ToSpeech>` 
 | Core's shell, a `Say` | posts itself `Item::Unsaid(utterance)`, whose job is the utterance's `Ended`, and tells the plane it failed |
 | Core's shell, `ApplySpeech` | Core ends with `CoreEnd::NoSpeech` |
 | Core's shell, another item | logs a defect; a `Launched` not posted ends its host |
-| The delivery thread | keeps it and posts it ahead of its next, logging once |
+| The delivery thread | keeps it and posts it ahead of its next, logging once; the end of a sound outside an utterance is logged and let go, and who waits for it goes on at its bound |
 | The reducer, to Core | nothing: Core's inbox is a `RootPort`, whose channel holds the item though its wake was refused, so Core takes it at its next wake |
 | The reducer, to the plane | logs it, as today's posts to the plane |
 
@@ -172,19 +172,18 @@ The lane never answers the reducer and never makes it wait. What the audio threa
 | `Lost { through }` | below |
 
 - **What has not come back is one count**, kept by the reducer across all parts and never reset. A `Room` closes a stretch: after each 250 ms of a part's audio, after its `Finish`, and, where it is dropped before that, at once. The reducer notes each stretch's records, audio and generation. The audio thread gives every `Room` back once: when what is before it has played, or as it takes it if it is dropped or lost.
-- **The host is read on** only while less than one second of live audio, and few enough records of any kind that the largest read still fits the ring, have not come back. The ring is therefore never full. If it is, the count is wrong, and the reducer panics, which restarts Core. A host that is starting is read whatever is out, since it sends no audio.
+- **The host is read on** only while less than one second of live audio, and few enough records of any kind that the largest read still fits the ring, have not come back. A part is handed on only while twice the largest read is free, so that a read in flight still fits beside it: while the audio thread gives nothing back, what is said waits, a key ends it, and the five-second line below is logged. The ring is therefore never full. If it is, the count is wrong, and the reducer panics, which restarts Core. A host that is starting is read whatever is out, since it sends no audio.
 - **One second** is a starting value (Claude, 2026-12-23). The host writes a piece's audio on its one thread, so it starts the next only once the last chunk is taken, which today leaves about 80 ms unplayed (the mixer's 40 ms ahead and the device's 40 ms buffer). OneCore took 82 ms for 1,000 characters (main session, 2026-12-23: this machine, idle, Microsoft David, a median of five through PowerShell). The build's own measurement replaces both.
 - **Only the lane holds it.** The mixer's store stays at 90 ms. In `MIX` a record of 480 samples is 5 ms, so a second is 200 records and the speech ring stays at 1,024, about 2 MB, with 256 kept free for the largest read (`LARGEST_READ`), whose 280 ms of audio is 56. A dropped ring is emptied in one pass, which the measured worst case then covers (`the_audio_pass_fits_a_device_period_at_its_worst`).
 - **Leading silence** is trimmed at each part's start by the chunk's count of quiet frames (`Trimmer`).
 - **A loss.** `Lost { through }` stops everything, each utterance ending as failed, if the first part held is at or below `through`: an earlier end of it would have come first, so it was lost. Otherwise a key or a drop has already let go of what was lost, and nothing is done. No input tells the reducer that a device opened or closed, and it waits for none.
-- **Nothing reaching the device.** While speech is not paused, 5 seconds with a closed live stretch not come back and no event is logged once as a defect. The time runs from the latest of the stretch's closing, the last event and the last resume. A host that stalls leaves its last stretch open, so the device is not blamed for it. The check does nothing else (Claude, 2026-12-23).
+- **Nothing reaching the device.** While speech is not paused, 5 seconds with a closed live stretch not come back and no event is logged once as a defect, and so is anything not come back while what is said waits for room. The time runs from the latest of the stretch's closing, the last event and the last resume. A host that stalls leaves its last stretch open, so the device is not blamed for it. The check does nothing else (Claude, 2026-12-23).
 
 ## The synthesizer's hosts
 
 - **A start** tries the list in order: `Launch`, then `Ready`, then every setting's `SettingApplied`. All but the last share `SYNTHS_START_LIMIT`, counted from the first one's start, and the last has `LAST_SYNTH_START_LIMIT`, counted from its own, as today (`start_first_available`). A setting refused is logged and the host's own value stays. A host lost or too slow at a setting is given up for the next; the last one is started again without that setting and those after it, as the old start kept it, with `LAST_SYNTH_START_LIMIT` anew. Each such start gives at least one setting fewer, so they come to an end.
 - **One given up for time** goes to `ending` as `Finishing`: its `Ready` closes its pipe. After 60 seconds it is ended (Claude, 2026-12-23).
 - **None left**: `NoSpeech(tried)`.
-- **An exit told before its pipe's end** is kept as `Ending::Exited`: what the host had sent is still read, and at the pipe's end no exit is waited for.
 - **A running host ends** when its read ends, a write fails, a frame is malformed or out of turn, or it is hung. The part it owed is dropped from there on and handed back. What it had already sent whole plays on, so nothing heard is said twice.
 - **It is started again** when `hand_on` next has something for it, as today, with the values it ran. The start has `LAST_SYNTH_START_LIMIT` in all (Claude, 2026-12-23) and answers no request. If it fails or passes its limit, the utterance it was started for ends as failed, and the next one tries again; no other synthesizer is tried. An utterance outlives one host's end: at a second while its part is owed, it ends as failed.
 - **What a restart costs the settings** (Claude, 2026-12-23). One that passes its limit costs none, since a busy machine is no fault of a setting: the next start gives every value again. One whose host is lost with settings unanswered costs the first of them, which is what the host was at, and no other. So an engine that dies at every setting ends one utterance for each, and then runs with its own values.
@@ -300,7 +299,7 @@ enum Read { InFlight { since: Time }, HeldBack }
 enum Owes { Nothing, Since { first: Time, owed: NonEmpty<Owed> } }
 enum Owed { Ready, Speak { generation: OutputGeneration, leading: Leading }, Drain(OutputGeneration), Setting(SettingId) }
 enum Leading { Silence, Passed }
-enum Ending { Finishing { due: Time }, Closing { due: Time }, Ended, Exited }
+enum Ending { Finishing { due: Time }, Closing { due: Time }, Ended }
 ```
 
 - **`UtteranceEnd`** is the duty to post one `Ended`, not `Clone`, consumed as it is posted. Its drop sends its utterance on the channel the reducer holds as `ends`, as Core's `Ticket` sends its `Notice` (`crates/verbatim-core-rewrite/src/machinery/tickets.rs`). The step drains `ends` last, posts each `Ended` and logs a defect. The sender is not saved, so what is read back is a state of another type, whose utterances hold their number and trace alone; `State::restored` makes the reducer's state of it with the reducer's new sender.

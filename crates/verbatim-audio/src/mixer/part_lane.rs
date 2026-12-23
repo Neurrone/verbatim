@@ -11,6 +11,10 @@
 //! which takes a delivery thread that has stalled, the ends of parts that had
 //! played and were not yet told are lost with the rest: those parts are told
 //! within [`Played::Lost`], and their utterances end as failed.
+//!
+//! Limit: a part all of whose audio has played, but whose finish or last mark is
+//! taken only after the stream closed, wants to play still, and is lost if the
+//! next open fails.
 
 use std::ops::Range;
 use std::sync::Arc;

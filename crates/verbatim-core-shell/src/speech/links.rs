@@ -124,7 +124,8 @@ impl Links {
     /// Writes `message` to `host`, behind what waits: its loss, where the
     /// write failed.
     pub(super) fn send(&mut self, host: HostNumber, message: &ToHost) -> Option<Input> {
-        let link = self.open.get_mut(&host)?;
+        // One that failed was told as it came, and its loss is on its way.
+        let link = (self.open.get_mut(&host)).filter(|link| !link.writer.state().ended())?;
         self.lines
             .observe(|| Json::of(message).map(|command| Observed::Synth(Synth::Command(command))));
         let mut frame = Vec::new();

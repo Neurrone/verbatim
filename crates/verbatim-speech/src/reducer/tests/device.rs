@@ -69,7 +69,7 @@ fn a_parts_leading_silence_is_not_pushed() {
 
 /// A read of marks alone, of the smallest a host can send, brings fewer records
 /// than are kept free for one: a pipe to a host holds this many bytes
-/// (`PIPE_BUFFER`, `crates/verbatim-synth-hosted/src/lib.rs`), and a frame starts
+/// (`PIPE_BUFFER`, `crates/verbatim-core-shell/src/speech/children.rs`), and a frame starts
 /// with a line of its length and an empty one.
 #[test]
 fn a_read_of_marks_alone_fits_what_is_kept_free() {
@@ -106,39 +106,35 @@ fn a_read_of_marks_alone_fits_what_is_kept_free() {
     assert!(marks < LARGEST_READ, "{marks} marks in a read");
 }
 
-/// The host is read on by what has come back, and a cut does not forget what
-/// has not: the count goes on over it, and comes to nothing once the audio
-/// thread has given everything back.
+/// What is handed on is bounded by what has come back, which a cut does not
+/// forget: with the audio thread giving nothing back, what is said waits, however
+/// many keys come, and is said once it has.
 #[test]
 fn what_has_not_come_back_is_counted_over_cuts() {
     let mut bench = Bench::speaking();
-    let mut next = 0;
-    let mut cuts = 0;
-    // Key after key, the audio thread giving nothing back meanwhile: only
-    // the records then hold the host back.
-    loop {
-        bench.say(cuts + 1, "one");
-        let before = bench.reducer.state.unreturned.records();
-        let messages: Vec<FromHost> = (0..6).map(|_| pcm(next, 60, 0)).collect();
-        bench.read(1, messages);
-        assert!(bench.reducer.state.unreturned.records() > before);
-        cuts += 1;
-        assert!(cuts < 40, "nothing holds the host back");
-        bench.key(cuts);
-        next += 1;
-        if !bench.reading.contains(&HostNumber(1)) {
-            break;
+    let mut parts = 0;
+    let mut most = 0;
+    for key in 1..=400 {
+        let asked = words(&bench.say(key, "one"));
+        if !asked.is_empty() {
+            let messages: Vec<FromHost> = (0..6).map(|_| pcm(parts, 60, 0)).collect();
+            bench.read(1, messages);
         }
-        bench.read(1, vec![done(next - 1)]);
+        most = most.max(bench.reducer.state.unreturned.records());
+        bench.key(key);
+        if !asked.is_empty() {
+            bench.read(1, vec![done(parts)]);
+            parts += 1;
+        }
     }
-    assert!(cuts > 5, "{cuts} cuts");
-    let records = bench.reducer.state.unreturned.records();
-    assert!(
-        records <= verbatim_audio::RING && records + LARGEST_READ > verbatim_audio::RING,
-        "{records}"
-    );
+    assert!((5..40).contains(&parts), "{parts} parts");
+    assert!(most + LARGEST_READ <= verbatim_audio::RING, "{most}");
+    assert_eq!(words(&bench.say(401, "last")), []);
+    // What waits for the device is what shows that it plays nothing.
+    let (_, lines) = verbatim_test_log::logged(|| bench.timer());
+    assert!(!lines.is_empty(), "the stall is logged");
     bench.all_back();
-    assert_eq!(bench.reducer.state.unreturned.records(), 0);
+    assert!(bench.reducer.state.queue.is_empty(), "it is handed on");
     assert!(bench.reading.contains(&HostNumber(1)), "it is read on");
 }
 
