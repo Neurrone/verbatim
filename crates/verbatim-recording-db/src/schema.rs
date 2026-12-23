@@ -182,10 +182,11 @@ pub(crate) fn schema() -> String {
 }
 
 /// The views, for people; SQLite keeps each one's text, so its comment stands in the
-/// file. `calls` reads the answers first and finds each one's call by its key: SQLite
-/// keeps the order of a `CROSS JOIN`, and of a plain one would read a log once for every
-/// call. `unanswered` reads the answers once, where a `NOT EXISTS` would read a log for
-/// every call.
+/// file. `calls` reads the answers and finds each one's call by its key, in the order its
+/// `CROSS JOIN`s state, whatever another version of SQLite would choose for plain ones.
+/// `unanswered` takes the answered calls from all of them in one pass: a `NOT EXISTS`
+/// would read a log for every call, and a `NOT IN` every answer for each line that is not
+/// in them, looking for a null.
 const VIEWS: &str = "
 CREATE VIEW lines AS
 -- Every line of every process, by time. An answer's line names the call it answers, in
@@ -251,6 +252,9 @@ FROM line
 JOIN log ON log.id = line.log
 JOIN kind ON kind.id = line.kind
 JOIN text ON text.id = line.text
-WHERE kind.call IS NOT NULL
-    AND (line.log, line.n) NOT IN (SELECT log, answers FROM line WHERE answers IS NOT NULL);
+WHERE (line.log, line.n) IN (
+    SELECT line.log, line.n FROM line JOIN kind ON kind.id = line.kind
+    WHERE kind.call IS NOT NULL
+    EXCEPT SELECT log, answers FROM line WHERE answers IS NOT NULL
+);
 ";

@@ -78,8 +78,43 @@ fn the_views_show_calls_with_their_answers_and_those_without() {
     assert_eq!(answers, ["files read"; 2]);
 }
 
+/// What a view takes grows with the lines and not with their square: a log read once for
+/// each of its lines takes minutes on a long recording.
+#[test]
+fn each_views_work_grows_with_the_lines() {
+    let steps = |lines: i64| {
+        let db = Connection::open_in_memory().unwrap();
+        db.pragma_update(None, "foreign_keys", false).unwrap();
+        db.execute_batch(&crate::schema::schema()).unwrap();
+        // Calls, each with its answer, and as many lines of neither.
+        db.execute_batch(&format!(
+            "INSERT INTO log (id, name) VALUES (1, 'core-1-1');
+            INSERT INTO kind (id, name, call) VALUES
+                (1, 'call', 'files read'), (2, 'returned', NULL), (3, 'typed', NULL);
+            INSERT INTO text (id, json) VALUES (1, '{{}}');
+            WITH RECURSIVE at(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM at WHERE n < {lines})
+            INSERT INTO line (log, n, t, kind, text, answers)
+            SELECT 1, n, n, MIN((n - 1) % 4 + 1, 3), 1, IIF(n % 4 = 2, n - 1, NULL) FROM at;"
+        ))
+        .unwrap();
+        ["lines", "calls", "unanswered"].map(|view| {
+            let mut query = db.prepare(&format!("SELECT * FROM {view}")).unwrap();
+            let found = query.query_map((), |_| Ok(())).unwrap().count();
+            assert_eq!(found == 0, view == "unanswered");
+            query.get_status(rusqlite::StatementStatus::VmStep)
+        })
+    };
+    let (short, long) = (steps(1_000), steps(4_000));
+    for (short, long) in short.into_iter().zip(long) {
+        assert!(
+            long < short * 6,
+            "{short} steps, {long} with four times the lines"
+        );
+    }
+}
+
 /// SQLite finds each answer's call by its key, and reads the answers once for the calls
-/// without: a log read once for each call takes minutes on a long recording.
+/// without.
 #[test]
 fn no_view_reads_a_log_for_every_call() {
     let (_folder, db) = sealed("recording-db-plans", 19);
