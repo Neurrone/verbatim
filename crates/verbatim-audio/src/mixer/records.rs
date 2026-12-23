@@ -45,7 +45,7 @@ pub(crate) enum Record {
     /// A sound played at once.
     Play { voice: NewVoice },
     /// A sound played at once as the utterance `utterance`, which ends when
-    /// the sound has played to its end: the exit sound.
+    /// the sound has played to its end: an event's sound, the exit's among them.
     PlayToEnd {
         utterance: UtteranceId,
         trace_id: TraceId,

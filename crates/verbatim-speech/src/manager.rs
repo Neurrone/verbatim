@@ -161,7 +161,8 @@ pub struct SpeechManager {
     inbox: Arc<dyn SpeechInbox>,
     /// The observer, every ending passing the waiters on its way.
     events: Arc<Observer>,
-    /// Utterances someone waits to end ([`play`](Self::play)).
+    /// Utterances someone waits to end, and the events' sounds the mixer has
+    /// ([`play`](Self::play)).
     waiters: Arc<Waiters>,
     /// What the settings host reads, written by the synth thread.
     mirror: Arc<Mirror>,
@@ -441,7 +442,8 @@ impl PreviewLane {
     ///
     /// # Errors
     ///
-    /// The lane is full.
+    /// No audio device can play, the sound cannot be converted to the device's
+    /// format, or the lane is full.
     pub fn preview(
         &mut self,
         sound: &verbatim_audio::Sound,

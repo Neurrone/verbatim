@@ -515,8 +515,8 @@ pub(super) fn harness_on(device: ManualDevice, tap: Option<Box<dyn AudioTap>>) -
     harness_recorded(device, tap, None)
 }
 
-/// A harness on a device whose first open is what [`harness_on`]'s is not made
-/// to wait for, settled: the open has returned, and the mixer waits.
+/// A harness on a device whose first opens fail with `failures`, in order, once
+/// the first has returned and the mixer waits.
 pub(super) fn opening(failures: impl IntoIterator<Item = OpenError>) -> Harness {
     let harness = harness_on(ManualDevice::failing(failures), None);
     harness.device.settle();
