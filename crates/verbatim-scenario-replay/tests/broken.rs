@@ -89,7 +89,7 @@ const fn of_a_reader(log: LogId) -> bool {
 fn a_changed_answer_is_said() {
     noticed(
         "focus/scenarios/dialog_in_notepad",
-        r#""Label":"Abort""#,
+        r#"replayed the utterance "Abort button""#,
         |log, line, text| {
             let answer = of_a_reader(log) && matches!(line.kind, Kind::Returned(_));
             answer.then(|| instead(text, r#""Cancel""#, r#""Abort""#))?
@@ -152,7 +152,7 @@ fn a_cut_utterance_whose_end_is_not_told_is_noticed() {
 fn a_caret_not_yet_moved_keeps_its_key_waiting() {
     noticed(
         "editable_text/scenarios/notepad_caret",
-        "\n  recorded l [",
+        "\n  recorded the utterance \"l\"\n  replayed nothing",
         |log, line, text| {
             let answer = of_a_reader(log) && matches!(line.kind, Kind::Returned(_));
             let compares = answer
