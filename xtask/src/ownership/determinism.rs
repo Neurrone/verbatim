@@ -88,8 +88,8 @@ const FORBIDDEN_CALLS: [&str; 9] = [
     "TestRunner::default",
 ];
 
-/// The methods of a path that ask the disk, which no module of `std` in a
-/// line shows. A theme's missing sound was once found by `is_file`, so the
+/// The methods of a path that ask the disk, for [`READ_THROUGH_FILES`]: a
+/// covered crate's `clippy.toml` names them, by the path's type. A theme's missing sound was once found by `is_file`, so the
 /// replay of a run without it could not know that it was missing.
 const DISK_METHODS: [&str; 10] = [
     "is_file",
@@ -107,9 +107,10 @@ const DISK_METHODS: [&str; 10] = [
 /// The code outside the covered crates that Core's shell and the replay of its
 /// recording both run at the start: what it reads of the disk, it reads
 /// through `FilesApi`. It may write.
-const READ_THROUGH_FILES: [&str; 4] = [
+const READ_THROUGH_FILES: [&str; 5] = [
     "crates/verbatim-config/src",
     "crates/verbatim-i18n/src",
+    "crates/verbatim-speech/src/render.rs",
     "crates/verbatim-speech/src/theme.rs",
     "crates/verbatim-speech/src/theme",
 ];
@@ -315,9 +316,6 @@ fn determinism_findings(path: &str, source: &str) -> Vec<String> {
         }
     }
     for (index, line) in code.iter().enumerate() {
-        if let Some(name) = disk_method(line).filter(|_| !excepted) {
-            found.push(format!("{}: calls `{name}`", index + 1));
-        }
         for forbidden in FORBIDDEN_CALLS {
             if names_call(line, forbidden) {
                 found.push(format!("{}: names `{forbidden}`", index + 1));
@@ -524,10 +522,6 @@ mod tests {
             ]
         );
         assert_eq!(disk_findings("crates/x/src/tests.rs", source), [""; 0]);
-        assert_eq!(
-            determinism_findings("crates/x/src/a.rs", "fn a() { b.try_exists(); }"),
-            ["1: calls `try_exists`"]
-        );
     }
 
     /// A path in a forbidden module of `std` is found in a `use` tree or
