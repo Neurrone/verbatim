@@ -395,7 +395,7 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
         .unwrap();
     assert_eq!(
         reading.recorded_send(take),
-        Some(serde_json::json!({ "Job": [object, "o1.2"] }))
+        Some(serde_json::json!({ "Job": [object, "o1.2"] }).to_string())
     );
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);

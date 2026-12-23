@@ -356,7 +356,7 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
     assert!(
         world
             .borrow_mut()
-            .match_send(Route::WorkerToRoot, &handed)
+            .match_send(Route::WorkerToRoot, &handed.to_string())
             .is_some()
     );
     let judge = judge.borrow();
@@ -586,7 +586,7 @@ fn a_hand_off_on_another_route_than_its_recorded_one_is_a_miss() {
         let (turns, judge) = over(&memory);
         let mut world = turns.0.borrow_mut();
         assert!(world.now().is_some());
-        let matched = world.match_send(route, &serde_json::json!("job"));
+        let matched = world.match_send(route, r#""job""#);
         assert_eq!(matched.is_none(), missed == 1);
         drop(world);
         let misses = judge.borrow().misses.clone();

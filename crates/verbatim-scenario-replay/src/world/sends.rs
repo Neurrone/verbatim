@@ -7,19 +7,20 @@ use verbatim_recording::ids::{Dir, PipeId, PipePlace};
 use verbatim_windows_calls::api::route::Route;
 
 use super::World;
-use crate::judge::Lack;
+use crate::judge::{Lack, same};
 
 /// Where a hand-off to speech holds the number of the utterance it says.
 pub const SPOKEN: &str = "/Speak/sequence/utterance";
 
 impl World {
-    /// Matches the hand-off `content` on `route`, made now, to its thread's next
-    /// line, and says that line's number: a hand-off on the same route, whose
-    /// other content is a departure.
-    pub fn match_send(&mut self, route: Route, content: &serde_json::Value) -> Option<NonZeroU64> {
-        let lack = Lack::HandOff(content.clone());
-        let (number, recorded) = self.asks(|cursor| cursor.hand(route, lack))?;
-        if recorded != *content {
+    /// Matches the hand-off `content`, its JSON text, on `route`, made now, to its
+    /// thread's next line, and says that line's number: a hand-off on the same
+    /// route, whose other content is a departure.
+    pub fn match_send(&mut self, route: Route, content: &str) -> Option<NonZeroU64> {
+        let lack = || Lack::HandOff(serde_json::from_str(content).unwrap_or_default());
+        let other = |recorded: &str| (!same(content, recorded)).then(|| recorded.to_owned());
+        let (number, other) = self.asks(|cursor| cursor.hand(route, lack, other))?;
+        if let Some(recorded) = other {
             self.differs(format_args!(
                 "a hand-off on {route:?} differs from its recorded one: replayed {content}, \
                  recorded {recorded}"
@@ -32,8 +33,10 @@ impl World {
     /// against its thread's next line, and says whether that is an utterance's.
     /// Its words are compared with the recording's at the end.
     pub fn says(&mut self, id: u64, content: &serde_json::Value) -> bool {
-        let lack = Lack::Said(content.clone());
-        let Some((_, recorded)) = self.asks(|cursor| cursor.hand(Route::ToSpeech, lack)) else {
+        let lack = || Lack::Said(content.clone());
+        let read = |text: &str| serde_json::from_str(text).unwrap_or(serde_json::Value::Null);
+        let Some((_, recorded)) = self.asks(|cursor| cursor.hand(Route::ToSpeech, lack, read))
+        else {
             return false;
         };
         let said = recorded.pointer(SPOKEN);
@@ -59,11 +62,10 @@ impl World {
         std::mem::take(&mut self.wrote)
     }
 
-    /// The content of the hand-off the `send` line at `place` gave;
-    /// none for another line.
-    pub(crate) fn sent(&self, place: usize) -> Option<serde_json::Value> {
-        let text = crate::recording::hand_of(&self.process.lines.get(place)?.kind)?;
-        serde_json::from_str(text).ok()
+    /// The content of the hand-off the `send` line at `place` gave, its JSON
+    /// text; none for another line.
+    pub(crate) fn sent(&self, place: usize) -> Option<&str> {
+        crate::recording::hand_of(&self.process.lines.get(place)?.kind)
     }
 
     /// Lists the hand-off, or the message, whose `send` is at `place`, which its

@@ -369,7 +369,10 @@ fn replayed(log: Log) -> Replay {
         };
         let kind = &process.lines[turn.place].kind;
         let made = reader.turn((ran, kind), (turn.thread, turn.place));
-        written.extend(made.into_iter().map(|(_, content, _)| content));
+        written.extend(
+            made.into_iter()
+                .map(|(_, content, _)| serde_json::from_str(&content).unwrap()),
+        );
     }
     world.borrow_mut().every_line_used();
     let Reader::Listener(reading, _) = &reader else {
@@ -658,7 +661,7 @@ fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
     let judge = Rc::new(RefCell::new(Judge::default()));
     let mut world = World::new(Rc::new(process), Rc::clone(&judge));
     world.start_threads(start.process, start.threads());
-    let differing = content(&heard_focus(3));
+    let differing = content(&heard_focus(3)).to_string();
     world.enter(events, last_turn);
     assert_eq!(
         world.match_send(Route::CallbackToRoot, &differing),
@@ -666,7 +669,7 @@ fn a_differing_hand_off_is_not_matched_to_a_send_before_the_start_point() {
     );
     assert_eq!(judge.borrow().departures.len(), 1);
     // The one sent before the start point is matched to none.
-    let before = content(&heard_focus(1));
+    let before = content(&heard_focus(1)).to_string();
     assert_eq!(world.match_send(Route::CallbackToRoot, &before), None);
 }
 

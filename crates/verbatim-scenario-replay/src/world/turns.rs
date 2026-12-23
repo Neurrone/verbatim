@@ -175,7 +175,7 @@ impl Source for Turns {
         self.0.borrow_mut().registering(asked)
     }
 
-    fn handed(&self, route: Route, content: &serde_json::Value) -> Option<NonZeroU64> {
+    fn handed(&self, route: Route, content: &str) -> Option<NonZeroU64> {
         self.0.borrow_mut().match_send(route, content)
     }
 

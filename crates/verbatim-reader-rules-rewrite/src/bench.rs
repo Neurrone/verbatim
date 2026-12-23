@@ -409,9 +409,9 @@ impl<M: Pair, S: Source + Clone + 'static> Bench<M, S> {
     ///
     /// When it does not serialize, which all does.
     #[must_use]
-    pub fn asked(&self) -> Option<serde_json::Value> {
+    pub fn asked(&self) -> Option<String> {
         let asked = self.registry.front()?;
-        Some(serde_json::to_value(asked).expect("what is asked serializes"))
+        Some(serde_json::to_string(asked).expect("what is asked serializes"))
     }
 
     /// Has the registration thread take the first thing it was asked and

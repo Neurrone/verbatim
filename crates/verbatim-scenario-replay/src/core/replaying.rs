@@ -176,7 +176,7 @@ impl Replaying {
         match command.content() {
             Ok(content) => {
                 let mut world = self.world.borrow_mut();
-                let _ = world.match_send(Route::ToSpeech, &content);
+                let _ = world.match_send(Route::ToSpeech, &content.to_string());
             }
             Err(error) => self.wrong(format_args!("a speech command: {error}")),
         }

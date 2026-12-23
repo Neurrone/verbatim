@@ -79,7 +79,7 @@ impl Source for Script {
     fn handed(
         &self,
         _: verbatim_windows_calls::api::route::Route,
-        _: &serde_json::Value,
+        _: &str,
     ) -> Option<std::num::NonZeroU64> {
         None
     }

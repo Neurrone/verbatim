@@ -18,7 +18,7 @@ use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_recording::ids::{PipePlace, ThreadNo};
-use verbatim_recording::line::{Json, Kind, Line, Over, Sent, Typed, Unwritten};
+use verbatim_recording::line::{Json, Kind, Over, Sent, Typed, Unwritten};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{Asked, Call, Refusal, Registration};
 use verbatim_windows_calls::object::ObjectId;
@@ -134,8 +134,8 @@ impl Cursor {
 
     /// Goes on past its thread's last turn, and past any part written after it.
     pub(super) fn go_on(&mut self) {
-        while let Some((_, line)) = self.ahead()
-            && matches!(line.kind, Kind::Checkpoint(_))
+        while let Some(place) = self.ahead()
+            && matches!(self.kind(place), Some(Kind::Checkpoint(_)))
         {
             self.at = self.at.saturating_add(1);
         }
@@ -209,14 +209,14 @@ impl Cursor {
         self.process.lines.get(place).map(|line| &line.kind)
     }
 
-    /// Its next line, those that no replayed code makes passed over but for a
+    /// The place of its next line, those that no replayed code makes passed over but for a
     /// part, which is written only between two spans.
-    fn ahead(&mut self) -> Option<(usize, Line)> {
+    fn ahead(&mut self) -> Option<usize> {
         loop {
             let place = self.lines.get(self.at).copied()?;
             let line = self.process.lines.get(place)?;
             if !passed(&line.kind) || matches!(line.kind, Kind::Checkpoint(_)) {
-                return Some((place, line.clone()));
+                return Some(place);
             }
             self.at = self.at.saturating_add(1);
         }
@@ -243,19 +243,22 @@ impl Cursor {
         if self.stopped || self.unwinding {
             return None;
         }
-        let Some((place, line)) = self.ahead() else {
+        let process = Rc::clone(&self.process);
+        let ahead = self.ahead();
+        let ahead = ahead.and_then(|place| Some((place, &process.lines.get(place)?.kind)));
+        let Some((place, kind)) = ahead else {
             self.judge.borrow_mut().ends(&self.process.id, lack());
             self.stopped = true;
             return None;
         };
-        if self.panicked(&line.kind) {
+        if self.panicked(kind) {
             self.judge.borrow_mut().ends(&self.process.id, lack());
             self.unwinding = true;
             return None;
         }
         let number = self.process.numbers.get(place);
         let number = number.and_then(|number| NonZeroU64::new(*number));
-        let found = number.and_then(|number| is(number, &line.kind));
+        let found = number.and_then(|number| is(number, kind));
         if found.is_none() {
             let next = self.process.describe(place);
             self.stop(format_args!("{}, where the recording holds {next}", lack()));
@@ -269,7 +272,8 @@ impl Cursor {
         if self.stopped || self.unwinding {
             return None;
         }
-        let found = is(&self.ahead()?.1.kind)?;
+        let place = self.ahead()?;
+        let found = is(self.kind(place)?)?;
         self.at = self.at.saturating_add(1);
         Some(found)
     }
@@ -296,8 +300,9 @@ impl Cursor {
     /// recorded one. A panic only the replay had is a miss.
     pub(super) fn unwound(&mut self, caught: Option<&Caught>) -> bool {
         self.unwinding = false;
+        let process = Rc::clone(&self.process);
         if !self.stopped
-            && let Some((_, line)) = self.ahead()
+            && let Some(line) = self.ahead().and_then(|place| process.lines.get(place))
             && self.panicked(&line.kind)
         {
             self.catch = None;
@@ -398,22 +403,20 @@ impl Cursor {
         })
     }
 
-    /// The hand-off `item` on `route`: its line's number and content.
-    pub(super) fn hand(
+    /// The hand-off on `route` that `lack` names: its line's number, and what
+    /// `read` gives of its content's text.
+    pub(super) fn hand<T>(
         &mut self,
         route: Route,
-        lack: Lack,
-    ) -> Option<(NonZeroU64, serde_json::Value)> {
-        self.next(
-            || lack,
-            |number, kind| {
-                let on_it = matches!(kind, Kind::Send(Sent::Hand { route: on, .. })
-                    if *on == route);
-                content(kind)
-                    .filter(|_| on_it)
-                    .map(|content| (number, content))
-            },
-        )
+        lack: impl FnOnce() -> Lack,
+        read: impl FnOnce(&str) -> T,
+    ) -> Option<(NonZeroU64, T)> {
+        self.next(lack, |number, kind| {
+            let Kind::Send(Sent::Hand { route: on, item }) = kind else {
+                return None;
+            };
+            (*on == route).then(|| (number, read(item.text())))
+        })
     }
 
     /// The write of the message at `at` on its pipe.

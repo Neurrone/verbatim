@@ -23,7 +23,7 @@ impl World {
                 || role == Role::Reader(ReaderThread::Root) && matches!(kind, Some(Kind::Thread(_)))
         };
         role != Role::World
-            && self.turn_began(place).is_some_and(begins)
+            && self.process.began(place).is_some_and(begins)
             && !self.turn_before_start(place)
     }
 }

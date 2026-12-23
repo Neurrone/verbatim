@@ -59,12 +59,11 @@ pub trait Source {
     /// which the source lists.
     fn registering(&mut self, asked: &callback::Asked) -> Option<ObjectId>;
 
-    /// Holds `content`, a hand-off on `route` a replayed turn or callback
+    /// Holds `content`, the JSON text of a hand-off on `route` a replayed turn or callback
     /// makes now, or a thread before its first turn, against its recorded
     /// `send`, and gives that line's number; none for one the recording lacks,
     /// which the source lists.
-    fn handed(&self, route: super::route::Route, content: &serde_json::Value)
-    -> Option<NonZeroU64>;
+    fn handed(&self, route: super::route::Route, content: &str) -> Option<NonZeroU64>;
 
     /// Whether the gate refuses now: true exactly where the turn holds a
     /// `refused` line before its next call, which it then uses.
@@ -126,7 +125,7 @@ impl Source for Unrecorded {
         None
     }
 
-    fn handed(&self, _: super::route::Route, _: &serde_json::Value) -> Option<NonZeroU64> {
+    fn handed(&self, _: super::route::Route, _: &str) -> Option<NonZeroU64> {
         None
     }
 
@@ -250,7 +249,7 @@ impl<S: Source> ReplayedTurns<S> {
     /// it is stamped; [`Stamp::Off`] where the recording lacks one.
     fn hand<T: super::HandOff>(&self, item: T) -> Stamped<T> {
         // The live turn writes every item's line, so each one serializes.
-        let content = serde_json::to_value(&item).unwrap_or(serde_json::Value::Null);
+        let content = serde_json::to_string(&item).unwrap_or_else(|_| "null".to_owned());
         let sent = self.0.handed(item.route(), &content);
         Stamped::new(sent.map_or(Stamp::Off, Stamp::Line), item)
     }

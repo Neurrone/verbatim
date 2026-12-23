@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use verbatim_recording::blob::Hash;
-use verbatim_recording::ids::{Dir, LogId, PipePlace, ReaderRole, ThreadNo};
+use verbatim_recording::ids::{LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{
     Checkpoint, Delivered, Kind, Line, Origin, Part, Sent, Take, Unwritten,
 };
@@ -65,6 +65,13 @@ pub struct Process {
     pub numbers: Vec<u64>,
     /// Each line's place, by its number.
     by_number: HashMap<u64, usize>,
+    /// The place of its `receive` of each message, by the message's on its pipe.
+    received: HashMap<PipePlace, usize>,
+    /// The place of its `send` of each message.
+    sent: HashMap<PipePlace, usize>,
+    /// Of each line, the place of the line that begins the span holding it
+    /// ([`Process::began`]).
+    began: Vec<Option<usize>>,
     /// Its threads.
     pub threads: BTreeMap<ThreadNo, Thread>,
     /// The place of the `panic` line of each callback that panicked, by its
@@ -118,6 +125,31 @@ impl Process {
         self.by_number.get(&number).copied()
     }
 
+    /// The place of its `receive` of the message at `at`.
+    #[must_use]
+    pub fn received(&self, at: PipePlace) -> Option<usize> {
+        self.received.get(&at).copied()
+    }
+
+    /// The place of its `send` of the message at `at`.
+    #[must_use]
+    pub fn sent(&self, at: PipePlace) -> Option<usize> {
+        self.sent.get(&at).copied()
+    }
+
+    /// The place of the line that begins the turn holding the line at
+    /// `place`: its thread's last at or before it that begins one, or the
+    /// thread's own first line, its `thread` line; none when the log lost it,
+    /// as a dump's window does. A line on no thread is its own. A part ends
+    /// its thread's turn before it, since it is written between two turns:
+    /// what the thread writes after it, before its next input, as a shell's
+    /// wait may, is of no turn before a start point there, so it is checked
+    /// as a replayed turn's lines are (Claude, 2026-12-21).
+    #[must_use]
+    pub fn began(&self, place: usize) -> Option<usize> {
+        self.began.get(place).copied().unwrap_or(Some(place))
+    }
+
     /// The place of the panic that dropped the event of the callback whose
     /// `delivered` line is at `delivered`, if one did.
     #[must_use]
@@ -134,13 +166,11 @@ impl Process {
         line.is_some_and(|line| begins_turn(&line.kind))
     }
 
-    /// Whether the line at `place` begins what its thread does up to its next
-    /// such line: a turn, its start, or a part of its state, which is written
-    /// only between two turns.
+    /// Whether the line at `place` begins a span ([`begins_span`]).
     #[must_use]
     pub fn begins_span(&self, place: usize) -> bool {
-        let kind = self.lines.get(place).map(|line| &line.kind);
-        self.begins_turn_at(place) || matches!(kind, Some(Kind::Thread(_) | Kind::Checkpoint(_)))
+        let line = self.lines.get(place);
+        line.is_some_and(|line| begins_span(&line.kind))
     }
 
     /// The line at `place`, by its number in its log and its kind.
@@ -187,6 +217,13 @@ pub const fn begins_turn(kind: &Kind) -> bool {
     )
 }
 
+/// Whether a line of this kind begins what its thread does up to its next such
+/// line: a turn, its start, or a part of its state, which is written only between
+/// two turns.
+const fn begins_span(kind: &Kind) -> bool {
+    begins_turn(kind) || matches!(kind, Kind::Thread(_) | Kind::Checkpoint(_))
+}
+
 /// One Core's part of a recording, indexed.
 #[derive(Debug)]
 pub struct Recording {
@@ -226,34 +263,6 @@ impl Recording {
             processes: part.into_logs().map(Process::of).collect(),
         }
     }
-
-    /// The process of log `id`.
-    #[must_use]
-    pub fn process(&self, id: LogId) -> Option<usize> {
-        self.processes.iter().position(|process| process.id == id)
-    }
-
-    /// The `receive` of the message at `place`: its process and its line's
-    /// place in it.
-    #[must_use]
-    pub fn receive_of(&self, place: PipePlace) -> Option<(usize, usize)> {
-        let reader = match place.pipe.dir {
-            Dir::ToChild => self.process(place.pipe.child)?,
-            Dir::ToCore => {
-                let generation = place.pipe.child.generation()?;
-                self.processes.iter().position(|process| {
-                    matches!(process.id, LogId::Core { .. })
-                        && process.id.generation() == Some(generation)
-                })?
-            }
-        };
-        let process = self.processes.get(reader)?;
-        let at = process
-            .lines
-            .iter()
-            .position(|line| matches!(&line.kind, Kind::Receive(receive) if receive.at == place))?;
-        Some((reader, at))
-    }
 }
 
 /// Indexes one log's lines.
@@ -279,13 +288,32 @@ fn index(
         lines: Vec::new(),
         numbers,
         by_number,
+        received: HashMap::new(),
+        sent: HashMap::new(),
+        began: Vec::with_capacity(lines.len()),
         threads: BTreeMap::new(),
         dropped: HashMap::new(),
         blobs: BTreeMap::new(),
         frequency,
         lacks,
     };
+    // Where the span each thread is in began.
+    let mut spans: HashMap<ThreadNo, usize> = HashMap::new();
     for (place, line) in lines.iter().enumerate() {
+        if let Kind::Receive(receive) = &line.kind {
+            process.received.entry(receive.at).or_insert(place);
+        }
+        if let Kind::Send(Sent::Pipe(at)) = &line.kind {
+            process.sent.entry(*at).or_insert(place);
+        }
+        process.began.push(match line.th {
+            Origin::Thread(thread) if begins_span(&line.kind) => {
+                spans.insert(thread, place);
+                Some(place)
+            }
+            Origin::Thread(thread) => spans.get(&thread).copied(),
+            Origin::Finalizer => Some(place),
+        });
         if let Kind::Panic(panic) = &line.kind
             && let Some(input) = panic.input.and_then(|input| process.place(input.get()))
         {

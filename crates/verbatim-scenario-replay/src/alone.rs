@@ -81,7 +81,9 @@ pub fn replay_reader(log: Log, read: &[serde_json::Value]) -> Result<ReaderRepla
                 Vec::new()
             }
         };
-        written.extend(made.into_iter().map(|(_, content, _)| content));
+        for (_, content, _) in made {
+            written.push(serde_json::from_str(&content).map_err(|error| error.to_string())?);
+        }
     }
     if let Some(reader) = &mut reader {
         reader.end_registrations();

@@ -499,11 +499,7 @@ impl Source for Lines {
         found
     }
 
-    fn handed(
-        &self,
-        _: super::route::Route,
-        _: &serde_json::Value,
-    ) -> Option<std::num::NonZeroU64> {
+    fn handed(&self, _: super::route::Route, _: &str) -> Option<std::num::NonZeroU64> {
         None
     }
 

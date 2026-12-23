@@ -64,6 +64,7 @@ use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{Callback, FailedWrite, Frames, Replayed, Stamped, Untaken};
 
 use crate::caught::catching;
+use crate::judge::same;
 use crate::leaks;
 use crate::recording::ReaderThread;
 use crate::world::{CatchLine, Turns, World};
@@ -77,9 +78,9 @@ pub enum Reader {
     Outpost(Box<Reading<OutpostRoot<Element, Replayed<Turns>>>>),
 }
 
-/// What a reader wrote to Core: a message at its place on the pipe, with
-/// the message itself.
-pub type Written = Vec<(NonZeroU32, serde_json::Value, FromChild)>;
+/// What a reader wrote to Core: a message at its place on the pipe, its JSON
+/// text, with the message itself.
+pub type Written = Vec<(NonZeroU32, String, FromChild)>;
 
 /// What a reader writes Core.
 pub trait ToCore: Pair + serde::Serialize + Into<FromChild> {
@@ -312,7 +313,7 @@ where
             let Some(place) = place else {
                 continue;
             };
-            let content = serde_json::to_value(&message).unwrap_or(serde_json::Value::Null);
+            let content = serde_json::to_string(&message).unwrap_or_else(|_| "null".to_owned());
             written.push((place, content, message.into()));
         }
         written
@@ -462,7 +463,7 @@ where
 
     /// The content of the `send` the take at `place` on `thread` names, its turn
     /// entered; none, listed, where it names none that reads.
-    fn entered(&self, (thread, place): (ThreadNo, usize)) -> Option<serde_json::Value> {
+    fn entered(&self, (thread, place): (ThreadNo, usize)) -> Option<String> {
         if !self.world.borrow_mut().enter(thread, place) {
             return None;
         }
@@ -500,7 +501,7 @@ where
                 "the registration thread took {recorded}, which its root never asked"
             ));
         };
-        if asked != recorded {
+        if !same(&asked, &recorded) {
             self.world.borrow().differs(format_args!(
                 "the registration thread was asked otherwise: replayed {asked}, recorded {recorded}"
             ));
@@ -571,7 +572,7 @@ where
             return;
         };
         let id = WorkerId::mint(number);
-        let kind = match serde_json::from_value(recorded.clone()) {
+        let kind = match serde_json::from_str(&recorded) {
             Ok(kind) => kind,
             Err(error) => {
                 self.world.borrow_mut().stops(format_args!(
@@ -589,17 +590,10 @@ where
                 "worker {number} took {what} its root never gave"
             ));
         };
-        match serde_json::from_str::<serde_json::Value>(&content) {
-            Ok(replayed) => {
-                if replayed != recorded {
-                    self.world.borrow().differs(format_args!(
-                        "worker {number}'s message differs: replayed {replayed}, recorded {recorded}"
-                    ));
-                }
-            }
-            Err(error) => self.world.borrow().wrong(format_args!(
-                "worker {number}'s message does not read: {error}"
-            )),
+        if !same(&content, &recorded) {
+            self.world.borrow().differs(format_args!(
+                "worker {number}'s message differs: replayed {content}, recorded {recorded}"
+            ));
         }
         self.contain(&Item::Panicked(id));
         let took = self.bench.serve(id, Turns(Rc::clone(&self.world)));
@@ -628,9 +622,9 @@ where
 
     /// The content of the `send` the take at `place` names
     /// ([`World::sent`]).
-    fn recorded_send(&self, place: usize) -> Option<serde_json::Value> {
+    fn recorded_send(&self, place: usize) -> Option<String> {
         let sent = self.sent_by(place)?;
-        self.world.borrow().sent(sent)
+        self.world.borrow().sent(sent).map(str::to_owned)
     }
 
     /// The number of the line the take at `place` names.
@@ -677,7 +671,7 @@ where
         let read = self
             .recorded_send(place)
             .ok_or_else(|| "it names no hand-off".to_owned())
-            .and_then(|content| restored::item(&content));
+            .and_then(restored::item);
         // Windows' own failure, which a worker tells outside any turn: the
         // replayed root must have started that worker.
         if let Ok(Item::Unstarted(worker, _)) = &read

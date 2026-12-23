@@ -78,11 +78,11 @@ use verbatim_core_rewrite::ToChild;
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{Kind, Line, Sent, StopWhy, Take};
+use verbatim_recording::line::{Kind, StopWhy, Take};
 use verbatim_recording::load::start_points;
 
 use crate::core::{Core, Spoken};
-use crate::judge::Judge;
+use crate::judge::{Judge, same};
 use crate::parts::Part;
 use crate::reader::{Reader, Written};
 use crate::recording::{Process, ReaderThread, Recording, Role, Unloaded};
@@ -402,11 +402,11 @@ impl Replay {
         let at = receive.at;
         let message = self.to_children.remove(&at);
         if let Some(message) = &message {
-            let recorded = serde_json::from_str::<serde_json::Value>(receive.item.text());
-            let replayed = serde_json::to_value(Carried(message));
-            if recorded.as_ref().ok() != replayed.as_ref().ok() {
+            let recorded = receive.item.text();
+            let replayed = serde_json::to_string(&Carried(message)).unwrap_or_default();
+            if !same(&replayed, recorded) {
                 self.world(turn.process).differs(format_args!(
-                    "Core's message at place {} differs: replayed {replayed:?}, recorded {recorded:?}",
+                    "Core's message at place {} differs: replayed {replayed}, recorded {recorded}",
                     at.place
                 ));
             }
@@ -452,9 +452,7 @@ impl Replay {
         let Some((sender, process)) = processes.find(|(_, process)| sends(process.id)) else {
             return false;
         };
-        let mut lines = process.lines.iter();
-        let sent = |line: &Line| matches!(&line.kind, Kind::Send(Sent::Pipe(sent)) if *sent == at);
-        let Some(place) = lines.position(sent) else {
+        let Some(place) = process.sent(at) else {
             return false;
         };
         if !self.unrun(sender) {
@@ -540,7 +538,7 @@ impl Replay {
             let Some((line, recorded)) = receive_of(&self.processes, at) else {
                 continue;
             };
-            if Some(&replayed) != recorded.as_ref() {
+            if !same(&replayed, recorded) {
                 self.world(process).differs(format_args!(
                     "a message to Core at place {place} differs: replayed {replayed}"
                 ));
@@ -626,19 +624,15 @@ pub(crate) fn turns(processes: &[Rc<Process>]) -> Vec<Turn> {
 
 /// Core's `receive` of the message at `at`: the line's place, and the
 /// message as it was read.
-fn receive_of(
-    processes: &[Rc<Process>],
-    at: PipePlace,
-) -> Option<(usize, Option<serde_json::Value>)> {
+fn receive_of(processes: &[Rc<Process>], at: PipePlace) -> Option<(usize, &str)> {
     let core = processes
         .iter()
         .find(|process| matches!(process.id, LogId::Core { .. }))?;
-    core.lines.iter().enumerate().find_map(|(place, line)| {
-        let Kind::Receive(receive) = &line.kind else {
-            return None;
-        };
-        (receive.at == at).then(|| (place, serde_json::from_str(receive.item.text()).ok()))
-    })
+    let place = core.received(at)?;
+    let Kind::Receive(receive) = &core.lines.get(place)?.kind else {
+        return None;
+    };
+    Some((place, receive.item.text()))
 }
 
 /// What the recording's Core said, as its thread's `Speak` hand-offs wrote

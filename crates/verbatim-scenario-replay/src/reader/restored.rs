@@ -65,13 +65,11 @@ fn stray(element: Element) {
 
 /// The item a recorded `send`'s content `content` holds, its elements on
 /// their way straying to the replay's [`stray`].
-pub(super) fn item<S: Hears<Element>>(
-    content: &serde_json::Value,
-) -> Result<Item<Element, S>, String>
+pub(super) fn item<S: Hears<Element>>(content: String) -> Result<Item<Element, S>, String>
 where
     Item<Element, S>: serde::de::DeserializeOwned,
 {
-    let text = Saved::from_text(content.to_string());
+    let text = Saved::from_text(content);
     saved::restore(&text, stray, |deserializer| {
         serde::Deserialize::deserialize(deserializer)
     })
@@ -109,7 +107,7 @@ fn written_back<S: Hears<Element>>(content: &serde_json::Value) -> Result<serde_
 where
     Item<Element, S>: serde::Serialize + serde::de::DeserializeOwned,
 {
-    let item = item::<S>(content)?;
+    let item = item::<S>(content.to_string())?;
     let written = serde_json::to_value(&item).map_err(|error| error.to_string());
     std::mem::forget(item);
     written

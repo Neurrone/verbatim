@@ -15,6 +15,16 @@ use verbatim_recording::ids::{LogId, PipePlace};
 use verbatim_recording::line::Over;
 use verbatim_windows_calls::api::{Asked, Call};
 
+/// Whether `made` and `recorded`, both a line's JSON content, say the same. The
+/// replay writes its content by the type the live run wrote it by, so their texts
+/// are the same almost always, and only where they are not is either parsed: as
+/// JSON, the order of an object's keys is nothing, and `1` is not `1.0`.
+#[must_use]
+pub(crate) fn same(made: &str, recorded: &str) -> bool {
+    let read = |text| serde_json::from_str::<serde_json::Value>(text).ok();
+    made == recorded || read(made).is_some_and(|made| read(recorded) == Some(made))
+}
+
 /// What the replay found so far, each one greppable line.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Judge {
@@ -118,5 +128,38 @@ impl Judge {
     /// process holds, or the replay cannot follow.
     pub fn wrong(&mut self, of: &LogId, what: impl Display) {
         self.misses.push(format!("miss {of}: {what}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same;
+
+    /// Content whose text differs is compared as JSON: other spacing, another
+    /// order of keys, an escape and another form of one number say the same, and
+    /// another value, an integer for a float, another order of a list and a text
+    /// that does not read do not.
+    #[test]
+    fn content_is_the_same_by_its_text_or_by_its_json() {
+        let recorded = r#"{"a":[1,2.0],"b":"x"}"#;
+        for made in [
+            recorded,
+            r#"{"b":"x","a":[1,2.0]}"#,
+            r#"{ "a": [1, 2.0], "b": "\u0078" }"#,
+            r#"{"a":[1,2e0],"b":"x"}"#,
+        ] {
+            assert!(same(made, recorded), "{made}");
+        }
+        for made in [
+            r#"{"a":[1,2],"b":"x"}"#,
+            r#"{"a":[1.0,2.0],"b":"x"}"#,
+            r#"{"a":[2.0,1],"b":"x"}"#,
+            r#"{"a":[1,2.0],"b":"X"}"#,
+            r#"{"a":[1,2.0]}"#,
+            "",
+        ] {
+            assert!(!same(made, recorded), "{made}");
+        }
+        assert!(!same("[1", "[2"), "neither reads");
     }
 }
