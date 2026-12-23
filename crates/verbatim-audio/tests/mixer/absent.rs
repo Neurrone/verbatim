@@ -85,16 +85,20 @@ fn is_heard(harness: &mut Harness, id: u64) {
     assert_frames(&harness.device.written()[before..], &[level(2_000); 10]);
 }
 
-/// Headphones unplugged as a line is read: it goes on in the speakers from where
-/// it stopped, once Windows has named them.
+/// Headphones unplugged as a line is read, Windows having named the speakers by the
+/// time the mixer finds the failure: it goes on in them from where it stopped. A
+/// default named later, while the mixer waits, is `mixer/recover.rs`'s, since here
+/// the wait could end first.
 #[test]
 fn speech_goes_on_where_it_stopped_once_the_next_default_is_named() {
     let (mut harness, trace) = four_of_twenty_played();
     let before = harness.device.written().len();
-    harness.device.unplug();
-    harness.device.settle();
-    harness.device.change_default();
-    harness.device.wait_opened(2, "it is opened on the change");
+    let device = harness.device.clone();
+    device.between_passes(|_| {
+        device.fail.store(true, Ordering::SeqCst);
+        device.changed.store(true, Ordering::SeqCst);
+    });
+    device.wait_opened(2, "it is opened on the change");
     goes_on_where_it_stopped(&mut harness, trace, before, 2);
 }
 

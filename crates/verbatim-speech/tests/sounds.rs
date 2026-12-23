@@ -19,7 +19,7 @@
 )]
 
 use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use verbatim_recording::recorder::testing::by;
@@ -578,18 +578,18 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     drop(gate);
 }
 
-/// A silent device each open of which comes to what the test says, and counts
-/// them.
+/// A silent device that can be opened when the test says so, and counts its opens.
 struct Told {
     device: SilentDevice,
-    /// How many opens find no device, the first ones.
-    refused: u32,
+    /// An open finds a device.
+    there: Arc<AtomicBool>,
     opens: Arc<AtomicU32>,
 }
 
 impl AudioDevice for Told {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
-        if self.opens.fetch_add(1, Ordering::SeqCst) < self.refused {
+        self.opens.fetch_add(1, Ordering::SeqCst);
+        if !self.there.load(Ordering::SeqCst) {
             return Err(AudioError::Device("unplugged".to_owned()));
         }
         self.device.open()
@@ -612,17 +612,19 @@ impl AudioDevice for Told {
 }
 
 /// With no audio device, an event's sound, what is said, what waited behind it and
-/// what is said after each fail once, after one open each, their marks not
-/// reached; and what is said once a device can be opened is heard.
+/// what is said after each fail once, their marks not reached, the sound and what
+/// is said alone after one open each; and what is said once a device can be opened
+/// is heard.
 #[test]
 fn with_no_device_speech_and_sounds_fail_and_what_is_said_after_one_opens_is_heard() {
     let opens = Arc::new(AtomicU32::new(0));
+    let there = Arc::new(AtomicBool::new(false));
     let wake = SilentWake::default();
-    let (device, counted) = (wake.clone(), Arc::clone(&opens));
+    let (device, counted, found) = (wake.clone(), Arc::clone(&opens), Arc::clone(&there));
     let mut harness = harness_on(MixerBuilder::new(Box::new(wake), MIX, move || {
         Box::new(Told {
             device: SilentDevice::waking(device),
-            refused: 4,
+            there: found,
             opens: counted,
         })
     }));
@@ -658,6 +660,8 @@ fn with_no_device_speech_and_sounds_fail_and_what_is_said_after_one_opens_is_hea
         faults[0].pointer("/SoundUnplayed/why"),
         Some(&serde_json::json!("no audio device can play"))
     );
+    // One open or two for those, as the second is in the lane by the first's or not.
+    let before = opens.load(Ordering::SeqCst);
     let after = harness.say(marked("after"));
     assert_eq!(
         harness.recorder.endings_through(after).last(),
@@ -665,15 +669,16 @@ fn with_no_device_speech_and_sounds_fail_and_what_is_said_after_one_opens_is_hea
     );
     assert_eq!(*harness.recorder.marks.lock().unwrap(), []);
 
-    assert_eq!(opens.load(Ordering::SeqCst), 4, "one for each");
+    assert_eq!(opens.load(Ordering::SeqCst), before + 1);
 
+    there.store(true, Ordering::SeqCst);
     let heard = harness.say(marked("heard"));
     assert_eq!(
         harness.recorder.endings_through(heard).last(),
         Some(&(heard, UtteranceEnding::Completed))
     );
     assert_eq!(*harness.recorder.marks.lock().unwrap(), [SpeechMark(1)]);
-    assert_eq!(opens.load(Ordering::SeqCst), 5);
+    assert_eq!(opens.load(Ordering::SeqCst), before + 2);
 }
 
 /// An event's sound is mixed at the volume its line has, not at its file's own,

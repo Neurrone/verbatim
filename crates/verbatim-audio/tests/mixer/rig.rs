@@ -181,6 +181,19 @@ impl ManualDevice {
         self.play(0);
     }
 
+    /// Makes `change` while the mixer is in its wait, then wakes it, so that its
+    /// next pass sees the whole of the change at once.
+    pub(super) fn between_passes(&self, change: impl FnOnce(&mut DeviceState)) {
+        let (state, condvar) = &*self.state;
+        let (mut state, wait) = condvar
+            .wait_timeout_while(state.lock().unwrap(), WAIT, |state| !state.in_wait)
+            .unwrap();
+        assert!(!wait.timed_out(), "the mixer waits: {}", state.describe());
+        change(&mut state);
+        state.woken = true;
+        condvar.notify_all();
+    }
+
     /// How many times the mixer has opened the device.
     pub(super) fn opens(&self) -> u32 {
         self.state.0.lock().unwrap().opens

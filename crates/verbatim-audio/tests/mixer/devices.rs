@@ -1,6 +1,7 @@
-//! A device that fails, waits, reopens, or comes back in another format.
+//! A device that runs dry, fails, waits or is opened again.
 
 use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
 
 use verbatim_audio::MixerBuilder;
 use verbatim_model::UtteranceEnding;
@@ -139,10 +140,12 @@ fn a_failed_device_is_reopened_and_the_utterance_completes_only_once_heard() {
     // The mixer has seen the four frames play.
     harness.device.settle();
 
+    let unplugged = Instant::now();
     harness.device.unplug();
-    harness.device.settle();
-    assert_eq!(harness.device.written().len(), 10, "it waits");
     harness.device.wait_opened(2, "it is opened again");
+    // Only ever later on a slow machine.
+    let waited = unplugged.elapsed();
+    assert!(waited >= Duration::from_millis(200), "it waits: {waited:?}");
     // The reopened device is given exactly the six frames not yet played,
     // and nothing is reported until it has played them.
     harness.nothing_more();
@@ -163,14 +166,12 @@ fn a_device_reopened_between_polls_is_not_given_again_what_it_played() {
     let mut harness = harness();
     harness.speak(1, 10);
     harness.device.wait_written(10, "the frames are written");
-    {
-        // Four frames play and the device asks to be reopened, with no
-        // wake-up between, so the mixer sees both at its next poll.
-        let mut state = harness.device.state.0.lock().unwrap();
+    // Four frames play and the device asks to be reopened, so the mixer sees
+    // both at its next poll.
+    harness.device.between_passes(|state| {
         state.queued -= 4;
         harness.device.changed.store(true, Ordering::SeqCst);
-    }
-    harness.device.play(0);
+    });
     harness
         .device
         .wait_written(16, "the unplayed frames are written again");
