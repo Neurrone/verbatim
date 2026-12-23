@@ -6,8 +6,7 @@
 //! in a kill-on-close job over two overlapped pipes, and talks to it with
 //! the protocol in [`verbatim_speech::hosting`], each message a frame of
 //! the transport ([`verbatim_process::transport`]). The host lives exactly
-//! as long as the driver: switching synthesizer drops the driver, which
-//! ends the process.
+//! as long as the driver: dropping the driver ends the process.
 //!
 //! The synth thread reads the host's pipe itself.
 //! While it waits
@@ -357,11 +356,11 @@ impl HostedSynth {
 }
 
 /// In a build instrumented for coverage, a driver dropped while Verbatim
-/// runs, as a switch of synthesizer drops it, closes its host's pipes and
-/// leaves the host to exit by itself on its closed command pipe, as
-/// Verbatim's exit does, so it writes its profile; a host lost to a
-/// failure is still ended ([`HostedSynth::lose_host`]). Every other build
-/// ends it by dropping its [`Contained`].
+/// runs closes its host's pipes and leaves the host to exit by itself on
+/// its closed command pipe, as Verbatim's exit does, so it writes its
+/// profile; a host lost to a failure is still ended
+/// ([`HostedSynth::lose_host`]). Every other build ends it by dropping its
+/// [`Contained`].
 #[cfg(coverage)]
 impl Drop for HostedSynth {
     fn drop(&mut self) {

@@ -368,8 +368,7 @@ fn kill(pid: u32) {
 
 /// A host started again after one ends is given the settings the old one
 /// had; a value the new one refuses, as a voice uninstalled meanwhile is,
-/// is not what the driver answers it has: it has the new host's own, which
-/// the settings dialog then shows and OK saves.
+/// is not what the driver answers it has: it has the new host's own.
 fn a_value_a_new_host_refuses_is_answered_as_the_new_hosts_own() {
     let script = Script::new(1_000);
     let mut synth = script.start();

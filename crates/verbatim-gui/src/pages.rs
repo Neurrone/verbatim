@@ -164,7 +164,7 @@ impl Pages {
         }
     }
 
-    /// Sends a change, numbered, and keeps it as outstanding until the
+    /// Sends a change, numbered, and keeps it as outstanding until
     /// speech answers it.
     pub(crate) fn set_setting(&self, id: &SettingId, value: SettingValue) {
         let change = self.speech.borrow_mut().sent(id, &value);

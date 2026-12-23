@@ -116,8 +116,8 @@ pub trait SpeechEvents: Send + Sync {
 
     /// An utterance carrying index marks was cut off before playback
     /// reached all of them: by any cancel, an interrupting utterance, the
-    /// focus moving on or a later key press's fence. `marks` are all the marks it carried, in order; those
-    /// playback had reached were reported by
+    /// focus moving on or a later key press's fence. `marks` are all the marks
+    /// it carried, in order; those playback had reached were reported by
     /// [`mark_reached`](Self::mark_reached) before. Called once per such
     /// utterance, on the queue thread: after its
     /// [`utterance_ended`](Self::utterance_ended) for one cut before it was
