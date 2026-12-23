@@ -1,8 +1,8 @@
-//! Finishing a folder. One sealed already has the files its database holds
+//! Following a folder's logs as they grow ([`Following`]), and finishing it. One sealed already has the files its database holds
 //! deleted, and no log of it is read. In any other, each log's process is
 //! parsed as ended, running or unknown; the running waited for until one
-//! deadline; each ended log read once and written into the database as it is read,
-//! none of its lines kept; each given its last lines once all are read, since
+//! deadline; each ended log read once, from where the following left it, and written
+//! into the database as it is read, none of its lines kept; each given its last lines once all are read, since
 //! others' logs hold its exit code; and the folder
 //! sealed once every log is in and the video is joined, since the seal lists
 //! the video. The account is written into the token and renamed
@@ -24,7 +24,7 @@ use verbatim_recording::extra::Extra;
 use verbatim_recording::finalize::{Told, last_lines};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Exit;
-use verbatim_recording::load::{FramesLog, Piece, frames_logs, process_of, read_recorded};
+use verbatim_recording::load::{FramesLog, LogReader, Piece, frames_logs, process_of};
 use verbatim_recording_db::{FolderState, SealFolderError, SealedFolder, Sealing, Unsealed};
 use verbatim_win32::token::Token;
 
@@ -118,8 +118,7 @@ pub fn finalize_folder(
     match FolderState::of(folder) {
         Ok(FolderState::Sealed(sealed)) => Ok(Ready::Sealed(sealed)),
         Ok(FolderState::Unsealed(unsealed)) => {
-            let finalized = finalize_logs(&unsealed, guardian, running);
-            Ok(Ready::Unsealed(unsealed, finalized))
+            Ok(Following::begin(unsealed).finish(guardian, running))
         }
         Err(error) => Err(format!(
             "whether {} is sealed could not be read: {error}. It keeps every file. Once it can be read, run verbatim-recorder --finalize on it",
@@ -128,16 +127,95 @@ pub fn finalize_folder(
     }
 }
 
+/// How much of a log one look reads before it asks whether the recording has ended.
+const PIECE: u64 = 1 << 20;
+
+/// A folder's logs, read into its database: as they grow while it records
+/// ([`Following::look`]), and to their ends ([`Following::finish`]), which is all that
+/// a folder nobody followed needs. This holds how far each was read, and nothing
+/// else does.
+pub struct Following {
+    unsealed: Unsealed,
+    /// The folder's database, or why it could not be written.
+    sealing: Result<Sealing, SealFolderError>,
+    /// Each log a look has found, with what it told so far.
+    logs: BTreeMap<LogId, (LogReader, Told)>,
+}
+
+/// Takes a log's next piece: `told` what it tells, `sealing` itself.
+fn piece(told: &mut Told, sealing: &mut Result<Sealing, SealFolderError>, piece: &Piece) {
+    if let Piece::Line(line) = piece {
+        told.line(line);
+    }
+    write(sealing, |sealing| sealing.piece(piece));
+}
+
+impl Following {
+    /// Of `unsealed`, none of whose logs is read.
+    pub fn begin(unsealed: Unsealed) -> Self {
+        Self {
+            sealing: unsealed.begin(),
+            unsealed,
+            logs: BTreeMap::new(),
+        }
+    }
+
+    /// Whether its database could be written so far. One that could not is deleted, and
+    /// the end's account says why.
+    pub const fn writes(&self) -> bool {
+        self.sealing.is_ok()
+    }
+
+    /// Reads on what each log's file holds by now, until all is read, the database
+    /// cannot be written or `ended`. What it cannot read or list is left for the end to
+    /// judge.
+    pub fn look(&mut self, ended: impl Fn() -> bool) {
+        let folder = self.unsealed.path().join(LOGS);
+        for id in frames_logs(&folder).unwrap_or_default() {
+            let fresh = || (LogReader::new(id), Told::default());
+            let (log, told) = self.logs.entry(id).or_insert_with(fresh);
+            while self.sealing.is_ok()
+                && !ended()
+                && log.look(&folder, PIECE, |next| piece(told, &mut self.sealing, &next))
+            {
+            }
+        }
+    }
+
+    /// Its database fails, as at a full disk.
+    #[cfg(test)]
+    fn fail(&mut self) {
+        let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+        let path = self.unsealed.path().to_owned();
+        self.sealing = Err(SealFolderError::Io { path, error: full });
+    }
+
+    /// Finalizes the folder's logs, those read so far from where they were left.
+    pub fn finish(self, guardian: &GuardianExit<'_>, running: Running) -> Ready {
+        let Self {
+            unsealed,
+            sealing,
+            logs,
+        } = self;
+        let finalized = finalize_logs(&unsealed, (sealing, logs), guardian, running);
+        Ready::Unsealed(unsealed, finalized)
+    }
+}
+
 /// Finalizes every log of `folder` but those whose process still runs, which are
 /// treated as `running` says. Refusing, a process that may run refuses the whole
 /// folder, finalizing nothing: the user who finalizes may be allowed less than
-/// Verbatim is. Each log is read once every process waited for has ended, since
-/// its rest is saved by its parent.
+/// Verbatim is. Each log is read to its end, from where `read` left it, once every
+/// process waited for has ended, since its rest is saved by its parent.
 ///
 /// The logs are read through though the database cannot be written, since the
 /// account tells of each.
 fn finalize_logs(
     unsealed: &Unsealed,
+    (mut sealing, mut read): (
+        Result<Sealing, SealFolderError>,
+        BTreeMap<LogId, (LogReader, Told)>,
+    ),
     guardian: &GuardianExit<'_>,
     running: Running,
 ) -> Result<Finalized, String> {
@@ -183,7 +261,6 @@ fn finalize_logs(
         Running::Stopped => {}
     }
     let stopped = matches!(running, Running::Stopped);
-    let mut sealing = unsealed.begin();
     let mut told = Told::default();
     let mut logs = Vec::new();
     let mut ran_on = BTreeSet::new();
@@ -195,12 +272,10 @@ fn finalize_logs(
             outcomes.insert(id, Outcome::Left(why));
             continue;
         }
-        let log = read_recorded(&folder, id, |piece| {
-            if let Piece::Line(line) = &piece {
-                told.line(line);
-            }
-            write(&mut sealing, |sealing| sealing.piece(&piece));
-        });
+        let fresh = || (LogReader::new(id), Told::default());
+        let (log, mut tells) = read.remove(&id).unwrap_or_else(fresh);
+        let log = log.finish(&folder, |next| piece(&mut tells, &mut sealing, &next));
+        told.join(tells);
         let left = match log {
             Ok((FramesLog::Loaded { log, short }, end)) => {
                 if end == Some(Rest::Stopped) {

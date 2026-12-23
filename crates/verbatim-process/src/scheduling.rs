@@ -35,6 +35,8 @@ use windows::core::{PCWSTR, w};
 /// A thread's priority within its process's normal priority class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ThreadPriority {
+    /// Base priority 7: only while no normal thread wants the processor.
+    BelowNormal,
     /// Base priority 8, as every thread starts.
     Normal,
     /// Base priority 9.
@@ -65,6 +67,7 @@ impl ThreadPriority {
     /// How it is set.
     fn setting(self) -> Setting {
         match self {
+            ThreadPriority::BelowNormal => Setting::Priority(THREAD_PRIORITY_BELOW_NORMAL),
             ThreadPriority::Normal => Setting::Priority(THREAD_PRIORITY_NORMAL),
             ThreadPriority::AboveNormal => Setting::Priority(THREAD_PRIORITY_ABOVE_NORMAL),
             ThreadPriority::Highest => Setting::Priority(THREAD_PRIORITY_HIGHEST),

@@ -22,7 +22,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::ops::Deref;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::{fmt, mem};
 
@@ -79,6 +79,24 @@ pub fn rest_file(log: LogId, rest: Rest) -> String {
 /// Whether it is cannot be read.
 pub fn stop_saved(logs: &Path, log: LogId) -> io::Result<bool> {
     logs.join(rest_file(log, Rest::Stopped)).try_exists()
+}
+
+/// Whether a stop has begun to save the rest of `log` in `logs`. Where it has not,
+/// what the log's file held before this was asked is all from before the stop, since
+/// [`save_rest`] makes its part before it reads the ring.
+///
+/// # Errors
+///
+/// Whether it has cannot be read.
+pub(crate) fn stop_begun(logs: &Path, log: LogId) -> io::Result<bool> {
+    // The part first, since it is renamed to the whole.
+    let part = part_of(&logs.join(rest_file(log, Rest::Stopped)));
+    Ok(part.try_exists()? || stop_saved(logs, log)?)
+}
+
+/// What the rest `path` is written as until it is whole.
+fn part_of(path: &Path) -> PathBuf {
+    path.with_added_extension("part")
 }
 
 /// A file that holds the start region `start` and the ring's bytes `ring`, whose
@@ -323,7 +341,8 @@ fn look<W: Deref<Target: WordSource>>(
 /// end `at`, over any rest saved at one before. It begins
 /// [`PIECE`] before the file's end. Where the ring overwrote bytes past that
 /// end, no reader joins what it still has to the file, so the rest is only
-/// the place it ends at.
+/// the place it ends at. Its part is there before the ring is read, so that who
+/// reads the file meanwhile finds that a stop has begun ([`stop_begun`]).
 ///
 /// # Errors
 ///
@@ -347,15 +366,17 @@ pub fn save_rest<W: Deref<Target: WordSource>>(
     // Whole words: a write cut short may end inside one.
     let end = began.saturating_add(copied.saturating_sub(copied % 8));
     let before = end.saturating_sub(u64::try_from(PIECE).unwrap_or(u64::MAX));
+    let path = logs.join(rest_file(log, at));
+    let part = part_of(&path);
+    let mut written = File::create(&part)?;
     let mut rest = ring.read(began.max(before), u64::MAX);
     if rest.at > end {
         let left = u64::try_from(rest.bytes.len()).unwrap_or(u64::MAX);
         rest.at = rest.at.saturating_add(left);
         rest.bytes.clear();
     }
-    let path = logs.join(rest_file(log, at));
-    let part = path.with_added_extension("part");
-    fs::write(&part, file_of(&[], rest.at, &rest.bytes))?;
+    written.write_all(&file_of(&[], rest.at, &rest.bytes))?;
+    drop(written);
     fs::rename(&part, &path)
 }
 

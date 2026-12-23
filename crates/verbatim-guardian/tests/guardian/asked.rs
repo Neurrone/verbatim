@@ -12,6 +12,7 @@ use verbatim_protocol::peer::recording::{ShortLog, VideoOf};
 use verbatim_recording::copying::LOGS;
 use verbatim_recording::line::Exit;
 use verbatim_recording::load::{Ending, Folder, Log, startless};
+use verbatim_recording_db::DATABASE_PART;
 
 use super::dumps::ask;
 use super::held::Held;
@@ -433,6 +434,45 @@ fn a_recording_whose_core_copies_no_more_stops_by_itself() {
     asker.stops();
     assert_eq!(heard(&said), "Recording stopped");
     guardian.end(&names);
+}
+
+/// A recording process killed as it reads the logs into its database leaves them whole:
+/// the finalize command refuses while the recording runs, and after the quit seals it
+/// from the logs.
+#[test]
+fn a_recording_process_killed_as_it_follows_loses_nothing() {
+    on_own_desktop!();
+    let mut names = Names::new("asked-followed");
+    names.ring = COPIED_RING;
+    let mut guardian = Guardian::start(&names, &[], Some("recorder:look-often"));
+    let (mut asker, core) = Asker::of(&mut guardian, &names, 1);
+    let folder = asker.starts("recording");
+    let following = recorder(&mut guardian);
+    let part = folder.join(DATABASE_PART);
+    asker.works(20);
+    kill(following.pid().expect("its id"));
+    assert!(following.wait_exit(bound()).expect("the wait"), "it stays");
+    assert!(part.exists(), "it had begun its database");
+    asker.works(5);
+    assert!(!finalized(&folder), "its processes run");
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    assert!(finalized(&folder));
+    assert!(!part.exists());
+    let whole = loaded(&folder);
+    of(&whole, &format!("core-{core}-1"));
+    assert_eq!(cuts(&whole), Vec::<String>::new());
+    passes(&"the one finalized", whole);
+}
+
+/// Whether the finalize command seals `folder`.
+fn finalized(folder: &Path) -> bool {
+    let recorder = Path::new(super::GUARDIAN).with_file_name("verbatim-recorder.exe");
+    let ended = std::process::Command::new(recorder)
+        .arg("--finalize")
+        .arg(folder)
+        .status();
+    ended.expect("it runs").success()
 }
 
 /// While a recording is made, its recording process held before it is ready, a

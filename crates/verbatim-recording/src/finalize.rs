@@ -129,6 +129,12 @@ impl Told {
         &self.codes
     }
 
+    /// Takes what `log` tells too.
+    pub fn join(&mut self, log: Self) {
+        self.started.extend(log.started);
+        self.codes.extend(log.codes);
+    }
+
     /// Takes the next line of a log.
     pub fn line(&mut self, Numbered { n, line }: &Numbered) {
         match (line.p, &line.kind) {

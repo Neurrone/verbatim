@@ -49,7 +49,7 @@ use crate::markers::MARKERS;
 
 use check::check;
 pub use dump::{Section, load_dump, load_dump_folder};
-pub use frames::{FramesLog, frames_logs, load_frames, load_recorded, process_of, read_recorded};
+pub use frames::{FramesLog, LogReader, frames_logs, load_frames, load_recorded, process_of};
 pub use start::{Unusable, start_points, startless, usable};
 
 /// One process's log, loaded.
@@ -93,7 +93,7 @@ pub struct Numbered {
     pub line: Line,
 }
 
-/// A piece of a log read forward ([`read_recorded`]), a blob before the first
+/// A piece of a log read forward ([`LogReader`]), a blob before the first
 /// line that names it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Piece {

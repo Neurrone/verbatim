@@ -103,10 +103,14 @@ pub fn load_dump(id: LogId, image: &[u8]) -> Result<Log, LoadError> {
     };
     let words: Vec<u64> = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
     let window = parse(&words).map_err(image_error)?;
-    let ring = window.ring.into_iter().map(Ok);
     let mut held = Held::default();
-    let window = (window.start.as_slice(), ring, window.from_start);
-    let (read, ..) = read_window(id, window, Gaps::Kept, |piece| held.take(piece))?;
+    let mut take = |piece| held.take(piece);
+    let mut reading = Reading::begin(id, &window.start, window.from_start, &mut take)?;
+    for frame in window.ring {
+        // None ends a dump's log.
+        let _ = reading.frame(frame, Gaps::Kept, &mut take)?;
+    }
+    let read = reading.end()?;
     held.log(id, read)
 }
 
@@ -148,115 +152,148 @@ impl Held {
     }
 }
 
-/// Reads `id`'s log from its frames, those of its `start` region and then of its
-/// `ring`, from the ring's first or not as `from_start` says, and gives `take`
-/// each blob and line as it is read: what the log is besides, how many words
-/// of the ring's frames it holds, and why it ends early, where `gaps` has
-/// something end it.
-///
-/// # Errors
-///
-/// As [`load_dump`], from its frames on, but for the format's rules.
-pub(super) fn read_window(
+/// A log being read forward, a frame at a time: what it is besides its pieces so
+/// far, and what judges its next frame.
+pub(super) struct Reading {
     id: LogId,
-    (start, ring, from_start): (
-        &[Frame],
-        impl Iterator<Item = Result<Frame, LoadError>>,
-        bool,
-    ),
-    gaps: Gaps,
-    mut take: impl FnMut(Piece),
-) -> Result<(Read, usize, Option<String>), LoadError> {
-    let image_error = |why: String| LoadError::Image { log: id, why };
-    let mut ended = None;
-    let mut store = BTreeMap::new();
-    let mut starts = (!from_start).then(Starts::default);
-    let (header, lines) = start_lines(id, start, &mut store)?;
-    let last = lines.last().map_or(NonZeroU64::MIN, |line| line.n);
-    let mut read = Read {
-        header,
-        lacks: None,
-        last,
-        stopped: None,
-        startless: false,
-    };
-    let mut give = |read: &mut Read, piece: Piece| {
-        if let Some(starts) = &mut starts {
+    read: Read,
+    /// The number of the start region's last line.
+    first: NonZeroU64,
+    /// Where a replay of it can start; none where it begins at its process's start.
+    starts: Option<Starts>,
+    /// The number of the last line written before the ring's first frame held,
+    /// which that frame says: a line's is the one before its own and
+    /// the lines its `gap` counts, a blob's the one it names.
+    before: Option<u64>,
+}
+
+impl Reading {
+    /// `id`'s log from its `start` region's frames, whose blobs and lines `take` is
+    /// given, before its ring's, from the ring's first or not as `from_start` says.
+    ///
+    /// # Errors
+    ///
+    /// The start region is not what its writer writes.
+    pub(super) fn begin(
+        id: LogId,
+        start: &[Frame],
+        from_start: bool,
+        take: &mut impl FnMut(Piece),
+    ) -> Result<Self, LoadError> {
+        let mut store = BTreeMap::new();
+        let (header, lines) = start_lines(id, start, &mut store)?;
+        let first = lines.last().map_or(NonZeroU64::MIN, |line| line.n);
+        let mut reading = Self {
+            id,
+            read: Read {
+                header,
+                lacks: None,
+                last: first,
+                stopped: None,
+                startless: false,
+            },
+            first,
+            starts: (!from_start).then(Starts::default),
+            before: None,
+        };
+        let blobs = store.into_iter();
+        blobs.for_each(|(hash, bytes)| reading.give(Piece::Blob(hash, bytes), take));
+        let lines = lines.into_iter();
+        lines.for_each(|line| reading.give(Piece::Line(line), take));
+        Ok(reading)
+    }
+
+    /// Gives `take` the next piece.
+    fn give(&mut self, piece: Piece, take: &mut impl FnMut(Piece)) {
+        if let Some(starts) = &mut self.starts {
             starts.piece(&piece);
         }
         if let Piece::Line(line) = &piece {
-            read.last = line.n;
-            read.stopped = if let Kind::Stopped(Stopped { why }) = &line.line.kind {
+            self.read.last = line.n;
+            self.read.stopped = if let Kind::Stopped(Stopped { why }) = &line.line.kind {
                 Some(why.clone())
             } else {
                 None
             };
         }
         take(piece);
-    };
-    let blobs = store.into_iter();
-    blobs.for_each(|(hash, bytes)| give(&mut read, Piece::Blob(hash, bytes)));
-    let lines = lines.into_iter();
-    lines.for_each(|line| give(&mut read, Piece::Line(line)));
-    let mut held = 0_usize;
-    // The number of the last line written before the window's first
-    // frame, which the frame says: a line's is the one before its own and
-    // the lines its `gap` counts, a blob's the one it names.
-    let mut before: Option<u64> = None;
-    for frame in ring {
-        let frame = frame?;
-        let newest = Some(read.last).filter(|newest| *newest > last);
+    }
+
+    fn error(&self, why: String) -> LoadError {
+        LoadError::Image { log: self.id, why }
+    }
+
+    /// Reads the ring's next frame, and gives `take` its blob or line; or gives why
+    /// the log ends before it, where `gaps` has it do so.
+    ///
+    /// # Errors
+    ///
+    /// As [`load_dump`], from its frames on, but for the format's rules.
+    pub(super) fn frame(
+        &mut self,
+        frame: Frame,
+        gaps: Gaps,
+        take: &mut impl FnMut(Piece),
+    ) -> Result<Option<String>, LoadError> {
         match frame.kind {
             FrameKind::Blob { hash, after } => {
+                let newest = Some(self.read.last).filter(|newest| *newest > self.first);
                 if let Some(newest) = newest.filter(|newest| newest.get() != after) {
-                    return Err(image_error(format!(
+                    return Err(self.error(format!(
                         "a blob frame after line {after} follows line {newest}"
                     )));
                 }
-                before.get_or_insert(after);
-                give(&mut read, Piece::Blob(hash, frame.bytes));
+                self.before.get_or_insert(after);
+                self.give(Piece::Blob(hash, frame.bytes), take);
             }
             FrameKind::Line(n) => {
-                if n <= read.last {
-                    return Err(image_error(format!("line {n} comes after a later line")));
+                if n <= self.read.last {
+                    return Err(self.error(format!("line {n} comes after a later line")));
                 }
-                let line = line(id, &frame.bytes, n);
+                let line = line(self.id, &frame.bytes, n);
                 let counted = match line.as_ref().map(|line| &line.kind) {
                     Ok(Kind::Gap(gap)) => gap.lost.get(),
                     _ => 0,
                 };
-                before.get_or_insert(n.get().saturating_sub(1).saturating_sub(counted));
-                let why = match (&line, gaps) {
-                    (Err(why), Gaps::EndTheLog) => Some(why.to_string()),
+                let before = n.get().saturating_sub(1).saturating_sub(counted);
+                self.before.get_or_insert(before);
+                match (&line, gaps) {
+                    (Err(why), Gaps::EndTheLog) => return Ok(Some(why.to_string())),
                     (Ok(_), Gaps::EndTheLog) if counted > 0 => {
-                        Some(format!("line {n} says that lines before it were lost"))
+                        let why = format!("line {n} says that lines before it were lost");
+                        return Ok(Some(why));
                     }
-                    _ => None,
-                };
-                if let Some(why) = why {
-                    ended = Some(why);
-                    break;
+                    _ => {}
                 }
-                give(&mut read, Piece::Line(own(id, n, line?)?));
+                self.give(Piece::Line(own(self.id, n, line?)?), take);
             }
             FrameKind::Header => {
-                return Err(image_error("a header in the ring".to_owned()));
+                return Err(self.error("a header in the ring".to_owned()));
             }
         }
-        held = held.saturating_add(frame.words);
+        Ok(None)
     }
-    if let Some(starts) = starts {
-        let count = before.unwrap_or(last.get()).checked_sub(last.get());
-        let count = count.ok_or_else(|| {
-            image_error(format!(
-                "the window begins before the start region's line {last}"
-            ))
-        })?;
-        let first = last.saturating_add(1);
-        read.lacks = Some(Lacks { first, count });
-        read.startless = starts.points().next().is_none();
+
+    /// What the log is besides its pieces, every frame read.
+    ///
+    /// # Errors
+    ///
+    /// Its ring's first frame held is from before the start region's end.
+    pub(super) fn end(mut self) -> Result<Read, LoadError> {
+        if let Some(starts) = &self.starts {
+            let first = self.first;
+            let count = self.before.unwrap_or(first.get()).checked_sub(first.get());
+            let count = count.ok_or_else(|| {
+                self.error(format!(
+                    "the window begins before the start region's line {first}"
+                ))
+            })?;
+            let first = first.saturating_add(1);
+            self.read.lacks = Some(Lacks { first, count });
+            self.read.startless = starts.points().next().is_none();
+        }
+        Ok(self.read)
     }
-    Ok((read, held, ended))
 }
 
 /// Line `n` of `id`'s log, refused where it is another process's.

@@ -9,8 +9,9 @@
 //! uses one names it. The view `lines` joins them back, a line whole in
 //! each row, by time.
 //!
-//! Only [`Unsealed::seal`] writes a database, in the recording process's
-//! finish or the finalize command; nothing writes one while Verbatim runs.
+//! Only the recording process and the finalize command write one: a part from
+//! [`Unsealed::begin`] on, while Verbatim runs too, which is nobody's to read
+//! until [`Unsealed::seal`] names it.
 //!
 //! Tier: vocabulary, of original code, depending on `rusqlite` with SQLite compiled in. Only the recording process and the tools that read a sealed recording link it, so Core, the readers and the guardian carry no SQLite. Start reading at `FolderState`, `Unsealed::seal` and `load`.
 //!

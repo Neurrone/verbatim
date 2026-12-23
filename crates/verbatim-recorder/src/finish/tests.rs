@@ -1,5 +1,7 @@
 //! Finishing folders whose logs the product's recorder and copier wrote.
 
+mod following;
+
 use std::num::{NonZeroU32, NonZeroU64};
 use std::os::windows::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
@@ -521,7 +523,7 @@ fn a_recording_process_told_of_a_stop_seals_while_the_guardian_runs() {
         video_running: link.video_running,
         stop: link.stop,
     };
-    assert_eq!(crate::record::run(start), Ok(()));
+    assert_eq!(crate::record::run(start, std::time::Duration::ZERO), Ok(()));
     let database = folder.path().join(verbatim_recording_db::DATABASE);
     let sealed = verbatim_recording_db::load(&database).unwrap();
     let ran_on = Ending::Finalized { exit: Exit::RanOn };
@@ -557,12 +559,9 @@ fn logs_copied(folder: &TempFolder) -> TempFolder {
     copy
 }
 
-/// Each kind of log is sealed as the loader reads its files and finalizing ends it:
-/// one of a process that quit, one that crashed, one cut, one begun in mid-run and
-/// one of a process that ran on past a stop.
-#[test]
-fn each_log_is_sealed_as_its_files_load() {
-    let folder = TempFolder::new("finalize-kinds");
+/// Writes into `folder` a log of each kind: one of a process that quit, one that
+/// crashed, one cut, one begun in mid-run and one of a process that ran on past a stop.
+fn each_kind(folder: &TempFolder) {
     let ended = created().saturating_sub(10);
     let pid = NonZeroU32::new(std::process::id()).unwrap();
     // Each Core's process, told apart by its creation time, with its exit code.
@@ -572,7 +571,7 @@ fn each_log_is_sealed_as_its_files_load() {
         recorder.clock(3);
     };
     copied_writing(
-        &folder,
+        folder,
         LogId::Guardian,
         ended,
         Some(Rest::Ended),
@@ -581,15 +580,15 @@ fn each_log_is_sealed_as_its_files_load() {
             for (generation, code) in exits {
                 guardian.line(&Kind::Exit(ExitLine {
                     pid,
-                    created: Got::Read(ended + u64::from(generation)),
+                    created: Got::Read(ended.saturating_add(u64::from(generation))),
                     code: Got::Read(code),
                 }));
             }
         },
     );
     let core_of = |generation: u32, rest, before, write: &dyn Fn(&Recorder)| {
-        let created = ended + u64::from(generation);
-        copied_writing(&folder, core(generation), created, rest, before, write);
+        let created = ended.saturating_add(u64::from(generation));
+        copied_writing(folder, core(generation), created, rest, before, write);
     };
     core_of(1, Some(Rest::Ended), 0, &|recorder| {
         launched(recorder);
@@ -599,6 +598,14 @@ fn each_log_is_sealed_as_its_files_load() {
     core_of(3, None, 0, &launched);
     core_of(4, Some(Rest::Ended), 4, &launched);
     core_of(5, Some(Rest::Stopped), 0, &launched);
+}
+
+/// Each kind of log is sealed as the loader reads its files and finalizing ends it
+/// ([`each_kind`]).
+#[test]
+fn each_log_is_sealed_as_its_files_load() {
+    let folder = TempFolder::new("finalize-kinds");
+    each_kind(&folder);
     let files = logs_copied(&folder);
     assert_eq!(super::finalize_command(folder.path()), Ok(()));
     let database = folder.path().join(verbatim_recording_db::DATABASE);

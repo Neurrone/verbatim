@@ -11,8 +11,9 @@ use std::ffi::OsString;
 use std::fmt;
 use std::os::windows::io::AsRawHandle as _;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use windows::Win32::Foundation::WAIT_OBJECT_0;
+use windows::Win32::Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::System::Threading::{INFINITE, WaitForMultipleObjects};
 
 use super::args::RecordingLevel;
@@ -122,22 +123,29 @@ pub enum RecordingEnd {
     GuardianEnded,
 }
 
-/// Waits for the recording's end: `stop` set, or the exit of `guardian`.
+/// Waits up to `within` for the recording's end: `stop` set, or the exit of
+/// `guardian`. None where neither has come.
 ///
 /// # Errors
 ///
 /// The wait's error.
-pub fn wait_end(stop: &Signal, guardian: &ProcessHandle) -> std::io::Result<RecordingEnd> {
+pub fn wait_end(
+    stop: &Signal,
+    guardian: &ProcessHandle,
+    within: Duration,
+) -> std::io::Result<Option<RecordingEnd>> {
     let handles = [
         crate::raw(stop.handle()),
         crate::raw(guardian.handle().owned()),
     ];
+    let limit = u32::try_from(within.as_millis()).unwrap_or(INFINITE);
     // SAFETY: handles both borrowed values own, open across the wait.
-    let woken = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+    let woken = unsafe { WaitForMultipleObjects(&handles, false, limit) };
     // Of two that are signalled the first is given.
     match woken.0.checked_sub(WAIT_OBJECT_0.0) {
-        Some(0) => Ok(RecordingEnd::Stopped),
-        Some(1) => Ok(RecordingEnd::GuardianEnded),
+        Some(0) => Ok(Some(RecordingEnd::Stopped)),
+        Some(1) => Ok(Some(RecordingEnd::GuardianEnded)),
+        _ if woken == WAIT_TIMEOUT => Ok(None),
         _ => Err(std::io::Error::last_os_error()),
     }
 }
@@ -238,13 +246,15 @@ impl RecorderCommand {
 mod tests {
     use super::*;
 
-    /// A stop ends the recording while its guardian runs on.
+    /// A stop ends the recording while its guardian runs on; until then a bounded
+    /// wait finds no end.
     #[test]
     fn a_stop_ends_a_recording_whose_guardian_runs() {
         let link = RecorderLink::new().unwrap();
+        let ended = |within| wait_end(&link.stop, &link.guardian, within).unwrap();
+        assert_eq!(ended(Duration::from_millis(1)), None);
         link.stop.set().unwrap();
-        let end = wait_end(&link.stop, &link.guardian).unwrap();
-        assert_eq!(end, RecordingEnd::Stopped);
+        assert_eq!(ended(Duration::MAX), Some(RecordingEnd::Stopped));
     }
 
     /// The finalize command's folder is made absolute; anything else that

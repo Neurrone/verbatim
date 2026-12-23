@@ -7,6 +7,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Seek};
 use std::num::NonZeroU64;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -17,7 +18,10 @@ use verbatim_test_temp::TempFolder;
 use super::{
     Copying, Ended, PIECE, Rest, copy, copy_pieces, frames_file, look, rest_file, save_rest, stored,
 };
-use crate::load::{FramesLog, Log, Numbered, load_frames, load_recorded, process_of, start_points};
+use crate::load::{
+    FramesLog, Log, LogReader, Numbered, Piece, load_frames, load_recorded, process_of,
+    start_points,
+};
 use crate::memory::Memory;
 use crate::recorder::route::Route;
 use crate::recorder::testing::TestLines as _;
@@ -431,6 +435,133 @@ fn a_log_ends_at_the_rest_of_a_stop_whatever_was_written_after() {
         panic!("{loaded:?}");
     };
     assert_eq!((log.lines, short), (stopped, None));
+}
+
+/// A log's copier that writes on past its stop, with a look at its file, at any load
+/// the stop makes of the ring: the log ends at the stop, what the look read being from
+/// before it.
+#[test]
+fn a_look_as_a_stop_is_saved_reads_nothing_past_it() {
+    let (mut read, mut left) = (0, 0);
+    for at in 0.. {
+        let (memory, section) = recorded(4096);
+        let folder = TempFolder::new("copying-look");
+        let copying = Arc::new(Copying::from_newest(reader(&section)));
+        let path = folder.join(frames_file(CORE));
+        std::fs::write(&path, copied(&section, Vec::new())).unwrap();
+        let state = RefCell::new((LogReader::new(CORE), Vec::new()));
+        let looked = |us| {
+            memory.recorder.clock(us);
+            let mut file = std::fs::File::options().append(true).open(&path).unwrap();
+            assert!(look(&Arc::downgrade(&copying), &mut file, PIECE).is_ok());
+            let (log, pieces) = &mut *state.borrow_mut();
+            let before = pieces.len();
+            log.look(&folder, u64::MAX, |piece| pieces.push(piece));
+            pieces.len() > before
+        };
+        assert!(looked(1));
+        let torn = Cell::new(false);
+        let writer = || {
+            torn.set(true);
+            if looked(2) {
+                read += 1;
+            } else {
+                left += 1;
+            }
+        };
+        let tearing = Box::new(Tearing::new(&section, at, Box::new(writer)));
+        let ring = RingReader::of(tearing).unwrap();
+        save_rest(&ring, &folder, CORE, Rest::Stopped).unwrap();
+        drop(ring);
+        assert!(!looked(3), "a stop saved leaves the log for its end");
+        let torn = torn.get();
+        let (log, mut pieces) = state.into_inner();
+        let ended = log.finish(&folder, |piece| pieces.push(piece));
+        let mut once = Vec::new();
+        let at_once = LogReader::new(CORE).finish(&folder, |piece| once.push(piece));
+        let ended = ended.unwrap_or_else(|why| panic!("torn at load {at}: {why}"));
+        assert_eq!(
+            (ended, pieces),
+            (at_once.unwrap(), once),
+            "torn at load {at}"
+        );
+        if !torn {
+            break;
+        }
+    }
+    assert!(read > 0 && left > 0, "{read} {left}");
+}
+
+/// A file cut at each of its bytes, looked at there and again a byte before its end, then
+/// read to its end with its rest: the same pieces and the same log as one read at once,
+/// whichever part was read before the rest begins, and also where the file's length runs
+/// ahead of its data.
+#[test]
+fn a_log_read_in_pieces_is_the_one_read_at_once() {
+    for before in [0, 4] {
+        let (memory, section) = recorded(4096);
+        for us in 0..before {
+            memory.recorder.clock(us);
+        }
+        let writes = || {
+            memory.recorder.clock(7);
+            let _ = memory.recorder.send(Route::CoreInbox, "an item");
+            memory.recorder.clock(8);
+        };
+        let file = if before == 0 {
+            writes();
+            // From the ring's first frame, as a launch's.
+            let first = Copying {
+                position: crate::ring::Position::new(0),
+                ring: reader(&section),
+                ended: std::sync::OnceLock::new(),
+            };
+            let mut first = Some(Arc::new(first));
+            let kept = Kept::default();
+            let copying = first.clone().unwrap();
+            assert_eq!(
+                copy(copying, || Ok(kept.clone()), || drop(first.take())),
+                None
+            );
+            kept.bytes()
+        } else {
+            copied(&section, vec![Box::new(writes)])
+        };
+        let folder = TempFolder::new("copying-pieces");
+        std::fs::write(folder.join(frames_file(CORE)), &file).unwrap();
+        memory.recorder.clock(9);
+        save_rest(&reader(&section), &folder, CORE, Rest::Ended).unwrap();
+        let rest = std::fs::read(folder.join(rest_file(CORE, Rest::Ended))).unwrap();
+        let read = |cuts: &[usize], ahead: bool| {
+            let mut log = LogReader::new(CORE);
+            let mut pieces: Vec<Piece> = Vec::new();
+            for &cut in cuts {
+                let mut held = file[..cut].to_vec();
+                if ahead {
+                    held.resize(file.len(), 0);
+                }
+                let mut looks = || {
+                    let held = io::Cursor::new(&held[..]);
+                    log.read_on(held, || Ok(false), 1, &mut |piece| pieces.push(piece))
+                };
+                while looks() == Some(true) {}
+            }
+            let looked = pieces.len();
+            let rest = Some((Rest::Ended, io::Cursor::new(&rest[..])));
+            let file = io::Cursor::new(&file[..]);
+            let ended = log.read(Path::new(""), file, rest, |piece| pieces.push(piece));
+            ((ended.unwrap(), pieces), looked)
+        };
+        let (once, _) = read(&[], false);
+        let (FramesLog::Loaded { short: None, .. }, _) = &once.0 else {
+            panic!("{:?}", once.0);
+        };
+        for (cut, ahead) in (0..=file.len()).flat_map(|cut| [(cut, false), (cut, true)]) {
+            let (after, looked) = read(&[cut, cut.max(file.len() - 1)], ahead);
+            assert!(looked > 0, "the looks read nothing");
+            assert!(after == once, "cut at {cut} of {}, {ahead}", file.len());
+        }
+    }
 }
 
 /// A recording begun in mid-run counts the lines between the start region and
