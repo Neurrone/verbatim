@@ -5,18 +5,17 @@ use std::convert::Infallible;
 
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, FocusWindowRead, IdleAnswer, Idleness, InUse, Input, LaunchTicket,
-    Leaving, Path, Reply, Speech, StartWindow, ToChild, WindowRead,
+    Leaving, Path, Reply, StartWindow, ToChild, WindowRead,
 };
 use verbatim_input::FromHook;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::{
-    CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId, WindowHandle,
-};
+use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::unrecorded;
+use verbatim_speech::{EventSound, Handed, Renderer};
 use verbatim_windows_calls::api::{
     Hands, Injected, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi, Signalled, TestFault,
 };
@@ -53,6 +52,7 @@ pub(crate) struct Noting {
     pub(crate) ready: Option<Utf16>,
     pub(crate) recording: Recording<(), ()>,
     ignored: Ignored<()>,
+    renderer: Renderer,
     seen: Seen,
     windows: Codes,
     acts: Recorded<Acts>,
@@ -120,6 +120,7 @@ impl Noting {
             ready: None,
             recording: Recording::Off,
             ignored: Ignored::none(),
+            renderer: Renderer::builtin(),
             windows: Codes {
                 code,
                 hung: false,
@@ -316,8 +317,12 @@ impl Outside for Noting {
         if self.open { Ok(()) } else { Err(NotOpen) }
     }
 
-    fn say(&mut self, id: CallerUtteranceId, _: KeySeq, _: Speech, _: Path, _: &impl Hands) {
-        self.see(id);
+    fn renderer(&mut self) -> &mut Renderer {
+        &mut self.renderer
+    }
+
+    fn say(&mut self, said: Handed, _: Option<Path>, _: &impl Hands) {
+        self.see(said.id());
     }
 
     fn stop_speech(&mut self, _: &impl Hands) {
@@ -332,8 +337,8 @@ impl Outside for Noting {
         self.see(format_args!("after speech"));
     }
 
-    fn play(&mut self, earcon: Earcon, _: TraceId, _: &impl Hands) {
-        self.see(earcon);
+    fn play(&mut self, sound: EventSound) {
+        self.see(sound.indication());
     }
 
     fn end_child(&mut self, _: PeerGeneration, why: EndWhy) {

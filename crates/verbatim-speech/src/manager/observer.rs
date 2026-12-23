@@ -5,23 +5,40 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::{Receiver, Sender, unbounded};
 use verbatim_config::Indication;
 use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 
 use crate::driver::SynthTiming;
 use crate::events::SpeechEvents;
 
-/// An event reported by [`SpeechManager::play_earcon_heard`](super::SpeechManager::play_earcon_heard), to wait on
-/// until it has been heard. Sendable, so one thread can play it and another
-/// wait.
+/// An event's sound and words, to wait on until they have been heard.
+/// Sendable, so one thread can play it and another wait.
 pub struct EarconHeard {
-    pub(super) ended: Receiver<UtteranceId>,
-    pub(super) waiting: Vec<UtteranceId>,
-    pub(super) waiters: Arc<Waiters>,
+    ending: Sender<UtteranceId>,
+    ended: Receiver<UtteranceId>,
+    waiting: Vec<UtteranceId>,
+    waiters: Arc<Waiters>,
 }
 
 impl EarconHeard {
+    /// What waits for nothing yet.
+    pub(super) fn new(waiters: Arc<Waiters>) -> Self {
+        let (ending, ended) = unbounded();
+        Self {
+            ending,
+            ended,
+            waiting: Vec::new(),
+            waiters,
+        }
+    }
+
+    /// Has it wait for `utterance`, which is about to be handed on.
+    pub(super) fn wait_for(&mut self, utterance: UtteranceId) {
+        self.waiters.wait_for(utterance, self.ending.clone());
+        self.waiting.push(utterance);
+    }
+
     /// Waits until the event's sound has played to its end and its words,
     /// if any, have been spoken, or until `deadline`. Returns `false` when
     /// the deadline passed first.

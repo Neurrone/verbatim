@@ -77,6 +77,7 @@ pub use start::{Start, Unstarted};
 pub use to_core::{CoreInbox, Exit, Item, Live, OutsideInbox, ToCore, Woken};
 use to_core::{Writer, WritingEnd};
 use verbatim_recording::recorder::Recorder;
+use verbatim_speech::Renderer;
 use waiting::{Came, Waiting};
 
 /// The priority of the threads that move messages: Core's thread and the
@@ -106,6 +107,8 @@ pub struct CoreShell<W, D> {
     ignored: IgnoredProcesses,
     windows: W,
     devices: D,
+    /// What Core's words and sounds are rendered with.
+    renderer: Renderer,
     /// The control plane, served until Core exits.
     plane: ControlPlane,
     /// Where the frames Core broadcasts are posted.
@@ -162,6 +165,7 @@ pub fn run_core(
         keys,
         keyboard,
         speech,
+        renderer,
         ready,
         menu,
         link,
@@ -178,7 +182,7 @@ pub fn run_core(
     let control = (pipe.as_str(), ready, keyboard);
     let mut shell = CoreShell::start(
         launcher,
-        ignored,
+        (ignored, renderer),
         windows,
         control,
         (watched, fault, dumps),
@@ -288,7 +292,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// thread that could not be made, or of devices that could not start.
     pub fn start(
         launcher: Launcher,
-        ignored: IgnoredProcesses,
+        (ignored, renderer): (IgnoredProcesses, Renderer),
         windows: W,
         (pipe, ready, keyboard): (&str, ReadyEvent, Keyboard),
         (mut watched, fault, dumps): (Watched, Fault, Dumps),
@@ -315,6 +319,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             ignored,
             windows,
             devices,
+            renderer,
             plane,
             frames,
             ready,

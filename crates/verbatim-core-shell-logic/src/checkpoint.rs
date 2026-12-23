@@ -19,6 +19,7 @@ use verbatim_core_rewrite::Saved;
 use verbatim_protocol::peer::PeerGeneration;
 
 use verbatim_recording_line::ids::LogId;
+use verbatim_speech::Renderer;
 
 use crate::recording::Recording;
 use crate::start::Ignored;
@@ -43,6 +44,8 @@ pub struct ShellFacts<'a, P, R> {
     pub recording: &'a R,
     /// The processes Core ignores, held from Core's start.
     pub ignored: &'a Ignored<P>,
+    /// What Core's words are rendered with.
+    pub renderer: &'a Renderer,
 }
 
 /// Core's root part's state read back, as the replay restores from it:
@@ -67,6 +70,8 @@ pub struct ShellRead<P> {
     pub recording: Recording<(), ()>,
     /// The processes Core ignores.
     pub ignored: Ignored<P>,
+    /// What Core's words are rendered with.
+    pub renderer: Renderer,
 }
 
 impl<P> RootRead<'_, P> {

@@ -146,7 +146,6 @@ fn what_core_posts_from_outside_its_turns_is_not_awaited() {
             true,
         ),
         (Route::CoreInbox, serde_json::json!({ "Unwaited": 1 }), true),
-        (Route::SoundWords, serde_json::json!("words"), true),
         (Route::ToSpeech, serde_json::json!("words"), false),
     ] {
         let (turns, judge) = over_log(log_of(CORE, threads::CORE, |recorder| {

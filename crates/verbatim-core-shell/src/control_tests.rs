@@ -10,6 +10,7 @@ use verbatim_recording::recorder::{Carrier, Stamp, Stamped};
 use verbatim_windows_calls::api::{Hands, LiveTurns, MenuAt, MenuEnded, MenuPosted, Turn};
 
 use crate::windows::IgnoredProcesses;
+use verbatim_config::ThemeOptions;
 use verbatim_control::client::Client;
 use verbatim_control::plane::ABANDONED;
 use verbatim_control::protocol::{
@@ -26,6 +27,7 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
+use verbatim_speech::{ActiveTheme, EventSound, Renderer};
 use verbatim_test_log::logged;
 
 use crate::control::MENU_ENDED;
@@ -93,6 +95,16 @@ fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
     start_with(pipe, Dumps::untraced(), Detached::attach)
 }
 
+/// A renderer whose theme finds each of its sound files.
+fn sounding() -> Renderer {
+    let theme = verbatim_config::Theme::builtin_default();
+    let sound = |_: &str| verbatim_audio::Sound::tone(440, 1).ok().map(Ok);
+    Renderer::new(
+        ActiveTheme::new(theme, sound, ThemeOptions::default()),
+        None,
+    )
+}
+
 /// A shell serving `pipe`, writing `dumps`, with the devices `attach`
 /// makes.
 fn start_with<D: Devices>(
@@ -119,7 +131,7 @@ fn start_with<D: Devices>(
     );
     CoreShell::start(
         launcher,
-        IgnoredProcesses::none(),
+        (IgnoredProcesses::none(), sounding()),
         NoWindows,
         control,
         (Watched::unwatched().0, Fault::None, dumps),
@@ -490,9 +502,8 @@ impl Noting {
 
 impl Devices for Noting {
     type MenuEnding = ();
-    type Farewell = ();
 
-    fn speak(&self, _: crate::speech::SpeechEffect, _: &impl Hands) {}
+    fn speak(&mut self, _: crate::speech::SpeechEffect, _: &impl Hands) {}
 
     fn drain_keys(&mut self) {
         let answered = self
@@ -536,16 +547,18 @@ impl Devices for Noting {
         self.note("stop keys".to_owned());
     }
 
-    fn play(&mut self, earcon: Earcon, trace: TraceId, _: &impl Hands) {
-        self.note(format!("play {earcon:?} {trace}"));
+    fn play(&mut self, sound: EventSound) {
+        self.note(format!("play {:?} {}", sound.indication(), sound.trace()));
+        let exits = sound.indication() == verbatim_config::Indication::Exit;
+        let panics = exits && self.3 == ExitSound::Panics;
+        assert!(!panics, "the test's panic as Core leaves");
     }
 
-    fn farewell(&mut self, _: TraceId, _: &impl Hands) {
-        self.note("farewell".to_owned());
-        assert_ne!(self.3, ExitSound::Panics, "the test's panic as Core leaves");
+    fn await_events(&mut self) {
+        self.note("await events".to_owned());
     }
 
-    fn heard(&mut self, (): (), until: std::time::Instant) -> crate::shell::Heard {
+    fn heard(&mut self, until: std::time::Instant) -> crate::shell::Heard {
         match self.3 {
             ExitSound::Heard | ExitSound::Panics => crate::shell::Heard::Heard,
             ExitSound::NotHeard => {
@@ -985,6 +998,12 @@ fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
     let asked: Vec<&str> = asked.map(String::as_str).collect();
     assert_eq!(
         asked,
-        ["play Start core-1:1", "stop keys", "end menu", "farewell"]
+        [
+            "play Start core-1:1",
+            "stop keys",
+            "end menu",
+            "await events",
+            "play Exit core-1:4"
+        ]
     );
 }

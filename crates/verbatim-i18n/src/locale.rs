@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use i18n_embed::fluent::{FluentLanguageLoader, fluent_language_loader};
 use i18n_embed::{AssetsMultiplexor, I18nAssets, I18nEmbedError, LanguageLoader};
 use rust_embed::RustEmbed;
+use serde::{Deserialize, Serialize};
 use unic_langid::LanguageIdentifier;
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderRead, Missed};
@@ -20,8 +21,8 @@ struct EmbeddedLocalizations;
 
 /// The process-wide language loader.
 ///
-/// Starts with embedded English loaded as the fallback; call
-/// [`load_locale_dir`] during startup to add the user's languages.
+/// Starts with embedded English loaded as the fallback; a
+/// [`Language`] is loaded into it during startup.
 pub fn loader() -> &'static FluentLanguageLoader {
     static LOADER: OnceLock<FluentLanguageLoader> = OnceLock::new();
     LOADER.get_or_init(new_loader)
@@ -57,55 +58,79 @@ pub fn new_loader() -> FluentLanguageLoader {
     loader
 }
 
-/// Loads `requested` languages into the shared [`loader`] from a locale
-/// folder, read through `files`, keeping embedded English as the fallback
-/// for missing messages.
-///
-/// The languages actually loaded are negotiated against what the folder
-/// provides, so requesting a language with no translations quietly resolves
-/// to the fallback rather than failing. Returns the negotiated list, most
-/// preferred first.
-///
-/// # Errors
-///
-/// Returns an error when the folder cannot be listed, a negotiated
-/// language's resources fail to load or parse, or a replay's recording
-/// lacks one of the reads.
-pub fn load_locale_dir<F: FilesApi<Blob: AsRef<[u8]>>>(
-    files: &mut F,
-    locale_dir: &Path,
-    requested: &[LanguageIdentifier],
-) -> Result<Vec<LanguageIdentifier>, LocaleError> {
-    load_locale_dir_into(loader(), files, locale_dir, requested)
+/// A language the user asked for, with a locale folder's files as they were
+/// read once, to load into each loader that speaks it: the process's own, and
+/// that of Core's words, which its thread shares with no other.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Language {
+    /// The language's tag, as the setting gives it.
+    requested: String,
+    files: LocaleDirAssets,
 }
 
-/// [`load_locale_dir`] against an explicit loader instance.
-///
-/// # Errors
-///
-/// Same conditions as [`load_locale_dir`].
-pub fn load_locale_dir_into<F: FilesApi<Blob: AsRef<[u8]>>>(
-    loader: &FluentLanguageLoader,
-    files: &mut F,
-    locale_dir: &Path,
-    requested: &[LanguageIdentifier],
-) -> Result<Vec<LanguageIdentifier>, LocaleError> {
-    // Highest priority first: a translation in the locale folder wins, and
-    // the embedded resources keep the fallback language available (the
-    // loader refuses to load without it).
-    let from_dir: Box<dyn I18nAssets + Send + Sync> =
-        Box::new(LocaleDirAssets::read(files, locale_dir)?);
-    let assets = AssetsMultiplexor::new([from_dir, Box::new(EmbeddedLocalizations)]);
-    let selected = i18n_embed::select(loader, &assets, requested).map_err(LocaleError::Load)?;
-    // The languages just loaded come with Fluent's bidi isolation on again;
-    // it stays off for every language, as `new_loader` explains.
-    loader.set_use_isolating(false);
-    Ok(selected)
+impl Language {
+    /// `requested`, with the files of the folder `locale_dir`, read through
+    /// `files`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `requested` is no language tag, the folder cannot
+    /// be listed, or a replay's recording lacks one of the reads.
+    pub fn read<F: FilesApi<Blob: AsRef<[u8]>>>(
+        files: &mut F,
+        locale_dir: &Path,
+        requested: &str,
+    ) -> Result<Self, LocaleError> {
+        tag(requested)?;
+        Ok(Self {
+            requested: requested.to_owned(),
+            files: LocaleDirAssets::read(files, locale_dir)?,
+        })
+    }
+
+    /// Loads it into `loader`, embedded English staying the fallback for
+    /// missing messages.
+    ///
+    /// The languages actually loaded are negotiated against what the folder
+    /// provides, so requesting a language with no translations quietly resolves
+    /// to the fallback rather than failing. Returns the negotiated list, most
+    /// preferred first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a negotiated language's resources fail to load or
+    /// parse.
+    pub fn load_into(
+        &self,
+        loader: &FluentLanguageLoader,
+    ) -> Result<Vec<LanguageIdentifier>, LocaleError> {
+        // Highest priority first: a translation in the locale folder wins, and
+        // the embedded resources keep the fallback language available (the
+        // loader refuses to load without it).
+        let from_dir: Box<dyn I18nAssets + Send + Sync> = Box::new(self.files.clone());
+        let assets = AssetsMultiplexor::new([from_dir, Box::new(EmbeddedLocalizations)]);
+        let requested = [tag(&self.requested)?];
+        let selected =
+            i18n_embed::select(loader, &assets, &requested).map_err(LocaleError::Load)?;
+        // The languages just loaded come with Fluent's bidi isolation on again;
+        // it stays off for every language, as `new_loader` explains.
+        loader.set_use_isolating(false);
+        Ok(selected)
+    }
 }
 
-/// Error from [`load_locale_dir`].
+fn tag(requested: &str) -> Result<LanguageIdentifier, LocaleError> {
+    requested
+        .parse()
+        .map_err(|_unparsed| LocaleError::NotATag(requested.to_owned()))
+}
+
+/// Error from reading or loading a [`Language`].
 #[derive(Debug)]
 pub enum LocaleError {
+    /// The language asked for is no language tag.
+    NotATag(String),
     /// The locale folder's path is not text on this host.
     NotText(PathBuf),
     /// The locale folder could not be listed: it does not exist, is not a
@@ -121,6 +146,7 @@ pub enum LocaleError {
 impl fmt::Display for LocaleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NotATag(asked) => write!(f, "{asked} is not a language tag"),
             Self::NotText(path) => {
                 write!(
                     f,
@@ -150,7 +176,7 @@ impl fmt::Display for LocaleError {
 impl std::error::Error for LocaleError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::NotText(_) | Self::NotListed(..) | Self::Missed(..) => None,
+            Self::NotATag(_) | Self::NotText(_) | Self::NotListed(..) | Self::Missed(..) => None,
             Self::Load(error) => Some(error),
         }
     }
@@ -171,10 +197,12 @@ impl std::error::Error for LocaleError {
 /// (i18n-embed 0.16), so language negotiation can never discover a language
 /// from it. This implementation yields `language/file` paths, the layout the
 /// loader expects.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct LocaleDirAssets {
     /// Each file read, as `language/file`, with its bytes. A file whose
-    /// list or read failed is left out, as if it were not there.
-    files: Vec<(String, Vec<u8>)>,
+    /// list or read failed, or that is not UTF-8, is left out, as if it were
+    /// not there.
+    files: Vec<(String, String)>,
 }
 
 impl LocaleDirAssets {
@@ -221,12 +249,12 @@ impl LocaleDirAssets {
                 let Some(units) = Utf16::of_path(&path) else {
                     continue;
                 };
-                if let Ok(bytes) = files
+                let bytes = files
                     .read(&units)
                     .map_err(|miss| missed(&path, miss))?
-                    .read()
-                {
-                    read.push((format!("{language}/{name}"), bytes));
+                    .read();
+                if let Some(text) = bytes.ok().and_then(|bytes| String::from_utf8(bytes).ok()) {
+                    read.push((format!("{language}/{name}"), text));
                 }
             }
         }
@@ -245,7 +273,7 @@ impl I18nAssets for LocaleDirAssets {
         self.files
             .iter()
             .filter(|(path, _)| path == file_path)
-            .map(|(_, bytes)| Cow::from(bytes.as_slice()))
+            .map(|(_, text)| Cow::from(text.as_bytes()))
             .collect()
     }
 

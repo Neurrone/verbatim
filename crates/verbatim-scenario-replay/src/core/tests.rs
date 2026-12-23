@@ -69,6 +69,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         Rc::clone(&judge),
     )));
     let started = Started {
+        folder: std::path::PathBuf::new(),
         settings: Settings::default(),
         ignored: vec![Pid::of::<7>()],
         ready: None,
@@ -138,6 +139,7 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
         Rc::clone(&judge),
     )));
     let started = Started {
+        folder: std::path::PathBuf::new(),
         settings: Settings::default(),
         ignored: Vec::new(),
         ready: None,
@@ -145,7 +147,14 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
     };
     let from = (super::From::Start, false);
     world.borrow_mut().from_start(thread);
-    let mut core = Core::new((id, thread), world, started, from).unwrap();
+    let mut core = Core::holding(
+        (id, thread),
+        world,
+        started,
+        from,
+        Ok(super::Held::nothing()),
+    )
+    .unwrap();
     let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
     core.shell.launched(generation, child);
     let asked = |number| {
@@ -232,13 +241,21 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
             Rc::clone(&judge),
         )));
         let started = Started {
+            folder: std::path::PathBuf::new(),
             settings: Settings::default(),
             ignored: Vec::new(),
             ready: None,
             frequency: std::num::NonZeroU64::MIN,
         };
         let from = (super::From::Start, false);
-        let mut core = Core::new((id, thread), world, started, from).unwrap();
+        let mut core = Core::holding(
+            (id, thread),
+            world,
+            started,
+            from,
+            Ok(super::Held::nothing()),
+        )
+        .unwrap();
         let taken = core.shell.read_back(&take, written);
         assert!(
             matches!(&taken, Some(Waking::Undecoded(frame)) if frame.generation == generation),
@@ -297,13 +314,21 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
             Rc::clone(&judge),
         )));
         let started = Started {
+            folder: std::path::PathBuf::new(),
             settings: Settings::default(),
             ignored: Vec::new(),
             ready: None,
             frequency: std::num::NonZeroU64::MIN,
         };
         let from = (super::From::Start, false);
-        let mut core = Core::new((id, thread), world, started, from).unwrap();
+        let mut core = Core::holding(
+            (id, thread),
+            world,
+            started,
+            from,
+            Ok(super::Held::nothing()),
+        )
+        .unwrap();
         core.shell.launched(generation, child);
         let taken = core.shell.read_back(&take, written);
         let Some(Waking::Message(of, taken)) = taken else {
@@ -362,13 +387,21 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
         Rc::clone(&judge),
     )));
     let started = Started {
+        folder: std::path::PathBuf::new(),
         settings: Settings::default(),
         ignored: Vec::new(),
         ready: None,
         frequency: std::num::NonZeroU64::MIN,
     };
     let from = (super::From::Start, false);
-    let mut core = Core::new((id, thread), world, started, from).unwrap();
+    let mut core = Core::holding(
+        (id, thread),
+        world,
+        started,
+        from,
+        Ok(super::Held::nothing()),
+    )
+    .unwrap();
     let (stepped, unfinished) = (listener_pipe(&core), listener_pipe(&core));
 
     // As `serve::steps` makes a step: its view is published, then its

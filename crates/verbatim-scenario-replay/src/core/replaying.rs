@@ -7,26 +7,24 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
 use verbatim_core_rewrite::{
-    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, Speech,
-    ToChild,
+    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, ToChild,
 };
 use verbatim_core_shell_logic::child::child_log;
+use verbatim_core_shell_logic::effects;
 use verbatim_core_shell_logic::inbox::{LaunchedChild, Read};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::recording::{Answered, Recording};
-use verbatim_core_shell_logic::serve::{Lost, Steps};
+use verbatim_core_shell_logic::serve::{ExitAsked, Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::table::{Closed, Settles, Table};
 use verbatim_core_shell_logic::{Composing, ExitRead};
-use verbatim_model::{
-    CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId,
-};
+use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::Kind;
-use verbatim_speech::CoreCommand;
+use verbatim_speech::{CoreCommand, EventSound, Handed, Renderer};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
     Hands, MenuApi as _, MenuAt, MenuPosted, Missed, Replayed, Sends, ShellApi as _, TestFault,
@@ -62,6 +60,9 @@ pub(super) struct Replaying {
     /// The processes Core ignores, which it never opens, held from the
     /// recording as its main thread held them.
     pub(super) ignored: Ignored<ObjectId>,
+    /// What Core's words and sounds are rendered with, as its main thread read
+    /// it.
+    pub(super) renderer: Renderer,
     /// Whether Core records.
     pub(super) recording: Recording<(), ()>,
     /// The harness's ready event, which Core sets at readiness, and its
@@ -119,11 +120,13 @@ impl ToChildPipe {
 }
 
 impl Replaying {
-    /// Asks the menu's end and waits for it, as the live shell does at Core's
-    /// exit, after its last step.
-    pub(super) fn end_menu(&mut self) {
+    /// Asks the menu's end, reports Core's exit as `asked` and waits for the
+    /// end, as the live shell does after Core's last step.
+    pub(super) fn end_menu(&mut self, asked: ExitAsked, by: &impl Hands) {
         // A call the recording lacks is judged where it is made.
-        if let Ok(ending) = self.menu.end(&verbatim_core_shell_logic::items::EXIT_LIMIT) {
+        let ending = self.menu.end(&verbatim_core_shell_logic::items::EXIT_LIMIT);
+        effects::farewell(self, asked, by);
+        if let Ok(ending) = ending {
             let _ = self.menu.ended(&ending);
         }
     }
@@ -324,13 +327,21 @@ impl Outside for Replaying {
         Ok(())
     }
 
-    fn say(&mut self, id: CallerUtteranceId, key: KeySeq, speech: Speech, _: Path, _: &impl Hands) {
-        let id = id.id().0;
-        let content = serde_json::json!([id, speech.segments(), key.get()]);
-        if !self.world.borrow_mut().says(id, &content) {
-            return;
+    fn renderer(&mut self) -> &mut Renderer {
+        &mut self.renderer
+    }
+
+    /// Held whole against its line: its words, its voice and its sounds.
+    fn say(&mut self, said: Handed, _: Option<Path>, _: &impl Hands) {
+        let id = said.id().0;
+        match CoreCommand::speak(said).content() {
+            Ok(content) => {
+                if self.world.borrow_mut().says(id, &content) {
+                    self.spoken.push((self.at, Spoken::Say(id, content)));
+                }
+            }
+            Err(error) => self.wrong(format_args!("an utterance: {error}")),
         }
-        self.spoken.push((self.at, Spoken::Say(id, content)));
     }
 
     fn stop_speech(&mut self, _: &impl Hands) {
@@ -351,9 +362,14 @@ impl Outside for Replaying {
         answer.give();
     }
 
-    /// The sound is held against its own line, as a launch is; the words a
-    /// theme gives it are speech's own.
-    fn play(&mut self, _: Earcon, _: TraceId, _: &impl Hands) {}
+    /// Its event's own line is held where it is made, and the sound with those
+    /// recorded, at the end, as an utterance is.
+    fn play(&mut self, sound: EventSound) {
+        match serde_json::to_value(&sound) {
+            Ok(sound) => self.spoken.push((self.at, Spoken::Sound(sound))),
+            Err(error) => self.wrong(format_args!("a sound: {error}")),
+        }
+    }
 
     /// The child's exit comes as recorded.
     fn end_child(&mut self, _: PeerGeneration, _: EndWhy) {}

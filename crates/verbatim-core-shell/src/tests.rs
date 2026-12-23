@@ -8,8 +8,8 @@ use std::convert::Infallible;
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Effect, FocusWindowRead, IdleAnswer, Idleness, InUse, Input, Integrity,
-    KeySpeech, LaunchTicket, Path, Peer, Press, Reducer, Reply, Speech, StartWindow, ToChild,
-    WindowRead, sim,
+    KeySpeech, LaunchTicket, Path, Peer, Press, Reducer, Reply, StartWindow, ToChild, WindowRead,
+    sim,
 };
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking};
@@ -25,8 +25,8 @@ use verbatim_input::{
 use verbatim_input_windows::{ForegroundView, ViewPublisher};
 use verbatim_log::LineKind;
 use verbatim_model::{
-    CallerUtteranceId, Earcon, GestureId, HookForeground, KeySeq, Pid, ReaderSettings, Role,
-    TraceId, UtteranceId, WindowHandle,
+    GestureId, HookForeground, KeySeq, Pid, ReaderSettings, Role, TraceId, UtteranceId,
+    WindowHandle,
 };
 use verbatim_protocol::peer::batch::{Done, StepOutcome, Vitals};
 use verbatim_protocol::peer::end::EndWhy;
@@ -40,6 +40,7 @@ use verbatim_protocol::peer::{
     FromListener, ListenerTell, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
 };
 use verbatim_recording::recorder::{Carrier, Recorder, unrecorded};
+use verbatim_speech::{EventSound, Handed, Renderer};
 use verbatim_test_log::{Line, logged};
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{
@@ -306,6 +307,7 @@ struct Commits {
     windows: Unfronted,
     ignored: Ignored<()>,
     acts: Acts,
+    renderer: Renderer,
     recording: Recording<(), ()>,
     /// What Core is next woken with, in order.
     woken: VecDeque<Waking<Rigged>>,
@@ -464,7 +466,11 @@ impl Outside for Commits {
 
     fn end_child(&mut self, _: PeerGeneration, _: EndWhy) {}
 
-    fn say(&mut self, _: CallerUtteranceId, _: KeySeq, _: Speech, _: Path, _: &impl Hands) {}
+    fn renderer(&mut self) -> &mut Renderer {
+        &mut self.renderer
+    }
+
+    fn say(&mut self, _: Handed, _: Option<Path>, _: &impl Hands) {}
 
     fn stop_speech(&mut self, _: &impl Hands) {}
 
@@ -472,7 +478,7 @@ impl Outside for Commits {
 
     fn after_speech(&mut self, _: IdleAnswer, _: &impl Hands) {}
 
-    fn play(&mut self, _: Earcon, _: TraceId, _: &impl Hands) {}
+    fn play(&mut self, _: EventSound) {}
 
     fn stop_keys(&mut self) {}
 
@@ -596,6 +602,7 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         publisher: writer,
         windows: Unfronted,
         ignored: Ignored::none(),
+        renderer: Renderer::builtin(),
         acts: Acts::new(verbatim_live::core_shell::Shell, unrecorded()),
         recording: Recording::Off,
         woken: VecDeque::new(),

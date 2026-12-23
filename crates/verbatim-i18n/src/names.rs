@@ -1,6 +1,7 @@
 //! The names of what is read: characters, roles, states, places in a list or a
 //! table, and the theme's indications.
 
+use i18n_embed::fluent::FluentLanguageLoader;
 use unic_langid::LanguageIdentifier;
 
 use crate::locale::loader;
@@ -13,9 +14,13 @@ use crate::locale::loader;
 /// table is the `character-name-` messages of each locale's Fluent file,
 /// keyed by code point, so another language's names are data, not code.
 #[must_use]
-pub fn character_name(character: &str, language: Option<&str>) -> Option<String> {
+pub fn character_name(
+    loader: &FluentLanguageLoader,
+    character: &str,
+    language: Option<&str>,
+) -> Option<String> {
     let code = single_code_point(character)?;
-    lookup(&format!("character-name-{code:04x}"), language)
+    lookup(loader, &format!("character-name-{code:04x}"), language)
 }
 
 /// The description a character is spoken by when it is asked for twice
@@ -24,7 +29,11 @@ pub fn character_name(character: &str, language: Option<&str>) -> Option<String>
 /// in Turkish and Azerbaijani the small letter of I is the dotless ı, and
 /// of the dotted İ is i. `None` when the table has none for it.
 #[must_use]
-pub fn character_description(character: &str, language: Option<&str>) -> Option<String> {
+pub fn character_description(
+    loader: &FluentLanguageLoader,
+    character: &str,
+    language: Option<&str>,
+) -> Option<String> {
     let code = single_code_point(character)?;
     let capital = char::from_u32(code)?;
     let turkic = language.is_some_and(|tag| {
@@ -44,6 +53,7 @@ pub fn character_description(character: &str, language: Option<&str>) -> Option<
         }
     };
     lookup(
+        loader,
         &format!("character-description-{:04x}", u32::from(small)),
         language,
     )
@@ -61,8 +71,7 @@ fn single_code_point(character: &str) -> Option<u32> {
 
 /// A table message by runtime id, in `language` when it parses, falling
 /// back to the loaded languages; `None` when no loaded language has it.
-fn lookup(id: &str, language: Option<&str>) -> Option<String> {
-    let loader = loader();
+fn lookup(loader: &FluentLanguageLoader, id: &str, language: Option<&str>) -> Option<String> {
     if let Some(language) = language.and_then(|tag| tag.parse::<LanguageIdentifier>().ok()) {
         let chosen = loader.select_languages(&[language]);
         if chosen.has(id) {
@@ -75,9 +84,8 @@ fn lookup(id: &str, language: Option<&str>) -> Option<String> {
 /// The localized spoken name of a role, used by the speech pipeline when it
 /// renders utterance tokens.
 #[must_use]
-pub fn role_name(role: verbatim_model::Role) -> String {
+pub fn role_name(loader: &FluentLanguageLoader, role: verbatim_model::Role) -> String {
     use verbatim_model::Role;
-    let loader = loader();
     match role {
         Role::Window => i18n_embed_fl::fl!(loader, "role-window"),
         Role::Dialog => i18n_embed_fl::fl!(loader, "role-dialog"),
@@ -158,9 +166,8 @@ pub fn role_name(role: verbatim_model::Role) -> String {
 /// The localized spoken name of a state, or `None` for states that are
 /// never announced (focusable, selectable, checkable).
 #[must_use]
-pub fn state_name(state: verbatim_model::State) -> Option<String> {
+pub fn state_name(loader: &FluentLanguageLoader, state: verbatim_model::State) -> Option<String> {
     use verbatim_model::State;
-    let loader = loader();
     Some(match state {
         State::Focused => i18n_embed_fl::fl!(loader, "state-focused"),
         State::Offscreen => i18n_embed_fl::fl!(loader, "state-offscreen"),
@@ -190,9 +197,11 @@ pub fn state_name(state: verbatim_model::State) -> Option<String> {
 /// checked" for an unchecked check box — or `None` when the absence is not
 /// announced.
 #[must_use]
-pub fn negated_state_name(state: verbatim_model::State) -> Option<String> {
+pub fn negated_state_name(
+    loader: &FluentLanguageLoader,
+    state: verbatim_model::State,
+) -> Option<String> {
     use verbatim_model::State;
-    let loader = loader();
     Some(match state {
         State::Checked => i18n_embed_fl::fl!(loader, "state-not-checked"),
         State::Selected => i18n_embed_fl::fl!(loader, "state-not-selected"),
@@ -225,9 +234,9 @@ pub fn negated_state_name(state: verbatim_model::State) -> Option<String> {
 /// Both numbers pass as pre-rendered strings, not Fluent numbers, so no
 /// locale applies digit grouping to what is an ordinal position.
 #[must_use]
-pub fn position_in_set(position: u32, set_size: u32) -> String {
+pub fn position_in_set(loader: &FluentLanguageLoader, position: u32, set_size: u32) -> String {
     i18n_embed_fl::fl!(
-        loader(),
+        loader,
         "object-position-in-set",
         position = position.to_string(),
         set_size = set_size.to_string()
@@ -236,20 +245,20 @@ pub fn position_in_set(position: u32, set_size: u32) -> String {
 
 /// The localized "level 3" phrase for a nesting level.
 #[must_use]
-pub fn level(level: u32) -> String {
-    i18n_embed_fl::fl!(loader(), "object-level", level = level.to_string())
+pub fn level(loader: &FluentLanguageLoader, level: u32) -> String {
+    i18n_embed_fl::fl!(loader, "object-level", level = level.to_string())
 }
 
 /// The localized "row 3" phrase for a table cell's one-based row.
 #[must_use]
-pub fn cell_row(row: u32) -> String {
-    i18n_embed_fl::fl!(loader(), "object-row", row = row.to_string())
+pub fn cell_row(loader: &FluentLanguageLoader, row: u32) -> String {
+    i18n_embed_fl::fl!(loader, "object-row", row = row.to_string())
 }
 
 /// The localized "column 2" phrase for a table cell's one-based column.
 #[must_use]
-pub fn cell_column(column: u32) -> String {
-    i18n_embed_fl::fl!(loader(), "object-column", column = column.to_string())
+pub fn cell_column(loader: &FluentLanguageLoader, column: u32) -> String {
+    i18n_embed_fl::fl!(loader, "object-column", column = column.to_string())
 }
 
 /// The localized name of the built-in default theme, which has no name of
@@ -295,10 +304,10 @@ pub fn indication_name(indication: verbatim_config::Indication) -> String {
     use verbatim_config::Indication;
     let loader = loader();
     match indication {
-        Indication::Role(role) => role_name(role),
-        Indication::State(state) => state_name(state).unwrap_or_else(|| indication.id()),
+        Indication::Role(role) => role_name(loader, role),
+        Indication::State(state) => state_name(loader, state).unwrap_or_else(|| indication.id()),
         Indication::NegatedState(state) => {
-            negated_state_name(state).unwrap_or_else(|| indication.id())
+            negated_state_name(loader, state).unwrap_or_else(|| indication.id())
         }
         Indication::Description => i18n_embed_fl::fl!(loader, "indication-description"),
         Indication::Shortcut => i18n_embed_fl::fl!(loader, "indication-shortcut"),

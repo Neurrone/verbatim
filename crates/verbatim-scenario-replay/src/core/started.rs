@@ -12,6 +12,8 @@ use crate::recording::Process;
 /// it: its settings, and the processes it ignores.
 #[derive(Debug)]
 pub struct Started {
+    /// The folder of its executable, its settings, themes and languages.
+    pub folder: std::path::PathBuf,
     /// Its settings.
     pub settings: Settings,
     /// The processes the harness named for it to ignore, which its main
@@ -45,6 +47,7 @@ pub fn started(process: &Process) -> Result<Started, String> {
     let named = start::ready_name(start.variable(start::READY_EVENT));
     let ready = named.ok().flatten().map(|name| name.as_str().into());
     Ok(Started {
+        folder,
         settings,
         ignored,
         ready,

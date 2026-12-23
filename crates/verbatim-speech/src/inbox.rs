@@ -78,7 +78,7 @@ impl QueueItem {
     #[must_use]
     pub fn speaks(&self) -> Option<verbatim_model::UtteranceId> {
         match self.0.item() {
-            QueueEvent::Speak(id, ..) => Some(*id),
+            QueueEvent::Speak(said) => Some(said.id()),
             QueueEvent::ApplySetting { .. }
             | QueueEvent::Commit
             | QueueEvent::Revert

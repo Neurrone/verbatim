@@ -6,7 +6,7 @@ use std::convert::Infallible;
 
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core_rewrite::{
-    ChildKind, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, Speech, ToChild,
+    ChildKind, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, ToChild,
 };
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
@@ -16,12 +16,11 @@ use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_log::{Category, SpanKind};
-use verbatim_model::{
-    CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId,
-};
+use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_speech::{EventSound, Handed, Renderer};
 use verbatim_windows_calls::api::{
     Hands, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
 };
@@ -144,16 +143,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.write_to(generation, body, by)
     }
 
-    fn say(
-        &mut self,
-        id: CallerUtteranceId,
-        key: KeySeq,
-        speech: Speech,
-        path: Path,
-        by: &impl Hands,
-    ) {
-        self.devices
-            .speak(SpeechEffect::say(id, key, speech, path), by);
+    fn renderer(&mut self) -> &mut Renderer {
+        &mut self.renderer
+    }
+
+    fn say(&mut self, said: Handed, path: Option<Path>, by: &impl Hands) {
+        self.devices.speak(SpeechEffect::say(said, path), by);
     }
 
     fn stop_speech(&mut self, by: &impl Hands) {
@@ -168,8 +163,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.after_speech(answer, by);
     }
 
-    fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands) {
-        self.devices.play(earcon, trace, by);
+    fn play(&mut self, sound: EventSound) {
+        self.devices.play(sound);
     }
 
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy) {

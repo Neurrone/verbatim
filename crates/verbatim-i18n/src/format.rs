@@ -3,6 +3,7 @@
 
 use crate::locale::loader;
 use crate::names::indication_name;
+use i18n_embed::fluent::FluentLanguageLoader;
 
 /// The spoken words for a formatting span (`SegmentContent::Format`):
 /// NVDA's "spelling error" and "out of spelling error", "bold" and "no
@@ -21,9 +22,8 @@ use crate::names::indication_name;
 /// character ("bullet", "white bullet", "black square";
 /// `nvda/source/locale/en/symbols.dic` 102 to 126).
 #[must_use]
-pub fn format_text(format: &verbatim_model::TextFormat) -> String {
+pub fn format_text(loader: &FluentLanguageLoader, format: &verbatim_model::TextFormat) -> String {
     use verbatim_model::{LineStyle, TextFormat};
-    let loader = loader();
     match format {
         TextFormat::SpellingError => i18n_embed_fl::fl!(loader, "format-spelling-error"),
         TextFormat::NotSpellingError => i18n_embed_fl::fl!(loader, "format-not-spelling-error"),
@@ -51,8 +51,8 @@ pub fn format_text(format: &verbatim_model::TextFormat) -> String {
             i18n_embed_fl::fl!(loader, "format-double-strikethrough")
         }
         TextFormat::Strikethrough(_) => i18n_embed_fl::fl!(loader, "format-strikethrough"),
-        TextFormat::UnderlineStyle(style) => underline_text(*style),
-        TextFormat::Bullet(style) => bullet_text(*style),
+        TextFormat::UnderlineStyle(style) => underline_text(loader, *style),
+        TextFormat::Bullet(style) => bullet_text(loader, *style),
         TextFormat::Link => i18n_embed_fl::fl!(loader, "format-link"),
         TextFormat::NotLink => i18n_embed_fl::fl!(loader, "format-not-link"),
     }
@@ -61,10 +61,9 @@ pub fn format_text(format: &verbatim_model::TextFormat) -> String {
 /// The words for an underline of `style`: NVDA's "underlined" for a
 /// single one or one the application does not name, and Microsoft Word's
 /// name for the others ("double underline", "wave underline").
-fn underline_text(style: verbatim_model::LineStyle) -> String {
+fn underline_text(loader: &FluentLanguageLoader, style: verbatim_model::LineStyle) -> String {
     use i18n_embed_fl::fl;
     use verbatim_model::LineStyle;
-    let loader = loader();
     match style {
         LineStyle::None => fl!(loader, "format-not-underline"),
         LineStyle::WordsOnly => fl!(loader, "format-underline-words-only"),
@@ -90,10 +89,9 @@ fn underline_text(style: verbatim_model::LineStyle) -> String {
 /// The words for a bullet of `style`, as NVDA names the character Word
 /// shows for it: "bullet", "white bullet", "black square", "white square",
 /// "dash".
-fn bullet_text(style: verbatim_model::BulletStyle) -> String {
+fn bullet_text(loader: &FluentLanguageLoader, style: verbatim_model::BulletStyle) -> String {
     use i18n_embed_fl::fl;
     use verbatim_model::BulletStyle;
-    let loader = loader();
     match style {
         BulletStyle::HollowRound => fl!(loader, "format-bullet-hollow-round"),
         BulletStyle::HollowSquare => fl!(loader, "format-bullet-hollow-square"),
@@ -108,9 +106,8 @@ fn bullet_text(style: verbatim_model::BulletStyle) -> String {
 /// The spoken words for an event a theme reports by speech ("browse
 /// mode", "40 percent").
 #[must_use]
-pub fn earcon_text(earcon: verbatim_model::Earcon) -> String {
+pub fn earcon_text(loader: &FluentLanguageLoader, earcon: verbatim_model::Earcon) -> String {
     use verbatim_model::Earcon;
-    let loader = loader();
     match earcon {
         Earcon::AppNotResponding => i18n_embed_fl::fl!(loader, "earcon-app-not-responding"),
         Earcon::Start => i18n_embed_fl::fl!(loader, "earcon-start"),

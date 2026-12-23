@@ -5,48 +5,36 @@ use std::sync::Arc;
 use verbatim_audio::Sound;
 use verbatim_config::Indication;
 use verbatim_i18n::{
-    cell_column, cell_row, character_description, character_name, format_text, level, message_text,
-    negated_state_name, phrase_text, position_in_set, role_name, state_name,
+    FluentLanguageLoader, cell_column, cell_row, character_description, character_name,
+    format_text, level, message_text, negated_state_name, phrase_text, position_in_set, role_name,
+    state_name,
 };
 use verbatim_model::{SegmentContent, TextFormat, Utterance, UtteranceId};
 use verbatim_text::{composed, is_capital};
 
-use super::{ActiveTheme, CAPITAL_PITCH_OFFSET, ThemeHandle};
+use super::{ActiveTheme, CAPITAL_PITCH_OFFSET};
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
 
-/// The presenter: each span resolved through the active theme.
-///
-/// Content (literal text, labels, values, characters, and messages) is
-/// spoken as its localized words; roles and states resolve through
-/// `verbatim-i18n`; states that are never announced contribute nothing; a
-/// position within a set becomes the localized "2 of 5" (and contributes
-/// nothing without a set size); a level becomes the localized "level 3". The
-/// words are joined with single spaces. Every span that is an indication is
-/// reported as the theme says: off, its words, a sound item where it
-/// stands followed by its words, or the sound alone. A capital letter spoken
-/// on its own is raised in pitch by `CAPITAL_PITCH_OFFSET` (30) when the
-/// capital indication is spoken, as NVDA raises it by default, and preceded
-/// by its sound when it plays one. A character spoken on its own is spoken
-/// by its name from the character table of its segment's language
-/// ("comma"), or, with no name, as itself; its description replaces it
-/// where one is asked for and the table has one. An index mark becomes a
-/// mark item where it stands.
-#[derive(Clone, Debug)]
-pub struct ThemePresenter {
-    pub(super) themes: ThemeHandle,
-}
-
-impl ThemePresenter {
-    /// A presenter of whatever theme `themes` holds.
-    #[must_use]
-    pub fn new(themes: ThemeHandle) -> Self {
-        Self { themes }
-    }
-
-    /// Flattens one structured utterance, which the pipeline has numbered
-    /// `id`, to the sequence handed to the synthesizer. It runs on the
-    /// pipeline's queue thread, between "utterance queued" and "synthesis
-    /// starts", so it must be cheap.
+impl ActiveTheme {
+    /// Flattens one structured utterance, numbered `id`, to the sequence
+    /// handed to the synthesizer, in `loader`'s words. It runs on Core's
+    /// thread as Core says it, so it must be cheap.
+    ///
+    /// Content (literal text, labels, values, characters, and messages) is
+    /// spoken as its localized words; roles and states resolve through
+    /// `verbatim-i18n`; states that are never announced contribute nothing; a
+    /// position within a set becomes the localized "2 of 5" (and contributes
+    /// nothing without a set size); a level becomes the localized "level 3".
+    /// The words are joined with single spaces. Every span that is an
+    /// indication is reported as the theme says: off, its words, a sound item
+    /// where it stands followed by its words, or the sound alone. A capital
+    /// letter spoken on its own is raised in pitch by `CAPITAL_PITCH_OFFSET`
+    /// (30) when the capital indication is spoken, as NVDA raises it by
+    /// default, and preceded by its sound when it plays one. A character spoken
+    /// on its own is spoken by its name from the character table of its
+    /// segment's language ("comma"), or, with no name, as itself; its
+    /// description replaces it where one is asked for and the table has one. An
+    /// index mark becomes a mark item where it stands.
     ///
     /// The sequence is text items, or none when nothing is spoken; a sound
     /// item before the words of an indication that plays one; a raised
@@ -56,22 +44,28 @@ impl ThemePresenter {
     /// The language tag is taken from the first segment that overrides it,
     /// if any.
     #[must_use]
-    pub fn flatten(&self, utterance: &Utterance, id: UtteranceId) -> SpeechSequence {
-        let active = self.themes.get();
+    pub(crate) fn flatten(
+        &self,
+        utterance: &Utterance,
+        id: UtteranceId,
+        loader: &FluentLanguageLoader,
+    ) -> SpeechSequence {
         let mut out = Output {
-            sounds: !utterance.say_all || active.options().sounds_during_say_all,
-            ..Output::default()
+            sounds: !utterance.say_all || self.options().sounds_during_say_all,
+            items: Vec::new(),
+            parts: Vec::new(),
+            loader,
         };
         for segment in &utterance.segments {
             let language = segment.language.as_deref();
-            if let Some(capital) = capital_of(&segment.content, language) {
-                out.capital(&active, capital);
+            if let Some(capital) = capital_of(&segment.content, language, loader) {
+                out.capital(self, capital);
             } else if let SegmentContent::Mark(mark) = &segment.content {
                 out.flush();
                 out.items.push(SpeechItem::Mark(IndexMark::Speech(*mark)));
             } else if let Some(indication) = Indication::of_segment(&segment.content) {
-                out.indication(&active, indication, &segment.content, language);
-            } else if let Some(part) = spoken_form(&segment.content, language) {
+                out.indication(self, indication, &segment.content, language);
+            } else if let Some(part) = spoken_form(&segment.content, language, loader) {
                 out.parts.push(part);
             }
         }
@@ -92,16 +86,17 @@ impl ThemePresenter {
 }
 
 /// The sequence being built: items, and words not yet made a text item.
-#[derive(Default)]
-struct Output {
+struct Output<'a> {
     items: Vec<SpeechItem>,
     parts: Vec<String>,
     /// Whether indications may play their sounds: not while say-all reads
     /// with "play sounds during say all" off.
     sounds: bool,
+    /// The words' language.
+    loader: &'a FluentLanguageLoader,
 }
 
-impl Output {
+impl Output<'_> {
     /// Ends a run of spoken groups as one text item.
     fn flush(&mut self) {
         let text = self.parts.join(" ");
@@ -143,7 +138,7 @@ impl Output {
         content: &SegmentContent,
         language: Option<&str>,
     ) {
-        let Some(own) = spoken_form(content, language) else {
+        let Some(own) = spoken_form(content, language, self.loader) else {
             return;
         };
         let decision = active.decide(indication, self.sounds);
@@ -234,14 +229,19 @@ fn carries_content(indication: Indication) -> bool {
 /// description (the description is what is spoken). A character is judged
 /// and spoken in its composed form, so "E" with a combining acute accent is
 /// the capital "É" (`verbatim_text::is_capital`).
-fn capital_of(content: &SegmentContent, language: Option<&str>) -> Option<String> {
+fn capital_of(
+    content: &SegmentContent,
+    language: Option<&str>,
+    loader: &FluentLanguageLoader,
+) -> Option<String> {
     match content {
         SegmentContent::SpelledCapital(text) => Some(text.clone()),
-        SegmentContent::Character(text) if character_name(text, language).is_none() => {
+        SegmentContent::Character(text) if character_name(loader, text, language).is_none() => {
             is_capital(text).then(|| composed(text).into_owned())
         }
         SegmentContent::CharacterDescription(text) if is_capital(text) => Some(
-            character_description(text, language).unwrap_or_else(|| composed(text).into_owned()),
+            character_description(loader, text, language)
+                .unwrap_or_else(|| composed(text).into_owned()),
         ),
         SegmentContent::Text(_)
         | SegmentContent::Label(_)
@@ -273,8 +273,12 @@ fn capital_of(content: &SegmentContent, language: Option<&str>) -> Option<String
 /// spoken as a space, as NVDA speaks it (`nvda/source/speech/speech.py`
 /// 189 and 209, `processText`), so the last word of one line never runs into
 /// the first of the next.
-fn spoken_form(content: &SegmentContent, language: Option<&str>) -> Option<String> {
-    let mut text = words_of(content, language)?;
+fn spoken_form(
+    content: &SegmentContent,
+    language: Option<&str>,
+    loader: &FluentLanguageLoader,
+) -> Option<String> {
+    let mut text = words_of(content, language, loader)?;
     if text.contains(is_break) {
         text = text.replace(is_break, " ");
     }
@@ -292,39 +296,42 @@ fn is_break(c: char) -> bool {
 
 /// The words for one span, as [`spoken_form`] describes, before line breaks
 /// become spaces.
-fn words_of(content: &SegmentContent, language: Option<&str>) -> Option<String> {
+fn words_of(
+    content: &SegmentContent,
+    language: Option<&str>,
+    loader: &FluentLanguageLoader,
+) -> Option<String> {
     match content {
         SegmentContent::Text(text)
         | SegmentContent::Label(text)
         | SegmentContent::Value(text)
         | SegmentContent::Description(text)
         | SegmentContent::Shortcut(text) => (!text.is_empty()).then(|| text.clone()),
-        SegmentContent::Role(role) => Some(role_name(*role)),
-        SegmentContent::State(state) => state_name(*state),
-        SegmentContent::NegatedState(state) => negated_state_name(*state),
+        SegmentContent::Role(role) => Some(role_name(loader, *role)),
+        SegmentContent::State(state) => state_name(loader, *state),
+        SegmentContent::NegatedState(state) => negated_state_name(loader, *state),
         SegmentContent::Position { position, set_size } => {
-            set_size.map(|set_size| position_in_set(*position, set_size))
+            set_size.map(|set_size| position_in_set(loader, *position, set_size))
         }
-        SegmentContent::Level(depth) => Some(level(*depth)),
-        SegmentContent::Row(row) => Some(cell_row(*row)),
-        SegmentContent::Column(column) => Some(cell_column(*column)),
+        SegmentContent::Level(depth) => Some(level(loader, *depth)),
+        SegmentContent::Row(row) => Some(cell_row(loader, *row)),
+        SegmentContent::Column(column) => Some(cell_column(loader, *column)),
         SegmentContent::Message(message) => {
-            let text = message_text(*message);
+            let text = message_text(loader, *message);
             (!text.is_empty()).then_some(text)
         }
         SegmentContent::Phrase(phrase) => {
-            let text = phrase_text(phrase);
+            let text = phrase_text(loader, phrase);
             (!text.is_empty()).then_some(text)
         }
         SegmentContent::Format(format) => {
-            let text = format_text(format);
+            let text = format_text(loader, format);
             (!text.is_empty()).then_some(text)
         }
-        SegmentContent::Character(text) => {
-            character_name(text, language).or_else(|| (!text.is_empty()).then(|| text.clone()))
-        }
-        SegmentContent::CharacterDescription(text) => character_description(text, language)
-            .or_else(|| character_name(text, language))
+        SegmentContent::Character(text) => character_name(loader, text, language)
+            .or_else(|| (!text.is_empty()).then(|| text.clone())),
+        SegmentContent::CharacterDescription(text) => character_description(loader, text, language)
+            .or_else(|| character_name(loader, text, language))
             .or_else(|| (!text.is_empty()).then(|| text.clone())),
         SegmentContent::Mark(_) | SegmentContent::SpelledCapital(_) => None,
     }

@@ -155,11 +155,6 @@ fn configured(synthesizer: &str) -> super::SpeechStart {
             synthesizer: Some(synthesizer.to_owned()),
             ..SpeechConfig::default()
         },
-        theme: super::ActiveTheme::new(
-            super::LoadedTheme::builtin().theme,
-            |_| None,
-            verbatim_config::Settings::default().theme.options,
-        ),
         host: std::path::PathBuf::new(),
         audio: crate::harness::Audio::Silent,
         record: None,

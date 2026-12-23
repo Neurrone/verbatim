@@ -1,17 +1,16 @@
 //! The phrases Verbatim composes: a report's message, a table's size, a
 //! selection, a typing echo, and an offset's percentage.
 
-use crate::locale::loader;
 use crate::messages;
 use crate::names::character_name;
+use i18n_embed::fluent::FluentLanguageLoader;
 
 /// The localized wording of a fixed reader message — a navigation edge and
 /// its siblings — used by the speech pipeline when it renders
 /// `SegmentContent::Message` spans. Wording matches NVDA's.
 #[must_use]
-pub fn message_text(message: verbatim_model::Message) -> String {
+pub fn message_text(loader: &FluentLanguageLoader, message: verbatim_model::Message) -> String {
     use verbatim_model::Message;
-    let loader = loader();
     match message {
         Message::NoNextObject => i18n_embed_fl::fl!(loader, "message-no-next-object"),
         Message::NoPreviousObject => i18n_embed_fl::fl!(loader, "message-no-previous-object"),
@@ -64,8 +63,7 @@ pub fn message_text(message: verbatim_model::Message) -> String {
 }
 
 /// "3 rows", or "1 row".
-fn row_count_text(rows: u32) -> String {
-    let loader = loader();
+fn row_count_text(loader: &FluentLanguageLoader, rows: u32) -> String {
     if rows == 1 {
         i18n_embed_fl::fl!(loader, "phrase-table-row")
     } else {
@@ -74,8 +72,7 @@ fn row_count_text(rows: u32) -> String {
 }
 
 /// "2 columns", or "1 column".
-fn column_count_text(columns: u32) -> String {
-    let loader = loader();
+fn column_count_text(loader: &FluentLanguageLoader, columns: u32) -> String {
     if columns == 1 {
         i18n_embed_fl::fl!(loader, "phrase-table-column")
     } else {
@@ -84,24 +81,23 @@ fn column_count_text(columns: u32) -> String {
 }
 
 /// NVDA's "with 3 rows and 2 columns", with one count when the other is 0.
-fn table_counts(rows: u32, columns: u32) -> String {
-    let loader = loader();
+fn table_counts(loader: &FluentLanguageLoader, rows: u32, columns: u32) -> String {
     match (rows, columns) {
         (0, columns) => i18n_embed_fl::fl!(
             loader,
             "phrase-table-counts-one",
-            counts = column_count_text(columns)
+            counts = column_count_text(loader, columns)
         ),
         (rows, 0) => i18n_embed_fl::fl!(
             loader,
             "phrase-table-counts-one",
-            counts = row_count_text(rows)
+            counts = row_count_text(loader, rows)
         ),
         (rows, columns) => i18n_embed_fl::fl!(
             loader,
             "phrase-table-counts",
-            rows = row_count_text(rows),
-            columns = column_count_text(columns)
+            rows = row_count_text(loader, rows),
+            columns = column_count_text(loader, columns)
         ),
     }
 }
@@ -110,23 +106,34 @@ fn table_counts(rows: u32, columns: u32) -> String {
 /// (`SegmentContent::Phrase`), used by the speech pipeline when it renders
 /// utterances. Wording matches NVDA's.
 #[must_use]
-pub fn phrase_text(phrase: &verbatim_model::Phrase) -> String {
+pub fn phrase_text(loader: &FluentLanguageLoader, phrase: &verbatim_model::Phrase) -> String {
     use verbatim_model::Phrase;
-    let loader = loader();
     match phrase {
         Phrase::Selected(text) => {
-            i18n_embed_fl::fl!(loader, "phrase-selected", text = selection_text(text))
+            i18n_embed_fl::fl!(
+                loader,
+                "phrase-selected",
+                text = selection_text(loader, text)
+            )
         }
         Phrase::Unselected(text) => {
-            i18n_embed_fl::fl!(loader, "phrase-unselected", text = selection_text(text))
+            i18n_embed_fl::fl!(
+                loader,
+                "phrase-unselected",
+                text = selection_text(loader, text)
+            )
         }
         Phrase::SelectedInstead(text) => i18n_embed_fl::fl!(
             loader,
             "phrase-selected-instead",
-            text = selection_text(text)
+            text = selection_text(loader, text)
         ),
         Phrase::Preselected(text) => {
-            i18n_embed_fl::fl!(loader, "phrase-preselected", text = selection_text(text))
+            i18n_embed_fl::fl!(
+                loader,
+                "phrase-preselected",
+                text = selection_text(loader, text)
+            )
         }
         Phrase::Positioned { x, y } => i18n_embed_fl::fl!(
             loader,
@@ -154,14 +161,14 @@ pub fn phrase_text(phrase: &verbatim_model::Phrase) -> String {
         Phrase::SpeakTypedCharacters(mode) => i18n_embed_fl::fl!(
             loader,
             "phrase-speak-typed-characters",
-            mode = typing_echo_name(*mode)
+            mode = typing_echo_name(loader, *mode)
         ),
         Phrase::SpeakTypedWords(mode) => i18n_embed_fl::fl!(
             loader,
             "phrase-speak-typed-words",
-            mode = typing_echo_name(*mode)
+            mode = typing_echo_name(loader, *mode)
         ),
-        Phrase::TableCounts { rows, columns } => table_counts(*rows, *columns),
+        Phrase::TableCounts { rows, columns } => table_counts(loader, *rows, *columns),
         Phrase::SkippedLines(1) => {
             i18n_embed_fl::fl!(loader, "phrase-skipped-line", count = "1")
         }
@@ -191,13 +198,17 @@ pub fn phrase_text(phrase: &verbatim_model::Phrase) -> String {
         Phrase::Items(count) => {
             i18n_embed_fl::fl!(loader, "phrase-items", count = count.to_string())
         }
-        Phrase::LockKeyState { key, on } => messages::toggle_key_state(*key, *on),
-        Phrase::CopiedToClipboard(text) => messages::clipboard_copied(text),
-        Phrase::ShellItemGone(name) => crate::t!("tray-list-gone", name = name),
-        Phrase::ShellItemUnclickable(name) => crate::t!("tray-list-unclickable", name = name),
-        Phrase::ShellItemClickFailed(name) => crate::t!("tray-list-failed", name = name),
+        Phrase::LockKeyState { key, on } => messages::toggle_key_state(loader, *key, *on),
+        Phrase::CopiedToClipboard(text) => messages::clipboard_copied(loader, text),
+        Phrase::ShellItemGone(name) => i18n_embed_fl::fl!(loader, "tray-list-gone", name = name),
+        Phrase::ShellItemUnclickable(name) => {
+            i18n_embed_fl::fl!(loader, "tray-list-unclickable", name = name)
+        }
+        Phrase::ShellItemClickFailed(name) => {
+            i18n_embed_fl::fl!(loader, "tray-list-failed", name = name)
+        }
         Phrase::SynthesizerNotStarted { chosen, used } => {
-            crate::t!("synth-not-started", chosen = chosen, used = used)
+            i18n_embed_fl::fl!(loader, "synth-not-started", chosen = chosen, used = used)
         }
     }
 }
@@ -212,24 +223,23 @@ fn offset_percent(offset: u32, length: u32) -> String {
 
 /// The spoken form of text named in a selection announcement: the text, a
 /// lone character by its name, or a count of characters.
-fn selection_text(text: &verbatim_model::SelectionText) -> String {
+fn selection_text(loader: &FluentLanguageLoader, text: &verbatim_model::SelectionText) -> String {
     use verbatim_model::SelectionText;
     match text {
         SelectionText::Text(text) => text.clone(),
         SelectionText::Character(character) => {
-            character_name(character, None).unwrap_or_else(|| character.clone())
+            character_name(loader, character, None).unwrap_or_else(|| character.clone())
         }
         SelectionText::Characters(count) => {
-            i18n_embed_fl::fl!(loader(), "phrase-characters", count = count.to_string())
+            i18n_embed_fl::fl!(loader, "phrase-characters", count = count.to_string())
         }
     }
 }
 
 /// The localized name of a typing echo choice, as its toggle announces it.
 #[must_use]
-pub fn typing_echo_name(mode: verbatim_model::TypingEcho) -> String {
+pub fn typing_echo_name(loader: &FluentLanguageLoader, mode: verbatim_model::TypingEcho) -> String {
     use verbatim_model::TypingEcho;
-    let loader = loader();
     match mode {
         TypingEcho::Off => i18n_embed_fl::fl!(loader, "typing-echo-off"),
         TypingEcho::EditControls => i18n_embed_fl::fl!(loader, "typing-echo-edit-controls"),

@@ -17,7 +17,7 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use verbatim_audio::{PcmFormat, Sound};
 use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 
@@ -77,28 +77,44 @@ pub enum SpeechItem {
     /// A sound that starts when playback reaches this place and plays on
     /// over the speech that follows, ended with the utterance (decision
     /// D17). A driver never sees one: the speech manager places it in the
-    /// mixer itself, so it is never serialized either.
-    #[serde(skip)]
+    /// mixer itself. A recording's line of the sequence writes which it is,
+    /// and none is read back.
+    #[serde(skip_deserializing)]
     Sound(SoundCue),
 }
 
-/// A sound in a [`SpeechSequence`]: which indication it reports, the
+/// A sound in a [`SpeechSequence`], or an event's: which indication it reports, the
 /// decoded sound, and its gain.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct SoundCue {
     /// The id of the indication the sound reports, such as
     /// `spelling-error`; the queued text names the sound by it.
     pub indication: String,
-    /// The sound.
+    /// The sound, written as which it is.
+    #[serde(serialize_with = "sound_id")]
     pub sound: Arc<Sound>,
     /// Its gain, 1.0 for as recorded.
+    #[serde(serialize_with = "exact_gain")]
     pub gain: f32,
+}
+
+fn sound_id<S: Serializer>(sound: &Arc<Sound>, serializer: S) -> Result<S::Ok, S::Error> {
+    sound.id().serialize(serializer)
+}
+
+/// Written as the `f64` it is, whose text reads back as the same number.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the shape serde calls it by"
+)]
+fn exact_gain<S: Serializer>(gain: &f32, serializer: S) -> Result<S::Ok, S::Error> {
+    f64::from(*gain).serialize(serializer)
 }
 
 impl PartialEq for SoundCue {
     fn eq(&self, other: &Self) -> bool {
         self.indication == other.indication
-            && Arc::ptr_eq(&self.sound, &other.sound)
+            && self.sound.id() == other.sound.id()
             && self.gain.to_bits() == other.gain.to_bits()
     }
 }

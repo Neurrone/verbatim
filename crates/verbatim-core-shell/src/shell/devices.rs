@@ -14,9 +14,9 @@ use verbatim_input_windows::{ForegroundView, InputHook, KeyRecords, LastKey, Vie
 use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort, port_queue};
 use verbatim_log::{self as log, Category};
-use verbatim_model::{Earcon, HookForeground, TraceId};
+use verbatim_model::HookForeground;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, Stamped, carrier};
-use verbatim_speech::EarconHeard;
+use verbatim_speech::EventSound;
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
 use super::to_core::{CoreInbox, Item, ToCore};
@@ -26,7 +26,7 @@ use crate::latency::Ledger;
 use crate::menu::{Gui, GuiEnding};
 use crate::speech::{Speech, SpeechEffect, SpeechStart};
 
-/// Whether the exit sound was heard to its end by the exit's deadline.
+/// Whether the events waited for were heard to its end by the exit's deadline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]
 pub enum Heard {
@@ -42,12 +42,9 @@ pub trait Devices {
     /// An end asked of the GUI, which its wait takes.
     type MenuEnding;
 
-    /// The exit sound played, which its wait takes.
-    type Farewell;
-
     /// Carries out one of Core's speech effects, in a turn, by which, as
     /// `by`, it writes the line of what it hands to speech.
-    fn speak(&self, effect: SpeechEffect, by: &impl Hands);
+    fn speak(&mut self, effect: SpeechEffect, by: &impl Hands);
 
     /// What the hook told, when `completion` is its ring's wake; `None`
     /// for any other completion.
@@ -72,18 +69,15 @@ pub trait Devices {
     /// unsent keys after it; the keys already in Core's ring are still taken.
     fn stop_keys(&mut self);
 
-    /// Plays `earcon` outside any utterance, on `trace`, as the theme gives
-    /// it: the start sound as Core starts, the error sound for an error
-    /// logged; its words, if the theme speaks it, as [`Devices::speak`]
-    /// says.
-    fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands);
+    /// Plays an event's sound outside any utterance.
+    fn play(&mut self, sound: EventSound);
 
-    /// Plays the exit sound on `trace`, asked as [`Devices::play`] asks, to
-    /// be waited for by [`Devices::heard`], which takes what this gives.
-    fn farewell(&mut self, trace: TraceId, by: &impl Hands) -> Self::Farewell;
+    /// Has every event reported from now on be waited for by
+    /// [`Devices::heard`].
+    fn await_events(&mut self);
 
-    /// Waits until the exit sound `farewell` has been heard, or `until`.
-    fn heard(&mut self, farewell: Self::Farewell, until: Instant) -> Heard;
+    /// Waits until each of those events has been heard, or `until`.
+    fn heard(&mut self, until: Instant) -> Heard;
 
     /// Records what is played from now on to `path`, a new sound file.
     fn record_sound(&self, path: PathBuf);
@@ -281,9 +275,8 @@ impl Attached {
 
 impl Devices for Attached {
     type MenuEnding = MenuEnding;
-    type Farewell = EarconHeard;
 
-    fn speak(&self, effect: SpeechEffect, by: &impl Hands) {
+    fn speak(&mut self, effect: SpeechEffect, by: &impl Hands) {
         self.speech.apply(effect, by);
     }
 
@@ -320,16 +313,16 @@ impl Devices for Attached {
         self.hook.stop();
     }
 
-    fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands) {
-        self.speech.play(earcon, trace, by);
+    fn play(&mut self, sound: EventSound) {
+        self.speech.play(sound);
     }
 
-    fn farewell(&mut self, trace: TraceId, by: &impl Hands) -> EarconHeard {
-        self.speech.farewell(trace, by)
+    fn await_events(&mut self) {
+        self.speech.await_events();
     }
 
-    fn heard(&mut self, farewell: EarconHeard, until: Instant) -> Heard {
-        if farewell.wait_until(until) {
+    fn heard(&mut self, until: Instant) -> Heard {
+        if self.speech.heard(until) {
             Heard::Heard
         } else {
             Heard::NotHeard
@@ -358,8 +351,8 @@ impl Devices for Attached {
 }
 
 /// No keyboard hook, no speech and no GUI, for a shell tested on its other
-/// work: it takes no key, drops each speech effect and earcon, hears the
-/// exit sound at once, and holds a GUI whose loop has gone, so it answers
+/// work: it takes no key, drops each speech effect and earcon, hears every
+/// event at once, and holds a GUI whose loop has gone, so it answers
 /// every menu post `Ended`.
 #[derive(Debug)]
 pub struct Detached {
@@ -389,9 +382,8 @@ impl Detached {
 
 impl Devices for Detached {
     type MenuEnding = MenuEnding;
-    type Farewell = ();
 
-    fn speak(&self, effect: SpeechEffect, _: &impl Hands) {
+    fn speak(&mut self, effect: SpeechEffect, _: &impl Hands) {
         log::debug!(
             Category::Speech,
             ?effect,
@@ -420,17 +412,17 @@ impl Devices for Detached {
 
     fn stop_keys(&mut self) {}
 
-    fn play(&mut self, earcon: Earcon, _: TraceId, _: &impl Hands) {
+    fn play(&mut self, sound: EventSound) {
         log::debug!(
             Category::Speech,
-            ?earcon,
-            "a shell with no speech drops an earcon"
+            ?sound,
+            "a shell with no speech drops an event's sound"
         );
     }
 
-    fn farewell(&mut self, _: TraceId, _: &impl Hands) {}
+    fn await_events(&mut self) {}
 
-    fn heard(&mut self, (): (), _: Instant) -> Heard {
+    fn heard(&mut self, _: Instant) -> Heard {
         Heard::Heard
     }
 

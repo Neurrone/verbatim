@@ -73,13 +73,21 @@ pub(super) fn running_to(
         Rc::clone(&judge),
     )));
     let started = Started {
+        folder: std::path::PathBuf::new(),
         settings: Settings::default(),
         ignored: Vec::new(),
         ready: None,
         frequency: NonZeroU64::MIN,
     };
     let from = (From::Start, false);
-    let mut core = Core::new((CORE, thread), world, started, from).unwrap();
+    let mut core = Core::holding(
+        (CORE, thread),
+        world,
+        started,
+        from,
+        Ok(super::Held::nothing()),
+    )
+    .unwrap();
     core.shell.launched(GENERATION, CHILD);
     core.world().borrow_mut().from_start(thread);
     core.state = State::Running(Box::new(Reducer::new(
@@ -352,13 +360,16 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
 /// Writes the sound that Core's first step plays, and the listener's launch.
 fn starts(recorder: &'static Recorder) {
     use verbatim_core_rewrite::ChildKind;
-    use verbatim_core_shell_logic::act::Act;
-    use verbatim_windows_calls::api::HandOff as _;
-    let sound = Act::Sound {
-        earcon: verbatim_model::Earcon::Start,
-        trace: "core-1:1".parse().unwrap(),
-    };
-    let _ = recorder.send(sound.route(), sound);
+    use verbatim_recording::recorder::{Carrier, carrier};
+    let mut renderer = verbatim_speech::Renderer::builtin();
+    let trace = "core-1:1".parse().unwrap();
+    let start = renderer.event(
+        verbatim_model::Earcon::Start,
+        trace,
+        &Carrier::<carrier::Start>::of(recorder),
+    );
+    let words = verbatim_speech::CoreCommand::speak(start.words.unwrap());
+    let _ = recorder.send(Route::ToSpeech, words.content().unwrap());
     launches(recorder, 2, ChildKind::Listener);
 }
 

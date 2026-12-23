@@ -65,6 +65,7 @@ use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_recording::files::Disk;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::start::{CoreStart, Start as Read};
+use verbatim_speech::Renderer;
 use verbatim_windows_calls::api::Recorded;
 
 /// The guardian's executable, which a user runs (ADR 0010, "The guardian"), `verbatim-guardian.exe` while `verbatim-app` holds
@@ -204,7 +205,8 @@ fn main() -> ExitCode {
     };
     let record = sound_file(arguments.generation, &arguments.recording);
     let ready = ReadyEvent::parse(read.variable(harness::READY_EVENT));
-    let speech = language_and_speech(&settings, &folder, (audio, record), recorder);
+    let speech = SpeechStart::new(&settings, &folder, (audio, record));
+    let renderer = renderer(&settings, &folder, recorder);
     // Both ends of the GUI's channel are made before Core's thread, which
     // uses the handle, so a command it posts before the GUI runs is taken
     // as the GUI starts.
@@ -215,7 +217,7 @@ fn main() -> ExitCode {
         launcher,
         ignored,
         (own, own_integrity, announcement(&arguments.recording)),
-        ((keys, keyboard), speech, ready, menu),
+        ((keys, keyboard), (speech, renderer), ready, menu),
         (link, pipe.clone(), fault, dumps),
     );
     let core = std::thread::Builder::new()
@@ -253,19 +255,25 @@ fn main() -> ExitCode {
     }
 }
 
-/// Loads the settings' language, then reads what speech starts with: the
-/// locale folder and the theme's sounds, read through the recorder, so each
-/// read is an input line.
-fn language_and_speech(
+/// What Core's words are rendered with, the theme and the language that
+/// `settings` name, each file read through the recorder. The language is the
+/// process's own too, for the GUI's words.
+fn renderer(
     settings: &verbatim_config::Settings,
     folder: &Path,
-    audio: (Audio, Option<PathBuf>),
     recorder: &'static Recorder,
-) -> SpeechStart {
+) -> Renderer {
     let mut files = Recorded::new(Disk, recorder);
-    let locale = settings.locale.as_deref();
-    verbatim_core_shell::locale::load(verbatim_i18n::loader(), &mut files, folder, locale);
-    SpeechStart::new(settings, folder, audio, &mut files)
+    let renderer = Renderer::read(&mut files, folder, settings);
+    if let Some(language) = renderer.language()
+        && let Err(error) = language.load_into(verbatim_i18n::loader())
+    {
+        verbatim_log::warning!(
+            Category::General,
+            %error, "the GUI's words did not load; embedded English is used"
+        );
+    }
+    renderer
 }
 
 /// The processes the harness named for Core to ignore, as `read` read

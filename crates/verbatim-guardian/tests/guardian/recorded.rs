@@ -269,8 +269,8 @@ fn a_recorded_run_whose_core_crashed_lists_its_dump_and_replays_as_a_whole() {
 }
 
 /// Verbatim starts with a synthesizer its settings do not name, in a recorded run:
-/// it says so once, after what it says of its start, and the recording holds
-/// what the replay needs to say the same.
+/// it says so once, after what it says of its start, whose sound its folder lacks,
+/// and the replay says the same, its words in the place of the sounds too.
 #[test]
 fn a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole() {
     on_own_desktop!();
@@ -291,8 +291,9 @@ fn a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole() {
     });
     let queued: Vec<String> = queued.collect();
     let absent = "absent could not be started. Using Capture (test audio).";
-    let first: Vec<&str> = queued.iter().take(2).map(String::as_str).collect();
-    assert_eq!(first, ["Recording enabled", absent]);
+    let first: Vec<&str> = queued.iter().take(3).map(String::as_str).collect();
+    assert_eq!(first, ["Verbatim started", "Recording enabled", absent]);
+    assert_eq!(queued.last().map(String::as_str), Some("Exiting Verbatim"));
     assert_eq!(queued.iter().filter(|text| *text == absent).count(), 1);
     replays(&names, whole, &[1]);
 }
@@ -518,7 +519,7 @@ fn quit_of(core: &Log) -> Vec<String> {
 }
 
 /// Core's quit is recorded in the order it is made: speech cut, its loop over
-/// at an exit, the GUI asked to end, the exit sound, the GUI's end, then the
+/// at an exit, the GUI asked to end, the exit reported and its sound, the GUI's end, then the
 /// takes of what its inbox still brings, each reader's exit with its code among
 /// them, and at last why its log stopped. The order is judged from the quit's
 /// cut on, the last there is: a timer of Core's already due as the quit is
@@ -554,11 +555,16 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
     let [begins @ .., stopped, ended] = quit.as_slice() else {
         panic!("too few lines: {quit:?}");
     };
-    let (leaves, exits) = begins.split_at(begins.len().min(5));
+    let (leaves, exits) = begins.split_at(begins.len().min(6));
+    // The exit's own line, which says which sound it is.
+    let exit = leaves.get(3).map_or("", String::as_str);
+    let reported = "send {\"Sound\":{\"earcon\":\"Exit\",";
+    assert!(exit.starts_with(reported), "{quit:?}");
     let asked = [
         "send {\"Cancel\":null}",
         "Over(Exit)",
         "end menu",
+        exit,
         "sound",
         "menu ended",
     ];

@@ -65,7 +65,7 @@ pub use mixer::{
 };
 pub use notices::{DeviceNotice, DeviceNotices};
 pub use silent::{SilentDevice, SilentWake};
-pub use sound::Sound;
+pub use sound::{Sound, SoundId};
 pub use wav::{SoundClosed, SoundRecorder};
 
 /// The PCM format a synthesizer produces: signed 16-bit, interleaved, with

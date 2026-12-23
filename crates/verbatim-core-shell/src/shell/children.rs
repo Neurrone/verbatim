@@ -6,7 +6,7 @@ use std::os::windows::io::OwnedHandle;
 use std::time::Instant;
 
 use verbatim_control::plane::Finished;
-use verbatim_core_rewrite::Leaving;
+use verbatim_core_shell_logic::effects;
 use verbatim_core_shell_logic::outside::NotOpen;
 use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::{ExitRead, items};
@@ -142,7 +142,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
 
     /// [`Self::leave`], in its trace, what it hands on and takes by `after`.
     fn left(&mut self, asked: ExitAsked, after: &AfterTurns) -> ! {
-        let ExitAsked { leaving, trace } = asked;
         if let ExitTold::Guardian(exiting) = &self.watched.exiting
             && let Err(error) = exiting.set()
         {
@@ -159,7 +158,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             reason = "it bounds the exit's waits, after Core's last step; a clock reading plus two seconds stays in the clock's range"
         )]
         let deadline = Instant::now() + EXIT_LIMIT;
-        self.wind_down(leaving, trace, deadline, after);
+        self.wind_down(asked, deadline, after);
         // No step follows, so none is asked of what stays here.
         let dumps = std::mem::replace(&mut self.dumps, Dumping::new(DumpsTo::Untraced));
         let dumped = dumps.finish(deadline);
@@ -184,24 +183,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// takes over half of that time, and more on a slow device, while the
     /// readers' exits come in the first of it, and what each lacks in the
     /// recording is saved as its exit is taken.
-    pub(super) fn wind_down(
-        &mut self,
-        leaving: Leaving,
-        trace: TraceId,
-        deadline: Instant,
-        after: &AfterTurns,
-    ) {
+    pub(super) fn wind_down(&mut self, asked: ExitAsked, deadline: Instant, after: &AfterTurns) {
         let ending = self.devices.end_menu(EXIT_LIMIT);
-        let farewell = match leaving {
-            Leaving::Quit => Some(self.devices.farewell(trace, after)),
-            Leaving::Replaced => {
-                log::info!(
-                    Category::Processes,
-                    "Core is replaced, and plays no exit sound"
-                );
-                None
-            }
-        };
+        self.devices.await_events();
+        effects::farewell(self, asked, after);
         match self.devices.menu_ended(ending) {
             MenuEnded::Gone => {}
             MenuEnded::TimedOut => {
@@ -212,9 +197,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             }
         }
         self.await_exits(deadline, after);
-        if let Some(farewell) = farewell
-            && self.devices.heard(farewell, deadline) == Heard::NotHeard
-        {
+        if self.devices.heard(deadline) == Heard::NotHeard {
             log::warning!(
                 Category::Processes,
                 bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound"

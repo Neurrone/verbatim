@@ -107,9 +107,6 @@ pub struct Replayed {
     pub spoken_at: Vec<u64>,
     /// What the recording's Core said, as its `Speak` hand-offs wrote it.
     pub recorded: Vec<Spoken>,
-    /// Each utterance's words, by its id, as the recording's speech side
-    /// queued them.
-    pub words: BTreeMap<u64, String>,
     /// The misses and departures.
     pub judge: Judge,
     /// The answers Core gave the control plane, each with the number of
@@ -330,7 +327,6 @@ impl Replay {
                 .get(process)
                 .is_some_and(|world| world.borrow().runs_line(place))
         });
-        let words = words(&self.processes);
         let answered = std::mem::take(&mut self.answered);
         let (spoken_at, spoken) = self.core.spoken().into_iter().unzip();
         let judge = std::mem::take(&mut *self.judge.borrow_mut());
@@ -341,7 +337,6 @@ impl Replay {
             spoken,
             spoken_at,
             recorded,
-            words,
             judge,
             answered,
         }
@@ -673,44 +668,17 @@ fn recorded_speech(processes: &[Rc<Process>], runs: impl Fn(usize, usize) -> boo
             let Ok(sent) = serde_json::from_str::<serde_json::Value>(text) else {
                 continue;
             };
-            if let Some(speak) = sent.get("Speak")
-                && let Some(id) = speak.get(0).and_then(serde_json::Value::as_u64)
+            let id = sent.pointer(world::SPOKEN);
+            if let Some(id) = id.and_then(serde_json::Value::as_u64) {
+                spoken.push(Spoken::Say(id, sent));
+            } else if let Some(sound) = sent.pointer("/Sound/sound")
+                && !sound.is_null()
             {
-                let said = serde_json::json!([
-                    id,
-                    speak.get(1).and_then(|utterance| utterance.get("segments")),
-                    speak.get(2)
-                ]);
-                spoken.push(Spoken::Say(id, said));
+                spoken.push(Spoken::Sound(sound.clone()));
             }
         }
     }
     spoken
-}
-
-/// Each utterance's words, as the recording's speech side queued them.
-fn words(processes: &[Rc<Process>]) -> BTreeMap<u64, String> {
-    let mut words = BTreeMap::new();
-    for process in processes {
-        for line in &process.lines {
-            let Kind::Speech(speech) = &line.kind else {
-                continue;
-            };
-            if speech.what != "queued" {
-                continue;
-            }
-            let Ok(item) = serde_json::from_str::<serde_json::Value>(speech.item.text()) else {
-                continue;
-            };
-            if let (Some(id), Some(text)) = (
-                item.get("utterance").and_then(serde_json::Value::as_u64),
-                item.get("text").and_then(serde_json::Value::as_str),
-            ) {
-                words.insert(id, text.to_owned());
-            }
-        }
-    }
-    words
 }
 
 /// Lists as a miss each place a log lost lines: a `gap`, and a log that

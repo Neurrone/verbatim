@@ -1,5 +1,5 @@
-//! The presentation stage (decision D12): the pipeline boundary where a
-//! [`ThemePresenter`] flattens a structured [`Utterance`](verbatim_model::Utterance) into a flat
+//! The presentation stage (decision D12): where a [`Renderer`](crate::Renderer)
+//! flattens a structured [`Utterance`](verbatim_model::Utterance) into a flat
 //! [`SpeechSequence`](crate::driver::SpeechSequence), as the active theme says.
 //!
 //! The reducer composes announcements from semantic spans, never display
@@ -8,28 +8,27 @@
 //! spelling error) is reported as the theme says: in words, by a sound
 //! placed in the speech stream at the span's place, both, or not at all. A
 //! span that is content (a label, a value, text) is always spoken.
-//! [`ThemePresenter`] does this with the theme a [`ThemeHandle`] holds,
-//! which can be switched while speech runs; with the built-in default theme
-//! and no sounds it speaks as NVDA does.
+//! With the built-in default theme and no sounds it speaks as NVDA does.
 
 mod presenter;
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 
-use verbatim_audio::{AudioError, Sound};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use verbatim_audio::{AudioError, Sound, SoundId};
 use verbatim_config::themes::LoadedTheme;
 use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions, ThemeProblem,
     sound_gain,
 };
+use verbatim_i18n::FluentLanguageLoader;
 use verbatim_log::{self as log, Category};
 use verbatim_model::Earcon;
 use verbatim_windows_calls::api::FilesApi;
 
-pub use presenter::ThemePresenter;
 use presenter::words_with;
 
 /// How far the pitch setting is raised for a capital letter spelled out:
@@ -131,6 +130,12 @@ impl ActiveTheme {
         Self::new(loaded.theme.clone(), sound_file, options)
     }
 
+    /// The theme itself.
+    #[must_use]
+    pub const fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
     /// The settings that go with it.
     #[must_use]
     pub fn options(&self) -> ThemeOptions {
@@ -193,10 +198,14 @@ impl ActiveTheme {
     }
 
     /// The sound and words of an event the theme reports at once
-    /// (`SpeechManager::play_earcon`): the sound, with its gain, to play
+    /// (`Renderer::event`): the sound, with its gain, to play
     /// now, and the words to speak, each `None` when the theme says not
     /// to. A progress tone rises in pitch with the percentage.
-    pub(crate) fn earcon(&self, earcon: Earcon) -> (Option<(Arc<Sound>, f32)>, Option<String>) {
+    pub(crate) fn earcon(
+        &self,
+        earcon: Earcon,
+        loader: &FluentLanguageLoader,
+    ) -> (Option<(Arc<Sound>, f32)>, Option<String>) {
         let indication = Indication::of_earcon(earcon);
         let decision = self.decide(indication, true);
         let sound = decision
@@ -229,7 +238,7 @@ impl ActiveTheme {
         let words = decision.speaks(sound.is_some()).then(|| {
             words_with(
                 decision.setting.words.as_deref(),
-                Some(verbatim_i18n::earcon_text(earcon)),
+                Some(verbatim_i18n::earcon_text(loader, earcon)),
                 matches!(earcon, Earcon::Progress(_)),
             )
         });
@@ -259,38 +268,48 @@ impl Decision<'_> {
     }
 }
 
-/// A shared, switchable handle on the active theme: the presenter reads it
-/// for every utterance, and the settings dialog switches it, so the next
-/// thing spoken uses the theme chosen. Cheap to clone.
-#[derive(Clone, Debug)]
-pub struct ThemeHandle {
-    active: Arc<RwLock<Arc<ActiveTheme>>>,
+/// The theme as a saved state holds it: the theme, none for the built-in one,
+/// its settings, and which file each sound it has is. A tone is made again.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedTheme<T> {
+    theme: Option<T>,
+    options: ThemeOptions,
+    sounds: BTreeMap<String, SoundId>,
 }
 
-impl ThemeHandle {
-    /// A handle holding `theme`.
-    #[must_use]
-    pub fn new(theme: ActiveTheme) -> Self {
-        Self {
-            active: Arc::new(RwLock::new(Arc::new(theme))),
+impl Serialize for ActiveTheme {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let sounds = self
+            .sounds
+            .iter()
+            .filter_map(|(source, sound)| match source {
+                SoundSource::File(file) => Some((file.clone(), sound.id())),
+                SoundSource::Tone(_) => None,
+            });
+        SavedTheme {
+            theme: (!self.theme.is_builtin()).then_some(&self.theme),
+            options: self.options,
+            sounds: sounds.collect(),
         }
+        .serialize(serializer)
     }
+}
 
-    /// The active theme.
-    #[must_use]
-    pub fn get(&self) -> Arc<ActiveTheme> {
-        Arc::clone(&self.active.read().unwrap_or_else(PoisonError::into_inner))
-    }
-
-    /// Makes `theme` the active theme.
-    pub fn set(&self, theme: ActiveTheme) {
-        *self.active.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(theme);
-    }
-
-    /// Changes the settings that go with the active theme.
-    pub fn set_options(&self, options: ThemeOptions) {
-        let mut active = self.active.write().unwrap_or_else(PoisonError::into_inner);
-        *active = Arc::new(active.with_options(options));
+/// A theme read back has silent sounds in the files' place, which only a
+/// replay, playing nothing, holds.
+impl<'de> Deserialize<'de> for ActiveTheme {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let SavedTheme {
+            theme,
+            options,
+            sounds,
+        } = SavedTheme::<Theme>::deserialize(deserializer)?;
+        Ok(Self::new(
+            theme.unwrap_or_else(Theme::builtin_default),
+            |file| sounds.get(file).map(|id| Ok(Sound::silent(*id))),
+            options,
+        ))
     }
 }
 

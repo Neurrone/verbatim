@@ -9,6 +9,9 @@ use verbatim_windows_calls::api::route::Route;
 use super::World;
 use crate::judge::Lack;
 
+/// Where a hand-off to speech holds the number of the utterance it says.
+pub(crate) const SPOKEN: &str = "/Speak/sequence/utterance";
+
 impl World {
     /// Matches the hand-off `content` on `route`, made now, to its thread's next
     /// line, and says that line's number: a hand-off on the same route, whose
@@ -33,7 +36,7 @@ impl World {
         let Some((_, recorded)) = self.asks(|cursor| cursor.hand(Route::ToSpeech, lack)) else {
             return false;
         };
-        let said = recorded.pointer("/Speak/0");
+        let said = recorded.pointer(SPOKEN);
         if said.and_then(serde_json::Value::as_u64) != Some(id) {
             self.differs(format_args!(
                 "Core said {content}, where its hand-off to speech was {recorded}"

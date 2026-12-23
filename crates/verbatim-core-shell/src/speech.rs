@@ -5,10 +5,10 @@
 //! and what speech reaches comes back to Core's inbox as
 //! `Input::SpeechProgress`.
 //!
-//! The pipeline mints ids of its own only for what Core never says through
-//! it, from 2^63 up; Core's utterances keep Core's ids, so that their
-//! progress is told by the ids Core holds
-//! (`verbatim_speech::SpeechManager::say_as`).
+//! An event's words have numbers of their own, from 2^63 up; Core's
+//! utterances keep Core's ids, so that their progress is told by the ids Core
+//! holds
+//! (`verbatim_speech::Renderer`).
 
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
@@ -18,8 +18,7 @@ use std::time::Instant;
 use serde::Serialize;
 use serde_json::json;
 use verbatim_audio::{MixerBuilder, SoundRecorder};
-use verbatim_config::themes::{self, LoadedTheme};
-use verbatim_config::{ConfigStore, ConfigValue, Settings, SpeechConfig};
+use verbatim_config::{ConfigValue, Settings, SpeechConfig};
 use verbatim_control::plane::{Broadcast, PlaneInbox, SynthName};
 use verbatim_core_rewrite::{IdleAnswer, SpeechProgress};
 use verbatim_live::core_shell::door::process::this_process;
@@ -30,19 +29,16 @@ use verbatim_recording::extra;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Carrier, Hands, Observed, Recorder, SpeechLines as _, carrier};
-use verbatim_windows_calls::api::FilesApi;
 
 use verbatim_config::Indication;
 use verbatim_live::core_shell::door::link::{PortQueue, Poster};
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
-use verbatim_model::{
-    CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceEnding, UtteranceId,
-};
+use verbatim_model::{SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_speech::hosting::synth_ids;
 use verbatim_speech::{
-    ActiveTheme, EarconHeard, QueueItem, SettingId, SettingValue, SpeakToken, SpeechEvents,
-    SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig, SpeechSettingsHost,
-    SpeechSettingsStore, SynthId, SynthRegistry, SynthTiming,
+    EarconHeard, EventSound, Handed, PreviewLane, QueueItem, SettingId, SettingValue, SpeakToken,
+    SpeechEvents, SpeechInbox, SpeechInboxTaker, SpeechManager, SpeechManagerConfig,
+    SpeechSettingsHost, SpeechSettingsStore, SynthId, SynthRegistry, SynthTiming,
 };
 use verbatim_synth_capture::CaptureSynth;
 
@@ -66,8 +62,6 @@ pub struct SpeechStart {
     /// The speech section, read only: the new shell saves no settings
     /// until the rewrite decides who writes `settings.toml`.
     section: SpeechConfig,
-    /// The configured theme, its sounds loaded.
-    theme: ActiveTheme,
     /// The synthesizer host's executable.
     host: PathBuf,
     /// Where speech is played.
@@ -87,37 +81,17 @@ impl std::fmt::Debug for SpeechStart {
 }
 
 impl SpeechStart {
-    /// Speech as `settings` configure it, with the synthesizer host, the
-    /// themes and the shared sounds in `folder`, as the settings file is. A
-    /// theme that cannot be loaded is logged, and the built-in default
-    /// theme is used in its place, so speech never depends on a theme
-    /// file. It plays on `audio`, and records to `record` at a recording's
-    /// `video` level. The theme's sound files are read through `files`.
+    /// Speech as `settings` configure it, with the synthesizer host in
+    /// `folder`. It plays on `audio`, and records to `record` at a recording's
+    /// `video` level.
     #[must_use]
-    pub fn new<F: FilesApi<Blob: AsRef<[u8]>>>(
+    pub fn new(
         settings: &Settings,
         folder: &Path,
         (audio, record): (Audio, Option<PathBuf>),
-        files: &mut F,
     ) -> Self {
-        let id = &settings.theme.id;
-        let options = settings.theme.options;
-        let sounds = folder.join(ConfigStore::SOUNDS_DIR);
-        let themes = folder.join(ConfigStore::THEMES_DIR);
-        let loaded = themes::find_theme(files, &themes, id).unwrap_or_else(|error| {
-            log::warning!(
-                Category::Speech,
-                %error, theme = id, "the configured theme cannot be loaded; using the default theme"
-            );
-            LoadedTheme::builtin()
-        });
-        for problem in &loaded.problems {
-            log::warning!(Category::Speech, theme = %loaded.theme.id, %problem, "theme problem");
-        }
-        let theme = ActiveTheme::load(files, &loaded, &sounds, options);
         Self {
             section: settings.speech.clone(),
-            theme,
             host: folder.join(SYNTH_HOST_EXE),
             audio,
             record,
@@ -131,9 +105,11 @@ impl SpeechStart {
 pub struct Speech {
     manager: SpeechManager,
     token: SpeakToken,
-    _settings_lane: verbatim_audio::Lane,
+    _settings_lane: PreviewLane,
     /// Records what is played, for a recording's video.
     sound: SoundRecorder,
+    /// What Core's exit waits for, from the time it asks to.
+    heard: Option<EarconHeard>,
     /// The latency ledger, which the speech callbacks complete.
     ledger: Arc<Ledger>,
 }
@@ -164,7 +140,6 @@ impl Speech {
         let recorder = core.recorder();
         let SpeechStart {
             section,
-            theme,
             host,
             audio,
             record,
@@ -235,7 +210,6 @@ impl Speech {
                 sink: Shell { core, plane },
                 ledger: Arc::clone(&ledger),
             }),
-            theme,
             inbox: (
                 Arc::new(PortInbox(posts, recorder)),
                 Box::new(PortTaker(waiting)),
@@ -261,6 +235,7 @@ impl Speech {
             token,
             _settings_lane: settings_lane,
             sound,
+            heard: None,
             ledger,
         })
     }
@@ -272,35 +247,39 @@ impl Speech {
 
     /// Carries out one of Core's speech effects, the line of what it hands
     /// the speech queue written by `by`.
-    pub fn apply(&self, effect: SpeechEffect, by: &impl Hands) {
+    pub fn apply(&mut self, effect: SpeechEffect, by: &impl Hands) {
         match effect.0 {
-            // Caused while `key` was the newest key, so that a later key's
-            // cut fences it off.
             // The ledger has the utterance's path before speech's first
-            // callback, which comes after `say_as`.
-            Said::Say(id, key, speech, path) => {
-                let trace = path.cause().trace();
-                self.ledger.said(id.id(), *path);
-                let segments = speech.segments().to_vec();
+            // callback, which comes after `say`.
+            Said::Say(said, path) => {
+                if let Some(path) = path {
+                    self.ledger.said(said.id(), *path);
+                }
                 self.manager
-                    .say_as(&self.token, id, segments, (key, trace), by);
+                    .say(&self.token, *said, self.heard.as_mut(), by);
             }
             Said::StopAll => self.manager.control().cancel(by),
             Said::DropStale(ids) => self.manager.control().drop_utterances(ids, by),
         }
     }
 
-    /// Plays `earcon` on `trace` as the theme gives it: its sound, its words
-    /// or nothing, as [`Speech::apply`] hands it on.
-    pub fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands) {
-        self.manager.play_earcon(&mut self.token, earcon, trace, by);
+    /// Plays an event's sound.
+    pub fn play(&mut self, sound: EventSound) {
+        self.manager
+            .play(&mut self.token, sound, self.heard.as_mut());
     }
 
-    /// Plays the exit sound on `trace` as the theme gives it, as
-    /// [`Speech::apply`] hands it on, and gives what waits for its end.
-    pub fn farewell(&mut self, trace: TraceId, by: &impl Hands) -> EarconHeard {
-        self.manager
-            .play_earcon_heard(&mut self.token, Earcon::Exit, trace, by)
+    /// Has every event reported from now on be waited for.
+    pub fn await_events(&mut self) {
+        self.heard = Some(self.manager.heard());
+    }
+
+    /// Waits until every event reported since [`Self::await_events`] has been
+    /// heard, or `until`; whether they all were.
+    pub fn heard(&mut self, until: Instant) -> bool {
+        self.heard
+            .take()
+            .is_none_or(|heard| heard.wait_until(until))
     }
 
     /// Gives `answer` once the speech queue has taken everything posted
@@ -310,33 +289,23 @@ impl Speech {
     }
 }
 
-/// One of Core's effects that today's speech carries out, made only from
-/// one of the three effects it names.
+/// What today's speech carries out for Core.
 #[derive(Debug)]
 pub struct SpeechEffect(Said);
 
 #[derive(Debug)]
 enum Said {
-    Say(
-        CallerUtteranceId,
-        KeySeq,
-        verbatim_core_rewrite::Speech,
-        Box<verbatim_core_rewrite::Path>,
-    ),
+    Say(Box<Handed>, Option<Box<verbatim_core_rewrite::Path>>),
     StopAll,
     DropStale(Vec<UtteranceId>),
 }
 
 impl SpeechEffect {
-    /// `Effect::Say`, its path completed as the shell applies it.
+    /// An utterance as Core's thread rendered it, of `Effect::Say` with the
+    /// path it took, or an event's words.
     #[must_use]
-    pub fn say(
-        id: CallerUtteranceId,
-        key: KeySeq,
-        speech: verbatim_core_rewrite::Speech,
-        path: verbatim_core_rewrite::Path,
-    ) -> Self {
-        Self(Said::Say(id, key, speech, Box::new(path)))
+    pub fn say(said: Handed, path: Option<verbatim_core_rewrite::Path>) -> Self {
+        Self(Said::Say(Box::new(said), path.map(Box::new)))
     }
 
     /// `Effect::StopAllSpeech`.

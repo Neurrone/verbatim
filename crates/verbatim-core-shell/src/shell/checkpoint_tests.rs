@@ -131,7 +131,15 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
         state,
         serde_json::json!({
             "core": {"objects": [], "core": 1},
-            "shell": {"children": [], "recording": "Off", "ignored": {"held": []}},
+            "shell": {"children": [], "recording": "Off", "ignored": {"held": []}, "renderer": {
+                "theme": {
+                    "theme": null,
+                    "options": verbatim_config::ThemeOptions::default(),
+                    "sounds": {},
+                },
+                "language": null,
+                "next": verbatim_model::UtteranceId::PIPELINE_FIRST,
+            }},
         })
     );
     shell.checkpoint(&quiet);
@@ -370,6 +378,7 @@ fn a_root_part_names_each_childs_log_writing_or_broken() {
             recording: &verbatim_core_shell_logic::recording::Recording::<(), ()>::Off,
             children,
             ignored: &shell.ignored,
+            renderer: &shell.renderer,
         },
     )
     .expect("written");

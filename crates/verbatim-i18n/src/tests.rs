@@ -14,7 +14,9 @@ fn locale_dir_overrides_language_and_keeps_fallback() {
 
     let loader = new_loader();
     let german: LanguageIdentifier = "de".parse().expect("valid language id");
-    load_locale_dir_into(&loader, &mut files, dir, &[german]).expect("locale dir loads");
+    Language::read(&mut files, dir, &german.to_string())
+        .and_then(|language| language.load_into(&loader))
+        .expect("locale dir loads");
 
     assert_eq!(
         loader.get("startup-message"),
@@ -35,7 +37,9 @@ fn missing_translation_falls_back_to_embedded_english() {
 
     let loader = new_loader();
     let untranslated: LanguageIdentifier = "fr".parse().expect("valid language id");
-    load_locale_dir_into(&loader, &mut files, dir, &[untranslated]).expect("locale dir loads");
+    Language::read(&mut files, dir, &untranslated.to_string())
+        .and_then(|language| language.load_into(&loader))
+        .expect("locale dir loads");
 
     assert_eq!(
         loader.get("startup-message"),
@@ -90,7 +94,9 @@ fn pseudo_locale_covers_every_message() {
 
     let loader = new_loader();
     let pseudo_locale: LanguageIdentifier = "en-XA".parse().expect("valid language id");
-    load_locale_dir_into(&loader, &mut files, dir, &[pseudo_locale]).expect("pseudo locale loads");
+    Language::read(&mut files, dir, &pseudo_locale.to_string())
+        .and_then(|language| language.load_into(&loader))
+        .expect("pseudo locale loads");
 
     let english = new_loader();
     for id in ids {
@@ -126,11 +132,11 @@ fn an_unknown_id_is_none() {
 #[test]
 fn a_lock_keys_state_is_worded_as_nvda_words_it() {
     assert_eq!(
-        messages::toggle_key_state(verbatim_model::LockKey::CapsLock, true),
+        messages::toggle_key_state(loader(), verbatim_model::LockKey::CapsLock, true),
         "caps lock on"
     );
     assert_eq!(
-        messages::toggle_key_state(verbatim_model::LockKey::NumLock, false),
+        messages::toggle_key_state(loader(), verbatim_model::LockKey::NumLock, false),
         "num lock off"
     );
 }
@@ -138,11 +144,11 @@ fn a_lock_keys_state_is_worded_as_nvda_words_it() {
 #[test]
 fn the_clipboard_confirmation_is_nvdas() {
     assert_eq!(
-        messages::clipboard_copied("Name Ann"),
+        messages::clipboard_copied(loader(), "Name Ann"),
         "Copied to clipboard: Name Ann"
     );
     assert_eq!(
-        messages::clipboard_copied(&"x".repeat(1500)),
+        messages::clipboard_copied(loader(), &"x".repeat(1500)),
         "Copied to clipboard: 1500 characters"
     );
     assert_eq!(crate::t!("clipboard-copy-failed"), "Unable to copy");
@@ -152,38 +158,41 @@ fn the_clipboard_confirmation_is_nvdas() {
 /// (`controlTypes/role.py` 408 and 414).
 #[test]
 fn caret_and_cursor_are_named_as_nvda_names_them() {
-    assert_eq!(role_name(verbatim_model::Role::Caret), "caret");
-    assert_eq!(role_name(verbatim_model::Role::Cursor), "cursor");
+    assert_eq!(role_name(loader(), verbatim_model::Role::Caret), "caret");
+    assert_eq!(role_name(loader(), verbatim_model::Role::Cursor), "cursor");
 }
 
 #[test]
 fn role_and_state_names_resolve() {
-    assert_eq!(role_name(verbatim_model::Role::Slider), "slider");
-    assert_eq!(role_name(verbatim_model::Role::Tree), "tree view");
-    assert_eq!(role_name(verbatim_model::Role::TreeItem), "tree view item");
+    assert_eq!(role_name(loader(), verbatim_model::Role::Slider), "slider");
+    assert_eq!(role_name(loader(), verbatim_model::Role::Tree), "tree view");
     assert_eq!(
-        role_name(verbatim_model::Role::ToggleButton),
+        role_name(loader(), verbatim_model::Role::TreeItem),
+        "tree view item"
+    );
+    assert_eq!(
+        role_name(loader(), verbatim_model::Role::ToggleButton),
         "toggle button"
     );
     assert_eq!(
-        state_name(verbatim_model::State::Checked).as_deref(),
+        state_name(loader(), verbatim_model::State::Checked).as_deref(),
         Some("checked")
     );
     assert_eq!(
-        negated_state_name(verbatim_model::State::Checked).as_deref(),
+        negated_state_name(loader(), verbatim_model::State::Checked).as_deref(),
         Some("not checked")
     );
     assert_eq!(
-        state_name(verbatim_model::State::Pressed).as_deref(),
+        state_name(loader(), verbatim_model::State::Pressed).as_deref(),
         Some("pressed")
     );
     assert_eq!(
-        negated_state_name(verbatim_model::State::Pressed).as_deref(),
+        negated_state_name(loader(), verbatim_model::State::Pressed).as_deref(),
         Some("not pressed")
     );
-    assert_eq!(state_name(verbatim_model::State::Focusable), None);
+    assert_eq!(state_name(loader(), verbatim_model::State::Focusable), None);
     assert_eq!(
-        state_name(verbatim_model::State::Focused).as_deref(),
+        state_name(loader(), verbatim_model::State::Focused).as_deref(),
         Some("focused")
     );
     assert_eq!(
@@ -233,9 +242,11 @@ fn every_indication_and_category_has_a_name() {
     let mut named_own = Vec::new();
     for indication in Indication::catalogue() {
         let expected = match indication {
-            Indication::Role(role) => role_name(role),
-            Indication::State(state) => state_name(state).expect("a spoken state"),
-            Indication::NegatedState(state) => negated_state_name(state).expect("a negated state"),
+            Indication::Role(role) => role_name(loader(), role),
+            Indication::State(state) => state_name(loader(), state).expect("a spoken state"),
+            Indication::NegatedState(state) => {
+                negated_state_name(loader(), state).expect("a negated state")
+            }
             other @ (Indication::Description
             | Indication::Shortcut
             | Indication::Position
@@ -309,14 +320,17 @@ fn every_indication_and_category_has_a_name() {
 #[test]
 fn theme_words_are_worded() {
     use verbatim_model::{Earcon, TextFormat};
-    assert_eq!(format_text(&TextFormat::SpellingError), "spelling error");
     assert_eq!(
-        format_text(&TextFormat::NotSpellingError),
+        format_text(loader(), &TextFormat::SpellingError),
+        "spelling error"
+    );
+    assert_eq!(
+        format_text(loader(), &TextFormat::NotSpellingError),
         "out of spelling error"
     );
-    assert_eq!(format_text(&TextFormat::NotBold), "no bold");
-    assert_eq!(format_text(&TextFormat::Underline), "underlined");
-    assert_eq!(earcon_text(Earcon::Progress(40)), "40 percent");
+    assert_eq!(format_text(loader(), &TextFormat::NotBold), "no bold");
+    assert_eq!(format_text(loader(), &TextFormat::Underline), "underlined");
+    assert_eq!(earcon_text(loader(), Earcon::Progress(40)), "40 percent");
 }
 
 #[test]
@@ -425,7 +439,7 @@ fn every_new_format_is_worded() {
         (TextFormat::NotLink, "out of link"),
     ];
     for (format, words) in worded {
-        assert_eq!(format_text(&format), words, "{format:?}");
+        assert_eq!(format_text(loader(), &format), words, "{format:?}");
     }
 }
 
@@ -435,49 +449,61 @@ fn every_new_format_is_worded() {
 fn shell_phrases_are_worded() {
     use verbatim_model::{LockKey, Message, Phrase};
     assert_eq!(
-        phrase_text(&Phrase::LockKeyState {
-            key: LockKey::CapsLock,
-            on: true
-        }),
+        phrase_text(
+            loader(),
+            &Phrase::LockKeyState {
+                key: LockKey::CapsLock,
+                on: true
+            }
+        ),
         "caps lock on"
     );
     assert_eq!(
-        phrase_text(&Phrase::LockKeyState {
-            key: LockKey::ScrollLock,
-            on: false
-        }),
+        phrase_text(
+            loader(),
+            &Phrase::LockKeyState {
+                key: LockKey::ScrollLock,
+                on: false
+            }
+        ),
         "scroll lock off"
     );
     assert_eq!(
-        phrase_text(&Phrase::LockKeyState {
-            key: LockKey::NumLock,
-            on: true
-        }),
+        phrase_text(
+            loader(),
+            &Phrase::LockKeyState {
+                key: LockKey::NumLock,
+                on: true
+            }
+        ),
         "num lock on"
     );
     assert_eq!(
-        phrase_text(&Phrase::CopiedToClipboard("Name".to_owned())),
+        phrase_text(loader(), &Phrase::CopiedToClipboard("Name".to_owned())),
         "Copied to clipboard: Name"
     );
-    assert_eq!(message_text(Message::UnableToCopy), "Unable to copy");
     assert_eq!(
-        message_text(Message::CaretMovesReview),
+        message_text(loader(), Message::UnableToCopy),
+        "Unable to copy"
+    );
+    assert_eq!(
+        message_text(loader(), Message::CaretMovesReview),
         "caret moves review cursor on"
     );
     assert_eq!(
-        message_text(Message::CaretDoesNotMoveReview),
+        message_text(loader(), Message::CaretDoesNotMoveReview),
         "caret moves review cursor off"
     );
     assert_eq!(
-        phrase_text(&Phrase::ShellItemGone("Clock".to_owned())),
+        phrase_text(loader(), &Phrase::ShellItemGone("Clock".to_owned())),
         "Clock is no longer there"
     );
     assert_eq!(
-        phrase_text(&Phrase::ShellItemUnclickable("Clock".to_owned())),
+        phrase_text(loader(), &Phrase::ShellItemUnclickable("Clock".to_owned())),
         "Clock cannot be clicked"
     );
     assert_eq!(
-        phrase_text(&Phrase::ShellItemClickFailed("Clock".to_owned())),
+        phrase_text(loader(), &Phrase::ShellItemClickFailed("Clock".to_owned())),
         "Could not click Clock, try again"
     );
     let (chosen, used) = (
@@ -485,7 +511,7 @@ fn shell_phrases_are_worded() {
         crate::t!("synth-name-espeak"),
     );
     assert_eq!(
-        phrase_text(&Phrase::SynthesizerNotStarted { chosen, used }),
+        phrase_text(loader(), &Phrase::SynthesizerNotStarted { chosen, used }),
         "Windows OneCore voices could not be started. Using eSpeak NG."
     );
 }
@@ -494,51 +520,69 @@ fn shell_phrases_are_worded() {
 fn theme_phrases_are_worded() {
     use verbatim_config::{Indication, ThemeProblem};
     use verbatim_model::Phrase;
-    assert_eq!(phrase_text(&Phrase::SkippedLines(1)), "skipped 1 line");
-    assert_eq!(phrase_text(&Phrase::SkippedLines(120)), "skipped 120 lines");
-    assert_eq!(phrase_text(&Phrase::SkippedUncountedLines), "skipped lines");
     assert_eq!(
-        phrase_text(&Phrase::SkippedMoreThanLines(9001)),
+        phrase_text(loader(), &Phrase::SkippedLines(1)),
+        "skipped 1 line"
+    );
+    assert_eq!(
+        phrase_text(loader(), &Phrase::SkippedLines(120)),
+        "skipped 120 lines"
+    );
+    assert_eq!(
+        phrase_text(loader(), &Phrase::SkippedUncountedLines),
+        "skipped lines"
+    );
+    assert_eq!(
+        phrase_text(loader(), &Phrase::SkippedMoreThanLines(9001)),
         "skipped more than 9001 lines"
     );
     assert_eq!(
-        phrase_text(&Phrase::SkippedMoreThanLines(1)),
+        phrase_text(loader(), &Phrase::SkippedMoreThanLines(1)),
         "skipped more than 1 line"
     );
     assert_eq!(
-        phrase_text(&Phrase::TableCounts {
-            rows: 3,
-            columns: 2
-        }),
+        phrase_text(
+            loader(),
+            &Phrase::TableCounts {
+                rows: 3,
+                columns: 2
+            }
+        ),
         "with 3 rows and 2 columns"
     );
     assert_eq!(
-        phrase_text(&Phrase::TableCounts {
-            rows: 1,
-            columns: 0
-        }),
+        phrase_text(
+            loader(),
+            &Phrase::TableCounts {
+                rows: 1,
+                columns: 0
+            }
+        ),
         "with 1 row"
     );
     assert_eq!(
-        phrase_text(&Phrase::TableCounts {
-            rows: 0,
-            columns: 4
-        }),
+        phrase_text(
+            loader(),
+            &Phrase::TableCounts {
+                rows: 0,
+                columns: 4
+            }
+        ),
         "with 4 columns"
     );
     assert_eq!(
-        phrase_text(&Phrase::SkippedAboutLines(1941)),
+        phrase_text(loader(), &Phrase::SkippedAboutLines(1941)),
         "skipped about 1941 lines"
     );
-    assert_eq!(phrase_text(&Phrase::Items(1)), "1 item");
-    assert_eq!(phrase_text(&Phrase::Items(0)), "0 items");
-    assert_eq!(phrase_text(&Phrase::Items(52)), "52 items");
+    assert_eq!(phrase_text(loader(), &Phrase::Items(1)), "1 item");
+    assert_eq!(phrase_text(loader(), &Phrase::Items(0)), "0 items");
+    assert_eq!(phrase_text(loader(), &Phrase::Items(52)), "52 items");
     assert_eq!(
-        message_text(verbatim_model::Message::ReportNewOutputOff),
+        message_text(loader(), verbatim_model::Message::ReportNewOutputOff),
         "report new output off"
     );
     assert_eq!(
-        message_text(verbatim_model::Message::TerminalLineCut),
+        message_text(loader(), verbatim_model::Message::TerminalLineCut),
         "line cut"
     );
     assert_eq!(
@@ -552,146 +596,192 @@ fn theme_phrases_are_worded() {
 
 #[test]
 fn the_character_table_names_symbols_and_not_letters() {
-    assert_eq!(character_name(",", None).as_deref(), Some("comma"));
-    assert_eq!(character_name(" ", None).as_deref(), Some("space"));
     assert_eq!(
-        character_name("\u{207B}", None).as_deref(),
+        character_name(loader(), ",", None).as_deref(),
+        Some("comma")
+    );
+    assert_eq!(
+        character_name(loader(), " ", None).as_deref(),
+        Some("space")
+    );
+    assert_eq!(
+        character_name(loader(), "\u{207B}", None).as_deref(),
         Some("superscript minus")
     );
     assert_eq!(
-        character_name("\u{215C}", None).as_deref(),
+        character_name(loader(), "\u{215C}", None).as_deref(),
         Some("three eighths")
     );
     assert_eq!(
-        character_name("\u{200E}", None).as_deref(),
+        character_name(loader(), "\u{200E}", None).as_deref(),
         Some("left to right mark")
     );
     assert_eq!(
-        character_name("\u{2068}", None).as_deref(),
+        character_name(loader(), "\u{2068}", None).as_deref(),
         Some("first strong isolate")
     );
     assert_eq!(
-        character_name("\u{3000}", None).as_deref(),
+        character_name(loader(), "\u{3000}", None).as_deref(),
         Some("ideographic space")
     );
-    assert_eq!(character_name("a", None), None);
-    assert_eq!(character_name("ab", None), None);
+    assert_eq!(character_name(loader(), "a", None), None);
+    assert_eq!(character_name(loader(), "ab", None), None);
     // A language with no table of its own falls back to English.
-    assert_eq!(character_name(".", Some("fr")).as_deref(), Some("dot"));
+    assert_eq!(
+        character_name(loader(), ".", Some("fr")).as_deref(),
+        Some("dot")
+    );
 }
 
 #[test]
 fn character_descriptions_are_the_phonetic_alphabet() {
-    assert_eq!(character_description("a", None).as_deref(), Some("Alfa"));
-    assert_eq!(character_description("X", None).as_deref(), Some("Xray"));
+    assert_eq!(
+        character_description(loader(), "a", None).as_deref(),
+        Some("Alfa")
+    );
+    assert_eq!(
+        character_description(loader(), "X", None).as_deref(),
+        Some("Xray")
+    );
     // Turkish casing: the small letter of I is the dotless ı, which the
     // table does not describe, and of the dotted İ is i.
-    assert_eq!(character_description("I", None).as_deref(), Some("India"));
-    assert_eq!(character_description("I", Some("tr-TR")), None);
     assert_eq!(
-        character_description("\u{130}", Some("tr")).as_deref(),
+        character_description(loader(), "I", None).as_deref(),
         Some("India")
     );
-    assert_eq!(character_description("\u{130}", None), None);
-    assert_eq!(character_description(",", None), None);
+    assert_eq!(character_description(loader(), "I", Some("tr-TR")), None);
+    assert_eq!(
+        character_description(loader(), "\u{130}", Some("tr")).as_deref(),
+        Some("India")
+    );
+    assert_eq!(character_description(loader(), "\u{130}", None), None);
+    assert_eq!(character_description(loader(), ",", None), None);
 }
 
 #[test]
 fn selection_and_toggle_phrases_are_nvdas() {
     use verbatim_model::{Phrase, SelectionText, TypingEcho};
     assert_eq!(
-        phrase_text(&Phrase::Selected(SelectionText::Text("hello".into()))),
+        phrase_text(
+            loader(),
+            &Phrase::Selected(SelectionText::Text("hello".into()))
+        ),
         "hello selected"
     );
     assert_eq!(
-        phrase_text(&Phrase::Unselected(SelectionText::Character(",".into()))),
+        phrase_text(
+            loader(),
+            &Phrase::Unselected(SelectionText::Character(",".into()))
+        ),
         "comma unselected"
     );
     assert_eq!(
-        phrase_text(&Phrase::Selected(SelectionText::Characters(600))),
+        phrase_text(loader(), &Phrase::Selected(SelectionText::Characters(600))),
         "600 characters selected"
     );
     assert_eq!(
-        phrase_text(&Phrase::SelectedInstead(SelectionText::Text(
-            "hello".into()
-        ))),
+        phrase_text(
+            loader(),
+            &Phrase::SelectedInstead(SelectionText::Text("hello".into()))
+        ),
         "hello selected instead"
     );
     assert_eq!(
-        phrase_text(&Phrase::Preselected(SelectionText::Text("hello".into()))),
+        phrase_text(
+            loader(),
+            &Phrase::Preselected(SelectionText::Text("hello".into()))
+        ),
         "selected hello"
     );
     assert_eq!(
-        phrase_text(&Phrase::Positioned { x: 10, y: 20 }),
+        phrase_text(loader(), &Phrase::Positioned { x: 10, y: 20 }),
         "Positioned at 10, 20"
     );
     assert_eq!(
-        phrase_text(&Phrase::OffsetPositioned {
-            offset: 42,
-            length: 45,
-            point: Some((608, 516)),
-        }),
+        phrase_text(
+            loader(),
+            &Phrase::OffsetPositioned {
+                offset: 42,
+                length: 45,
+                point: Some((608, 516)),
+            }
+        ),
         "93%, at 608, 516"
     );
     // A half rounds to even, and an empty text is taken as one unit.
     assert_eq!(
-        phrase_text(&Phrase::OffsetPositioned {
-            offset: 1,
-            length: 8,
-            point: None,
-        }),
+        phrase_text(
+            loader(),
+            &Phrase::OffsetPositioned {
+                offset: 1,
+                length: 8,
+                point: None,
+            }
+        ),
         "12%"
     );
     assert_eq!(
-        phrase_text(&Phrase::OffsetPositioned {
-            offset: 0,
-            length: 0,
-            point: None,
-        }),
+        phrase_text(
+            loader(),
+            &Phrase::OffsetPositioned {
+                offset: 0,
+                length: 0,
+                point: None,
+            }
+        ),
         "0%"
     );
     assert_eq!(
-        phrase_text(&Phrase::SpeakTypedCharacters(TypingEcho::EditControls)),
+        phrase_text(
+            loader(),
+            &Phrase::SpeakTypedCharacters(TypingEcho::EditControls)
+        ),
         "speak typed characters only in edit controls"
     );
     assert_eq!(
-        message_text(verbatim_model::Message::NoStartMarker),
+        message_text(loader(), verbatim_model::Message::NoStartMarker),
         "No start marker set"
     );
     assert_eq!(
-        message_text(verbatim_model::Message::NoStatusBarInformation),
+        message_text(loader(), verbatim_model::Message::NoStatusBarInformation),
         "no status bar information"
     );
     assert_eq!(
-        message_text(verbatim_model::Message::NoStatusLineFound),
+        message_text(loader(), verbatim_model::Message::NoStatusLineFound),
         "No status line found"
     );
     assert_eq!(
-        message_text(verbatim_model::Message::DialogRequiresResponse),
+        message_text(loader(), verbatim_model::Message::DialogRequiresResponse),
         "Action unavailable while a dialog requires a response"
     );
     assert_eq!(
-        message_text(verbatim_model::Message::CannotSelect),
+        message_text(loader(), verbatim_model::Message::CannotSelect),
         "Can't select text, press twice to copy"
     );
     assert_eq!(
-        message_text(verbatim_model::Message::SelectionRemoved),
+        message_text(loader(), verbatim_model::Message::SelectionRemoved),
         "selection removed"
     );
     assert_eq!(
-        message_text(verbatim_model::Message::PressTwiceToCopy),
+        message_text(loader(), verbatim_model::Message::PressTwiceToCopy),
         "Press twice to copy or reset the start marker"
     );
-    assert_eq!(role_name(verbatim_model::Role::Terminal), "terminal");
-    assert_eq!(role_name(verbatim_model::Role::IpAddress), "IP address");
     assert_eq!(
-        role_name(verbatim_model::Role::BusyIndicator),
+        role_name(loader(), verbatim_model::Role::Terminal),
+        "terminal"
+    );
+    assert_eq!(
+        role_name(loader(), verbatim_model::Role::IpAddress),
+        "IP address"
+    );
+    assert_eq!(
+        role_name(loader(), verbatim_model::Role::BusyIndicator),
         "busy indicator"
     );
 }
 
 #[test]
 fn object_detail_phrases_resolve_without_isolation_marks() {
-    assert_eq!(position_in_set(2, 5), "2 of 5");
-    assert_eq!(level(3), "level 3");
+    assert_eq!(position_in_set(loader(), 2, 5), "2 of 5");
+    assert_eq!(level(loader(), 3), "level 3");
 }

@@ -53,18 +53,13 @@ mod synth;
 use std::cell::Cell;
 use std::marker::PhantomData;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::Instant;
 
 use crossbeam_channel::{bounded, unbounded};
 use verbatim_audio::{Lane, Mixer, MixerBuilder, PlaybackEvent};
-use verbatim_config::Indication;
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::{
-    CallerUtteranceId, Earcon, KeySeq, SegmentContent, SpeechMark, SpeechPriority, TraceId,
-    Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
-};
+use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_recording::recorder::{Carrier, Hands, carrier};
 
 use crate::SettingsHost;
@@ -73,8 +68,8 @@ use crate::events::SpeechEvents;
 use crate::host::{Mirror, SpeechSettingsStore};
 use crate::inbox::{self, SpeechInbox, SpeechInboxTaker};
 use crate::registry::SynthRegistry;
+use crate::render::{EventSound, Handed};
 use crate::settings::{SettingId, SettingValue, SynthChoice, SynthId};
-use crate::theme::{ActiveTheme, ThemeHandle, ThemePresenter};
 
 pub(crate) use control::QueueEvent;
 pub use control::{CoreCommand, SpeechControl};
@@ -82,13 +77,6 @@ pub use observer::EarconHeard;
 use observer::{Observer, Waiters};
 use queue::QueueThread;
 use synth::{SynthCommand, SynthThread};
-
-/// The mint counter for the ids of the utterances the manager names
-/// itself ([`SpeechManager::speak`] and the earcons), process-wide. It
-/// starts at [`UtteranceId::PIPELINE_FIRST`], so that its ids never meet
-/// those a caller names ([`SpeechManager::say_as`]), which are a
-/// [`CallerUtteranceId`], below it.
-static NEXT_UTTERANCE: AtomicU64 = AtomicU64::new(UtteranceId::PIPELINE_FIRST.0);
 
 /// Reads every current setting value from a driver, in descriptor order.
 fn snapshot_values(driver: &dyn SynthDriver) -> Vec<(SettingId, SettingValue)> {
@@ -140,10 +128,6 @@ pub struct SpeechManagerConfig {
     pub mixer: MixerBuilder,
     /// The observer of each utterance's milestones and ending.
     pub events: Arc<dyn SpeechEvents>,
-    /// The theme speech and events are reported with from the start: the
-    /// configured one, its sounds loaded. [`SpeechManager::themes`] switches
-    /// it later.
-    pub theme: ActiveTheme,
     /// The speech queue thread's inbox, both ends: a completion port in
     /// Verbatim, so the keyboard hook's cancel takes no lock, and
     /// [`channel_inbox`](crate::channel_inbox) in a test.
@@ -170,13 +154,11 @@ impl std::fmt::Debug for SpeakToken {
 /// The running speech pipeline.
 ///
 /// Constructed with [`SpeechManager::new`]; feed it structured utterances with
-/// [`speak`](SpeechManager::speak) and hand the settings GUI a handle from
+/// [`say`](SpeechManager::say) and hand the settings GUI a handle from
 /// [`settings_host`](SpeechManager::settings_host). Dropping the manager stops
 /// both threads.
 pub struct SpeechManager {
     inbox: Arc<dyn SpeechInbox>,
-    /// The active theme, which presents speech and events.
-    themes: ThemeHandle,
     /// The observer, every ending passing the waiters on its way.
     events: Arc<Observer>,
     /// Utterances someone waits to end ([`play_earcon_heard`](Self::play_earcon_heard)).
@@ -208,19 +190,16 @@ impl SpeechManager {
     ///
     /// Returns [`SynthError::Unavailable`] when no registered synthesizer can
     /// start.
-    pub fn new(config: SpeechManagerConfig) -> Result<(Self, SpeakToken, Lane), SynthError> {
+    pub fn new(config: SpeechManagerConfig) -> Result<(Self, SpeakToken, PreviewLane), SynthError> {
         let SpeechManagerConfig {
             registry,
             initial_synth,
             settings,
             mixer: mut builder,
             events,
-            theme,
             inbox: (inbox, mut taker),
         } = config;
         let queue_carrier = Carrier::of(inbox.recorder());
-        let themes = ThemeHandle::new(theme);
-        let theme = ThemePresenter::new(themes.clone());
         // Every ending passes through the waiters on its way to the
         // observer, so a caller can wait for an utterance to be heard.
         let waiters = Arc::new(Waiters::default());
@@ -247,7 +226,7 @@ impl SpeechManager {
                 .map_err(unavailable)?
         };
         let token_lane = builder.lane(earcons);
-        let gui_lane = builder.lane(earcons);
+        let gui_lane = PreviewLane(builder.lane(earcons));
         let mixer = builder.start().map_err(unavailable)?;
 
         let (synth_tx, synth_rx) = unbounded::<SynthCommand>();
@@ -291,8 +270,7 @@ impl SpeechManager {
         let queue_handle = std::thread::Builder::new()
             .name("verbatim-speech-queue".to_owned())
             .spawn(move || {
-                QueueThread::new(synth_tx, control, queue_events, theme)
-                    .run(&mut *taker, queue_carrier);
+                QueueThread::new(synth_tx, control, queue_events).run(&mut *taker, queue_carrier);
             })
             .map_err(|error| {
                 SynthError::Unavailable(format!("failed to start queue thread: {error}"))
@@ -300,7 +278,6 @@ impl SpeechManager {
 
         let manager = Self {
             inbox,
-            themes,
             events,
             waiters,
             mirror,
@@ -315,18 +292,16 @@ impl SpeechManager {
         Ok((manager, token, gui_lane))
     }
 
-    /// Renders and enqueues one utterance according to its priority lane,
-    /// returning the id its milestones and ending are reported under.
-    ///
-    /// Non-blocking: the utterance is handed to the queue thread and this
-    /// returns at once.
+    /// Hands `said` to the speech queue, outside a turn, and returns the number
+    /// its milestones and ending are reported under. Non-blocking.
     #[allow(
         clippy::must_use_candidate,
         reason = "most speech is spoken without following its utterance"
     )]
-    pub fn speak(&self, _token: &SpeakToken, utterance: Utterance) -> UtteranceId {
-        let id = mint_utterance();
-        self.post_speech(id, utterance, None, &self.outside());
+    pub fn speak(&self, token: &SpeakToken, said: Handed) -> UtteranceId {
+        let id = said.id();
+        let by: Carrier<carrier::Inbox> = Carrier::of(self.inbox.recorder());
+        self.say(token, said, None, &by);
         id
     }
 
@@ -339,197 +314,82 @@ impl SpeechManager {
         let _ = inbox::post(&*self.inbox, CoreCommand::after_queued(done).0, by);
     }
 
-    /// Speaks `utterance`, as [`SpeechManager::speak`] does, caused by key
-    /// press `key` (its key sequence number), if a key press caused it:
-    /// when a later key press has cancelled speech before it arrives
-    /// ([`SpeechControl::cancel_through`]), it ends cancelled, unspoken, as
-    /// if it had come before the cancel.
-    #[allow(
-        clippy::must_use_candidate,
-        reason = "most speech is spoken without following its utterance"
-    )]
-    pub fn speak_for_key(
+    /// Hands `said` to the speech queue, its line written by `by`, and has
+    /// `heard`, if there is one, wait until it has been spoken. When a key
+    /// press later than the one that caused it has cancelled speech before it
+    /// arrives ([`SpeechControl::cancel_through`]), it ends cancelled,
+    /// unspoken, as if it had come before the cancel. Core names its stale
+    /// speech itself ([`SpeechControl::drop_utterances`]).
+    ///
+    /// One the queue's inbox gives back ends here, failed, through the observer
+    /// every ending passes, with its marks reported failed, so say-all reads on
+    /// and a waiter for it returns, as for a failed synthesis.
+    pub fn say(
         &self,
         _token: &SpeakToken,
-        utterance: Utterance,
-        key: Option<KeySeq>,
-    ) -> UtteranceId {
-        let id = mint_utterance();
-        self.post_speech(id, utterance, key, &self.outside());
-        id
-    }
-
-    /// What writes the line of an utterance spoken outside a turn.
-    fn outside(&self) -> Carrier<carrier::Inbox> {
-        Carrier::of(self.inbox.recorder())
-    }
-
-    /// Speaks `segments` under `id`, which the caller minted, as
-    /// [`speak_for_key`](Self::speak_for_key) does for key press `key`:
-    /// the rewrite's Core names its own utterances, and hears their
-    /// progress by the same ids. A [`CallerUtteranceId`] is below
-    /// [`UtteranceId::PIPELINE_FIRST`], where the manager's own begin, so
-    /// no id of the manager's can be given here. The utterance is queued behind what is
-    /// said, as NVDA's speech is unless cancelled, with no focus validity,
-    /// since Core names its stale speech itself
-    /// ([`SpeechControl::drop_utterances`]), and no say-all sound, since the
-    /// rewrite's say-all speaks plain text, which no theme gives a sound;
-    /// its trace id is `trace`, which its callbacks and the speech frames
-    /// carry; its line is written by `by`.
-    pub fn say_as(
-        &self,
-        _token: &SpeakToken,
-        id: CallerUtteranceId,
-        segments: Vec<UtteranceSegment>,
-        (key, trace): (KeySeq, TraceId),
+        said: Handed,
+        heard: Option<&mut EarconHeard>,
         by: &impl Hands,
     ) {
-        let utterance = Utterance {
-            trace_id: trace,
-            priority: SpeechPriority::Queued,
-            segments,
-            source: None,
-            say_all: false,
-        };
-        self.post_speech(id.id(), utterance, Some(key), by);
-    }
-
-    /// Posts `utterance` to the speech queue as `id`. One the queue's inbox
-    /// gives back ends here, failed, through the observer every ending
-    /// passes, with its marks reported failed, so say-all reads on and a
-    /// waiter for it returns, as for a failed synthesis.
-    fn post_speech(
-        &self,
-        id: UtteranceId,
-        utterance: Utterance,
-        key: Option<KeySeq>,
-        by: &impl Hands,
-    ) {
-        let Err(QueueEvent::Speak(_, utterance, _)) = inbox::post(
-            &*self.inbox,
-            QueueEvent::Speak(id, Box::new(utterance), key),
-            by,
-        ) else {
+        if let Some(heard) = heard {
+            heard.wait_for(said.id());
+        }
+        let Err(QueueEvent::Speak(refused)) =
+            inbox::post(&*self.inbox, QueueEvent::Speak(Box::new(said)), by)
+        else {
             return;
         };
+        let (id, sequence) = (refused.id(), refused.sequence);
         let now = Instant::now();
         let ending = UtteranceEnding::Failed("the speech queue refused the utterance".to_owned());
         self.events
-            .utterance_ended(id, utterance.trace_id, &ending, now);
-        let marks: Vec<SpeechMark> = utterance
-            .segments
-            .iter()
-            .filter_map(|segment| match segment.content {
-                SegmentContent::Mark(mark) => Some(mark),
-                SegmentContent::Text(_)
-                | SegmentContent::Label(_)
-                | SegmentContent::Value(_)
-                | SegmentContent::Description(_)
-                | SegmentContent::Shortcut(_)
-                | SegmentContent::Role(_)
-                | SegmentContent::State(_)
-                | SegmentContent::NegatedState(_)
-                | SegmentContent::Position { .. }
-                | SegmentContent::Level(_)
-                | SegmentContent::Row(_)
-                | SegmentContent::Column(_)
-                | SegmentContent::Message(_)
-                | SegmentContent::SpelledCapital(_)
-                | SegmentContent::Character(_)
-                | SegmentContent::CharacterDescription(_)
-                | SegmentContent::Phrase(_)
-                | SegmentContent::Format(_) => None,
-            })
-            .collect();
+            .utterance_ended(id, sequence.trace_id, &ending, now);
+        let marks = sequence.speech_marks();
         if !marks.is_empty() {
-            self.events
-                .marks_failed(id, utterance.trace_id, &marks, now);
+            self.events.marks_failed(id, sequence.trace_id, &marks, now);
         }
     }
 
-    /// The handle on the active theme, which the settings dialog switches.
-    #[must_use]
-    pub fn themes(&self) -> ThemeHandle {
-        self.themes.clone()
-    }
-
-    /// Reports an event at once, as the active theme says
-    /// (`Effect::PlayEarcon`): its sound plays now on its own mixer source,
-    /// through the token's lane, mixed over any speech and never cancelled
-    /// by it, and its words, when the theme speaks it, are queued as
-    /// speech on `trace`. Non-blocking: a sound that finds the lane full, which only a
-    /// stalled audio thread leaves it, is not heard, and is logged. The
-    /// words' line is written by `by`.
-    pub fn play_earcon(
-        &self,
-        token: &mut SpeakToken,
-        earcon: Earcon,
-        trace: TraceId,
-        by: &impl Hands,
-    ) {
-        let (sound, words) = self.themes.get().earcon(earcon);
-        if let Some((sound, gain)) = sound {
-            match token.earcons.play(&sound, gain) {
-                Ok(()) => {
-                    self.events
-                        .sound_played(Indication::of_earcon(earcon), Instant::now());
-                }
-                Err(error) => {
-                    log::warning!(Category::Speech, ?earcon, %error, "playing an earcon failed");
-                }
+    /// Plays an event's sound at once, on its own mixer source, through the
+    /// token's lane, mixed over any speech and never cancelled by it, and has
+    /// `heard`, if there is one, wait until it has played to its end, or for
+    /// nothing when it cannot play. Non-blocking: a sound that finds the lane
+    /// full, which only a stalled audio thread leaves it, is not heard, and is
+    /// logged.
+    pub fn play(&self, token: &mut SpeakToken, sound: EventSound, heard: Option<&mut EarconHeard>) {
+        let EventSound {
+            id,
+            cue,
+            indication,
+            trace,
+        } = sound;
+        let waited = heard.is_some();
+        let played = match heard {
+            Some(heard) => {
+                heard.wait_for(id);
+                token.earcons.play_to_end(id, trace, &cue.sound, cue.gain)
             }
-        }
-        if let Some(words) = words {
-            self.post_speech(mint_utterance(), earcon_words(words, trace), None, by);
-        }
-    }
-
-    /// Reports an event as [`play_earcon`](Self::play_earcon) does, and
-    /// returns at once with an [`EarconHeard`] to wait on until it has been
-    /// heard: its sound played as an utterance of its own that ends when
-    /// the sound has played to its end, or at once when it cannot play, and
-    /// its words, if the theme speaks it, spoken to their end. For the exit
-    /// sound, which must be heard before Verbatim exits, played by the
-    /// thread that executes the reducer's effects while another waits; that
-    /// thread never waits for the mixer.
-    #[must_use]
-    pub fn play_earcon_heard(
-        &self,
-        token: &mut SpeakToken,
-        earcon: Earcon,
-        trace: TraceId,
-        by: &impl Hands,
-    ) -> EarconHeard {
-        let (sound, words) = self.themes.get().earcon(earcon);
-        let (ended_tx, ended_rx) = unbounded::<UtteranceId>();
-        let mut waiting = Vec::new();
-        if let Some((sound, gain)) = sound {
-            let id = mint_utterance();
-            self.waiters.wait_for(id, ended_tx.clone());
-            waiting.push(id);
-            match token.earcons.play_to_end(id, trace, &sound, gain) {
-                Ok(()) => {
-                    self.events
-                        .sound_played(Indication::of_earcon(earcon), Instant::now());
-                }
-                Err(error) => {
-                    log::warning!(Category::Speech, ?earcon, %error, "playing an earcon failed");
+            None => token.earcons.play(&cue.sound, cue.gain),
+        };
+        match played {
+            Ok(()) => self.events.sound_played(indication, Instant::now()),
+            Err(error) => {
+                let event = &cue.indication;
+                log::warning!(Category::Speech, event, %error, "playing an earcon failed");
+                if waited {
                     // Refused, so the mixer never ends it: it ends here.
                     self.waiters.ended(id);
                 }
             }
         }
-        if let Some(words) = words {
-            let id = mint_utterance();
-            self.waiters.wait_for(id, ended_tx);
-            waiting.push(id);
-            self.post_speech(id, earcon_words(words, trace), None, by);
-        }
-        EarconHeard {
-            ended: ended_rx,
-            waiting,
-            waiters: Arc::clone(&self.waiters),
-        }
+    }
+
+    /// What waits for events and their words to be heard, so far none: for a
+    /// thread that must not end before they are, and waits only once it has
+    /// nothing left to do.
+    #[must_use]
+    pub fn heard(&self) -> EarconHeard {
+        EarconHeard::new(Arc::clone(&self.waiters))
     }
 
     /// A handle for cancelling, pausing, and dropping stale speech.
@@ -569,19 +429,29 @@ impl SpeechManager {
     }
 }
 
-/// Mints a new utterance id, process-wide.
-fn mint_utterance() -> UtteranceId {
-    UtteranceId(NEXT_UTTERANCE.fetch_add(1, Ordering::Relaxed))
+/// The theme dialog's lane, the one way to play a sound that no line holds: a
+/// person trying out a sound is the GUI's own work, on its own thread, which no
+/// replay runs. Nothing holds one but the dialog's host.
+pub struct PreviewLane(Lane);
+
+impl std::fmt::Debug for PreviewLane {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("PreviewLane")
+    }
 }
 
-/// The utterance speaking an event's words, on `trace`.
-fn earcon_words(words: String, trace_id: TraceId) -> Utterance {
-    Utterance {
-        trace_id,
-        priority: SpeechPriority::Queued,
-        segments: vec![UtteranceSegment::text(words)],
-        source: None,
-        say_all: false,
+impl PreviewLane {
+    /// Plays `sound` at `gain` at once, as the dialog's preview.
+    ///
+    /// # Errors
+    ///
+    /// The lane is full.
+    pub fn preview(
+        &mut self,
+        sound: &verbatim_audio::Sound,
+        gain: f32,
+    ) -> Result<(), verbatim_audio::AudioError> {
+        self.0.play(sound, gain)
     }
 }
 

@@ -7,17 +7,14 @@ use std::time::Instant;
 use crossbeam_channel::Sender;
 use verbatim_audio::SourceControl;
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::{
-    KeySeq, SpeechMark, SpeechPriority, TraceId, Utterance, UtteranceEnding, UtteranceId,
-};
+use verbatim_model::{KeySeq, SpeechMark, SpeechPriority, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_recording::recorder::{Carrier, carrier};
 
 use super::control::{QueueEvent, Waiting};
 use super::synth::{Job, SynthCommand};
-use crate::driver::CancelToken;
+use crate::driver::{CancelToken, SpeechSequence};
 use crate::events::SpeechEvents;
 use crate::inbox::{QueueItem, SpeechInboxTaker};
-use crate::theme::ThemePresenter;
 
 /// The queue thread: owns the priority lanes and dispatches one job at a
 /// time to the synth thread.
@@ -26,7 +23,6 @@ pub(super) struct QueueThread {
     /// The speech source's cancel generation and pause.
     control: SourceControl,
     events: Arc<dyn SpeechEvents>,
-    theme: ThemePresenter,
     next_lane: VecDeque<Waiting>,
     queued_lane: VecDeque<Waiting>,
     /// The cancellation flag of the job the synth thread is working on.
@@ -52,13 +48,11 @@ impl QueueThread {
         synth_tx: Sender<SynthCommand>,
         control: SourceControl,
         events: Arc<dyn SpeechEvents>,
-        theme: ThemePresenter,
     ) -> Self {
         Self {
             synth_tx,
             control,
             events,
-            theme,
             next_lane: VecDeque::new(),
             queued_lane: VecDeque::new(),
             in_flight: None,
@@ -72,12 +66,14 @@ impl QueueThread {
     pub(super) fn run(mut self, taker: &mut dyn SpeechInboxTaker, by: Carrier<carrier::Speech>) {
         while let Some(QueueItem(event)) = taker.take() {
             match by.take(event) {
-                QueueEvent::Speak(id, utterance, key)
-                    if key.is_some_and(|key| key < self.cancelled_through) =>
+                QueueEvent::Speak(said)
+                    if said.key.is_some_and(|key| key < self.cancelled_through) =>
                 {
-                    self.fenced_off(id, &utterance);
+                    self.fenced_off(&said.sequence);
                 }
-                QueueEvent::Speak(id, utterance, _) => self.speak(id, &utterance),
+                QueueEvent::Speak(said) => {
+                    self.speak(said.utterance.priority, said.sequence);
+                }
                 QueueEvent::ApplySetting { id, value, change } => {
                     let _ = self
                         .synth_tx
@@ -139,8 +135,8 @@ impl QueueThread {
         }
     }
 
-    fn speak(&mut self, id: UtteranceId, utterance: &Utterance) {
-        let sequence = self.theme.flatten(utterance, id);
+    fn speak(&mut self, priority: SpeechPriority, sequence: SpeechSequence) {
+        let id = sequence.utterance;
         let text = sequence.text();
         self.events
             .utterance_queued(id, sequence.trace_id, &text, Instant::now());
@@ -148,7 +144,7 @@ impl QueueThread {
             log::io!(
                 Category::Speech,
                 utterance = %id,
-                priority = ?utterance.priority,
+                priority = ?priority,
                 "speaking {text:?}"
             );
         });
@@ -158,7 +154,7 @@ impl QueueThread {
             self.cancel_everything();
         }
         let waiting = Waiting { sequence };
-        match utterance.priority {
+        match priority {
             SpeechPriority::Interrupt => {
                 self.cancel_everything();
                 self.next_lane.push_back(waiting);
@@ -203,12 +199,11 @@ impl QueueThread {
         self.unpause();
     }
 
-    /// Reports waiting sequences cancelled.
     /// Ends an utterance an earlier key press caused that arrived after a
     /// later key press's cancel: announced as queued and at once as
     /// cancelled, unspoken, exactly as if it had come before the cancel.
-    fn fenced_off(&self, id: UtteranceId, utterance: &Utterance) {
-        let sequence = self.theme.flatten(utterance, id);
+    fn fenced_off(&self, sequence: &SpeechSequence) {
+        let id = sequence.utterance;
         log::under(SpanKind::Speech, sequence.trace_id, || {
             log::debug!(
                 Category::Speech,
@@ -225,6 +220,7 @@ impl QueueThread {
         self.report_marks_cancelled(id, sequence.trace_id, &sequence.speech_marks(), now);
     }
 
+    /// Reports waiting sequences cancelled.
     fn end_waiting(&self, waiting: impl IntoIterator<Item = Waiting>) {
         let now = Instant::now();
         for waiting in waiting {

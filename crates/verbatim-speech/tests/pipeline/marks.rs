@@ -15,8 +15,8 @@ use verbatim_speech::{
 };
 
 use crate::rig::{
-    FORMAT, Recorder, STEP_TIMEOUT, TestStore, capture_manager, control_manager_reporting, mixer,
-    queued, recv_started, theme_without_sounds, utterance,
+    FORMAT, Recorder, STEP_TIMEOUT, Speaks as _, TestStore, capture_manager,
+    control_manager_reporting, mixer, queued, recv_started, utterance,
 };
 
 /// An utterance of `text` between index marks `marks`, queued.
@@ -41,13 +41,13 @@ fn utterances_with_marks_cut_off_are_reported_with_their_marks() {
     let harness = control_manager_reporting(Some(cut_tx));
     let current = harness
         .manager
-        .speak(&harness.token, marked("current", [1, 2]));
+        .utter(&harness.token, marked("current", [1, 2]));
     assert_eq!(recv_started(&harness.started), "current");
     let waiting = harness
         .manager
-        .speak(&harness.token, marked("waiting", [3, 4]));
-    let _plain = harness.manager.speak(&harness.token, queued("plain"));
-    let urgent = harness.manager.speak(
+        .utter(&harness.token, marked("waiting", [3, 4]));
+    let _plain = harness.manager.utter(&harness.token, queued("plain"));
+    let urgent = harness.manager.utter(
         &harness.token,
         utterance("urgent", SpeechPriority::Interrupt),
     );
@@ -71,7 +71,7 @@ fn utterances_with_marks_cut_off_are_reported_with_their_marks() {
     // One with marks played to its end.
     let heard = harness
         .manager
-        .speak(&harness.token, marked("heard", [5, 6]));
+        .utter(&harness.token, marked("heard", [5, 6]));
     assert_eq!(recv_started(&harness.started), "heard");
     harness.finish.send(()).unwrap();
     let endings = harness.recorder.endings_through(heard);
@@ -100,7 +100,7 @@ fn an_utterance_with_marks_that_fails_is_reported_as_failed() {
     let harness = control_manager_reporting(Some(cut_tx));
     let failing = harness
         .manager
-        .speak(&harness.token, marked("fail", [1, 2]));
+        .utter(&harness.token, marked("fail", [1, 2]));
     assert_eq!(recv_started(&harness.started), "fail");
     assert_eq!(
         cut_rx
@@ -127,9 +127,9 @@ fn one_two_marked() -> Utterance {
 fn a_synth_that_cannot_place_marks_gets_the_sequence_split_and_marks_stay_exact() {
     let (manager, token, log, recorder) = capture_manager();
 
-    let id = manager.speak(&token, one_two_marked());
+    let id = manager.utter(&token, one_two_marked());
 
-    let marker = manager.speak(&token, queued("marker"));
+    let marker = manager.utter(&token, queued("marker"));
     assert_eq!(
         recorder.endings_before(marker),
         vec![(id, UtteranceEnding::Completed)]
@@ -222,14 +222,13 @@ fn a_synth_that_places_marks_gets_the_whole_sequence_in_one_call() {
         settings: Box::new(TestStore::default()),
         mixer: mixer(),
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
-        theme: theme_without_sounds(),
         inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
 
-    let id = manager.speak(&token, one_two_marked());
+    let id = manager.utter(&token, one_two_marked());
 
-    let marker = manager.speak(&token, queued("marker"));
+    let marker = manager.utter(&token, queued("marker"));
     assert_eq!(
         recorder.endings_before(marker),
         vec![(id, UtteranceEnding::Completed)]

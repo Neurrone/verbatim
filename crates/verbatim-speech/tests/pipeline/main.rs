@@ -42,8 +42,8 @@ use verbatim_speech::{
 };
 
 use rig::{
-    FORMAT, Recorder, STEP_TIMEOUT, TestStore, capture_manager, control_manager, mixer, queued,
-    recv_started, theme_without_sounds, utterance,
+    FORMAT, Recorder, STEP_TIMEOUT, Speaks as _, TestStore, capture_manager, control_manager,
+    mixer, queued, recv_started, utterance,
 };
 
 /// The trace of every utterance here: no test reads it.
@@ -53,14 +53,14 @@ const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::M
 fn next_lane_jumps_ahead_of_queued_and_each_completes_once_played() {
     let harness = control_manager();
 
-    let first = harness.manager.speak(&harness.token, queued("first"));
+    let first = harness.manager.utter(&harness.token, queued("first"));
     assert_eq!(recv_started(&harness.started), "first");
 
     // With "first" streaming, enqueue a queued then a next utterance.
     let second = harness
         .manager
-        .speak(&harness.token, queued("second-queued"));
-    let third = harness.manager.speak(
+        .utter(&harness.token, queued("second-queued"));
+    let third = harness.manager.utter(
         &harness.token,
         utterance("third-next", SpeechPriority::Next),
     );
@@ -86,15 +86,15 @@ fn next_lane_jumps_ahead_of_queued_and_each_completes_once_played() {
 fn interrupt_cancels_current_and_queued_each_exactly_once() {
     let harness = control_manager();
 
-    let current = harness.manager.speak(&harness.token, queued("current"));
+    let current = harness.manager.utter(&harness.token, queued("current"));
     assert_eq!(recv_started(&harness.started), "current");
 
     // Queue a victim, then interrupt: the interrupt cancels "current" and
     // drops "queued-victim" before speaking.
     let victim = harness
         .manager
-        .speak(&harness.token, queued("queued-victim"));
-    let urgent = harness.manager.speak(
+        .utter(&harness.token, queued("queued-victim"));
+    let urgent = harness.manager.utter(
         &harness.token,
         utterance("urgent", SpeechPriority::Interrupt),
     );
@@ -119,8 +119,8 @@ fn interrupt_cancels_current_and_queued_each_exactly_once() {
 #[test]
 fn what_runs_after_the_queued_follows_each_announced_queued() {
     let harness = control_manager();
-    let _ = harness.manager.speak(&harness.token, queued("one"));
-    let _ = harness.manager.speak(&harness.token, queued("two"));
+    let _ = harness.manager.utter(&harness.token, queued("one"));
+    let _ = harness.manager.utter(&harness.token, queued("two"));
     let recorder = Arc::clone(&harness.recorder);
     let (done_tx, done_rx) = unbounded();
     harness.manager.after_queued(
@@ -147,9 +147,9 @@ fn what_runs_after_the_queued_follows_each_announced_queued() {
 fn failed_synthesis_ends_the_utterance_as_failed_and_speech_carries_on() {
     let harness = control_manager();
 
-    let failing = harness.manager.speak(&harness.token, queued("fail"));
+    let failing = harness.manager.utter(&harness.token, queued("fail"));
     assert_eq!(recv_started(&harness.started), "fail");
-    let next = harness.manager.speak(&harness.token, queued("next"));
+    let next = harness.manager.utter(&harness.token, queued("next"));
     assert_eq!(recv_started(&harness.started), "next");
     harness.finish.send(()).unwrap();
 
@@ -169,7 +169,7 @@ fn failed_synthesis_ends_the_utterance_as_failed_and_speech_carries_on() {
 fn renders_tokens_through_capture_synth() {
     let (manager, token, log, recorder) = capture_manager();
 
-    let id = manager.speak(
+    let id = manager.utter(
         &token,
         Utterance {
             trace_id: TRACE,
@@ -183,7 +183,7 @@ fn renders_tokens_through_capture_synth() {
         },
     );
 
-    let marker = manager.speak(&token, queued("marker"));
+    let marker = manager.utter(&token, queued("marker"));
     assert_eq!(
         recorder.endings_before(marker),
         vec![(id, UtteranceEnding::Completed)]
@@ -292,12 +292,11 @@ fn a_spelled_capital_is_spoken_at_a_raised_pitch() {
         settings: Box::new(TestStore::default()),
         mixer: mixer(),
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
-        theme: theme_without_sounds(),
         inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
 
-    let spelled = manager.speak(
+    let spelled = manager.utter(
         &token,
         Utterance {
             segments: vec![
@@ -308,8 +307,8 @@ fn a_spelled_capital_is_spoken_at_a_raised_pitch() {
             ..queued("unused")
         },
     );
-    let after = manager.speak(&token, queued("after"));
-    let marker = manager.speak(&token, queued("marker"));
+    let after = manager.utter(&token, queued("after"));
+    let marker = manager.utter(&token, queued("marker"));
     assert_eq!(
         recorder.endings_before(marker),
         vec![

@@ -1,10 +1,11 @@
 //! What each effect Core's reducer gives does: the one body, which the live
 //! shell and the replay both run over their [`Outside`].
 
-use verbatim_core_rewrite::{Effect, Input, ToChild};
-use verbatim_model::TraceId;
+use verbatim_core_rewrite::{Effect, Input, Leaving, ToChild};
+use verbatim_model::{Earcon, TraceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
+use verbatim_speech::Event;
 use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
 use verbatim_windows_calls::json::Body;
 
@@ -47,6 +48,30 @@ pub(crate) fn write<O: Outside>(
             }
         }
         Err(error) => outside.defect(Defect::Unencodable(generation, error.to_string())),
+    }
+}
+
+/// Reports `earcon` on `trace` as the theme does, by its sound, its words or
+/// neither: the one way Core's shell plays a sound outside an utterance.
+pub fn report<O: Outside>(outside: &mut O, earcon: Earcon, trace: TraceId, by: &impl Hands) {
+    let Event { sound, words } = outside.renderer().event(earcon, trace, by);
+    if let Some(sound) = sound {
+        outside.play(sound);
+    }
+    if let Some(words) = words {
+        outside.say(words, None, by);
+    }
+}
+
+/// What Core reports as it leaves, as `asked`, once its loop is over: that it
+/// exits, unless another Core takes its place.
+pub fn farewell<O: Outside>(outside: &mut O, asked: ExitAsked, by: &impl Hands) {
+    match asked.leaving {
+        Leaving::Quit => report(outside, Earcon::Exit, asked.trace, by),
+        Leaving::Replaced => verbatim_log::info!(
+            verbatim_log::Category::Processes,
+            "Core is replaced, and plays no exit sound"
+        ),
     }
 }
 
@@ -102,13 +127,16 @@ fn applied<O: Outside>(
         Effect::AbandonWork(_) => {}
         // Stamped by the step's own time, so that no clock is read for it.
         Effect::Say(id, key, speech, unsaid) => {
-            outside.say(id, key, speech, unsaid.said(now), by);
+            let path = unsaid.said(now);
+            let said = (key, path.cause().trace());
+            let segments = speech.segments().to_vec();
+            let handed = outside.renderer().say(id, segments, said);
+            outside.say(handed, Some(path), by);
         }
         Effect::StopAllSpeech => outside.stop_speech(by),
         Effect::DropStaleSpeech(ids) => outside.drop_speech(ids, by),
         Effect::Play(earcon, trace) => {
-            Act::Sound { earcon, trace }.told(by);
-            outside.play(earcon, trace, by);
+            report(outside, earcon, trace, by);
         }
         Effect::Answer(answer) => answer.give(),
         Effect::AnswerAfterSpeech(answer) => outside.after_speech(answer, by),

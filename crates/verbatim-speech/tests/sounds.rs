@@ -33,8 +33,9 @@ use verbatim_model::{
 };
 use verbatim_recording::files::Disk;
 use verbatim_speech::{
-    ActiveTheme, SettingId, SettingValue, SpeakToken, SpeechEvents, SpeechItem, SpeechManager,
-    SpeechManagerConfig, SpeechSettingsStore, SynthDriver, SynthId, SynthRegistry,
+    ActiveTheme, EarconHeard, Renderer, SettingId, SettingValue, SpeakToken, SpeechEvents,
+    SpeechItem, SpeechManager, SpeechManagerConfig, SpeechSettingsStore, SynthDriver, SynthId,
+    SynthRegistry,
 };
 use verbatim_synth_capture::{CaptureLog, CaptureSynth};
 use verbatim_test_temp::TempFolder;
@@ -162,6 +163,8 @@ impl SpeechSettingsStore for NoSettings {
 
 struct Harness {
     manager: SpeechManager,
+    /// Of the built-in default theme with no sound files found.
+    renderer: Renderer,
     token: SpeakToken,
     log: CaptureLog,
     recorder: Arc<Recorder>,
@@ -192,16 +195,38 @@ fn harness() -> Harness {
         settings: Box::new(NoSettings),
         mixer,
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
-        theme: ActiveTheme::new(Theme::builtin_default(), |_| None, ThemeOptions::default()),
         inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
+    let theme = ActiveTheme::new(Theme::builtin_default(), |_| None, ThemeOptions::default());
     Harness {
         manager,
+        renderer: Renderer::new(theme, None),
         token,
         log,
         recorder,
         tap,
+    }
+}
+
+impl Harness {
+    fn say(&mut self, utterance: Utterance) -> UtteranceId {
+        let handed = self.renderer.speak(utterance, None);
+        self.manager.speak(&self.token, handed)
+    }
+
+    /// `earcon` as the renderer reports it, to wait on.
+    fn play_heard(&mut self, earcon: Earcon) -> EarconHeard {
+        let event = self.renderer.event(earcon, TRACE, &by());
+        let mut heard = self.manager.heard();
+        if let Some(sound) = event.sound {
+            self.manager.play(&mut self.token, sound, Some(&mut heard));
+        }
+        if let Some(words) = event.words {
+            self.manager
+                .say(&self.token, words, Some(&mut heard), &by());
+        }
+        heard
     }
 }
 
@@ -218,7 +243,7 @@ fn plain(text: &str) -> Utterance {
 #[test]
 fn a_sound_plays_at_its_place_between_the_words_and_the_synth_never_sees_it() {
     // A theme that reports a spelling error by the loud sound alone.
-    let harness = harness();
+    let mut harness = harness();
     let (folder, wav) = loud_wav("spelling");
     let mut theme = Theme::new("sounded", "Sounded");
     theme.indications.insert(
@@ -229,26 +254,23 @@ fn a_sound_plays_at_its_place_between_the_words_and_the_synth_never_sees_it() {
             ..IndicationSetting::default()
         },
     );
-    harness.manager.themes().set(ActiveTheme::new(
+    harness.renderer.switch(ActiveTheme::new(
         theme,
         |_| Sound::from_wav_file(&mut Disk, &wav).transpose(),
         ThemeOptions::default(),
     ));
     drop(folder);
-    let id = harness.manager.speak(
-        &harness.token,
-        Utterance {
-            trace_id: TRACE,
-            priority: SpeechPriority::Queued,
-            segments: vec![
-                UtteranceSegment::text("the"),
-                UtteranceSegment::new(SegmentContent::Format(TextFormat::SpellingError)),
-                UtteranceSegment::text("wrold"),
-            ],
-            source: None,
-            say_all: false,
-        },
-    );
+    let id = harness.say(Utterance {
+        trace_id: TRACE,
+        priority: SpeechPriority::Queued,
+        segments: vec![
+            UtteranceSegment::text("the"),
+            UtteranceSegment::new(SegmentContent::Format(TextFormat::SpellingError)),
+            UtteranceSegment::text("wrold"),
+        ],
+        source: None,
+        say_all: false,
+    });
 
     // The utterance ends once its own audio has played, and the sound,
     // which may play on past that, plays whole.
@@ -296,7 +318,7 @@ fn a_sound_plays_at_its_place_between_the_words_and_the_synth_never_sees_it() {
 
     // A later utterance is heard to its end, so anything the first left
     // playing, such as the sound placed a second time, has played by then.
-    let after = harness.manager.speak(&harness.token, plain("after"));
+    let after = harness.say(plain("after"));
     assert_eq!(
         harness.recorder.endings_through(after),
         [
@@ -342,9 +364,10 @@ fn an_event_without_a_sound_to_play_is_spoken_instead() {
     // The harness's theme is the default theme with no sound files found,
     // so browse mode, a sound in the default theme, is spoken.
     let mut harness = harness();
-    harness
-        .manager
-        .play_earcon(&mut harness.token, Earcon::BrowseMode, TRACE, &by());
+    let event = harness.renderer.event(Earcon::BrowseMode, TRACE, &by());
+    assert_eq!(event.sound, None);
+    let words = event.words.expect("it is spoken");
+    harness.manager.say(&harness.token, words, None, &by());
     let endings = harness
         .recorder
         .endings
@@ -383,15 +406,14 @@ fn loud_wav(name: &str) -> (TempFolder, std::path::PathBuf) {
 fn waiting_for_an_event_returns_once_its_sound_has_played_to_its_end() {
     let mut harness = harness();
     let (folder, wav) = loud_wav("exit");
-    harness.manager.themes().set(ActiveTheme::new(
+    harness.renderer.switch(ActiveTheme::new(
         Theme::builtin_default(),
         |_| Sound::from_wav_file(&mut Disk, &wav).transpose(),
         ThemeOptions::default(),
     ));
     assert!(
         harness
-            .manager
-            .play_earcon_heard(&mut harness.token, Earcon::Exit, TRACE, &by())
+            .play_heard(Earcon::Exit)
             .wait_until(Instant::now() + STEP_TIMEOUT),
         "the exit sound is heard within the bound"
     );
@@ -419,8 +441,7 @@ fn waiting_for_an_event_without_a_sound_returns_once_its_words_are_heard() {
     let mut harness = harness();
     assert!(
         harness
-            .manager
-            .play_earcon_heard(&mut harness.token, Earcon::Exit, TRACE, &by())
+            .play_heard(Earcon::Exit)
             .wait_until(Instant::now() + STEP_TIMEOUT)
     );
     let endings: Vec<UtteranceEnding> = harness

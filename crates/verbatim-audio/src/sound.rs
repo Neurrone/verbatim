@@ -8,13 +8,16 @@
 use std::f64::consts::TAU;
 use std::fmt;
 use std::io::Read;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU16, NonZeroU32, NonZeroU64};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+use verbatim_recording::recorder::hash_of;
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::FilesApi;
+use verbatim_windows_calls::blob::Hash;
 
 use crate::convert::Converter;
 use crate::numbers::{self, count_u64};
@@ -39,9 +42,29 @@ const TONE_FREQUENCIES: std::ops::RangeInclusive<u32> = 20..=20_000;
 /// The longest tone accepted, in milliseconds.
 const MAX_TONE_MS: u32 = 5_000;
 
+/// Which sound a [`Sound`] is, the same in every run of Verbatim: what a
+/// recording holds of a sound that was played, and what the replay's is
+/// compared by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoundId {
+    /// The file with these bytes.
+    File(Hash),
+    /// These samples, given as such.
+    Samples(Hash),
+    /// A generated tone.
+    Tone {
+        /// Its frequency, in hertz.
+        frequency_hz: u32,
+        /// How long it lasts, in milliseconds.
+        duration_ms: u32,
+    },
+}
+
 /// A sound, decoded to 16-bit PCM. Shared as `Arc<Sound>`: the speech
 /// pipeline and the theme hold the same decoded sound.
 pub struct Sound {
+    id: SoundId,
     format: PcmFormat,
     samples: Arc<[i16]>,
     /// The sound converted to the last device format it was played in.
@@ -61,6 +84,12 @@ impl Sound {
     ///
     /// Returns [`AudioError::Stream`] for a sound longer than a minute.
     pub fn from_pcm(format: PcmFormat, samples: Vec<i16>) -> Result<Self, AudioError> {
+        let bytes: Vec<u8> = samples.iter().flat_map(|each| each.to_le_bytes()).collect();
+        Self::of(SoundId::Samples(hash_of(&bytes)), format, samples)
+    }
+
+    /// The sound `id`, of these samples, at most a minute long.
+    fn of(id: SoundId, format: PcmFormat, samples: Vec<i16>) -> Result<Self, AudioError> {
         let limit = u64::from(format.sample_rate.get())
             .saturating_mul(u64::from(format.channels.get()))
             .saturating_mul(u64::from(MAX_SECONDS));
@@ -70,10 +99,32 @@ impl Sound {
             )));
         }
         Ok(Self {
+            id,
             format,
             samples: samples.into(),
             converted: Mutex::new(None),
         })
+    }
+
+    /// The sound `id` with nothing to play: what a replay, which plays
+    /// nothing, holds in place of a sound that a saved state names.
+    #[must_use]
+    pub fn silent(id: SoundId) -> Self {
+        Self {
+            id,
+            format: PcmFormat {
+                sample_rate: NonZeroU32::MIN,
+                channels: NonZeroU16::MIN,
+            },
+            samples: Arc::default(),
+            converted: Mutex::new(None),
+        }
+    }
+
+    /// Which sound it is.
+    #[must_use]
+    pub const fn id(&self) -> SoundId {
+        self.id
     }
 
     /// Decodes a WAV file's contents: PCM at 8, 16, 24, or 32 bits, or
@@ -142,7 +193,9 @@ impl Sound {
             return Ok(None);
         }
         let bytes = read.read().map_err(|error| unread(&error))?;
-        Self::from_wav(std::io::Cursor::new(bytes)).map(Some)
+        let id = SoundId::File(hash_of(&bytes));
+        let sound = Self::from_wav(std::io::Cursor::new(bytes))?;
+        Ok(Some(Self { id, ..sound }))
     }
 
     /// A sine tone at `frequency_hz` lasting `duration_ms`, fading in and
@@ -172,7 +225,11 @@ impl Sound {
                 numbers::float_to_i16((value * f64::from(i16::MAX)).round())
             })
             .collect();
-        Self::from_pcm(PcmFormat::parse(TONE_RATE, 1)?, samples)
+        let id = SoundId::Tone {
+            frequency_hz,
+            duration_ms,
+        };
+        Self::of(id, PcmFormat::parse(TONE_RATE, 1)?, samples)
     }
 
     /// The sound's own format.

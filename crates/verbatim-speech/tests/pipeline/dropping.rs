@@ -5,7 +5,7 @@ use verbatim_recording::recorder::testing::by;
 
 use verbatim_model::{CallerUtteranceId, KeySeq, UtteranceEnding, UtteranceId};
 
-use crate::rig::{STEP_TIMEOUT, control_manager, queued, recv_started, said};
+use crate::rig::{STEP_TIMEOUT, Speaks as _, control_manager, queued, recv_started, said};
 use crate::{TRACE, play_to_the_end};
 
 /// A cancel wakes a driver waiting for its synthesizer, which has pushed no
@@ -14,7 +14,7 @@ use crate::{TRACE, play_to_the_end};
 #[test]
 fn a_cancel_wakes_a_driver_waiting_for_its_synthesizer() {
     let harness = control_manager();
-    let waiting = harness.manager.speak(&harness.token, queued("wait"));
+    let waiting = harness.manager.utter(&harness.token, queued("wait"));
     assert_eq!(recv_started(&harness.started), "wait");
 
     harness.manager.control().cancel(&by());
@@ -48,14 +48,14 @@ fn speech_an_earlier_key_caused_is_dropped_after_a_later_keys_cancel() {
     let earlier =
         harness
             .manager
-            .speak_for_key(&harness.token, queued("key one"), Some(KeySeq::new(1)));
+            .utter_for_key(&harness.token, queued("key one"), Some(KeySeq::new(1)));
     let later =
         harness
             .manager
-            .speak_for_key(&harness.token, queued("key two"), Some(KeySeq::new(2)));
+            .utter_for_key(&harness.token, queued("key two"), Some(KeySeq::new(2)));
     let unkeyed = harness
         .manager
-        .speak_for_key(&harness.token, queued("a focus"), None);
+        .utter_for_key(&harness.token, queued("a focus"), None);
     assert_eq!(recv_started(&harness.started), "key two");
     harness.finish.send(()).unwrap();
     assert_eq!(recv_started(&harness.started), "a focus");
@@ -82,7 +82,7 @@ fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
     let playing = CallerUtteranceId::FIRST;
     let (stale, kept) = (playing.next(), playing.next().next());
     let key = KeySeq::new(1);
-    harness.manager.say_as(
+    harness.manager.utter_as(
         &harness.token,
         playing,
         said("playing"),
@@ -92,10 +92,10 @@ fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
     assert_eq!(recv_started(&harness.started), "playing");
     harness
         .manager
-        .say_as(&harness.token, stale, said("stale"), (key, TRACE), &by());
+        .utter_as(&harness.token, stale, said("stale"), (key, TRACE), &by());
     harness
         .manager
-        .say_as(&harness.token, kept, said("kept"), (key, TRACE), &by());
+        .utter_as(&harness.token, kept, said("kept"), (key, TRACE), &by());
 
     harness
         .manager
@@ -110,7 +110,7 @@ fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
         .control()
         .drop_utterances(vec![kept.id()], &by());
 
-    let own = harness.manager.speak(&harness.token, queued("own"));
+    let own = harness.manager.utter(&harness.token, queued("own"));
     assert_eq!(
         own.caller(),
         None,
@@ -135,12 +135,12 @@ fn named_stale_utterances_are_dropped_where_the_queue_holds_them() {
 #[test]
 fn a_pause_holds_speech_until_resumed_and_new_speech_cancels_it() {
     let mut harness = control_manager();
-    let held = harness.manager.speak(&harness.token, queued("held"));
+    let held = harness.manager.utter(&harness.token, queued("held"));
     assert_eq!(recv_started(&harness.started), "held");
     // Queued behind it before the pause, so its synthesis starting shows
     // the synth thread has finished with "held"; it fails at once, so the
     // queue thread, which waits for a synthesis in progress, is free again.
-    let after = harness.manager.speak(&harness.token, queued("fail"));
+    let after = harness.manager.utter(&harness.token, queued("fail"));
     assert!(
         harness.manager.control().toggle_pause(),
         "the queue took the toggle"
@@ -193,13 +193,13 @@ fn a_pause_holds_speech_until_resumed_and_new_speech_cancels_it() {
         [failed, (held, UtteranceEnding::Completed)]
     );
 
-    let paused = harness.manager.speak(&harness.token, queued("paused"));
+    let paused = harness.manager.utter(&harness.token, queued("paused"));
     assert_eq!(recv_started(&harness.started), "paused");
     assert!(
         harness.manager.control().toggle_pause(),
         "the queue took the toggle"
     );
-    let next = harness.manager.speak(&harness.token, queued("next"));
+    let next = harness.manager.utter(&harness.token, queued("next"));
     assert_eq!(recv_started(&harness.started), "next");
     harness.finish.send(()).unwrap();
     assert_eq!(

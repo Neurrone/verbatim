@@ -1,12 +1,13 @@
 //! What Core's thread has done outside its own thread that no other line of
-//! its log holds: a launch asked, a child's process ended, a sound played and
-//! the view the keyboard hook has. Each is written as a hand-off, in a `send` line of the
+//! its log holds: a launch asked, a child's process ended and
+//! the view the keyboard hook has. An event reported is written alike by the
+//! renderer that decides its sound (`verbatim_speech::Renderer::event`). Each is written as a hand-off, in a `send` line of the
 //! turn that does it, just before it is done, so that the replay holds the one
 //! its own Core makes against it: one that differs, is extra or is missing is
 //! listed. No thread takes one, so no `take` names its line.
 
 use verbatim_core_rewrite::ChildKind;
-use verbatim_model::{Earcon, HookForeground, TraceId};
+use verbatim_model::HookForeground;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_windows_calls::api::route::Route;
@@ -31,13 +32,6 @@ pub enum Act {
         /// Why it is ended.
         why: EndWhy,
     },
-    /// A sound is played.
-    Sound {
-        /// Which.
-        earcon: Earcon,
-        /// The trace it is of.
-        trace: TraceId,
-    },
     /// The keyboard hook is given this view, another than it had.
     HookView(Option<HookForeground>),
 }
@@ -47,7 +41,6 @@ impl HandOff for Act {
         match self {
             Self::Launch { .. } => Route::CoreToLauncher,
             Self::EndChild { .. } => Route::CoreEndsChild,
-            Self::Sound { .. } => Route::CoreSound,
             Self::HookView(_) => Route::CoreToHook,
         }
     }

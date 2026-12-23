@@ -164,7 +164,7 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
     let watched = (Watched::unwatched().0, Fault::None, Dumps::untraced());
     CoreShell::start(
         launcher,
-        ignored,
+        (ignored, verbatim_speech::Renderer::builtin()),
         Hung(hung),
         control,
         watched,

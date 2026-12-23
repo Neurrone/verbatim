@@ -86,17 +86,12 @@ pub fn next_reader(guardian: &mut Guardian, image: &str) -> ProcessHandle {
 }
 
 /// Copies the guardian, Core, its readers and the recording process to `names`'s own
-/// folder, beside `settings`, the settings they read there, and the sounds: the
-/// guardian's copy. No synthesizer's host is among them, so the capture synthesizer
-/// speaks.
+/// folder, beside `settings`, the settings they read there: the guardian's copy. No
+/// synthesizer's host is among them, so the capture synthesizer speaks, and no
+/// sound, so each is spoken by its words.
 pub fn copied(names: &Names, settings: &str) -> PathBuf {
     let copies = names.copies();
-    let sounds = copies.join("sounds");
-    std::fs::create_dir_all(&sounds).expect("a folder for the copies");
-    for sound in std::fs::read_dir(core().with_file_name("sounds")).expect("the sounds") {
-        let sound = sound.expect("a sound");
-        std::fs::copy(sound.path(), sounds.join(sound.file_name())).expect("a sound is copied");
-    }
+    std::fs::create_dir_all(&copies).expect("a folder for the copies");
     let copy = |from: PathBuf| {
         let to = copies.join(from.file_name().expect("a file's name"));
         std::fs::copy(from, &to).expect("a program is copied");

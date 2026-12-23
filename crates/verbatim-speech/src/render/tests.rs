@@ -1,0 +1,149 @@
+//! What a renderer hands on, and one read from a folder and read back.
+
+use std::fs;
+use std::num::{NonZeroU32, NonZeroU64};
+use std::path::Path;
+
+use verbatim_audio::SoundId;
+use verbatim_config::{Presentation, SoundSource, Theme};
+use verbatim_model::{Message, Origin, Role, SegmentContent, TextFormat};
+use verbatim_recording::files::Disk;
+use verbatim_recording::recorder::testing::by;
+use verbatim_test_temp::TempFolder;
+
+use super::*;
+use crate::CoreCommand;
+
+const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
+
+/// A folder of the test's own, with `strings` for German, and the theme
+/// "marked" that reports a spelling error by its own sound alone.
+fn folder(name: &str, strings: &str) -> TempFolder {
+    let folder = TempFolder::new(&format!("speech-render-{name}"));
+    let german = folder.join(LOCALE_DIR).join("de");
+    fs::create_dir_all(&german).expect("the test's folder is made");
+    fs::write(german.join("verbatim.ftl"), strings).expect("the strings are written");
+    let mut theme = Theme::new("marked", "Marked");
+    theme
+        .indications
+        .entry(Indication::SpellingError)
+        .or_insert_with(|| {
+            let mut setting = Indication::SpellingError.default_setting();
+            setting.report = Presentation::Sound;
+            setting.sound = Some(SoundSource::File("ding.wav".to_owned()));
+            setting
+        });
+    themes::save_theme(&folder.join(ConfigStore::THEMES_DIR), &theme).expect("saves");
+    folder
+}
+
+/// A WAV file with one sample of `value` at `path`.
+fn wav(path: &Path, value: i16) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 8_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).expect("create the WAV");
+    writer.write_sample(value).expect("write a sample");
+    writer.finalize().expect("finish the WAV");
+}
+
+fn settings() -> Settings {
+    let mut settings = Settings {
+        locale: Some("de".to_owned()),
+        ..Settings::default()
+    };
+    settings.theme.id = "marked".to_owned();
+    settings
+}
+
+/// The text and the line of an utterance of a message, a role and a spelling
+/// error, as `renderer` hands it on.
+fn said(renderer: &Renderer) -> (String, serde_json::Value) {
+    let segments = vec![
+        UtteranceSegment::new(SegmentContent::Message(Message::NoCaret)),
+        UtteranceSegment::new(SegmentContent::Role(Role::List)),
+        UtteranceSegment::new(SegmentContent::Format(TextFormat::SpellingError)),
+    ];
+    let handed = renderer.say(CallerUtteranceId::FIRST, segments, (KeySeq::new(3), TRACE));
+    let text = handed.sequence.text();
+    let line = CoreCommand::speak(handed).content().expect("plain data");
+    (text, line)
+}
+
+/// The words of the locale folder's language, with English for the message it
+/// lacks, and the theme's own sound, are what the renderer hands on, and its
+/// line names the sound by its file's bytes.
+#[test]
+fn a_renderer_speaks_the_folders_language_and_theme() {
+    let folder = folder("reads", "message-no-caret = Keine Einfügemarke\n");
+    let file = folder
+        .join(ConfigStore::THEMES_DIR)
+        .join("marked")
+        .join("ding.wav");
+    wav(&file, 7);
+    let renderer = Renderer::read(&mut Disk, &folder, &settings());
+    let (text, line) = said(&renderer);
+    assert_eq!(text, "Keine Einfügemarke list sound: spelling-error");
+    let bytes = fs::read(&file).expect("the sound");
+    let id = SoundId::File(verbatim_recording::recorder::hash_of(&bytes));
+    assert_eq!(
+        line.pointer("/Speak/sequence/items/1/Sound"),
+        Some(&serde_json::json!({
+            "indication": "spelling-error", "sound": id, "gain": 1.0
+        }))
+    );
+    assert_eq!(
+        line.pointer("/Speak/utterance/segments/1/content"),
+        Some(&serde_json::json!({"Role": "List"}))
+    );
+}
+
+/// A locale that is no tag, one whose folder is missing and a theme that is
+/// not installed leave English and the built-in theme, whose missing sounds are
+/// spoken.
+#[test]
+fn what_cannot_be_read_leaves_english_and_the_default_theme() {
+    let empty = TempFolder::new("speech-render-empty");
+    for locale in ["not a tag", "de"] {
+        let mut settings = settings();
+        settings.locale = Some(locale.to_owned());
+        let mut renderer = Renderer::read(&mut Disk, &empty, &settings);
+        assert_eq!(renderer.language(), None, "{locale}");
+        assert!(renderer.theme().theme().is_builtin());
+        let start = renderer.event(Earcon::Start, TRACE, &by());
+        assert_eq!(start.sound, None);
+        let words = start.words.expect("it is spoken");
+        assert_eq!(words.sequence.text(), "Verbatim started");
+        assert_eq!(words.id(), UtteranceId::PIPELINE_FIRST);
+    }
+}
+
+/// A renderer read back from its saved form hands on what the first would, in
+/// the same language, of the same sounds and with the next number.
+#[test]
+fn a_renderer_read_back_renders_alike() {
+    let folder = folder("saved", "message-no-caret = Keine Einfügemarke\n");
+    fs::create_dir(folder.join(ConfigStore::SOUNDS_DIR)).expect("the shared sounds");
+    for (at, name) in ["ding.wav", "start.wav", "exit.wav"].iter().enumerate() {
+        let value = i16::try_from(at).expect("few");
+        wav(&folder.join(ConfigStore::SOUNDS_DIR).join(name), value);
+    }
+    let mut renderer = Renderer::read(&mut Disk, &folder, &settings());
+    let started = renderer.event(Earcon::Start, TRACE, &by());
+    assert!(started.sound.is_some() && started.words.is_none());
+
+    let saved = serde_json::to_string(&renderer).expect("plain data");
+    let mut back: Renderer = serde_json::from_str(&saved).expect("reads back");
+    assert_eq!(said(&back), said(&renderer));
+    // Its sound, by which file it is, the default theme's missing one's words, and
+    // a tone.
+    for earcon in [Earcon::Exit, Earcon::Error, Earcon::Progress(40)] {
+        assert_eq!(
+            back.event(earcon, TRACE, &by()),
+            renderer.event(earcon, TRACE, &by())
+        );
+    }
+}

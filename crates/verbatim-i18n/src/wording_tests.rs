@@ -10,7 +10,7 @@ use crate::messages::{
     theme_preview_samples,
 };
 use crate::{
-    earcon_text, format_text, message_text, phrase_text, presentation_name, state_name,
+    earcon_text, format_text, loader, message_text, phrase_text, presentation_name, state_name,
     theme_default_description, theme_default_name, theme_problem_text, typing_echo_name,
 };
 
@@ -122,42 +122,51 @@ fn each_navigation_and_review_message_is_worded() {
         (Message::ReportNewOutputOn, "report new output on"),
     ];
     for (message, text) in cases {
-        assert_eq!(message_text(message), text, "{message:?}");
+        assert_eq!(message_text(loader(), message), text, "{message:?}");
     }
 }
 
 #[test]
 fn a_count_of_one_is_singular() {
     assert_eq!(
-        phrase_text(&Phrase::TableCounts {
-            rows: 0,
-            columns: 1
-        }),
+        phrase_text(
+            loader(),
+            &Phrase::TableCounts {
+                rows: 0,
+                columns: 1
+            }
+        ),
         "with 1 column"
     );
     assert_eq!(
-        phrase_text(&Phrase::SkippedAboutLines(1)),
+        phrase_text(loader(), &Phrase::SkippedAboutLines(1)),
         "skipped about 1 line"
     );
     assert_eq!(
-        phrase_text(&Phrase::SpeakTypedWords(TypingEcho::Always)),
+        phrase_text(loader(), &Phrase::SpeakTypedWords(TypingEcho::Always)),
         "speak typed words always"
     );
 }
 
 #[test]
 fn each_typing_echo_presentation_and_hidden_state_is_worded() {
-    assert_eq!(typing_echo_name(TypingEcho::Off), "off");
+    assert_eq!(typing_echo_name(loader(), TypingEcho::Off), "off");
     assert_eq!(
-        typing_echo_name(TypingEcho::EditControls),
+        typing_echo_name(loader(), TypingEcho::EditControls),
         "only in edit controls"
     );
-    assert_eq!(typing_echo_name(TypingEcho::Always), "always");
+    assert_eq!(typing_echo_name(loader(), TypingEcho::Always), "always");
     assert_eq!(presentation_name(Presentation::Off), "off");
     assert_eq!(presentation_name(Presentation::Speech), "speech");
     assert_eq!(presentation_name(Presentation::Sound), "sound");
-    assert_eq!(state_name(State::Offscreen).as_deref(), Some("off screen"));
-    assert_eq!(state_name(State::Invisible).as_deref(), Some("invisible"));
+    assert_eq!(
+        state_name(loader(), State::Offscreen).as_deref(),
+        Some("off screen")
+    );
+    assert_eq!(
+        state_name(loader(), State::Invisible).as_deref(),
+        Some("invisible")
+    );
 }
 
 #[test]
@@ -171,7 +180,7 @@ fn each_format_and_sound_is_worded() {
         (TextFormat::NotUnderline, "not underlined"),
     ];
     for (format, text) in formats {
-        assert_eq!(format_text(&format), text, "{format:?}");
+        assert_eq!(format_text(loader(), &format), text, "{format:?}");
     }
     let earcons = [
         (Earcon::AppNotResponding, "not responding"),
@@ -182,7 +191,7 @@ fn each_format_and_sound_is_worded() {
         (Earcon::SuggestionsClosed, "suggestions closed"),
     ];
     for (earcon, text) in earcons {
-        assert_eq!(earcon_text(earcon), text, "{earcon:?}");
+        assert_eq!(earcon_text(loader(), earcon), text, "{earcon:?}");
     }
 }
 

@@ -44,6 +44,7 @@ pub mod hosting;
 mod inbox;
 mod manager;
 mod registry;
+mod render;
 mod settings;
 pub mod ssml;
 mod theme;
@@ -57,13 +58,15 @@ pub use events::SpeechEvents;
 pub use host::{SettingsHost, SpeechSettingsStore};
 pub use inbox::{QueueItem, SpeechInbox, SpeechInboxTaker, channel_inbox};
 pub use manager::{
-    CoreCommand, EarconHeard, SpeakToken, SpeechControl, SpeechManager, SpeechManagerConfig,
+    CoreCommand, EarconHeard, PreviewLane, SpeakToken, SpeechControl, SpeechManager,
+    SpeechManagerConfig,
 };
 pub use registry::{SynthFactory, SynthRegistry};
+pub use render::{Event, EventSound, Handed, Renderer};
 pub use settings::{
     Setting, SettingDescriptor, SettingId, SettingLabel, SettingValue, SynthChoice, SynthId,
 };
-pub use theme::{ActiveTheme, ThemeHandle, ThemePresenter};
+pub use theme::ActiveTheme;
 
 /// Takes the outcome of [`SpeechSettingsHost::switch_synthesizer`]: a
 /// responder, so that a path that drops the request still answers it, as

@@ -10,7 +10,7 @@ use verbatim_speech::{
 };
 use verbatim_synth_capture::{CaptureLog, CaptureSynth};
 
-use crate::rig::{Recorder, TestStore, answer, answers, mixer, queued, theme_without_sounds};
+use crate::rig::{Recorder, Speaks as _, TestStore, answer, answers, mixer, queued};
 
 #[test]
 fn settings_host_get_set_commit_revert() {
@@ -177,7 +177,6 @@ fn values_a_driver_changes_by_itself_reach_the_mirror_and_are_saved() {
         settings: Box::new(store.clone()),
         mixer: mixer(),
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
-        theme: theme_without_sounds(),
         inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
@@ -185,10 +184,10 @@ fn values_a_driver_changes_by_itself_reach_the_mirror_and_are_saved() {
     let rate = SettingId::new("rate");
     assert_eq!(host.setting(&rate), Some(SettingValue::Number(50)));
 
-    let restart = manager.speak(&token, queued("restart"));
+    let restart = manager.utter(&token, queued("restart"));
     // The synth thread speaks the marker only once it has finished with
     // "restart", the mirror's write included.
-    let marker = manager.speak(&token, queued("marker"));
+    let marker = manager.utter(&token, queued("marker"));
     assert_eq!(
         recorder.endings_before(marker),
         [(restart, UtteranceEnding::Completed)]
@@ -222,7 +221,6 @@ fn settings_manager(
         settings: Box::new(store.clone()),
         mixer: mixer(),
         events: Arc::new(Recorder::default()),
-        theme: theme_without_sounds(),
         inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .map(|(manager, _token, _sounds)| manager)

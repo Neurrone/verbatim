@@ -43,9 +43,6 @@ pub enum Route {
     CoreToHook,
     /// What Core, the hook and the audio pass give the speech queue.
     ToSpeech,
-    /// The words a sound's theme gives it, which speech numbers itself and
-    /// gives its own queue on the thread that plays the sound.
-    SoundWords,
     /// A sound Core plays, which no line takes.
     CoreSound,
     /// A reader's root's message to its worker of this number.
@@ -79,7 +76,6 @@ impl Route {
             | Self::HookToCore
             | Self::CoreInbox
             | Self::SpeechToCore
-            | Self::SoundWords
             | Self::UnstartedWorker
             | Self::ReaderRecording => true,
             Self::CoreToReader

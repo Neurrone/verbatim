@@ -5,16 +5,15 @@
 
 use verbatim_core_rewrite::settings::Stack;
 use verbatim_core_rewrite::{
-    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, Speech,
-    Started, ToChild,
+    ChildKind, Decision, DumpAnswer, IdleAnswer, Idleness, LaunchTicket, Path, Reply, Started,
+    ToChild,
 };
 use verbatim_input::RaisedGesture;
-use verbatim_model::{
-    CallerUtteranceId, Earcon, HookForeground, KeySeq, Pid, TraceId, UtteranceId,
-};
+use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::recording::{FromGuardian, ToGuardian};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_speech::{EventSound, Handed, Renderer};
 use verbatim_windows_calls::api::{
     Hands, Injected, MenuAt, MenuPosted, Sends, ShellApi, Signalled, TestFault, Witnessed,
 };
@@ -167,15 +166,12 @@ pub trait Outside {
     /// Ends the process of the child of `generation`, for `why`.
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy);
 
-    /// Hands speech an utterance, with the `path` it took to be said.
-    fn say(
-        &mut self,
-        id: CallerUtteranceId,
-        key: KeySeq,
-        speech: Speech,
-        path: Path,
-        by: &impl Hands,
-    );
+    /// What renders all that Core says and plays.
+    fn renderer(&mut self) -> &mut Renderer;
+
+    /// Hands speech `said`, with the `path` it took to be said if it is an
+    /// utterance of Core's own, and none for an event's words.
+    fn say(&mut self, said: Handed, path: Option<Path>, by: &impl Hands);
 
     /// Has speech stop all it says.
     fn stop_speech(&mut self, by: &impl Hands);
@@ -186,8 +182,8 @@ pub trait Outside {
     /// Gives `answer` once speech has taken everything said before it.
     fn after_speech(&mut self, answer: IdleAnswer, by: &impl Hands);
 
-    /// Plays `earcon` on `trace`.
-    fn play(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands);
+    /// Plays an event's sound, whose line is written.
+    fn play(&mut self, sound: EventSound);
 
     /// Stops the keyboard hook, so that it tells Core no later key.
     fn stop_keys(&mut self);

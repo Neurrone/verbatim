@@ -7,6 +7,7 @@ use verbatim_live::core_shell::door::guardian::GuardianLink;
 use verbatim_model::{Message, ReaderSettings};
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, Stamped, carrier};
+use verbatim_speech::Renderer;
 
 use crate::harness::{Fault, Keyboard, ReadyEvent};
 use crate::keys::KeysStart;
@@ -29,6 +30,8 @@ pub struct Start {
     pub(super) keyboard: Keyboard,
     /// Speech's settings.
     pub(super) speech: SpeechStart,
+    /// What Core's words are rendered with.
+    pub(super) renderer: Renderer,
     /// The event set at readiness.
     pub(super) ready: ReadyEvent,
     /// The handle on the GUI, which the main thread runs.
@@ -66,9 +69,9 @@ impl Start {
         launcher: Launcher,
         ignored: IgnoredProcesses,
         (own, own_integrity, announcement): (ProcessRun, Integrity, Option<Message>),
-        ((keys, keyboard), speech, ready, menu): (
+        ((keys, keyboard), (speech, renderer), ready, menu): (
             (KeysStart, Keyboard),
-            SpeechStart,
+            (SpeechStart, Renderer),
             ReadyEvent,
             MenuHandle,
         ),
@@ -89,6 +92,7 @@ impl Start {
             keys,
             keyboard,
             speech,
+            renderer,
             ready,
             menu,
             link,

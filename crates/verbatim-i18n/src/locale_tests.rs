@@ -14,7 +14,7 @@ use verbatim_windows_calls::api::{
     EntryKind, FilesApi, FolderEntry, FolderRead, Missed, Objects, Replayed, Unrecorded,
 };
 
-use crate::{LocaleError, load_locale_dir_into, new_loader};
+use crate::{Language, LocaleError, new_loader};
 
 /// Folders and files as their lists and reads answer; a path it holds
 /// neither as a folder nor as a file is a read a replay's recording lacks.
@@ -115,8 +115,9 @@ fn german(base: &Path) -> Folders {
 fn a_language_is_found_by_the_folders_lists_and_loaded_from_its_read() {
     let base = Path::new("locale");
     let loader = new_loader();
-    let languages =
-        load_locale_dir_into(&loader, &mut german(base), base, &[tag("de")]).expect("German loads");
+    let languages = Language::read(&mut german(base), base, "de")
+        .and_then(|language| language.load_into(&loader))
+        .expect("German loads");
     assert_eq!(languages, [tag("de"), tag("en")]);
     assert_eq!(loader.get("message-no-caret"), "Keine Einfügemarke");
 }
@@ -129,7 +130,7 @@ fn a_locale_folder_that_cannot_be_listed_is_an_error_naming_it() {
     files
         .lists
         .insert(base.to_path_buf(), FolderRead::Code(267));
-    let error = load_locale_dir_into(&new_loader(), &mut files, base, &[]).expect_err("not listed");
+    let error = Language::read(&mut files, base, "de").expect_err("not listed");
     assert_eq!(
         error.to_string(),
         format!(
@@ -147,7 +148,9 @@ fn a_read_the_recording_lacks_fails_the_load_naming_it() {
     let file = base.join("de").join("verbatim.ftl");
     files.reads.remove(&file);
     let loader = new_loader();
-    let error = load_locale_dir_into(&loader, &mut files, base, &[tag("de")]).expect_err("missed");
+    let error = Language::read(&mut files, base, "de")
+        .and_then(|language| language.load_into(&loader))
+        .expect_err("missed");
     assert!(
         matches!(&error, LocaleError::Missed(path, _) if *path == file),
         "{error:?}"
@@ -161,8 +164,9 @@ fn a_listed_file_that_cannot_be_read_is_left_out() {
     // ERROR_ACCESS_DENIED.
     let mut files = german(base).file(&base.join("de").join("verbatim.ftl"), FileRead::Code(5));
     let loader = new_loader();
-    let languages =
-        load_locale_dir_into(&loader, &mut files, base, &[tag("de")]).expect("English loads");
+    let languages = Language::read(&mut files, base, "de")
+        .and_then(|language| language.load_into(&loader))
+        .expect("English loads");
     assert_eq!(languages, [tag("en")]);
     assert_eq!(loader.get("message-no-caret"), "No caret");
 }

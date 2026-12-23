@@ -1,6 +1,7 @@
 //! The rig: a synthesizer the test steps, a store of settings, and a recorder of
 //! what the pipeline told.
 
+use std::cell::RefCell;
 use std::ops::ControlFlow;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -9,12 +10,15 @@ use crossbeam_channel::{Receiver, RecvError, Sender, unbounded};
 use verbatim_audio::{MixerBuilder, PcmFormat, PlaybackEvent, SpeechLane};
 use verbatim_config::{Theme, ThemeOptions};
 use verbatim_model::{
-    SpeechMark, SpeechPriority, TraceId, Utterance, UtteranceEnding, UtteranceId, UtteranceSegment,
+    CallerUtteranceId, KeySeq, SpeechMark, SpeechPriority, TraceId, Utterance, UtteranceEnding,
+    UtteranceId, UtteranceSegment,
 };
+use verbatim_recording::recorder::Hands;
 use verbatim_speech::{
-    ActiveTheme, IndexMark, SettingId, SettingValue, SettingsAnswer, SettingsHost, SpeakToken,
-    SpeechEvents, SpeechManager, SpeechManagerConfig, SpeechSequence, SpeechSettingsHost,
-    SpeechSettingsStore, SynthDriver, SynthError, SynthId, SynthRegistry, SynthSink,
+    ActiveTheme, IndexMark, Renderer, SettingId, SettingValue, SettingsAnswer, SettingsHost,
+    SpeakToken, SpeechEvents, SpeechManager, SpeechManagerConfig, SpeechSequence,
+    SpeechSettingsHost, SpeechSettingsStore, SynthDriver, SynthError, SynthId, SynthRegistry,
+    SynthSink,
 };
 use verbatim_synth_capture::{CaptureLog, CaptureSynth};
 
@@ -448,7 +452,6 @@ pub(super) fn control_manager_reporting(cut: Option<Sender<Unheard>>) -> Control
         settings: Box::new(TestStore::default()),
         mixer,
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
-        theme: theme_without_sounds(),
         inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");
@@ -474,7 +477,7 @@ impl ControlHarness {
     /// threads' reports interleave as they run, so the endings before the
     /// marker are compared by utterance rather than in the order reported.
     pub(super) fn endings_before_a_marker(&self) -> Vec<(UtteranceId, UtteranceEnding)> {
-        let marker = self.manager.speak(&self.token, queued("marker"));
+        let marker = self.manager.utter(&self.token, queued("marker"));
         assert_eq!(recv_started(&self.started), "marker");
         self.finish.send(()).unwrap();
         let mut endings = self.recorder.endings_before(marker);
@@ -483,10 +486,61 @@ impl ControlHarness {
     }
 }
 
-/// The built-in default theme, with no sound files to play: the pipeline
-/// tests hear words alone.
-pub(super) fn theme_without_sounds() -> ActiveTheme {
-    ActiveTheme::new(Theme::builtin_default(), |_| None, ThemeOptions::default())
+thread_local! {
+    /// The test's renderer: the built-in default theme, with no sound files to
+    /// play, since the pipeline tests hear words alone.
+    static RENDERER: RefCell<Renderer> = RefCell::new(Renderer::new(
+        ActiveTheme::new(Theme::builtin_default(), |_| None, ThemeOptions::default()),
+        None,
+    ));
+}
+
+/// Speaking an utterance that Core's renderer has yet to render.
+pub(super) trait Speaks {
+    fn utter(&self, token: &SpeakToken, utterance: Utterance) -> UtteranceId {
+        self.utter_for_key(token, utterance, None)
+    }
+
+    fn utter_for_key(
+        &self,
+        token: &SpeakToken,
+        utterance: Utterance,
+        key: Option<KeySeq>,
+    ) -> UtteranceId;
+
+    /// As Core says its own.
+    fn utter_as(
+        &self,
+        token: &SpeakToken,
+        id: CallerUtteranceId,
+        segments: Vec<UtteranceSegment>,
+        said: (KeySeq, TraceId),
+        by: &impl Hands,
+    );
+}
+
+impl Speaks for SpeechManager {
+    fn utter_for_key(
+        &self,
+        token: &SpeakToken,
+        utterance: Utterance,
+        key: Option<KeySeq>,
+    ) -> UtteranceId {
+        let handed = RENDERER.with_borrow_mut(|renderer| renderer.speak(utterance, key));
+        self.speak(token, handed)
+    }
+
+    fn utter_as(
+        &self,
+        token: &SpeakToken,
+        id: CallerUtteranceId,
+        segments: Vec<UtteranceSegment>,
+        said: (KeySeq, TraceId),
+        by: &impl Hands,
+    ) {
+        let handed = RENDERER.with_borrow(|renderer| renderer.say(id, segments, said));
+        self.say(token, handed, None, by);
+    }
 }
 
 pub(super) fn recv_started(started: &Receiver<String>) -> String {
@@ -514,7 +568,6 @@ pub(super) fn capture_manager() -> (SpeechManager, SpeakToken, CaptureLog, Arc<R
         settings: Box::new(TestStore::default()),
         mixer: mixer(),
         events: Arc::clone(&recorder) as Arc<dyn SpeechEvents>,
-        theme: theme_without_sounds(),
         inbox: verbatim_speech::channel_inbox(verbatim_recording::recorder::unrecorded()),
     })
     .expect("pipeline starts");

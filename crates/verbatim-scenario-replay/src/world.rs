@@ -74,7 +74,7 @@ impl World {
 
     /// The process, for a test's own look at its log.
     #[cfg(test)]
-    pub(crate) fn process(&self) -> &Process {
+    pub(crate) fn process(&self) -> &Rc<Process> {
         &self.process
     }
 
@@ -458,6 +458,7 @@ mod turns;
 pub use turns::Turns;
 
 mod sends;
+pub(crate) use sends::SPOKEN;
 
 mod runs;
 #[cfg(test)]

@@ -211,7 +211,6 @@ fn twice(first: &Replayed, second: &Replayed) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::num::{NonZeroU32, NonZeroU64};
 
     use super::{Checked, DumpChecked, Listed};
@@ -225,7 +224,6 @@ mod tests {
             spoken_at: vec![0; spoken.len()],
             spoken,
             recorded: Vec::new(),
-            words: BTreeMap::new(),
             judge: Judge {
                 misses: Vec::new(),
                 departures,

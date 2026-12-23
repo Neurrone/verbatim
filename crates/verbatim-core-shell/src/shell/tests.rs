@@ -121,7 +121,10 @@ pub(super) fn detached_into(
     let pipe = super::test_pipe();
     CoreShell::start(
         launcher,
-        IgnoredProcesses::none(),
+        (
+            IgnoredProcesses::none(),
+            verbatim_speech::Renderer::builtin(),
+        ),
         NoWindows,
         (&pipe, ready, crate::harness::Keyboard::Unhooked),
         (
@@ -441,7 +444,7 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
     );
     let mut shell = CoreShell::start(
         launcher,
-        ignored,
+        (ignored, verbatim_speech::Renderer::builtin()),
         NoWindows,
         control,
         watched,
@@ -766,7 +769,11 @@ fn an_exit_is_taken_though_the_exit_sound_outlasts_the_bound() {
     let quit = verbatim_core_rewrite::Leaving::Quit;
     let trace = verbatim_protocol::peer::fixtures::TRACE;
     let after = crate::tests::after_turns(shell.recorder);
-    shell.wind_down(quit, trace, bound, &after);
+    let asked = verbatim_core_shell_logic::serve::ExitAsked {
+        leaving: quit,
+        trace,
+    };
+    shell.wind_down(asked, bound, &after);
     assert!(!shell.table.awaiting(), "the exit settled its child");
 }
 

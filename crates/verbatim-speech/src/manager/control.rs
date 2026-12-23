@@ -3,12 +3,13 @@
 
 use std::sync::Arc;
 
-use verbatim_model::{KeySeq, Utterance, UtteranceEnding, UtteranceId};
+use verbatim_model::{KeySeq, UtteranceEnding, UtteranceId};
 use verbatim_recording::recorder::Hands;
 
 use crate::SwitchDone;
 use crate::driver::SpeechSequence;
 use crate::inbox::{self, SpeechInbox};
+use crate::render::Handed;
 use crate::settings::{SettingId, SettingValue, SynthId};
 
 /// Commands the queue thread accepts, from the manager, the settings host, and
@@ -16,9 +17,8 @@ use crate::settings::{SettingId, SettingValue, SynthId};
 /// no content of its line.
 #[derive(serde::Serialize)]
 pub(crate) enum QueueEvent {
-    /// Speak an utterance, caused by the key press numbered as given, if a
-    /// key press caused it ([`SpeechManager::speak_for_key`](super::SpeechManager::speak_for_key)).
-    Speak(UtteranceId, Box<Utterance>, Option<KeySeq>),
+    /// Speak an utterance ([`SpeechManager::say`](super::SpeechManager::say)).
+    Speak(Box<Handed>),
     /// Apply a setting, as the settings GUI's change number `change`.
     ApplySetting {
         id: SettingId,
@@ -54,37 +54,25 @@ pub(crate) enum QueueEvent {
     Shutdown,
 }
 
-/// Every command goes to the speech queue, whoever gives it; a sound's words,
-/// whose number speech gave, are told apart, since the replay's Core, which
-/// has the sound played, does not make them.
+/// Every command goes to the speech queue, whoever gives it.
 impl verbatim_recording::recorder::HandOff for QueueEvent {
     fn route(&self) -> verbatim_recording::recorder::route::Route {
-        use verbatim_recording::recorder::route::Route;
-        match self {
-            Self::Speak(id, ..) if id.caller().is_none() => Route::SoundWords,
-            Self::Speak(..)
-            | Self::ApplySetting { .. }
-            | Self::Commit
-            | Self::Revert
-            | Self::SwitchSynth { .. }
-            | Self::Settle(_)
-            | Self::SynthFinished
-            | Self::Cancel(_)
-            | Self::TogglePause
-            | Self::Drop(_)
-            | Self::Ended(..)
-            | Self::AfterQueued(_)
-            | Self::Shutdown => Route::ToSpeech,
-        }
+        verbatim_recording::recorder::route::Route::ToSpeech
     }
 }
 
-/// A command Core gives the speech queue other than speech: the one form
+/// A command Core gives the speech queue: the one form
 /// that the live post sends and that the replay writes the content of, to
 /// hold against its recorded `send` line. Only this crate posts it.
 pub struct CoreCommand(pub(crate) QueueEvent);
 
 impl CoreCommand {
+    /// Speaks `said` ([`SpeechManager::say`](super::SpeechManager::say)).
+    #[must_use]
+    pub fn speak(said: Handed) -> Self {
+        Self(QueueEvent::Speak(Box::new(said)))
+    }
+
     /// Cancels current and queued speech, and ends a pause
     /// ([`SpeechControl::cancel`]).
     #[must_use]

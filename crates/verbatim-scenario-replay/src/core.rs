@@ -14,11 +14,11 @@ use verbatim_core_shell_logic::recording::Recording;
 use verbatim_core_shell_logic::serve::Lost;
 use verbatim_core_shell_logic::start::{Ignored, Reducing};
 use verbatim_core_shell_logic::{items, serve};
-use verbatim_model::Pid;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::{LogId, PipePlace, ThreadNo};
 use verbatim_recording::line::{CoreStop, Kind, Over, Take};
 use verbatim_recording::threads;
+use verbatim_speech::Renderer;
 use verbatim_windows_calls::api::{Missed, Replayed, ReplayedTurns, Turn, Untaken};
 use verbatim_windows_calls::object::ObjectId;
 
@@ -62,7 +62,7 @@ enum State {
 #[derive(Debug)]
 enum Stopped {
     /// Core asked its shell to exit.
-    Exit,
+    Exit(serve::ExitAsked),
     /// A read of its shell's missed ([`State::Missed`]).
     Missed(Missed),
     /// What its thread took did not read back ([`State::Unread`]).
@@ -98,18 +98,20 @@ impl std::convert::From<Missed> for Stopped {
 }
 
 impl std::convert::From<serve::ExitAsked> for Stopped {
-    fn from(_: serve::ExitAsked) -> Self {
-        Self::Exit
+    fn from(asked: serve::ExitAsked) -> Self {
+        Self::Exit(asked)
     }
 }
 
-/// Something Core's speech effects did, in order, as the run-twice check
+/// Something heard of Core, or that its speech effects did, in order, as the run-twice check
 /// compares them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spoken {
-    /// An utterance said: its id, and its id, segments and key as its
-    /// `Speak` hand-off writes them.
+    /// An utterance said: its id, and its `Speak` hand-off's content, whole.
     Say(u64, serde_json::Value),
+    /// An event's sound played: which, how loud and its number, as its line
+    /// writes it.
+    Sound(serde_json::Value),
     /// All speech stopped.
     StopAll,
     /// Stale utterances dropped.
@@ -140,24 +142,38 @@ impl Core {
     ///
     /// When the hook's tables do not parse.
     pub fn new(
+        ids: (LogId, ThreadNo),
+        world: Rc<RefCell<World>>,
+        started: Started,
+        from: (From, bool),
+    ) -> Result<Self, verbatim_model::GestureParseError> {
+        // From a root part, they are its shell's facts.
+        let held = match from.0 {
+            From::Start => Held::read(&world, &started),
+            From::Checkpoint(_) => Ok(Held::nothing()),
+        };
+        Self::holding(ids, world, started, from, held)
+    }
+
+    /// [`Self::new`], with what its main thread `held`. A Core whose ignored
+    /// processes the recording does not hold never starts: its replay listed
+    /// the miss, which fails it.
+    fn holding(
         (log, thread): (LogId, ThreadNo),
         world: Rc<RefCell<World>>,
         started: Started,
         (from, restores): (From, bool),
+        held: Result<Held, Missed>,
     ) -> Result<Self, verbatim_model::GestureParseError> {
-        // A Core whose ignored processes the recording does not hold never
-        // starts: its replay listed the miss, which fails it. From a root
-        // part, they are its shell's facts.
-        let (ignored, state, hook) = match from {
+        let hook = match from {
             From::Start => {
-                let hook =
-                    Hook::Decided(Box::new(Keys::new(&started.settings, started.frequency)?));
-                match hold_ignored(&world, &started.ignored) {
-                    Ok(ignored) => (ignored, State::Unstarted, hook),
-                    Err(miss) => (Ignored::none(), State::Missed(miss), hook),
-                }
+                Hook::Decided(Box::new(Keys::new(&started.settings, started.frequency)?))
             }
-            From::Checkpoint(_) => (Ignored::none(), State::Unstarted, Hook::Taken),
+            From::Checkpoint(_) => Hook::Taken,
+        };
+        let (Held { ignored, renderer }, state) = match held {
+            Ok(held) => (held, State::Unstarted),
+            Err(miss) => (Held::nothing(), State::Missed(miss)),
         };
         let mut core = Self {
             thread,
@@ -176,6 +192,7 @@ impl Core {
                 view: None,
                 at: 0,
                 ignored,
+                renderer,
                 recording: Recording::Off,
                 outbox: Vec::new(),
                 spoken: Vec::new(),
@@ -432,7 +449,7 @@ impl Core {
     fn ended(&mut self, ran: &Result<(), Stopped>) {
         match *ran {
             Ok(()) => self.shell.settle(),
-            Err(Stopped::Exit) => {
+            Err(Stopped::Exit(asked)) => {
                 let state = std::mem::replace(&mut self.state, State::Exited);
                 if let State::Running(reducer) = state {
                     self.state = State::Leaving(reducer);
@@ -441,7 +458,7 @@ impl Core {
                 let world = Rc::clone(&self.shell.world);
                 world.borrow_mut().ended("Core", &Over::Exit);
                 let left = contained(&world, || {
-                    self.shell.end_menu();
+                    self.shell.end_menu(asked, &self.turns);
                     Ok(())
                 });
                 if left.is_err() {
@@ -467,19 +484,41 @@ impl Core {
     }
 }
 
-/// The processes `pids` names, held through Core's recorded process calls
-/// in a turn of its main thread from its start, where Core's start held
-/// them, so that exactly those live held are held.
-///
-/// # Errors
-///
-/// A miss, which the replay lists.
-fn hold_ignored(world: &Rc<RefCell<World>>, pids: &[Pid]) -> Result<Ignored<ObjectId>, Missed> {
-    let main = world.borrow().named(threads::MAIN);
-    if let Some(main) = main {
-        world.borrow_mut().from_start(main);
+/// What Core's main thread held and read for Core's thread.
+struct Held {
+    /// The processes Core ignores.
+    ignored: Ignored<ObjectId>,
+    /// What Core's words are rendered with.
+    renderer: Renderer,
+}
+
+impl Held {
+    /// No process, and the built-in theme in English.
+    fn nothing() -> Self {
+        Self {
+            ignored: Ignored::none(),
+            renderer: Renderer::builtin(),
+        }
     }
-    Ignored::hold(&mut Replayed::new(Turns(Rc::clone(world))), pids)
+
+    /// As the live main thread did, through its recorded calls, in a turn of
+    /// its from its start: the processes `started` names held, then the theme
+    /// and the language its settings name read.
+    ///
+    /// # Errors
+    ///
+    /// A process call the recording lacks. A file it lacks is listed, which
+    /// fails the replay, and read as unreadable.
+    fn read(world: &Rc<RefCell<World>>, started: &Started) -> Result<Self, Missed> {
+        let main = world.borrow().named(threads::MAIN);
+        if let Some(main) = main {
+            world.borrow_mut().from_start(main);
+        }
+        let mut calls = Replayed::new(Turns(Rc::clone(world)));
+        let ignored = Ignored::hold(&mut calls, &started.ignored)?;
+        let renderer = Renderer::read(&mut calls, &started.folder, &started.settings);
+        Ok(Self { ignored, renderer })
+    }
 }
 
 #[cfg(test)]
@@ -491,6 +530,8 @@ mod finished;
 mod read_back;
 mod replaying;
 mod restored;
+#[cfg(test)]
+mod sound_tests;
 mod started;
 #[cfg(test)]
 mod stop_tests;

@@ -15,48 +15,64 @@ pub enum Verdict {
     Differs(String),
 }
 
-/// The words of an utterance, as the recording's speech side queued them.
-fn words(replayed: &Replayed, id: u64) -> &str {
-    replayed
-        .words
-        .get(&id)
-        .map_or("(no words recorded)", String::as_str)
+/// The utterances and the sounds `spoken` holds, in order.
+fn heard(spoken: &[Spoken]) -> Vec<&Spoken> {
+    let of = |each: &&Spoken| matches!(each, Spoken::Say(..) | Spoken::Sound(_));
+    spoken.iter().filter(of).collect()
 }
 
-/// The utterances `spoken` holds, in order.
-fn said(spoken: &[Spoken]) -> Vec<(u64, &serde_json::Value)> {
-    spoken
-        .iter()
-        .filter_map(|each| match each {
-            Spoken::Say(id, content) => Some((*id, content)),
-            Spoken::StopAll | Spoken::DropStale(_) => None,
-        })
-        .collect()
+/// What is heard of `spoken`: a sound by its indication, which it is and how
+/// loud, and an utterance's words, sounds and pitch where each stands.
+fn described(spoken: &Spoken) -> String {
+    let sound = |cue: &serde_json::Value| {
+        let of = |field| cue.get(field).unwrap_or(&serde_json::Value::Null);
+        let (which, sound, gain) = (of("indication"), of("sound"), of("gain"));
+        format!("the sound {which} ({sound}, gain {gain})")
+    };
+    let item = |item: &serde_json::Value| match (item.get("Text"), item.get("Sound")) {
+        (Some(text), _) => text.to_string(),
+        (None, Some(cue)) => sound(cue),
+        (None, None) => item.to_string(),
+    };
+    match spoken {
+        Spoken::Sound(cue) => sound(cue),
+        Spoken::Say(_, content) => {
+            let items = content.pointer("/Speak/sequence/items");
+            let items = items.and_then(serde_json::Value::as_array);
+            let items: Vec<String> = items.into_iter().flatten().map(item).collect();
+            format!("the utterance {}", items.join(", "))
+        }
+        Spoken::StopAll | Spoken::DropStale(_) => format!("{spoken:?}"),
+    }
 }
 
-/// The verdict on `replayed`: its speech and its misses. A departure is
+/// The verdict on `replayed`: its speech and sounds and its misses. A departure is
 /// listed but fails nothing, since the code may order its hand-offs
 /// otherwise than the recorded build did.
 #[must_use]
 pub fn verdict(replayed: &Replayed) -> Verdict {
     let mut out = String::new();
-    let replayed_said = said(&replayed.spoken);
-    let recorded_said = said(&replayed.recorded);
-    let mut differs = replayed_said.len() != recorded_said.len();
-    let longest = replayed_said.len().max(recorded_said.len());
-    for at in 0..longest {
-        let replay = replayed_said.get(at);
-        let record = recorded_said.get(at);
-        if replay.map(|(_, content)| *content) == record.map(|(_, content)| *content) {
+    let replays = heard(&replayed.spoken);
+    let records = heard(&replayed.recorded);
+    let differs = replays != records;
+    for at in 0..replays.len().max(records.len()) {
+        let (replay, record) = (replays.get(at), records.get(at));
+        if replay == record {
             continue;
         }
-        differs = true;
-        let _ = writeln!(out, "utterance {}:", at.saturating_add(1));
-        if let Some((id, content)) = record {
-            let _ = writeln!(out, "  recorded {} {content}", words(replayed, *id));
-        }
-        if let Some((_, content)) = replay {
-            let _ = writeln!(out, "  replayed {content}");
+        let _ = writeln!(out, "heard {}:", at.saturating_add(1));
+        let (record, replay) = (
+            record.map(|it| (*it, described(it))),
+            replay.map(|it| (*it, described(it))),
+        );
+        // What differs in nothing heard, such as its trace, is shown whole.
+        let whole = record.as_ref().map(|(_, text)| text) == replay.as_ref().map(|(_, text)| text);
+        for (side, it) in [("recorded", record), ("replayed", replay)] {
+            let _ = match it {
+                Some((it, text)) if whole => writeln!(out, "  {side} {text}: {it:?}"),
+                Some((_, text)) => writeln!(out, "  {side} {text}"),
+                None => writeln!(out, "  {side} nothing"),
+            };
         }
     }
     for miss in &replayed.judge.misses {

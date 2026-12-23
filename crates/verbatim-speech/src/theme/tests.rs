@@ -9,6 +9,7 @@ use verbatim_model::{
 };
 
 use super::*;
+use crate::render::Renderer;
 
 /// The trace of every utterance here: no test reads it.
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
@@ -36,13 +37,13 @@ fn without_sounds() -> ActiveTheme {
     ActiveTheme::new(Theme::builtin_default(), |_| None, ThemeOptions::default())
 }
 
-fn plain() -> ThemePresenter {
-    ThemePresenter::new(ThemeHandle::new(without_sounds()))
+fn plain() -> Renderer {
+    Renderer::new(without_sounds(), None)
 }
 
 /// A presenter of `theme`, with every sound file it names present as a
 /// short WAV.
-fn presenter_of(theme: Theme, options: ThemeOptions) -> ThemePresenter {
+fn presenter_of(theme: Theme, options: ThemeOptions) -> Renderer {
     // A folder of its own for each presenter, removed once the theme
     // has decoded its sounds.
     let dir = verbatim_test_temp::TempFolder::new("speech-theme");
@@ -62,7 +63,7 @@ fn presenter_of(theme: Theme, options: ThemeOptions) -> ThemePresenter {
         options,
     );
     drop(dir);
-    ThemePresenter::new(ThemeHandle::new(active))
+    Renderer::new(active, None)
 }
 
 fn setting(report: Presentation, sound: Option<&str>) -> IndicationSetting {
@@ -344,7 +345,7 @@ fn a_missing_sound_is_spoken_instead() {
     );
     let presenter = presenter_of(theme, ThemeOptions::default());
     assert_eq!(
-        presenter.themes.get().problems(),
+        presenter.theme().problems(),
         [ThemeProblem::MissingSound {
             indication: Indication::SpellingError,
             file: "absent.wav".to_owned()
@@ -507,7 +508,7 @@ fn gains_multiply_and_switching_themes_applies_at_once() {
             ..IndicationSetting::default()
         },
     );
-    let presenter = presenter_of(
+    let mut presenter = presenter_of(
         theme,
         ThemeOptions {
             sound_volume: verbatim_config::SoundVolume::new(40),
@@ -529,7 +530,7 @@ fn gains_multiply_and_switching_themes_applies_at_once() {
     );
     assert_eq!(cue.sound.samples(), [1_000]);
 
-    presenter.themes.set(without_sounds());
+    presenter.switch(without_sounds());
     assert_eq!(shape(&presenter.flatten(&blank, UtteranceId(2))), ["blank"]);
 }
 
@@ -544,12 +545,12 @@ fn progress_tone(frequency_hz: u32) -> Vec<i16> {
 
 #[test]
 fn an_event_is_reported_by_its_sound_or_its_words() {
-    let active = presenter_of(Theme::builtin_default(), ThemeOptions::default())
-        .themes
-        .get();
+    let presenter = presenter_of(Theme::builtin_default(), ThemeOptions::default());
+    let active = presenter.theme();
+    let loader = &verbatim_i18n::new_loader();
     // Browse mode plays the theme's own decoded file, at full gain, and
     // says nothing.
-    let (sound, words) = active.earcon(Earcon::BrowseMode);
+    let (sound, words) = active.earcon(Earcon::BrowseMode, loader);
     let (sound, gain) = sound.expect("browse mode has a sound");
     let decoded = active
         .sounds
@@ -560,17 +561,17 @@ fn an_event_is_reported_by_its_sound_or_its_words() {
     assert_eq!(words, None);
     // A progress tone rises three octaves from 220 Hz at 0 percent.
     let tone_of = |active: &ActiveTheme, percent| {
-        let (sound, words) = active.earcon(Earcon::Progress(percent));
+        let (sound, words) = active.earcon(Earcon::Progress(percent), loader);
         assert_eq!(words, None);
         sound.expect("a progress tone").0.samples().to_vec()
     };
-    assert_eq!(tone_of(&active, 100), progress_tone(1_760));
-    assert_eq!(tone_of(&active, 0), progress_tone(220));
+    assert_eq!(tone_of(active, 100), progress_tone(1_760));
+    assert_eq!(tone_of(active, 0), progress_tone(220));
 
     // With no sound files loaded, an event whose sound is a file is
     // spoken; tones need no files.
     let silent = without_sounds();
-    let (sound, words) = silent.earcon(Earcon::BrowseMode);
+    let (sound, words) = silent.earcon(Earcon::BrowseMode, loader);
     assert!(sound.is_none());
     assert_eq!(words.as_deref(), Some("browse mode"));
     // 40 percent is 1.2 octaves up: 220 Hz times 2 to the 1.2, 505 Hz.
@@ -581,7 +582,7 @@ fn an_event_is_reported_by_its_sound_or_its_words() {
         .indications
         .insert(Indication::Progress, setting(Presentation::Speech, None));
     let spoken = ActiveTheme::new(spoken, |_| None, ThemeOptions::default());
-    let (sound, words) = spoken.earcon(Earcon::Progress(40));
+    let (sound, words) = spoken.earcon(Earcon::Progress(40), loader);
     assert!(sound.is_none());
     assert_eq!(words.as_deref(), Some("40 percent"));
 }
@@ -603,10 +604,11 @@ fn a_progress_tone_too_high_to_sound_is_spoken() {
         },
     );
     let high = ActiveTheme::new(high, |_| None, ThemeOptions::default());
-    let (sound, words) = high.earcon(Earcon::Progress(0));
+    let loader = &verbatim_i18n::new_loader();
+    let (sound, words) = high.earcon(Earcon::Progress(0), loader);
     assert!(sound.is_some());
     assert_eq!(words, None);
-    let (sound, words) = high.earcon(Earcon::Progress(100));
+    let (sound, words) = high.earcon(Earcon::Progress(100), loader);
     assert!(sound.is_none());
     assert_eq!(words.as_deref(), Some("100 percent"));
 }

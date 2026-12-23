@@ -42,7 +42,6 @@ pub mod harness;
 pub mod keys;
 pub mod latency;
 pub mod launch;
-pub mod locale;
 pub mod log;
 pub mod menu;
 pub mod shell;
