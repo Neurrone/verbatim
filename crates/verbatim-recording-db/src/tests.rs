@@ -57,7 +57,18 @@ fn seal(folder: Unsealed, logs: &Folder, most: usize) -> Result<SealedFolder, Se
         }
         sealing.log(log.id, &log.header, log.lacks)?;
     }
-    folder.seal(sealing)
+    let sealed = folder.seal(sealing)?;
+    names_rows_it_has(&sealed.database());
+    Ok(sealed)
+}
+
+/// Holds the database at `path` to name only rows it has: its writer has `SQLite`
+/// look none up.
+fn names_rows_it_has(path: &Path) {
+    let db = Connection::open(path).unwrap();
+    let mut check = db.prepare("PRAGMA foreign_key_check").unwrap();
+    let missing = check.exists([]).unwrap();
+    assert!(!missing, "a row names a row that is not there");
 }
 
 /// `folder`, which is not sealed.

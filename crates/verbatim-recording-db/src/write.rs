@@ -2,13 +2,13 @@
 //! runner's markers, its video's lines and the list of its extra files, all into
 //! one database, `recording.sqlite`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::fs;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, Params, params};
+use rusqlite::{Connection, Params, params, params_from_iter};
 use serde::Serialize;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::LogId;
@@ -138,8 +138,12 @@ impl Unsealed {
         })?;
         let db = Connection::open(&part.0)?;
         // The commit still flushes the file to the disk, since the logs are deleted
-        // after it.
-        db.execute_batch("PRAGMA journal_mode = OFF; BEGIN;")?;
+        // after it. Every id a row names is one this writer was given, so SQLite
+        // looks none up; larger pages are fewer to fill.
+        db.execute_batch(
+            "PRAGMA page_size = 16384; PRAGMA foreign_keys = OFF; \
+             PRAGMA journal_mode = OFF; BEGIN;",
+        )?;
         db.execute_batch(SCHEMA)?;
         Ok(Sealing {
             db,
@@ -148,9 +152,10 @@ impl Unsealed {
             logs: BTreeMap::new(),
             open: BTreeSet::new(),
             calls: BTreeMap::new(),
+            lines: Vec::with_capacity(LINES),
             blobs: BTreeSet::new(),
             distinct: Distinct {
-                ids: BTreeMap::new(),
+                ids: HashMap::new(),
                 held: 0,
                 most,
             },
@@ -177,12 +182,14 @@ impl Unsealed {
             header,
             open,
             calls,
+            mut lines,
             ..
         } = sealing;
         let header = header.ok_or(SealFolderError::Empty)?;
         if !open.is_empty() {
             return Err(SealFolderError::Unfinalized(open.into_iter().collect()));
         }
+        write_lines(&db, &mut lines)?;
         for ((log, n), shape) in calls {
             insert(&db, CALL, params![log, n, shape, None::<i64>, None::<i64>])?;
         }
@@ -240,7 +247,7 @@ impl Drop for Part {
 }
 
 /// A folder's database as its logs are written into it, in one transaction, with
-/// no journal ([`Unsealed::begin`]). It holds no line.
+/// no journal ([`Unsealed::begin`]). Of the lines it holds only their next few rows.
 pub struct Sealing {
     // Closed before its file is deleted.
     db: Connection,
@@ -254,6 +261,8 @@ pub struct Sealing {
     /// The shape of each call not yet answered, by its log's row and its number: its
     /// row holds its answer.
     calls: BTreeMap<(i64, i64), i64>,
+    /// The next `line` rows, written [`LINES`] at a time.
+    lines: Vec<LineRow>,
     /// The blobs written.
     blobs: BTreeSet<Hash>,
     distinct: Distinct,
@@ -261,6 +270,29 @@ pub struct Sealing {
 
 /// A `call` row.
 const CALL: &str = "INSERT INTO call (log, n, shape, answer_n, answer) VALUES (?1, ?2, ?3, ?4, ?5)";
+
+/// A `line` row, by its columns' order.
+type LineRow = [Option<i64>; 7];
+
+/// How many `line` rows one statement writes: a statement for each took a
+/// second longer of the six that 250 MiB of logs take.
+const LINES: usize = 32;
+
+/// Writes `rows` in one statement, and empties it.
+fn write_lines(db: &Connection, rows: &mut Vec<LineRow>) -> Result<(), SealFolderError> {
+    if !rows.is_empty() {
+        let values = vec!["(?, ?, ?, ?, ?, ?, ?)"; rows.len()].join(", ");
+        let columns = "log, n, thread, t, kind, body, inputs";
+        let row = params_from_iter(rows.iter().flatten());
+        insert(
+            db,
+            &format!("INSERT INTO line ({columns}) VALUES {values}"),
+            row,
+        )?;
+        rows.clear();
+    }
+    Ok(())
+}
 
 /// Runs `sql`, prepared once, and gives its row's id.
 fn insert(db: &Connection, sql: &str, row: impl Params) -> Result<i64, SealFolderError> {
@@ -425,20 +457,19 @@ impl Sealing {
             | Kind::Over(_)
             | Kind::Checkpoint(_)) => (Some(distinct.id(db, Table::Body, other.content()?)?), None),
         };
-        insert(
-            db,
-            "INSERT INTO line (log, n, thread, t, kind, body, inputs) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                log,
-                n,
-                thread,
-                int(line.t, "a line's time")?,
-                kind,
-                body,
-                inputs
-            ],
-        )?;
+        let t = int(line.t, "a line's time")?;
+        self.lines.push([
+            Some(log),
+            Some(n),
+            thread,
+            Some(t),
+            Some(kind),
+            body,
+            inputs,
+        ]);
+        if self.lines.len() >= LINES {
+            write_lines(db, &mut self.lines)?;
+        }
         if let Kind::End(_) = &line.kind {
             self.open.remove(&line.p);
         }
@@ -490,7 +521,7 @@ fn write_video(db: &Connection, video: &Video) -> Result<(), SealFolderError> {
 }
 
 /// A table of distinct values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Table {
     /// Kinds of a line or a call, by name.
     Kind,
@@ -509,7 +540,7 @@ enum Table {
 /// writer's map, so the tables need no unique index. It is emptied once it holds
 /// `most`, and a value that comes again is then stored again.
 struct Distinct {
-    ids: BTreeMap<(Table, String), i64>,
+    ids: HashMap<(Table, String), i64>,
     /// How much it holds, as [`HELD`] counts it.
     held: usize,
     most: usize,

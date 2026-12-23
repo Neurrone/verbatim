@@ -262,6 +262,28 @@ opt-level = 3
 [profile.dev.package.verbatim-term-sim]
 opt-level = 3
 
+# What reads a recording's logs and writes its database: unoptimized, the
+# recording process that the tests and a development build run takes over
+# five times as long to finish a recording. Their debug assertions and
+# overflow checks stay on.
+[profile.dev.package.serde_json]
+opt-level = 3
+
+[profile.dev.package.rusqlite]
+opt-level = 3
+
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
+[profile.dev.package.verbatim-recording]
+opt-level = 3
+
+[profile.dev.package.verbatim-recording-line]
+opt-level = 3
+
+[profile.dev.package.verbatim-recording-db]
+opt-level = 3
+
 # Every crate, the workspace's own included, keeps line tables, enough for
 # a backtrace with file and line, but not full debug info, which also
 # describes types and local variables for a debugger. Full debug info made
