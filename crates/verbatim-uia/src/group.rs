@@ -9,6 +9,8 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomation6, IUIAutomationElement, IUIAutomationEventHandlerGroup,
     IUIAutomationFocusChangedEventHandler, TreeScope,
 };
+#[cfg(feature = "test-support")]
+use windows_core::AgileReference;
 use windows_core::Interface;
 
 use verbatim_windows_calls::failure::Call;
@@ -26,6 +28,7 @@ pub struct HandlerGroup(IUIAutomationEventHandlerGroup);
 #[derive(Clone, Debug)]
 pub struct FocusHandle(IUIAutomationFocusChangedEventHandler);
 
+#[cfg(feature = "test-support")]
 impl FocusHandle {
     /// Calls the handler with `sender` on this thread, a panic in it caught,
     /// for a test that gives it a focus as UI Automation would. Local.
@@ -36,6 +39,27 @@ impl FocusHandle {
     pub fn call(&self, sender: &ById) -> Call<()> {
         // SAFETY: a live handler of this process, given a live element.
         unsafe { self.0.HandleFocusChangedEvent(sender.element()) }.called()
+    }
+
+    /// [`FocusHandle::call`] for another thread to make, as UI Automation
+    /// calls the handler outside the registration.
+    ///
+    /// # Errors
+    ///
+    /// The handler or the element cannot be handed to another thread.
+    pub fn call_elsewhere(
+        &self,
+        sender: &ById,
+    ) -> Call<impl FnOnce() -> Call<()> + Send + 'static> {
+        let handler = AgileReference::new(&self.0).called()?;
+        let sender = AgileReference::new(sender.element()).called()?;
+        Ok(move || {
+            crate::init_mta().called()?;
+            let handler = handler.resolve().called()?;
+            let sender = sender.resolve().called()?;
+            // SAFETY: a live handler of this process, given a live element.
+            unsafe { handler.HandleFocusChangedEvent(&sender) }.called()
+        })
     }
 }
 

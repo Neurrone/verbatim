@@ -263,16 +263,14 @@ opt-level = 3
 opt-level = 3
 
 # What reads a recording's logs and writes its database: unoptimized, the
-# recording process that the tests and a development build run takes over
-# five times as long to finish a recording. Their debug assertions and
-# overflow checks stay on.
+# recording process that the tests and a development build run takes nearly
+# four times as long to finish a recording. Their debug assertions and
+# overflow checks stay on. SQLite itself is not among them: optimizing it
+# adds 50 seconds to a clean build and saves a tenth of the finishing.
 [profile.dev.package.serde_json]
 opt-level = 3
 
 [profile.dev.package.rusqlite]
-opt-level = 3
-
-[profile.dev.package.libsqlite3-sys]
 opt-level = 3
 
 [profile.dev.package.verbatim-recording]

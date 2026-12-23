@@ -7,9 +7,9 @@
 //! the panic with no miss and no departure but the reader's end where the
 //! panic ended it, writing Core what the live reader wrote.
 //!
-//! The focus a case needs is a window of the child's own, whose element the
-//! child gives the listener's registered handler inside
-//! `AddFocusChangedEventHandler` ([`focus`]).
+//! Where UI Automation gives the listener's focus handler no focus inside
+//! `AddFocusChangedEventHandler`, the child gives it a window's of its own
+//! ([`focus`]).
 
 use std::io::{BufReader, Read as _, Write as _};
 use std::num::{NonZeroU32, NonZeroU64};
@@ -415,7 +415,7 @@ fn play_core(
 fn child(case: Case, folder: &Path) -> ! {
     verbatim_process::panics::install(verbatim_process::panics::Policy::Ends);
     let recorder = install_recorder(folder);
-    focus::make_own_window();
+    focus::make_own_window(matches!(case, Case::Callback));
     let armed = match case {
         Case::Plain | Case::Read => None,
         // The root starts the plain reads' worker, 0, then the focus's

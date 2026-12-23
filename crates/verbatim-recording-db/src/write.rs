@@ -276,7 +276,7 @@ type LineRow = [Option<i64>; 7];
 
 /// How many `line` rows one statement writes: a statement for each took a
 /// second longer of the six that 250 MiB of logs take.
-const LINES: usize = 32;
+pub(crate) const LINES: usize = 32;
 
 /// Writes `rows` in one statement, and empties it.
 fn write_lines(db: &Connection, rows: &mut Vec<LineRow>) -> Result<(), SealFolderError> {

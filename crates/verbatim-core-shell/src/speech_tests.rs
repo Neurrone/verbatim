@@ -189,9 +189,10 @@ fn a_start_with_another_synthesizer_than_the_configured_one_is_told_to_core() {
         let _speech =
             super::Speech::start(configured(synthesizer), queue, inboxes, ledger).expect("speech");
         // What it told is on the port before it has started.
-        let waiting = || match port.wait(Some(std::time::Duration::ZERO)) {
-            Ok(Woke::Inbox(told)) => Some(told),
-            Ok(_) | Err(_) => None,
+        let waiting = || match port.wait(Some(std::time::Duration::ZERO)).expect("a wait") {
+            Woke::Inbox(told) => Some(told),
+            Woke::Due => None,
+            Woke::Io(io) => panic!("{io:?}"),
         };
         std::iter::from_fn(waiting)
             .flatten()

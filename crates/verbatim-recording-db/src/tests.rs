@@ -23,7 +23,7 @@ use verbatim_recording::video::{VideoEnd, VideoLine, line_text};
 use verbatim_test_temp::TempFolder;
 use verbatim_windows_calls::api::{FilesApi, Recorded};
 
-use crate::write::args_of;
+use crate::write::{LINES, args_of};
 use crate::{
     DATABASE, DATABASE_PART, FolderState, LoadDbError, SealFolderError, SealedFolder, Unsealed,
     files, load, print_files, video_of,
@@ -190,6 +190,33 @@ fn a_sealed_folder_reads_back_as_its_logs() {
     std::fs::create_dir(folder.path().join(LOGS)).unwrap();
     assert_eq!(seal_folder(folder.path(), &logs).unwrap(), path);
     assert!(!folder.path().join(LOGS).exists());
+}
+
+/// Every line of a log is written, however many are left for the last statement:
+/// some, all it takes or none.
+#[test]
+fn every_line_is_written_however_many_the_last_statement_has() {
+    let mut left = std::collections::BTreeSet::new();
+    for more in LINES..2 * LINES {
+        let id = core(1);
+        let memory = Memory::start(id).unwrap();
+        for at in 0..u64::try_from(more).unwrap() {
+            memory.recorder.clock(1_765_300_000_000_000 + at);
+        }
+        memory.recorder.quits();
+        let whole = verbatim_recording::finalize::Recorded {
+            log: memory.log().unwrap(),
+            short: None,
+        };
+        let finalized = finalize(whole, Exit::Code(0), 1_765_300_000_000_999);
+        let log = finalized.log;
+        left.insert(log.lines.len() % LINES);
+        let logs = Folder { logs: vec![log] };
+        let folder = TempFolder::new("recording-db-lines");
+        let path = seal_folder(folder.path(), &logs).unwrap();
+        assert_eq!(load(&path).unwrap().logs[0].lines, logs.logs[0].lines);
+    }
+    assert_eq!(left.len(), LINES);
 }
 
 /// A marker of step `n`, made at `counter`.

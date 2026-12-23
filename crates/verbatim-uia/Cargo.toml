@@ -30,6 +30,8 @@ verbatim-protocol.workspace = true
 # `failure_paths` and `time_limits` tests; only `cargo xtask faults` turns
 # it on.
 faults = ["dep:verbatim-faults"]
+# Calls of a registered focus handler, `FocusHandle::call`.
+test-support = []
 
 [lints]
 workspace = true

@@ -1,12 +1,12 @@
-//! The focus of a contained case: a window of the child's own, whose element
-//! the child gives the listener's registered handler inside
-//! `AddFocusChangedEventHandler`, as UI Automation gives it the desktop's
-//! focus there. Microsoft's page of that call promises no such delivery, and
-//! none comes when no window has the focus
-//! (`books/dev/src/explanation/windows/uia.md`, "Events into the client"). The
-//! real registration is made too, so a case may hear the desktop's focus as
-//! well.
+//! The focus of a contained case. UI Automation calls the listener's focus
+//! handler once inside `AddFocusChangedEventHandler`, on its thread, with the
+//! desktop's focus, as each kept recording holds it; Microsoft's page of that
+//! call promises no such delivery, and none comes when no window has the focus
+//! (`books/dev/src/explanation/windows/uia.md`, "Events into the client"). Where
+//! none came, the child gives the handler the focus of a window of its own
+//! there, so a case hears one inside the call either way.
 
+use std::cell::Cell;
 use std::num::NonZeroU64;
 use std::sync::OnceLock;
 
@@ -18,12 +18,25 @@ use verbatim_windows_calls::api::{Asked, Call, Callback, Registration, UiaCallba
 
 use super::Recorded;
 
-/// The window a child's focus is on, none in any other process.
-static FOCUSED: OnceLock<isize> = OnceLock::new();
+/// A child's window, and whether its focus also comes later, outside the
+/// registration.
+struct Own {
+    window: isize,
+    later: bool,
+}
+
+/// The window of this child, none in any other process.
+static OWN: OnceLock<Own> = OnceLock::new();
+
+thread_local! {
+    /// Whether a focus came on this thread, as one inside its registration does.
+    static CAME: Cell<bool> = const { Cell::new(false) };
+}
 
 /// Makes the child's window, hidden, on a thread of its own that serves it
-/// until the process ends.
-pub(super) fn make_own_window() {
+/// until the process ends. Its focus also comes `later`, or only where none
+/// came inside the registration.
+pub(super) fn make_own_window(later: bool) {
     let (made, window) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let window = GuardianWindow::create(|| std::process::exit(1)).expect("a window");
@@ -34,26 +47,38 @@ pub(super) fn make_own_window() {
         }
     });
     let window = window.recv().expect("the child's window");
-    FOCUSED.set(window).expect("a child has one window");
+    let made = OWN.set(Own { window, later });
+    assert!(made.is_ok(), "a child has one window");
+}
+
+/// The focus handler was called on this thread.
+pub(crate) fn came() {
+    CAME.set(true);
 }
 
 /// In a child, gives the focus handler `focus`, just registered on `uia`, the
-/// focus of the child's window, on this thread, inside the recorded call that
-/// registers it. It gives it twice, so that one follows a focus whose
-/// invocation panics.
+/// focus of the child's window: on this thread, inside the recorded call that
+/// registers it, where UI Automation gave it none there; then, where one is to
+/// come later, on a thread the recorder does not know, as UI Automation gives
+/// each later one.
 pub(crate) fn focus_own_window(
     uia: &verbatim_uia::Uia,
     request: &verbatim_uia::IdRequest,
     focus: &verbatim_uia::FocusHandle,
 ) {
-    let Some(window) = FOCUSED.get() else {
+    let Some(own) = OWN.get() else {
         return;
     };
     let element = uia
-        .window_element_by(*window, request)
+        .window_element_by(own.window, request)
         .expect("the child's window has an element");
-    for _ in 0..2 {
+    if !CAME.get() {
         focus.call(&element).expect("the handler answers");
+    }
+    if own.later {
+        let call = focus.call_elsewhere(&element);
+        let call = call.expect("another thread has them");
+        std::thread::spawn(move || call().expect("the handler answers"));
     }
 }
 

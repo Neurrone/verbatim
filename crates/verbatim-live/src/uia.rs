@@ -544,6 +544,8 @@ impl UiaEventApi for Live {
     ) -> Result<Result<Focus, i32>, Infallible> {
         let ids: std::sync::Arc<[i32]> = request.0.ids().into();
         let callback = std::sync::Arc::new(move |raw: &IUIAutomationElement| {
+            #[cfg(test)]
+            crate::reader::shell::contained::focus::came();
             let made = arrived(raw, &ids, |sender| UiaCallback::Focus { sender });
             if let Some(made) = made {
                 sink.deliver(made);

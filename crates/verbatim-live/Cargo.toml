@@ -37,6 +37,7 @@ verbatim-listener-logic-rewrite.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-scenario-replay.workspace = true
 verbatim-test-log.workspace = true
+verbatim-uia = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true
