@@ -15,7 +15,7 @@ Waiting for Dickson:
 
 The phase is built in two parts, the first before the skeleton is resumed.
 
-- **The first part** is built, but for the scenarios, which are recorded again once, after the last change to what a recording holds. It is the audio device's containment, the speech reducer in place of the old lanes and locks, Core's list of synthesizers with their settings as it starts, and the replay running the reducer.
+- **The first part** is built. It is the audio device's containment, the speech reducer in place of the old lanes and locks, Core's list of synthesizers with their settings as it starts, and the replay running the reducer.
 - **The second part** comes after the skeleton and the generated tables: changing and saving speech's settings, changing the synthesizer while one runs, the settings ring's commands, and every other item left open below.
 
 ## The work

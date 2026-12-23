@@ -20,7 +20,7 @@ Waiting for Dickson:
 
 ## Order of the remaining work
 
-Recording and replay are complete. The phase is paused until the [speech reducer](speech-reducer.md)'s first part, built but for the scenarios' new recordings, has landed, and then goes on at step 9. Its open items for `verbatim-audio`, `verbatim-synth-host` and the audio mixer's fallbacks are checked against the reducer's code then, or ticked by the reducer where it replaces what they name.
+Recording and replay are complete. The phase is paused until the [speech reducer](speech-reducer.md)'s first part, built, has landed, and then goes on at step 9. Its open items for `verbatim-audio`, `verbatim-synth-host` and the audio mixer's fallbacks are checked against the reducer's code then, or ticked by the reducer where it replaces what they name.
 
 Each step comes before what is built on it, and everything that changes what a recording holds comes before the scenarios are recorded, so that each is recorded once.
 
