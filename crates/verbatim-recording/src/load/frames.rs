@@ -33,9 +33,12 @@ pub enum FramesLog<L = Box<Log>> {
         /// early, in words.
         short: Option<String>,
     },
-    /// Copying began in mid-run, and the files hold no whole frame from there
-    /// on: how many lines were written before is not known.
+    /// Copying began in mid-run, and the ring had nothing from there on, as its rest
+    /// says: how many lines were written before is not known.
     Empty,
+    /// Copying began in mid-run, and the files hold no whole frame of what the ring had
+    /// from there on, or not whether it had any: why, in words.
+    Lost(String),
     /// The process was ended before its start was written.
     NotRecorded,
 }
@@ -282,9 +285,19 @@ impl LogReader {
         let mut frames = frames_from(ring, reached.as_ref(), from_start)
             .ok_or_else(|| image("it was read past its end".to_owned()))?;
         let mut next = frames.next().transpose().map_err(io)?;
+        // Why the log, read to `at`, ends before its rest says that the ring did.
+        let short = |at: u64, why: Option<String>| {
+            written.is_none_or(|written| at < written).then(|| {
+                let why = why.unwrap_or_else(|| "nothing holds what its ring had after".to_owned());
+                format!("it ends at {at}: {why}")
+            })
+        };
         let mut reached = match reached {
             Some(reached) => reached,
-            None if !from_start && next.is_none() => return Ok((FramesLog::Empty, end)),
+            None if !from_start && next.is_none() => {
+                let lost = short(at, frames.broken);
+                return Ok((lost.map_or(FramesLog::Empty, FramesLog::Lost), end));
+            }
             None => Reached {
                 reading: Reading::begin(id, &start, from_start, &mut take)?,
                 bytes: 0,
@@ -301,15 +314,10 @@ impl LogReader {
         }
         let at = at.saturating_add(reached.bytes);
         let log = reached.reading.end()?;
-        let short = match (&log.stopped, written) {
-            (Some(StopWhy::Quit), _) => None,
-            (Some(StopWhy::Failed(why)), _) => Some(format!("its recorder failed: {why}")),
-            (None, Some(written)) if at >= written => None,
-            (None, _) => {
-                let why = ended.or(frames.broken);
-                let why = why.unwrap_or_else(|| "nothing holds what its ring had after".to_owned());
-                Some(format!("it ends at {at}: {why}"))
-            }
+        let short = match &log.stopped {
+            Some(StopWhy::Quit) => None,
+            Some(StopWhy::Failed(why)) => Some(format!("its recorder failed: {why}")),
+            None => short(at, ended.or(frames.broken)),
         };
         Ok((FramesLog::Loaded { log, short }, end))
     }
@@ -328,6 +336,7 @@ fn whole<E>(
             short,
         },
         FramesLog::Empty => FramesLog::Empty,
+        FramesLog::Lost(why) => FramesLog::Lost(why),
         FramesLog::NotRecorded => FramesLog::NotRecorded,
     };
     Ok((log, end))

@@ -119,7 +119,9 @@ fn loaded(file: &[u8], rest: Option<&[u8]>) -> (Vec<Numbered>, Option<String>) {
 fn dumped(file: &[u8], rest: Option<&[u8]>) -> (Log, Option<String>) {
     match load_frames(CORE, file, rest.map(|rest| (Rest::Ended, rest))).unwrap() {
         FramesLog::Loaded { log, short } => (*log, short),
-        other @ (FramesLog::Empty | FramesLog::NotRecorded) => panic!("{other:?}"),
+        other @ (FramesLog::Empty | FramesLog::Lost(_) | FramesLog::NotRecorded) => {
+            panic!("{other:?}")
+        }
     }
 }
 
@@ -306,7 +308,7 @@ fn a_look_after_each_store_of_a_writer_copies_every_line() {
         let looked = look(&held, &mut *into.borrow_mut(), PIECE);
         assert!(looked.is_ok(), "the copier is a frame behind at most");
     })));
-    for us in 0..200 {
+    for us in 0..4096 {
         memory.recorder.clock(us);
     }
     let capacity = copying.ring.newest() - copying.ring.overwritten();
@@ -581,10 +583,8 @@ fn a_log_begun_in_mid_run_says_what_it_lacks_and_one_whose_recorder_failed_is_sh
     std::fs::write(folder.join(frames_file(CORE)), &idle).unwrap();
     save_rest(&reader(&section), &folder, CORE, Rest::Ended).unwrap();
     let rest = std::fs::read(folder.join(rest_file(CORE, Rest::Ended))).unwrap();
-    for rest in [None, Some(rest.as_slice())] {
-        let idle = load_frames(CORE, &idle, rest.map(|rest| (Rest::Ended, rest))).unwrap();
-        assert_eq!(idle, FramesLog::Empty, "of 7 lines it holds 2");
-    }
+    let idle = load_frames(CORE, &idle, Some((Rest::Ended, &rest))).unwrap();
+    assert_eq!(idle, FramesLog::Empty, "of 7 lines it holds 2");
 
     let lacks = |file: &[u8]| {
         let (log, short) = dumped(file, None);
@@ -610,6 +610,27 @@ fn a_log_begun_in_mid_run_says_what_it_lacks_and_one_whose_recorder_failed_is_sh
     let fails = || drop(recorder.send(Route::CoreInbox, unwritable));
     let (_, short) = loaded(&copied(&section, vec![Box::new(fails)]), None);
     assert!(short.unwrap().starts_with("its recorder failed"));
+}
+
+/// A recording begun in mid-run whose ring went round before its copier's first look, or
+/// whose rest was not saved, holds no line and is not called empty: what its process
+/// wrote is lost.
+#[test]
+fn a_log_overrun_before_its_first_copy_is_lost() {
+    let (memory, section) = recorded(4096);
+    let folder = TempFolder::new("copying-lost");
+    memory.recorder.clock(0);
+    let file = copied(&section, Vec::new());
+    std::fs::write(folder.join(frames_file(CORE)), &file).unwrap();
+    for us in 0..4096 {
+        memory.recorder.clock(us);
+    }
+    save_rest(&reader(&section), &folder, CORE, Rest::Stopped).unwrap();
+    let rest = std::fs::read(folder.join(rest_file(CORE, Rest::Stopped))).unwrap();
+    for rest in [None, Some((Rest::Stopped, rest.as_slice()))] {
+        let lost = load_frames(CORE, &file, rest).unwrap();
+        assert!(matches!(lost, FramesLog::Lost(_)), "{lost:?}");
+    }
 }
 
 /// In a recording begun in mid-run, taking what the process posted itself before

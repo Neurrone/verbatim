@@ -87,6 +87,9 @@ pub enum Outcome {
     /// It holds no line of its own: its process, whose recording began in
     /// mid-run, wrote none after, so how many it wrote before is not known.
     Empty,
+    /// It holds no line of its own though its process, whose recording began in
+    /// mid-run, may have written some after, with why.
+    Lost(String),
     /// It has none: its process, which another log or a file of its names, could
     /// not begin it, or ended before its start was written.
     NotRecorded,
@@ -189,7 +192,9 @@ impl LogOutcome {
         match &self.outcome {
             Outcome::Finalized { short, .. } => short.is_none(),
             Outcome::Empty => true,
-            Outcome::NotRecorded | Outcome::Left(_) | Outcome::Refused(_) => false,
+            Outcome::Lost(_) | Outcome::NotRecorded | Outcome::Left(_) | Outcome::Refused(_) => {
+                false
+            }
         }
     }
 
@@ -204,6 +209,7 @@ impl LogOutcome {
                 startless.then(|| "it holds no checkpoint that a replay may start at".to_owned())
             }),
             Outcome::Empty => Some("it is empty".to_owned()),
+            Outcome::Lost(why) => Some(format!("it holds none of its lines: {why}")),
             Outcome::NotRecorded => Some("it was not recorded".to_owned()),
             Outcome::Left(why) => Some(format!("it was left unfinalized: {why}")),
             Outcome::Refused(why) => Some(format!("it was refused: {why}")),
@@ -440,6 +446,10 @@ mod tests {
             (
                 Outcome::Empty,
                 "the recording's log of core-1-1: it is empty",
+            ),
+            (
+                Outcome::Lost("overrun".to_owned()),
+                "the recording's log of core-1-1: it holds none of its lines: overrun",
             ),
             (
                 Outcome::Finalized {

@@ -288,6 +288,7 @@ fn finalize_logs(
                 continue;
             }
             Ok((FramesLog::Empty, _)) => Outcome::Empty,
+            Ok((FramesLog::Lost(why), _)) => Outcome::Lost(why),
             Ok((FramesLog::NotRecorded, _)) => Outcome::NotRecorded,
             Err(why) => Outcome::Refused(why.to_string()),
         };

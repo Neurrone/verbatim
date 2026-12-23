@@ -385,7 +385,7 @@ fn a_short_log_is_sealed_as_cut_and_one_not_begun_as_not_recorded() {
 
 /// A process recorded in mid-run is sealed with how many lines it wrote
 /// before, which the account gives too; one that wrote nothing after is empty,
-/// and fails nothing.
+/// and one whose rest was not saved lost what it wrote, and neither fails anything.
 #[test]
 fn a_log_begun_in_mid_run_says_what_it_lacks_and_an_empty_one_fails_nothing() {
     let folder = TempFolder::new("finalize-mid-run");
@@ -393,6 +393,7 @@ fn a_log_begun_in_mid_run_says_what_it_lacks_and_an_empty_one_fails_nothing() {
     let ended = Some(Rest::Ended);
     copied_after(&folder, core(1), before, ended, (4, true));
     copied_after(&folder, core(2), before, ended, (4, false));
+    copied_after(&folder, core(3), before, None, (4, false));
     assert_eq!(super::finalize_command(folder.path()), Ok(()));
     let account = account(&folder);
     assert!(
@@ -400,6 +401,10 @@ fn a_log_begun_in_mid_run_says_what_it_lacks_and_an_empty_one_fails_nothing() {
         "{account}"
     );
     assert!(account.contains(r#""outcome":"empty""#), "{account}");
+    assert!(
+        account.contains(r#""outcome":{"lost":"it ends at"#),
+        "{account}"
+    );
     let database = folder.path().join(verbatim_recording_db::DATABASE);
     let sealed = verbatim_recording_db::load(&database).unwrap();
     let lacks = sealed

@@ -286,7 +286,7 @@ impl<'a> Run<'a> {
             let loaded = load_frames(id, &file, None).unwrap_or_else(|why| panic!("{why}"));
             let (log, short) = match loaded {
                 FramesLog::Loaded { log, short } => (*log, short),
-                FramesLog::Empty => continue,
+                FramesLog::Empty | FramesLog::Lost(_) => continue,
                 FramesLog::NotRecorded => panic!("{id}'s start is in"),
             };
             let source = self.source(id);
