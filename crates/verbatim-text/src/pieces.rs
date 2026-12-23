@@ -46,9 +46,11 @@ impl Segmenter {
 
     /// The last start of a word in `window` that follows white space or
     /// another word directly, as in Chinese; else the last that follows
-    /// punctuation, as in a path or a time.
+    /// punctuation, as in a path or a time. The words are ICU's in Chinese
+    /// too, where they are elsewhere jieba's: its dictionary took 80 ms to
+    /// load, on the thread that speaks (Claude, 2026-12-23).
     fn word_cut(&self, window: &str, language: Option<&str>) -> Option<usize> {
-        let words = self.words_in(window, WordRules::for_text(window, language), language);
+        let words = self.words_in(window, WordRules::Unicode, language);
         let last = |follows: fn(char) -> bool| {
             words.iter().rev().map(|word| word.start).find(|&at| {
                 let before = window.get(..at).and_then(|text| text.chars().next_back());
@@ -140,6 +142,16 @@ mod tests {
             "\u{518D}\u{89C1}\u{8C22}\u{8C22}",
         );
         assert_eq!(pieces(&format!("{clause}{rest}"), 6), [clause, rest]);
+    }
+
+    /// ICU's words: jieba's has the first piece's last two characters as one
+    /// with the next.
+    #[test]
+    fn chinese_is_cut_between_icus_words() {
+        assert_eq!(
+            pieces("屏幕阅读器读出文件名", 5),
+            ["屏幕阅读", "器读出", "文件名"]
+        );
     }
 
     /// The range the limit ends is no sentence's or word's end: the text

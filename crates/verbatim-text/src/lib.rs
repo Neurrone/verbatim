@@ -19,7 +19,8 @@
 //! - Speech without pauses ([`last_pause`]) splits text after its last
 //!   sentence end, as say-all speaks it.
 //! - Pieces ([`Segmenter::piece_end`]) are what a text too long for a
-//!   synthesizer is cut into, at the best end within a limit.
+//!   synthesizer is cut into, at the best end within a limit. Their words are
+//!   ICU's in Chinese too.
 //! - Lines ([`lines`], [`line_at`]) end at any line break
 //!   ([`is_line_break`]): a carriage return and line feed together, either
 //!   alone, or Unicode's line and paragraph separators.
@@ -38,7 +39,7 @@
 //!
 //! Tier: vocabulary, of original code; it never touches a Windows API. Start reading at `lib.rs`'s module list, then `terminal_rows` and `terminal_reading`.
 //!
-//! - ICU4X's compiled data is built into the binary; the jieba dictionary is loaded the first time Chinese text is segmented and kept for the life of the process.
+//! - ICU4X's compiled data is built into the binary; the jieba dictionary is loaded the first time words are found by `WordRules::Chinese` and kept for the life of the process.
 //! - The terminal reading rules are a state machine driven by inputs with times, so a replay reproduces every decision.
 
 #![forbid(unsafe_code)]
