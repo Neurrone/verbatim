@@ -123,9 +123,7 @@ mod tests {
     /// whole through its handle.
     #[test]
     fn a_token_is_held_alone_and_renamed_through_its_handle() {
-        let dir = std::env::temp_dir().join(format!("verbatim-token-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = verbatim_test_temp::TempFolder::new("token");
         let part = dir.join("recorder.jsonl.part");
         let token = Token::take(&part, true).unwrap();
         assert!(matches!(Token::take(&part, false), Err(NotTaken::Held)));
@@ -141,6 +139,5 @@ mod tests {
             Token::take(&dir.join("recorder.jsonl"), true),
             Err(NotTaken::Exists)
         ));
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -637,13 +637,8 @@ fn record(case: Case, test: &str) -> Recorded {
         child(Case::of(&name.to_string_lossy()), &folder);
     }
     // Named by the test, since two tests may record one case at once.
-    let folder = std::env::temp_dir().join(format!(
-        "verbatim-contained-{}-{}",
-        test.rsplit("::").next().unwrap_or(test),
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&folder);
-    std::fs::create_dir_all(&folder).expect("the folder");
+    let name = test.rsplit("::").next().unwrap_or(test);
+    let folder = verbatim_test_temp::TempFolder::new(&format!("contained-{name}"));
     let mut child = std::process::Command::new(std::env::current_exe().expect("this test binary"))
         .args([
             test,
@@ -653,7 +648,7 @@ fn record(case: Case, test: &str) -> Recorded {
             "--test-threads=1",
         ])
         .env(CHILD, case.name())
-        .env(FOLDER, &folder)
+        .env(FOLDER, folder.path())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -693,7 +688,6 @@ fn record(case: Case, test: &str) -> Recorded {
         }
     }
     let bytes = std::fs::read(folder.join("log.jsonl")).expect("the log");
-    let _ = std::fs::remove_dir_all(&folder);
     Recorded {
         bytes,
         blobs,

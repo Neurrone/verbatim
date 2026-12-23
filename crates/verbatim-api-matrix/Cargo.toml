@@ -21,6 +21,7 @@ verbatim-model.workspace = true
 verbatim-ia2.workspace = true
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-reader-rules-rewrite.workspace = true
+verbatim-test-temp.workspace = true
 verbatim-live.workspace = true
 verbatim-process.workspace = true
 verbatim-recording = { workspace = true, features = ["test-support"] }

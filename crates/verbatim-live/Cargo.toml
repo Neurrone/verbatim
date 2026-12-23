@@ -39,6 +39,7 @@ verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-scenario-replay.workspace = true
 verbatim-speech.workspace = true
 verbatim-test-log.workspace = true
+verbatim-test-temp.workspace = true
 verbatim-uia = { workspace = true, features = ["test-support"] }
 
 [lints]

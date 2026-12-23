@@ -60,7 +60,8 @@
 //! changed. See `xtask/src/check.rs` and `xtask/src/reach.rs`.
 //!
 //! `clean-targets` deletes the `target` folder of each worktree whose work
-//! is on main and the main checkout's stale build output, and `flaky`
+//! is on main, the main checkout's stale build output and the old folders
+//! tests left in the system's temp folder, and `flaky`
 //! matches a GitHub Actions run's failed tests to the known failures. See
 //! `xtask/src/clean_targets.rs` and `xtask/src/flaky.rs`.
 //!
@@ -345,7 +346,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  clean-targets  delete the target folder of each worktree whose branch is on main, unless it is locked, clear the main checkout's stale build output except eSpeak NG's and wxWidgets', and print the space freed (cargo xtask clean-targets [--dry-run]; xtask/src/clean_targets.rs)"
+        "  clean-targets  delete the target folder of each worktree whose branch is on main, unless it is locked, clear the main checkout's stale build output except eSpeak NG's and wxWidgets', and the folders tests left in the system's temp folder over two days ago, and print the space freed (cargo xtask clean-targets [--dry-run]; xtask/src/clean_targets.rs)"
     );
     #[cfg(windows)]
     eprintln!(

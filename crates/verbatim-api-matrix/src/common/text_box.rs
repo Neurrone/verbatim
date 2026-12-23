@@ -8,6 +8,7 @@ use std::sync::MutexGuard;
 use std::time::Instant;
 
 use verbatim_model::WindowHandle;
+use verbatim_test_temp::TempFolder;
 use windows::Win32::UI::WindowsAndMessaging::{GW_CHILD, GW_HWNDNEXT};
 
 use super::{WAIT, turn};
@@ -20,7 +21,8 @@ const TITLE: &str = "Verbatim Matrix Text Box";
 pub struct TextBox {
     child: Child,
     edit: WindowHandle,
-    folder: PathBuf,
+    /// Held until the form, which holds files in it, has ended.
+    _folder: TempFolder,
     _turn: MutexGuard<'static, ()>,
 }
 
@@ -35,10 +37,8 @@ impl TextBox {
     pub fn start(text: &str) -> Self {
         let turn = turn();
         let exe = beside_the_test("text_box_form.exe", "cargo build -p verbatim-e2e");
-        let folder = std::env::temp_dir().join(format!("verbatim-matrix-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("a folder for the form's files");
+        let folder = TempFolder::new("matrix");
         let (ready, text_file) = (folder.join("shown"), folder.join("text.txt"));
-        let _ = std::fs::remove_file(&ready);
         std::fs::write(&text_file, text).expect("the form's text is written");
         let child = Command::new(&exe)
             .arg(TITLE)
@@ -59,7 +59,7 @@ impl TextBox {
         Self {
             child,
             edit: WindowHandle::new(edit).expect("a window"),
-            folder,
+            _folder: folder,
             _turn: turn,
         }
     }
@@ -75,7 +75,6 @@ impl Drop for TextBox {
     fn drop(&mut self) {
         let killed = self.child.kill();
         let ended = self.child.wait();
-        let _ = std::fs::remove_dir_all(&self.folder);
         if !std::thread::panicking() {
             killed.unwrap_or_else(|error| panic!("the text box form could not be ended: {error}"));
             ended.unwrap_or_else(|error| panic!("the text box form could not be reaped: {error}"));

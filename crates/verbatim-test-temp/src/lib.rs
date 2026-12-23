@@ -7,7 +7,8 @@
 //! counter of the process's, so that no name is used twice in a process: a
 //! removed folder's name can stay taken until Windows finishes the removal.
 //! Creating a folder fails when one is there, so no two tests or runs ever
-//! share one, and a folder a failed run left is passed over and kept.
+//! share one, and a folder a failed run left is passed over and kept, until
+//! `cargo xtask clean-targets` removes it by [`clean`] after [`KEPT`].
 //!
 //! Tier: tool. A dev-dependency of tests, and a dependency of the test tools `verbatim-e2e` and `xtask`. It runs in the test's own process and threads.
 //!
@@ -34,9 +35,64 @@ use std::io;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+#[cfg(windows)]
+use std::time::{Duration, SystemTime};
 
 /// The number the process's next folder is tried with.
 static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// How long after its last change [`clean`] keeps a folder.
+#[cfg(windows)]
+pub const KEPT: Duration = Duration::from_hours(48);
+
+/// The name of `process`'s folder for `name`, its `number`th.
+fn named(name: &str, process: u32, number: u32) -> String {
+    format!("verbatim-{name}-{process}-{number}")
+}
+
+/// Whether [`named`] made `folder`'s name.
+#[cfg(windows)]
+fn is_named(folder: &str) -> bool {
+    let mut parts = folder.rsplitn(3, '-');
+    let mut number = || parts.next()?.parse().ok();
+    let (Some(number), Some(process)) = (number(), number()) else {
+        return false;
+    };
+    let name = parts.next().and_then(|rest| rest.strip_prefix("verbatim-"));
+    name.is_some_and(|name| !name.is_empty() && named(name, process, number) == folder)
+}
+
+/// Removes the folders this crate named in `parent` that had not changed for
+/// [`KEPT`] at `now`, and gives how many; with `dry_run` it only counts them.
+/// One in use is kept: each is first moved, which Windows refuses while
+/// anything in it is open, so none is removed in part.
+///
+/// # Errors
+///
+/// When `parent` cannot be listed, or a folder moved cannot be removed; it is
+/// then left in a folder of this process's, for a later call.
+#[cfg(windows)]
+pub fn clean(parent: &Path, now: SystemTime, dry_run: bool) -> io::Result<usize> {
+    let mut old = Vec::new();
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        // One that went meanwhile is no longer there to remove. A link is no
+        // folder here.
+        let Ok(data) = entry.metadata() else { continue };
+        let age = data.modified().map(|changed| now.duration_since(changed));
+        let is_old = matches!(age, Ok(Ok(age)) if age > KEPT);
+        if data.is_dir() && is_old && entry.file_name().to_str().is_some_and(is_named) {
+            old.push(entry);
+        }
+    }
+    if dry_run || old.is_empty() {
+        return Ok(old.len());
+    }
+    let going = TempFolder::under(parent, "going", &NEXT)?;
+    old.retain(|entry| fs::rename(entry.path(), going.join(entry.file_name())).is_ok());
+    going.remove()?;
+    Ok(old.len())
+}
 
 /// A folder of one test's own, created empty and removed when it is dropped.
 /// A failure to remove it panics, failing the test, unless the thread is
@@ -89,10 +145,9 @@ impl TempFolder {
     /// `name`'s folder under `parent`, at the first number `next` gives that
     /// no folder there has.
     fn under(parent: &Path, name: &str, next: &AtomicU32) -> io::Result<Self> {
-        let base = format!("verbatim-{name}-{}", std::process::id());
         loop {
             let number = next.fetch_add(1, Ordering::Relaxed);
-            let folder = parent.join(format!("{base}-{number}"));
+            let folder = parent.join(named(name, std::process::id(), number));
             match fs::create_dir(&folder) {
                 Ok(()) => return Ok(Self(folder)),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
@@ -147,6 +202,46 @@ mod tests {
         let next = run();
         assert_ne!(left.path(), next.path());
         assert!(left.is_dir() && next.is_dir());
+    }
+
+    /// Of the folders in a folder, only those this crate named, unchanged for
+    /// two days and with nothing open in them, are removed, with what they
+    /// hold; a dry run counts them and removes none.
+    #[cfg(windows)]
+    #[test]
+    fn only_old_folders_of_this_crates_naming_not_in_use_are_removed() {
+        let parent = TempFolder::new("test-temp-cleaned");
+        let names = ["verbatim-a-b-12-0", "verbatim-a-12-1", "verbatim-used-12-2"];
+        let others = [
+            "verbatim-a-12",
+            "verbatim-a-b-1",
+            "verbatim-a-12-01",
+            "a-12-1",
+            "verbatim-12-1",
+        ];
+        for name in names.iter().chain(&others) {
+            fs::create_dir(parent.join(name)).expect("creates a folder");
+            fs::write(parent.join(name).join("file"), b"x").expect("writes in it");
+        }
+        fs::write(parent.join("verbatim-file-12-3"), b"x").expect("writes a loose file");
+        let used = fs::File::open(parent.join(names[2]).join("file")).expect("opens it");
+        let there = || {
+            let entries = fs::read_dir(&parent).expect("lists");
+            let entries = entries.map(|entry| entry.expect("an entry").file_name());
+            entries.collect::<std::collections::BTreeSet<_>>()
+        };
+        let all = there();
+        let now = SystemTime::now();
+        assert_eq!(clean(&parent, now, false).expect("cleans"), 0);
+        let later = now + KEPT + Duration::from_mins(1);
+        assert_eq!(clean(&parent, later, true).expect("counts"), 3);
+        assert_eq!(there(), all);
+        assert_eq!(clean(&parent, later, false).expect("cleans"), 2);
+        let mut left = all;
+        left.retain(|name| name != names[0] && name != names[1]);
+        assert_eq!(there(), left);
+        assert!(parent.join(names[2]).join("file").exists());
+        drop(used);
     }
 
     /// Threads that create and remove folders of one name at once each get a

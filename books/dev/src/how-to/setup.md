@@ -427,7 +427,7 @@ every worktree uses them.
   or `origin/main`, or whose branch no longer exists. It keeps the one it
   runs from, a locked worktree's (`git worktree lock`; Claude Code locks
   each agent's), and any worktree with commits not on main, deletes no
-  worktree, branch or other file, and prints the space it freed;
+  worktree or branch, and prints the space it freed;
   `--dry-run` lists what it would delete. An unlocked worktree whose
   branch is still at main's tip, such as a fresh one with no commits,
   counts as merged, so a builder keeps its worktree locked while it builds.
@@ -440,6 +440,9 @@ every worktree uses them.
   and maps. It skips the main checkout while cargo builds there or an
   end-to-end run holds `target\e2e-run.lock`. Until the main checkout builds
   again, a new worktree gets no third-party builds copied from it.
+- It also deletes the folders tests left in the system's temp folder, a
+  failed test's among them, once they are two days old and nothing in them is
+  open, and prints how many. One to keep longer is moved elsewhere.
 - Git removes a worktree that has a submodule only with
   `git worktree remove --force`, which also deletes its `target`.
 - On a 16 GB machine, build with `-j 4`, and never build while end-to-end

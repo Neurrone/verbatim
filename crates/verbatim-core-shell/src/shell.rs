@@ -491,4 +491,6 @@ mod control_tests;
 #[cfg(test)]
 mod crash_tests;
 #[cfg(test)]
+mod passes_tests;
+#[cfg(test)]
 mod tests;

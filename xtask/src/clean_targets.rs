@@ -1,7 +1,8 @@
 //! `cargo xtask clean-targets [--dry-run]`: deletes the build folder,
 //! `target`, of every git worktree whose work is on main, clears the main
 //! checkout's stale build output ([`main_tree`]), and says how much space
-//! each freed.
+//! each freed; and deletes the old folders that tests left in the system's
+//! temp folder ([`verbatim_test_temp::clean`]), and says how many.
 //!
 //! A worktree's work is on main when its branch's tip, or its HEAD when
 //! it has no branch, is an ancestor of `main` or of `origin/main`; a
@@ -10,7 +11,7 @@
 //! instead, and the one this command runs from, also
 //! through a link to either's folder, a locked one (an agent's, or the build
 //! worktree's, whose warm `target` is kept), one whose folder is gone, and
-//! one with a commit on main from neither. Nothing outside a `target`
+//! one with a commit on main from neither. Nothing else outside a `target`
 //! folder is deleted, no worktree or branch is, and a `target` that is a
 //! link is left alone.
 
@@ -195,8 +196,9 @@ pub fn run(rest: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let root = crate::workspace_root();
-    match clean(root, dry_run) {
+    let cleaned = test_folders(&std::env::temp_dir(), dry_run)
+        .and_then(|()| clean(crate::workspace_root(), dry_run));
+    match cleaned {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
@@ -204,6 +206,15 @@ pub fn run(rest: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Deletes, or with `dry_run` counts, the old folders tests left in `temp`.
+fn test_folders(temp: &Path, dry_run: bool) -> Result<(), String> {
+    let folders = verbatim_test_temp::clean(temp, std::time::SystemTime::now(), dry_run)
+        .map_err(|error| format!("old test folders in {}: {error}", temp.display()))?;
+    let verb = if dry_run { "would delete" } else { "deleted" };
+    println!("{verb} {folders} old test folders in {}", temp.display());
+    Ok(())
 }
 
 /// Deletes, or with `dry_run` lists, the `target` of each worktree whose

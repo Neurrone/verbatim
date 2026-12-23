@@ -129,8 +129,7 @@ pub(super) enum ProgramWatch {
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Carries out Core's exit, in order: the guardian is told Core is
     /// exiting, so that it judges only its exiting limit; what
-    /// [`Self::wind_down`] does; the last audio passes are written to Core's
-    /// log; the control plane writes what
+    /// [`Self::wind_down`] does; the control plane writes what
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. It writes by `after`, what the thread's turns left once over, so
@@ -160,14 +159,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         )]
         let deadline = Instant::now() + EXIT_LIMIT;
         self.wind_down(asked, deadline, after);
-        if let Some(passes) = self.devices.passes() {
-            #[expect(
-                clippy::disallowed_methods,
-                reason = "what is left of the exit's bound, after Core's last step"
-            )]
-            let left = deadline.saturating_duration_since(Instant::now());
-            super::recording::write_passes(&passes, left);
-        }
         // No step follows, so none is asked of what stays here.
         let dumps = std::mem::replace(&mut self.dumps, Dumping::new(DumpsTo::Untraced));
         let dumped = dumps.finish(deadline);
@@ -191,7 +182,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// each until `deadline` ([`EXIT_LIMIT`] says how). The sound last: it
     /// takes over half of that time, and more on a slow device, while the
     /// readers' exits come in the first of it, and what each lacks in the
-    /// recording is saved as its exit is taken.
+    /// recording is saved as its exit is taken. Then the last audio passes
+    /// are written to Core's log: the sound's end brings those before it
+    /// there, but a Core that is replaced plays none, and one not heard by
+    /// the deadline has not ended.
     pub(super) fn wind_down(&mut self, asked: ExitAsked, deadline: Instant, after: &AfterTurns) {
         let ending = self.devices.end_menu(EXIT_LIMIT);
         self.devices.await_events();
@@ -211,6 +205,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 Category::Processes,
                 bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound"
             );
+        }
+        if let Some(passes) = self.devices.passes() {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "what is left of the exit's bound, after Core's last step"
+            )]
+            let left = deadline.saturating_duration_since(Instant::now());
+            super::recording::write_passes(&passes, left);
         }
     }
 

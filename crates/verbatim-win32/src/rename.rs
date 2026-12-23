@@ -33,24 +33,14 @@ pub fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
     use super::*;
-
-    fn folder(name: &str) -> PathBuf {
-        let path =
-            std::env::temp_dir().join(format!("verbatim-rename-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        std::fs::create_dir_all(&path).unwrap();
-        path
-    }
 
     /// A rename to a free name moves the file; one to a name that exists
     /// is refused as existing, and both files are left as they were, which
     /// `std`'s rename, replacing, would not do.
     #[test]
     fn a_rename_never_replaces_a_name_that_exists() {
-        let dir = folder("rename");
+        let dir = verbatim_test_temp::TempFolder::new("rename");
         let (part, name) = (dir.join("a.part"), dir.join("a"));
         std::fs::write(&part, b"one").unwrap();
         rename_new(&part, &name).unwrap();
@@ -61,6 +51,5 @@ mod tests {
         assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists, "{refused}");
         assert_eq!(std::fs::read(&name).unwrap(), b"one");
         assert_eq!(std::fs::read(&part).unwrap(), b"two");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -181,8 +181,7 @@ mod tests {
 
     #[test]
     fn accept_reads_the_highest_numbered_run_of_that_scenario() {
-        let runs = std::env::temp_dir().join(format!("xtask-latest-said-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&runs);
+        let runs = verbatim_test_temp::TempFolder::new("xtask-latest-said");
         run_with_said(&runs, "alpha-2");
         run_with_said(&runs, "alpha-10");
         run_with_said(&runs, "alpha-3");
@@ -192,6 +191,5 @@ mod tests {
         let said = latest_said(&runs, "alpha").expect("finds a run");
         assert_eq!(said, runs.join("alpha-10").join(scenario_file::SAID));
         assert!(latest_said(&runs, "missing").is_err());
-        fs::remove_dir_all(&runs).expect("removes the folder");
     }
 }

@@ -163,8 +163,7 @@ mod tests {
     /// fails before ending it.
     #[test]
     fn a_running_notepad_is_found() {
-        let folder = std::env::temp_dir().join(format!("xtask-notepads-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).expect("a folder");
+        let folder = verbatim_test_temp::TempFolder::new("xtask-notepads");
         let notepad = folder.join("notepad.exe");
         let system = std::env::var_os("SystemRoot").expect("Windows' folder");
         let ping = std::path::Path::new(&system).join(r"System32\PING.EXE");
@@ -177,7 +176,6 @@ mod tests {
         let found = super::live();
         child.kill().expect("it ends");
         child.wait().expect("it ended");
-        std::fs::remove_dir_all(&folder).expect("the folder goes");
         let found = found.expect("the process list");
         assert!(
             found.iter().any(|one| one.pid == child.id()),

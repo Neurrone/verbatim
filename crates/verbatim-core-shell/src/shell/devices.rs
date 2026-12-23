@@ -362,9 +362,10 @@ impl Devices for Attached {
 /// work: it takes no key, drops each speech effect and earcon, hears every
 /// event at once, and holds a GUI whose loop has gone, so it answers
 /// every menu post `Ended`.
-#[derive(Debug)]
 pub struct Detached {
     menu: Menu,
+    /// What a test's own mixer has its passes written by, where it has one.
+    pub(super) passes: Option<PassRecorder>,
     /// The hook's view, which with no hook nothing reads but the next step.
     view: ViewPublisher,
 }
@@ -383,6 +384,7 @@ impl Detached {
         let (menu, _gone) = verbatim_gui::menu();
         Ok(Self {
             menu: Menu::new(menu, core.recorder()),
+            passes: None,
             view: ForegroundView::new().0,
         })
     }
@@ -442,7 +444,7 @@ impl Devices for Detached {
     }
 
     fn passes(&self) -> Option<PassRecorder> {
-        None
+        self.passes.clone()
     }
 
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
