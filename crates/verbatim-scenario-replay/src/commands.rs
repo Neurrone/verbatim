@@ -160,17 +160,16 @@ fn unplayed(process: &Process) -> Vec<String> {
             else {
                 continue;
             };
-            let told = match &next.kind {
-                Kind::Speech(speech) => {
-                    let item = serde_json::from_str::<Value>(speech.item.text());
-                    let item = item.unwrap_or_default();
-                    match speech.what.as_str() {
-                        "sound" => item.get("indication") == event.get("indication"),
-                        "fault" => item.pointer("/SoundUnplayed/utterance") == event.get("id"),
-                        _ => false,
-                    }
+            let told = if let Kind::Speech(speech) = &next.kind {
+                let item = serde_json::from_str::<Value>(speech.item.text());
+                let item = item.unwrap_or_default();
+                match speech.what.as_str() {
+                    "sound" => item.get("indication") == event.get("indication"),
+                    "fault" => item.pointer("/SoundUnplayed/utterance") == event.get("id"),
+                    _ => false,
                 }
-                _ => false,
+            } else {
+                false
             };
             if !told {
                 found.push(format!("Core reported a sound it never played: {event}"));
