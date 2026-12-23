@@ -355,10 +355,10 @@ impl DeviceEvents for ManualDevice {
 }
 
 impl AudioDevice for ManualDevice {
-    fn open(&mut self) -> Result<DeviceFormat, OpenError> {
+    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
         self.reopen.store(false, Ordering::SeqCst);
         self.retry.store(false, Ordering::SeqCst);
-        self.notices.opening();
+        self.notices.opening(on);
         {
             let (state, condvar) = &*self.state;
             let mut state = state.lock().unwrap();
@@ -463,8 +463,10 @@ impl AudioDevice for ManualDevice {
 
 /// A mixer on a manual device with three sources: speech, with the synth
 /// thread's lane, a lane of sounds and the queue thread's control; events,
-/// with a lane of sounds; and a probe, whose empty utterances show when the
-/// delivery thread has delivered everything sent before them.
+/// with a lane of sounds; and a probe, a second source of speech. A fourth, cut
+/// before the mixer starts, tells when the delivery thread has delivered
+/// everything sent before: what is registered on it from before the cut ends at
+/// once, whatever the device does.
 pub(super) struct Harness {
     pub(super) device: ManualDevice,
     pub(super) lane: SpeechLane,
@@ -477,7 +479,9 @@ pub(super) struct Harness {
     pub(super) earcon_events: Receiver<PlaybackEvent>,
     pub(super) probe: SpeechLane,
     pub(super) probed: Receiver<UtteranceId>,
-    probes: u64,
+    cut: SpeechLane,
+    ended_cut: Receiver<PlaybackEvent>,
+    cuts: u64,
     /// What records the played sound to a file: the mixer's tap, unless the test
     /// gave one of its own.
     pub(super) sound: SoundRecorder,
@@ -554,6 +558,10 @@ pub(super) fn harness_recorded(
         }))
         .expect("a source");
     let probe = builder.speech_lane(probe_source);
+    let (cut_listener, ended_cut) = listener();
+    let cut_source = builder.source(cut_listener).expect("a source");
+    let cut = builder.speech_lane(cut_source);
+    builder.control(cut_source).cancel();
     let sound = builder
         .record_sound(|_| 7)
         .expect("the sound file's thread");
@@ -572,7 +580,9 @@ pub(super) fn harness_recorded(
         earcon_events,
         probe,
         probed,
-        probes: 0,
+        cut,
+        ended_cut,
+        cuts: 0,
         sound,
         passes,
         mixer,
@@ -642,17 +652,16 @@ impl Harness {
     }
 
     /// Returns once the delivery thread has delivered everything the mixer
-    /// sent before now: the probe's empty utterance, which ends in the pass
+    /// sent before now: the ending of an utterance cut already, told in the pass
     /// that takes it, is delivered after all of it.
     fn delivered(&mut self) {
-        self.probes += 1;
-        let probe = utterance(u64::MAX - self.probes);
-        self.probe.register(probe, trace(probe.0), 0);
-        self.probe.finish(probe);
+        self.cuts += 1;
+        let trace = trace(self.cuts);
+        self.cut.register(utterance(self.cuts), trace, 0);
         assert_eq!(
-            self.probed.recv_timeout(WAIT),
-            Ok(probe),
-            "the probe is delivered"
+            self.ended_cut.recv_timeout(WAIT),
+            Ok(ended(self.cuts, trace, UtteranceEnding::Cancelled)),
+            "the cut utterance's ending is delivered"
         );
     }
 

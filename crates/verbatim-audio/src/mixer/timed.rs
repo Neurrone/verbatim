@@ -5,7 +5,8 @@
 //!
 //! The reports go through a ring of their own, made before the audio thread
 //! starts, so telling one takes no lock and allocates nothing. One that finds
-//! it full, of [`REPORTS`] not yet logged, is lost.
+//! it full, of [`REPORTS`] not yet logged, is lost, and counted: the next that
+//! finds room tells how many were.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -32,6 +33,8 @@ pub(crate) struct Timed {
     delivery: Arc<dyn Signal>,
     /// A call that takes longer is told: [`STALLED`], but in a test.
     limit: Duration,
+    /// The reports lost since the last that said how many were.
+    lost: u64,
 }
 
 impl Timed {
@@ -45,12 +48,18 @@ impl Timed {
             reports,
             delivery,
             limit: STALLED,
+            lost: 0,
         }
     }
 
-    /// Tells the delivery thread `report`.
+    /// Tells the delivery thread `report`, and before it how many were lost.
     pub(crate) fn report(&mut self, report: DeviceReport) {
-        let _ = self.reports.push(report);
+        if self.lost > 0 && self.reports.push(DeviceReport::Lost(self.lost)).is_ok() {
+            self.lost = 0;
+        }
+        if self.reports.push(report).is_err() {
+            self.lost = self.lost.saturating_add(1);
+        }
         self.delivery.set();
     }
 
@@ -66,8 +75,8 @@ impl Timed {
 }
 
 impl AudioDevice for Timed {
-    fn open(&mut self) -> Result<DeviceFormat, OpenError> {
-        self.timed("open", |device| device.open())
+    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
+        self.timed("open", |device| device.open(on))
     }
 
     fn refuse(&mut self, refusal: Refusal) {
@@ -130,9 +139,9 @@ mod tests {
     }
 
     impl AudioDevice for Slow {
-        fn open(&mut self) -> Result<DeviceFormat, OpenError> {
+        fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
             hold();
-            SilentDevice::new().open()
+            SilentDevice::new().open(on)
         }
         fn refuse(&mut self, _: Refusal) {
             hold();
@@ -162,6 +171,32 @@ mod tests {
         }
     }
 
+    /// Reports that find the ring full are counted, and the count is told with
+    /// the next that finds room, once.
+    #[test]
+    fn reports_lost_to_a_full_ring_are_counted_and_told_with_the_next() {
+        let (reports, mut told) = RingBuffer::new(2);
+        let delivery = Arc::new(CondvarSignal::default());
+        let mut device = Timed::new(Box::new(SilentDevice::new()), reports, delivery);
+        let failed = |number: u32| DeviceReport::OpenFailed(number.to_string());
+        for number in 1..=5 {
+            device.report(failed(number));
+        }
+        assert_eq!(told.pop(), Ok(failed(1)));
+        assert_eq!(told.pop(), Ok(failed(2)));
+        device.report(failed(6));
+        assert_eq!(told.pop(), Ok(DeviceReport::Lost(3)));
+        // The count took the room of one, which is counted in its turn.
+        device.report(failed(7));
+        device.report(failed(8));
+        assert_eq!(told.pop(), Ok(failed(6)));
+        assert_eq!(told.pop(), Ok(failed(7)));
+        device.report(failed(9));
+        assert_eq!(told.pop(), Ok(DeviceReport::Lost(1)));
+        assert_eq!(told.pop(), Ok(failed(9)));
+        assert!(told.pop().is_err());
+    }
+
     /// Each call that takes longer than the limit is told, by its name, and
     /// none that does not, the wait never.
     #[test]
@@ -171,7 +206,7 @@ mod tests {
             let delivery = Arc::new(CondvarSignal::default());
             let mut device = Timed::new(Box::new(Slow), reports, delivery);
             device.limit = limit;
-            device.open().unwrap();
+            device.open(OpenOn::Evidence).unwrap();
             device.refuse(Refusal::Format);
             device.queued_frames().unwrap();
             device.write(&[]).unwrap();

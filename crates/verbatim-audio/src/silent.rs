@@ -11,7 +11,9 @@ use std::time::{Duration, Instant};
 use crate::numbers::{count_u64, float_to_u32, u64_to_f64};
 use std::num::{NonZeroU16, NonZeroU32};
 
-use crate::{AudioDevice, AudioError, DeviceEvents, DeviceFormat, OpenError, Refusal, Waker};
+use crate::{
+    AudioDevice, AudioError, DeviceEvents, DeviceFormat, OpenError, OpenOn, Refusal, Waker,
+};
 
 /// The silent device's rate and layout: the usual shared-mode mix format.
 const SAMPLE_RATE: u32 = 48_000;
@@ -103,7 +105,7 @@ impl Default for SilentDevice {
 
 impl AudioDevice for SilentDevice {
     /// Opens the device, which cannot fail: stopped, with nothing queued.
-    fn open(&mut self) -> Result<DeviceFormat, OpenError> {
+    fn open(&mut self, _: OpenOn) -> Result<DeviceFormat, OpenError> {
         self.stop();
         Ok(DeviceFormat {
             sample_rate: NonZeroU32::MIN.saturating_add(SAMPLE_RATE - 1),

@@ -69,9 +69,11 @@ pub(crate) struct Pending {
 pub(crate) enum Kind {
     /// Fires when the frame at the position has played.
     Start,
-    /// Fires when every frame before the position has played.
+    /// Fires when every frame before the position has played, on an open
+    /// stream.
     Mark(SpeechMark),
-    /// Fires when every frame before the position has played.
+    /// Fires when every frame before the position has played, on an open
+    /// stream.
     End,
     /// Fires at once: an ending a cancel, a failure or a sound's end made.
     Ended(UtteranceEnding),

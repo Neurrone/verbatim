@@ -2,7 +2,7 @@
 
 use verbatim_model::UtteranceEnding;
 
-use super::{SEGMENTS, Segment, SourceState, Voice, VoiceState, voice_len, voice_len_of};
+use super::{Kind, SEGMENTS, Segment, SourceState, Voice, VoiceState, voice_len, voice_len_of};
 use crate::mixer::records::VoiceSound;
 use crate::{AudioError, DeviceFormat};
 
@@ -52,7 +52,7 @@ impl SourceState {
                         .position(|tracked| Some(tracked.utterance) == its);
                     if let Some(at) = at {
                         let tracked = self.tracked.remove(at);
-                        let ending = UtteranceEnding::Failed(error.to_string());
+                        let ending = Kind::Ended(UtteranceEnding::Failed(error.to_string()));
                         self.end_now(tracked.utterance, tracked.trace_id, ending);
                     }
                     errors.push(error);

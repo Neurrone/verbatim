@@ -15,18 +15,14 @@ impl SourceState {
             .find(|tracked| tracked.utterance == utterance && tracked.writing)
     }
 
-    /// Ends `utterance` at once with `ending`, before every event pending.
-    pub(super) fn end_now(
-        &mut self,
-        utterance: UtteranceId,
-        trace_id: TraceId,
-        ending: UtteranceEnding,
-    ) {
+    /// Ends `utterance` at once with `ending`, of a kind that fires at once,
+    /// before every event pending.
+    pub(super) fn end_now(&mut self, utterance: UtteranceId, trace_id: TraceId, ending: Kind) {
         self.events.push_front(Pending {
             position: 0,
             utterance,
             trace_id,
-            kind: Kind::Ended(ending),
+            kind: ending,
         });
     }
 
@@ -34,7 +30,8 @@ impl SourceState {
     /// cancelled at once when the source has been cancelled since.
     pub(crate) fn register(&mut self, utterance: UtteranceId, trace_id: TraceId, generation: u64) {
         if generation < self.generation {
-            self.end_now(utterance, trace_id, UtteranceEnding::Cancelled);
+            let ending = Kind::Ended(UtteranceEnding::Cancelled);
+            self.end_now(utterance, trace_id, ending);
             return;
         }
         self.tracked.push(Tracked {
@@ -56,13 +53,7 @@ impl SourceState {
         let frames = block.frames();
         if !current {
             self.release_count(frames);
-            if let Some(index) = self
-                .tracked
-                .iter()
-                .position(|tracked| tracked.utterance == utterance && tracked.writing)
-            {
-                self.end_failed(index, Kind::Unplayable(Unplayable::FormatChanged));
-            }
+            self.outdated(utterance);
             return;
         }
         let write_end = self.write_end;
@@ -84,6 +75,18 @@ impl SourceState {
         self.write_end = self.write_end.saturating_add(frames);
     }
 
+    /// Ends `utterance` as failed, if it still accepts frames: some of it is in
+    /// a device format no longer in use, and cannot play.
+    fn outdated(&mut self, utterance: UtteranceId) {
+        if let Some(index) = self
+            .tracked
+            .iter()
+            .position(|tracked| tracked.utterance == utterance && tracked.writing)
+        {
+            self.end_failed(index, Kind::Unplayable(Unplayable::FormatChanged));
+        }
+    }
+
     /// Records index mark `mark` at the current end of `utterance`'s audio.
     pub(crate) fn mark(&mut self, utterance: UtteranceId, mark: SpeechMark) {
         let position = self.write_end;
@@ -100,8 +103,10 @@ impl SourceState {
 
     /// Adds `voice` at the current end of the source's audio, for
     /// `utterance` (`None` for a sound played at once), when its utterance
-    /// still accepts frames and `current` is true; otherwise its frames
-    /// leave at once.
+    /// still accepts frames; otherwise its frames leave at once. So do they
+    /// when `current` is false (they are in a device format no longer in use),
+    /// which fails an utterance that still accepts frames, as its own frames
+    /// in that format do ([`frames`](Self::frames)).
     pub(crate) fn voice(
         &mut self,
         utterance: Option<UtteranceId>,
@@ -109,10 +114,12 @@ impl SourceState {
         current: bool,
         out: &mut Producer<Outbound>,
     ) {
-        let accepted =
-            current && utterance.is_none_or(|utterance| self.writing(utterance).is_some());
-        if !accepted {
+        let accepted = utterance.is_none_or(|utterance| self.writing(utterance).is_some());
+        if !accepted || !current {
             let _ = out.push(Outbound::Sound(voice.sound));
+            if let Some(utterance) = utterance {
+                self.outdated(utterance);
+            }
             return;
         }
         self.voices.push(Voice {
@@ -127,7 +134,7 @@ impl SourceState {
 
     /// Plays `voice` at once as `utterance`, which ends when it has played
     /// to its end; when `current` is false, its frames leave and the
-    /// utterance ends at once, as nothing of it can play.
+    /// utterance fails at once, as nothing of it can play.
     pub(crate) fn play_to_end(
         &mut self,
         utterance: UtteranceId,
@@ -138,7 +145,8 @@ impl SourceState {
     ) {
         if !current {
             let _ = out.push(Outbound::Sound(voice.sound));
-            self.end_now(utterance, trace_id, UtteranceEnding::Cancelled);
+            let kind = Kind::Unplayable(Unplayable::FormatChanged);
+            self.end_now(utterance, trace_id, kind);
             return;
         }
         self.tracked.push(Tracked {
@@ -270,7 +278,7 @@ impl SourceState {
                 self.end_now(
                     tracked.utterance,
                     tracked.trace_id,
-                    UtteranceEnding::Cancelled,
+                    Kind::Ended(UtteranceEnding::Cancelled),
                 );
             } else if tracked.start >= spared {
                 tracked.start = tracked.start.saturating_sub(removed);

@@ -15,7 +15,7 @@
 //! evidence for its failure ([`open_error`]): when there is no render device,
 //! at the next notification that a device arrived, became active, or became
 //! the default; for any other failure, which Windows need send no such
-//! notification for clearing, also a second later. What becomes of speech
+//! notification for clearing, also a second after the first that failed. What becomes of speech
 //! meanwhile, and what is logged of the device, is the mixer's
 //! (`verbatim-audio`, "The device").
 //!
@@ -57,7 +57,7 @@ use verbatim_recording::recorder::Recorder;
 
 use verbatim_audio::{
     AudioDevice, AudioError, ClockReading, DeviceEvents, DeviceFormat, DeviceNotices, MixerBuilder,
-    OpenError, OpenOn, Refusal, Signal, Waker,
+    OPEN_RETRY, OpenError, OpenOn, Refusal, Signal, Waker,
 };
 use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED};
 use windows::Win32::Media::Audio::{
@@ -91,11 +91,6 @@ const SUBTYPE_IEEE_FLOAT: GUID = GUID::from_u128(0x0000_0003_0000_0010_8000_00aa
 /// no render device: `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`, the bit
 /// pattern of a `u32` read as the signed value the type holds.
 const E_NOTFOUND: HRESULT = HRESULT(0x8007_0490_u32.cast_signed());
-
-/// How long after a failed open, other than for a missing device, to try
-/// it again, since Windows sends no notification when such a failure
-/// clears ([`open_error`]).
-const OPEN_RETRY: Duration = Duration::from_secs(1);
 
 /// A wait's `result`: any but `WAIT_FAILED` is one that ended, by an event
 /// or the time; `WAIT_FAILED` is the error Windows gives, which only a
@@ -548,10 +543,10 @@ impl WasapiDevice {
 }
 
 impl AudioDevice for WasapiDevice {
-    fn open(&mut self) -> Result<DeviceFormat, OpenError> {
+    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
         self.stop();
         self.stream = None;
-        self.notices.opening();
+        self.notices.opening(on);
         match self.open_stream() {
             Ok((stream, format)) => {
                 self.notices.opened();

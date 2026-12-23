@@ -19,13 +19,17 @@
 //! kept as recorded until there is a format to convert it to, and what the
 //! sources held of the lost stream, which goes on where it stopped if the
 //! device comes back in its format. That lasts until an open succeeds, the
-//! system has no device, or the retry of a failed open fails too. Then nothing
+//! system has no device, or the retry of a failed open fails too, one second
+//! after the first that failed, however many are tried between. Meanwhile
+//! nothing is told as reached, not even a mark with nothing unplayed before it;
+//! only what a cancel cuts or a failure ends leaves. Then nothing
 //! can play: everything held ends as failed, with no mark reached, so that
 //! nothing seems heard that was not, and so does everything that comes, until a
 //! notice or a retry opens a device ([`DeviceNotices`](crate::DeviceNotices)).
 //! Silence never stands for the device. A device that opens and then fails
-//! before it has played a frame counts as an open that failed, so it is never
-//! opened again at once, over and over. No thread but the audio thread waits
+//! before it has played a frame and within a second counts as an open that
+//! failed, so it is never opened again at once, over and over; one lost after it
+//! was long idle is lost as any other. No thread but the audio thread waits
 //! for an open: the mixer starts at once.
 //!
 //! Wakes are plain events. A producer sets the audio thread's wake event

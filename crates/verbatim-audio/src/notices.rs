@@ -10,7 +10,9 @@
 //! failure the system sends no notification for clearing, such as a
 //! device another program holds for itself or one reconfigured in place,
 //! is also retried at a deadline, which the device names when it reports
-//! the failure. A device that opened in a format the mixer refused is
+//! the failure. That is one deadline, however many opens fail before it: the
+//! first sets it, and notices that come close together, each with an open that
+//! fails, put it off no further. A device that opened in a format the mixer refused is
 //! opened again when a device arrives or a device's properties change, as
 //! changing its format in place raises only property changes.
 //!
@@ -23,6 +25,10 @@ use std::time::{Duration, Instant};
 use verbatim_recording::recorder::{Carrier, Recorder, SpeechLines as _, carrier};
 
 use crate::{OpenOn, Waker};
+
+/// How long after a failed open, for a failure the system sends no
+/// notification for clearing, to try another ([`DeviceNotices::failed`]).
+pub const OPEN_RETRY: Duration = Duration::from_secs(1);
 
 /// A notification from the system about its output devices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,8 +70,11 @@ struct Inner {
 /// How the last open ended, or that one is under way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome {
-    /// It succeeded, or one is under way.
+    /// It succeeded, or none has been tried.
     Open,
+    /// One is under way, `retry_at` the deadline of those that failed before
+    /// it, unless it is the retry itself.
+    Opening { retry_at: Option<Instant> },
     /// It failed, or gave a stream that failed before it had played: an arrival
     /// asks for another, and so does `retry_at`, for
     /// a failure the system sends no notification for.
@@ -73,6 +82,16 @@ enum Outcome {
     /// It succeeded in a format the mixer refused: an arrival or a
     /// property change asks for another.
     Refused,
+}
+
+impl Outcome {
+    /// The deadline that opens which failed have set, not yet answered.
+    fn retry_at(self) -> Option<Instant> {
+        match self {
+            Self::Opening { retry_at } | Self::Failed { retry_at } => retry_at,
+            Self::Open | Self::Refused => None,
+        }
+    }
 }
 
 impl DeviceNotices {
@@ -122,11 +141,16 @@ impl DeviceNotices {
         (inner.waker)();
     }
 
-    /// An open is about to be tried: every earlier notification is
-    /// answered by it.
-    pub fn opening(&self) {
+    /// An open is about to be tried on `on`: every earlier notification is
+    /// answered by it, and the deadline of the opens that failed is too when it
+    /// is the retry. One tried on anything else leaves that deadline as it is.
+    pub fn opening(&self, on: OpenOn) {
         let inner = &*self.inner;
-        self.set_outcome(Outcome::Open);
+        let retry_at = match on {
+            OpenOn::Retry => None,
+            OpenOn::Evidence => self.outcome().retry_at(),
+        };
+        self.set_outcome(Outcome::Opening { retry_at });
         inner.default_changed.store(false, Ordering::SeqCst);
         inner.available.store(false, Ordering::SeqCst);
         inner.property_changed.store(false, Ordering::SeqCst);
@@ -139,11 +163,14 @@ impl DeviceNotices {
 
     /// The open failed. With `retry_after`, for a failure the system sends
     /// no notification for, the device also asks to be reopened once that
-    /// long has passed; without it, only a notification does.
+    /// long has passed; without it, only a notification does. An open that
+    /// failed before, with no other open succeeding or tried at its deadline
+    /// since, has set the deadline, and it stays where it is.
     pub fn failed(&self, retry_after: Option<Duration>) {
+        let set = self.outcome().retry_at();
         self.set_outcome(Outcome::Failed {
             // A retry past the clock's range is never due.
-            retry_at: retry_after.and_then(|after| Instant::now().checked_add(after)),
+            retry_at: set.or_else(|| Instant::now().checked_add(retry_after?)),
         });
     }
 
@@ -169,7 +196,7 @@ impl DeviceNotices {
             Outcome::Failed { retry_at: Some(at) } if Instant::now() >= at => {
                 return Some(OpenOn::Retry);
             }
-            Outcome::Open => false,
+            Outcome::Open | Outcome::Opening { .. } => false,
             Outcome::Failed { .. } => available(),
             Outcome::Refused => available() || inner.property_changed.load(Ordering::SeqCst),
         };
@@ -184,7 +211,10 @@ impl DeviceNotices {
             Outcome::Failed { retry_at: Some(at) } => {
                 timeout.min(at.saturating_duration_since(Instant::now()))
             }
-            Outcome::Open | Outcome::Failed { retry_at: None } | Outcome::Refused => timeout,
+            Outcome::Open
+            | Outcome::Opening { .. }
+            | Outcome::Failed { retry_at: None }
+            | Outcome::Refused => timeout,
         }
     }
 
@@ -227,7 +257,7 @@ mod tests {
     #[test]
     fn a_failed_open_waits_without_a_limit_until_a_device_is_available() {
         let (notices, wakes) = notices();
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         notices.failed(None);
         assert_eq!(notices.needs_reopen(), None);
         assert_eq!(notices.wait_limit(Duration::MAX), Duration::MAX);
@@ -236,14 +266,14 @@ mod tests {
         assert_eq!(notices.needs_reopen(), Some(OpenOn::Evidence));
         assert_eq!(wakes.load(Ordering::SeqCst), 1);
 
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         assert_eq!(notices.needs_reopen(), None);
     }
 
     #[test]
     fn an_open_device_is_reopened_on_a_default_change_and_not_on_an_arrival() {
         let (notices, wakes) = notices();
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         notices.opened();
 
         notices.notify(DeviceNotice::Available);
@@ -258,7 +288,7 @@ mod tests {
     #[test]
     fn a_device_that_arrives_while_an_open_is_failing_asks_for_another_open() {
         let (notices, wakes) = notices();
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         notices.notify(DeviceNotice::Available);
         assert_eq!(wakes.load(Ordering::SeqCst), 1, "every notice wakes");
         notices.failed(None);
@@ -268,7 +298,7 @@ mod tests {
     #[test]
     fn a_failure_with_a_deadline_asks_for_another_open_once_it_has_passed() {
         let (notices, _wakes) = notices();
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         notices.failed(Some(Duration::ZERO));
         assert_eq!(notices.needs_reopen(), Some(OpenOn::Retry));
         notices.notify(DeviceNotice::Available);
@@ -279,7 +309,7 @@ mod tests {
         );
         assert_eq!(notices.wait_limit(Duration::MAX), Duration::ZERO);
 
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         notices.opened();
         assert_eq!(notices.wait_limit(Duration::MAX), Duration::MAX);
     }
@@ -291,17 +321,17 @@ mod tests {
     #[test]
     fn a_property_change_reopens_only_a_device_refused_for_its_format() {
         let (notices, wakes) = notices();
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         notices.opened();
         notices.notify(DeviceNotice::PropertyChanged);
         assert_eq!(notices.needs_reopen(), None, "an open device");
 
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         notices.failed(None);
         notices.notify(DeviceNotice::PropertyChanged);
         assert_eq!(notices.needs_reopen(), None, "a failure of another kind");
 
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         notices.refused();
         assert_eq!(notices.needs_reopen(), None);
         assert_eq!(
@@ -313,7 +343,7 @@ mod tests {
         assert_eq!(notices.needs_reopen(), Some(OpenOn::Evidence));
         assert_eq!(wakes.load(Ordering::SeqCst), 3, "every notice wakes");
 
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         notices.refused();
         assert_eq!(
             notices.needs_reopen(),
@@ -322,10 +352,43 @@ mod tests {
         );
     }
 
+    /// The deadline is the first failed open's: opens on notices that fail
+    /// after it leave it where it is, even one under way as it passes. Only the
+    /// retry, or an open that succeeds, clears it.
+    #[test]
+    fn opens_that_fail_on_notices_do_not_put_the_retry_off() {
+        const FAR: Duration = Duration::from_hours(1);
+        let (notices, _wakes) = notices();
+        let failed_again = |on| {
+            notices.opening(on);
+            assert_eq!(notices.wait_limit(Duration::MAX), Duration::MAX);
+            notices.failed(Some(FAR));
+        };
+        notices.opening(OpenOn::Evidence);
+        notices.failed(Some(Duration::ZERO));
+        for _ in 0..3 {
+            notices.notify(DeviceNotice::Available);
+            failed_again(OpenOn::Evidence);
+            assert_eq!(notices.needs_reopen(), Some(OpenOn::Retry));
+            assert_eq!(notices.wait_limit(Duration::MAX), Duration::ZERO);
+        }
+
+        failed_again(OpenOn::Retry);
+        assert_eq!(notices.needs_reopen(), None, "the retry has been tried");
+        assert!(notices.wait_limit(Duration::MAX) > Duration::ZERO);
+
+        notices.opening(OpenOn::Retry);
+        notices.failed(Some(Duration::ZERO));
+        notices.opening(OpenOn::Evidence);
+        notices.opened();
+        failed_again(OpenOn::Evidence);
+        assert_eq!(notices.needs_reopen(), None, "one opened in between");
+    }
+
     #[test]
     fn a_retry_past_the_clocks_range_is_never_due() {
         let (notices, _wakes) = notices();
-        notices.opening();
+        notices.opening(OpenOn::Evidence);
         notices.failed(Some(Duration::MAX));
         assert_eq!(notices.needs_reopen(), None);
         assert_eq!(notices.wait_limit(Duration::MAX), Duration::MAX);

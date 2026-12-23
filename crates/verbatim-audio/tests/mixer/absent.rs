@@ -117,6 +117,70 @@ fn a_sound_and_an_utterance_wait_for_a_first_open_that_succeeds_late() {
     assert!((total - expected).abs() < 1e-3, "{total}, not {expected}");
 }
 
+/// While the device opens nothing is told as reached: neither a mark at an
+/// utterance's head, with nothing unplayed before it, nor the end of an
+/// utterance that is only a sound. They are told once a device has opened, and
+/// never when none can.
+#[test]
+fn a_mark_and_an_ending_with_nothing_before_them_wait_for_the_device() {
+    for opens in [true, false] {
+        let mut harness = opening([failed()]);
+        let first = harness.register(1);
+        harness.lane.mark(utterance(1), SpeechMark(1));
+        harness
+            .lane
+            .sound(utterance(1), &sound(10, 2_000), 1.0)
+            .expect("it waits for the device");
+        harness.lane.finish(utterance(1));
+        let second = harness.register(2);
+        harness.lane.mark(utterance(2), SpeechMark(2));
+        harness.nothing_more();
+        harness.device.settle();
+        harness.nothing_more();
+
+        if opens {
+            harness.device.retry();
+            let mark = |id, trace_id| PlaybackEvent::Mark {
+                utterance: utterance(id),
+                trace_id,
+                mark: SpeechMark(u32::try_from(id).unwrap()),
+            };
+            assert_eq!(harness.next(), mark(1, first));
+            assert_eq!(harness.next(), ended(1, first, UtteranceEnding::Completed));
+            assert_eq!(harness.next(), mark(2, second));
+            harness.play(10);
+            assert_frames(&harness.device.written(), &[level(2_000); 10]);
+        } else {
+            let missing = Some(missing());
+            harness.device.open_failures.lock().unwrap().extend(missing);
+            harness.device.retry();
+            assert_eq!(harness.next(), ended(1, first, no_device()));
+            assert_eq!(harness.next(), ended(2, second, no_device()));
+        }
+        harness.nothing_more();
+    }
+}
+
+/// More empty utterances than a source tracks, asked for while the device opens,
+/// all end once it has: a pass that had no room for some is followed by another.
+#[test]
+fn many_utterances_that_waited_for_the_device_all_end_once_it_opens() {
+    let mut harness = opening([failed()]);
+    let traces: Vec<_> = (1..=300)
+        .map(|id| {
+            let trace = harness.register(id);
+            harness.lane.finish(utterance(id));
+            (id, trace)
+        })
+        .collect();
+    harness.nothing_more();
+    harness.device.retry();
+    for (id, trace) in traces {
+        assert_eq!(harness.next(), ended(id, trace, UtteranceEnding::Completed));
+    }
+    harness.nothing_more();
+}
+
 /// With no device at the start everything fails at once: what waited, and what
 /// comes after, with a sound outside an utterance refused. A device that arrives
 /// is opened, and plays only what is said then.

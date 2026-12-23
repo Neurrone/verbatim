@@ -112,22 +112,30 @@ impl SourceState {
     /// Retires the voices that have played to their end, ending the
     /// utterance of one that ends it, then reports every event whose moment
     /// has played, while the ring has room, then lets go of the frames that
-    /// have played. A start waits for the device's clock when `clocked`,
-    /// the device having one. Returns whether it sent anything.
+    /// have played. `played` is how far the open stream has: with none open,
+    /// nothing is reached, however little stands before it, and only what
+    /// fires at once is reported. A start waits for the device's clock when
+    /// `clocked`, the device having one. Returns whether it sent anything.
     pub(crate) fn fire(
         &mut self,
         source: usize,
-        played: u64,
+        played: Option<u64>,
         clocked: bool,
         at: Instant,
         out: &mut Producer<Outbound>,
     ) -> bool {
-        self.release_voices(played);
+        if let Some(played) = played {
+            self.release_voices(played);
+        }
         let mut sent = false;
         while let Some(pending) = self.events.front() {
             let due = match pending.kind {
-                Kind::Start => self.frame_played(pending.position, played),
-                Kind::Mark(_) | Kind::End => self.played_up_to(pending.position, played),
+                Kind::Start => {
+                    played.is_some_and(|played| self.frame_played(pending.position, played))
+                }
+                Kind::Mark(_) | Kind::End => {
+                    played.is_some_and(|played| self.played_up_to(pending.position, played))
+                }
                 Kind::Ended(_) | Kind::Unplayable(_) => true,
             };
             if !due || out.is_full() {
@@ -185,7 +193,9 @@ impl SourceState {
             let _ = out.push(Outbound::Event { source, event, at });
             sent = true;
         }
-        self.release_frames(played);
+        if let Some(played) = played {
+            self.release_frames(played);
+        }
         sent
     }
 

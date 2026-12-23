@@ -383,8 +383,8 @@ mod tests {
     struct Dead(SilentDevice);
 
     impl AudioDevice for Dead {
-        fn open(&mut self) -> Result<DeviceFormat, OpenError> {
-            self.0.open()
+        fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
+            self.0.open(on)
         }
         fn refuse(&mut self, refusal: Refusal) {
             self.0.refuse(refusal);

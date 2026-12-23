@@ -64,7 +64,7 @@ pub use mixer::{
     AudioTap, Lane, Mixer, MixerBuilder, PassRecorder, PlaybackEvent, PlaybackListener, Published,
     SourceControl, SourceKey, SpeechLane,
 };
-pub use notices::{DeviceNotice, DeviceNotices};
+pub use notices::{DeviceNotice, DeviceNotices, OPEN_RETRY};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};
 pub use wav::{SoundClosed, SoundRecorder};
@@ -162,7 +162,8 @@ pub enum OpenOn {
 pub enum Refusal {
     /// Its format is larger than the mixer reserves for.
     Format,
-    /// It failed before it had played a frame.
+    /// It failed before it had played a frame, less than [`OPEN_RETRY`] after
+    /// it opened.
     Stream,
 }
 
@@ -285,7 +286,9 @@ pub trait DeviceEvents: Send + Sync {
 pub trait AudioDevice {
     /// Opens the device, or reopens it after an error or a request to, and
     /// returns the format the mixer must render. Nothing is queued after
-    /// opening, and playback is stopped.
+    /// opening, and playback is stopped. `on` is what it is tried on, which
+    /// says whether the deadline of a failed open has had its try
+    /// ([`DeviceNotices::opening`]).
     ///
     /// # Errors
     ///
@@ -294,7 +297,7 @@ pub trait AudioDevice {
     /// open must ask when there is evidence an open could succeed, and at a
     /// deadline for a failure whose end the system does not tell
     /// ([`DeviceNotices`]).
-    fn open(&mut self) -> Result<DeviceFormat, OpenError>;
+    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError>;
 
     /// The mixer lets go of the stream the device last opened, for `refusal`:
     /// the device stops, closes it, and counts this as an open that failed,

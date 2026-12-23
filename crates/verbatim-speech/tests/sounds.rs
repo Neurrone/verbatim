@@ -492,8 +492,8 @@ struct Stalled {
 }
 
 impl AudioDevice for Stalled {
-    fn open(&mut self) -> Result<DeviceFormat, OpenError> {
-        self.device.open()
+    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
+        self.device.open(on)
     }
     fn refuse(&mut self, refusal: Refusal) {
         self.device.refuse(refusal);
@@ -593,11 +593,11 @@ struct Told {
 }
 
 impl AudioDevice for Told {
-    fn open(&mut self) -> Result<DeviceFormat, OpenError> {
+    fn open(&mut self, on: OpenOn) -> Result<DeviceFormat, OpenError> {
         self.asked.store(false, Ordering::SeqCst);
         let told = self.opens.recv_timeout(STEP_TIMEOUT);
         told.expect("the test says what the open comes to")?;
-        self.device.open()
+        self.device.open(on)
     }
     fn refuse(&mut self, refusal: Refusal) {
         self.device.refuse(refusal);
@@ -703,7 +703,12 @@ fn with_no_device_speech_and_sounds_fail_and_what_is_said_after_one_opens_is_hea
     waker();
     harness.tap.frames.update(Vec::clear);
     // Said until one meets the device open, as none before does.
+    let deadline = Instant::now() + STEP_TIMEOUT;
     let heard = loop {
+        assert!(
+            Instant::now() < deadline,
+            "nothing said is heard within {STEP_TIMEOUT:?} of the device being asked for"
+        );
         let id = harness.say(marked("heard"));
         let endings = harness.recorder.endings_through(id);
         let (_, ending) = endings.last().unwrap();

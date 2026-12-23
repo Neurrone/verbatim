@@ -8,7 +8,7 @@
 //! outside this module.
 //!
 //! While the device is opening a pass takes every record and acts on every
-//! cancel and pause, but mixes nothing. While none can play it ends as failed
+//! cancel and pause, but mixes nothing and tells nothing as reached. While none can play it ends as failed
 //! whatever it took.
 //!
 //! The order of a pass is what makes a cancel exact: a record pushed after
@@ -263,7 +263,7 @@ impl AudioLoop {
         self.end_pass();
         Pass::Wait(if self.queue.device.running() {
             PLAYING_WAIT
-        } else if self.more_to_fail() {
+        } else if self.more_to_take() {
             Duration::ZERO
         } else {
             IDLE_WAIT
@@ -277,18 +277,18 @@ impl AudioLoop {
         }
     }
 
-    /// Whether, with no device to play on, a lane holds records that the pass
-    /// had no room for: ending what it took has made room, and nothing else
-    /// would bring another pass. With the outbound ring full, the delivery
-    /// thread wakes this one once it has made room there.
-    fn more_to_fail(&self) -> bool {
-        matches!(self.state, State::Absent(_))
-            && !self.out.is_full()
-            && self
-                .sources
-                .iter()
-                .flat_map(|run| &run.lanes)
-                .any(|lane| !lane.records.is_empty())
+    /// Whether a lane holds a record that the pass had no room for and that
+    /// there is room for now, by what the pass ended: nothing else would bring
+    /// another pass. With the outbound ring full, the delivery thread wakes
+    /// this one once it has made room there.
+    fn more_to_take(&self) -> bool {
+        !self.out.is_full()
+            && self.sources.iter().any(|run| {
+                run.lanes.iter().any(|lane| {
+                    let next = lane.records.peek();
+                    next.is_ok_and(|record| admits(&run.store, true, record))
+                })
+            })
     }
 
     /// Pushes the pass's record, while the run is recorded: `frames`
@@ -472,10 +472,10 @@ impl AudioLoop {
 
     /// Sends every event whose moment has played, and what each source is
     /// done with, voices retired in this pass included, while the ring has
-    /// room. A start waits for the device's clock when `clocked`, the
+    /// room. With no stream open nothing is reached or completed. A start waits for the device's clock when `clocked`, the
     /// device having one ([`AudioDevice::has_clock`]).
     pub(crate) fn fire(&mut self, clocked: bool, at: Instant) {
-        let played = self.queue.played;
+        let played = self.state.playing().map(|_| self.queue.played);
         for (index, run) in self.sources.iter_mut().enumerate() {
             let fired = run.store.fire(index, played, clocked, at, &mut self.out);
             let flushed = run.store.flush_retired(&mut self.out);

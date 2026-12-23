@@ -111,7 +111,7 @@ mod tests {
 
     use super::*;
     use crate::mixer::state::{Change, Why};
-    use crate::{AudioDevice, AudioError, SilentDevice};
+    use crate::{AudioDevice, AudioError, OpenOn, SilentDevice};
 
     /// An event whose wait fails.
     struct Failing;
@@ -141,7 +141,7 @@ mod tests {
     fn what_became_of_the_device_is_logged_once_each() {
         let (audio, ring) = RingBuffer::<Outbound>::new(4);
         let (mut reports, device) = RingBuffer::new(8);
-        let format = SilentDevice::new().open().unwrap();
+        let format = SilentDevice::new().open(OpenOn::Evidence).unwrap();
         for report in [
             DeviceReport::Changed(Change::Playing(format)),
             DeviceReport::Changed(Change::Opening("unplugged".to_owned())),
@@ -150,6 +150,7 @@ mod tests {
                 call: "open",
                 took: Duration::from_millis(51),
             },
+            DeviceReport::Lost(2),
             DeviceReport::Changed(Change::Absent(Why::Failed("in use".to_owned()))),
         ] {
             reports.push(report).unwrap();
@@ -161,6 +162,7 @@ mod tests {
             kinds(&lines),
             [
                 LineKind::Info,
+                LineKind::Warning,
                 LineKind::Warning,
                 LineKind::Warning,
                 LineKind::Warning,

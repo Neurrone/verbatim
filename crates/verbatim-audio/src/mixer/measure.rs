@@ -60,7 +60,7 @@ enum Sound {
 struct Drained(DeviceFormat);
 
 impl AudioDevice for Drained {
-    fn open(&mut self) -> Result<DeviceFormat, OpenError> {
+    fn open(&mut self, _on: OpenOn) -> Result<DeviceFormat, OpenError> {
         Ok(self.0)
     }
 

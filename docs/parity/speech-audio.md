@@ -32,7 +32,7 @@ NVDA opens its device again once, at once, when what it plays on is invalidated 
 
 Verbatim:
 
-- speech and sounds wait while the device opens: until an open succeeds, Windows says there is no device, or the retry one second after a failed open fails too. The first open after a device's format is changed fails and one about 60 ms later succeeds, so NVDA's single try loses speech that this keeps. What was cut short goes on from where it stopped, in the same format;
+- speech and sounds wait while the device opens, and no mark is reached: until an open succeeds, Windows says there is no device, or the retry one second after the first failed open fails too. The first open after a device's format is changed fails and one about 60 ms later succeeds, so NVDA's single try loses speech that this keeps. What was cut short goes on from where it stopped, in the same format, and in another it fails, a sound with it;
 - with no device able to play, what is being said and what is said next is lost as in NVDA, and say-all stops where it was. A device that opens later plays only what is said from then on. That speech is lost is **Approved** (Dickson, 2026-12-23).
 
 **Pending**: the one second is Claude's choice (Claude, 2026-12-23).

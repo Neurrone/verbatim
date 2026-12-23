@@ -4,7 +4,7 @@
 //! a call that stalled.
 
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use verbatim_log::{self as log, Category};
@@ -35,10 +35,13 @@ pub(crate) enum State {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Stream {
     pub(crate) format: DeviceFormat,
-    /// The mix position it opened at: one that fails with nothing played past
-    /// it counts as an open that failed, so that a device which opens and
-    /// then fails is not opened again at once for ever.
+    /// The mix position it opened at, and when: one that fails with nothing
+    /// played past it, sooner than [`OPEN_RETRY`](crate::OPEN_RETRY) after it
+    /// opened, counts as an open that failed, so that a device which opens and
+    /// then fails is not opened again at once for ever. One that had long been
+    /// open with nothing said is lost as any other.
     pub(crate) from: u64,
+    pub(crate) opened: Instant,
     /// What the open that gave it was tried on.
     pub(crate) on: OpenOn,
 }
@@ -143,6 +146,8 @@ pub(crate) enum DeviceReport {
         /// How long it took.
         took: Duration,
     },
+    /// This many reports before the next found the ring full, and are lost.
+    Lost(u64),
 }
 
 impl DeviceReport {
@@ -176,6 +181,11 @@ impl DeviceReport {
                 call,
                 took_ms = %Tenths::of(*took),
                 "a call into the audio device stalled the audio thread"
+            ),
+            Self::Lost(reports) => log::warning!(
+                Category::Audio,
+                reports,
+                "reports of the audio device came faster than they were logged; these were lost"
             ),
         }
     }

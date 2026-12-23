@@ -34,10 +34,10 @@ Dickson's:
 Built (`crates/verbatim-audio/src/mixer/state.rs`, `recover.rs`). Nothing plays silence in a device's place, since that made speech look heard and moved say-all on unheard.
 
 - **The device's state** is one value the audio thread owns (Claude, 2026-12-23):
-  - `Opening`: before the first open, or after a loss, until an open succeeds, Windows says there is no device (`E_NOTFOUND`), or the one-second retry (`OPEN_RETRY`) fails too. Speech and sounds wait; cancels and pauses act.
+  - `Opening`: before the first open, or after a loss, until an open succeeds, Windows says there is no device (`E_NOTFOUND`), or the retry (`OPEN_RETRY`, one second after the first failed open, however many notices bring another between) fails too. Speech and sounds wait, no mark or end is told as reached, and cancels and pauses act.
   - `Playing(DeviceFormat)`.
   - `Absent(why)`: no device, a format the mixer cannot hold, or a failed open. The audio thread discards what it holds as it enters it. Everything held or new ends as failed with no mark reached, a sound outside an utterance is refused, and a pause ends. A notice or the retry can still open a device.
-- **No busy reopen.** A stream that fails before it has played a frame counts as a failed open.
+- **No busy reopen.** A stream that fails before it has played a frame, less than `OPEN_RETRY` after it opened, counts as a failed open. Any other loss reopens at once.
 - **A failed wait** of the audio thread or the delivery thread, which only an invalid handle causes, panics, so Core is restarted ([containment](containment.md), 1.5) (Claude, 2026-12-23).
 - **Stalls are measured.** The audio thread times each call into the audio client and hands any over 50 ms to the delivery thread, which logs it (Claude, 2026-12-23). No watch is designed before that shows one is needed ([ADR 0010](../../books/dev/src/reference/adr/0010-the-guardian.md)).
 - **`VERBATIM_TEST_AUDIO=null`** plays on `SilentDevice` by choice, as now.
