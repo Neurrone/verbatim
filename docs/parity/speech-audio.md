@@ -32,13 +32,15 @@ NVDA opens its device again once, at once, when what it plays on is invalidated 
 
 By the same lines, speech that no key caused stays unspoken after the loss until a key is pressed, though a device is back. That is a fault of NVDA's, not ported: in Verbatim the next thing said tries the device again.
 
+NVDA started with no device stays silent once one arrives, since a player that cannot open its device raises (`nvwave.py` 250 and 298 to 305): eSpeak NG then does not load (`synthDrivers/_espeak.py` 382), and OneCore never clears `_isProcessing`, so it synthesizes nothing more (`synthDrivers/oneCore.py` 272 and 437 to 445). That is not ported either: in Verbatim the first words after a device arrives are heard.
+
 Verbatim:
 
 - opens a stream only when something is to play and none is open on the default device, once. When none opens, or one fails before it has played, what is held and waiting is lost with its marks, a warning is logged, and the next thing said tries again. A device that returns plays only what is said from then on, and say-all stops where it was and stays stopped, both as in NVDA. That speech is lost is **Approved** (Dickson, 2026-12-23);
 - after a stream that failed as it played, opens another as soon as Windows names another default device, or 200 ms after, the longest NVDA waits before it looks. What was cut short goes on from where it stopped, where NVDA loses up to 400 ms, and a mark is told only once what is before it has been heard;
 - loses unpaused speech with a sound whose open fails, and a sound with speech, since both play through one stream; and keeps paused speech, whose resume tries again, where NVDA's player starts it as it finds the loss (`wasapi.cpp` 409 to 415, 448 to 458).
 
-**Pending**: these differences, of which the first words after a loss heard with no key first, and a pause that a loss does not end, are faults of NVDA's not ported. [The speech reducer's design](../design/speech-reducer.md), "The audio device", gives each with NVDA's lines.
+**Pending**: these differences, of which the first words after a loss heard with no key first, the first after a device arrives, and a pause that a loss does not end, are faults of NVDA's not ported. [The speech reducer's design](../design/speech-reducer.md), "The audio device", gives each with NVDA's lines.
 
 ### Settings dialog during a synthesizer switch
 

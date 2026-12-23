@@ -119,7 +119,8 @@ kinds! {
     Speech(Recorded) = "speech", "sp";
     /// The synthesizer link: a command as written, or an answer as read.
     Synth(Synth) = "synth", "sy";
-    /// The audio device: an open with its format, or a device event.
+    /// The audio device: a stream opened, closed or not opened, or the
+    /// default device changed.
     Device(Recorded) = "device", "dv";
     /// An audio pass that wrote frames or found an underrun.
     Pass(Pass) = "pass", "ps";

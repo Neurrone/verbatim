@@ -205,7 +205,7 @@ impl SpeechManager {
                         utterance, ending, ..
                     } = event
                     {
-                        // One that waited for the device, and none opened.
+                        // Lost, since no device could play it.
                         if let Some(indication) = waiters.sound_ended(utterance)
                             && let UtteranceEnding::Failed(why) = ending
                         {
@@ -335,9 +335,9 @@ impl SpeechManager {
     /// token's lane, mixed over any speech and never cancelled by it, and has
     /// `heard`, if there is one, wait until it has played to its end, or for
     /// nothing when it cannot play. Non-blocking: while the audio device opens it
-    /// waits in the mixer. One that finds no device able to play, or the lane
-    /// full, which only a stalled audio thread leaves it, is not heard, and is
-    /// told as a fault, and so is one that waited for a device in vain.
+    /// waits in the mixer. One lost since no device can be opened to play it, or
+    /// that finds the lane full, which only a stalled audio thread leaves it, is
+    /// not heard, and is told as a fault.
     pub fn play(&self, token: &mut SpeakToken, sound: EventSound, heard: Option<&mut EarconHeard>) {
         let EventSound {
             id,
