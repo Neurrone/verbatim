@@ -494,7 +494,7 @@ impl Job {
     }
 
     /// The focus read again, which the reducer queues once a listener that
-    /// replaced another is registered (ADR 0003, "Limits").
+    /// replaced another is registered (ADR 0003, "Limits accepted").
     pub(in crate::machinery) const fn retake() -> Self {
         Self(Kind::Retake)
     }

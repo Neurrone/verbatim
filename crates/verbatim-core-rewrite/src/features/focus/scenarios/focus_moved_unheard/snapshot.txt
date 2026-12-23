@@ -1,0 +1,23 @@
+# Verbatim's expected speech for focus_moved_unheard.
+
+# NVDA has no listener to replace, so this speech is Verbatim's own: a focus
+# that moved unheard is said, once, as any move (ADR 0003, "Limits accepted").
+# A crash's defect line plays the error sound in every build, where NVDA plays
+# its own only in its test versions (docs/parity/system.md, "The error sound").
+step 1: unheard press downarrow
+sound error
+say alpha 2 of 4
+
+step 2: unheard front text-box
+sound error
+say verbatim-e2e-focus_moved_unheard-text-box-{run} window
+say Text window
+say Text edit multi line gamma delta
+
+step 3: unheard front notepad
+sound error
+say verbatim-e2e-focus_moved_unheard-{run}.txt - Notepad
+say Text editor document alpha beta
+
+step 4: press rightarrow
+say l

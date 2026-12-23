@@ -65,11 +65,10 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
 
 /// The focus read again once a listener that replaced another is registered,
 /// since a focus that moved while none heard was told by no one (ADR 0003,
-/// "Limits"). The committed object is kept in silence (ADR 0001, "One ordered focus
-/// queue"),
-/// and any other is queued as a focus. A focus told during the read is newer and
-/// wins. One queued before it can be older, drawn by a read begun before the
-/// listener ended, so this runs behind it.
+/// "Limits accepted"). The committed object is kept in silence (ADR 0001, "One
+/// ordered focus queue"), and any other is queued as a focus. A focus told
+/// during the read is newer and wins. One queued before it can be older, drawn
+/// by a read begun before the listener ended, so this runs behind it.
 pub(super) async fn retake(mut cx: Cx) -> Result<(), GaveUp> {
     if cx.queued(Jobs::focus_waits) {
         cx.queue(Job::retake());
