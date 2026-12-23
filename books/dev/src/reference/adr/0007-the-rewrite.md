@@ -302,7 +302,7 @@ Goals served: correctness against NVDA, least verification, real API calls teste
 
 ### The invariants the whole-run checks hold
 
-Core's rig, Core's `sim` checks (the world-change check, and the decide check's `Defect::DecidedLate`) and scenario replay's leak and run-twice checks hold these:
+Core's rig, Core's `sim` checks (the world-change check, and the decide check's `Defect::DecidedLate`) and scenario replay's leak and checkpoint checks hold these:
 
 - A batch cancelled while it runs, or answered after Core let go of it, leaves no standing request, registration or unsent id at its reader once the world is quiet.
 - Every request has exactly one ending, whether an entry or a record owns it. No `Out` record outlives its peer or its owner, and no request ends twice.
