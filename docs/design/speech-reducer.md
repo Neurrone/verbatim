@@ -475,7 +475,7 @@ The uses were found by grep over `crates/` and `xtask/`. "A case" is a unit test
 | `ReadOnly`, `SpeechStart`'s section | Core's values ([the settings design](settings-owner.md)) |
 | `SpeechEvents`, `ToCoreEvents`; `a_mark_and_the_end_of_cores_utterance_are_told_to_core_in_order`, `an_utterances_progress_is_written_as_speech_lines` | the reducer's effects, as cases; the plane is still told an end before Core |
 | `Ledger` and its tests (`latency_tests.rs`); `SynthTiming` | the reducer's records with the same tests; the times are read from the host's frame |
-| `Fallback`, `SpeechLane::write`, `SourceControl::generation`, the room event; `crates/verbatim-audio/tests/mixer/room.rs` | the lane above. `room.rs`'s tests go with the wait they test |
+| `Fallback`, `SpeechLane::write`, `SourceControl::generation`, the room event; the mixer tests of a write waiting for room | the lane above. Those tests go with the wait they test |
 | `a_failed_device_wait_stops_the_mixer`, `a_failed_wait_ends_delivery` | the panic, tested in the containment step |
 | The run recording's sound file, `VERBATIM_TEST_AUDIO`, `xtask warm-speech`, the hosts' logs and command line | unchanged |
 
