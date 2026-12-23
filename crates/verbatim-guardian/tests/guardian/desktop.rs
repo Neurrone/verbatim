@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use verbatim_test_temp::TempFolder;
-use windows::Win32::Foundation::{GENERIC_ALL, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{FILETIME, GENERIC_ALL, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_WRITE, FILE_SHARE_READ, OPEN_EXISTING,
 };
@@ -39,7 +39,8 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::System::Threading::{
     CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
-    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    GetProcessTimes, PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, TerminateProcess,
+    WaitForSingleObject,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
@@ -178,6 +179,7 @@ pub fn run(here: &str) {
     // SAFETY: the child's suspended first thread.
     unsafe { ResumeThread(HANDLE(thread.as_raw_handle())) };
     let waited = wait(process, CHILD_BOUND);
+    let worked = processor_time(process);
     // Ends the child, and what it started, if it has not ended, and waits
     // for its end, after which its output is whole.
     // SAFETY: the job's open handle.
@@ -190,7 +192,9 @@ pub fn run(here: &str) {
     unsafe { GetExitCodeProcess(process, &raw mut code) }.expect("the child's exit");
     let said = std::fs::read_to_string(&output).expect("the child's output");
     let failed = if !waited {
-        format!("did not end within {CHILD_BOUND:?} and was ended")
+        format!(
+            "did not end within {CHILD_BOUND:?}, having used {worked:?} of processor time, and was ended"
+        )
     } else if code != 0 {
         format!("failed with exit code {code:#x}")
     } else if !said.contains("1 passed") {
@@ -201,6 +205,18 @@ pub fn run(here: &str) {
         return;
     };
     panic!("{test}, run on a desktop of its own, {failed}; its output:\n{said}");
+}
+
+/// The processor time `process` has used, which tells one that was still at
+/// work from one that waited.
+fn processor_time(process: HANDLE) -> Duration {
+    let mut times = [FILETIME::default(); 4];
+    let [created, ended, kernel, user] = &mut times;
+    // SAFETY: an open process handle and local out values.
+    unsafe { GetProcessTimes(process, created, ended, kernel, user) }.expect("the child's times");
+    let ticks =
+        |time: &FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
 }
 
 /// Whether `process` ended within `bound`.

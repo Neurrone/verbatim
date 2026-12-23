@@ -1,18 +1,19 @@
 //! NVDA's `objectWithFocus` (`NVDAObjects/__init__.py` 351 to 368), which the
 //! startup focus and the return to the user's desktop read the focus by, and
 //! the startup focus job, NVDA's `_setInitialFocus` (`core.py` 422 to 435),
-//! and the retake, once a listener is replaced. Each reads the object alone; its ancestors are read at its job's turn.
+//! and the retake, once a listener is replaced. Each reads the object alone;
+//! its ancestors are read at its job's turn.
 
 use verbatim_model::objects::{MsaaIds, objid};
-use verbatim_model::{Backend, WindowHandle};
+use verbatim_model::{Backend, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
-use verbatim_protocol::peer::step::Found;
+use verbatim_protocol::peer::step::{Found, Read};
 
 use super::{Job, Thing, Unforced, unforced, window_api};
 use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
-use crate::machinery::failure::GaveUp;
+use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::queue::Jobs;
 use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
@@ -68,10 +69,15 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
 /// "Limits accepted"). The committed object is kept in silence (ADR 0001, "One
 /// ordered focus queue"), and any other is queued as a focus. A focus told
 /// during the read is newer and wins. One queued before it can be older, drawn
-/// by a read begun before the listener ended, so this runs behind it.
+/// by a read begun before the listener ended, so this runs behind it. While a
+/// menu is open the focus is in it, not on the object with the focus.
 pub(super) async fn retake(mut cx: Cx) -> Result<(), GaveUp> {
     if cx.queued(Jobs::focus_waits) {
         cx.queue(Job::retake());
+        return Ok(());
+    }
+    if in_open_menu(&mut cx).await {
+        cx.note(Decision::Repeat);
         return Ok(());
     }
     let read = object_with_focus(&mut cx).await;
@@ -101,6 +107,31 @@ pub(super) async fn retake(mut cx: Cx) -> Result<(), GaveUp> {
     Ok(())
 }
 
+/// Whether the committed focus is an MSAA menu still open or its selected item.
+/// Windows gives a menu no window's focus, so the object with the focus is then
+/// the control behind it. A closed menu's window is gone, and its object says
+/// that it is invisible; an item says that it is focused only while selected.
+async fn in_open_menu(cx: &mut Cx) -> bool {
+    let menu = cx.with(false, |shared| {
+        let menu = shared.core.queue.last_focus.is_menu();
+        menu.then(|| shared.core.focus.node()).flatten()
+    });
+    let Some(menu) = menu else {
+        return false;
+    };
+    let asked = Read::<CandidateRead>::of(menu.subject());
+    let Ok(read) = cx.ask(menu.thing(), asked).await else {
+        return false;
+    };
+    read.states().or_empty().is_some_and(|states| {
+        if read.role().or_empty() == Some(&Role::Menu) {
+            !states.contains(State::Invisible)
+        } else {
+            states.contains(State::Focused)
+        }
+    })
+}
+
 /// Queues the object with the focus as a focus, writing the last queued
 /// focus, as NVDA queues `gainFocus` on `objectWithFocus()` with no repeat
 /// test (`core.py` 433; `IAccessibleHandler/__init__.py` 812). When it finds
@@ -124,8 +155,8 @@ enum Served {
 /// Core's shell; then, in a program's window, its focused object read by the
 /// program's outpost through the window's API, and that API; the desktop window
 /// or a ghost read as NVDA's plain `Window` by the focus listener's plain
-/// worker (`NVDAObjects/window/__init__.py` 84 to 98). The object is read with its node and what its judgements read, its
-/// ancestors at its job's turn.
+/// worker (`NVDAObjects/window/__init__.py` 84 to 98). The object is read with
+/// its node and what its judgements read, its ancestors at its job's turn.
 // TODO(port): the object's `focusRedirect`.
 async fn object_with_focus(
     cx: &mut Cx,

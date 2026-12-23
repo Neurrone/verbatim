@@ -34,12 +34,13 @@ At its start, and at the return from a secure desktop and the fake focus, Core r
 
 A focus that moved while no listener heard was told by no one. So once a listener that replaced another has answered that its registration is made, Core reads the object with the focus again, by the startup's read (`retake`, `machinery/focus/with_focus.rs`). NVDA has one process and no such moment.
 
-- The committed object is kept in silence, with no cut and no new commit: the user has lost nothing. A plain window, which has no identity, is known by its handle.
+- The committed object is kept in silence, with no cut and no new commit: the user has lost nothing. A plain window, which has no identity, is known by its handle. An element is known by its runtime id alone here, so a new File Explorer item that took the id of the committed one while no listener heard is not said.
+- An MSAA menu that is still open keeps the focus too. Windows gives a menu no window's focus, so the object found would be the control behind it. Core first asks the committed menu whether it is visible, or the committed item whether it is focused.
 - Any other object is said as a focus move.
 - A focus told during the read is newer, so it alone is said. One queued before the read can be older, drawn by a read begun before the listener ended, so the job runs behind it.
 - Where no object is found, such as in a hung window, nothing is said, and the last queued focus is emptied, so the next focus told is said whatever it is on.
 
-A listener's end takes its token out of the last queued focus. The committed focus stays there by its identity, so the new listener's tell of it is a repeat, but one never committed goes, since its read may have ended with the listener.
+A listener's end takes its token out of the last queued focus, which stays there by its identity. So the new listener's tell of it is a repeat if it was committed, before the end or since, and is said if it was not, since its read may have ended with the listener.
 
 A UI Automation focus told on an object Core read itself, here, at startup, after a menu or on the desktop's return, is a repeat while it has the keyboard focus, has the committed focus's runtime id and reads the same role and name. The runtime id alone does not tell, since File Explorer gives a new item the id of one it destroyed.
 

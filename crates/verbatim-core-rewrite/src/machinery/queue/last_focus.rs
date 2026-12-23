@@ -25,8 +25,8 @@ use crate::machinery::focus::{Focus, FocusCommit, Job};
 use crate::machinery::kinds::Kind;
 use crate::machinery::reducer::{Decision, Refusal, Shared};
 
-/// The last queued focus: `None` at start, after a listener ended before
-/// its focus was committed, and after a retake that found none. A foreground never empties it, as NVDA's never does.
+/// The last queued focus: `None` at start and after a retake that found
+/// none. A foreground never empties it, as NVDA's never does.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct LastQueuedFocus(
     #[serde(with = "crate::machinery::saved::held")] Option<(FocusCommit, QueuedFocus)>,
@@ -260,34 +260,27 @@ impl LastQueuedFocus {
     }
 
     /// The listener of `generation` ended: a token of it goes, so no record
-    /// names an ended generation's id. The committed focus stays, as an
-    /// object with its identity, so that the next listener's tell of it is a
-    /// repeat; one never committed goes, since its job may have lost its read
-    /// with the listener, and is said when told again.
-    pub(in crate::machinery) fn listener_ended(core: &mut Core, generation: PeerGeneration) {
-        let Some((after, focus)) = &core.queue.last_focus.0 else {
-            return;
-        };
-        let QueuedFocus::Element {
-            token,
-            identity,
-            root,
-            caret,
-        } = focus
-        else {
-            return;
-        };
-        if token.object().of() != generation {
-            return;
+    /// names an ended generation's id. Its focus stays, as an object with its
+    /// identity, so that the next listener's tell of it is a repeat if it was
+    /// committed, before the end or since. One never committed was not said,
+    /// and [`Self::uia_repeat`] finds no repeat of it.
+    pub(crate) fn listener_ended(&mut self, generation: PeerGeneration) {
+        if let Some((_, focus)) = &mut self.0
+            && let QueuedFocus::Element {
+                token,
+                identity,
+                root,
+                caret,
+            } = &*focus
+            && token.object().of() == generation
+        {
+            *focus = QueuedFocus::Object(QueuedObject {
+                identity: Some(identity.clone()),
+                root: *root,
+                role: None,
+                caret: *caret,
+            });
         }
-        let object = QueuedObject {
-            identity: Some(identity.clone()),
-            root: *root,
-            role: None,
-            caret: *caret,
-        };
-        let committed = core.focus.is_focus(Some(identity));
-        core.queue.last_focus.0 = committed.then(|| (after.clone(), QueuedFocus::Object(object)));
     }
 
     /// The focus was read again and nothing queued: `object`, the committed
@@ -305,6 +298,8 @@ impl LastQueuedFocus {
     /// tell's own keyboard focus answers, once that object is committed and
     /// while it reads the same (`docs/parity/focus-events.md`, "A focus told
     /// again on the object Core read itself").
+    // TODO(port): an Excel cell's focus is never a repeat
+    // (`shouldAllowDuplicateUIAFocusEvent`, `NVDAObjects/UIA/excel.py` 114).
     fn uia_repeat(&self, tell: &UiaFocusTell, committed: &Focus) -> bool {
         match self.focus() {
             Some(QueuedFocus::Element { token, .. }) => {

@@ -18,8 +18,9 @@ use crate::machinery::focus::Focus;
 use crate::machinery::reducer::{Decision, Defect, Refusal};
 
 /// What `tell`, a listener's UI Automation focus on the element of `token`,
-/// queues, judged against the last queued focus `last` and the committed focus `focus` in NVDA's order
-/// (`UIAHandler/__init__.py` 874 to 958); `Err` is why nothing is queued.
+/// queues, judged against the last queued focus `last` and the committed focus
+/// `focus` in NVDA's order (`UIAHandler/__init__.py` 874 to 958); `Err` is why
+/// nothing is queued.
 pub(super) fn judge(
     (last, focus): (&LastQueuedFocus, &Focus),
     (tell, token): (&UiaFocusTell, &CoreRef<Token>),

@@ -23,7 +23,6 @@ use crate::machinery::links::{
     ToChild, Unsent,
 };
 use crate::machinery::peers::{self, Became};
-use crate::machinery::queue::last_focus::LastQueuedFocus;
 use crate::machinery::tickets::{Timed, after};
 
 impl Shared {
@@ -424,7 +423,7 @@ impl Shared {
     /// The listener `generation` ended: its token of the last queued focus
     /// and its unsorted events go, so no record names its ids.
     fn listener_ended(&mut self, generation: PeerGeneration) {
-        LastQueuedFocus::listener_ended(&mut self.core, generation);
+        self.core.queue.last_focus.listener_ended(generation);
         for cause in self.core.queue.drop_unsorted_of(generation) {
             self.log_of(cause.trace(), Decision::Dropped(Dropped::ReaderEnded));
         }

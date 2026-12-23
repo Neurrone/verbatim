@@ -4,16 +4,18 @@
 
 use std::time::Duration;
 
-use verbatim_model::WindowHandle;
-use verbatim_protocol::peer::EventKind;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::{EventKind, fixtures};
 
 use super::super::rig::{Did, Rig};
 use super::super::{drain, inputs, msaa};
 use super::{
     FOCUS_READ, READS, answered, draws, plain_candidate, plain_read, program, started, told,
 };
+use crate::features::CandidateRead;
 use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
 use crate::machinery::work::FocusWindowRead;
 use crate::{Input, Peer};
@@ -253,7 +255,6 @@ fn a_focus_lost_with_its_listener_is_said_when_told_again() {
     let mut rig = on_an_element();
     assert_eq!(rig.heard(told::focused(7, 1, "c7")), [told::LISTENER_READ]);
     relaunched(&mut rig);
-    assert!(!rig.read(|core| core.queue.last_focus().is_set()));
     rig.listening_asking([READS]);
     rig.heard(told::focused(7, 1, "c7")).nothing();
     assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), ["ask 40 Read"]);
@@ -310,4 +311,80 @@ fn a_focus_drawn_by_an_older_read_does_not_stand_for_the_focus_now() {
     assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
     let now = drain::ids(9, -4, 6);
     assert_eq!(found(&mut rig, 22, now), ["ask 40 Read Ancestors"]);
+}
+
+/// A focus whose reads were answered before its listener ended is committed and
+/// said after that, so the next listener's tell of it is a repeat.
+#[test]
+fn a_focus_said_after_its_listener_ended_is_said_once() {
+    let mut rig = on_an_element();
+    assert_eq!(rig.heard(told::focused(7, 1, "c7")), [told::LISTENER_READ]);
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    assert_eq!(inputs::hears(&mut rig, 7, 1, &[], end), ["ask 40 Read"]);
+    let listener = rig.generation(Peer::Listener);
+    assert_eq!(rig.step(Input::PipeEnded(listener)), ["close gone"]);
+    assert_eq!(inputs::finds(&mut rig, 7, 1), SAID_NEXT);
+    assert_eq!(rig.pass(Duration::ZERO), ["launch Listener"]);
+    rig.listening_asking([READS]);
+    rig.decided();
+    rig.heard(told::focused(7, 1, "c7")).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"]);
+}
+
+/// The object `ids`, node `number`, as a candidate of role `role` in the states
+/// `states`.
+fn menu_read(
+    number: u64,
+    ids: verbatim_model::objects::MsaaIds,
+    role: Role,
+    states: &[State],
+) -> Vec<Done> {
+    let states = states.iter().copied().collect();
+    let given = [
+        inputs::has(PropertyId::Role, PropertyValue::Role(role)),
+        inputs::has(PropertyId::States, PropertyValue::States(states)),
+    ];
+    let read = inputs::answers::<CandidateRead>(given);
+    let read = fixtures::node_read(number, ids.window.get(), read);
+    vec![Done::Read(inputs::addressed(read, ids))]
+}
+
+/// A classic menu takes no window's focus, which stays on the control behind it
+/// (`GetGUIThreadInfo`). So while the menu is open the control is not said, with
+/// an item selected and before any is; once it has closed, the control is.
+#[test]
+fn the_control_behind_an_open_menu_is_not_said() {
+    let selected = [State::Focused];
+    let cases = [
+        (Role::MenuItem, 2, &selected[..], true),
+        (Role::MenuItem, 2, &[], false),
+        (Role::Menu, 0, &[], true),
+        (Role::Menu, 0, &[State::Invisible], false),
+    ];
+    for (role, child, states, open) in cases {
+        let mut rig = ready();
+        let menu = drain::ids(5, -4, child);
+        let heard = rig.heard(drain::win(EventKind::MsaaFocus, menu));
+        assert_eq!(heard, [drain::reads(&[5])]);
+        let asked = ["watch 40 created 1", "ask 40 Read"];
+        assert_eq!(drain::accepts(&mut rig, &[5]), asked);
+        let candidate = menu_read(30, menu, role, &selected);
+        assert_eq!(
+            msaa::answers(&mut rig, candidate),
+            ["ask 40 Read Ancestors"]
+        );
+        let said = ["work FocusWindow(Foreground)", "stop all speech", "say c30"];
+        assert_eq!(drain::answers_object(&mut rig, 30, menu), said);
+        relaunched(&mut rig);
+        rig.listening_asking(["ask 40 Read"]);
+        rig.decided();
+        let did = msaa::answers(&mut rig, menu_read(30, menu, role, states));
+        if open {
+            did.nothing();
+            assert_eq!(rig.decided(), ["repeat"], "{role:?} {states:?}");
+            assert!(rig.read(|core| core.queue.last_focus().is_menu()));
+        } else {
+            assert_eq!(did, [READS], "{role:?} {states:?}");
+        }
+    }
 }

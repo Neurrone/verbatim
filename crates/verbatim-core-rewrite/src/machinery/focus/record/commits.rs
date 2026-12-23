@@ -377,9 +377,9 @@ impl Focus {
     }
 
     /// Whether the element `identity`, told with the values `cached`, is the
-    /// committed focus and reads as it did: its role and its name. File Explorer
-    /// gives a new item the runtime id of one it destroyed, so the id alone does
-    /// not tell (`books/dev/src/reference/uia-bugs.md`, "File Explorer reuses a
+    /// committed focus and reads as it did: its role and its name. File
+    /// Explorer gives a new item the runtime id of one it destroyed, so the id
+    /// alone does not tell (`books/dev/src/reference/uia-bugs.md`, "File Explorer reuses a
     /// destroyed element's runtime ID").
     pub(in crate::machinery) fn reads_as(&self, identity: &Identity, cached: &Cached) -> bool {
         let Some(ancestry) = self.ancestry() else {
@@ -402,7 +402,7 @@ impl Focus {
     }
 
     /// Whether `identity` is the committed focus's, by NVDA's `==`.
-    pub(in crate::machinery) fn is_focus(&self, identity: Option<&Identity>) -> bool {
+    pub(super) fn is_focus(&self, identity: Option<&Identity>) -> bool {
         let held = self
             .ancestry()
             .and_then(|ancestry| ancestry.focus().identity.as_ref());

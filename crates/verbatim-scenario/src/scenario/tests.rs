@@ -360,6 +360,7 @@ fn a_fault_is_a_step_of_its_own_in_a_scenario_of_verbatim_alone() {
 fn an_unheard_step_is_a_crash_of_the_listener_that_ends_on_the_agents_evidence() {
     const HEAD: &str =
         "reference none a crash\nfixture notepad text=a.txt\nfixture text-box text=b\nbody\n";
+    const FOLDER: &str = "reference none a crash\nfixture text-box text=b\nfixture explorer-folder files=items\nbody\n";
     let written = "unheard front notepad\n  until focus Text editor";
     let scenario = Scenario::parse("x", &format!("{HEAD}{written}")).expect("parses");
     let front = Action::Front("notepad");
@@ -386,6 +387,18 @@ fn an_unheard_step_is_a_crash_of_the_listener_that_ends_on_the_agents_evidence()
         (
             format!("{HEAD}{written}\nclose\n  until focus b"),
             "step 2: close: Notepad may show another of its tabs as one closes, and the reader would say that".to_owned(),
+        ),
+        (
+            format!("{FOLDER}unheard front text-box\n  until caret 0\npress end\n  until handled"),
+            "step 2: press end: a caret key's step waits until caret, the agent's evidence, not until handled".to_owned(),
+        ),
+        (
+            format!("{FOLDER}unheard front explorer-folder\n  until focus alpha"),
+            "step 1: unheard front explorer-folder: no item of a folder brought forward has the focus; close the window in front of it instead".to_owned(),
+        ),
+        (
+            format!("{HEAD}press a\n  then unheard press end\n  until caret 1"),
+            "step 1: press a, then unheard press end: a fault is a step's only action".to_owned(),
         ),
         (
             "fixture text-box text=b\nbody\nunheard press end\n  until caret 1".to_owned(),

@@ -64,6 +64,13 @@ pub fn base_priority(pid: u32, name: &str) -> i32 {
     entry.tpBasePri
 }
 
+/// The threads process `pid` has, by name, for a failed wait to say: a process
+/// that is only being ended by Windows has one or none.
+pub fn thread_names(pid: u32) -> Vec<String> {
+    let threads = threads_of(pid).into_iter();
+    threads.map(|id| name_of(id).unwrap_or_default()).collect()
+}
+
 /// Thread `id`'s name; `None` for one that has ended.
 fn name_of(id: u32) -> Option<String> {
     // SAFETY: opening a thread by its id.
