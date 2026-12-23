@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use verbatim_audio::MixerBuilder;
 use verbatim_model::UtteranceEnding;
 
-use crate::rig::{ManualDevice, PCM, SPOKEN, WAIT, ended, harness, started};
+use crate::rig::{Bounded, ManualDevice, PCM, SPOKEN, WAIT, ended, harness, started};
 
 /// The device running dry in the middle of an utterance stops it, and once
 /// more of that utterance plays, the gap is counted as an underrun.
@@ -95,7 +95,7 @@ fn the_audio_threads_start_runs_on_it_before_its_device_is_made() {
     builder.on_audio_thread(Box::new(move || {
         told.send(("started", here())).expect("the test waits");
     }));
-    drop(builder.start().expect("the mixer starts"));
+    drop(Bounded::of(builder));
     let order: Vec<_> = heard.iter().collect();
     let [("started", started), ("made", made)] = order.as_slice() else {
         panic!("the start, then the device: {order:?}");

@@ -437,7 +437,37 @@ pub(super) struct Harness {
     pub(super) sound: SoundRecorder,
     /// Has the passes so far written, where the mixer records.
     pub(super) passes: Option<PassRecorder>,
-    pub(super) mixer: Mixer,
+    pub(super) mixer: Bounded,
+}
+
+/// A running mixer whose drop, which joins its threads, fails at [`WAIT`] rather
+/// than wait for ever for an audio thread that does not end.
+pub(super) struct Bounded(Option<Mixer>);
+
+impl Bounded {
+    pub(super) fn of(builder: MixerBuilder) -> Self {
+        Self(Some(builder.start().expect("the mixer starts")))
+    }
+
+    pub(super) fn underruns(&self) -> u64 {
+        self.0.as_ref().expect("it runs until its drop").underruns()
+    }
+}
+
+impl Drop for Bounded {
+    fn drop(&mut self) {
+        let mixer = self.0.take();
+        let (done, ended) = mpsc::channel();
+        std::thread::spawn(move || {
+            drop(mixer);
+            let _ = done.send(());
+        });
+        let ended = ended.recv_timeout(WAIT);
+        // A test that has failed already says why.
+        if !std::thread::panicking() {
+            assert_eq!(ended, Ok(()), "the mixer ends within {WAIT:?}");
+        }
+    }
 }
 
 /// A listener that sends every event to the receiver returned with it.
@@ -501,7 +531,7 @@ pub(super) fn harness_recorded(
     if let Some(tap) = tap {
         builder.tap(tap);
     }
-    let mixer = builder.start().expect("the mixer starts");
+    let mixer = Bounded::of(builder);
     Harness {
         device,
         lane,
