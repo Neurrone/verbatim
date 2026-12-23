@@ -9,7 +9,7 @@ use crate::core::Spoken;
 /// A replay's verdict.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// It said what the recording said, with no miss.
+    /// It said and played what the recording holds, with no miss.
     Same,
     /// It differs: what to print.
     Differs(String),
@@ -46,9 +46,9 @@ fn described(spoken: &Spoken) -> String {
     }
 }
 
-/// The verdict on `replayed`: its speech and sounds and its misses. A departure is
-/// listed but fails nothing, since the code may order its hand-offs
-/// otherwise than the recorded build did.
+/// The verdict on `replayed`: its speech and sounds and its misses. What a
+/// departure does is the caller's to judge, by whose recording it is
+/// ([`crate::whole::Of`]).
 #[must_use]
 pub fn verdict(replayed: &Replayed) -> Verdict {
     let mut out = String::new();

@@ -1,5 +1,6 @@
 //! What Core's process asked of its synthesizer and what became of each
-//! utterance, held against what Core's thread handed speech, by the log alone.
+//! utterance and each event's sound, held against what Core's thread handed on,
+//! by the log alone.
 //!
 //! No replay runs the speech queue or the synthesizer's thread, so this is all
 //! that says a recording's speech after the hand-off is whole. The speech
@@ -54,11 +55,14 @@ impl Handed {
 /// utterances, are not those of what was handed to speech: a command of another
 /// sequence, or out of the order handed on, but for a resend; an utterance that
 /// ended twice, that ended with later speech heard and no end of its own, or that
-/// was spoken to its end uncommanded, where the synthesizer takes commands. What
-/// was handed on before the log's first line is unknown, and passed over.
+/// was spoken to its end uncommanded, where the synthesizer takes commands; and
+/// an event's sound neither played nor said not to be ([`unplayed`]). What
+/// was handed on before the log's first line is unknown, and passed over. Each
+/// host there is places marks and changes pitch itself, so one command holds an
+/// utterance whole.
 pub(crate) fn unlike(process: &Process) -> Vec<String> {
     let mut handed: Vec<Handed> = Vec::new();
-    let mut found = Vec::new();
+    let mut found = unplayed(process);
     let mut last = 0;
     let mut heard = BTreeSet::new();
     let mut commands = false;
@@ -136,6 +140,41 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
                 "utterance {id} ended more than once: {:?}",
                 said.ends
             )),
+        }
+    }
+    found
+}
+
+/// Each event's sound that Core's thread did not give the mixer as soon as it had
+/// written its line: the thread's next line says that it was played, or the fault
+/// that kept it from being.
+fn unplayed(process: &Process) -> Vec<String> {
+    let mut found = Vec::new();
+    for thread in process.threads.values() {
+        let lines = thread.lines.iter().filter_map(|at| process.lines.get(*at));
+        for (line, next) in lines.clone().zip(lines.skip(1)) {
+            let Some(event) = hand_of(&line.kind)
+                .and_then(|hand| serde_json::from_str::<Value>(hand).ok())
+                .and_then(|hand| hand.pointer("/Sound/sound").cloned())
+                .filter(|sound| !sound.is_null())
+            else {
+                continue;
+            };
+            let told = match &next.kind {
+                Kind::Speech(speech) => {
+                    let item = serde_json::from_str::<Value>(speech.item.text());
+                    let item = item.unwrap_or_default();
+                    match speech.what.as_str() {
+                        "sound" => item.get("indication") == event.get("indication"),
+                        "fault" => item.pointer("/SoundUnplayed/utterance") == event.get("id"),
+                        _ => false,
+                    }
+                }
+                _ => false,
+            };
+            if !told {
+                found.push(format!("Core reported a sound it never played: {event}"));
+            }
         }
     }
     found

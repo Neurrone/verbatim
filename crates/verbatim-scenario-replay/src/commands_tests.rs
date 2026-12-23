@@ -9,14 +9,18 @@ use verbatim_audio::Sound;
 use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions,
 };
-use verbatim_model::{KeySeq, Role, SegmentContent, TraceId, UtteranceId, UtteranceSegment};
+use verbatim_model::{
+    Earcon, KeySeq, Role, SegmentContent, TraceId, UtteranceId, UtteranceSegment,
+};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Json, Recorded, Synth};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
 use verbatim_speech::hosting::ToHost;
-use verbatim_speech::{ActiveTheme, CoreCommand, IndexMark, Renderer, SpeechItem, SpeechSequence};
+use verbatim_speech::{
+    ActiveTheme, CoreCommand, IndexMark, Renderer, SpeechFault, SpeechItem, SpeechSequence,
+};
 use verbatim_windows_calls::api::route::Route;
 
 use crate::judge::Judge;
@@ -32,8 +36,14 @@ enum Step {
     Given(u64, u32),
     /// This happened to it.
     Was(&'static str, u64),
+    /// Core reported its start, by a sound.
+    Started,
+    /// The sound of this indication was played.
+    Played(&'static str),
+    /// The sound of the event of this number, from the first, was not played.
+    Unplayed(u64),
 }
-use Step::{Given, Said, Was};
+use Step::{Given, Played, Said, Started, Unplayed, Was};
 
 const WORDS: &str = "Save";
 
@@ -45,11 +55,12 @@ fn log(steps: &[Step]) -> Vec<String> {
         ..IndicationSetting::default()
     };
     let mut theme = Theme::new("one", "One");
-    let button = Indication::Role(Role::Button);
-    theme.indications.insert(button, sounds);
+    for sounded in [Indication::Role(Role::Button), Indication::Start] {
+        theme.indications.insert(sounded, sounds.clone());
+    }
     let sound = |_: &str| Some(Sound::tone(440, 1));
     let theme = ActiveTheme::new(theme, sound, ThemeOptions::default());
-    let renderer = Renderer::new(theme, None);
+    let mut renderer = Renderer::new(theme, None);
     let trace: TraceId = "core-1:1".parse().unwrap();
 
     let memory = Memory::start(LogId::Core {
@@ -58,6 +69,7 @@ fn log(steps: &[Step]) -> Vec<String> {
     })
     .unwrap();
     let lines = Carrier::<carrier::Speech>::of(memory.recorder);
+    let events = Carrier::<carrier::Start>::of(memory.recorder);
     for step in steps {
         match *step {
             Said(id) => {
@@ -84,6 +96,24 @@ fn log(steps: &[Step]) -> Vec<String> {
             }
             Was(what, id) => lines
                 .observe(|| Recorded::of(what, &json!({"utterance": id})).map(Observed::Speech)),
+            Started => assert!(
+                renderer
+                    .event(Earcon::Start, trace, &events)
+                    .sound
+                    .is_some()
+            ),
+            Played(indication) => {
+                let played = json!({"indication": indication});
+                lines.observe(|| Recorded::of("sound", &played).map(Observed::Speech));
+            }
+            Unplayed(number) => {
+                let fault = SpeechFault::SoundUnplayed {
+                    utterance: UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number),
+                    indication: "start",
+                    why: "the mixer's lane is full".to_owned(),
+                };
+                lines.observe(|| Recorded::of("fault", &fault).map(Observed::Speech));
+            }
         }
     }
     let mut judge = Judge::default();
@@ -123,6 +153,33 @@ fn a_command_or_an_end_that_is_not_of_what_core_said_is_noticed() {
         assert!(
             matches!(found.as_slice(), [only] if only.contains(what)),
             "{what}: {found:?}"
+        );
+    }
+}
+
+/// An event's sound that its line reports is played at once, or a fault says that
+/// it was not; a log that ends at the line says nothing of it.
+#[test]
+fn a_sound_reported_and_not_played_is_noticed() {
+    let sound: [&[Step]; 3] = [
+        &[Started, Played("start"), Started, Unplayed(1), Said(1)],
+        &[Said(1), Started],
+        &[Started, Played("start"), Was("cut", 1)],
+    ];
+    for steps in sound {
+        assert_eq!(log(steps), Vec::<String>::new());
+    }
+    let missing: [&[Step]; 4] = [
+        &[Started, Said(1)],
+        &[Started, Started, Played("start")],
+        &[Started, Played("exit")],
+        &[Started, Unplayed(1)],
+    ];
+    for steps in missing {
+        let found = log(steps);
+        assert!(
+            matches!(found.as_slice(), [only] if only.contains("a sound it never played")),
+            "{found:?}"
         );
     }
 }

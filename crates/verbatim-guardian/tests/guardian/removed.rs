@@ -145,14 +145,15 @@ const MAY_GO: [(&str, Is); 12] = [
         matches!(of.kind(), Kind::Copy(_) | Kind::Release(_))
     }),
     (
-        "speech's, audio's and the guardian's own, but an utterance's end",
+        "speech's, audio's and the guardian's own, but an utterance's end or a sound",
         |of| {
             let guards = matches!(of.kind(), Kind::Generation(_) | Kind::Exit(_));
             let speaks = matches!(
                 of.kind(),
                 Kind::Speech(_) | Kind::Synth(_) | Kind::Device(_) | Kind::Pass(_)
             );
-            guards || speaks && !of.ends_before_another()
+            let sounds = matches!(of.kind(), Kind::Speech(speech) if speech.what == "sound");
+            guards || speaks && !sounds && !of.ends_before_another()
         },
     ),
     ("the end of a loop that its channel's close ends", |of| {
