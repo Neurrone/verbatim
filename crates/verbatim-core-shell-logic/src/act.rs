@@ -1,10 +1,11 @@
 //! What Core's thread has done outside its own thread that no other line of
-//! its log holds: a launch asked, a child's process ended and
-//! the view the keyboard hook has. An event reported is written alike by the
-//! renderer that decides its sound (`verbatim_speech::Renderer::event`). Each is written as a hand-off, in a `send` line of the
+//! its log holds: a launch asked, a child's process ended and the view the
+//! keyboard hook has. Each is written as a hand-off, in a `send` line of the
 //! turn that does it, just before it is done, so that the replay holds the one
 //! its own Core makes against it: one that differs, is extra or is missing is
-//! listed. No thread takes one, so no `take` names its line.
+//! listed. No thread takes one, so no `take` names its line. An event reported
+//! is written alike, by the renderer that decides its sound
+//! (`verbatim_speech::Renderer::event`).
 
 use verbatim_core_rewrite::ChildKind;
 use verbatim_model::HookForeground;

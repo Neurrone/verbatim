@@ -12,7 +12,7 @@
 //! `Next` utterance jumps ahead of the queue but behind the current one;
 //! `Queued` appends.
 //!
-//! Endings (decision D17). Every utterance [`SpeechManager::speak`] accepts
+//! Endings (decision D17). Every utterance [`SpeechManager::say`] accepts
 //! ends exactly once, reported through [`SpeechEvents::utterance_ended`].
 //! Until the queue thread hands an utterance to the synth thread, the queue
 //! thread owns its ending: one cleared from a lane is cancelled there. From
@@ -59,8 +59,8 @@ use std::time::Instant;
 use crossbeam_channel::{bounded, unbounded};
 use verbatim_audio::{Lane, Mixer, MixerBuilder, PlaybackEvent};
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::{UtteranceEnding, UtteranceId};
-use verbatim_recording::recorder::{Carrier, Hands, carrier};
+use verbatim_model::UtteranceEnding;
+use verbatim_recording::recorder::{Carrier, Hands};
 
 use crate::SettingsHost;
 use crate::driver::{SynthDriver, SynthError};
@@ -294,19 +294,6 @@ impl SpeechManager {
             _held_by_one_thread: PhantomData,
         };
         Ok((manager, token, gui_lane))
-    }
-
-    /// Hands `said` to the speech queue, outside a turn, and returns the number
-    /// its milestones and ending are reported under. Non-blocking.
-    #[allow(
-        clippy::must_use_candidate,
-        reason = "most speech is spoken without following its utterance"
-    )]
-    pub fn speak(&self, token: &SpeakToken, said: Handed) -> UtteranceId {
-        let id = said.id();
-        let by: Carrier<carrier::Inbox> = Carrier::of(self.inbox.recorder());
-        self.say(token, said, None, &by);
-        id
     }
 
     /// Runs `done` on the speech queue's thread once it has taken in every

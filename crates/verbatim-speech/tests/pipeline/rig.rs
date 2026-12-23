@@ -14,6 +14,7 @@ use verbatim_model::{
     UtteranceId, UtteranceSegment,
 };
 use verbatim_recording::recorder::Hands;
+use verbatim_recording::recorder::testing::by;
 use verbatim_speech::{
     ActiveTheme, IndexMark, Renderer, SettingId, SettingValue, SettingsAnswer, SettingsHost,
     SpeakToken, SpeechEvents, SpeechManager, SpeechManagerConfig, SpeechSequence,
@@ -527,7 +528,9 @@ impl Speaks for SpeechManager {
         key: Option<KeySeq>,
     ) -> UtteranceId {
         let handed = RENDERER.with_borrow_mut(|renderer| renderer.speak(utterance, key));
-        self.speak(token, handed)
+        let id = handed.id();
+        self.say(token, handed, None, &by());
+        id
     }
 
     fn utter_as(

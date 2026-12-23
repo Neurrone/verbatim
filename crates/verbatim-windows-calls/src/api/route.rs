@@ -43,7 +43,7 @@ pub enum Route {
     CoreToHook,
     /// What Core, the hook and the audio pass give the speech queue.
     ToSpeech,
-    /// A sound Core plays, which no line takes.
+    /// An event Core reports, with the sound played for it, which no line takes.
     CoreSound,
     /// A reader's root's message to its worker of this number.
     RootToWorker(u64),

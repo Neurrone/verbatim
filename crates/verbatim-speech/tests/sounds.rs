@@ -19,11 +19,13 @@
 )]
 
 use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use verbatim_recording::recorder::testing::by;
 
-use verbatim_audio::{AudioTap, DeviceFormat, MixerBuilder, Sound};
+use verbatim_audio::{
+    AudioDevice, AudioError, AudioTap, DeviceFormat, MixerBuilder, SilentDevice, SilentWake, Sound,
+};
 use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions,
 };
@@ -34,8 +36,8 @@ use verbatim_model::{
 use verbatim_recording::files::Disk;
 use verbatim_speech::{
     ActiveTheme, EarconHeard, Renderer, SettingId, SettingValue, SpeakToken, SpeechEvents,
-    SpeechItem, SpeechManager, SpeechManagerConfig, SpeechSettingsStore, SynthDriver, SynthId,
-    SynthRegistry,
+    SpeechFault, SpeechItem, SpeechManager, SpeechManagerConfig, SpeechSettingsStore, SynthDriver,
+    SynthId, SynthRegistry,
 };
 use verbatim_synth_capture::{CaptureLog, CaptureSynth};
 use verbatim_test_temp::TempFolder;
@@ -88,6 +90,8 @@ struct Recorder {
     marks: Mutex<Vec<SpeechMark>>,
     endings: Watched<Vec<(UtteranceId, UtteranceEnding)>>,
     sounds: Mutex<Vec<Indication>>,
+    /// Each fault, as a recording writes it.
+    faults: Mutex<Vec<serde_json::Value>>,
 }
 
 impl Recorder {
@@ -101,6 +105,11 @@ impl Recorder {
 }
 
 impl SpeechEvents for Recorder {
+    fn fault(&self, fault: &SpeechFault<'_>) {
+        let fault = serde_json::to_value(fault).expect("plain data");
+        self.faults.lock().unwrap().push(fault);
+    }
+
     fn sound_played(&self, indication: Indication, _: Instant) {
         self.sounds.lock().unwrap().push(indication);
     }
@@ -172,6 +181,10 @@ struct Harness {
 }
 
 fn harness() -> Harness {
+    harness_on(MixerBuilder::silent())
+}
+
+fn harness_on(mut mixer: MixerBuilder) -> Harness {
     let log: CaptureLog = CaptureSynth::new().log();
     let log_for_factory = Arc::clone(&log);
     let mut registry = SynthRegistry::new();
@@ -186,7 +199,6 @@ fn harness() -> Harness {
         }),
     );
     let tap = Tap::default();
-    let mut mixer = MixerBuilder::silent();
     mixer.tap(Box::new(tap.clone()));
     let recorder = Arc::new(Recorder::default());
     let (manager, token, _sounds) = SpeechManager::new(SpeechManagerConfig {
@@ -212,7 +224,9 @@ fn harness() -> Harness {
 impl Harness {
     fn say(&mut self, utterance: Utterance) -> UtteranceId {
         let handed = self.renderer.speak(utterance, None);
-        self.manager.speak(&self.token, handed)
+        let id = handed.id();
+        self.manager.say(&self.token, handed, None, &by());
+        id
     }
 
     /// `earcon` as the renderer reports it, to wait on.
@@ -460,4 +474,102 @@ fn waiting_for_an_event_without_a_sound_returns_once_its_words_are_heard() {
         *harness.recorder.queued.lock().unwrap(),
         ["Exiting Verbatim"]
     );
+}
+
+/// A silent device whose first wait stands until its gate is dropped, so that the
+/// audio thread takes no more sounds from their lane.
+struct Stalled {
+    device: SilentDevice,
+    gate: mpsc::Receiver<()>,
+}
+
+impl AudioDevice for Stalled {
+    fn open(&mut self) -> Result<DeviceFormat, AudioError> {
+        self.device.open()
+    }
+    fn refuse(&mut self) {
+        self.device.refuse();
+    }
+    fn open_failed(&self) -> bool {
+        self.device.open_failed()
+    }
+    fn queued_frames(&mut self) -> Result<u32, AudioError> {
+        self.device.queued_frames()
+    }
+    fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
+        self.device.write(samples)
+    }
+    fn start(&mut self) -> Result<(), AudioError> {
+        self.device.start()
+    }
+    fn stop(&mut self) {
+        self.device.stop();
+    }
+    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
+        // Nothing is ever sent: it ends as the gate is dropped.
+        let _ = self.gate.recv();
+        self.device.wait(timeout)
+    }
+}
+
+/// An event's sound that the mixer has no room for is told as a fault, by the
+/// number its line has and why, and not as played; whoever waits for it is not
+/// kept.
+#[test]
+fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
+    let (gate, held) = mpsc::channel::<()>();
+    let wake = SilentWake::default();
+    let device = wake.clone();
+    let mixer = MixerBuilder::new(Box::new(wake), move || {
+        Box::new(Stalled {
+            device: SilentDevice::waking(device),
+            gate: held,
+        })
+    });
+    let mut harness = harness_on(mixer);
+    // Dropped before the harness, whose mixer ends only once the audio thread runs.
+    let gate = gate;
+    let mut theme = Theme::new("sounded", "Sounded");
+    theme.indications.insert(
+        Indication::Exit,
+        IndicationSetting {
+            report: Presentation::Sound,
+            sound: Some(SoundSource::File("exit.wav".to_owned())),
+            ..IndicationSetting::default()
+        },
+    );
+    harness.renderer.switch(ActiveTheme::new(
+        theme,
+        |file| (file == "exit.wav").then(|| Sound::tone(440, 10)),
+        ThemeOptions::default(),
+    ));
+    let mut played = 0;
+    let (id, refused) = loop {
+        assert!(played < 1_000, "the lane is never full");
+        let event = harness.renderer.event(Earcon::Exit, TRACE, &by());
+        let sound = event.sound.expect("a sound");
+        let line = serde_json::to_value(&sound).expect("plain data");
+        let mut heard = harness.manager.heard();
+        harness
+            .manager
+            .play(&mut harness.token, sound, Some(&mut heard));
+        if !harness.recorder.faults.lock().unwrap().is_empty() {
+            break (line["id"].clone(), heard);
+        }
+        played += 1;
+    };
+    assert_eq!(
+        *harness.recorder.faults.lock().unwrap(),
+        [serde_json::json!({"SoundUnplayed": {
+            "utterance": id,
+            "indication": "exit",
+            "why": "audio stream error: the mixer's lane is full"
+        }})]
+    );
+    assert_eq!(harness.recorder.sounds.lock().unwrap().len(), played);
+    assert!(
+        refused.wait_until(Instant::now() + STEP_TIMEOUT),
+        "a sound that was refused is not waited for"
+    );
+    drop(gate);
 }
