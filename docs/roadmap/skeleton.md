@@ -20,6 +20,8 @@ Waiting for Dickson:
 
 ## Order of the remaining work
 
+Recording and replay are complete. The phase is paused while the [speech reducer](speech-reducer.md)'s first part is built, and goes on at step 9 when that is landed. Its open items for `verbatim-audio`, `verbatim-synth-host` and the audio mixer's fallbacks are checked against the reducer's code then, or ticked by the reducer where it replaces what they name.
+
 Each step comes before what is built on it, and everything that changes what a recording holds comes before the scenarios are recorded, so that each is recorded once.
 
 1. Core's four folders, the 1,000-line limit with its check, retiering, and `cargo xtask map`. A file a later step rewrites is an exception to the limit until that step splits it, and the UI Automation shapes, which are to be deleted, are not split. Done.
@@ -30,8 +32,6 @@ Each step comes before what is built on it, and everything that changes what a r
 6. The caret wait's measurements, then classic edit text, whose read per pass they decide. Done.
 7. Input and containment: `verbatim-input`'s check, the hook's changes, then the rest of containment, with `InjectFault` before its tests; containment's two parts that wait for the crash trace's dumps are built with it in step 8. The hook's changes are done: Core's hook view, published after every step (7994c040f).
 8. Recording and replay, in the order under that section's "Next action": the replay simplified; complete recordings; recording by copying the ring; the rest of the crash trace, with containment's two parts that wait for its dumps; the replay of held keys, cut speech and caret waits; then the scenarios recorded, and their replay in CI.
-
-The next action is under "Recording and replay". The replay's two items that blocked every listener replay, a callback delivered inside its registration call and the trace number taken outside the recorder's lock, are built (2026-12-20).
 9. The settings owner's saver thread, and the rest in the sections' order.
 
 ## The work
@@ -93,7 +93,7 @@ The next action is under "Recording and replay". The replay's two items that blo
 
 ### Recording and replay
 
-Next action: the section's open items. One that changes what a recording holds records the scenarios again, once, after its last change.
+Every item is built. A later change to what a recording holds records the scenarios again, once, after its last change; the next is the speech reducer's.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.

@@ -12,6 +12,18 @@ Waiting for Dickson:
 - A long utterance's piece size, a latency budget; what Verbatim does when the first OneCore activation after logon passes the start's limit (`SYNTHS_START_LIMIT`); today it says so and speaks with eSpeak NG until it starts again.
 - The key that turns off dropping stale focus speech, NVDA's `cancelExpiredFocusSpeech`, an on/off key, on by default.
 
+## Order of the work
+
+The phase is built in two parts. The first is next, and is finished before the skeleton is resumed, so that speech is never left half replaced:
+
+1. Dickson's choices under "Waiting for Dickson", and the walkthrough of the messages.
+2. The design redone against the code as it stands, with `REVIEW.md`'s tables, and reviewed once. Rendering on Core's thread is already built (`crates/verbatim-speech/src/render.rs`); the design also says what the recording holds of the reducer's inputs and outputs, so that the replay runs its decisions.
+3. The audio device's containment.
+4. The speech reducer, replacing `verbatim-speech`'s lanes and locks, with the settings owner's apply step, and the replay running it.
+5. The scenarios recorded again, once, after the last change to what a recording holds.
+
+The second part comes after the skeleton and the generated tables: the settings, the settings ring's commands, and the other items below that the first part does not need.
+
 ## The work
 
 ### NVDA's speech and audio
