@@ -37,19 +37,21 @@ NVDA's rule (`nvda/nvdaHelper/local/wasapi.cpp`, `nvda/source/nvwave.py`): a str
 
 **The stream** is one value the audio thread owns:
 
-- `Closed`: at the start, and after a stream or an open failed.
+- `Closed`: at the start, and after an open, or a stream that was not playing, failed.
 - `Fresh(buffer)`: opened for what is held now, and has played none of it.
 - `Used(buffer)`: has played a frame, or has ended a pass with nothing wanting to play.
+- `Reopening { due }`: the last stream failed while playing, and another is opened once, by `due`, 200 ms after the failure.
 
 A source **wants to play** when it is not paused and holds a part or a sound. The rules, applied after a pass has read its controls, on the audio thread's recovery path as today:
 
 - **Open.** When a source wants to play and the stream is `Closed`, or the default device has changed since it was opened, one is opened at once. A part wants to play from its `Register`, so an open runs beside its synthesis. Nothing is opened at the mixer's start or while idle, and an open stream is kept while idle. So the start sound, Core's first effect, pays the run's first open, where today that begins a moment earlier with the mixer; and the first thing said after the default changed or the device was reconfigured while idle pays an open, 11 to 13 ms in the probe below, less what its synthesis takes, where today the idle thread had already opened. NVDA pays it there too.
-- **A stream fails** when any call on it does, whatever the error: a remote session's end gives codes no list holds (`nvwave.py` 351 to 353). It is closed, and each source goes back to the first frame not yet played, as at a pause. If it was `Fresh`, that was the one try, and counts as a failed open. If it was `Used`, another is opened: at once if the default has changed since it was opened or it was not running, since an idle one may have failed long before; else in the next pass, after the wait that ends any pass while playing, at most `PLAYING_WAIT` and less if something is posted (Claude, 2026-12-23). That wait stands for NVDA's wait for room. Without it the one try comes within a device period of the failure, where NVDA's comes up to 200 ms later, so Verbatim would lose speech NVDA keeps: Windows may tell of a lost device before it has named the next default, a race [Microsoft's own sample](https://github.com/microsoft/Windows-classic-samples/blob/main/Samples/Win7Samples/multimedia/audio/RenderSharedEventDriven/WASAPIRenderer.cpp) names, and a device reconfigured in place took a new stream about 60 ms after it refused one (`open_error`, `crates/verbatim-audio-wasapi/src/lib.rs`).
+- **A stream fails** when any call on it does, whatever the error: a remote session's end gives codes no list holds (`nvwave.py` 351 to 353). It is closed, and each source goes back to the first frame not yet played, as at a pause. If it was `Fresh`, that was the one try, and counts as a failed open. If it was `Used` and was not running, the stream is `Closed`, so another is opened in the next pass if something wants to play: an idle one may have failed long before. If it was running, it is `Reopening`.
+- **Opening again.** While `Reopening`, one stream is opened, once, by the first pass that finds the default changed or `due` reached; if the default had changed when the stream failed, that is the next pass. No other wake opens it: records, a key and a pause wake the thread at any time, and act as ever, and what is said meanwhile waits with what is held. With nothing left that wants to play the stream is `Closed`. This is the one timer. `due` is NVDA's longest look: it waits for half of its 400 ms buffer before it asks the device again (409 to 415). Without a wait the one try comes within a device period of the failure, so Verbatim would lose speech NVDA keeps: Windows may tell of a lost device before it has named the next default, a race [Microsoft's own sample](https://github.com/microsoft/Windows-classic-samples/blob/main/Samples/Win7Samples/multimedia/audio/RenderSharedEventDriven/WASAPIRenderer.cpp) names, and a device reconfigured in place took a new stream about 60 ms after it refused one (`WasapiDevice::open_stream`, `crates/verbatim-audio-wasapi/src/lib.rs`). (Claude, 2026-12-23)
 - **An open fails**: everything held by the sources that want to play is lost, what still stands in their lanes with it, or each part there would try an open of its own, and one that succeeded would play until the reducer's stop came. One line is logged, a warning: an error would play the error sound, whose own open would fail and log another, without end. No mark of it is told. The audio thread posts `Lost { through }`, the newest generation lost, and drops every later record at or below it; the `Room` of all of it is given back. A lost sound outside an utterance is told as ended. Paused speech is kept, and its resume tries.
-- **What bounds the opens**, with no timer: a failed open leaves nothing that wants to play, so there is at most one for each part or sound given, and one for all the parts handed on at once. A stream that fails again and again must have played something new each time, and unless something is posted a wait stands between, so there are about ten a second at most, until the text or a key ends it. A default that changes again while an open runs brings one more open, its count read before the open.
+- **What bounds the opens**: a failed open leaves nothing that wants to play, so there is at most one for each part or sound given, and one for all the parts handed on at once. A stream that fails again and again must have played something new each time, and a wait stands between unless the default changed too, so there are about five a second at most, until the text or a key ends it. A default that changes again while an open runs brings one more open, its count read before the open.
 - **What an open holds up**: only the audio thread. A key's cut waits for the open in progress, 11 to 13 ms where it succeeds; the reducer, the hook and Core wait for none. An open that never returned would leave Verbatim silent, with the reducer's five-second line as the sign ("Feeding the audio thread").
 
-**One notice** is kept, "the default output device changed": a count that Windows' callback raises, waking nothing, read before an open and compared in each pass. The callback still writes its `default changed` line, so a recording shows how long after a stream failed Windows named the next default. A pass runs each device period while something plays, and at the latest after 100 ms (`PLAYING_WAIT`). A device that arrives is found by the next open, so arrival, activation and property notices go, and the retry with them.
+**One notice** is kept, "the default output device changed": a count that Windows' callback raises, and then wakes the audio thread, read before an open and compared in each pass. The wake is for `Reopening`: no stream runs then to bring a pass, and a producer whose source is full posts nothing, so without it the change would be found only at `due`. Idle, it costs one pass, which opens nothing (Claude, 2026-12-23). The callback still writes its `default changed` line, so a recording shows how long after a stream failed Windows named the next default. A pass runs each device period while something plays, and at the latest after 100 ms (`PLAYING_WAIT`). A device that arrives is found by the next open, so arrival, activation and property notices go, and the retry with them.
 
 **A loss ends everything the reducer holds**, waiting or handed on, so say-all, whose next line comes only from a mark, stops. In NVDA too nothing more is said until a key (below), unless audio of the same utterance fed later finds a device. The next thing said tries again, key or no key.
 
@@ -232,12 +234,13 @@ Each stream opened, closed or not opened is a `device` line of the audio thread,
 
 | Sequence | Heard | Lost, and the marks | NVDA | The lines |
 |---|---|---|---|---|
-| Headphones unplugged as "Chapter two" is read, the speakers the new default | it goes on in the speakers from where it stopped, at once if the default changed first, else after at most 100 ms | nothing; marks as they are heard | goes on, less up to 400 ms; the marks there told at once | closed, opened |
-| The same, Windows naming the speakers only after the next pass's open | it stops; the next thing said, in the speakers | everything held; none of its marks | the same if it feeds before Windows names them and the line has nothing more to feed; else goes on | closed, open failed; `Lost`; opened at the next `Say` |
+| Headphones unplugged as "Chapter two" is read, the speakers the new default | it goes on in the speakers from where it stopped, as soon as Windows has named them | nothing; marks as they are heard | goes on, less up to 400 ms; the marks there told at once | closed, opened |
+| The same, Windows naming the speakers only after `due` | it stops; the next thing said, in the speakers | everything held; none of its marks | the same if it feeds before Windows names them and the line has nothing more to feed; else goes on | closed, open failed; `Lost`; opened at the next `Say` |
 | The same while idle | the next thing said, whole, in the speakers | nothing | the same | none until something is said, then closed, opened |
 | The default changed while it plays, the old device still there | it goes on in the new default | nothing | goes on, less up to 400 ms | closed, opened |
-| The format changed while it plays, the device ready again some 60 ms later | it goes on after at most 100 ms | nothing | goes on, less up to 400 ms, if it next feeds after that | closed, opened |
-| The same, but a record or a key ends the wait before the device is ready | it stops; the next thing said | everything held; none of its marks | the same if it feeds too early and has nothing more to feed, but only a key brings speech back | closed, open failed; `Lost`; opened at the next `Say` |
+| The format changed while it plays, the device ready again some 60 ms later | it goes on after 200 ms, whatever is posted meanwhile | nothing | goes on, less up to 400 ms, if it next feeds after that | closed, opened |
+| The same, the device ready only after `due` | it stops; the next thing said | everything held; none of its marks | the same if it feeds too early and has nothing more to feed, but only a key brings speech back | closed, open failed; `Lost`; opened at the next `Say` |
+| A key cuts what waits for the open | what is said next, once the open is due | what the key cut, by the key alone | the same | closed; opened if something new waits |
 | The only device goes in say-all; "Downloads folder" is said; a device comes back; "Documents folder" is said | "Documents folder" | the rest of the line, with everything behind it, then "Downloads folder"; no mark of either. Say-all stays stopped, the caret on that line | the same, the caret there or one line on; "Documents folder" only if a key came before it | closed, open failed, `Lost`; open failed, `Lost`; opened |
 | No device at the start; one arrives; something is said | what is said after it arrived | each thing said before; no marks | nothing, then or later, by the lines above | open failed and `Lost` for each; opened |
 | Ten items are said at once with no device | nothing | all ten, after one open | each chunk of the first tries an open; the other nine are never fed | open failed; `Lost` |
@@ -317,7 +320,7 @@ enum Ending { Finishing { due: Time }, Closing { due: Time }, Ended, Exited }
 | What has not come back from the audio thread | the reducer, `unreturned` | its pushes; `Room` | reading the host on; the five-second check |
 | Which generations are live | the reducer; the audio thread applies them | the reducer | the pass |
 | What has played | the audio thread | its pass | the reducer, by events |
-| The stream, and the newest generation lost | the audio thread | its pass | its pass; the reducer is told of a loss |
+| The stream, `due` with it, and the newest generation lost | the audio thread | its pass | its pass; the reducer is told of a loss |
 | How often the default device changed | Windows' callback, a count | the callback | the audio thread, beside the count its stream was opened at |
 | A host's process and exit wait | Core's shell | the shell | the shell |
 | Latency records in progress; the last 100 finished | the reducer; the control plane | each its own | `Latency` |
@@ -331,7 +334,7 @@ enum Ending { Finishing { due: Time }, Closing { due: Time }, Ended, Exited }
 | Which utterance is stale | Core | the focus: yes; the reducer only carries it out |
 | When to read a host on | the reducer | its pushes and `Room`: yes |
 | What plays in a pass | the audio thread | controls and records, compared by number: yes |
-| Open a stream, or lose what is held | the audio thread | its errors, the default's count and what wants to play: yes |
+| Open a stream, or lose what is held | the audio thread | its errors, the default's count, its clock and what wants to play: yes |
 
 ### Mechanisms
 
@@ -340,7 +343,7 @@ enum Ending { Finishing { due: Time }, Closing { due: Time }, Ended, Exited }
 | One second ahead, `Room` | the measurement in "Feeding the audio thread", made again by the build |
 | Pieces | the ruling; bounds the memory and the time an abandoned synthesis holds a host |
 | The dropped range | none for time: it keeps a valid utterance playing in front whole |
-| The wait before a stream that failed as it played is opened again | no speed: the failure that comes before the next default, and the device ready after 60 ms ("The audio device"). It is the pass's own wait, with no deadline kept |
+| `Reopening`'s wait before a stream that failed as it played is opened again | no speed: the failure that comes before the next default, and the device ready after 60 ms ("The audio device") |
 
 Removed: the synth thread, the cancel token, the room event, `Fallback`, the settings mirror's locks, `Waiters`, the ledger's lock, `after_queued`; the wait for a device, its retry, its format and its epochs.
 
@@ -427,7 +430,7 @@ Invalid values the types still hold:
 | `Failed(generation)` | that utterance's `Ended`; a warning |
 | The pipe ends or fails; a malformed frame; a hang | the host's end: its owed part handed back, once |
 | An open fails, or a stream before it has played | `Lost`: every utterance held ends, as failed; a log line |
-| A stream fails after it has played, or the default changes | one open, after the pass's wait where it failed as it played; everything goes on from where it stopped |
+| A stream fails after it has played, or the default changes | one open, once the default changes or 200 ms after where it failed as it played; everything goes on from where it stopped |
 | The ring full | a broken count: a panic |
 | A sound that cannot be converted | not played; a `fault` line, as today |
 | A panic on any of the three threads | Core's restart |
@@ -511,7 +514,7 @@ The steps up to "The device as NVDA handles it" change nothing a committed recor
    | Test | In its place |
    |---|---|
    | `absent.rs`: `a_sound_and_an_utterance_wait_for_a_first_open_that_succeeds_late`, `a_mark_and_an_ending_with_nothing_before_them_wait_for_the_device`, `many_utterances_that_waited_for_the_device_all_end_once_it_opens`, `a_cut_and_a_pause_act_while_the_device_opens` | the wait is gone: a failed first open loses all that wants to play, and the next thing given opens again |
-   | `a_device_opened_again_by_its_retry_goes_on_where_it_stopped`, `a_device_whose_retry_fails_too_cannot_play_until_a_later_one_succeeds`, `a_device_that_fails_before_it_has_played_is_opened_again_only_at_its_retry`; `recover.rs`'s `an_idle_stream_that_is_lost_is_opened_again_at_once` | one open after a stream that played, in the pass after its wait, or at once where the default changed or the stream was not running; none after one that did not play; none while idle; each with the opens counted |
+   | `a_device_opened_again_by_its_retry_goes_on_where_it_stopped`, `a_device_whose_retry_fails_too_cannot_play_until_a_later_one_succeeds`, `a_device_that_fails_before_it_has_played_is_opened_again_only_at_its_retry`; `recover.rs`'s `an_idle_stream_that_is_lost_is_opened_again_at_once` | one open after a stream that played, once the default changed or `due` is reached and on no other wake, or at once where the stream was not running; none after one that did not play; none while idle; each with the opens counted |
    | `a_pause_holds_nothing_once_no_device_can_play_and_a_cut_ends_nothing_twice` | a pause keeps its speech through a loss, and its resume tries; a cut ends nothing twice |
    | `devices.rs`: `a_device_that_comes_back_in_another_format_fails_the_unheard_utterance`, `an_utterance_whose_frames_were_converted_for_a_format_the_device_left_fails`, `a_device_refused_for_its_format_is_opened_again_when_its_properties_change`; `sounds.rs`: `a_sound_played_to_its_end_for_an_older_format_ends_at_once_with_nothing_written` | the mixer has one format; `a_reopened_device_is_given_again_what_had_not_played` stays |
    | `room.rs`: `a_write_waiting_for_the_first_open_is_released_by_all_that_ends_the_wait` | a write waits only for room, and a loss releases it |
@@ -542,7 +545,7 @@ Not built now, since Core sends `ApplySpeech` once: `SetSpeechSetting`, a second
 ## Limits
 
 - What is said between a loss and the reducer's taking it, or given to the audio thread while the open that fails runs, a few milliseconds each, ends with what was lost.
-- How long after an unplugged device's stream fails Windows names the next default was not measured. If it is longer than the wait before the open, at most 100 ms and less if something is posted meanwhile, as a synthesizer's records are early in a part, what was being said is lost. NVDA has the same limit at up to 200 ms, and may lose less of a long line. A recording's lines measure it.
+- How long after an unplugged device's stream fails Windows names the next default was not measured. If it is longer than the 200 ms before the open, what was being said is lost. NVDA has the same limit, and may lose less of a long line. A recording's lines measure it.
 - A join inside a sentence, where no better cut exists within 1,000 characters, is heard as a sentence's end.
 - The reducer learns that a part ended a little after it did. A valid part that began in that time is said again from its start when something behind it is dropped.
 
