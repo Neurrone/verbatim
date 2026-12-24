@@ -119,6 +119,8 @@ NVDA, 50 ms after a menu, popup or task switcher end that no valid focus followe
 Verbatim does the same, with these differences:
 
 - An IAccessible2 object, such as a browser's document, takes MSAA caret events until Verbatim reads IAccessible2, where NVDA drops them. NVDA's pending test then finds no caret event, and Verbatim's does, so the caret key's read after it starts at once. What the key says is the same. **Pending** (Claude, 2026-12-10).
+- A caret event sent to a focus that Core then refuses, because its object could not be read at its turn, is dropped while another control is the committed focus. NVDA makes every queued focus its focus object (`setFocusObject`, `api.py` 80), so it runs the event on that one. Nothing is heard today. Once caret events are spoken, NVDA could say a selection change in a control whose focus Verbatim did not say, and Verbatim says nothing. Recommended: keep, since the control could not be read, and the event must not run on another. **Pending** (Claude, 2026-12-25).
+- A caret event sent to a focus, when an event handler has since executed a focus on the same control at once, runs. NVDA drops it, and every later one until another focus is queued, as its focus object is then another object for that control (`event_caret`, `NVDAObjects/__init__.py` 1424 to 1429). Nothing is heard today. Once caret events are spoken, Verbatim says a selection change in the control the user is in, where NVDA is silent. Recommended: keep, since the event is about the control with the focus. **Pending** (Claude, 2026-12-25).
 
 ### The secure desktop
 

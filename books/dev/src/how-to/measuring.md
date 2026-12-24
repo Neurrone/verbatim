@@ -161,9 +161,10 @@ window of a few milliseconds, on every processor, with priorities, boosts
 and idle states: use it when a thread was readied in time but ran late, to
 see what held its processor. A processor with no lines in the window
 stayed idle or kept one thread throughout; where most have none while
-threads queue on the others, Windows has parked them, which the performance
-counter `\Processor Information(*)\Parking Status` confirms. From Git Bash,
-set `MSYS_NO_PATHCONV=1`, or the times are rewritten as paths.
+threads queue on the others, Windows may have parked them. The trace does
+not say so: the performance counter
+`\Processor Information(*)\Parking Status`, read during the run, does. From
+Git Bash, set `MSYS_NO_PATHCONV=1`, or the times are rewritten as paths.
 
 ### One crossing between processes: the crossing example
 

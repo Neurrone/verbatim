@@ -138,13 +138,10 @@ fn an_msaa_caret_event_sent_to_a_refused_focus_never_runs_on_another() {
     assert_eq!(crate::tests::pump::watched(&mut rig), []);
 }
 
-/// A focus executed at once is not the last queued focus, so a caret event is
-/// still sent to the focus queued before it, and is dropped: NVDA's focus
-/// object is no longer the one it was sent to.
-#[test]
-fn an_msaa_caret_event_sent_to_a_focus_replaced_at_once_is_dropped() {
-    let mut rig = Rig::listening_with(&[APP]);
-    inputs::first(&mut rig);
+/// A job executes a focus at once on control `number` of window 1, whose node
+/// it reads through the committed focus: what Core did as it was committed.
+#[track_caller]
+fn replaced_at_once(rig: &mut Rig, number: u64) -> Did {
     let did = rig.probe(|mut cx: Cx| async move {
         let node = cx.read(|core| core.focus().node()).expect("a node");
         let mut plan = node.plan();
@@ -158,12 +155,18 @@ fn an_msaa_caret_event_sent_to_a_focus_replaced_at_once_is_dropped() {
         }
     });
     assert_eq!(did, [CANDIDATE]);
-    assert_eq!(
-        crate::tests::pump::found_104(&mut rig),
-        ["ask 40 Read Ancestors"]
-    );
-    let every = ReaderCrossingWalkEnd::Exhausted;
-    let did = crate::tests::pump::executes(&mut rig, 4, &[], every);
+    let did = crate::tests::pump::found_104(rig);
+    assert_eq!(did, ["ask 40 Read Ancestors"]);
+    crate::tests::pump::executes(rig, number, &[], ReaderCrossingWalkEnd::Exhausted)
+}
+
+/// A focus executed at once is not the last queued focus, so a caret event is
+/// still sent to the focus queued before it, and is dropped: NVDA's focus
+/// object is no longer the one it was sent to.
+#[test]
+fn an_msaa_caret_event_sent_to_a_focus_replaced_at_once_is_dropped() {
+    let mut rig = Rig::listening_with(&[APP]);
+    inputs::first(&mut rig);
     let lines = [
         "ask 40 Follow",
         "drop stale 1",
@@ -172,10 +175,33 @@ fn an_msaa_caret_event_sent_to_a_focus_replaced_at_once_is_dropped() {
         "stop all speech",
         "say c4",
     ];
-    assert_eq!(did, lines);
+    assert_eq!(replaced_at_once(&mut rig, 4), lines);
     caret_drained(&mut rig).nothing();
     assert_eq!(rig.decided(), ["dropped NotFocus"]);
     assert_eq!(crate::tests::pump::watched(&mut rig), []);
+}
+
+/// A focus executed at once on the same control is another focus of it, and
+/// the caret event sent to the one queued before runs on it, where NVDA drops
+/// it (`docs/parity/focus-events.md`, "The fake focus and the caret
+/// redirect").
+#[test]
+fn an_msaa_caret_event_runs_on_a_focus_executed_at_once_on_the_same_control() {
+    let mut rig = Rig::listening_with(&[APP]);
+    inputs::first(&mut rig);
+    let lines = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c1",
+    ];
+    assert_eq!(replaced_at_once(&mut rig, 1), lines);
+    caret_drained(&mut rig).nothing();
+    assert_eq!(
+        crate::tests::pump::watched(&mut rig),
+        [EventKind::SystemCaret]
+    );
 }
 
 /// A focus whose object names itself by other ids once it is read to be

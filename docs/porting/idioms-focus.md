@@ -55,7 +55,7 @@ cx.run_control_handlers::<ValueChange>(&focus).await?;
 ### Redirect an event to the existing focus object
 
 - NVDA: when the sender equals the focus by `compareElements`, or the MSAA object is the focus by `liveNVDAObjectTable` or NVDA's equality, routes the event to the focus object. `UIAHandler/__init__.py:809`; `IAccessibleHandler/__init__.py:583` and 687.
-- Verbatim: Core compares the event's identity with the committed focus's, with `is`. For a UI Automation element that is the whole test. For an MSAA object, where `is` says no or the focus has no identity, it asks `IsOneOf`. An MSAA caret event (`OBJID_CARET`) names no control: it is the focus's, with no comparison (`IAccessibleHandler/__init__.py:668`). The announcement's data comes from the committed record.
+- Verbatim: Core compares the event's identity with the committed focus's, with `is`. For a UI Automation element that is the whole test. For an MSAA object, where `is` says no or the focus has no identity, it asks `IsOneOf`. An MSAA caret event (`OBJID_CARET`) names no control: it is sent to the last queued focus (`IAccessibleHandler/__init__.py:634` to 667), and at its turn runs only when that is the committed focus or the same control (`SentTo::is_focus`, `machinery/queue/last_focus.rs`). The announcement's data comes from the committed record.
 - Trap: a reader doing the compare holds a copy of the focus. Two MSAA objects have no runtime id, so comparing runtime ids takes them as one.
 
 ```rust
