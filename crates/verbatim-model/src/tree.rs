@@ -534,11 +534,13 @@ pub enum State {
     /// No longer stands for anything on the screen, by `IAccessible2`'s word
     /// or because its states could not be asked.
     Defunct,
+    /// On, of a switch.
+    On,
 }
 
 impl State {
     /// Every state, in declaration order; the basis for [`StateSet::iter`].
-    pub const ALL: [State; 32] = [
+    pub const ALL: [State; 33] = [
         State::Focused,
         State::Focusable,
         State::Selected,
@@ -571,6 +573,7 @@ impl State {
         State::Iconified,
         State::Pinned,
         State::Defunct,
+        State::On,
     ];
 
     /// The state's position in declaration order, which is its bit in a
@@ -610,6 +613,7 @@ impl State {
             Self::Iconified => 29,
             Self::Pinned => 30,
             Self::Defunct => 31,
+            Self::On => 32,
         }
     }
 
@@ -873,7 +877,7 @@ mod tests {
             .map(|&state| (state, u32::from(state as u8)))
             .collect();
         assert_eq!(indexes, declared);
-        let positions: Vec<u32> = (0..32).collect();
+        let positions: Vec<u32> = (0..33).collect();
         assert_eq!(
             indexes
                 .iter()

@@ -253,6 +253,7 @@ pub fn state_name(loader: &FluentLanguageLoader, state: verbatim_model::State) -
         State::InvalidEntry => i18n_embed_fl::fl!(loader, "state-invalid-entry"),
         State::Visited => i18n_embed_fl::fl!(loader, "state-visited"),
         State::Linked => i18n_embed_fl::fl!(loader, "state-linked"),
+        State::On => i18n_embed_fl::fl!(loader, "state-on"),
         State::Focusable
         | State::Selectable
         | State::Checkable
@@ -281,6 +282,7 @@ pub fn negated_state_name(
         State::Checked => i18n_embed_fl::fl!(loader, "state-not-checked"),
         State::Selected => i18n_embed_fl::fl!(loader, "state-not-selected"),
         State::Pressed => i18n_embed_fl::fl!(loader, "state-not-pressed"),
+        State::On => i18n_embed_fl::fl!(loader, "state-not-on"),
         State::Focused
         | State::Focusable
         | State::Selectable

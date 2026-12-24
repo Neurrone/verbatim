@@ -398,6 +398,9 @@ fn negative_states(
     if role == Role::ToggleButton && !states.contains(State::HalfPressed) {
         said.insert(State::Pressed);
     }
+    if role == Role::Switch {
+        said.insert(State::On);
+    }
     if let Some(lost) = lost {
         let mut kept = StateSet::new();
         for state in said.iter() {
@@ -452,6 +455,7 @@ const fn nvda_order(state: State) -> u8 {
         State::Pinned => 35,
         State::HasComment => 37,
         State::HalfPressed => 45,
+        State::On => 46,
         State::MultiSelectable => 52,
     }
 }

@@ -307,6 +307,15 @@ fn the_state_rules_drop_and_negate_as_nvda() {
     let half = set(&[State::HalfPressed]);
     let said = label_states(Role::ToggleButton, half, focus, half, None);
     assert_eq!(said, [Span::state(State::HalfPressed)]);
+    // A switch says whether it is on, and never "not pressed" (149).
+    let on = set(&[State::On]);
+    let said = label_states(Role::Switch, on, focus, on, None);
+    assert_eq!(said, [Span::state(State::On)]);
+    let off = StateSet::new();
+    let said = label_states(Role::Switch, off, focus, off, None);
+    assert_eq!(said, [Span::lacks(State::On)]);
+    let said = label_states(Role::Switch, off, Reason::Change, off, Some(on));
+    assert_eq!(said, [Span::lacks(State::On)]);
     // Linked is said only for a change.
     let linked = set(&[State::Linked]);
     assert_eq!(

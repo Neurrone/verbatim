@@ -129,6 +129,7 @@ pub(crate) fn class_cached(
         ),
         None,
         None,
+        None,
     ))
 }
 

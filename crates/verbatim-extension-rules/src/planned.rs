@@ -69,7 +69,7 @@ impl OfModel for Role {
 impl OfModel for State {
     // "States the skeleton adds" in the design.
     const PLANNED: &'static str = "\
-        clickable on indeterminate \
+        clickable indeterminate \
         draggable drop-target sorted sorted-ascending sorted-descending \
         has-long-description has-details has-formula has-note obscured \
         cropped overflowing unlocked internal-link \

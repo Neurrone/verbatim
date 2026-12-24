@@ -16,6 +16,7 @@ use verbatim_model::objects::EventIds;
 use verbatim_protocol::peer::NodeApi;
 use verbatim_window_classes as class;
 
+use super::iaccessible::web;
 use super::{iaccessible, uia, window};
 use crate::features::announcement::{Presented, Rewrite};
 
@@ -46,16 +47,26 @@ pub enum Is {
     // TODO(port): its display-model text (2289), once Verbatim has a
     // display model.
     GenericClient,
+    /// A toggle button of a Chromium page, NVDA's `ToggleButton`
+    /// (`NVDAObjects/IAccessible/chromium.py` 134 to 139): it is not
+    /// checkable, as Chromium says it is.
+    ChromiumToggleButton,
+    /// A switch of a web page, NVDA's `Switch`
+    /// (`NVDAObjects/IAccessible/ia2Web.py` 458 to 471): on or off, where
+    /// browsers say a toggle button that is checked or not.
+    Switch,
 }
 
 impl Is {
     /// Every behaviour.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::EditableText,
         Self::TreeViewItem,
         Self::Desktop,
         Self::Dialog,
         Self::GenericClient,
+        Self::ChromiumToggleButton,
+        Self::Switch,
     ];
 
     /// The behaviours this one brings, as an NVDA class brings its bases.
@@ -66,7 +77,9 @@ impl Is {
             | Self::TreeViewItem
             | Self::Desktop
             | Self::Dialog
-            | Self::GenericClient => &[],
+            | Self::GenericClient
+            | Self::ChromiumToggleButton
+            | Self::Switch => &[],
         }
     }
 
@@ -78,6 +91,8 @@ impl Is {
             Self::Desktop => 1 << 2,
             Self::Dialog => 1 << 3,
             Self::GenericClient => 1 << 4,
+            Self::ChromiumToggleButton => 1 << 5,
+            Self::Switch => 1 << 6,
         }
     }
 }
@@ -154,7 +169,12 @@ impl Composed {
     pub const fn has(&self, is: Is) -> bool {
         match is {
             Is::EditableText => self.edit.is_some(),
-            Is::TreeViewItem | Is::Desktop | Is::Dialog | Is::GenericClient => self.plain.has(is),
+            Is::TreeViewItem
+            | Is::Desktop
+            | Is::Dialog
+            | Is::GenericClient
+            | Is::ChromiumToggleButton
+            | Is::Switch => self.plain.has(is),
         }
     }
 
@@ -196,6 +216,9 @@ pub struct ClassRead {
     /// [`props::ClientChildCount`](verbatim_model::property::props::ClientChildCount):
     /// `None` for any other control, or one whose count was not read.
     client_children: Option<u32>,
+    /// The first of the ARIA roles its page gives it, `IAccessible2`'s
+    /// attribute `xml-roles`: `None` for a control with none.
+    aria_role: Option<String>,
 }
 
 /// What only UI Automation answers of a control, each `None` when it was not
@@ -241,6 +264,7 @@ impl ClassRead {
         uia: UiaFacts,
         msaa: Option<EventIds>,
         client_children: Option<u32>,
+        aria_role: Option<String>,
     ) -> Self {
         Self {
             api,
@@ -249,12 +273,13 @@ impl ClassRead {
             uia,
             msaa,
             client_children,
+            aria_role,
         }
     }
 
     /// A control read through `api`, of which only the role was read.
     pub(crate) const fn of_role(api: NodeApi, role: Option<Role>) -> Self {
-        Self::new(api, role, None, UiaFacts::NONE, None, None)
+        Self::new(api, role, None, UiaFacts::NONE, None, None, None)
     }
 
     /// The API its node was read through.
@@ -300,6 +325,11 @@ impl ClassRead {
     /// A generic client's count of children.
     pub(super) const fn client_children(&self) -> Option<u32> {
         self.client_children
+    }
+
+    /// The first of the ARIA roles its page gives it.
+    pub(super) fn aria_role(&self) -> Option<&str> {
+        self.aria_role.as_deref()
     }
 
     /// Whether it is an `IAccessible2` object.
@@ -482,6 +512,8 @@ pub const PRESENT: &[(Is, Override)] = &[
     (Is::Desktop, window::desktop),
     (Is::Dialog, dialog),
     (Is::GenericClient, iaccessible::generic_client),
+    (Is::ChromiumToggleButton, web::chromium_toggle_button),
+    (Is::Switch, web::switch),
 ];
 
 /// NVDA's `Dialog.value = None` (`NVDAObjects/behaviors.py` 193).
@@ -594,7 +626,11 @@ mod tests {
             match is {
                 Is::EditableText => &[Is::TreeViewItem],
                 Is::TreeViewItem => &[Is::EditableText],
-                Is::Desktop | Is::Dialog | Is::GenericClient => &[],
+                Is::Desktop
+                | Is::Dialog
+                | Is::GenericClient
+                | Is::ChromiumToggleButton
+                | Is::Switch => &[],
             }
         }
         let rule = [BehaviourRule::new(
@@ -772,6 +808,77 @@ mod tests {
         present_by(&mut presented, set(&[Is::Desktop]), super::PRESENT);
         let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);
         assert_eq!(presented.name(), Some(&name));
+    }
+
+    /// An `IAccessible2` object with `role`, of the ARIA role `aria`, in a
+    /// window of class `window_class`.
+    fn page(role: Role, aria: &str, window_class: &str) -> ClassRead {
+        ClassRead {
+            aria_role: Some(aria.to_owned()),
+            ..msaa_of(NodeApi::Ia2, role, window_class, -4, -7)
+        }
+    }
+
+    /// NVDA's `ToggleButton` and `Switch` are chosen in a browser's window
+    /// alone, and the first only in Chromium's.
+    #[test]
+    fn a_pages_toggle_buttons_and_switches_are_told_apart() {
+        const CHROME: &str = "Chrome_RenderWidgetHostHWND";
+        let chosen = |role, aria, class| super::choose(&page(role, aria, class));
+        assert_eq!(
+            chosen(Role::ToggleButton, "button", CHROME),
+            set(&[Is::ChromiumToggleButton])
+        );
+        assert_eq!(
+            chosen(Role::ToggleButton, "switch", CHROME),
+            set(&[Is::ChromiumToggleButton, Is::Switch])
+        );
+        assert_eq!(
+            chosen(Role::ToggleButton, "switch", "MozillaWindowClass"),
+            set(&[Is::Switch])
+        );
+        for none in [
+            page(Role::ToggleButton, "button", "MozillaWindowClass"),
+            page(Role::ToggleButton, "switch", "Edit"),
+            page(Role::CheckBox, "checkbox", CHROME),
+            msaa(Role::ToggleButton, CHROME, -4, -7),
+        ] {
+            assert_eq!(super::choose(&none), Behaviours::NONE, "{none:?}");
+        }
+    }
+
+    /// Chromium's toggle button is no more checkable, and a switch is on or
+    /// not, neither pressed nor checked.
+    #[test]
+    fn a_pages_toggle_buttons_and_switches_have_their_own_states() {
+        use verbatim_model::{State, StateSet};
+        let shown = |states: &[State], is: &[Is]| {
+            let states = states.iter().fold(StateSet::new(), |set, &it| set.with(it));
+            let mut presented = crate::features::announcement::Presented::default();
+            presented.set_role(Some(Role::ToggleButton));
+            presented.set_states(states);
+            present_by(&mut presented, set(is), super::PRESENT);
+            (
+                presented.role(),
+                presented.states().iter().collect::<Vec<_>>(),
+            )
+        };
+        let toggle = [State::Pressed, State::Checkable];
+        let button = shown(&toggle, &[Is::ChromiumToggleButton]);
+        assert_eq!(button, (Some(Role::ToggleButton), vec![State::Pressed]));
+        let on = [
+            State::Focused,
+            State::Checked,
+            State::Checkable,
+            State::Pressed,
+        ];
+        let switch = shown(&on, &[Is::ChromiumToggleButton, Is::Switch]);
+        assert_eq!(
+            switch,
+            (Some(Role::Switch), vec![State::Focused, State::On])
+        );
+        let off = shown(&[State::Checkable], &[Is::Switch]);
+        assert_eq!(off, (Some(Role::Switch), vec![]));
     }
 
     /// NVDA's `ContentGenericClient` (`NVDAObjects/IAccessible/__init__.py`

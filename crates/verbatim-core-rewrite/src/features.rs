@@ -253,6 +253,7 @@ impl CandidateRead {
             uia_facts!(self, NodeApi::Uia),
             None,
             None,
+            None,
         )
     }
 }
@@ -283,6 +284,11 @@ macro_rules! kept {
                 uia_facts!($read, $api),
                 $identity.and_then(Identity::event_ids),
                 $client_children,
+                $read
+                    .ia2_attributes()
+                    .or_empty()
+                    .and_then(|it| it.text("xml-roles")?.split(' ').next())
+                    .map(str::to_owned),
             ),
         )
     };

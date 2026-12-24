@@ -224,6 +224,11 @@ impl Presented {
         self.role = role;
     }
 
+    /// Overrides its states.
+    pub(crate) const fn set_states(&mut self, states: StateSet) {
+        self.states = states;
+    }
+
     /// Overrides its value.
     pub(crate) fn set_value(&mut self, value: Option<String>) {
         self.value = value;

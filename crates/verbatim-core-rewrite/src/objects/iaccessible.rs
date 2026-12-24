@@ -6,6 +6,7 @@
 //! files of `NVDAObjects/IAccessible/`.
 
 pub mod sys_tree_view32;
+pub(super) mod web;
 
 use verbatim_model::Role;
 use verbatim_model::objects::{EventIds, objid};
@@ -39,6 +40,7 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
     if is_client(read.msaa()) && window_class == Some("MsiDialogCloseClass") {
         chosen.add(Is::Dialog);
     }
+    web::choose(read, window_class, chosen);
     // 761 to 771: the window's classes, for the window's client object
     // that is not `IAccessible2` (765), since `IAccessible2` supersedes the
     // window's own APIs (#3872).
