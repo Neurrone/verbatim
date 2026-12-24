@@ -16,7 +16,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::{
     ACCESS_DENIED, CONSOLE, DISABLED, ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE_CODE,
-    INVALID_PARAMETER, Script, TOPMOST, VISIBLE, id_of,
+    INVALID_PARAMETER, MULTILINE, Script, TOPMOST, VISIBLE, id_of,
 };
 use crate::platform::{Ancestor, Call as Answer, CallError, PlainRead, ThreadWindows, WindowFacts};
 
@@ -258,7 +258,8 @@ impl Script {
         );
         let visible = if facts.visible { VISIBLE } else { 0 };
         let disabled = if facts.disabled { DISABLED } else { 0 };
-        self.put_style(fact, w, visible | disabled);
+        let multiline = if facts.multiline { MULTILINE } else { 0 };
+        self.put_style(fact, w, visible | disabled | multiline);
         let text = Utf16::from(facts.text.as_str());
         self.put(
             fact,

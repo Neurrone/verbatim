@@ -254,7 +254,8 @@ pub fn read<P: Apis>(
 /// The properties `set` of a window as NVDA's plain `Window` reads them
 /// from `facts`, with calls to Windows alone (`NVDAObjects/window/__init__.py`
 /// 190 to 194, 299 to 306): its name its text, none when empty; the window
-/// role; invisible and unavailable from its style; its window's facts as a
+/// role, or the edit field's by its class ([`plain_field`]); invisible and
+/// unavailable from its style; its window's facts as a
 /// window's own object reads them, but no provider probe, so no
 /// `WM_GETOBJECT` is sent; and no other property. It is asked the common
 /// properties alone, those both APIs read.
@@ -273,7 +274,12 @@ pub fn read_plain<P: Apis>(
             PropertyId::Name => {
                 (!facts.text.is_empty()).then(|| PropertyValue::Text(facts.text.clone()))
             }
-            PropertyId::Role => Some(PropertyValue::Role(Role::Window)),
+            PropertyId::Role => {
+                let field = plain_field(platform, window)?;
+                Some(PropertyValue::Role(
+                    field.map_or(Role::Window, |_| Role::EditableText),
+                ))
+            }
             PropertyId::States => {
                 let mut states = StateSet::new();
                 if !facts.visible {
@@ -281,6 +287,14 @@ pub fn read_plain<P: Apis>(
                 }
                 if facts.disabled {
                     states.insert(State::Disabled);
+                }
+                let multiline = match plain_field(platform, window)? {
+                    Some(PlainField::Edit) => facts.multiline,
+                    Some(PlainField::Scintilla) => true,
+                    None => false,
+                };
+                if multiline {
+                    states.insert(State::Multiline);
                 }
                 Some(PropertyValue::States(states))
             }
@@ -325,6 +339,39 @@ pub fn read_plain<P: Apis>(
         })
     });
     read.map_err(CallError::from)
+}
+
+/// An edit field NVDA makes of a plain window by its class alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PlainField {
+    /// An `EditBase`, multiline by its style (`NVDAObjects/window/edit.py` 1021
+    /// to 1034; `akelEdit.py` 146).
+    Edit,
+    /// A `Scintilla`, always multiline (`NVDAObjects/window/scintilla.py` 331
+    /// to 339).
+    Scintilla,
+}
+
+/// The edit field `window` is to NVDA, which adds its window classes to a plain
+/// `Window` too (`Window.findOverlayClasses`,
+/// `NVDAObjects/window/__init__.py` 123 to 151): none for a window gone, which
+/// has no class.
+// TODO(port): a window of another class that holds its thread's caret, NVDA's
+// `DisplayModelEditableText` (142 to 150; `docs/parity/focus-events.md`,
+// "Reads of the focus NVDA makes itself").
+fn plain_field<P: Apis>(
+    platform: &mut Platform<P>,
+    window: WindowHandle,
+) -> Call<Option<PlainField>> {
+    let Some(facts) = platform.window(window)? else {
+        return Ok(None);
+    };
+    Ok(match verbatim_window_classes::normalize(&facts.class) {
+        "Edit" | "RichEdit" | "RichEdit20" | "REComboBox20W" | "RICHEDIT50W" | "AkelEditW"
+        | "AkelEditA" => Some(PlainField::Edit),
+        "Scintilla" | "TScintilla" => Some(PlainField::Scintilla),
+        _ => None,
+    })
 }
 
 /// The properties `set` of a UI Automation element from its cache, as an

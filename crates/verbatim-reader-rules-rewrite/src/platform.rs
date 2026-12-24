@@ -258,6 +258,9 @@ pub struct PlainFacts {
     pub visible: bool,
     /// Whether its style is disabled (`WS_DISABLED`).
     pub disabled: bool,
+    /// Whether its style has `ES_MULTILINE`, which says something else of a
+    /// window that is no edit field.
+    pub multiline: bool,
 }
 
 impl PlainFacts {
@@ -266,6 +269,7 @@ impl PlainFacts {
         text: String::new(),
         visible: false,
         disabled: false,
+        multiline: false,
     };
 }
 

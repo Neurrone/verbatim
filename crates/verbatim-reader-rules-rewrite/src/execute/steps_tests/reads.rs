@@ -10,9 +10,9 @@ use crate::platform::{CallError, Value};
 use crate::scripted::el;
 use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Opening, Outcome, OutpostJob};
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::property::PropertyId;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
     BatchStep, Candidates, Check, Condition as When, Done, Earlier, IsOneOf, Op, Point, Read,
@@ -25,8 +25,8 @@ use verbatim_protocol::peer::walk::{
 use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkEnd, ReaderPathAnswer};
 use verbatim_protocol::peer::{AppFailure, FailureCode, FromOutpost};
 use verbatim_protocol::peer::{
-    CoreRef, Id, Keeper, MsaaNodeRef, NonEmpty, PlainWindow, ReaderNodeRef, ReaderRef, Time,
-    UiaNode,
+    CoreRef, Id, Keeper, MsaaNodeRef, NonEmpty, PlainWindow, PropertyRead, PropertyReads,
+    ReaderNodeRef, ReaderRef, Time, UiaNode,
 };
 use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
 use verbatim_windows_calls::api::uia::{Endpoint, TreeStep};
@@ -309,6 +309,7 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
             text: text.to_owned(),
             visible: true,
             disabled: false,
+            multiline: false,
         });
         script.plain(window, found);
         // The read takes the facts its reach read: one read of the window.
@@ -350,6 +351,56 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
     }
 }
 
+/// A hung edit window read plain is an edit field by its class, as NVDA's
+/// window classes make it: multiline by its style, a Scintilla always, and no
+/// window of another class, whose style's same bit says something else.
+#[test]
+fn a_plain_window_of_an_edit_class_is_an_edit_field() {
+    use crate::platform::{PlainFacts, PlainRead};
+    let window = WindowHandle::of::<50>();
+    let field = Role::EditableText;
+    for (class, multiline, role, states) in [
+        ("Edit", false, field, StateSet::new()),
+        ("WindowsForms10.EDIT.app.0.1", true, field, multi_line()),
+        ("RICHEDIT50W", true, field, multi_line()),
+        ("Scintilla", false, field, multi_line()),
+        ("VerbatimHungStart", true, Role::Window, StateSet::new()),
+    ] {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        let found = PlainRead::Found(PlainFacts {
+            text: String::new(),
+            visible: true,
+            disabled: false,
+            multiline,
+        });
+        script.plain(window, found);
+        place(script, (window, class, NOTEPAD), true);
+        let set = vec![PropertyId::Role, PropertyId::States];
+        let plain = Subject::<CoreRef<PlainWindow>>::plain(window);
+        let outcomes = reader.ask(vec![read(plain.into(), set)]);
+        let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
+            panic!("a read: {outcomes:?}");
+        };
+        let values = PropertyReads(vec![
+            PropertyRead {
+                id: PropertyId::Role,
+                value: Ok(Some(PropertyValue::Role(role))),
+            },
+            PropertyRead {
+                id: PropertyId::States,
+                value: Ok(Some(PropertyValue::States(states))),
+            },
+        ]);
+        assert_eq!(read.values, values, "{class}");
+    }
+}
+
+/// The multiline state alone.
+fn multi_line() -> StateSet {
+    StateSet::new().with(State::Multiline)
+}
+
 /// A plain window's steps end as NVDA's plain `Window` ends them:
 /// a handle gone before its first read is not there; one
 /// gone after it reads as NVDA reads a dead handle; it has no child, descendant
@@ -374,6 +425,7 @@ fn a_plain_windows_steps_end_as_nvdas_plain_window() {
         text: "Ghost".to_owned(),
         visible: true,
         disabled: false,
+        multiline: false,
     });
     script.plain(WindowHandle::of::<50>(), found);
     place(script, (window, "Ghost", NOTEPAD), true);

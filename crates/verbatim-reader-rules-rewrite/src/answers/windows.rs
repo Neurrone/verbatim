@@ -28,6 +28,8 @@ pub const CONSOLE_WINDOW_CLASS: &str = "ConsoleWindowClass";
 const VISIBLE: isize = 0x1000_0000;
 /// `WS_DISABLED`.
 const DISABLED: isize = 0x0800_0000;
+/// `ES_MULTILINE`.
+const MULTILINE: isize = 0x0004;
 /// `WS_EX_TOPMOST`.
 const TOPMOST: u32 = 0x0000_0008;
 
@@ -559,6 +561,7 @@ pub fn plain<A: WindowsApi + Witnessed>(
         },
         visible: style & VISIBLE != 0,
         disabled: style & DISABLED != 0,
+        multiline: style & MULTILINE != 0,
     }))
 }
 
