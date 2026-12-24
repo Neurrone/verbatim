@@ -1,8 +1,11 @@
 //! What a failed step's output names: the tests that failed, under
 //! cargo-nextest or libtest, or else the first compiler or rustfmt error
 //! with its file and line. `ci` and `check` print it for a failed step
-//! (`run_steps` in `xtask/src/ci.rs`), and `cargo xtask flaky` reads the
-//! failed tests of a GitHub Actions run with it (`xtask/src/flaky.rs`).
+//! (`run_steps` in `xtask/src/ci.rs`), and for every nextest step the tests
+//! that took longest ([`slowest_tests`]); `cargo xtask flaky` reads the
+//! failed tests of a GitHub Actions run with this module (`xtask/src/flaky.rs`).
+
+use std::collections::BTreeSet;
 
 /// The statuses cargo-nextest gives a test that did not pass, at the start
 /// of its line: `FAIL [   0.004s] (12/300) <binary> <test>`.
@@ -107,24 +110,65 @@ pub(crate) fn failed_tests(text: &str) -> Vec<FailedTest> {
     failed
 }
 
-/// The test a cargo-nextest line reports as failed.
-fn nextest_failure(line: &str) -> Option<FailedTest> {
-    let line = line.trim_start();
-    let status = NEXTEST_FAILURES
-        .iter()
-        .find(|status| line.starts_with(&format!("{status} [")))?;
-    let after_time = line[status.len()..].split_once(']')?.1.trim_start();
+/// What a cargo-nextest line says of a test that ended.
+struct NextestLine<'a> {
+    status: &'a str,
+    seconds: f64,
+    binary: &'a str,
+    test: &'a str,
+}
+
+/// `line` read as cargo-nextest's of a test that ended, passed or not:
+/// `PASS [   0.024s] (  48/4304) <binary> <test>`. A test still running, whose
+/// time is `[> 10.000s]`, has none yet.
+fn nextest_line(line: &str) -> Option<NextestLine<'_>> {
+    let (status, rest) = line.trim_start().split_once(" [")?;
+    // The run's own `Summary [  59.220s]` is no test's.
+    if !status.chars().all(|c| c.is_ascii_uppercase() || c == '-') {
+        return None;
+    }
+    let (time, rest) = rest.split_once(']')?;
+    let seconds = time.trim().strip_suffix('s')?.parse().ok()?;
+    let rest = rest.trim_start();
     // A counter, `(12/300)`, comes before the binary in newer versions.
-    let named = match after_time.strip_prefix('(') {
+    let named = match rest.strip_prefix('(') {
         Some(counted) => counted.split_once(')')?.1.trim_start(),
-        None => after_time,
+        None => rest,
     };
     let (binary, test) = named.split_once(' ')?;
     let test = test.trim();
-    (!binary.is_empty() && !test.is_empty()).then(|| FailedTest::Nextest {
-        binary: binary.to_owned(),
-        test: test.to_owned(),
+    (!binary.is_empty() && !test.is_empty()).then_some(NextestLine {
+        status,
+        seconds,
+        binary,
+        test,
     })
+}
+
+/// The test a cargo-nextest line reports as failed.
+fn nextest_failure(line: &str) -> Option<FailedTest> {
+    let line = nextest_line(line)?;
+    (NEXTEST_FAILURES.contains(&line.status)).then(|| FailedTest::Nextest {
+        binary: line.binary.to_owned(),
+        test: line.test.to_owned(),
+    })
+}
+
+/// The `count` tests that took longest of a cargo-nextest run whose output is
+/// `log`, passed or failed, one line each, the longest first; none for any
+/// other output. A passing run otherwise hides a test near its limit.
+pub(crate) fn slowest_tests(log: &str, count: usize) -> Vec<String> {
+    let lines: Vec<String> = log.lines().map(plain).collect();
+    let mut tests: Vec<NextestLine> = lines.iter().filter_map(|line| nextest_line(line)).collect();
+    tests.sort_by(|a, b| b.seconds.total_cmp(&a.seconds));
+    // A failed test is named twice, once as it ends and once in the summary.
+    let mut named = BTreeSet::new();
+    tests
+        .into_iter()
+        .filter(|line| named.insert((line.binary, line.test)))
+        .take(count)
+        .map(|line| format!("{:.1} s: {} {}", line.seconds, line.binary, line.test))
+        .collect()
 }
 
 /// The first error `text`, a cargo step's output with its colour codes
@@ -209,6 +253,34 @@ error: test run failed
                     test: "process::tests::a_child_ends".to_owned(),
                 },
             ]
+        );
+    }
+
+    /// The longest come first, passed or failed, each once however often it is
+    /// named; a test still running, the summary and other output are none.
+    #[test]
+    fn the_slowest_tests_of_a_nextest_run_are_named() {
+        let log = "\
+     Running `target/debug/x` [1.0s] of a build
+        SLOW [> 10.000s] (  1/5) verbatim-app tests::hangs
+        PASS [   0.024s] (  1/5) verbatim-app::bin/verbatim tests::quick
+\u{1b}[32;1m        PASS\u{1b}[0m [   9.756s] (  2/5) \u{1b}[35;1mverbatim-guardian::guardian\u{1b}[0m recorded::near
+        FAIL [  10.004s] (  3/5) verbatim-guardian::guardian over
+        PASS [   1.250s] verbatim-agent process::uncounted
+     Summary [  59.220s] 5 tests run: 4 passed, 1 failed, 0 skipped
+        FAIL [  10.004s] (  3/5) verbatim-guardian::guardian over
+";
+        assert_eq!(
+            slowest_tests(log, 3),
+            [
+                "10.0 s: verbatim-guardian::guardian over",
+                "9.8 s: verbatim-guardian::guardian recorded::near",
+                "1.2 s: verbatim-agent process::uncounted",
+            ]
+        );
+        assert_eq!(
+            slowest_tests("test a ... ok\nerror[E0432]: x\n", 3),
+            Vec::<String>::new()
         );
     }
 

@@ -225,6 +225,8 @@ On Windows the unit tests run under cargo-nextest, which runs every test
 as a process of its own, as many at once as the machine has processors,
 and reports a failed test once, with no retry, and ends one that hangs
 (`.config/nextest.toml`).
+After each of these runs `ci` and `check` print its five slowest tests with
+their seconds, since a test that passed near its limit is not seen otherwise.
 One set is left out of that run and run before it, one at a time
 (`.config/nextest.toml` names each test and why): the synthesizer host's
 `protocol`, which uses the real Windows speech platform,

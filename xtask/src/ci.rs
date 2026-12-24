@@ -333,7 +333,9 @@ fn print_failure(details: &[String], log: &Path, whole: &str) {
 /// `logs`, and returns why the step failed; goes on after a failure. Each
 /// step prints one line, its name, passed or failed and its time, and a
 /// failed one also what its log names ([`failures::summary`]) and the
-/// log's path; the scenarios' replay, passed, also how long each took. Returns the name of each step that failed.
+/// log's path. A step of unit tests also prints its [`SLOWEST`] slowest
+/// ([`failures::slowest_tests`]), and the scenarios' replay, passed, how long
+/// each took. Returns the name of each step that failed.
 pub(super) fn run_steps(
     command_name: &str,
     logs: &Path,
@@ -368,25 +370,41 @@ pub(super) fn run_steps(
         let started = Instant::now();
         let result = run(cargo_args, &log);
         let took = started.elapsed().as_secs_f64();
+        let whole = std::fs::read(&log).map_or_else(
+            |read| format!("its log could not be read: {read}"),
+            |bytes| String::from_utf8_lossy(&bytes).into_owned(),
+        );
+        let slowest = failures::slowest_tests(&whole, SLOWEST);
         match result {
             Ok(()) => {
                 println!("passed ({took:.1} s)");
+                print_slowest(&slowest);
                 for line in replay_times(&log) {
                     println!("  {line}");
                 }
             }
             Err(error) => {
                 println!("failed ({took:.1} s): {error}");
-                let whole = std::fs::read(&log).map_or_else(
-                    |read| format!("its log could not be read: {read}"),
-                    |bytes| String::from_utf8_lossy(&bytes).into_owned(),
-                );
+                print_slowest(&slowest);
                 print_failure(&failures::summary(&whole), &log, &whole);
                 failed.push(*name);
             }
         }
     }
     failed
+}
+
+/// How many of a unit test step's slowest tests are printed.
+const SLOWEST: usize = 5;
+
+/// Prints a unit test step's `slowest` tests; nothing for another step's none.
+fn print_slowest(slowest: &[String]) {
+    if !slowest.is_empty() {
+        println!("  slowest tests:");
+    }
+    for test in slowest {
+        println!("    {test}");
+    }
 }
 
 /// The lines of a passed step's `log` that say how long the replay of a scenario's
