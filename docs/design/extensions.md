@@ -346,7 +346,7 @@ A hook that holds an event goes ahead of a waiting command of the same module, a
 
 It stays until its extension is turned off or Verbatim ends.
 
-That a host stays is recommended and waits for Dickson ([the extension host phase](../roadmap/extension-host.md), "Waiting for Dickson"). Staying serves the first focus of an application that has only just started. It costs about 2.3 MB for each host left running (measured, with one instance), and is looked at again with the first installed extensions.
+Staying (Dickson, 2026-12-25) serves the first focus of an application that has only just started. It costs about 2.3 MB for each host left running (measured, with one instance), and is looked at again with the first installed extensions.
 
 ### What each disturbance does
 
