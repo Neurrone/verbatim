@@ -701,28 +701,6 @@ fn a_window_is_found_though_one_before_it_closes_during_the_search() {
     assert_eq!(found, left);
 }
 
-/// Set by a CI job whose runner's shell refuses every tray icon, the
-/// `ci-arm64` job.
-const SHELL_REFUSES_TRAY_ICONS: &str = "VERBATIM_SHELL_REFUSES_TRAY_ICONS";
-
-/// Waits for the GUI's readiness and checks the tray icon's outcome: added,
-/// or, on a runner that declares its shell refuses tray icons, refused with
-/// that shell's error while its taskbar exists, so that a change in either
-/// fails the test.
-fn expect_tray_outcome(guardian: &mut Guardian) {
-    let ready = guardian.expect_once("Verbatim's frame and menu are up");
-    if std::env::var_os(SHELL_REFUSES_TRAY_ICONS).is_some() {
-        assert!(ready.contains("tray_icon=false"), "{ready}");
-        let refusal = guardian.expect_once("the shell refused the tray icon");
-        assert!(
-            refusal.contains("error=2147500037") && refusal.contains("taskbar=Ok(())"),
-            "{refusal}"
-        );
-    } else {
-        assert!(ready.contains("tray_icon=true"), "{ready}");
-    }
-}
-
 /// A GUI loop that ends without Core asking, here on a `WM_QUIT` another
 /// program posted to Core's hidden frame, ends Core with
 /// `Panicked`'s code after its defect line is written, and Core restarts.
@@ -733,7 +711,8 @@ fn a_gui_loop_that_ends_unasked_restarts_core_with_its_line() {
     let names = Names::new("gui-loop-ended");
     let mut guardian = Guardian::start(&names, &[], None);
     let first = guardian.core_started();
-    expect_tray_outcome(&mut guardian);
+    let ready = guardian.expect_once("Verbatim's frame and menu are up");
+    assert!(ready.contains("tray_icon=true"), "{ready}");
     let frame = hidden_frame_of(first);
     // SAFETY: a message with no pointers, posted to a window of Core's.
     unsafe { PostMessageW(Some(frame), WM_QUIT, WPARAM(0), LPARAM(0)) }.expect("posted");

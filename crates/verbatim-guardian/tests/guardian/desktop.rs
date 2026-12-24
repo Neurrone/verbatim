@@ -16,8 +16,9 @@
 //!
 //! One that needs a window in front replays a
 //! committed recording: a desktop that takes no input never has such a window,
-//! since `SetForegroundWindow` refuses it there, and what is in front on the
-//! machine's own desktop is not the test's to say (Claude, 2026-12-24).
+//! since `SetForegroundWindow` refuses it there (Claude, 2026-12-24). The tests of
+//! the screen's video, on the machine's own desktop, put a window of their own in
+//! front of it (`front.rs`).
 //!
 //! The child's standard output and error go to a file, which the parent
 //! gives once the child has ended, with why it failed if it did. The

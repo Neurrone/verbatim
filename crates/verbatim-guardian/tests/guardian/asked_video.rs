@@ -1,6 +1,7 @@
 //! Recordings asked for with a video of the screen and Verbatim's sound. The
 //! screen is copied from the user's own desktop, the one that is shown, and no
-//! other; a video needs ffmpeg on the `PATH` too.
+//! other; a video needs ffmpeg on the `PATH` too. Verbatim reads what is in
+//! front there, so a test that waits for speech to end puts [`Front`] there first.
 
 use std::collections::HashSet;
 use std::process::Command;
@@ -14,6 +15,11 @@ use verbatim_recording_db::video_of;
 
 use super::super::frames;
 use super::*;
+
+/// The window these tests have in front.
+#[path = "front.rs"]
+mod front;
+use front::Front;
 
 /// What Core says as a recording with a video starts.
 const WITH_VIDEO: &str = "Recording with screen and audio capture enabled";
@@ -227,6 +233,7 @@ fn when(core: &Log, text: &str) -> u64 {
 /// taken, goes on and has its video, and its stop names that file alone.
 #[test]
 fn a_video_has_the_sound_of_its_recording() {
+    let _front = Front::new();
     let mut names = Names::new("asked-video");
     names.ring = COPIED_RING;
     let mut guardian = Guardian::start(&names, &[], None);
@@ -278,6 +285,7 @@ fn a_video_has_the_sound_of_its_recording() {
 /// both, silent from the crash to the start sound of the next Core's log.
 #[test]
 fn a_crash_leaves_its_sound_and_the_next_cores_in_one_video() {
+    let _front = Front::new();
     let mut names = Names::new("asked-video-crash");
     names.ring = COPIED_RING;
     let mut guardian = Guardian::start(&names, &[], None);

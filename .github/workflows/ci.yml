@@ -116,6 +116,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+      # First, so that the logon it lets go on ends beside the build. The
+      # guardian's tests of a video put a window in front.
+      - uses: ./.github/actions/clear-desktop
       - name: Fetch eSpeak NG's source
         run: git submodule update --init --depth 1 third_party/espeak-ng
       # rust-toolchain.toml pins the toolchain, installed on the first cargo
@@ -186,12 +189,11 @@ jobs:
     needs: changes
     if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.code == 'true'
     runs-on: windows-11-arm
-    # This image's shell refuses every tray icon, so the guardian's GUI-loss
-    # test expects the refusal instead of the icon.
-    env:
-      VERBATIM_SHELL_REFUSES_TRAY_ICONS: "1"
     steps:
       - uses: actions/checkout@v7
+      # First, so that the logon it lets go on ends beside the build. The
+      # guardian's tests of a video put a window in front.
+      - uses: ./.github/actions/clear-desktop
       - name: Fetch eSpeak NG's source
         run: git submodule update --init --depth 1 third_party/espeak-ng
       - name: Install rustup if the image lacks it

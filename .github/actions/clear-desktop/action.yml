@@ -1,7 +1,7 @@
-# Environment preparation shared by the api-matrix and e2e jobs of ci.yml, not
-# a workaround in the harness: closes the windows the runner images show of
-# their own from logon on, since each stays for the whole run and holds or
-# takes the foreground.
+# Environment preparation shared by the ci, ci-arm64, api-matrix and e2e jobs of
+# ci.yml, not a workaround in the harness: closes the windows the runner images
+# show of their own from logon on, since each stays for the whole run and holds
+# or takes the foreground.
 #
 # - SystemPropertiesPerformance.exe, on both images: a "System Properties"
 #   message box, "Windows created a temporary paging file...". Show Desktop
