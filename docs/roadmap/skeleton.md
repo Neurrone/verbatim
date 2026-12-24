@@ -352,6 +352,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 ## Exit
 
 - Every item above checked or ruled.
+- The review of the whole rewrite's architecture and the performance measurements that close a phase are done, in a session of their own (Dickson, 2026-12-25).
 - The two worked examples measured against the 2-times target.
 - The scenarios recorded again after the last foundation, in the current format, replayed on every push, and run live on Dickson's machine, since GitHub cannot run the 12 that need Windows 11's Notepad or File Explorer (Dickson, 2026-12-23).
 
