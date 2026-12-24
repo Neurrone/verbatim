@@ -9,7 +9,7 @@
 
 use std::io;
 
-use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{E_ACCESSDENIED, HMODULE};
 use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_FLAG, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
@@ -196,7 +196,8 @@ pub fn same_size(size: (usize, usize), width: u32, height: u32) -> io::Result<()
     )))
 }
 
-/// Duplicates the first output of `device`'s adapter.
+/// Duplicates the first output of `device`'s adapter. Windows denies access
+/// where this process's desktop is not the one it shows.
 fn duplicate(device: &ID3D11Device) -> io::Result<IDXGIOutputDuplication> {
     let dxgi: IDXGIDevice = device.cast().map_err(io::Error::other)?;
     // SAFETY: the DXGI device is live.
@@ -206,8 +207,15 @@ fn duplicate(device: &ID3D11Device) -> io::Result<IDXGIOutputDuplication> {
     let output: IDXGIOutput1 = output.cast().map_err(io::Error::other)?;
     // SAFETY: the output and the device are live, and the device is on the
     // output's adapter.
-    unsafe { output.DuplicateOutput(device) }
-        .map_err(|error| io::Error::other(format!("the desktop cannot be duplicated: {error}")))
+    unsafe { output.DuplicateOutput(device) }.map_err(|error| {
+        let why = if error.code() == E_ACCESSDENIED {
+            "the screen can't be captured because Windows isn't showing this desktop: \
+             the Remote Desktop window may be minimized or disconnected, or the session may be locked"
+        } else {
+            "the desktop cannot be duplicated"
+        };
+        io::Error::other(format!("{why}: {error}"))
+    })
 }
 
 #[cfg(test)]

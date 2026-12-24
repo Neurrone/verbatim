@@ -19,6 +19,10 @@ use super::*;
 /// What Core says as a recording with a video starts.
 const WITH_VIDEO: &str = "Recording with screen and audio capture enabled";
 
+/// Why no video can be made of a desktop that is not shown, as
+/// `verbatim-win32`'s `duplicate` words it.
+const NOT_SHOWN: &str = "the screen can't be captured because Windows isn't showing this desktop";
+
 /// How far the sound may be from the log's times, in microseconds. The log has a
 /// moment by the audio thread's pass that found it played, as the sound file has
 /// each block, so they differ by a device period, the file's slack and what the
@@ -56,6 +60,29 @@ impl Asker {
             } if to == asked => (folder, video),
             other => panic!("it did not start: {other:?}"),
         }
+    }
+
+    /// [`Self::starts_video`], whose video must run: the recording's folder. One
+    /// that does not fails the test with the recording's own reason, read at its
+    /// stop, and with what to do where Windows does not show this desktop.
+    fn runs_video(
+        &mut self,
+        guardian: &mut Guardian,
+        name: &str,
+        made: impl FnOnce(&Path),
+    ) -> PathBuf {
+        let (folder, video) = self.starts_video(guardian, name, made);
+        if video != VideoOf::Running {
+            let short = self.stops();
+            let reason = why(&short, "video.mp4");
+            let todo = if reason.contains(NOT_SHOWN) {
+                "\nRestore the Remote Desktop window, or run `cargo xtask park`."
+            } else {
+                ""
+            };
+            panic!("{name} has no video ({video:?}): {reason}{todo}");
+        }
+        folder
     }
 }
 
@@ -212,8 +239,7 @@ fn a_video_has_the_sound_of_its_recording() {
     let core = format!("core-{core}-1");
     let said = frames(&names);
 
-    let (first, video) = asker.starts_video(&mut guardian, "first", |_| {});
-    assert_eq!(video, VideoOf::Running);
+    let first = asker.runs_video(&mut guardian, "first", |_| {});
     says(&said, WITH_VIDEO);
     asker.works(20);
     let short = asker.stops();
@@ -235,10 +261,9 @@ fn a_video_has_the_sound_of_its_recording() {
     assert!(seen.ends + STEP > stopped, "{} {stopped}", seen.ends);
     passes(&"the first", whole);
 
-    let (second, video) = asker.starts_video(&mut guardian, "second", |folder| {
+    let second = asker.runs_video(&mut guardian, "second", |folder| {
         std::fs::create_dir(folder.join(&sound)).expect("in the sound's way");
     });
-    assert_eq!(video, VideoOf::Running);
     asker.works(1);
     let short = asker.stops();
     assert_eq!(of_video(&short).first(), Some(&sound.as_str()), "{short:?}");
@@ -267,8 +292,7 @@ fn a_crash_leaves_its_sound_and_the_next_cores_in_one_video() {
     let mut guardian = Guardian::start(&names, &[], None);
     let (mut asker, first) = Asker::of(&mut guardian, &names, 1);
     let said = frames(&names);
-    let (folder, video) = asker.starts_video(&mut guardian, "recording", |_| {});
-    assert_eq!(video, VideoOf::Running);
+    let folder = asker.runs_video(&mut guardian, "recording", |_| {});
     says(&said, WITH_VIDEO);
     kill(first);
     let (mut asker, second) = Asker::of(&mut guardian, &names, 2);
@@ -316,7 +340,7 @@ fn a_video_that_cannot_start_leaves_the_recording() {
     assert_eq!(of_video(&short), ["video.mp4"], "{short:?}");
     let why = why(&short, "video.mp4");
     assert!(
-        why.contains("did not start: the desktop cannot be duplicated"),
+        why.contains(&format!("did not start: {NOT_SHOWN}: ")) && why.ends_with("(0x80070005)"),
         "{why}"
     );
     let whole = loaded(&folder);
