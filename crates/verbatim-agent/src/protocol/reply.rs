@@ -4,8 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use super::diagnostics::{ProcessDiagnostics, RunnerLoad, WaitChain};
 use super::window::{
-    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, SwitcherItem,
-    TaskbarCommand, UiaRootAnswer, WindowInfo,
+    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, SwitcherItem, TaskbarCommand,
+    UiaRootAnswer, WindowInfo,
 };
 
 /// One server-to-client frame.

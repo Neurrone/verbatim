@@ -150,7 +150,6 @@ impl Agent {
             | ReplyPayload::WindowState { .. }
             | ReplyPayload::FileExists { .. }
             | ReplyPayload::EventCreated
-            | ReplyPayload::Focused(_)
             | ReplyPayload::Children { .. }
             | ReplyPayload::KeyToggled { .. }
             | ReplyPayload::ScreenReaderFlag { .. }

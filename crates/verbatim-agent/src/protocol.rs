@@ -31,8 +31,8 @@ pub use reply::{
 };
 pub use request::{Request, RequestEnvelope};
 pub use window::{
-    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, SwitcherItem,
-    TaskbarCommand, UiaRootAnswer, WindowCondition, WindowInfo,
+    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, SwitcherItem, TaskbarCommand,
+    UiaRootAnswer, WindowCondition, WindowInfo,
 };
 
 /// The protocol version this vocabulary defines. Version 2 added
