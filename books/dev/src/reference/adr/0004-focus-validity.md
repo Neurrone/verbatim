@@ -42,7 +42,7 @@ The readers report facts and judge nothing. An outpost answers whether it skippe
 
 - One pending judgement walks what waits behind an entry item by item, each run as its turn would walk it: the first valid candidate counts, a newest duplicate hides older ones, and a candidate needing a read is unconfirmed. Every user handles all three answers.
 - The caret key's stage is derived from the request it has out, never stored, as ADR 0003 rejects Core's sequences written as named stages; the edit field's path and the terminal's each have their own table of what every arrival does in every stage.
-- The readers' last focus, NVDA's last queued focus, is the one fact every duplicate test, foreground refusal, menu start rule and identity check compares with. It keeps the fence of the entry that executed it, the newest key that entry arrived behind, so a candidate behind a later key has another fence; a failed try clears it.
+- The readers' last focus, NVDA's last queued focus, is the one fact every duplicate test, foreground refusal, menu start rule and identity check compares with. It keeps the fence of the entry that executed it, the newest key that entry arrived behind, so a candidate behind a later key has another fence. A failed try leaves it as it is, as NVDA's does; only a re-take that finds no focus empties it.
 - The read after a hung window answers again has one row: a UI Automation answer on the last focus's element is a duplicate. Any other answer goes to Core's comparison of its new read with the kept focus, which is not a candidate's validity.
 
 ## Options weighed

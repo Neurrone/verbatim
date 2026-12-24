@@ -55,7 +55,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [x] The start and exit sounds from the new shell. Built with the shell.
 - [x] The tests' rework: reader rules as pure functions, reducers tested by their messages, rigs failing on anything unchecked. Built: 414836f9d and d36d5c0a0.
 - [x] The control plane in the new Core, protocol version 6, with `DumpTree` (`Owner::Control`). Built: 82b9b6464 and fd40307dd.
-- [ ] The walk kinds in place of `Related`, `Ancestors` and `Descendants`, built in [the typed protocol](../design/typed-protocol.md)'s three parts.
+- [x] The walk kinds in place of `Related`, `Ancestors` and `Descendants`, built in [the typed protocol](../design/typed-protocol.md)'s three parts.
  - [x] Part 1, within the protocol split below.
  - [x] Part 2: typed references, subjects, read sets and tells; program exits watched by Core's shell; the old reader rules carried with tests.
  - [x] Part 3: the walk kinds' first build: paths, ancestors, subtrees and the elements a UI Automation element controls, a subtree resumable at its cap, with the dialog's text (site 4). The kinds and sites it leaves are built by the roadmap items the design names (section 6).
@@ -82,7 +82,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [ ] The guardian's binary renamed `verbatim.exe`, now that no old app builds that name.
 - [ ] The VM's crash-dump script (`vm/scripts/Enable-VerbatimCrashDumps.ps1`) rerun as administrator on the VM, now that it names the rewrite's processes.
 - [ ] Prose that still names mockapp or the deleted crates outside backticks rewritten, `verbatim-model`'s guide among it, which still describes batches.
-- [ ] Decide whether the ownership check gets a pure-owner rule over the rewrite's reducers; the determinism rule covers them today.
+- [x] Decide whether the ownership check gets a pure-owner rule over the rewrite's reducers: dropped, since the determinism rule covers them.
 - [ ] `verbatim-process` no longer depends on the reader rules, so a change to them no longer rebuilds and retests the 12 crates that reach them only through it. Its one use is the rule for whether a run has ended (`crates/verbatim-process/src/run.rs`), which moves whole, with `Exit`, `Opening` and `RunState`, to a crate both use. Nothing a user hears changes.
 
 ### Logging and latency
@@ -245,7 +245,7 @@ Every item is built. A later change to what a recording holds records the scenar
 ### Tests' rework, second part
 
 - [ ] `xtask`'s checks run against a tree broken on purpose, and the inline copy in `waits.rs` removed.
-- [ ] The end-to-end end-of-run check failing on a read error.
+- [ ] The end-to-end end-of-run check failing on a read error. Missing: the listing of the crash dumps made before the run, where an error counts as "not configured" and turns the dump check off in silence (`crash_dumps`, `crates/verbatim-e2e/src/scenario/collected.rs`).
 - [ ] The inexact assertions made exact; the swallowed cleanup errors, the agent's polled start and the elapsed-time bound replaced.
 - [ ] The outpost made two types, unassigned and assigned, so only an assigned one takes an `Ask`.
 
@@ -257,11 +257,11 @@ Every item is built. A later change to what a recording holds records the scenar
 - [x] The scenario file's steps saved as markers: each step's marker ends the step before it. Built with the runner's markers in "Recording and replay" (2026-12-22); before it the file, fixtures, reference and `nvda.txt` ([`verbatim-scenario`'s guide](../../crates/verbatim-scenario/src/lib.rs)).
 - [ ] A scenario expecting silence after a key waits for evidence that its effects are raised.
 - [ ] A script that regenerates the known-differences list; the snapshot and its parity citations are built.
-- [ ] NVDA's reference runs batched serially with Verbatim not running.
+- [x] NVDA's reference runs batched serially with Verbatim not running.
 - [ ] Failures grouped by where speech first differs.
 - [ ] Each moved scenario checked for timing races, fixed by waiting for evidence.
 - [ ] Every scenario replayed on every push and run live on Dickson's machine (Dickson, 2026-12-23).
-- [ ] `e2e-plan` walking feature folders; the replay on Linux runs in the `ci-linux` job.
+- [x] `e2e-plan` walking feature folders; the replay on Linux runs in the `ci-linux` job.
 - [x] The effects that are Windows calls run by one function the shell and the replay both call, removing the replay's second copy of the shell's rules (`serve::Shell::apply`, `Ready`, `ShowMenu`).
 - [ ] The checks print one greppable line per failure.
 - [ ] One startup and exit scenario, the only place startup speech is asserted.
@@ -297,7 +297,7 @@ A third change to the queue's or the protocol's design while building the protot
 - [x] The ownership check's pure-owner rule dropped for the determinism `clippy.toml`.
 - [ ] `cargo xtask nvda capture` deleted, superseded by each scenario's live NVDA run. The transcript add-on stays, as an exploration tool; compare mode is removed, superseded by `cargo xtask scenario nvda`.
 - [ ] The startup assertion removed from every scenario, once the startup scenario exists.
-- [ ] UI Automation read shapes (`crates/verbatim-uia/src/shape/`) and `xtask/src/shapes.rs` deleted once reads are table-driven.
+- [ ] UI Automation read shapes (`crates/verbatim-uia/src/shape/`), the mapping only they use (`crates/verbatim-uia/src/map.rs`) and `xtask/src/shapes.rs` deleted once reads are table-driven.
 - [ ] The unused second WinEvent table deleted (`WinEventKind`, `LISTENER_SUBSCRIPTIONS` and what only they use, in `crates/verbatim-reader-rules-rewrite/src/win_event.rs`). Its test holds the only literal list of ids and kinds, so `each_hooked_event_is_told_as_its_own_kind` becomes a literal list of the live table's 27 rows (`LISTENER_EVENTS`), whose own tests take their expected kinds from the table. Nothing a user hears changes. Before the events phase.
 - [ ] No scenario deleted without Dickson's approval, naming what still covers it. A standing rule.
 

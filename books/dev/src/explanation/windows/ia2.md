@@ -23,11 +23,15 @@ dance:
    so implementations can hand out the IA2 view without every wrapper layer
    having to forward an unknown interface.
 
-If either step fails, the node is MSAA-only. Because IA2 interfaces are not
-system-provided, *marshaling them cross-process requires the IA2 proxy/stub
-DLL to be present in both processes* ([COM](com.md)); a screen reader that
-attaches to browsers must arrange this — which in practice ties IA2 use to
-the injection machinery ([Process injection](https://github.com/Neurrone/verbatim/blob/main/docs/nvda/process-injection.md)).
+If either step fails, the node is MSAA-only. *Marshaling IA2 interfaces
+cross-process requires an IA2 proxy/stub DLL in both processes*
+([COM](com.md)). Windows 11 ships and registers one, `ia2comproxy.dll`,
+which covers 18 of the 20 interfaces NVDA's copy defines. It lacks
+`IAccessibleTextSelectionContainer`, which sets the browser's own selection
+(NVDA's native selection mode), and `IAccessible2_3`. It has no
+`ISimpleDOM`, a separate family used for maths. A live read through it is
+not yet tested here. NVDA registers its own copy in each browser it injects
+into ([Process injection](https://github.com/Neurrone/verbatim/blob/main/docs/nvda/process-injection.md)).
 
 ## What it adds
 

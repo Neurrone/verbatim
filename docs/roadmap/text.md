@@ -40,14 +40,14 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] Class `Edit`: a classic Edit control. `nvda/source/NVDAObjects/window/edit.py:1037`. Chosen by 26 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 445 to 488). Legacy: "Native controls' window messages".
 - [ ] Class `RichEdit`: a RichEdit 1 control. `nvda/source/NVDAObjects/window/edit.py:1087`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 458 to 471). Legacy: "Native controls' window messages".
 - [ ] Class `RichEdit20`: a RichEdit 2 control. `nvda/source/NVDAObjects/window/edit.py:1103`. Chosen by 14 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 449 to 489). Legacy: "Native controls' window messages".
-- [ ] Class `RichEdit30`: a RichEdit 3 control. `nvda/source/NVDAObjects/window/edit.py:1107`. Legacy: "Native controls' window messages".
+- [ ] Class `RichEdit30`: a RichEdit 3 control. `nvda/source/NVDAObjects/window/edit.py:1107`. Legacy: "Native controls' window messages". not applicable: NVDA defines the class and never chooses it.
 - [ ] Class `RichEdit50`: a RichEdit 5 control. `nvda/source/NVDAObjects/window/edit.py:1111`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/window/__init__.py`, lines 479 to 487). Legacy: "Native controls' window messages".
 - [ ] Class `UnidentifiedEdit`: an edit control of unknown kind. `nvda/source/NVDAObjects/window/edit.py:1115`.
 - [ ] Class `ScintillaTextInfo`: Scintilla's text read through its window messages. `nvda/source/NVDAObjects/window/scintilla.py:69`. Its window-message structures: `CharacterRangeStruct` (`nvda/source/NVDAObjects/window/scintilla.py:62`).
 - [ ] Class `Scintilla`: a Scintilla editor, read through its window messages. `nvda/source/NVDAObjects/window/scintilla.py:324`.
 - [ ] `EditableText.caret_newLine`: Enter in a text field: speaks the new line once the caret moves. `nvda/source/editableText.py:208`, `nvda/source/NVDAObjects/behaviors.py:252`, `nvda/source/NVDAObjects/behaviors.py:253`. Legacy: "Enter in a text field".
-- [ ] `EditableText.caret_moveByCharacter`: Left, Right, Home and End: moves the caret and speaks the character. `nvda/source/editableText.py:272`. Legacy: "Caret keys".
-- [ ] `EditableText.caret_moveByWord`: Control+Left and Control+Right: moves the caret and speaks the word. `nvda/source/editableText.py:275`. Legacy: "Caret keys". Where Verbatim computes the words, they are segmented by `verbatim-text`'s ICU rules (jieba for Chinese) per Dickson's ruling ([Text and documents](../parity/text.md), "Text is segmented by Unicode's rules"), not by NVDA's Uniscribe or its own rules.
+- [x] `EditableText.caret_moveByCharacter`: Left, Right, Home and End: moves the caret and speaks the character. `nvda/source/editableText.py:272`. Legacy: "Caret keys".
+- [x] `EditableText.caret_moveByWord`: Control+Left and Control+Right: moves the caret and speaks the word. `nvda/source/editableText.py:275`. Legacy: "Caret keys". Where Verbatim computes the words, they are segmented by `verbatim-text`'s ICU rules (jieba for Chinese) per Dickson's ruling ([Text and documents](../parity/text.md), "Text is segmented by Unicode's rules"), not by NVDA's Uniscribe or its own rules.
 - [ ] `EditableText.caret_moveByParagraph`: moves the caret by paragraph and speaks it. `nvda/source/editableText.py:278`. Legacy: "Caret keys".
 - [ ] `EditableText.caret_previousSentence`: Alt+Up: moves to the previous sentence and speaks it. `nvda/source/editableText.py:283`. Legacy: "Moving by sentence".
 - [ ] `EditableText.caret_nextSentence`: Alt+Down: moves to the next sentence and speaks it. `nvda/source/editableText.py:288`. Legacy: "Moving by sentence".
@@ -80,7 +80,6 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] A rich edit control read through its own object model (`ITextDocument`) as NVDA reads it whenever it can get the model (`nvda/source/NVDAObjects/window/edit.py:1041`): its paragraphs for Control+Up and Control+Down, its sentences for Alt+Up, Alt+Down and say-all, its embedded objects named, its alignment and links ([text](../parity/text.md), "TextInfo-equivalent layer").
 - [ ] Formatting in classic edit controls, plain and rich, as NVDA reads it.
 - [ ] Formatting in review commands and say-all.
-- [ ] NVDA's negative for an attribute that disappears ("no bold", `nvda/source/speech/speech.py:2909`).
 - [ ] Formatting raising caret events of its own, each told and read once.
 - [ ] Where NVDA's say-all starts, settled from NVDA's speech log before any say-all expectation changes.
 - [ ] Notepad's Find box (Control+F) matched to NVDA's capture: "Popup window", then "Find edit selected beta" as one utterance, then the notification; settled with a capture that does not depend on the text Notepad remembers.
@@ -96,6 +95,16 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] The selection keys in a control with no automatic selection detection, speaking the selection as NVDA's script does (`EditableTextWithoutAutoSelectDetection`, `nvda/source/editableText.py:468`).
 - [ ] [The text parity entries](../parity/text.md) brought in line as each feature lands.
 - [ ] [NVDA's speech](../nvda/speech.md) corrected where it says say-all detects a changed document.
+
+### Text with controls and formatting
+
+Browse mode, Word and other documents need these. The roles they speak are in [events and objects](events-objects.md#first).
+
+- [ ] Text read together with its controls and formatting, a sequence of texts and the starts, ends and changes of fields (`getTextWithFields`, `nvda/source/textInfos/__init__.py:449`). It is a new shape of the text answer, which [the text interface](../design/rewrite/text-interface.md) leaves to Dickson when it is built.
+- [ ] A control spoken as it is entered and left (`getControlFieldSpeech`, `nvda/source/speech/speech.py:2288`), as part of reading text with fields (`getTextInfoSpeech`, `nvda/source/speech/speech.py:1570`).
+- [ ] Formatting changes spoken (`getFormatFieldSpeech`, `nvda/source/speech/speech.py:2620`), with NVDA's negative for an attribute that disappears ("no bold", `nvda/source/speech/speech.py:2909`).
+- [ ] Tables in text: rows, columns and headers (`getTableInfoSpeech`, `nvda/source/speech/speech.py:3132`, for the size, column and row; `getControlFieldSpeech`, `nvda/source/speech/speech.py:2504`, for a cell's headers).
+- [ ] Indentation and spelling speech (`getIndentationSpeech`, `nvda/source/speech/speech.py:1064`; `getSpellingSpeech`, `nvda/source/speech/speech.py:597`).
 
 ### NVDA's tests worth porting
 
@@ -117,6 +126,6 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 
 ## Progress
 
-Parity: 0 of 70 NVDA items in scope done.
+Parity: 2 of 73 NVDA items in scope done, with 1 more ruled not applicable.
 
 Out of scope: 0 rows.

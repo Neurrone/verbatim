@@ -29,7 +29,7 @@ What else a user can hear, since the dropped foreground says nothing:
 
 NVDA queues a UI Automation focus once it has built its object, so an MSAA focus on the window that arrives meanwhile is still compared with the window's foreground, repeats it, and is dropped (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 762 to 783, the repeat at 773 to 777). Had it come after the UI Automation focus was queued, it would be queued too, if the window still answered that it is focused. As Notepad opens, NVDA says "a.txt - Notepad", then "Text editor document".
 
-Verbatim, in the rewrite's Core: makes the same tests, but queues the document's focus as it arrives, so the window's focus a few milliseconds later can be taken as new. In 2 of 20 openings of Notepad on 2026-12-17 it said "a.txt - Notepad", then "Text editor document", cut, then both again; NVDA did so in none of 20. No rule refuses the window's focus, because such a rule would also silence a window that takes the focus when the control inside it is removed or disabled. **Approved** (Dickson, 2026-12-17).
+Verbatim, in the rewrite's Core: makes the same tests, but queues the document's focus as it arrives, so the window's focus a few milliseconds later can be taken as new. In 2 of 20 openings of Notepad on 2026-12-17 it said "a.txt - Notepad", then "Text editor document", cut, then both again; NVDA did so in none of 20. On 2026-12-20 it did so in 1 of 20 openings. No rule refuses the window's focus, because such a rule would also silence a window that takes the focus when the control inside it is removed or disabled. **Approved** (Dickson, 2026-12-17).
 
 ### A focus told again on the object Core read itself
 
@@ -103,6 +103,7 @@ NVDA reads the focus itself at the fake focus 50 ms after a menu or popup end th
 Verbatim's focus listener reads the ghost and the desktop window as NVDA's plain `Window`, calling into no application, so no sound plays; it keeps no watch of the hung window behind a ghost, as NVDA keeps none, so the application's answering again says nothing unless its own events speak (Capture 3, case 4). What users hear:
 
 - A move to the plain window's parent or siblings meets the edge, "No containing object", "No next" or "No previous", where NVDA reaches the desktop and the neighbouring top-level windows, which Core does not read. **Approved**.
+- A ghost that comes to the front, apart from the three reads above, plays the "not responding" sound once, where NVDA plays no sound. **Approved** (Dickson, 2026-12-24). Not built yet, with the recovery set ("not responding" above).
 
 ### The fake focus and the caret redirect
 
