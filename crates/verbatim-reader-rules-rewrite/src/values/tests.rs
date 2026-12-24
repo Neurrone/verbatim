@@ -93,6 +93,7 @@ fn element(values: &[(UiaPropertyId, Value)]) -> Scripted {
         uia::IS_REQUIRED,
         uia::IS_DATA_VALID,
         uia::VALUE_IS_READ_ONLY,
+        uia::HAS_TEXT,
     ] {
         script.world().caches("e", property, &Value::Absent);
     }

@@ -462,7 +462,15 @@ impl<P: Apis> Uia<'_, P> {
                 if api_reads::cached(id).conversion.asks_role() {
                     self.role()?;
                 }
-                self.cached().read(id)?
+                match self.cached().read(id)? {
+                    Some(PropertyValue::States(mut states)) => {
+                        if self.document_is_read_only()? {
+                            states.insert(State::ReadOnly);
+                        }
+                        Some(PropertyValue::States(states))
+                    }
+                    read => read,
+                }
             }
             UiaRead::Value => self.value(uia::VALUE)?.map(PropertyValue::Text),
             UiaRead::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
@@ -514,6 +522,43 @@ impl<P: Apis> Uia<'_, P> {
         };
         self.role = Some(role);
         Ok(role)
+    }
+
+    /// Whether the document of an element's text is read-only, asked only when
+    /// its `Value` pattern does not say whether it is: NVDA's
+    /// `_getReadOnlyState` (`NVDAObjects/UIA/__init__.py` 2105 to 2119), by
+    /// which a document read-only in part, whose attribute is mixed, is
+    /// read-only. A call that failed is no, logged here as taken; an element
+    /// gone or a refusal ends the read.
+    fn document_is_read_only(&mut self) -> Call<bool> {
+        let mut cached = self.cached();
+        if cached.flag(uia::VALUE_IS_READ_ONLY)?.is_some() || !cached.set(uia::HAS_TEXT)? {
+            return Ok(false);
+        }
+        let attribute = match self.platform.document(self.element) {
+            Ok(Some(document)) => self.platform.attribute(&document, uia::IS_READ_ONLY),
+            Ok(None) => return Ok(false),
+            Err(error) => Err(error),
+        };
+        match attribute {
+            Ok(Value::Bool(read_only)) => Ok(read_only),
+            Ok(Value::Mixed) => Ok(true),
+            Ok(
+                Value::Absent
+                | Value::I4(_)
+                | Value::R8(_)
+                | Value::Text(_)
+                | Value::I4s(_)
+                | Value::R8s(_),
+            ) => Ok(false),
+            Err(error @ (CallError::Gone(_) | CallError::Refused | CallError::Missed(_))) => {
+                Err(error)
+            }
+            Err(error @ (CallError::Failed(_) | CallError::Defect)) => {
+                error.log_taken("a document's read-only attribute, taken as not read-only");
+                Ok(false)
+            }
+        }
     }
 
     /// The element's runtime id, read by `GetRuntimeId`: one that failed,

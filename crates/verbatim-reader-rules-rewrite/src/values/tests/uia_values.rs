@@ -575,6 +575,69 @@ fn suggestions_are_read_only_for_a_text_field_by_its_controller_for_relation() {
     );
 }
 
+/// NVDA's `_getReadOnlyState` (`NVDAObjects/UIA/__init__.py` 2105 to 2119): a
+/// text whose Value pattern does not say whether it is read-only is as its
+/// document's attribute says, one read-only in part included. The document is
+/// asked of no other element, and a call that fails leaves it not read-only,
+/// with its other states as read.
+#[test]
+fn a_text_is_read_only_as_its_value_says_else_as_its_document_does() {
+    let read = |own: Value, has_text: bool, attribute: Option<Result<Value, CallError>>| {
+        let mut script = element(&[
+            (uia::VALUE_IS_READ_ONLY, own),
+            (uia::HAS_TEXT, Value::Bool(has_text)),
+            (uia::IS_KEYBOARD_FOCUSABLE, Value::Bool(true)),
+        ]);
+        script.world().walk(
+            el("e"),
+            TreeStep::Parent,
+            &Condition::Raw,
+            &[uia::AUTOMATION_ID],
+            Ok::<Option<ObjectId>, CallError>(None),
+        );
+        if let Some(attribute) = attribute {
+            script
+                .world()
+                .document(el("e"), Ok::<_, CallError>(Some(el("document"))))
+                .attribute(el("document"), uia::IS_READ_ONLY, attribute);
+        }
+        let read = by_worker(&mut script, &[PropertyId::States]);
+        assert!(script.world().done(), "{script:?}");
+        read.map(|read| {
+            read.0
+                .into_iter()
+                .map(|read| read.value)
+                .collect::<Vec<_>>()
+        })
+    };
+    let only = || Ok(vec![Ok(Some(states(&[State::Focusable, State::ReadOnly])))]);
+    let not = || Ok(vec![Ok(Some(states(&[State::Focusable])))]);
+    let unsaid = |attribute| read(Value::Absent, true, Some(attribute));
+    // Its own answer is enough, and an element with no text has no document.
+    assert_eq!(read(Value::Bool(true), true, None), only());
+    assert_eq!(read(Value::Bool(false), true, None), not());
+    assert_eq!(read(Value::Absent, false, None), not());
+    assert_eq!(unsaid(Ok(Value::Bool(true))), only());
+    assert_eq!(unsaid(Ok(Value::Mixed)), only());
+    assert_eq!(unsaid(Ok(Value::Bool(false))), not());
+    assert_eq!(unsaid(Ok(Value::Absent)), not());
+    let timed_out = CallError::Failed(AppFailure::TimedOut);
+    assert_eq!(unsaid(Err(timed_out)), not());
+    let gone = crate::scripted::uia_gone();
+    assert_eq!(unsaid(Err(gone)), Err(gone));
+}
+
+/// An event's handler, which may make no call, takes the states from the
+/// cache alone, so a document's own answer is not in them.
+#[test]
+fn an_events_handler_asks_no_document_whether_it_is_read_only() {
+    let mut script = element(&[(uia::HAS_TEXT, Value::Bool(true))]);
+    assert_eq!(
+        readings(&mut script, &[PropertyId::States]),
+        [Ok(Some(states(&[])))]
+    );
+}
+
 #[test]
 fn a_property_whose_call_fails_carries_its_failure_and_the_rest_are_read() {
     let mut script = element(&[

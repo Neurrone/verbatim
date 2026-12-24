@@ -44,7 +44,8 @@ impl MockApp {
     /// The same over controls with what the matrix's fixture leaves out
     /// (`fixtures/details.json`): in `Notes`'s place a list with a shortcut, a
     /// class, an automation id and a framework, in `Level`'s a tree item with a
-    /// shortcut, a place among its siblings, a level and a place in a grid, and in `Bare`'s a group that is no
+    /// shortcut, a place among its siblings, a level, a
+    /// place in a grid and a read-only text, and in `Bare`'s a group that is no
     /// content.
     pub fn start_details(api: Api) -> Self {
         Self::start_over(api, "details.json")

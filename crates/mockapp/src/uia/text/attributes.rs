@@ -4,15 +4,17 @@
 use std::cell::Cell;
 use std::mem::ManuallyDrop;
 
+use verbatim_model::State;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Variant::{
     VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_I4, VT_UNKNOWN,
 };
 use windows::Win32::UI::Accessibility::{
     ITextRangeProvider, UIA_BackgroundColorAttributeId, UIA_BulletStyleAttributeId,
-    UIA_FontSizeAttributeId, UIA_ForegroundColorAttributeId, UIA_LinkAttributeId,
-    UIA_StrikethroughStyleAttributeId, UIA_TEXTATTRIBUTE_ID, UIA_UnderlineStyleAttributeId,
-    UiaGetReservedMixedAttributeValue, UiaGetReservedNotSupportedValue,
+    UIA_FontSizeAttributeId, UIA_ForegroundColorAttributeId, UIA_IsReadOnlyAttributeId,
+    UIA_LinkAttributeId, UIA_StrikethroughStyleAttributeId, UIA_TEXTATTRIBUTE_ID,
+    UIA_UnderlineStyleAttributeId, UiaGetReservedMixedAttributeValue,
+    UiaGetReservedNotSupportedValue,
 };
 use windows::core::Result as WinResult;
 use windows_core::IUnknown;
@@ -140,7 +142,7 @@ fn color(
 /// The value of one of the attributes a fixture's styles give
 /// (`crate::fixture::Styles`) over the text from `start` to `end`: the
 /// font size, the underline, strikethrough, and bullet styles, the
-/// background color, and the link; `None` for any other attribute.
+/// background color, the link, and whether the node is read-only; `None` for any other attribute.
 pub(super) fn styled(
     tree: &SharedTree,
     hwnd: HWND,
@@ -182,6 +184,13 @@ pub(super) fn styled(
         )
         .map_or_else(mixed, |value| Ok(int_variant(value))),
         UIA_BulletStyleAttributeId => integer(styles.bullets.as_ref(), 0),
+        UIA_IsReadOnlyAttributeId => {
+            let guard = tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let read_only = guard.nodes[index].states.contains(State::ReadOnly);
+            Ok(VARIANT::from(read_only))
+        }
         UIA_LinkAttributeId => match &styles.links {
             None => not_supported(),
             Some(links) => {

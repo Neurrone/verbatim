@@ -41,6 +41,28 @@ fn a_button_says_its_name_then_its_role_without_focusable_or_focused() {
     assert_eq!(says(&cancel, Reason::Focus), said);
 }
 
+/// A read-only text says so after its role: its own Value pattern's answer or
+/// its document's is one state (`_getReadOnlyState`,
+/// `NVDAObjects/UIA/__init__.py` 2105 to 2119), which NVDA drops for every role
+/// but an edit field and a check box
+/// (`controlTypes/processAndLabelStates.py` 84), a document among them.
+#[test]
+fn a_read_only_edit_field_says_read_only_and_a_document_does_not() {
+    let says = |role| says(&named("Log", role, &[State::ReadOnly]), Reason::Focus);
+    assert_eq!(
+        says(Role::EditableText),
+        [
+            Span::label("Log"),
+            Span::role(Role::EditableText),
+            Span::state(State::ReadOnly)
+        ]
+    );
+    assert_eq!(
+        says(Role::Document),
+        [Span::label("Log"), Span::role(Role::Document)]
+    );
+}
+
 /// `silentRolesOnFocus`: a list item with a name says no role; with no name
 /// and no value its role is said. A frame, a root pane and a check menu item
 /// are silent so too, and a radio menu item is not.

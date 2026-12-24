@@ -31,6 +31,17 @@ fn value() {
     );
 }
 
+/// A text with no value, which its document says is read-only.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn read_only_document() {
+    let app = MockApp::start_details(Api::Uia);
+    assert_eq!(
+        property(&app, Child::Level, PropertyId::States),
+        states(&[State::ReadOnly])
+    );
+}
+
 /// A node with no state, whose set is empty.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]

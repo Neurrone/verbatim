@@ -93,6 +93,8 @@ pub mod uia {
     pub const IS_DIALOG: UiaPropertyId = UiaPropertyId(30174);
     /// The text attribute of a range's language.
     pub const CULTURE: UiaAttributeId = UiaAttributeId(40004);
+    /// The text attribute of whether a range can be changed.
+    pub const IS_READ_ONLY: UiaAttributeId = UiaAttributeId(40015);
 }
 
 /// An object, in the interface it is read through.
@@ -127,7 +129,8 @@ const ROLE: &[UiaPropertyId] = &[
 ];
 
 /// What the states rule (`Uia::states`) reads beyond its entry's ids:
-/// the role rule's, which it asks, and whether it is off screen.
+/// the role rule's, which it asks, whether it is off screen, and whether it
+/// has the text a worker asks for its read-only state.
 const STATES: &[UiaPropertyId] = &[
     uia::CONTROL_TYPE,
     uia::TOGGLE_STATE,
@@ -135,6 +138,7 @@ const STATES: &[UiaPropertyId] = &[
     uia::IS_DIALOG,
     uia::NATIVE_WINDOW,
     uia::IS_OFFSCREEN,
+    uia::HAS_TEXT,
 ];
 
 /// What the value rule (`Uia::value`) reads beyond its entry's id.

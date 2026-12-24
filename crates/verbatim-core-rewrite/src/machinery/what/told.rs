@@ -1,7 +1,7 @@
 //! Making a told event's data.
 
-use verbatim_model::StateSet;
 use verbatim_model::property::{Number, Property, PropertyId, props};
+use verbatim_model::{State, StateSet};
 use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, UiaEvent};
 
@@ -247,6 +247,12 @@ struct Carries {
     value: announcement::Change<Option<String>>,
     states: announcement::Change<Option<StateSet>>,
     description: announcement::Change<Option<String>>,
+    /// Whether the control's states can leave out that its document is
+    /// read-only: it has a text, and no Value pattern that says so itself. The
+    /// reader asks the document with a call (`_getReadOnlyState`,
+    /// `NVDAObjects/UIA/__init__.py` 2105 to 2119), which no event's handler may
+    /// make, so what a read found is kept through a told change of the rest.
+    document_unasked: bool,
 }
 
 impl Carries {
@@ -275,6 +281,8 @@ impl Carries {
             value: now,
             states: value::<props::States>(told),
             description: value::<props::Description>(told),
+            document_unasked: matches!(cached::<props::HasTextPattern>(told), Ok(Some(true)))
+                && !matches!(cached::<props::HasValuePattern>(told), Ok(Some(true))),
         }
     }
 
@@ -285,7 +293,7 @@ impl Carries {
             name: carried(&self.name, read.name()),
             role: carried(&self.role, read.role()),
             value: carried(&self.value, read.value()),
-            states: carried(&self.states, read.states()),
+            states: self.states(read),
             description: carried(&self.description, read.description()),
             position_in_set: read.position_in_set().map(<Option<&_>>::copied),
             set_size: read.set_size().map(<Option<&_>>::copied),
@@ -293,6 +301,21 @@ impl Carries {
             system_menu: read.system_menu().map(<Option<&_>>::copied),
             automation_id: read.automation_id().map(<Option<&_>>::cloned),
         })
+    }
+}
+
+impl Carries {
+    /// The states of `read` as the tell leaves them.
+    fn states(&self, read: &FocusRead) -> Result<Option<StateSet>, AppFailure> {
+        let mut states = carried(&self.states, read.states());
+        let was = read.states().or_empty();
+        if self.document_unasked
+            && was.is_some_and(|was| was.contains(State::ReadOnly))
+            && let Ok(Some(states)) = &mut states
+        {
+            states.insert(State::ReadOnly);
+        }
+        states
     }
 }
 
@@ -327,14 +350,52 @@ fn range_value(told: &Cached) -> announcement::Change<Option<String>> {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::property::PropertyId;
+    use verbatim_model::property::{PropertyId, PropertyValue};
+    use verbatim_model::{State, StateSet};
     use verbatim_protocol::peer::EventKind as K;
     use verbatim_protocol::peer::tell::EVENT_KINDS;
+    use verbatim_protocol::peer::{Cached, PropertyRead, PropertyReads};
 
-    use super::{Becomes, MadeByCore, becomes, nothing_read};
+    use super::{Becomes, Carries, MadeByCore, becomes, nothing_read};
     use crate::features::Placed;
     use crate::features::announcement::Presented;
     use crate::objects::behaviours::{Judged, Rules};
+
+    /// A change of states is told from the event's cache, which cannot say that
+    /// a document is read-only. One read so stays so, told of a text with no
+    /// Value pattern; told of any other control the states are as told. NVDA,
+    /// which reads the states again, finds both
+    /// (`NVDAObjects/UIA/__init__.py` 2105 to 2119).
+    #[test]
+    fn a_document_read_as_read_only_stays_so_through_a_told_change_of_states() {
+        let told = |states: &[State], flags: &[(PropertyId, bool)]| {
+            let states = PropertyValue::States(states.iter().copied().collect());
+            let flags = flags
+                .iter()
+                .map(|(id, flag)| (*id, PropertyValue::Flag(*flag)));
+            let reads = [(PropertyId::States, states)].into_iter().chain(flags);
+            let reads = reads.map(|(id, value)| PropertyRead {
+                id,
+                value: Ok(Some(value)),
+            });
+            Carries::of(&Cached::new(PropertyReads(reads.collect())).expect("of their kinds"))
+        };
+        let (text, value) = (PropertyId::HasTextPattern, PropertyId::HasValuePattern);
+        let after = |was: &[State], flags: &[(PropertyId, bool)]| {
+            let read = told(was, &[]).update(&nothing_read());
+            let read = told(&[State::Expanded], flags).update(&read);
+            read.states().expect("as told").copied()
+        };
+        let set = |states: &[State]| Some(states.iter().copied().collect::<StateSet>());
+        let read_only = [State::ReadOnly];
+        let kept = set(&[State::ReadOnly, State::Expanded]);
+        let as_told = set(&[State::Expanded]);
+        assert_eq!(after(&read_only, &[(text, true), (value, false)]), kept);
+        assert_eq!(after(&read_only, &[(text, true)]), kept);
+        assert_eq!(after(&read_only, &[(text, true), (value, true)]), as_told);
+        assert_eq!(after(&read_only, &[(text, false)]), as_told);
+        assert_eq!(after(&[], &[(text, true), (value, false)]), as_told);
+    }
 
     /// The variant of `What` an event becomes, `None` for none.
     fn data(kind: K, property: Option<PropertyId>) -> Option<String> {
