@@ -41,8 +41,7 @@
 //! See `xtask/src/coverage.rs`.
 //!
 //! `parity`, on every host, prints each phase's parity with NVDA, computed
-//! from its phase file's checklist, and with `--write` writes each phase
-//! file's parity line, which `docs` checks. See `xtask/src/parity.rs`.
+//! from its phase file's checklist. See `xtask/src/parity.rs`.
 //!
 //! `docs` checks the repository's Markdown documents: that every relative
 //! link and every backticked repository path names something that exists,
@@ -321,7 +320,7 @@ fn usage() {
         "  map  print each module of the crates, or of one, with its line count and its doc's first line (cargo xtask map [<crate>])"
     );
     eprintln!(
-        "  parity  print each phase's parity with NVDA from its phase file's checklist; --write writes each phase file's parity line (xtask/src/parity.rs)"
+        "  parity  print each phase's parity with NVDA from its phase file's checklist (xtask/src/parity.rs)"
     );
     eprintln!(
         "  ownership  check shared state against xtask/ownership-baseline/shared-state.txt, as ci does; --update-baseline rewrites it from the code"

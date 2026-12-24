@@ -115,8 +115,6 @@ Each item is one section of NVDA's `math` configuration, whose values MathCAT re
 
 ## Progress
 
-Parity: 0 of 52 NVDA items in scope done.
-
 Verbatim's own: 0 of 3 done.
 
 Out of scope: 0 rows.

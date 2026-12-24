@@ -166,6 +166,4 @@ Built first, so that this phase's corrections for applications and UI frameworks
 
 ## Progress
 
-Parity: 10 of 114 NVDA items in scope done, with 1 more ruled not applicable.
-
 Out of scope: 0 rows.

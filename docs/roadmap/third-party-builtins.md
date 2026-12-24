@@ -35,6 +35,4 @@ Each application is one extension, named at the start of its items. Each is tria
 
 ## Progress
 
-Parity: 0 of 20 NVDA items in scope done.
-
 Out of scope: 3 rows (classic Teams, whose end of availability was 2025-07-01, 3).

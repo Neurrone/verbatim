@@ -102,6 +102,4 @@ Rules: NVDA's behaviour in [document formatting](../nvda/document-formatting.md)
 
 ## Progress
 
-Parity: 0 of 83 NVDA items in scope done.
-
 Out of scope: 0 rows.

@@ -77,6 +77,4 @@ Waiting for Dickson: which process runs symbol processing, dictionaries and lang
 
 ## Progress
 
-Parity: 0 of 37 NVDA items in scope done.
-
 Out of scope: 0 rows.

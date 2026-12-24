@@ -76,6 +76,4 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 
 ## Progress
 
-Parity: 0 of 1 NVDA items in scope done.
-
 Out of scope: 0 rows.

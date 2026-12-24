@@ -115,6 +115,4 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 
 ## Progress
 
-Parity: 0 of 70 NVDA items in scope done, with 4 more ruled not applicable.
-
 Out of scope: 0 rows.

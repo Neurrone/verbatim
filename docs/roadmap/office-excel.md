@@ -69,6 +69,4 @@ The module `soffice` (`nvda/source/appModules/soffice.py:1`, `nvda/source/appMod
 
 ## Progress
 
-Parity: 0 of 37 NVDA items in scope done.
-
 Out of scope: 0 rows.

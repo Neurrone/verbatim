@@ -79,6 +79,4 @@ Rules: NVDA's behaviour in [review modes](../nvda/review-modes.md) and [speech](
 
 ## Progress
 
-Parity: 0 of 50 NVDA items in scope done.
-
 Out of scope: 0 rows.

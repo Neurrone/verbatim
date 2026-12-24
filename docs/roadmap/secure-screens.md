@@ -44,6 +44,4 @@ Waiting for Dickson: the lock and logon screens' placement and the secure-deskto
 
 ## Progress
 
-Parity: 0 of 18 NVDA items in scope done.
-
 Out of scope: 0 rows.

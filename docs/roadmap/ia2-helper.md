@@ -100,6 +100,4 @@ Waiting for Dickson:
 
 ## Progress
 
-Parity: 0 of 52 NVDA items in scope done.
-
 Out of scope: 0 rows.

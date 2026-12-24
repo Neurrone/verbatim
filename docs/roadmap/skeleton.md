@@ -352,6 +352,4 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 
 ## Progress
 
-Parity: 8 of 14 NVDA items in scope done.
-
 Out of scope: 0 rows.

@@ -78,6 +78,4 @@ The module `outlook` (`nvda/source/appModules/outlook.py:1`, `nvda/source/appMod
 
 ## Progress
 
-Parity: 0 of 46 NVDA items in scope done.
-
 Out of scope: 0 rows.

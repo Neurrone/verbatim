@@ -160,6 +160,4 @@ Waiting for Dickson: the driver channel in the extension API; which process open
 
 ## Progress
 
-Parity: 0 of 104 NVDA items in scope done.
-
 Out of scope: 0 rows.

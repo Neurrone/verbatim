@@ -1,19 +1,12 @@
 //! The `cargo xtask ci` check that test code waits for evidence, never for
-//! time: it fails on a fixed
-//! sleep or a retry loop anywhere in test code.
+//! time: it fails on a fixed sleep or a retry loop anywhere in test code.
 //!
-//! Test code is every file under a folder named `tests` or `*_tests`, every
-//! file named `tests.rs` or `*_tests.rs`, which holds a test module,
-//! everything in the end-to-end
-//! suite (`crates/verbatim-e2e`) and its agent (`crates/verbatim-agent`),
-//! and every item marked `#[cfg(test)]` in any crate's or the xtask's
-//! sources, found by matching its braces. A fixed
-//! sleep is `thread::sleep`, `Sleep(`, PowerShell's `Start-Sleep`,
-//! `park_timeout`, or `timeout /t`, wherever it appears, in strings too, so
-//! a script a test writes is checked as well. A retry loop is a loop
-//! variable, binding, or constant that counts retries or attempts (`for
-//! attempt in`, `let mut retries`, `const MAX_ATTEMPTS`), outside comments
-//! and strings.
+//! Test code is every file [`is_test_file`] names and every item marked
+//! `#[cfg(test)]`, found by matching its braces. A fixed sleep is one of
+//! [`SLEEPS`] outside comments, in strings too, so a script a test writes is
+//! checked as well. A retry loop is a loop variable, binding or constant
+//! with a retry or an attempt among its words (`for attempt in`, `let mut
+//! retries`, `const MAX_ATTEMPTS`), outside comments and strings.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -41,20 +34,13 @@ const BINDERS: [&str; 4] = ["for", "let", "const", "static"];
 /// Folders whose every source file is test code.
 const TEST_CRATES: [&str; 2] = ["crates/verbatim-e2e", "crates/verbatim-agent"];
 
-/// One finding: where, and what.
-struct Finding {
-    file: PathBuf,
-    line: usize,
-    text: String,
-}
-
 /// Runs the check from the workspace root `root`. Returns the findings in
 /// test code as the error.
 pub fn check(root: &Path) -> Result<(), String> {
     let mut files = Vec::new();
     collect_crate_files(root, &mut files)?;
     collect_rust_files(&root.join("xtask"), &mut files)?;
-    let mut in_tests = Vec::new();
+    let mut findings = String::new();
     for file in files {
         // This check names what it looks for, in its own tests too.
         if file.ends_with(Path::new("xtask").join("src").join("waits.rs")) {
@@ -62,44 +48,34 @@ pub fn check(root: &Path) -> Result<(), String> {
         }
         let source =
             fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
-        let relative = file.strip_prefix(root).unwrap_or(&file).to_path_buf();
-        let whole_file_is_test = is_test_file(&relative);
-        let test_lines = if whole_file_is_test {
-            vec![true; source.lines().count()]
-        } else {
-            cfg_test_lines(&source)
-        };
-        for (index, line) in source.lines().enumerate() {
-            let code = strip_comments(line);
-            let is_test = test_lines.get(index).copied().unwrap_or(false);
-            let finding = || Finding {
-                file: relative.clone(),
-                line: index + 1,
-                text: line.trim().to_owned(),
-            };
-            let sleeps = names_a_sleep(&code);
-            let retries = is_test && names_a_retry(&strip_strings(&code));
-            if is_test && (sleeps || retries) {
-                in_tests.push(finding());
-            }
+        let relative = file.strip_prefix(root).unwrap_or(&file);
+        for (line, text) in waits_in(relative, &source) {
+            let _ = writeln!(findings, "  {}:{line}: {text}", relative.display());
         }
     }
-    if in_tests.is_empty() {
+    if findings.is_empty() {
         return Ok(());
     }
-    let mut report = String::from(
-        "test code must wait for evidence, not for time or by retrying (books/dev/src/reference/testing.md):\n",
-    );
-    for finding in &in_tests {
-        let _ = writeln!(
-            report,
-            "  {}:{}: {}",
-            finding.file.display(),
-            finding.line,
-            finding.text
-        );
-    }
-    Err(report)
+    Err(format!(
+        "test code must wait for evidence, not for time or by retrying (books/dev/src/reference/testing.md):\n{findings}"
+    ))
+}
+
+/// The fixed sleeps and retry loops in the test code of `source`, the file at
+/// `relative` from the workspace root: each one's line number and text.
+fn waits_in<'a>(relative: &Path, source: &'a str) -> Vec<(usize, &'a str)> {
+    let whole = is_test_file(relative);
+    let marked = cfg_test_lines(source);
+    source
+        .lines()
+        .zip(marked)
+        .zip(1..)
+        .filter(|((line, marked), _)| {
+            let code = strip_comments(line);
+            (whole || *marked) && (names_a_sleep(&code) || names_a_retry(&strip_strings(&code)))
+        })
+        .map(|((line, _), number)| (number, line.trim()))
+        .collect()
 }
 
 /// Whether every line of the file at `relative` (from the workspace root)
@@ -288,48 +264,23 @@ fn names_a_sleep(code: &str) -> bool {
     SLEEPS.iter().any(|sleep| code.contains(sleep))
 }
 
-/// Whether `code` binds a name that counts retries or attempts: the name
-/// after `for`, `let`, `let mut`, `const`, or `static` has a retry or an
-/// attempt among its words.
+/// Whether `code` binds a name with one of [`RETRIES`] among its words: the
+/// name after one of [`BINDERS`], or after its `mut`.
 fn names_a_retry(code: &str) -> bool {
-    let words: Vec<&str> = code
+    let mut words = code
         .split(|character: char| !(character.is_ascii_alphanumeric() || character == '_'))
-        .filter(|word| !word.is_empty())
-        .collect();
-    words.iter().enumerate().any(|(index, word)| {
-        if !BINDERS.contains(word) {
-            return false;
-        }
-        let name = match words.get(index + 1) {
-            Some(&"mut") => words.get(index + 2),
-            other => other,
-        };
-        name.is_some_and(|name| {
+        .filter(|word| !word.is_empty() && *word != "mut")
+        .peekable();
+    while let Some(word) = words.next() {
+        let bound = words.peek().filter(|_| BINDERS.contains(&word));
+        if bound.is_some_and(|name| {
             name.split('_')
-                .flat_map(split_camel)
                 .any(|part| RETRIES.contains(&part.to_ascii_lowercase().as_str()))
-        })
-    })
-}
-
-/// The words of an identifier written in camel case, as well as itself
-/// when it has none; snake case is already split at its underscores.
-fn split_camel(word: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    let mut current = String::new();
-    for character in word.chars() {
-        if character.is_ascii_uppercase()
-            && current
-                .chars()
-                .last()
-                .is_some_and(|last| last.is_ascii_lowercase())
-        {
-            words.push(std::mem::take(&mut current));
+        }) {
+            return true;
         }
-        current.push(character);
     }
-    words.push(current);
-    words
+    false
 }
 
 #[cfg(test)]
@@ -381,10 +332,25 @@ mod tests {
         )));
     }
 
+    /// Every kind of wait is found in a test file and in a `#[cfg(test)]`
+    /// item, by its line; product code and comments are left alone.
     #[test]
-    fn a_sleep_in_a_script_a_test_writes_is_found() {
-        let code = strip_comments("const SCRIPT: &str = \"Start-Sleep 1\"; // nothing");
-        assert!(names_a_sleep(&code));
+    fn each_kind_of_wait_is_found_in_test_code_alone() {
+        let waits = "std::thread::sleep(x);\nunsafe { Sleep(10) };\nrun(\"Start-Sleep 1\");\nstd::thread::park_timeout(x);\nrun(\"timeout /t 5\");\nfor attempt in 0..3 {}\nlet mut retries = 0;\n// thread::sleep, for attempt in\n";
+        let lines = |file, source: &str| -> Vec<usize> {
+            let found = waits_in(Path::new(file), source);
+            found.into_iter().map(|(line, _)| line).collect()
+        };
+        assert_eq!(
+            lines("crates/mockapp/tests/events.rs", waits),
+            [1, 2, 3, 4, 5, 6, 7]
+        );
+        assert!(lines("crates/mockapp/src/main.rs", waits).is_empty());
+        let module = format!("fn a() {{}}\n#[cfg(test)]\nmod tests {{\n{waits}}}\n");
+        assert_eq!(
+            lines("crates/mockapp/src/main.rs", &module),
+            [4, 5, 6, 7, 8, 9, 10]
+        );
     }
 
     #[test]

@@ -127,6 +127,4 @@ Browse mode, Word and other documents need these. The read they speak from, its 
 
 ## Progress
 
-Parity: 2 of 74 NVDA items in scope done, with 1 more ruled not applicable.
-
 Out of scope: 0 rows.

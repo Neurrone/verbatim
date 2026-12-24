@@ -18,6 +18,4 @@ Waiting for Dickson: the extension design's scope question, taken on its default
 
 ## Progress
 
-Parity: 0 of 0 NVDA items in scope done.
-
 Out of scope: 0 rows.

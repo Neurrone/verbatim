@@ -4,9 +4,8 @@
 //! are entries, which are done, and which are ruled not applicable. Parity
 //! is the done entries in scope against all of them.
 //!
-//! The tool writes each phase file's `Parity:` line under `## Progress`
-//! (`cargo xtask parity --write`), and `cargo xtask docs` fails where the line
-//! is not the one the checklist gives, so that it cannot drift.
+//! `cargo xtask parity` prints it; no file holds it. `cargo xtask docs` fails
+//! where a checklist cannot be counted.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -15,15 +14,6 @@ use std::process::ExitCode;
 
 /// The phase files' folder, from the workspace root.
 const FOLDER: &str = "docs/roadmap";
-
-/// The heading the parity line sits under.
-const PROGRESS: &str = "## Progress";
-
-/// What starts the parity line.
-const PREFIX: &str = "Parity:";
-
-/// What writes the lines again.
-const COMMAND: &str = "cargo xtask parity --write";
 
 /// One phase file's NVDA items, counted.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -36,32 +26,14 @@ struct Parity {
     not_applicable: usize,
 }
 
-/// `cargo xtask parity [--write]`: prints each phase's parity, and with
-/// `--write` writes each phase file's parity line.
+/// `cargo xtask parity`: prints each phase's parity.
 pub fn run(args: &[String]) -> ExitCode {
-    let write = match args {
-        [] => false,
-        [flag] if flag == "--write" => true,
-        _ => {
-            eprintln!("usage: cargo xtask parity [--write]");
-            return ExitCode::from(2);
-        }
-    };
-    let root = crate::workspace_root();
-    let result = phase_files(root).and_then(|files| {
-        for file in files {
-            let text = read(&file)?;
-            let parity = count(&text).map_err(|problem| located(root, &file, &problem))?;
-            println!("{}: {}", stem(&file), summary(&parity));
-            if write {
-                let written = with_line(&text, &line(&parity))
-                    .map_err(|problem| located(root, &file, &problem))?;
-                if written != text {
-                    fs::write(&file, written)
-                        .map_err(|error| format!("{}: {error}", file.display()))?;
-                }
-            }
-        }
+    if !args.is_empty() {
+        eprintln!("usage: cargo xtask parity");
+        return ExitCode::from(2);
+    }
+    let result = counted(crate::workspace_root(), |file, counted| {
+        println!("{}: {}", stem(file), summary(&counted?));
         Ok(())
     });
     match result {
@@ -74,25 +46,28 @@ pub fn run(args: &[String]) -> ExitCode {
 }
 
 /// The check `cargo xtask docs` runs: a violation for each phase file whose
-/// parity line is missing or not the one its checklist gives.
+/// checklist cannot be counted.
 pub fn check(root: &Path) -> Result<Vec<String>, String> {
     let mut violations = Vec::new();
-    for file in phase_files(root)? {
-        let text = read(&file)?;
-        let problem = count(&text).and_then(|parity| {
-            let wanted = line(&parity);
-            match with_line(&text, &wanted)? {
-                written if written == text => Ok(()),
-                _ => Err(format!(
-                    "its parity line is not \"{wanted}\", which its checklist gives: run {COMMAND}"
-                )),
-            }
-        });
-        if let Err(problem) = problem {
-            violations.push(located(root, &file, &problem));
-        }
-    }
+    counted(root, |_, counted| {
+        violations.extend(counted.err());
+        Ok(())
+    })?;
     Ok(violations)
+}
+
+/// Gives `each` every phase file under `root` with its count, or with what
+/// keeps it from being counted, named by the file's path.
+fn counted(
+    root: &Path,
+    mut each: impl FnMut(&Path, Result<Parity, String>) -> Result<(), String>,
+) -> Result<(), String> {
+    for file in phase_files(root)? {
+        let text = fs::read_to_string(&file)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        each(&file, count(&text).map_err(|problem| located(root, &file, &problem)))?;
+    }
+    Ok(())
 }
 
 /// Every phase file, in order.
@@ -105,10 +80,6 @@ fn phase_files(root: &Path) -> Result<Vec<PathBuf>, String> {
         .collect();
     files.sort();
     Ok(files)
-}
-
-fn read(file: &Path) -> Result<String, String> {
-    fs::read_to_string(file).map_err(|error| format!("{}: {error}", file.display()))
 }
 
 fn stem(file: &Path) -> String {
@@ -186,74 +157,36 @@ fn cites_source(line: &str) -> bool {
     })
 }
 
-/// The phase's parity line.
-fn line(parity: &Parity) -> String {
-    let mut line = format!(
-        "{PREFIX} {} of {} NVDA items in scope done",
-        parity.done, parity.in_scope
-    );
+/// The printed summary: the one number, and what it is of.
+fn summary(parity: &Parity) -> String {
+    let mut summary = if parity.in_scope == 0 {
+        "no NVDA items in scope".to_owned()
+    } else {
+        // Whole percents of a count of items in the thousands at most.
+        #[allow(clippy::cast_precision_loss)]
+        let percent = parity.done as f64 * 100.0 / parity.in_scope as f64;
+        format!(
+            "{percent:.0}% ({} of {} NVDA items)",
+            parity.done, parity.in_scope
+        )
+    };
     if parity.not_applicable > 0 {
         let _ = write!(
-            line,
+            summary,
             ", with {} more ruled not applicable",
             parity.not_applicable
         );
     }
-    line.push('.');
-    line
-}
-
-/// The printed summary: the one number, and what it is of.
-fn summary(parity: &Parity) -> String {
-    if parity.in_scope == 0 {
-        return "no NVDA items".to_owned();
-    }
-    // Whole percents of a count of items in the thousands at most.
-    #[allow(clippy::cast_precision_loss)]
-    let percent = parity.done as f64 * 100.0 / parity.in_scope as f64;
-    format!(
-        "{percent:.0}% ({} of {} NVDA items)",
-        parity.done, parity.in_scope
-    )
-}
-
-/// `text` with the first line starting [`PREFIX`] under [`PROGRESS`] replaced
-/// by `wanted`; an error when the section or its line is missing.
-fn with_line(text: &str, wanted: &str) -> Result<String, String> {
-    let mut in_progress = false;
-    let mut replaced = false;
-    let mut out = String::with_capacity(text.len());
-    for line in text.split_inclusive('\n') {
-        let bare = line.trim_end_matches(['\r', '\n']);
-        if bare.starts_with("## ") {
-            in_progress = bare == PROGRESS;
-        }
-        if in_progress && !replaced && bare.starts_with(PREFIX) {
-            out.push_str(wanted);
-            out.push_str(&line[bare.len()..]);
-            replaced = true;
-        } else {
-            out.push_str(line);
-        }
-    }
-    if replaced {
-        Ok(out)
-    } else {
-        Err(format!(
-            "no line starting \"{PREFIX}\" under \"{PROGRESS}\""
-        ))
-    }
+    summary
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A phase file with `items` as its checklist and `parity` as its line.
-    fn phase(items: &str, parity: &str) -> String {
-        format!(
-            "# A phase\n\n## NVDA's items\n\n{items}\n## Progress\n\n{parity}\n\nOut of scope: 0 rows.\n"
-        )
+    /// A phase file with `items` as its checklist.
+    fn phase(items: &str) -> String {
+        format!("# A phase\n\n## NVDA's items\n\n{items}\n## Progress\n\nOut of scope: 0 rows.\n")
     }
 
     #[test]
@@ -262,7 +195,6 @@ mod tests {
             "- [x] Command `a`. NVDA: `nvda/source/globalCommands.py:10`.\n\
              - [ ] Command `b`. NVDA: `nvda/source/globalCommands.py:20`.\n\
              - [ ] Verbatim's own work, citing nothing of NVDA's.\n",
-            "",
         );
         let parity = count(&text).unwrap();
         assert_eq!(
@@ -273,7 +205,6 @@ mod tests {
                 not_applicable: 0
             }
         );
-        assert_eq!(line(&parity), "Parity: 1 of 2 NVDA items in scope done.");
         assert_eq!(summary(&parity), "50% (1 of 2 NVDA items)");
     }
 
@@ -283,12 +214,11 @@ mod tests {
             "- [x] Provider `a`. NVDA: `nvda/source/a.py:1`. Not applicable: a test provider.\n\
              - [ ] Class `b`. `nvda/source/b.py:2`. not applicable: NVDA's own windows.\n\
              - [ ] Class `c`. `nvda/source/c.py:3`.\n",
-            "",
         );
         let parity = count(&text).unwrap();
         assert_eq!(
-            line(&parity),
-            "Parity: 0 of 1 NVDA items in scope done, with 2 more ruled not applicable."
+            summary(&parity),
+            "0% (0 of 1 NVDA items), with 2 more ruled not applicable"
         );
     }
 
@@ -303,7 +233,6 @@ mod tests {
              - [x] Measure the sink against `nvda/nvdaHelper/local/wasapi.cpp`.
              - [x] Command `a`. `nvda/source/globalCommands.pyw:3`.
 ",
-            "",
         );
         assert_eq!(
             count(&text).unwrap(),
@@ -316,70 +245,30 @@ mod tests {
     }
 
     #[test]
-    fn a_stale_parity_line_is_a_violation_of_the_docs_check() {
-        let root = verbatim_test_temp::TempFolder::new("xtask-parity-stale");
-        let folder = root.join(FOLDER);
-        fs::create_dir_all(&folder).unwrap();
-        let items = "- [x] Command `a`. `nvda/source/globalCommands.py:10`.
-";
-        fs::write(
-            folder.join("current.md"),
-            phase(items, "Parity: 1 of 1 NVDA items in scope done."),
-        )
-        .unwrap();
-        fs::write(
-            folder.join("stale.md"),
-            phase(items, "Parity: 0 of 1 NVDA items in scope done."),
-        )
-        .unwrap();
-        assert_eq!(
-            check(&root),
-            Ok(vec![format!(
-                "docs/roadmap/stale.md: its parity line is not \"Parity: 1 of 1 NVDA items in scope done.\", which its checklist gives: run {COMMAND}"
-            )])
-        );
-    }
-
-    #[test]
     fn a_phase_with_no_nvda_items_has_none_in_scope() {
-        let text = phase("- [x] Verbatim's own.\n- [ ] Another.\n", "");
+        let text = phase("- [x] Verbatim's own.\n- [ ] Another.\n");
         let parity = count(&text).unwrap();
         assert_eq!(parity, Parity::default());
-        assert_eq!(line(&parity), "Parity: 0 of 0 NVDA items in scope done.");
-        assert_eq!(summary(&parity), "no NVDA items");
+        assert_eq!(summary(&parity), "no NVDA items in scope");
     }
 
     #[test]
     fn a_box_other_than_space_or_x_is_refused_with_its_line() {
-        let text = phase("- [X] Command `a`. `nvda/source/a.py:1`.\n", "");
+        let text = phase("- [X] Command `a`. `nvda/source/a.py:1`.\n");
         assert_eq!(
             count(&text),
             Err("line 5: a checklist box is `[ ]` or `[x]`".to_owned())
         );
-    }
-
-    #[test]
-    fn the_line_under_progress_is_written_and_nothing_else() {
-        let text = phase(
-            "Parity: an earlier line outside the section stays.\n",
-            "Parity: 3 of 9 by hand.\r",
-        );
-        let written = with_line(&text, "Parity: 0 of 0 NVDA items in scope done.").unwrap();
+        let root = verbatim_test_temp::TempFolder::new("xtask-parity-box");
+        let folder = root.join(FOLDER);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("bad.md"), text).unwrap();
+        fs::write(folder.join("good.md"), phase("- [x] Command `a`.\n")).unwrap();
         assert_eq!(
-            written,
-            phase(
-                "Parity: an earlier line outside the section stays.\n",
-                "Parity: 0 of 0 NVDA items in scope done.\r"
-            )
-        );
-    }
-
-    #[test]
-    fn a_progress_section_with_no_parity_line_is_refused() {
-        let text = phase("", "NVDA parity: 0 of 3.");
-        assert_eq!(
-            with_line(&text, "Parity: 0 of 0 NVDA items in scope done."),
-            Err("no line starting \"Parity:\" under \"## Progress\"".to_owned())
+            check(&root),
+            Ok(vec![
+                "docs/roadmap/bad.md: line 5: a checklist box is `[ ]` or `[x]`".to_owned()
+            ])
         );
     }
 }

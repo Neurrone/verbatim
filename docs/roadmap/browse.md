@@ -221,6 +221,4 @@ Statements in `docs/nvda/` that the pinned source contradicts, each corrected wh
 
 ## Progress
 
-Parity: 0 of 154 NVDA items in scope done.
-
 Out of scope: 0 rows.

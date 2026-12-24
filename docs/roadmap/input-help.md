@@ -51,6 +51,4 @@ Waiting for Dickson: extension interface additions for layers and gesture declar
 
 ## Progress
 
-Parity: 0 of 9 NVDA items in scope done.
-
 Out of scope: 0 rows.

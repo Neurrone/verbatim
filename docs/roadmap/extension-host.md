@@ -104,6 +104,4 @@ These global commands stay in Core, because they report or change the extension 
 
 ## Progress
 
-Parity: 0 of 7 NVDA items in scope done.
-
 Out of scope: 80 rows (Add-on Store, out of scope, 80).

@@ -146,6 +146,4 @@ Global modules for NVDA's overlays on the Delphi, Qt and DevExpress toolkits, ch
 
 ## Progress
 
-Parity: 0 of 59 NVDA items in scope done.
-
 Out of scope: 0 rows.

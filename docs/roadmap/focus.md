@@ -127,6 +127,4 @@ First in this phase, because it changes messages and so the focus recordings.
 
 ## Progress
 
-Parity: 9 of 70 NVDA items in scope done, with 1 more ruled not applicable.
-
 Out of scope: 0 rows.

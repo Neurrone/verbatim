@@ -12,15 +12,41 @@ use verbatim_protocol::peer::{
 use super::record::FocusNode;
 use crate::machinery::thing::Thing;
 
-/// Say-all's node: the node of a committed focus without the number of its
-/// commit, so that no code judges the focus by it. Only
-/// [`FocusNode::keep`] makes one (`xtask`'s sealing check). It is NVDA's
-/// `self.reader.obj` (`speech/sayAll.py` 240 to 249), the object say-all
-/// reads until it stops, whatever is focused since.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub struct KeptNode {
-    #[serde(with = "crate::machinery::saved::held")]
-    pub(super) node: NodeRef,
+pub use keeping::KeptNode;
+
+/// A kept node and its one maker alone, so that the compiler refuses any
+/// other: nothing else belongs in this module.
+mod keeping {
+    use super::{FocusNode, NodeRef};
+
+    /// Say-all's node: the node of a committed focus without the number of
+    /// its commit, so that no code judges the focus by it. Only
+    /// [`FocusNode::keep`] makes one. It is NVDA's `self.reader.obj`
+    /// (`speech/sayAll.py` 240 to 249), the object say-all reads until it
+    /// stops, whatever is focused since.
+    #[derive(Debug, serde::Serialize, serde::Deserialize)]
+    pub struct KeptNode {
+        #[serde(with = "crate::machinery::saved::held")]
+        node: NodeRef,
+    }
+
+    impl FocusNode {
+        /// Its node without its stamp, for say-all to read whatever is
+        /// focused since.
+        #[must_use]
+        pub fn keep(self) -> KeptNode {
+            KeptNode {
+                node: self.node_ref().clone(),
+            }
+        }
+    }
+
+    impl KeptNode {
+        /// Its node, to name in a question about it.
+        pub(super) const fn node(&self) -> &NodeRef {
+            &self.node
+        }
+    }
 }
 
 /// A question about the node a [`KeptNode`] keeps: a plan whose steps name
@@ -191,7 +217,7 @@ impl KeptNode {
     #[must_use]
     pub fn plan(&self) -> KeptPlan {
         KeptPlan {
-            node: self.node.clone(),
+            node: self.node().clone(),
             plan: Plan::new(),
         }
     }

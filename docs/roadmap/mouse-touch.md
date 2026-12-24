@@ -57,6 +57,4 @@ Waiting for Dickson: where mouse input is taken in.
 
 ## Progress
 
-Parity: 0 of 31 NVDA items in scope done.
-
 Out of scope: 0 rows.

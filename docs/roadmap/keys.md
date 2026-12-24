@@ -68,6 +68,4 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 
 ## Progress
 
-Parity: 0 of 21 NVDA items in scope done.
-
 Out of scope: 0 rows.

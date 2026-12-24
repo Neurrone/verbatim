@@ -24,6 +24,4 @@ Rules: NVDA's behaviour in [sonification](../nvda/sonification.md) and [audio](.
 
 ## Progress
 
-Parity: 0 of 3 NVDA items in scope done.
-
 Out of scope: 0 rows.

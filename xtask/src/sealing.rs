@@ -18,9 +18,6 @@
 //!   MSAA object has no runtime id.
 //! - Nor does it make a sealed subject, open a watch, commit a focus or make
 //!   a press.
-//! - Only `FocusNode::keep` makes a `KeptNode`: no struct literal of one
-//!   stands outside it, and no `Self` literal inside `impl KeptNode`, so
-//!   say-all's node is always a committed focus's.
 //!   The compiler refuses each where the `fixtures` and `sim` features are
 //!   off, but a workspace build turns them on, so these name them instead.
 //!
@@ -45,7 +42,7 @@ use std::path::Path;
 
 use crate::items::{crate_sources, items, product_code, words};
 
-use kept::{lends_kept_facts, makes_kept_node};
+use kept::lends_kept_facts;
 
 /// The crates checked.
 const SEALED: &[&str] = &["verbatim-core-rewrite", "verbatim-core-shell"];
@@ -511,7 +508,6 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
             }
         }
         found.extend(line_findings(path, &code));
-        found.extend(makes_kept_node(path, &code));
         found.extend(lends_kept_facts(path, &code));
     }
     for (path, field) in records {

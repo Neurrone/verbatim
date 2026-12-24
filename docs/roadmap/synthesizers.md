@@ -59,6 +59,4 @@ Ruled not applicable:
 
 ## Progress
 
-Parity: 0 of 7 NVDA items in scope done.
-
 Out of scope: 0 rows.

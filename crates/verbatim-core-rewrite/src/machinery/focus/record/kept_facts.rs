@@ -9,7 +9,7 @@ use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, Unanswered};
 use super::{Ancestry, Focus, SEAL};
 use crate::machinery::as_of::{AsOf, JudgesIs, JudgesStill};
 use crate::machinery::cx::Judging;
-use crate::machinery::focus::{KeptNode, WatchPump};
+use crate::machinery::focus::WatchPump;
 use crate::machinery::started::StartedPlace;
 use crate::machinery::thing::Thing;
 
@@ -217,15 +217,6 @@ impl FocusNode {
     #[cfg(test)]
     pub(crate) fn test_node(&self) -> &NodeRef {
         &self.open(&SEAL).node
-    }
-
-    /// Its node without its stamp, for say-all to read whatever is focused
-    /// since.
-    #[must_use]
-    pub fn keep(self) -> KeptNode {
-        KeptNode {
-            node: self.open(&SEAL).node.clone(),
-        }
     }
 
     /// Its window, for the entry of a job bound to it.

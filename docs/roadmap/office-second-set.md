@@ -57,6 +57,4 @@ The module `devenv` (`nvda/source/appModules/devenv.py:1`, `nvda/source/appModul
 
 ## Progress
 
-Parity: 0 of 10 NVDA items in scope done.
-
 Out of scope: 0 rows.

@@ -40,8 +40,8 @@
 //!    a folder nor `SUMMARY.md`.
 //!
 //! The command also runs the port list's check (`port_list.rs`), which reads
-//! the files under `docs/` the list is kept in, and the check of the phase
-//! files' parity lines (`parity.rs`).
+//! the files under `docs/` the list is kept in, and the check that
+//! the phase files' checklists can be counted (`parity.rs`).
 //!
 //! Names are compared exactly, letter case included, as GitHub compares
 //! them, although Windows' own file system would accept another case.
@@ -150,7 +150,7 @@ pub fn run() -> ExitCode {
 }
 
 /// Every violation of the documents under `root`: their links and paths,
-/// the port list's and the phase files' parity lines, as `run` prints them.
+/// the port list's and the phase files' checklists', as `run` prints them.
 ///
 /// # Errors
 ///

@@ -43,6 +43,4 @@ Designs: the layering, the triggers, and a switch applied in order with speech, 
 
 ## Progress
 
-Parity: 0 of 16 NVDA items in scope done.
-
 Out of scope: 0 rows.

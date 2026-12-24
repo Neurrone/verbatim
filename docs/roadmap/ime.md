@@ -52,6 +52,4 @@ Designs: which source echoes typed characters (`nvda/source/keyboardHandler.py:1
 
 ## Progress
 
-Parity: 0 of 29 NVDA items in scope done.
-
 Out of scope: 0 rows.

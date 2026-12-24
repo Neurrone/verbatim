@@ -72,6 +72,4 @@ One item per driver: its display's keys bound to NVDA's global commands, carried
 
 ## Progress
 
-Parity: 0 of 47 NVDA items in scope done.
-
 Out of scope: 0 rows.
