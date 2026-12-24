@@ -62,6 +62,9 @@ fn a_reopened_device_is_given_again_what_had_not_played() {
     harness.say(1, 10);
     harness.play(4);
     assert_eq!(harness.next(), started(1));
+    // The mixer has seen the four frames play: one it had not would be written
+    // again.
+    harness.device.settle();
 
     // Six frames were queued when the device asked to be reopened; they
     // must be written again, so the part is still heard in full.

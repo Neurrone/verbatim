@@ -138,6 +138,9 @@ fn a_partly_heard_sound_goes_on_where_it_was_after_the_device_reopens() {
     let ramp_sound = Sound::from_pcm(PCM, ramp.clone()).expect("a usable sound");
     harness.play_sound(100, &ramp_sound, 1.0);
     harness.play(4);
+    // The mixer has seen the four frames play: one it had not would be written
+    // again.
+    harness.device.settle();
 
     // Six frames were queued when the device asked to be reopened; the
     // sound goes on from its fifth frame, so all of it is heard once.
