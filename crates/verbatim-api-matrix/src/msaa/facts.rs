@@ -34,6 +34,10 @@ const ENDS_WITHIN: Duration = Duration::from_millis(100);
 /// still held: four times [`ENDS_WITHIN`].
 const STILL_HELD: Duration = Duration::from_millis(400);
 
+/// How long a worker whose held call was released may take to end, so that
+/// one that never does fails its test inside a test's 10 seconds.
+const ENDED_WITHIN: Duration = Duration::from_secs(5);
+
 /// A product worker on a thread of its own whose job's call mockapp holds:
 /// the job reads the name of mockapp's text field, an object the worker
 /// kept from a job before.
@@ -154,10 +158,20 @@ impl HeldCall {
         } = self;
         app.release();
         drop(lease);
-        // Its job answers once its call returns, if it has not already.
-        let _ = answered.recv_timeout(WAIT);
         // As a reader's clean end ends it.
         drop(jobs);
+        // The worker holds the answers' only sender, so they end with its
+        // thread, whether or not its job had answered before.
+        let ended = loop {
+            if let Err(ended) = answered.recv_timeout(ENDED_WITHIN) {
+                break ended;
+            }
+        };
+        assert_eq!(
+            ended,
+            mpsc::RecvTimeoutError::Disconnected,
+            "the released worker did not end within {ENDED_WITHIN:?}"
+        );
         thread.join().expect("the worker ends, not unwound");
     }
 }
