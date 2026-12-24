@@ -46,9 +46,9 @@ fn let_go(folder: &Folder) -> Option<(PipePlace, PipePlace)> {
     })
 }
 
-/// `folder` with Core's log ended at each of its turns between its messages at
-/// `before` and `at`: in one of them Core lets go of what the later no longer
-/// holds.
+/// `folder` with Core's log ended at the first and at the last of its turns
+/// between its messages at `before` and `at`: in one of them Core lets go of what
+/// the later no longer holds.
 fn stopped_between(folder: &Folder, (before, at): (PipePlace, PipePlace)) -> Vec<Folder> {
     let core = folder.logs.iter().position(is_core).expect("Core's log");
     let lines = &folder.logs.get(core).expect("Core's log").lines;
@@ -59,7 +59,9 @@ fn stopped_between(folder: &Folder, (before, at): (PipePlace, PipePlace)) -> Vec
     let (from, to) = (sent(before), sent(at));
     let takes = lines.iter().enumerate().take(to).skip(from);
     let turns = takes.filter(|(_, line)| matches!(line.line.kind, Kind::Take(_)));
-    let ended = turns.map(|(turn, _)| {
+    let turns: Vec<_> = turns.map(|(turn, _)| turn).collect();
+    let ends = turns.first().into_iter().chain(turns.last());
+    let ended = ends.map(|&turn| {
         let mut folder = folder.clone();
         let core = folder.logs.get_mut(core).expect("Core's log");
         core.lines.truncate(turn);

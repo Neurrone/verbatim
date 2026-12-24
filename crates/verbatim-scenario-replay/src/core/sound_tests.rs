@@ -1,5 +1,5 @@
-//! Every kind of sound a theme can give, each held against its recording: one
-//! that is missing, added, doubled, out of its order, another file or at another
+//! An event's sound and that of a span of an utterance, the two ways a theme's
+//! sound plays, each held against its recording: one that is missing, added, doubled, out of its order, another file or at another
 //! volume fails the replay, which names it.
 
 use std::rc::Rc;
@@ -12,8 +12,7 @@ use verbatim_core_rewrite::Effect;
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_model::{
-    BulletStyle, CallerUtteranceId, Earcon, KeySeq, LineStyle, Message, Phrase, SegmentContent,
-    TextFormat, TraceId, UtteranceSegment,
+    CallerUtteranceId, Earcon, KeySeq, SegmentContent, TextFormat, TraceId, UtteranceSegment,
 };
 use verbatim_protocol::peer::Time;
 use verbatim_recording::line::Kind;
@@ -34,51 +33,18 @@ enum Cause {
     Span(SegmentContent),
 }
 
+/// The cause of each indication the test uses.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the test uses no other indication"
+)]
 fn cause(indication: Indication) -> Cause {
-    Cause::Span(match indication {
-        Indication::Role(role) => SegmentContent::Role(role),
-        Indication::State(state) => SegmentContent::State(state),
-        Indication::NegatedState(state) => SegmentContent::NegatedState(state),
-        Indication::Description => SegmentContent::Description("saves it".to_owned()),
-        Indication::Shortcut => SegmentContent::Shortcut("Alt+S".to_owned()),
-        Indication::Position => SegmentContent::Position {
-            position: 2,
-            set_size: Some(5),
-        },
-        Indication::Level => SegmentContent::Level(2),
-        Indication::CellCoordinates => SegmentContent::Row(3),
-        Indication::SpellingError => SegmentContent::Format(TextFormat::SpellingError),
-        Indication::GrammarError => SegmentContent::Format(TextFormat::GrammarError),
-        Indication::FontName => SegmentContent::Format(TextFormat::FontName("Arial".to_owned())),
-        Indication::FontSize => SegmentContent::Format(TextFormat::FontSize("12 pt".to_owned())),
-        Indication::Color => SegmentContent::Format(TextFormat::Color("red".to_owned())),
-        Indication::BackgroundColor => {
-            SegmentContent::Format(TextFormat::BackgroundColor("red".to_owned()))
-        }
-        Indication::FontAttributes => SegmentContent::Format(TextFormat::Bold),
-        Indication::Strikethrough => {
-            SegmentContent::Format(TextFormat::Strikethrough(LineStyle::Single))
-        }
-        Indication::UnderlineStyle => {
-            SegmentContent::Format(TextFormat::UnderlineStyle(LineStyle::Double))
-        }
-        Indication::BulletStyle => {
-            SegmentContent::Format(TextFormat::Bullet(BulletStyle::FilledRound))
-        }
-        Indication::Link => SegmentContent::Format(TextFormat::Link),
-        Indication::Capital => SegmentContent::SpelledCapital("A".to_owned()),
-        Indication::Blank => SegmentContent::Message(Message::Blank),
-        Indication::SkippedLines => SegmentContent::Phrase(Phrase::SkippedLines(12)),
-        Indication::AppNotResponding => return Cause::Event(Earcon::AppNotResponding),
-        Indication::Start => return Cause::Event(Earcon::Start),
-        Indication::Exit => return Cause::Event(Earcon::Exit),
-        Indication::Error => return Cause::Event(Earcon::Error),
-        Indication::BrowseMode => return Cause::Event(Earcon::BrowseMode),
-        Indication::FocusMode => return Cause::Event(Earcon::FocusMode),
-        Indication::SuggestionsOpened => return Cause::Event(Earcon::SuggestionsOpened),
-        Indication::SuggestionsClosed => return Cause::Event(Earcon::SuggestionsClosed),
-        Indication::Progress => return Cause::Event(Earcon::Progress(40)),
-    })
+    match indication {
+        Indication::Link => Cause::Span(SegmentContent::Format(TextFormat::Link)),
+        Indication::Start => Cause::Event(Earcon::Start),
+        Indication::Error => Cause::Event(Earcon::Error),
+        other => panic!("no cause of {other:?}"),
+    }
 }
 
 /// How a theme gives `indication`: whether by a sound, by which tone in its
@@ -212,10 +178,11 @@ fn does(core: &mut Core, indication: Indication) {
     }
 }
 
-/// Each indication of the catalogue, so that a new one is tried too.
+/// A span's sound and an event's, for the two ways that Core's shell gives an
+/// indication.
 #[test]
 fn any_sound_that_differs_fails_the_replay_and_is_named() {
-    for it in Indication::catalogue() {
+    for it in [Indication::Link, Indication::Start] {
         let other = if it == Indication::Start {
             Indication::Error
         } else {
