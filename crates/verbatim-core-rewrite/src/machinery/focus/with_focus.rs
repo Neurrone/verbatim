@@ -25,8 +25,8 @@ use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 /// focus told during the read is said first and the object read after it.
 ///
 /// No other read of the focus follows until the next focus event, so where the
-/// window has gone, whichever read finds it, the focus is read once more, where
-/// NVDA reads once. The check is made again before that read: a focus told
+/// window, or the object with the focus in it, has gone, whichever read here
+/// finds it, the focus is read once more, where NVDA reads once. The check is made again before that read: a focus told
 /// meanwhile is where the focus went, and is said once.
 pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
     if focus_queued(&mut cx) {

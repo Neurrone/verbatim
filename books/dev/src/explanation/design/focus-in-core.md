@@ -30,7 +30,7 @@ A desktop switch is drained in its place among the MSAA events and runs at the f
 
 At its start, and at the return from a secure desktop and the fake focus, Core reads the object with the focus as NVDA's `objectWithFocus` does (`NVDAObjects/__init__.py` 351 to 368; `machinery/focus/with_focus.rs`): the foreground window, else the desktop window; its thread's focus window; that window's API, or a plain window for the desktop window, a ghost or a hung window; then, for an API, the object, UI Automation's focused element or MSAA's client object followed by `accFocus`. The startup read is skipped when a focus has already joined, as `_setInitialFocus` does (`core.py` 422 to 435).
 
-Nothing reads the focus again after the startup's read until the next focus event, so that read alone does one thing more: a window that has gone, whichever of its reads finds it so, is read once more, never a third time and not where a focus was told meanwhile ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
+Nothing reads the focus again after the startup's read until the next focus event, so that read alone does one thing more: where the window, or the object with the focus in it, has gone by any read up to that object's, the focus is read once more, never a third time and not where a focus was told meanwhile ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
 
 ## The focus after the listener is replaced
 

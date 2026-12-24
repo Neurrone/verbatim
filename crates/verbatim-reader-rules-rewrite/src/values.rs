@@ -354,10 +354,10 @@ enum PlainField {
 
 /// The edit field `window` is to NVDA, which adds its window classes to a plain
 /// `Window` too (`Window.findOverlayClasses`,
-/// `NVDAObjects/window/__init__.py` 123 to 151): none for a window gone, which
+/// `NVDAObjects/window/__init__.py` 123 to 143): none for a window gone, which
 /// has no class.
 // TODO(port): a window of another class that holds its thread's caret, NVDA's
-// `DisplayModelEditableText` (142 to 150; `docs/parity/focus-events.md`,
+// `DisplayModelEditableText` (149 to 157; `docs/parity/focus-events.md`,
 // "Reads of the focus NVDA makes itself").
 fn plain_field<P: Apis>(
     platform: &mut Platform<P>,
