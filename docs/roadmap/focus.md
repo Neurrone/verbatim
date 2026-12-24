@@ -6,6 +6,12 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 
 ## The work
 
+### One walk for an MSAA focus
+
+First in this phase, because it changes messages and so the focus recordings.
+
+- [ ] A trial: an MSAA focus is judged and announced from one walk of its ancestors. Today Core walks once to find the focused state on the object or an ancestor (`crates/verbatim-core-rewrite/src/machinery/focus/candidate.rs`), and again at the focus job's turn to read what is announced. NVDA keeps the parents its test finds (`shouldAllowIAccessibleFocusEvent`, in NVDAObjects/IAccessible). Kept only if speech stays the same and it is measurably faster. First compare, in the existing recordings, the role and states each candidate answers with the later read of the same object: a state that changes between the two without an event would be spoken old.
+
 ### NVDA's focus and announcements
 
 - [ ] Class `NVDAObjectTextInfo`: text of an object with no text interface: its name, value and description as text. `nvda/source/NVDAObjects/__init__.py:54`.
