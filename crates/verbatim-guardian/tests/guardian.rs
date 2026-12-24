@@ -574,7 +574,8 @@ fn sounds_to_the_end(sounds: &Receiver<String>) -> Vec<String> {
 /// limit, its GUI ended by its exit, and the guardian, cleanly: a GUI that did
 /// not end would leave Core's exit at its deadline's warning. The guardian,
 /// judging Core's turns, takes the exit's waits for no hang. Its Core, as every
-/// test's, installs no keyboard hook.
+/// test's, installs no keyboard hook. No shell is on the test's desktop, so its
+/// tray icon is refused, which is logged and ends nothing.
 #[test]
 fn a_quit_ends_core_and_its_gui_after_the_exit_sound() {
     on_own_desktop!();
@@ -586,6 +587,13 @@ fn a_quit_ends_core_and_its_gui_after_the_exit_sound() {
     // the start sound.
     let heard = frames(&names);
     assert_eq!(next_sound(&heard), "sound: start");
+    let ready = guardian.expect_once("Verbatim's frame and menu are up");
+    assert!(ready.contains("tray_icon=false"), "{ready}");
+    let refusal = guardian.expect_once("the shell refused the tray icon");
+    assert!(
+        refusal.contains("error=2147500037") && refusal.contains("taskbar=Err"),
+        "{refusal}"
+    );
     let sounds = sounds_of(heard);
     quit(&names);
     assert_eq!(sounds_to_the_end(&sounds), ["sound: exit"]);
