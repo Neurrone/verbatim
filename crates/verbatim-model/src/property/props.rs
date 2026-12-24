@@ -255,3 +255,15 @@ marker!(
     i32,
     Integer
 );
+marker!(
+    /// [`PropertyId::FocusInside`].
+    FocusInside,
+    bool,
+    Flag
+);
+marker!(
+    /// [`PropertyId::WindowFocused`].
+    WindowFocused,
+    bool,
+    Flag
+);

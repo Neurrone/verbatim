@@ -8,16 +8,17 @@
 
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{
-    ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LVCF_SUBITEM, LVCF_TEXT,
-    LVCF_WIDTH, LVCOLUMNW, LVIF_TEXT, LVITEMW, LVM_INSERTCOLUMNW, LVM_INSERTITEMW,
-    LVM_SETITEMTEXTW, LVS_REPORT, WC_LISTVIEWW,
+    ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LIST_VIEW_ITEM_STATE_FLAGS,
+    LVCF_SUBITEM, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_STATE, LVIF_TEXT, LVIS_FOCUSED,
+    LVIS_SELECTED, LVITEMW, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETITEMTEXTW, LVS_REPORT,
+    WC_LISTVIEWW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, HMENU, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, PWSTR};
 
-use verbatim_model::Role;
+use verbatim_model::{Role, State};
 
 use crate::fixture::FixtureNode;
 
@@ -85,8 +86,13 @@ fn create_in_context(parent: HWND, node: &FixtureNode) -> windows::core::Result<
     for (index, item) in items.enumerate() {
         let mut text = to_wide(item.name.as_deref().unwrap_or_default());
         let row = i32::try_from(index).unwrap_or(0);
+        let state = |held, bit| if item.states.contains(held) { bit } else { 0 };
         let first = LVITEMW {
-            mask: LVIF_TEXT,
+            mask: LVIF_TEXT | LVIF_STATE,
+            state: LIST_VIEW_ITEM_STATE_FLAGS(
+                state(State::Selected, LVIS_SELECTED.0) | state(State::Focused, LVIS_FOCUSED.0),
+            ),
+            stateMask: LIST_VIEW_ITEM_STATE_FLAGS(LVIS_SELECTED.0 | LVIS_FOCUSED.0),
             iItem: row,
             pszText: PWSTR(text.as_mut_ptr()),
             ..Default::default()

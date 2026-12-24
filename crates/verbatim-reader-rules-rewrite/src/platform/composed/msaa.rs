@@ -8,6 +8,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_protocol::peer::AppFailure;
+use verbatim_protocol::peer::walk::NamedChild;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached, TextField};
 use verbatim_windows_calls::api::{MsaaObjects, Unmade};
 
@@ -629,6 +630,35 @@ impl<A: Apis> Platform<A> {
         Ok(match Self::msaa(read)? {
             // The object itself has the focus.
             Reached::Child(CHILDID_SELF) => Some(object.clone()),
+            reached @ (Reached::Nothing
+            | Reached::Child(_)
+            | Reached::Object(_)
+            | Reached::Other) => self.reach(object, reached)?,
+        })
+    }
+
+    /// Whether an MSAA object names something but itself as having the focus.
+    pub fn object_focus_inside(&mut self, object: &MsaaObject<A>) -> Call<bool> {
+        let read = self.api.focus(object.object());
+        Ok(match Self::msaa(read)? {
+            Reached::Nothing | Reached::Child(CHILDID_SELF) => false,
+            Reached::Child(_) | Reached::Object(_) | Reached::Other => true,
+        })
+    }
+
+    /// The child an MSAA object names as `which`, `None` when it names none or
+    /// itself.
+    pub fn object_named_child(
+        &mut self,
+        object: &MsaaObject<A>,
+        which: NamedChild,
+    ) -> Call<Option<MsaaObject<A>>> {
+        let read = match which {
+            NamedChild::Focused => self.api.focus(object.object()),
+            NamedChild::Selected => self.api.selected_child(object.object()),
+        };
+        Ok(match Self::msaa(read)? {
+            Reached::Child(CHILDID_SELF) => None,
             reached @ (Reached::Nothing
             | Reached::Child(_)
             | Reached::Object(_)

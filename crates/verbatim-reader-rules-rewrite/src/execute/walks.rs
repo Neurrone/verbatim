@@ -83,9 +83,11 @@ impl<P: Apis> Segment<'_, P> {
         }
         let mut crossing = self.crossing(batch.verdicts());
         for (at, relation) in (0..).zip(relations) {
-            let Relation::Move(step) = relation;
             let mut finder = self.finder(platform);
-            let moved = finder.moved(&node, *step, &mut crossing, &reads.cache);
+            let moved = match relation {
+                Relation::Move(step) => finder.moved(&node, *step, &mut crossing, &reads.cache),
+                Relation::Names(which) => finder.named(&node, *which, &mut crossing, &reads.cache),
+            };
             match given(moved, "a path's relation gives no node")?.flatten() {
                 Some(next) => node = next,
                 None => return missed(at),

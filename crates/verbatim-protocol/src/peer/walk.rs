@@ -122,11 +122,27 @@ pub enum StepMove {
     LastChild,
 }
 
+/// A child an MSAA object names when asked, NVDA's `activeChild`: what it
+/// answers, which some controls get wrong, so whether it is a child of the
+/// object that says so of itself is for the asker to check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NamedChild {
+    /// The one with the focus, by `accFocus`
+    /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1744 to 1756).
+    Focused,
+    /// The first one selected, by `accSelection`
+    /// (`nvda/source/NVDAObjects/IAccessible/hh.py` 31 to 43).
+    Selected,
+}
+
 /// One of NVDA's relations from an object to another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Relation {
     /// One of the five that have a simple form.
     Move(StepMove),
+    /// The child an MSAA object names; not there for an element, which is
+    /// not asked.
+    Names(NamedChild),
 }
 
 /// The relations from a start to one node, at most [`RawPath::MOST`]; with

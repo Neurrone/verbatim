@@ -5,6 +5,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Pid, Rect, Role, State, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
+use verbatim_windows_calls::object::ObjectId;
 
 use super::{WHOLE, WINDOW, facts, shown, states, text};
 use crate::platform::{Ancestor, CallError, Field, GoneBy, Value, WindowFacts};
@@ -330,6 +331,68 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
             Ok(Some(PropertyValue::MsaaAddress(ids))),
         ]
     );
+}
+
+/// Something inside an object has the focus when its `accFocus` names anything
+/// but nothing and itself, as NVDA's `accFocus in (None, 0)`
+/// (`NVDAObjects/IAccessible/adobeAcrobat.py` 266). A simple child holds
+/// nothing, and is not asked.
+#[test]
+fn something_inside_an_object_has_the_focus_as_the_object_says() {
+    let held = |held_child| HeldIds {
+        event: None,
+        held_child,
+    };
+    let inside = |answer: Result<Option<ObjectId>, CallError>| {
+        let mut script = scripted();
+        script
+            .world()
+            .object_ids(el("o"), held(0))
+            .object_focus(el("o"), answer);
+        msaa(&mut script, &[PropertyId::FocusInside])
+    };
+    let flag = |inside| [Ok(Some(PropertyValue::Flag(inside)))];
+    assert_eq!(inside(Ok(Some(el("field")))), flag(true));
+    assert_eq!(inside(Ok(Some(el("o")))), flag(false));
+    assert_eq!(inside(Ok(None)), flag(false));
+    let timed_out = AppFailure::TimedOut;
+    assert_eq!(inside(Err(CallError::Failed(timed_out))), [Err(timed_out)]);
+    let gone = CallError::Gone(GoneBy::Check);
+    let mut script = scripted();
+    script
+        .world()
+        .object_ids(el("o"), held(0))
+        .object_focus(el("o"), Err::<Option<ObjectId>, _>(gone));
+    let object = Object::Msaa(script.world().object_of(el("o")));
+    let set = ReadSet::<NodeRef>::of(&[PropertyId::FocusInside]);
+    let whole = read(&mut script, WINDOW, Source::Object(&object, &set));
+    assert!(matches!(whole, Err(CallError::Gone(_))), "{whole:?}");
+    let mut script = scripted();
+    script.world().object_ids(el("o"), held(3));
+    assert_eq!(msaa(&mut script, &[PropertyId::FocusInside]), flag(false));
+}
+
+/// An object's window has the keyboard focus when it is the focus window of the
+/// thread that owns it, whichever thread is in front, with no call to the
+/// object.
+#[test]
+fn a_window_is_focused_when_its_own_thread_says_it_is() {
+    let thread = facts("Button", false).thread;
+    for (focus, focused) in [
+        (Some(WINDOW), true),
+        (Some(WindowHandle::of::<512>()), false),
+        (None, false),
+    ] {
+        let mut script = scripted();
+        script
+            .world()
+            .window(WINDOW, Some(facts("Button", false)))
+            .thread_focus(thread, focus);
+        assert_eq!(
+            msaa(&mut script, &[PropertyId::WindowFocused]),
+            [Ok(Some(PropertyValue::Flag(focused)))]
+        );
+    }
 }
 
 /// NVDA's edit field in a combo box (`NVDAObjects/IAccessible/__init__.py`

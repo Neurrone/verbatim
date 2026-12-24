@@ -41,8 +41,8 @@ pub enum NavDir {
     LastChild,
 }
 
-/// What an object reached from another is (`accNavigate`, `accFocus` and
-/// each entry of `AccessibleChildren`).
+/// What an object reached from another is (`accNavigate`, `accFocus`,
+/// `accSelection` and each entry of `AccessibleChildren`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reached<O> {
@@ -209,6 +209,10 @@ api! {
         ChildCount => fn child_count(object: Ob) -> Result<P<i32>, P<i32>>, reads, counts Msaa;
         /// `get_accFocus`.
         Focus => fn focus(object: Ob) -> Result<Reach, P<i32>>, reads, counts Msaa;
+        /// `get_accSelection`: the one child selected, or the first of the
+        /// several an `IEnumVARIANT` holds, whose query and `Next` are two
+        /// calls more.
+        SelectedChild => fn selected_child(object: Ob) -> Result<Reach, P<i32>>, reads, counts Msaa;
         /// `accNavigate` in direction `navdir`.
         Navigate => fn navigate(object: Ob, navdir: P<NavDir>) -> Result<Reach, P<i32>>, reads, counts Msaa;
         /// `accSelect` with `SELFLAG_TAKEFOCUS`.

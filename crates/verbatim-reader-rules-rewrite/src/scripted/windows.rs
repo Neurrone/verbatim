@@ -3,7 +3,7 @@
 use serde::Serialize;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::window::ServingProcess;
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program};
 use verbatim_windows_calls::api::msaa::{IntegerMessage, MsaaCall};
 use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure, Shapes};
@@ -341,6 +341,25 @@ impl Script {
     pub(crate) fn foreground(&mut self, answer: Option<WindowHandle>) -> &mut Self {
         let fact = self.fact(format!("foreground(): {answer:?}"));
         self.put(fact, &Call::Windows(WindowsCall::Foreground {}), &answer);
+        self
+    }
+
+    /// The window with the keyboard focus on `thread`.
+    #[track_caller]
+    pub(crate) fn thread_focus(
+        &mut self,
+        thread: ThreadId,
+        answer: Option<WindowHandle>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("thread_focus({thread:?}): {answer:?}"));
+        let call = Call::Windows(WindowsCall::GuiThread {
+            thread: GuiThreadOf::Of(thread),
+        });
+        let windows = Some(ThreadWindows {
+            active: None,
+            focus: answer,
+        });
+        self.put(fact, &call, &windows);
         self
     }
 

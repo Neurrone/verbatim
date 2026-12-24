@@ -346,6 +346,21 @@ impl Script {
         self
     }
 
+    /// The first selected child of `object`, by its child id or as an object
+    /// of its own.
+    #[track_caller]
+    pub(crate) fn object_selection(
+        &mut self,
+        object: ObjectId,
+        answer: Answer<Reached<ObjectId>>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("object_selection({object:?}): {answer:?}"));
+        let answer = Self::result(By::Msaa, answer);
+        let call = Call::Msaa(MsaaCall::SelectedChild { object });
+        self.put(fact, &call, &answer);
+        self
+    }
+
     /// The object `object`'s `IAccessible` names at `child`.
     #[track_caller]
     pub(crate) fn object_child(

@@ -320,6 +320,11 @@ impl<P: Apis> Msaa<'_, P> {
             },
             MsaaRead::TreeViewChildCount => self.tree_children()?.map(PropertyValue::Count),
             MsaaRead::ClientChildCount => self.client_children()?.map(PropertyValue::Count),
+            MsaaRead::FocusInside => {
+                let whole = self.platform.object_ids(self.object)?.held_child == 0;
+                let inside = whole && self.platform.object_focus_inside(self.object)?;
+                Some(PropertyValue::Flag(inside))
+            }
             MsaaRead::Address => {
                 let ids = self.platform.object_ids(self.object)?;
                 Some(PropertyValue::MsaaAddress(ids))

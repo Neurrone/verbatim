@@ -18,6 +18,15 @@ use super::{Reached, read_value};
 /// The step to the node `moves` along from `start`, reading `set` of it.
 pub fn path(start: impl Into<Subject<NodeRef>>, moves: &[StepMove], set: &[PropertyId]) -> Op {
     let relations: Vec<Relation> = moves.iter().copied().map(Relation::Move).collect();
+    path_of(start, relations, set)
+}
+
+/// The step to the node `relations` along from `start`, reading `set` of it.
+pub fn path_of(
+    start: impl Into<Subject<NodeRef>>,
+    relations: Vec<Relation>,
+    set: &[PropertyId],
+) -> Op {
     let step = PathFrom::Raw {
         start: start.into(),
         path: RawPath::try_from(relations).expect("a path"),

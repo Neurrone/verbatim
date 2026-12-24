@@ -22,7 +22,8 @@ use windows::Win32::Foundation::{E_FAIL, E_NOINTERFACE, HWND};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IDispatch, IServiceProvider,
 };
-use windows::Win32::System::Variant::{VARIANT, VT_DISPATCH, VT_EMPTY, VT_I4};
+use windows::Win32::System::Ole::IEnumVARIANT;
+use windows::Win32::System::Variant::{VARIANT, VT_DISPATCH, VT_EMPTY, VT_I4, VT_UNKNOWN};
 use windows::Win32::UI::Accessibility::{
     AccessibleChildren, AccessibleObjectFromEvent, CLSID_AccPropServices, IAccIdentity,
     IAccPropServices, IAccessible, WindowFromAccessibleObject,
@@ -181,6 +182,31 @@ impl Accessible {
         // SAFETY: a live interface; the method takes no other arguments.
         let focus = unsafe { self.object.accFocus() }.called()?;
         Ok(related(&focus))
+    }
+
+    /// `accSelection`: the child selected, or the first of several, which
+    /// the object gives as an enumerator of them.
+    pub(crate) fn selection(&self) -> Call<Related> {
+        count(CallKind::Msaa);
+        // SAFETY: a live interface; the method takes no other arguments.
+        let selection = unsafe { self.object.accSelection() }.called()?;
+        let Some(several) = enumerator(&selection)? else {
+            return Ok(related(&selection));
+        };
+        let mut first = [VARIANT::default()];
+        let mut fetched = 0;
+        count(CallKind::Msaa);
+        // SAFETY: a live interface, and an array and a count that outlive the
+        // call.
+        unsafe { several.Next(&mut first, &raw mut fetched) }
+            .ok()
+            .called()?;
+        let [first] = &first;
+        Ok(if fetched == 0 {
+            Related::Nothing
+        } else {
+            related(first)
+        })
     }
 
     /// The object's `IAccessible2`, as NVDA's `normalizeIAccessible` asks
@@ -389,6 +415,16 @@ impl Accessible {
         self.focus()?.reached()
     }
 
+    /// `accSelection`: the first child of the object that is selected.
+    /// Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The error of the call, or of the reads of several children.
+    pub fn selection_reached(&self) -> Call<Reached> {
+        self.selection()?.reached()
+    }
+
     /// `accNavigate` in the MSAA direction `navdir` from this child id:
     /// what it names. Cross-process.
     ///
@@ -468,7 +504,7 @@ pub fn address_of(identity: &[u8]) -> Call<Option<(isize, i32, i32)>> {
 }
 
 /// What an MSAA method that names another object answered (`accNavigate`,
-/// `accFocus`, and each entry of `AccessibleChildren`).
+/// `accFocus`, `accSelection`, and each entry of `AccessibleChildren`).
 #[derive(Debug)]
 pub(crate) enum Related {
     /// Nothing (`VT_EMPTY`).
@@ -516,6 +552,23 @@ fn cast_remote<T: Interface>(object: &impl Interface) -> Call<Option<T>> {
         Ok(object) => Ok(Some(object)),
         Err(error) if error.code() == E_NOINTERFACE => Ok(None),
         Err(error) => Err(error).called(),
+    }
+}
+
+/// The enumerator an `accSelection` of several children filled `value` in with,
+/// `None` for any other answer.
+fn enumerator(value: &VARIANT) -> Call<Option<IEnumVARIANT>> {
+    if value.vt() != VT_UNKNOWN {
+        return Ok(None);
+    }
+    // SAFETY: every `VARIANT` holds the tagged form, as in `related`.
+    let tagged = unsafe { &value.Anonymous.Anonymous };
+    // SAFETY: the tag says the union holds `punkVal`, an interface pointer or
+    // null.
+    let several = unsafe { &tagged.Anonymous.punkVal };
+    match several.as_ref() {
+        Some(several) => cast_remote(several),
+        None => Ok(None),
     }
 }
 

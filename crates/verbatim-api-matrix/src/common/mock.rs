@@ -41,6 +41,14 @@ impl MockApp {
         Self::start_over(Api::Msaa, "native.json")
     }
 
+    /// The same over lists with children selected (`fixtures/chosen.json`):
+    /// mockapp's own, whose second child is; a Win32 list view, whose second
+    /// and third of three are and whose second has its focus; and a tree view,
+    /// whose second item is.
+    pub fn start_chosen() -> Self {
+        Self::start_over(Api::Msaa, "chosen.json")
+    }
+
     /// The same over controls with what the matrix's fixture leaves out
     /// (`fixtures/details.json`): in `Notes`'s place a list with a shortcut, a
     /// class, an automation id and a framework, in `Level`'s a tree item with a

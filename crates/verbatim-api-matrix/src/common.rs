@@ -53,7 +53,7 @@ pub use reader::{Api, Reader};
 pub use text_box::TextBox;
 pub use walks::{
     Nodes, Way, above, ancestors, ancestry, below, controller_for, element, path, path_name,
-    paused, walked,
+    path_of, paused, walked,
 };
 pub use worker::{Driver, OnWorker};
 

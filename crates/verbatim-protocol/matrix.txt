@@ -610,6 +610,24 @@ read Ia2UniqueId
   java: not applicable, IAccessible2's own
   office: not applicable, not an object model property
 
+read FocusInside
+  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
+  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
+  msaa: supported msaa::read_focus_inside
+  messages: not applicable, read by MSAA or from Windows, never by a window message
+  ia2: planned browse
+  java: planned java
+  office: not applicable, not an object model property
+
+read WindowFocused
+  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
+  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
+  msaa: supported msaa::read_window_focused
+  messages: not applicable, read by MSAA or from Windows, never by a window message
+  ia2: not applicable, read from the object's window, not through IAccessible2
+  java: not applicable, read from the object's window, not through the Java bridge
+  office: not applicable, not an object model property
+
 event MsaaFocus
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events

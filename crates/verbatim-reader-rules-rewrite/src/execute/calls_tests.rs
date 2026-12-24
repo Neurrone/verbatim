@@ -348,7 +348,11 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
             );
             asked += 1;
         }
-        if msaa(entry.id).is_some_and(MsaaRead::calls_the_object) {
+        // Fruit is a simple child, which is not asked what is inside it; an
+        // object that is asked and gone is in `values/tests/msaa_values.rs`.
+        if msaa(entry.id)
+            .is_some_and(|read| read.calls_the_object() && read != MsaaRead::FocusInside)
+        {
             place(reader.script(), IN_TREE, true);
             // A name or a value reads the role first, judged beside it.
             if matches!(msaa(entry.id), Some(MsaaRead::Name | MsaaRead::Value)) {
@@ -388,7 +392,12 @@ fn first_field(read: Option<MsaaRead>) -> Field {
         ) => Field::Role,
         Some(MsaaRead::State) => Field::State,
         other @ (None
-        | Some(MsaaRead::OfWindow(_) | MsaaRead::TreeViewChildCount | MsaaRead::Address)) => {
+        | Some(
+            MsaaRead::OfWindow(_)
+            | MsaaRead::TreeViewChildCount
+            | MsaaRead::Address
+            | MsaaRead::FocusInside,
+        )) => {
             panic!("{other:?} calls no field")
         }
     }

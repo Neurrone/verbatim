@@ -120,9 +120,14 @@ fn always(set: &[PropertyId]) -> NodeReads<NodeRef> {
 
 /// The node one relation from `start`, `set` read of it.
 fn moved(start: Subject<NodeRef>, step: StepMove, set: &[PropertyId]) -> Op {
+    along(start, Relation::Move(step), set)
+}
+
+/// The node `relation` from `start`, `set` read of it.
+fn along(start: Subject<NodeRef>, relation: Relation, set: &[PropertyId]) -> Op {
     Op::PathFrom(BatchStep::boxed(PathFrom::Raw {
         start,
-        path: RawPath::of([Relation::Move(step)]),
+        path: RawPath::of([relation]),
         reads: always(set),
     }))
 }

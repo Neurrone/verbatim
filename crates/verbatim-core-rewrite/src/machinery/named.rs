@@ -127,6 +127,8 @@ impl Named {
             | PropertyId::FrameworkId
             | PropertyId::Ia2Attributes
             | PropertyId::Ia2UniqueId
+            | PropertyId::FocusInside
+            | PropertyId::WindowFocused
             | PropertyId::ProviderDescription
             | PropertyId::ControlType
             | PropertyId::RowSpan

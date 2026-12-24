@@ -19,6 +19,7 @@ use verbatim_protocol::peer::{
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{UiaCacheApi, Witnessed};
 
+use crate::answers::windows::thread_focus;
 use crate::api_reads::{self, MsaaRead, UiaConversion, UiaRead, WindowRead, msaa_read, uia_read};
 use crate::platform::{
     Access, Ancestor, Call, CallError, CallErrorExt as _, GoneBy, PlainFacts, Platform, Read,
@@ -364,6 +365,8 @@ pub fn read_plain<P: Apis>(
             | PropertyId::SystemMenu
             | PropertyId::UiaProvider
             | PropertyId::ClientChildCount
+            | PropertyId::FocusInside
+            | PropertyId::WindowFocused
             | PropertyId::FrameworkId
             | PropertyId::Ia2Attributes
             | PropertyId::Ia2UniqueId
@@ -613,6 +616,7 @@ impl WindowSet {
                 | MsaaRead::KeyboardShortcut
                 | MsaaRead::ListShortcut
                 | MsaaRead::ClientChildCount
+                | MsaaRead::FocusInside
                 | MsaaRead::Location
                 | MsaaRead::TreeViewChildCount
                 | MsaaRead::Place(_) => None,
@@ -776,6 +780,14 @@ fn read_window<P: Apis>(
         )),
         WindowRead::ControlId => Some(PropertyValue::Integer(facts(platform, window)?.control_id)),
         WindowRead::ParentClass => parent_class(platform, window)?.map(PropertyValue::Text),
+        // Asked of the window's own thread, where NVDA asks the one in front:
+        // Core refuses a focus that is not in front anyway.
+        WindowRead::Focused => {
+            let thread = facts(platform, window)?.thread;
+            let focus = thread_focus(platform.api(), Some(thread))
+                .map_err(|miss| CallError::Missed(miss.into()))?;
+            Some(PropertyValue::Flag(focus == Some(window)))
+        }
         // A window gone has no probe, and fails the read.
         WindowRead::Provider => Some(PropertyValue::Probe(crate::node::probe(platform, window)?)),
     })

@@ -5,7 +5,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::objects::objid;
 use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::ServedBy;
-use verbatim_protocol::peer::walk::{StepMove, UpBy};
+use verbatim_protocol::peer::walk::{NamedChild, StepMove, UpBy};
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
 
@@ -147,6 +147,43 @@ impl<P: Apis> Finder<'_, P> {
         {
             return Ok(None);
         }
+        self.crossed(node, (reached, window), crossing, cache)
+    }
+
+    /// The child `node`'s object names as `which`, in the API of its window:
+    /// `None` when it names none or itself, for a simple child, which has none,
+    /// and for an element, which is not asked.
+    pub(crate) fn named(
+        &mut self,
+        node: &Node<P>,
+        which: NamedChild,
+        crossing: &mut Crossing<'_>,
+        cache: &[UiaPropertyId],
+    ) -> Call<Option<Node<P>>> {
+        let object = match node.object() {
+            Object::Uia(_) => return Ok(None),
+            Object::Msaa(object) => object,
+        };
+        if self.platform.object_ids(object)?.held_child != 0 {
+            return Ok(None);
+        }
+        let Some(child) = self.platform.object_named_child(object, which)? else {
+            return Ok(None);
+        };
+        let window = self.platform.object_window(&child)?;
+        self.crossed(node, (child, window), crossing, cache)
+    }
+
+    /// `reached`, an object in `window` that a relation of `node`'s object
+    /// gave, in the API of that window (`NVDAObjects/window/__init__.py` 319
+    /// to 330).
+    fn crossed(
+        &mut self,
+        node: &Node<P>,
+        (reached, window): (MsaaObject<P>, WindowHandle),
+        crossing: &mut Crossing<'_>,
+        cache: &[UiaPropertyId],
+    ) -> Call<Option<Node<P>>> {
         if window == node.window.handle {
             return self.node_in(Object::Msaa(reached), window).map(Some);
         }

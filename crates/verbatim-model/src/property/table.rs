@@ -266,6 +266,22 @@ pub(super) const CLIENT_CHILD_COUNT: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const FOCUS_INSIDE: PropertyEntry = PropertyEntry {
+    id: PropertyId::FocusInside,
+    name: "focus inside",
+    kind: ValueKind::Flag,
+    apis: PropertyApis::MSAA,
+    detail: None,
+};
+
+pub(super) const WINDOW_FOCUSED: PropertyEntry = PropertyEntry {
+    id: PropertyId::WindowFocused,
+    name: "window focused",
+    kind: ValueKind::Flag,
+    apis: PropertyApis::MSAA,
+    detail: None,
+};
+
 pub(super) const LIST_SHORTCUT: PropertyEntry = PropertyEntry {
     id: PropertyId::ListShortcut,
     name: "list shortcut",
@@ -391,4 +407,6 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     PARENT_WINDOW_CLASS,
     IA2_ATTRIBUTES,
     IA2_UNIQUE_ID,
+    FOCUS_INSIDE,
+    WINDOW_FOCUSED,
 ];

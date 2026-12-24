@@ -27,12 +27,12 @@ pub use crate::objects::RuntimeId;
 pub use table::PROPERTIES;
 use table::{
     AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT, COLUMN_SPAN, COMBO_BOX_LIST,
-    CONTROL_TYPE, DESCRIPTION, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN,
+    CONTROL_TYPE, DESCRIPTION, FOCUS_INSIDE, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN,
     HAS_VALUE_PATTERN, IA2_ATTRIBUTES, IA2_UNIQUE_ID, IS_CONTENT, KEYBOARD_SHORTCUT, LEVEL,
     LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, PARENT_AUTOMATION_ID, PARENT_WINDOW_CLASS,
     POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID,
     SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE,
-    VALUE_FROM_SELECTION, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_SHOWN,
+    VALUE_FROM_SELECTION, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
 };
 pub use value::{
     Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
@@ -176,6 +176,17 @@ pub enum PropertyId {
     /// An `IAccessible2` object's number in its window, NVDA's `IA2UniqueID`
     /// (825).
     Ia2UniqueId,
+    /// Whether an MSAA object says that something inside it has the keyboard
+    /// focus (`accFocus`), and not only itself: what NVDA's Acrobat support
+    /// asks of a document (`nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py`
+    /// 259 to 270).
+    FocusInside,
+    /// Whether an MSAA object's window has the keyboard focus of the thread
+    /// that owns it, another program in front or not: what NVDA asks of
+    /// Office's dialogs
+    /// (`nvda/source/NVDAObjects/IAccessible/msOffice.py` 20 to 25), read from
+    /// Windows with no call into the application.
+    WindowFocused,
 }
 
 impl PropertyId {
@@ -226,6 +237,8 @@ impl PropertyId {
             Self::ParentWindowClass => &PARENT_WINDOW_CLASS,
             Self::Ia2Attributes => &IA2_ATTRIBUTES,
             Self::Ia2UniqueId => &IA2_UNIQUE_ID,
+            Self::FocusInside => &FOCUS_INSIDE,
+            Self::WindowFocused => &WINDOW_FOCUSED,
         }
     }
 

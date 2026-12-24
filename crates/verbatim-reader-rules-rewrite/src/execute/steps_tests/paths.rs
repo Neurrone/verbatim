@@ -1,7 +1,7 @@
 //! What a path from a node answers: each of NVDA's relations, in each API.
 
 use super::super::calls_tests::{DESKTOP, NOTEPAD, Reader, facts, place};
-use super::{always, at, moved, read_of};
+use super::{along, always, at, moved, read_of};
 use crate::platform::{Ancestor, Condition, Step};
 use crate::platform::{CallError, GoneBy, Stepped, Value};
 use crate::scripted::{Script, el};
@@ -14,12 +14,12 @@ use verbatim_protocol::peer::batch::{
     BatchStep, Done, Op, ReadSet, Redirect, StepOutcome, Subject,
 };
 use verbatim_protocol::peer::walk::{
-    NodeReads, PathFrom, RawPath, Relation, StepMove, UiaControllerFor,
+    NamedChild, NodeReads, PathFrom, RawPath, Relation, StepMove, UiaControllerFor,
 };
 use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderPathAnswer};
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef};
 use verbatim_protocol::peer::{NodeRef, UiaNode};
-use verbatim_windows_calls::api::msaa::NavDir;
+use verbatim_windows_calls::api::msaa::{NavDir, Reached};
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
@@ -84,7 +84,12 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
 /// The relation `relation` of the list item at child `child` of window
 /// 52's client, its object `item`, scripted by `steps` after the subject's
 /// own read: the child id of the object it reached.
-fn msaa_related(child: i32, relation: StepMove, steps: impl FnOnce(&mut Script)) -> Option<i32> {
+fn msaa_related(child: i32, step: StepMove, steps: impl FnOnce(&mut Script)) -> Option<i32> {
+    msaa_reached(child, Relation::Move(step), steps)
+}
+
+/// [`msaa_related`] along any relation.
+fn msaa_reached(child: i32, relation: Relation, steps: impl FnOnce(&mut Script)) -> Option<i32> {
     let list = MsaaIds {
         window: WindowHandle::of::<52>(),
         object: -4,
@@ -108,7 +113,7 @@ fn msaa_related(child: i32, relation: StepMove, steps: impl FnOnce(&mut Script))
     );
     steps(script);
     let item = Subject::<MsaaNodeRef>::event(list, Redirect::No).into();
-    let related = moved(item, relation, &[PropertyId::MsaaAddress]);
+    let related = along(item, relation, &[PropertyId::MsaaAddress]);
     let outcomes = reader.ask(vec![related]);
     assert!(
         reader.worker.platform.world().done(),
@@ -293,6 +298,49 @@ fn an_msaa_relation_to_an_object_is_read_in_its_window() {
         );
     });
     assert_eq!(no_last, None);
+}
+
+/// The child an object names as focused or as selected is reached as the object
+/// names it, by its child id or as an object of its own: itself or nothing is
+/// no child, a simple child is not asked, and a call that fails gives none, as
+/// HTML Help's index fails its focus and answers its selection
+/// (`nvda/source/NVDAObjects/IAccessible/hh.py` 31 to 43).
+#[test]
+fn a_child_an_object_names_is_reached_as_it_names_it() {
+    const LIST: WindowHandle = WindowHandle::of::<52>();
+    let held = |held_child| HeldIds {
+        event: None,
+        held_child,
+    };
+    let focused = |answer: Result<Option<ObjectId>, CallError>| {
+        msaa_reached(0, Relation::Names(NamedChild::Focused), |script| {
+            let named = matches!(answer, Ok(Some(named)) if named != el("item"));
+            script.object_ids(el("item"), held(0));
+            script.object_focus(el("item"), answer);
+            if named {
+                script.object_window(el("row"), Ok::<_, CallError>(LIST));
+                place(script, (LIST, "SysListView32", NOTEPAD), false);
+                script.object_ids(el("row"), held(0));
+            }
+        })
+    };
+    assert_eq!(focused(Ok(Some(el("row")))), Some(0));
+    assert_eq!(focused(Ok(Some(el("item")))), None);
+    assert_eq!(focused(Ok(None)), None);
+    let failed = CallError::Failed(AppFailure::Unreadable);
+    assert_eq!(focused(Err(failed)), None);
+    let selected = |answer| {
+        msaa_reached(0, Relation::Names(NamedChild::Selected), |script| {
+            script.object_ids(el("item"), held(0));
+            script.object_selection(el("item"), Ok::<_, CallError>(answer));
+        })
+    };
+    assert_eq!(selected(Reached::Nothing), None);
+    assert_eq!(selected(Reached::Child(0)), None);
+    let simple = msaa_reached(4, Relation::Names(NamedChild::Selected), |script| {
+        script.object_ids(el("item"), held(4));
+    });
+    assert_eq!(simple, None);
 }
 
 /// Scripts Notepad's pane, window 34's element, `first` of the answer to

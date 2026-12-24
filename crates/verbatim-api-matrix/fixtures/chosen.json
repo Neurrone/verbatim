@@ -1,0 +1,36 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    {
+      "id": "choices",
+      "role": "list",
+      "name": "Choices",
+      "children": [
+        { "id": "one", "role": "list_item", "name": "One" },
+        { "id": "two", "role": "list_item", "name": "Two", "states": ["selected"] }
+      ]
+    },
+    {
+      "id": "files",
+      "role": "list",
+      "native": "list_view",
+      "columns": [["Name", 120]],
+      "children": [
+        { "id": "readme", "role": "list_item", "name": "readme.txt" },
+        { "id": "notes", "role": "list_item", "name": "notes.md", "states": ["selected", "focused"] },
+        { "id": "todo", "role": "list_item", "name": "todo.txt", "states": ["selected"] }
+      ]
+    },
+    {
+      "id": "tree",
+      "role": "tree",
+      "native": "tree_view",
+      "children": [
+        { "id": "hardware", "role": "tree_item", "name": "Hardware" },
+        { "id": "software", "role": "tree_item", "name": "Software", "states": ["selected"] }
+      ]
+    }
+  ]
+}

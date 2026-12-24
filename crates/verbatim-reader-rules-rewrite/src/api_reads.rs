@@ -223,6 +223,9 @@ pub enum MsaaRead {
     /// `accChildCount` of a generic client, its role read first; absent for
     /// any other object.
     ClientChildCount,
+    /// Whether `accFocus` names something but the object itself; false for a
+    /// simple child, which holds nothing, with no call.
+    FocusInside,
     /// `accLocation`.
     Location,
     /// A fact of the window the object is in, read from the window alone,
@@ -270,6 +273,9 @@ pub enum WindowRead {
     ControlId,
     /// The class name of the window's parent, absent for one with none.
     ParentClass,
+    /// Whether the window has the keyboard focus of the thread that owns it, by
+    /// `GetGUIThreadInfo`.
+    Focused,
 }
 
 impl MsaaRead {
@@ -289,7 +295,10 @@ impl MsaaRead {
             Self::Location => ValueKind::Rect,
             Self::OfWindow(WindowRead::Handle) => ValueKind::Window,
             Self::OfWindow(WindowRead::Process) => ValueKind::Process,
-            Self::OfWindow(WindowRead::Shown | WindowRead::SystemMenu) => ValueKind::Flag,
+            Self::FocusInside
+            | Self::OfWindow(WindowRead::Shown | WindowRead::SystemMenu | WindowRead::Focused) => {
+                ValueKind::Flag
+            }
             Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
             Self::TreeViewChildCount | Self::ClientChildCount | Self::Place(_) => ValueKind::Count,
             Self::Address => ValueKind::MsaaAddress,
@@ -311,7 +320,9 @@ impl MsaaRead {
                     | WindowRead::Shown
                     | WindowRead::SystemMenu
                     | WindowRead::ControlId
+                    | WindowRead::Focused
             ) | Self::Address
+                | Self::FocusInside
         )
     }
 
@@ -494,6 +505,8 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         | PropertyId::SystemMenu
         | PropertyId::UiaProvider
         | PropertyId::ClientChildCount
+        | PropertyId::FocusInside
+        | PropertyId::WindowFocused
         | PropertyId::Ia2Attributes
         | PropertyId::Ia2UniqueId => return None,
     })
@@ -523,6 +536,8 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         PropertyId::SystemMenu => MsaaRead::OfWindow(WindowRead::SystemMenu),
         PropertyId::UiaProvider => MsaaRead::OfWindow(WindowRead::Provider),
         PropertyId::ClientChildCount => MsaaRead::ClientChildCount,
+        PropertyId::FocusInside => MsaaRead::FocusInside,
+        PropertyId::WindowFocused => MsaaRead::OfWindow(WindowRead::Focused),
         PropertyId::ListShortcut => MsaaRead::ListShortcut,
         PropertyId::WindowControlId => MsaaRead::OfWindow(WindowRead::ControlId),
         PropertyId::ParentWindowClass => MsaaRead::OfWindow(WindowRead::ParentClass),
@@ -591,6 +606,8 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::UiaProvider
         | PropertyId::ListShortcut
         | PropertyId::ClientChildCount
+        | PropertyId::FocusInside
+        | PropertyId::WindowFocused
         | PropertyId::FrameworkId
         | PropertyId::ProviderDescription
         | PropertyId::ControlType

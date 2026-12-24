@@ -171,6 +171,18 @@ impl MsaaApi for Live {
         code(object.0.focus_reached().map(|reached| reached.map(Object)))
     }
 
+    fn selected_child(
+        &mut self,
+        object: &Object,
+    ) -> Result<Result<Reached<Object>, i32>, Infallible> {
+        code(
+            object
+                .0
+                .selection_reached()
+                .map(|reached| reached.map(Object)),
+        )
+    }
+
     fn navigate(
         &mut self,
         object: &Object,
