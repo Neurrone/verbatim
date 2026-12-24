@@ -29,8 +29,10 @@ cross-process requires an IA2 proxy/stub DLL in both processes*
 which covers 18 of the 20 interfaces NVDA's copy defines. It lacks
 `IAccessibleTextSelectionContainer`, which sets the browser's own selection
 (NVDA's native selection mode), and `IAccessible2_3`. It has no
-`ISimpleDOM`, a separate family used for maths. A live read through it is
-not yet tested here. NVDA registers its own copy in each browser it injects
+`ISimpleDOM`, a separate family used for maths. Role, states, attributes,
+group position and unique id read through it from outside the process, in
+Chrome 159 and Firefox 162, at the cost of the same MSAA call
+(`crates/verbatim-ia2/examples/read_ia2.rs`). NVDA registers its own copy in each browser it injects
 into ([Process injection](https://github.com/Neurrone/verbatim/blob/main/docs/nvda/process-injection.md)).
 
 ## What it adds
@@ -93,6 +95,14 @@ fits in the event; the client queries after the fact.
   text interfaces multiply the number of calls per node, which is why bulk
   document reading over raw IA2 is impractical cross-process and clients
   build in-process document buffers instead ([Virtual buffers](https://github.com/Neurrone/verbatim/blob/main/docs/nvda/virtual-buffers.md)).
+- A browser builds a page's objects only for a client. Firefox had them at
+  the first walk from its window. Chrome's window at first showed only the
+  browser's own controls; reading `states` through `IAccessible2` on those
+  turned the page's objects on, and they were there half a second later.
+  Asking only for the interface did not. NVDA has no step for this: it
+  reads `role` and `states` of each object it meets
+  (`source/NVDAObjects/IAccessible/__init__.py`, `_get_role` and
+  `_get_IA2States`).
 - Because attributes and roles are stringly-typed and browser-defined,
   clients accumulate per-toolkit interpretation code; two browsers can
   express the same HTML differently and both be conformant.

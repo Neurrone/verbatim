@@ -27,11 +27,12 @@ use windows::Win32::UI::Accessibility::{
     AccessibleChildren, AccessibleObjectFromEvent, CLSID_AccPropServices, IAccIdentity,
     IAccPropServices, IAccessible, WindowFromAccessibleObject,
 };
-use windows::core::{GUID, IUnknown, Interface};
+use windows::core::{IUnknown, Interface};
 
 use verbatim_model::{CallKind, Rect};
 
 use crate::com::{CHILDID_SELF, Called as _, child_variant};
+use crate::ia2::{IID_IACCESSIBLE2, Ia2};
 use verbatim_win32::calls::count;
 use verbatim_win32::window::handle_value;
 use verbatim_windows_calls::failure::{Api, Call, failure};
@@ -39,21 +40,6 @@ use verbatim_windows_calls::failure::{Api, Call, failure};
 /// The most children [`Accessible::children`] asks for in one call, far
 /// more than any real container presents at once.
 pub(crate) const MAX_CHILDREN: usize = 10_000;
-
-/// `IID_IAccessible2` (`nvda/include/ia2/api/Accessible2.idl` 383).
-const IID_IACCESSIBLE2: GUID = GUID::from_u128(0xE89F_726E_C4F4_4C19_BB19_B647_D7FA_8478);
-
-/// An object's `IAccessible2`, which only [`Accessible::ia2`] gives. It is
-/// held as the `IUnknown` the service handed over for `IAccessible2`'s
-/// interface id: no `IAccessible2` call is ported yet, so its methods are
-/// not bound, and the object is held only so that it lives as long as the
-/// reader's object, as NVDA holds it.
-#[derive(Clone, Debug)]
-pub struct Ia2 {
-    /// The interface, an `IAccessible2` pointer.
-    #[expect(dead_code, reason = "no IAccessible2 call is ported yet")]
-    object: IUnknown,
-}
 
 /// An `IAccessible` and the child id it is read at: `CHILDID_SELF` for the
 /// object itself, or a simple child addressed by id on it.
@@ -235,7 +221,7 @@ impl Accessible {
         // SAFETY: a non-null `IAccessible2` the service handed over, an
         // `IUnknown` like every interface, whose one reference this takes.
         let object = unsafe { IUnknown::from_raw(answer) };
-        Ok(Some(Ia2 { object }))
+        Ok(Some(Ia2::new(object)))
     }
 
     /// Whether the object has an `IAccIdentity` interface: the
