@@ -13,12 +13,16 @@ target\debug\mockapp.exe --fixture crates\verbatim-api-matrix\fixtures\focus.jso
 
 - `set-name <id> [<text>]` renames a node, or clears its name with no text, raising the backend's name change.
 - `caret <id> <start> [<end> [end]]` selects a text node's text from `start` to `end`, UTF-16 offsets, raising no event, and is refused for a node without text, a start after the end or an end past the text's; with `end`, `TextPattern2`'s caret is the selection's end (UIA only). On MSAA the node must be the one the edit control holds, and the offsets are the control's own, each line break two.
+- `select <id> <start> [<end> [end]]` does what `caret` does, then raises UI Automation's text selection change, on UIA only.
+- `focus <id>` moves the focus to a node and raises the backend's focus change: UI Automation's, or `EVENT_OBJECT_FOCUS` naming the node.
+- `focus-edit` gives the edit control the keyboard focus, so that it has a caret, on MSAA only.
 - `disconnect <id>` makes a node gone where it stands: its parent still lists it, but every call on it fails, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED` on MSAA.
 - `loop <id> <to>` makes a node give another, or itself, as its last child too, so that the tree loops.
 - `client-identity` makes the root answer as Windows' own client object does: `IAccIdentity` with the window's `OBJID_CLIENT` address, and the window object as its parent (MSAA only).
 - `answer-property <property id> <fail|empty|usual>` makes every UIA `GetPropertyValue` for that property fail, answer empty, or answer as usual again; `answer-acc-role <fail|empty|usual>` does the same for MSAA's role.
 - `slow <ms>` answers every provider call that much later from now on; `slow 0` answers at once again.
 - `edit-text <JSON string>` replaces the MSAA edit control's text with the string exactly, by `WM_SETTEXT`, raising no event; a JSON string, so a line break is an escape and a bare line feed stays one.
+- `hang` has the window's thread handle no message until `release`, as a hung application's does; started with `--no-ghosting`, mockapp has asked Windows to put no ghost window in its window's place meanwhile.
 - `hold` holds the next provider call, or the next message a client sends the edit control, whichever comes first: mockapp prints `held <method>`, or `held <message>` such as `held EM_GETSEL`, as it begins, and it waits until `release`, which the reading thread applies, since the window thread is the one held.
 - `await-advised <event id> <count>` answers `applied` once the UIA event has that many live registrations (with `--count-registrations`), or `rejected:` after ten seconds.
 - `thread-window` makes a hidden top-level window on a UI thread of its own and answers `thread-window <hwnd>`; `close-thread-window <hwnd>` closes it.

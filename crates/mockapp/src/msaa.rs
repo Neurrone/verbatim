@@ -17,7 +17,7 @@ mod handler;
 use verbatim_model::{Role, State, StateSet};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{IAccessible, NotifyWinEvent};
-use windows::Win32::UI::WindowsAndMessaging::EVENT_OBJECT_NAMECHANGE;
+use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_FOCUS, EVENT_OBJECT_NAMECHANGE};
 
 use crate::stdin::TreeCommand;
 use crate::tree::SharedTree;
@@ -115,6 +115,16 @@ pub(crate) fn apply_command(
             notify(hwnd, EVENT_OBJECT_NAMECHANGE, index);
         }
         TreeCommand::ClientIdentity => give_client_identity(tree, hwnd),
+        TreeCommand::Focus(id) => {
+            let index = tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .focus(&id)?;
+            notify(hwnd, EVENT_OBJECT_FOCUS, index);
+        }
+        TreeCommand::Select(..) => {
+            return Err("select is not supported on the msaa backend".into());
+        }
         TreeCommand::Caret(_, _, _, true) => {
             return Err("a caret at the selection's end is UIA's TextPattern2 only".into());
         }

@@ -13,7 +13,7 @@ use super::{HOST_CLASS, WAIT, turn};
 /// A mockapp over the matrix's fixture (`fixtures/focus.json`), its window
 /// hidden: ended when dropped, so a failed test leaves no window behind.
 pub struct MockApp {
-    _child: Running,
+    child: Running,
     stdin: ChildStdin,
     lines: mpsc::Receiver<String>,
     window: WindowHandle,
@@ -67,7 +67,7 @@ impl MockApp {
     /// its place, and "Close" below it. The window is shown, since a search
     /// for a group box passes over one that is not visible.
     pub fn start_group_box() -> Self {
-        Self::start_as(Api::Msaa, "group_box.json", true)
+        Self::start_as(Api::Msaa, "group_box.json", &["--show"])
     }
 
     /// The same over an edit control of Common Controls version 6
@@ -77,11 +77,23 @@ impl MockApp {
         Self::start_over(Api::Msaa, "edit_version_6.json")
     }
 
-    fn start_over(api: Api, fixture: &str) -> Self {
-        Self::start_as(api, fixture, false)
+    /// The matrix's fixture, its window shown, for what only the window in
+    /// front tells.
+    pub fn start_shown(api: Api) -> Self {
+        Self::start_as(api, "focus.json", &["--show"])
     }
 
-    fn start_as(api: Api, fixture: &str, shown: bool) -> Self {
+    /// The matrix's fixture through MSAA, its window shown, in a process that
+    /// has asked Windows for no ghost window while it is hung.
+    pub fn start_without_ghosting() -> Self {
+        Self::start_as(Api::Msaa, "focus.json", &["--show", "--no-ghosting"])
+    }
+
+    fn start_over(api: Api, fixture: &str) -> Self {
+        Self::start_as(api, fixture, &[])
+    }
+
+    fn start_as(api: Api, fixture: &str, flags: &[&str]) -> Self {
         let turn = turn();
         let exe = mockapp_exe();
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -97,7 +109,7 @@ impl MockApp {
             })
             .arg("--title")
             .arg("Matrix Window")
-            .args(shown.then_some("--show"))
+            .args(flags)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -126,7 +138,7 @@ impl MockApp {
             panic!("mockapp has the host windows {hosts:?} among {windows:?}, not one");
         };
         let mut app = Self {
-            _child: child,
+            child,
             stdin,
             lines: read,
             window: WindowHandle::new(*window).expect("a window"),
@@ -144,6 +156,11 @@ impl MockApp {
     /// Its window.
     pub const fn window(&self) -> WindowHandle {
         self.window
+    }
+
+    /// Its process.
+    pub fn process(&self) -> u32 {
+        self.child.0.id()
     }
 
     /// The child window of the class `class` in its window, among its
@@ -173,6 +190,11 @@ impl MockApp {
     pub fn apply(&mut self, command: &str) {
         self.write(command);
         self.expect("applied");
+    }
+
+    /// Has its window's thread handle no message until [`Self::release`].
+    pub fn hang(&mut self) {
+        self.apply("hang");
     }
 
     /// Holds the next provider call made to mockapp until [`Self::release`].

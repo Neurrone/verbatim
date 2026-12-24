@@ -3,7 +3,9 @@
 //! product's worker on a thread of its own for a test that abandons it
 //! while its call is held.
 
+mod listener;
 mod mock;
+mod own_window;
 mod reached;
 mod reader;
 mod text_box;
@@ -43,7 +45,9 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_win32::threads::{MayBlock, Mta};
 
+pub use listener::Listener;
 pub use mock::MockApp;
+pub use own_window::{KeyMoved, OwnWindow, bring_to_front};
 pub use reached::{Child, Reached};
 pub use reader::{Api, Reader};
 pub use text_box::TextBox;
@@ -156,7 +160,15 @@ pub fn answer_alone(op: Op) -> StepOutcome {
 pub fn on_platform<T: Send + 'static>(
     calls: impl FnOnce(&mut WinPlatform) -> T + Send + 'static,
 ) -> T {
-    let thread = MayBlock::spawn("verbatim-matrix-platform", move |_| {
+    on_blocking_platform(|platform, _| calls(platform))
+}
+
+/// The same, given the proof that its thread may block, by which `calls`
+/// opens the element of an event.
+pub fn on_blocking_platform<T: Send + 'static>(
+    calls: impl FnOnce(&mut WinPlatform, &MayBlock) -> T + Send + 'static,
+) -> T {
+    let thread = MayBlock::spawn("verbatim-matrix-platform", move |may_block| {
         let mta = Mta::join().expect("the thread joins the apartment");
         let (lease, leased) = Lease::new();
         let mut platform = worker(
@@ -166,7 +178,7 @@ pub fn on_platform<T: Send + 'static>(
             verbatim_recording::recorder::unrecorded(),
         )
         .expect("a platform");
-        let answer = calls(&mut platform);
+        let answer = calls(&mut platform, may_block);
         end(platform).leave();
         drop(lease);
         answer
@@ -602,12 +614,17 @@ pub fn node_of(
 /// The job that finds what a follow of `node`, an element, for the base
 /// group's events registers on.
 pub fn follow(node: &ReaderNodeRef) -> Job {
+    follow_as(node, FOLLOW)
+}
+
+/// The same, for the follow of the number `number`.
+pub fn follow_as(node: &ReaderNodeRef, number: u64) -> Job {
     let ReaderNodeRef::Uia(element) = node else {
         panic!("a follow names an element, not {node:?}");
     };
     let follow = Follow::fixture(element, FollowGroup::Base);
     Job::Own(OutpostJob::Open(Opening::new(
-        request(FOLLOW),
+        request(number),
         follow,
         verbatim_protocol::peer::fixtures::TRACE,
     )))

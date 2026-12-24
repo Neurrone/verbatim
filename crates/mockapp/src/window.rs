@@ -25,7 +25,7 @@ use windows::Win32::UI::Accessibility::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
     GetMessageW, GetWindowLongPtrW, HMENU, MSG, OBJID_CLIENT, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SW_SHOW, SetWindowLongPtrW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
+    RegisterClassExW, SW_SHOWNA, SetWindowLongPtrW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE,
     WM_APP, WM_DESTROY, WM_GETOBJECT, WNDCLASSEXW, WS_CHILD, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{PCWSTR, w};
@@ -158,8 +158,12 @@ pub(crate) fn run(
     }
     if show {
         // SAFETY: `hwnd` is the window just created on this thread. The
-        // return value is only whether it was visible before.
-        let _ = unsafe { ShowWindow(hwnd, SW_SHOW) };
+        // return value is only whether it was visible before. The window is
+        // not made this thread's active one: where Windows refuses the
+        // foreground to the process that starts, a window active behind the
+        // others comes to the front later with no foreground event and no
+        // focus event, `winver`'s too (Claude, 2026-12-24).
+        let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
     }
 
     println!("ready");
@@ -374,6 +378,13 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
             hits::hold_next();
             Ok(())
         }
+        Command::Hang => {
+            hits::hang();
+            return true;
+        }
+        Command::FocusEdit => crate::edit::find(hwnd)
+            .ok_or_else(|| "the window hosts no edit control".to_owned())
+            .and_then(crate::edit::focus),
         Command::ThreadWindow => {
             match thread_window() {
                 Ok(window) => acknowledge(&format!("thread-window {window}")),

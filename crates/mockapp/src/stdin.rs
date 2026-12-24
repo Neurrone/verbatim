@@ -1,11 +1,12 @@
 //! Stdin command parsing and the reader thread.
 //!
 //! Commands are one per line: `set-name <id> <text>`,
-//! `caret <id> <start> [<end> [end]]`, `disconnect <id>`,
+//! `caret <id> <start> [<end> [end]]`, `select <id> <start> [<end> [end]]`,
+//! `focus <id>`, `focus-edit`, `disconnect <id>`,
 //! `client-identity`, `slow <ms>`,
 //! `answer-property <property id> <fail|empty|usual>`,
 //! `answer-acc-role <fail|empty|usual>`, `thread-window`,
-//! `close-thread-window <hwnd>`, `edit-text <JSON string>`, `hold`, `release`,
+//! `close-thread-window <hwnd>`, `edit-text <JSON string>`, `hold`, `release`, `hang`,
 //! `await-advised <event id> <count>`, and `quit`.
 //! Parsing runs on a dedicated thread (reading stdin blocks, and the window
 //! thread must keep pumping its message loop); the commands the window
@@ -13,7 +14,7 @@
 //! posted message. The window thread acknowledges each command on stdout
 //! once it has taken effect: `applied`, or `rejected: <reason>`; `quit` not
 //! at all. `release` is applied and acknowledged by the reading thread
-//! itself, since the window thread is the one a `hold` holds; so is
+//! itself, since the window thread is the one a `hold` or a `hang` holds; so is
 //! `await-advised`, since the window thread is the one whose calls it waits
 //! for.
 
@@ -37,7 +38,7 @@ pub(crate) enum PropertyAnswer {
 pub(crate) enum Line {
     /// A command the window thread applies.
     Window(Command),
-    /// `release`: lets the call `hold` held go on. Applied and
+    /// `release`: lets the call `hold` held go on, or ends a `hang`. Applied and
     /// acknowledged on the stdin thread, since the window thread is the
     /// one held.
     Release,
@@ -92,6 +93,14 @@ pub(crate) enum Command {
     /// a call is in progress and decides when it finishes. Applied on the
     /// window thread, so the calls before it are not held.
     Hold,
+    /// `focus-edit`: gives the edit control the keyboard focus (`SetFocus`),
+    /// as an application does when its window opens, so that the control
+    /// makes its caret; Windows and the control raise what they raise.
+    /// MSAA-only.
+    FocusEdit,
+    /// `hang`: acknowledged, and then the window thread handles no message
+    /// until `release`, as a hung application's does.
+    Hang,
     /// `quit`.
     Quit,
     /// A line that is no command, rejected on the window thread, so its
@@ -116,6 +125,19 @@ pub(crate) enum TreeCommand {
     /// offsets, as Windows 11 Notepad's is after Shift+Right Arrow (UIA
     /// only).
     Caret(String, usize, usize, bool),
+    /// `select <id> <start> [<end> [end]]`: `caret`, and then the node
+    /// raises UI Automation's text selection change, as an application
+    /// does once its caret has moved: Notepad's document raises one after
+    /// each caret key in the recording of the scenario `notepad_caret`.
+    /// UIA-only.
+    Select(String, usize, usize, bool),
+    /// `focus <id>`: node `id` takes the focus from the node that had it,
+    /// and raises the backend's focus change: UI Automation's, or an
+    /// `EVENT_OBJECT_FOCUS` naming the node by an object id of its own and
+    /// child 0. File Explorer raises both, one after another as the focus
+    /// moves over its items, in the recording of the scenario
+    /// `explorer_focus`.
+    Focus(String),
     /// `disconnect <id>`: node `id` dies where it stands: its parent
     /// still lists it, but every call on it fails as on an object that is
     /// gone, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED`
@@ -135,8 +157,9 @@ pub(crate) enum TreeCommand {
     ClientIdentity,
 }
 
-/// `caret`'s arguments, a node's id, a start, and an optional end.
-fn caret(rest: &str) -> Option<TreeCommand> {
+/// `caret`'s and `select`'s arguments, a node's id, a start, and an
+/// optional end, as the command `of` makes of them.
+fn caret(rest: &str, of: fn(String, usize, usize, bool) -> TreeCommand) -> Option<TreeCommand> {
     let mut parts = rest.split_whitespace();
     let id = parts.next()?;
     let start: usize = parts.next()?.parse().ok()?;
@@ -152,7 +175,7 @@ fn caret(rest: &str) -> Option<TreeCommand> {
     if parts.next().is_some() {
         return None;
     }
-    Some(TreeCommand::Caret(id.to_owned(), start, end, at_end))
+    Some(of(id.to_owned(), start, end, at_end))
 }
 
 /// `answer-property`'s arguments, a property's numeric id and how it is
@@ -221,7 +244,11 @@ fn command(line: &str) -> Option<Line> {
             }
             tree(TreeCommand::SetName(id.to_owned(), text))
         }
-        "caret" => tree(caret(rest)?),
+        "caret" => tree(caret(rest, TreeCommand::Caret)?),
+        "select" => tree(caret(rest, TreeCommand::Select)?),
+        "focus" if !rest.is_empty() && !rest.contains(' ') => {
+            tree(TreeCommand::Focus(rest.to_owned()))
+        }
         "disconnect" if !rest.is_empty() && !rest.contains(' ') => {
             tree(TreeCommand::Disconnect(rest.to_owned()))
         }
@@ -238,6 +265,8 @@ fn command(line: &str) -> Option<Line> {
             let command = match verb {
                 "quit" if rest.is_empty() => Command::Quit,
                 "hold" if rest.is_empty() => Command::Hold,
+                "focus-edit" if rest.is_empty() => Command::FocusEdit,
+                "hang" if rest.is_empty() => Command::Hang,
                 "slow" => Command::Slow(rest.parse().ok()?),
                 "answer-property" => answer_property(rest)?,
                 "answer-acc-role" => Command::AnswerAccRole(property_answer(rest)?),
@@ -365,6 +394,18 @@ mod tests {
     }
 
     #[test]
+    fn parses_select_and_focus() {
+        assert_eq!(
+            tree("select doc 3 7"),
+            Some(TreeCommand::Select("doc".into(), 3, 7, false))
+        );
+        assert_eq!(tree("select doc"), None);
+        assert_eq!(tree("focus btn1"), Some(TreeCommand::Focus("btn1".into())));
+        assert_eq!(tree("focus"), None);
+        assert_eq!(tree("focus btn1 btn2"), None);
+    }
+
+    #[test]
     fn parses_disconnect_and_client_identity() {
         assert_eq!(
             tree("disconnect notes"),
@@ -415,6 +456,9 @@ mod tests {
         );
         assert_eq!(window("edit-text First"), None);
         assert_eq!(window("hold"), Some(Command::Hold));
+        assert_eq!(window("focus-edit"), Some(Command::FocusEdit));
+        assert_eq!(window("hang"), Some(Command::Hang));
+        assert_eq!(window("hang 5"), None);
         assert_eq!(window("quit"), Some(Command::Quit));
     }
 
@@ -440,8 +484,8 @@ mod tests {
             Parsed::Unrecognized("frobnicate".into())
         );
         assert_eq!(
-            parse_line("focus btn1"),
-            Parsed::Unrecognized("focus btn1".into())
+            parse_line("press btn1"),
+            Parsed::Unrecognized("press btn1".into())
         );
     }
 }

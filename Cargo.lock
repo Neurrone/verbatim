@@ -2056,6 +2056,7 @@ name = "verbatim-api-matrix"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "verbatim-agent",
  "verbatim-ia2",
  "verbatim-live",
  "verbatim-model",

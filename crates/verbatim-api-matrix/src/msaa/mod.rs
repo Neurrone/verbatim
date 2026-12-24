@@ -2,6 +2,9 @@
 //! application ends when it is cancelled through COM, and what enabling
 //! cancellation costs.
 
+mod event_foreground;
+mod event_msaa_focus;
+mod event_system_caret;
 mod facts;
 mod read_client_child_count;
 mod read_description;

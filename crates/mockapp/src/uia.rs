@@ -20,15 +20,16 @@ mod props;
 use verbatim_model::Role;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
-    IRawElementProviderFragment, IRawElementProviderSimple, UIA_ButtonControlTypeId,
-    UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId, UIA_EditControlTypeId,
-    UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId, UIA_ListControlTypeId,
-    UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId, UIA_MenuControlTypeId,
-    UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_PaneControlTypeId,
-    UIA_ProgressBarControlTypeId, UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId,
-    UIA_SpinnerControlTypeId, UIA_StatusBarControlTypeId, UIA_TabControlTypeId,
-    UIA_TabItemControlTypeId, UIA_TextControlTypeId, UIA_ToolBarControlTypeId,
-    UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
+    IRawElementProviderFragment, IRawElementProviderSimple, UIA_AutomationFocusChangedEventId,
+    UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId, UIA_EVENT_ID,
+    UIA_EditControlTypeId, UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId,
+    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId,
+    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_PROPERTY_ID,
+    UIA_PaneControlTypeId, UIA_ProgressBarControlTypeId, UIA_RadioButtonControlTypeId,
+    UIA_SliderControlTypeId, UIA_SpinnerControlTypeId, UIA_StatusBarControlTypeId,
+    UIA_TabControlTypeId, UIA_TabItemControlTypeId, UIA_Text_TextSelectionChangedEventId,
+    UIA_TextControlTypeId, UIA_ToolBarControlTypeId, UIA_TreeControlTypeId,
+    UIA_TreeItemControlTypeId, UIA_WindowControlTypeId, UiaRaiseAutomationEvent,
     UiaRaiseAutomationPropertyChangedEvent,
 };
 use windows_core::Interface;
@@ -121,18 +122,18 @@ pub(crate) fn apply_command(
             raise_property_changed(tree, hwnd, index, UIA_NamePropertyId)?;
         }
         TreeCommand::Caret(id, start, end, at_end) => {
-            let mut guard = tree
+            set_selection(tree, &id, (start, end), at_end)?;
+        }
+        TreeCommand::Select(id, start, end, at_end) => {
+            let index = set_selection(tree, &id, (start, end), at_end)?;
+            raise(tree, hwnd, index, UIA_Text_TextSelectionChangedEventId)?;
+        }
+        TreeCommand::Focus(id) => {
+            let index = tree
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let index = guard.index_of(&id).ok_or_else(|| unknown(&id))?;
-            let length = guard.nodes[index]
-                .text
-                .as_ref()
-                .ok_or_else(|| format!("{id} has no text"))?
-                .len();
-            crate::tree::check_selection(start, end, length)?;
-            guard.nodes[index].selection = (start, end);
-            guard.nodes[index].caret_at_end = at_end;
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .focus(&id)?;
+            raise(tree, hwnd, index, UIA_AutomationFocusChangedEventId)?;
         }
         TreeCommand::ClientIdentity => {
             return Err("client-identity is not supported on the uia backend".into());
@@ -156,6 +157,40 @@ fn set_name(tree: &SharedTree, id: &str, name: Option<String>) -> Option<usize> 
     let index = guard.index_of(id)?;
     guard.nodes[index].name = name;
     Some(index)
+}
+
+/// Selects from the first to the second of `selection` in node `id`'s text,
+/// its caret at the end when `at_end`; the node's index.
+fn set_selection(
+    tree: &SharedTree,
+    id: &str,
+    selection: (usize, usize),
+    at_end: bool,
+) -> Result<usize, String> {
+    let mut guard = tree
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let index = guard
+        .index_of(id)
+        .ok_or_else(|| format!("no node has the id {id}"))?;
+    let length = guard.nodes[index]
+        .text
+        .as_ref()
+        .ok_or_else(|| format!("{id} has no text"))?
+        .len();
+    crate::tree::check_selection(selection.0, selection.1, length)?;
+    guard.nodes[index].selection = selection;
+    guard.nodes[index].caret_at_end = at_end;
+    Ok(index)
+}
+
+/// Raises `event` on the node at `index`, its tree not locked: UI
+/// Automation reads the node's properties as it raises it.
+fn raise(tree: &SharedTree, hwnd: HWND, index: usize, event: UIA_EVENT_ID) -> Result<(), String> {
+    let provider = simple(&props::provider_for(tree.clone(), hwnd, index))?;
+    // SAFETY: `provider` is a live COM object of this thread's.
+    unsafe { UiaRaiseAutomationEvent(&provider, event) }
+        .map_err(|error| format!("the event could not be raised: {error}"))
 }
 
 /// The simple provider of a node's fragment.

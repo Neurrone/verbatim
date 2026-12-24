@@ -4,12 +4,18 @@
 //! suite's Windows Forms text box, which is version 6's. These are the
 //! facts the edit source's unit tests script.
 
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
 use verbatim_model::{EditSelection, WindowHandle};
-use verbatim_reader_rules_rewrite::platform::{LineCount, LineStart};
+use verbatim_reader_rules_rewrite::platform::{
+    LineCount, LineStart, PlainFacts, PlainRead, WindowFacts, Windows as _,
+};
+use verbatim_win32::window::{Readability, ghost_of, readability};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::utf16::Utf16;
 
-use crate::common::{Api, MockApp, TextBox, on_platform};
+use crate::common::{Api, MockApp, TextBox, WAIT, on_platform};
 
 /// Which real edit control a fact is pinned on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -386,4 +392,83 @@ fn a_formatted_line_is_copied_without_its_soft_break() {
         assert_eq!(format!("{copied}\r\r\n"), held, "{control:?}");
         assert!(copied.starts_with("alpha "), "{control:?}: {copied:?}");
     });
+}
+
+/// How long Windows may take to call a window hung once its thread handles no
+/// message, about 5 seconds, with room for a busy runner.
+const HUNG_WITHIN: Duration = Duration::from_secs(8);
+
+/// How long a read that sends no message may take.
+const READ_WITHIN: Duration = Duration::from_secs(1);
+
+/// A window whose thread handles no message, of an application that asked for
+/// no ghost window, is called hung by Windows, and Verbatim's plain read and
+/// its window facts still give its title, its class and its style, and those of
+/// an edit control in it, while the thread handles none.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_hung_window_is_read_without_its_application() {
+    let mut app = MockApp::start_without_ghosting();
+    let windows = [app.window(), app.native("Edit")];
+    app.hang();
+    for window in windows {
+        hung(window);
+    }
+    assert_eq!(ghost_of(isize::from(windows[0])), None);
+    let (reading, started) = mpsc::channel();
+    let (answer, answered) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        on_platform(move |platform| {
+            reading.send(()).expect("the test waits");
+            let read = windows.map(|window| {
+                let plain = platform.plain(window).expect("a live call");
+                let facts = platform.window(window).expect("a live call");
+                (plain, facts.expect("the window is there"))
+            });
+            // The test may have stopped waiting.
+            let _ = answer.send(read);
+        });
+    });
+    started.recv_timeout(WAIT).expect("the platform is made");
+    let read = answered.recv_timeout(READ_WITHIN);
+    let after = windows.map(|window| readability(isize::from(window)));
+    app.release();
+    reader.join().expect("the reads end");
+    let [host, edit] = read.expect("the reads return while the application handles no message");
+    assert_eq!(after, [Readability::Hung; 2], "hung throughout the reads");
+    assert_window(host, "VerbatimMockAppWindow", "Matrix Window", false);
+    assert_window(edit, "Edit", "alpha line\r\nbeta line\r\n", true);
+}
+
+/// Checks what was read of an enabled window whose style is visible.
+fn assert_window(
+    (plain, facts): (PlainRead, WindowFacts),
+    class: &str,
+    text: &str,
+    multiline: bool,
+) {
+    let expected = PlainFacts {
+        text: text.to_owned(),
+        visible: true,
+        disabled: false,
+        multiline,
+    };
+    assert_eq!(plain, PlainRead::Found(expected));
+    assert_eq!(facts.class, class);
+}
+
+/// Waits until Windows calls `window` hung.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Windows raises no event as it comes to call a window hung"
+)]
+fn hung(window: WindowHandle) {
+    let started = Instant::now();
+    while readability(isize::from(window)) != Readability::Hung {
+        assert!(
+            started.elapsed() < HUNG_WITHIN,
+            "Windows did not call the window hung within {HUNG_WITHIN:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

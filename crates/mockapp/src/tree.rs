@@ -171,6 +171,20 @@ impl Tree {
         self.by_fixture_id.get(fixture_id).copied()
     }
 
+    /// Moves the focus to node `id` (`focus`), from the node that had it;
+    /// its index.
+    pub(crate) fn focus(&mut self, id: &str) -> Result<usize, String> {
+        let index = self
+            .index_of(id)
+            .ok_or_else(|| format!("no node has the id {id}"))?;
+        for node in &mut self.nodes {
+            node.states.remove(State::Focused);
+        }
+        self.nodes[index].states.insert(State::Focused);
+        self.focused = Some(index);
+        Ok(index)
+    }
+
     /// Node `id` dies where it stands, its parent still listing it
     /// (`disconnect`). The root cannot die.
     pub(crate) fn disconnect(&mut self, id: &str) -> Result<(), String> {

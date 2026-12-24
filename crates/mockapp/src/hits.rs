@@ -253,6 +253,23 @@ pub(crate) fn held(call: &str) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
 }
 
+/// Says `applied` on stdout and then waits until [`release`]: the `hang`
+/// command, on the window thread, which handles no message meanwhile.
+pub(crate) fn hang() {
+    let mut released = RELEASED
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *released = false;
+    // Said with the lock held, so that a `release` sent on hearing it comes
+    // after the wait has begun.
+    print_line("applied");
+    let _released = RELEASED
+        .1
+        .wait_while(released, |released| !*released)
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+}
+
 /// Lets a held call go on: the `release` command, which the stdin thread
 /// applies itself, since the window thread is the one held.
 pub(crate) fn release() {

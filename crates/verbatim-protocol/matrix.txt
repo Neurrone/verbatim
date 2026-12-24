@@ -77,7 +77,7 @@ step ReadText
   office: planned office-word-outlook
 
 step ReadRange
-  uia: planned events-objects
+  uia: planned skeleton
   uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: supported messages::step_read_range
@@ -267,16 +267,16 @@ read Description
   office: not applicable, not an object model property
 
 read KeyboardShortcut
-  uia: planned events-objects
+  uia: planned skeleton
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned events-objects
+  msaa: planned skeleton
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read PositionInSet
-  uia: planned events-objects
+  uia: planned skeleton
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_position_in_set
   messages: planned events-objects
@@ -285,7 +285,7 @@ read PositionInSet
   office: not applicable, not an object model property
 
 read SetSize
-  uia: planned events-objects
+  uia: planned skeleton
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_set_size
   messages: planned events-objects
@@ -294,7 +294,7 @@ read SetSize
   office: not applicable, not an object model property
 
 read Level
-  uia: planned events-objects
+  uia: planned skeleton
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_level
   messages: planned events-objects
@@ -312,16 +312,16 @@ read Rect
   office: not applicable, not an object model property
 
 read ClassName
-  uia: planned events-objects
+  uia: planned skeleton
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned events-objects
+  msaa: planned skeleton
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
   office: not applicable, not an object model property
 
 read AutomationId
-  uia: planned events-objects
+  uia: planned skeleton
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -458,7 +458,7 @@ read ParentAutomationId
 read ChildCount
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned events-objects
+  msaa: planned skeleton
   messages: planned events-objects
   ia2: planned browse
   java: planned java
@@ -483,7 +483,7 @@ read WindowShown
   office: not applicable, not an object model property
 
 read IsContent
-  uia: planned events-objects
+  uia: planned skeleton
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -494,7 +494,7 @@ read IsContent
 read SystemMenu
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned events-objects
+  msaa: planned skeleton
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
@@ -512,9 +512,9 @@ read UiaProvider
   live: A new connection fails while another process's remote operation is queued
 
 read ListShortcut
-  uia: planned events-objects
+  uia: planned skeleton
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned events-objects
+  msaa: planned skeleton
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
@@ -532,7 +532,7 @@ read ClientChildCount
 event MsaaFocus
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned skeleton
+  msaa: supported msaa::event_msaa_focus
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -541,7 +541,7 @@ event MsaaFocus
 event Foreground
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned skeleton
+  msaa: supported msaa::event_foreground
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -721,7 +721,7 @@ event Destroy
 event SystemCaret
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned skeleton
+  msaa: supported msaa::event_system_caret
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -836,7 +836,7 @@ event UiaElementSelected
   office: not applicable, not an object model event
 
 event UiaWindowOpened
-  uia: planned extension-host
+  uia: planned events-objects
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message
@@ -881,7 +881,7 @@ event UiaTextChanged
   office: not applicable, not an object model event
 
 event UiaTextSelectionChanged
-  uia: planned skeleton
+  uia: supported uia::event_uia_text_selection_changed
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message
@@ -920,7 +920,7 @@ act SendHeldStroke
   uia: not applicable, a keystroke sent by SendInput, through no accessibility API
   uia-remote: not applicable, a keystroke sent by SendInput, through no accessibility API
   msaa: not applicable, a keystroke sent by SendInput, through no accessibility API
-  messages: planned skeleton
+  messages: supported messages::act_send_held_stroke
   ia2: not applicable, a keystroke sent by SendInput, through no accessibility API
   java: not applicable, a keystroke sent by SendInput, through no accessibility API
   office: not applicable, a keystroke sent by SendInput, through no accessibility API
@@ -938,7 +938,7 @@ act PressChord
   uia: not applicable, a keystroke sent by SendInput, through no accessibility API
   uia-remote: not applicable, a keystroke sent by SendInput, through no accessibility API
   msaa: not applicable, a keystroke sent by SendInput, through no accessibility API
-  messages: planned skeleton
+  messages: planned braille-core
   ia2: not applicable, a keystroke sent by SendInput, through no accessibility API
   java: not applicable, a keystroke sent by SendInput, through no accessibility API
   office: not applicable, a keystroke sent by SendInput, through no accessibility API
@@ -947,7 +947,7 @@ act WriteClipboard
   uia: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
   uia-remote: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
   msaa: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
-  messages: planned skeleton
+  messages: planned windows-builtins
   ia2: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
   java: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
   office: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
@@ -956,7 +956,7 @@ act Open
   uia: not applicable, opened by the Windows shell, through no accessibility API
   uia-remote: not applicable, opened by the Windows shell, through no accessibility API
   msaa: not applicable, opened by the Windows shell, through no accessibility API
-  messages: planned skeleton
+  messages: planned logging-tools
   ia2: not applicable, opened by the Windows shell, through no accessibility API
   java: not applicable, opened by the Windows shell, through no accessibility API
   office: not applicable, opened by the Windows shell, through no accessibility API
@@ -965,7 +965,7 @@ act MovePointer
   uia: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
   uia-remote: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
   msaa: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
-  messages: planned skeleton
+  messages: planned mouse-touch
   ia2: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
   java: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
   office: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API

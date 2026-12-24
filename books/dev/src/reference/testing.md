@@ -20,6 +20,7 @@ Two cost benchmarks are measurement, not tests, and are outside this standard's 
 The three are tied together:
 
 - Every live run captures its world and is replayed: live Verbatim's speech must equal the replayed Verbatim's speech ("Scenarios and recordings").
+- A change that uses a new event or action of Windows adds its test to the real-API matrix at the same time.
 - A real-API matrix test that finds an application behaving as no recording assumed adds that behaviour to the recorder.
 
 ## One target, one code path

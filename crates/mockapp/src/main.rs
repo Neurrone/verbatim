@@ -66,8 +66,8 @@ struct Cli {
     /// The host window's title.
     #[arg(long, default_value = "mockapp")]
     title: String,
-    /// Shows the window, for running it by hand; the tests leave it
-    /// hidden.
+    /// Shows the window, without making it the active one; hidden without
+    /// this.
     #[arg(long)]
     show: bool,
     /// Counts client registrations for events on the UIA root, as UIA
@@ -76,6 +76,10 @@ struct Cli {
     /// so it is off otherwise.
     #[arg(long)]
     count_registrations: bool,
+    /// Has Windows put no ghost in place of the window once it is hung
+    /// (`DisableProcessWindowsGhosting`), as some applications do.
+    #[arg(long)]
+    no_ghosting: bool,
 }
 
 /// The `--backend` values `mockapp` accepts, translated to
@@ -100,6 +104,11 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
+    if cli.no_ghosting {
+        // SAFETY: takes nothing, and says only how Windows shows this
+        // process's hung windows.
+        unsafe { windows::Win32::UI::WindowsAndMessaging::DisableProcessWindowsGhosting() };
+    }
     let mut root = fixture::load(&cli.fixture)?;
     let native = root.take_native();
     let edit = root.edit_kind();

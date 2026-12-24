@@ -20,6 +20,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::Controls::{
     EM_GETLINECOUNT, EM_GETSEL, EM_LINEFROMCHAR, EM_LINEINDEX, EM_LINELENGTH, EM_SETSEL,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, CreateWindowExW, ES_AUTOVSCROLL, ES_MULTILINE, FindWindowExW, GWLP_WNDPROC,
     HMENU, InSendMessage, SendMessageW, SetWindowLongPtrW, WINDOW_EX_STYLE, WINDOW_STYLE,
@@ -242,6 +243,20 @@ pub(crate) fn set_text(edit: HWND, text: &str) {
             None,
             Some(LPARAM(units.as_ptr() as isize)),
         );
+    }
+}
+
+/// Gives the edit control the keyboard focus, on the thread that owns it.
+pub(crate) fn focus(edit: HWND) -> Result<(), String> {
+    // `SetFocus` answers the window that had it, none when none had, so
+    // its failure is read from who has it after.
+    // SAFETY: `edit` is this thread's own control.
+    let _had = unsafe { SetFocus(Some(edit)) };
+    // SAFETY: GetFocus has no preconditions.
+    if unsafe { GetFocus() } == edit {
+        Ok(())
+    } else {
+        Err("the edit control did not take the focus".to_owned())
     }
 }
 
