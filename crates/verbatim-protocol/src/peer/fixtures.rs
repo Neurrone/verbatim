@@ -508,6 +508,7 @@ pub fn foreground(handle: u64) -> WinEventTell {
 #[must_use]
 pub fn window_of_class(handle: u64, class: &str) -> Box<WindowFacts> {
     let facet = || Facet {
+        control_id: 0,
         handle: named(handle),
         class: Class::of(class),
         process: ServingProcess::Process(Pid::of::<40>()),

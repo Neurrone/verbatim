@@ -222,6 +222,7 @@ const fn nothing_read() -> FocusRead {
         set_size: Ok(None),
         is_content: Ok(None),
         system_menu: Ok(None),
+        automation_id: Ok(None),
     })
 }
 
@@ -276,6 +277,7 @@ impl Carries {
             set_size: read.set_size().map(<Option<&_>>::copied),
             is_content: read.is_content().map(<Option<&_>>::copied),
             system_menu: read.system_menu().map(<Option<&_>>::copied),
+            automation_id: read.automation_id().map(<Option<&_>>::cloned),
         })
     }
 }

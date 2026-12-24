@@ -10,11 +10,13 @@ use crate::peer::CachedId;
 use crate::peer::fixtures::Example;
 
 // Every UI Automation kind whose element can be outside the focus ancestry
-// caches its role and whether it has a text pattern, from NVDA's base cache
+// caches its role, whether it has a text pattern, its framework, the
+// description of its provider and its control type, from NVDA's base cache
 // request (`UIAHandler/__init__.py` 61 to 74), which that control's
-// behaviours are chosen from; the caret and text changes, heard only on the
-// focus, whose behaviours the focus ancestry keeps, cache neither (Claude,
-// 2026-12-05).
+// behaviours and the rules of extensions tell it by; the caret and text
+// changes, heard only on the
+// focus, whose behaviours the focus ancestry keeps, cache none of them
+// (Claude, 2026-12-05).
 
 /// What a UI Automation focus or menu opening carries: what Core's
 /// native-element test, its overrides and its rules for an application's
@@ -28,6 +30,9 @@ pub(super) const UIA_FOCUS_CACHED: &[CachedId] = &[
     CachedId::NativeWindow,
     CachedId::Process,
     CachedId::HasTextPattern,
+    CachedId::FrameworkId,
+    CachedId::ProviderDescription,
+    CachedId::ControlType,
 ];
 
 /// What an element's selection carries.
@@ -39,6 +44,9 @@ const ELEMENT_SELECTED_CACHED: &[CachedId] = &[
     CachedId::NativeWindow,
     CachedId::Process,
     CachedId::HasTextPattern,
+    CachedId::FrameworkId,
+    CachedId::ProviderDescription,
+    CachedId::ControlType,
 ];
 
 /// What a window's opening carries: the name, which a toast is spoken by
@@ -49,6 +57,9 @@ const WINDOW_OPENED_CACHED: &[CachedId] = &[
     CachedId::NativeWindow,
     CachedId::Role,
     CachedId::HasTextPattern,
+    CachedId::FrameworkId,
+    CachedId::ProviderDescription,
+    CachedId::ControlType,
 ];
 
 /// What a notification and a progress bar's change carry.
@@ -59,6 +70,9 @@ const ANNOUNCED_CACHED: &[CachedId] = &[
     CachedId::Process,
     CachedId::Role,
     CachedId::HasTextPattern,
+    CachedId::FrameworkId,
+    CachedId::ProviderDescription,
+    CachedId::ControlType,
 ];
 
 /// What a followed property's change carries: the Value pattern's presence
@@ -68,6 +82,9 @@ const PROPERTY_CHANGED_CACHED: &[CachedId] = &[
     CachedId::HasTextPattern,
     CachedId::Role,
     CachedId::HasValuePattern,
+    CachedId::FrameworkId,
+    CachedId::ProviderDescription,
+    CachedId::ControlType,
 ];
 
 /// Who tells Core of a kind of event (ADR 0003, "Who holds what": each

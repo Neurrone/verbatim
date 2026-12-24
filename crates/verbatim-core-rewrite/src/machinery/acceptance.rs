@@ -276,6 +276,7 @@ mod tests {
 
     fn facet(handle: u64, class: &str) -> Facet {
         Facet {
+            control_id: 0,
             handle: WindowHandle::try_from(handle).unwrap(),
             class: Class::of(class),
             process: ServingProcess::Process(PROCESS),

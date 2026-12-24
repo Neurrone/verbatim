@@ -7,6 +7,7 @@
       "id": "files",
       "role": "list",
       "native": "list_view",
+      "control_id": 1001,
       "columns": [["Name", 120]],
       "children": [
         { "id": "readme", "role": "list_item", "name": "readme.txt" },

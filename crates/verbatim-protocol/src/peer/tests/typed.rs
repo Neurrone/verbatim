@@ -242,9 +242,9 @@ fn each_property_is_of_the_apis_that_read_it() {
         assert_eq!(UiaProperty::of(id).is_some(), entry.apis.uia, "{id:?}");
         assert!(entry.apis.uia || entry.apis.msaa, "{id:?}");
     }
-    // The table's split: sixteen common, thirteen UI Automation's alone
+    // The table's split: eighteen common, eighteen UI Automation's alone
     // and five MSAA's alone.
-    assert_eq!(common, 16);
+    assert_eq!(common, 18);
 }
 
 /// A list a set's type cannot read that is not empty does not decode, and

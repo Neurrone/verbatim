@@ -55,7 +55,9 @@ fn create_in_context(parent: HWND, node: &FixtureNode) -> windows::core::Result<
             400,
             300,
             Some(parent),
-            None::<HMENU>,
+            Some(HMENU(std::ptr::without_provenance_mut(usize::from(
+                node.control_id,
+            )))),
             None,
             None,
         )

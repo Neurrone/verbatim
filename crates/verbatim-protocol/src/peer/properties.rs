@@ -166,6 +166,13 @@ cached_ids!(
     WindowShown,
     IsContent,
     ListShortcut,
+    FrameworkId,
+    ProviderDescription,
+    ControlType,
+    RowSpan,
+    ColumnSpan,
+    WindowControlId,
+    ParentWindowClass,
 );
 
 impl From<CachedId> for UiaProperty {

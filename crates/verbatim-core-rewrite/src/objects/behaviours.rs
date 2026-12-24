@@ -511,6 +511,7 @@ mod tests {
             set_size: Ok(None),
             is_content: Ok(None),
             system_menu: Ok(None),
+            automation_id: Ok(None),
         })
     }
 

@@ -52,6 +52,7 @@ pub(super) const REUSER: Pid = Pid::of::<8121>();
 #[expect(clippy::unnecessary_wraps, reason = "the platform's answer")]
 pub(super) fn facts(class: &str, process: Pid) -> Option<WindowFacts> {
     Some(WindowFacts {
+        control_id: 0,
         class: class.to_owned(),
         process: ServingProcess::Process(process),
         program: process,

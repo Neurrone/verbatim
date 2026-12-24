@@ -50,6 +50,8 @@ pub struct Facet {
     pub process: ServingProcess,
     /// The thread that owns it.
     pub thread: ThreadId,
+    /// Its control id, by `GetDlgCtrlID`: 0 for a window with none.
+    pub control_id: i32,
 }
 
 /// Which of a window and its top-level window are topmost.

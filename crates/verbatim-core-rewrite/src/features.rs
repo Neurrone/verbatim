@@ -40,6 +40,7 @@ property_set! {
         set_size: props::SetSize,
         is_content: props::IsContent,
         system_menu: props::SystemMenu,
+        automation_id: props::AutomationId,
     }
 }
 
@@ -58,6 +59,7 @@ impl FocusRead {
             set_size: self.set_size().map(<Option<&_>>::copied),
             is_content: self.is_content().map(<Option<&_>>::copied),
             system_menu: self.system_menu().map(<Option<&_>>::copied),
+            automation_id: self.automation_id().map(<Option<&_>>::cloned),
         })
     }
 }
@@ -156,6 +158,16 @@ property_set! {
         system_menu: props::SystemMenu,
         window_class: props::WindowClass,
         text_pattern: props::HasTextPattern,
+        class_name: props::ClassName,
+        automation_id: props::AutomationId,
+        cell: props::Cell,
+        row_span: props::RowSpan,
+        column_span: props::ColumnSpan,
+        framework_id: props::FrameworkId,
+        provider_description: props::ProviderDescription,
+        control_type: props::ControlType,
+        control_id: props::WindowControlId,
+        parent_window_class: props::ParentWindowClass,
     }
 }
 
@@ -181,6 +193,14 @@ property_set! {
         class_name: props::ClassName,
         automation_id: props::AutomationId,
         client_children: props::ClientChildCount,
+        cell: props::Cell,
+        row_span: props::RowSpan,
+        column_span: props::ColumnSpan,
+        framework_id: props::FrameworkId,
+        provider_description: props::ProviderDescription,
+        control_type: props::ControlType,
+        control_id: props::WindowControlId,
+        parent_window_class: props::ParentWindowClass,
     }
 }
 
@@ -244,6 +264,7 @@ macro_rules! kept {
                 set_size: $read.set_size().map(<Option<&_>>::copied),
                 is_content: $read.is_content().map(<Option<&_>>::copied),
                 system_menu: $read.system_menu().map(<Option<&_>>::copied),
+                automation_id: $read.automation_id().map(<Option<&_>>::cloned),
             }),
             behaviours::ClassRead::new(
                 $api,

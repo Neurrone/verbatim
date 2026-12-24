@@ -274,6 +274,62 @@ pub(super) const LIST_SHORTCUT: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const FRAMEWORK_ID: PropertyEntry = PropertyEntry {
+    id: PropertyId::FrameworkId,
+    name: "framework id",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const PROVIDER_DESCRIPTION: PropertyEntry = PropertyEntry {
+    id: PropertyId::ProviderDescription,
+    name: "provider description",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const CONTROL_TYPE: PropertyEntry = PropertyEntry {
+    id: PropertyId::ControlType,
+    name: "control type",
+    kind: ValueKind::Integer,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const ROW_SPAN: PropertyEntry = PropertyEntry {
+    id: PropertyId::RowSpan,
+    name: "row span",
+    kind: ValueKind::Count,
+    apis: PropertyApis::UIA,
+    detail: Some(NodeDetail::Cell),
+};
+
+pub(super) const COLUMN_SPAN: PropertyEntry = PropertyEntry {
+    id: PropertyId::ColumnSpan,
+    name: "column span",
+    kind: ValueKind::Count,
+    apis: PropertyApis::UIA,
+    detail: Some(NodeDetail::Cell),
+};
+
+pub(super) const WINDOW_CONTROL_ID: PropertyEntry = PropertyEntry {
+    id: PropertyId::WindowControlId,
+    name: "window control id",
+    kind: ValueKind::Integer,
+    apis: PropertyApis::UIA_AND_MSAA,
+    detail: None,
+};
+
+pub(super) const PARENT_WINDOW_CLASS: PropertyEntry = PropertyEntry {
+    id: PropertyId::ParentWindowClass,
+    name: "parent window class",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA_AND_MSAA,
+    detail: None,
+};
+
 /// The whole table, in [`PropertyId`] order.
 pub const PROPERTIES: &[PropertyEntry] = &[
     NAME,
@@ -310,4 +366,11 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     UIA_PROVIDER,
     LIST_SHORTCUT,
     CLIENT_CHILD_COUNT,
+    FRAMEWORK_ID,
+    PROVIDER_DESCRIPTION,
+    CONTROL_TYPE,
+    ROW_SPAN,
+    COLUMN_SPAN,
+    WINDOW_CONTROL_ID,
+    PARENT_WINDOW_CLASS,
 ];

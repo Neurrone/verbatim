@@ -204,6 +204,8 @@ pub struct WindowFacts {
     pub topmost: bool,
     /// Its style word (`GWL_STYLE`).
     pub style: Style,
+    /// Its control id, 0 for a window with none.
+    pub control_id: i32,
 }
 
 /// A window's style word, as `GetWindowLongW(GWL_STYLE)` answers it.

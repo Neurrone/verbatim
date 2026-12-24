@@ -142,6 +142,14 @@ pub enum UiaConversion {
     /// Whether both booleans, the control and the content element's, are
     /// true.
     ControlAndContent,
+    /// The one integer, as it is.
+    Integer,
+    /// The control id of the native window handle's window, else of the
+    /// nearest ancestor's window the reader knows, by `GetDlgCtrlID`.
+    NearestWindowControlId,
+    /// The class name of that window's parent, by `GetAncestor` and
+    /// `GetClassName`, absent for a window with no parent.
+    NearestWindowParentClass,
 }
 
 impl UiaConversion {
@@ -153,7 +161,9 @@ impl UiaConversion {
             | Self::FirstText
             | Self::Shortcut
             | Self::ListShortcut
-            | Self::NearestWindowClass => ValueKind::Text,
+            | Self::NearestWindowClass
+            | Self::NearestWindowParentClass => ValueKind::Text,
+            Self::Integer | Self::NearestWindowControlId => ValueKind::Integer,
             Self::ControlTypeToRole => ValueKind::Role,
             Self::States => ValueKind::States,
             Self::Count => ValueKind::Count,
@@ -246,6 +256,10 @@ pub enum WindowRead {
     SystemMenu,
     /// The window's provider probe, with its start.
     Provider,
+    /// The window's control id, by `GetDlgCtrlID`.
+    ControlId,
+    /// The class name of the window's parent, absent for one with none.
+    ParentClass,
 }
 
 impl MsaaRead {
@@ -258,7 +272,8 @@ impl MsaaRead {
             | Self::Description
             | Self::KeyboardShortcut
             | Self::ListShortcut
-            | Self::OfWindow(WindowRead::Class) => ValueKind::Text,
+            | Self::OfWindow(WindowRead::Class | WindowRead::ParentClass) => ValueKind::Text,
+            Self::OfWindow(WindowRead::ControlId) => ValueKind::Integer,
             Self::Role => ValueKind::Role,
             Self::State => ValueKind::States,
             Self::Location => ValueKind::Rect,
@@ -274,14 +289,18 @@ impl MsaaRead {
     /// Whether the read can find no value while its object is there: false
     /// for a read of the object's window from Windows or of the ids it was
     /// reached at, so that each is absent only when its object or window is
-    /// gone. The provider probe can miss: its window may not answer
-    /// in time.
+    /// gone. The provider probe can miss, as its window may not answer in
+    /// time, and the parent's class, as a window may have no parent.
     #[must_use]
     pub const fn can_miss(self) -> bool {
         !matches!(
             self,
             Self::OfWindow(
-                WindowRead::Handle | WindowRead::Class | WindowRead::Shown | WindowRead::SystemMenu
+                WindowRead::Handle
+                    | WindowRead::Class
+                    | WindowRead::Shown
+                    | WindowRead::SystemMenu
+                    | WindowRead::ControlId
             ) | Self::Address
         )
     }
@@ -387,6 +406,16 @@ pub const fn cached(id: CachedId) -> CachedRead {
             &[uia::ACCESS_KEY, uia::ACCELERATOR_KEY, uia::CONTROL_TYPE],
             UiaConversion::ListShortcut,
         ),
+        CachedId::FrameworkId => (&[uia::FRAMEWORK_ID], UiaConversion::Text),
+        CachedId::ProviderDescription => (&[uia::PROVIDER_DESCRIPTION], UiaConversion::Text),
+        CachedId::ControlType => (&[uia::CONTROL_TYPE], UiaConversion::Integer),
+        CachedId::RowSpan => (&[uia::GRID_ITEM_ROW_SPAN], UiaConversion::Count),
+        CachedId::ColumnSpan => (&[uia::GRID_ITEM_COLUMN_SPAN], UiaConversion::Count),
+        CachedId::WindowControlId => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowControlId),
+        CachedId::ParentWindowClass => (
+            &[uia::NATIVE_WINDOW],
+            UiaConversion::NearestWindowParentClass,
+        ),
     };
     CachedRead { ids, conversion }
 }
@@ -425,6 +454,13 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::RuntimeId => UiaRead::RuntimeId,
         PropertyId::Suggestions => UiaRead::Suggestions,
         PropertyId::ParentAutomationId => UiaRead::ParentAutomationId,
+        PropertyId::FrameworkId => UiaRead::Cached(CachedId::FrameworkId),
+        PropertyId::ProviderDescription => UiaRead::Cached(CachedId::ProviderDescription),
+        PropertyId::ControlType => UiaRead::Cached(CachedId::ControlType),
+        PropertyId::RowSpan => UiaRead::Cached(CachedId::RowSpan),
+        PropertyId::ColumnSpan => UiaRead::Cached(CachedId::ColumnSpan),
+        PropertyId::WindowControlId => UiaRead::Cached(CachedId::WindowControlId),
+        PropertyId::ParentWindowClass => UiaRead::Cached(CachedId::ParentWindowClass),
         PropertyId::ChildCount
         | PropertyId::MsaaAddress
         | PropertyId::SystemMenu
@@ -458,6 +494,8 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         PropertyId::UiaProvider => MsaaRead::OfWindow(WindowRead::Provider),
         PropertyId::ClientChildCount => MsaaRead::ClientChildCount,
         PropertyId::ListShortcut => MsaaRead::ListShortcut,
+        PropertyId::WindowControlId => MsaaRead::OfWindow(WindowRead::ControlId),
+        PropertyId::ParentWindowClass => MsaaRead::OfWindow(WindowRead::ParentClass),
         PropertyId::AutomationId
         | PropertyId::RuntimeId
         | PropertyId::HasKeyboardFocus
@@ -470,7 +508,12 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::HasValuePattern
         | PropertyId::ComboBoxList
         | PropertyId::ParentAutomationId
-        | PropertyId::IsContent => return None,
+        | PropertyId::IsContent
+        | PropertyId::FrameworkId
+        | PropertyId::ProviderDescription
+        | PropertyId::ControlType
+        | PropertyId::RowSpan
+        | PropertyId::ColumnSpan => return None,
     })
 }
 

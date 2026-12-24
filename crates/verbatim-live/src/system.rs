@@ -62,6 +62,10 @@ impl WindowsApi for System {
         Ok(verbatim_win32::window::style_read(isize::from(*window)))
     }
 
+    fn control_id(&mut self, window: &WindowHandle) -> Result<i32, Infallible> {
+        Ok(verbatim_win32::window::control_id(isize::from(*window)))
+    }
+
     fn text(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
         let text = verbatim_win32::window::text_read(isize::from(*window));
         Ok(text.map(|text| Utf16::from(text.as_str())))

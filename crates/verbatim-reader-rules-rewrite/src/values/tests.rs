@@ -175,6 +175,7 @@ fn facts(class: &str, visible: bool) -> WindowFacts {
         visible,
         topmost: false,
         style: crate::platform::Style(0),
+        control_id: 0,
     }
 }
 
@@ -208,6 +209,7 @@ fn a_window_gone_fails_a_read_of_its_facts() {
         PropertyId::WindowClass,
         PropertyId::WindowShown,
         PropertyId::Process,
+        PropertyId::WindowControlId,
     ] {
         let set = WindowSet::of(&of_msaa(&[id])).expect("the window's facts");
         let mut script = scripted();

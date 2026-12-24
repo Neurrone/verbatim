@@ -14,7 +14,7 @@ use super::{
     POSITION_IN_SET, PROCESS_ID, RADIO_BUTTON, SEPARATOR, VALUE_VALUE, WINDOW, by_worker, element,
     facts, one, readings, shown, states, text,
 };
-use crate::platform::{Access, CallError, Condition, GoneBy, Value, WindowFacts};
+use crate::platform::{Access, Ancestor, CallError, Condition, GoneBy, Value, WindowFacts};
 use crate::scripted::el;
 use crate::values::{Nearest, Object, Source, Unread, own_window, read, read_element, uia};
 
@@ -307,6 +307,8 @@ fn a_text_an_element_does_not_give_is_empty() {
         (uia::NAME, PropertyId::Name),
         (uia::CLASS_NAME, PropertyId::ClassName),
         (uia::AUTOMATION_ID, PropertyId::AutomationId),
+        (uia::FRAMEWORK_ID, PropertyId::FrameworkId),
+        (uia::PROVIDER_DESCRIPTION, PropertyId::ProviderDescription),
     ] {
         for (given, read) in [(text("a"), "a"), (text(""), ""), (Value::Absent, "")] {
             assert_eq!(one(&[(property, given)], id), Some(shown(read)), "{id:?}");
@@ -423,6 +425,82 @@ fn a_cell_is_its_row_and_column_made_one_based() {
         Some(PropertyValue::Cell(CellPosition { row: 1, column: 3 }))
     );
     assert_eq!(cell(Value::I4(0), Value::Absent), None);
+}
+
+/// A cell that gives no span has none here, which Core takes as one, as NVDA
+/// does (`NVDAObjects/UIA/__init__.py` 2252 and 2289).
+#[test]
+fn a_cells_spans_are_its_own_and_none_when_it_gives_none() {
+    for (property, id) in [
+        (uia::GRID_ITEM_ROW_SPAN, PropertyId::RowSpan),
+        (uia::GRID_ITEM_COLUMN_SPAN, PropertyId::ColumnSpan),
+    ] {
+        let two = one(&[(property, Value::I4(2))], id);
+        assert_eq!(two, Some(PropertyValue::Count(2)), "{id:?}");
+        for none in [Value::I4(0), Value::Absent] {
+            assert_eq!(one(&[(property, none)], id), None, "{id:?}");
+        }
+    }
+}
+
+/// The control type is UI Automation's number, whatever role it is read as,
+/// one no role maps from included.
+#[test]
+fn a_control_type_is_its_own_number() {
+    let read = |value| one(&[(uia::CONTROL_TYPE, value)], PropertyId::ControlType);
+    for number in [LIST, 50_999] {
+        let given = Some(PropertyValue::Integer(number));
+        assert_eq!(read(Value::I4(number)), given);
+    }
+    assert_eq!(read(Value::Absent), None);
+}
+
+/// A window's control id and its parent's class, read of the element's
+/// nearest window: a window with no parent has no parent's class, and one gone
+/// fails the read.
+#[test]
+fn the_nearest_windows_control_id_and_its_parents_class_are_windows_own() {
+    let window = WindowHandle::of::<256>();
+    let parent = WindowHandle::of::<512>();
+    let child = WindowFacts {
+        control_id: -7,
+        ..facts("Edit", true)
+    };
+    let set = [PropertyId::WindowControlId, PropertyId::ParentWindowClass];
+    let id = Ok(Some(PropertyValue::Integer(-7)));
+    let mut script = element(&[]);
+    script
+        .world()
+        .window(window, Some(child.clone()))
+        .ancestor(window, Ancestor::Parent, Some(parent))
+        .window(parent, Some(facts("ReBarWindow32", true)));
+    assert_eq!(
+        readings(&mut script, &set),
+        [id.clone(), Ok(Some(shown("ReBarWindow32")))]
+    );
+    // A window with no parent.
+    let mut script = element(&[]);
+    script
+        .world()
+        .window(window, Some(child.clone()))
+        .ancestor(window, Ancestor::Parent, None)
+        .window(window, Some(child));
+    assert_eq!(readings(&mut script, &set), [id, Ok(None)]);
+    // One gone, which Windows answers as one with no parent.
+    let mut script = element(&[]);
+    script
+        .world()
+        .ancestor(window, Ancestor::Parent, None)
+        .window(window, None::<WindowFacts>);
+    assert_eq!(
+        read_element(
+            script.api(),
+            &el("e"),
+            Nearest::Known(WINDOW),
+            &[CachedId::ParentWindowClass]
+        ),
+        Err(Unread::Gone(GoneBy::Check))
+    );
 }
 
 #[test]

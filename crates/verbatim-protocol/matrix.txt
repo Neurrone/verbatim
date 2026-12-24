@@ -384,7 +384,7 @@ read RangeValue
   office: not applicable, not an object model property
 
 read Cell
-  uia: planned events-objects
+  uia: supported uia::read_cell
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned events-objects
@@ -527,6 +527,69 @@ read ClientChildCount
   messages: not applicable, read by MSAA, never by a window message
   ia2: planned browse
   java: planned java
+  office: not applicable, not an object model property
+
+read FrameworkId
+  uia: supported uia::read_framework_id
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read ProviderDescription
+  uia: supported uia::read_provider_description
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read ControlType
+  uia: supported uia::read_control_type
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read RowSpan
+  uia: supported uia::read_row_span
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: planned events-objects
+  ia2: planned browse
+  java: planned java
+  office: not applicable, not an object model property
+
+read ColumnSpan
+  uia: supported uia::read_column_span
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: planned events-objects
+  ia2: planned browse
+  java: planned java
+  office: not applicable, not an object model property
+
+read WindowControlId
+  uia: supported uia::read_window_control_id
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: supported msaa::read_window_control_id
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, read from the object's window, not through IAccessible2
+  java: not applicable, read from the object's window, not through the Java bridge
+  office: not applicable, not an object model property
+
+read ParentWindowClass
+  uia: supported uia::read_parent_window_class
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: supported msaa::read_parent_window_class
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, read from the object's window, not through IAccessible2
+  java: not applicable, read from the object's window, not through the Java bridge
   office: not applicable, not an object model property
 
 event MsaaFocus

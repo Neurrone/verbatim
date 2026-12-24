@@ -306,5 +306,6 @@ pub(super) fn facet<P: Windows>(
         class: Class::of(facts.class),
         process: facts.process,
         thread: facts.thread,
+        control_id: facts.control_id,
     }))
 }

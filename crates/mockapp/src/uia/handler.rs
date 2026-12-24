@@ -354,10 +354,10 @@ impl IGridItemProvider_Impl for GridItemProvider_Impl {
         Ok(i32::try_from(self.cell.column).unwrap_or(0))
     }
     fn RowSpan(&self) -> WinResult<i32> {
-        Ok(1)
+        Ok(i32::try_from(self.cell.row_span).unwrap_or(0))
     }
     fn ColumnSpan(&self) -> WinResult<i32> {
-        Ok(1)
+        Ok(i32::try_from(self.cell.column_span).unwrap_or(0))
     }
     fn ContainingGrid(&self) -> WinResult<IRawElementProviderSimple> {
         hits::hit(hits::Method::ContainingGrid);

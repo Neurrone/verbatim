@@ -9,7 +9,8 @@
       "name": "Files",
       "keyboard_shortcut": "Alt+F",
       "class_name": "DetailList",
-      "automation_id": "FileList"
+      "automation_id": "FileList",
+      "framework_id": "MockFramework"
     },
     {
       "id": "level",
@@ -18,7 +19,8 @@
       "keyboard_shortcut": "Ctrl+D",
       "position_in_set": 2,
       "set_size": 3,
-      "level": 4
+      "level": 4,
+      "cell": { "row": 2, "column": 1, "row_span": 2, "column_span": 3, "grid": "notes" }
     },
     { "id": "bare", "role": "group", "content": false }
   ]

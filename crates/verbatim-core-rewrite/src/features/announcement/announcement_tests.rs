@@ -33,6 +33,7 @@ fn a_text_read_empty_is_presented_as_a_missing_one() {
             set_size: Ok(None),
             is_content: Ok(None),
             system_menu: Ok(None),
+            automation_id: Ok(None),
         });
         Presented::read(&read, &Placed::TOLD)
     };

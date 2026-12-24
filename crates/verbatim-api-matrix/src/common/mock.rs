@@ -34,7 +34,7 @@ impl MockApp {
     }
 
     /// The same over the fixture of real Win32 controls
-    /// (`fixtures/native.json`): a list view of three items and a tree
+    /// (`fixtures/native.json`): a list view of three items, whose control id is 1001, and a tree
     /// view whose first item is expanded, read by MSAA through comctl32's
     /// own implementation and the controls' messages.
     pub fn start_native() -> Self {
@@ -43,8 +43,8 @@ impl MockApp {
 
     /// The same over controls with what the matrix's fixture leaves out
     /// (`fixtures/details.json`): in `Notes`'s place a list with a shortcut, a
-    /// class and an automation id, in `Level`'s a tree item with a shortcut, a
-    /// place among its siblings and a level, and in `Bare`'s a group that is no
+    /// class, an automation id and a framework, in `Level`'s a tree item with a
+    /// shortcut, a place among its siblings, a level and a place in a grid, and in `Bare`'s a group that is no
     /// content.
     pub fn start_details(api: Api) -> Self {
         Self::start_over(api, "details.json")

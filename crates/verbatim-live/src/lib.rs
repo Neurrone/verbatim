@@ -344,6 +344,7 @@ forward!(WindowsApi {
     fn visible(&mut self, window: &WindowHandle) -> Result<bool, Infallible>;
     fn ex_style(&mut self, window: &WindowHandle) -> Result<Result<u32, i32>, Infallible>;
     fn style(&mut self, window: &WindowHandle) -> Result<Result<isize, i32>, Infallible>;
+    fn control_id(&mut self, window: &WindowHandle) -> Result<i32, Infallible>;
     fn text(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible>;
     fn ancestor(&mut self, window: &WindowHandle, which: &Ancestor) -> Result<Option<WindowHandle>, Infallible>;
     fn previous_window(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible>;

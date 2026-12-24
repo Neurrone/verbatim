@@ -294,7 +294,20 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
         .world()
         .object_ids(el("o"), ids)
         .window(WindowHandle::of::<256>(), Some(facts("Button", false)))
-        .window(WindowHandle::of::<256>(), Some(facts("Button", false)));
+        .window(WindowHandle::of::<256>(), Some(facts("Button", false)))
+        .window(
+            WindowHandle::of::<256>(),
+            Some(WindowFacts {
+                control_id: 1001,
+                ..facts("Button", false)
+            }),
+        )
+        .ancestor(
+            WindowHandle::of::<256>(),
+            Ancestor::Parent,
+            Some(WindowHandle::of::<512>()),
+        )
+        .window(WindowHandle::of::<512>(), Some(facts("#32770", true)));
     assert_eq!(
         msaa(
             &mut script,
@@ -303,6 +316,8 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
                 PropertyId::NativeWindow,
                 PropertyId::Process,
                 PropertyId::ClassName,
+                PropertyId::WindowControlId,
+                PropertyId::ParentWindowClass,
             ]
         ),
         // The common properties first, then MSAA's own.
@@ -310,6 +325,8 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
             Ok(Some(PropertyValue::Window(WINDOW))),
             Ok(Some(PropertyValue::Process(Pid::of::<9000>()))),
             Ok(Some(shown("Button"))),
+            Ok(Some(PropertyValue::Integer(1001))),
+            Ok(Some(shown("#32770"))),
             Ok(Some(PropertyValue::MsaaAddress(ids))),
         ]
     );

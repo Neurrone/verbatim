@@ -235,6 +235,11 @@ impl Script {
         );
         let style = isize::try_from(facts.style.0).unwrap_or_else(|_| panic!("a style word"));
         self.put_style(fact, w, style);
+        self.put(
+            fact,
+            &Call::Windows(WindowsCall::ControlId { window: w }),
+            &facts.control_id,
+        );
         self
     }
 

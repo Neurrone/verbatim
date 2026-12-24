@@ -123,7 +123,14 @@ impl Named {
             | PropertyId::ListShortcut
             | PropertyId::ClientChildCount
             | PropertyId::IsContent
-            | PropertyId::SystemMenu => Self::Unnamed,
+            | PropertyId::SystemMenu
+            | PropertyId::FrameworkId
+            | PropertyId::ProviderDescription
+            | PropertyId::ControlType
+            | PropertyId::RowSpan
+            | PropertyId::ColumnSpan
+            | PropertyId::WindowControlId
+            | PropertyId::ParentWindowClass => Self::Unnamed,
         }
     }
 

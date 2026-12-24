@@ -241,6 +241,7 @@ fn a_focused_classic_edit_windows_client_object_holds_the_caret_keys_and_its_scr
 fn window(class: &str) -> Box<WindowFacts> {
     let mut facts = fixtures::window_of_class(9, "Window");
     facts.window = Facet {
+        control_id: 0,
         handle: WindowHandle::of::<9>(),
         class: Class::of(class),
         process: verbatim_model::window::ServingProcess::Process(Pid::of::<40>()),

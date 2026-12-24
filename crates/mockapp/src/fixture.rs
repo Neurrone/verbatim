@@ -12,8 +12,8 @@
 //! (the `id` of the node this one controls, served as UIA's
 //! `ControllerFor` relation, as a search box names its suggestion list),
 //! an optional `cell` (`row` and `column`, zero-based as UIA's `GridItem`
-//! pattern has them, and `grid`, the `id` of the node that is its
-//! `ContainingGrid`) —
+//! pattern has them, `row_span` and `column_span`, one by default, and
+//! `grid`, the `id` of the node that is its `ContainingGrid`) —
 //! and `children` (an array of nested nodes). The root node conceptually corresponds to the host
 //! window itself.
 
@@ -82,8 +82,19 @@ pub(crate) struct FixtureCell {
     pub(crate) row: u32,
     /// The zero-based column.
     pub(crate) column: u32,
+    /// How many rows it spans, one unless the fixture says.
+    #[serde(default = "one")]
+    pub(crate) row_span: u32,
+    /// How many columns it spans, one unless the fixture says.
+    #[serde(default = "one")]
+    pub(crate) column_span: u32,
     /// The `id` of its containing grid.
     pub(crate) grid: String,
+}
+
+/// The span of a cell that spans nothing else.
+const fn one() -> u32 {
+    1
 }
 
 /// The raw JSON shape, deserialized before role and state names are
@@ -157,9 +168,13 @@ struct RawNode {
     #[serde(default)]
     native: Option<String>,
     #[serde(default)]
+    control_id: u16,
+    #[serde(default)]
     window_class: Option<String>,
     #[serde(default)]
     class_name: Option<String>,
+    #[serde(default)]
+    framework_id: Option<String>,
     #[serde(default)]
     columns: Vec<(String, i32)>,
     #[serde(default)]
@@ -320,12 +335,16 @@ pub(crate) struct FixtureNode {
     /// ([`crate::list_view`]), or `group_box` for a group box and the push
     /// buttons beside it ([`crate::group_box`]).
     pub(crate) native: Option<String>,
+    /// The control id a real list view is made with, 0 for none.
+    pub(crate) control_id: u16,
     /// The window class a real control is registered under, a superclass
     /// of the comctl32 one, as Windows Forms names its controls.
     pub(crate) window_class: Option<String>,
     /// The UIA class name the node reports (`TermControl` for a terminal
     /// as Windows Terminal's control is known).
     pub(crate) class_name: Option<String>,
+    /// The UIA framework id the node reports.
+    pub(crate) framework_id: Option<String>,
     /// A real list view's columns, each its header and width in pixels.
     pub(crate) columns: Vec<(String, i32)>,
     /// Whether a real tree view gives its items state images, as
@@ -503,8 +522,10 @@ fn convert(
         backward_moves_positive: raw.backward_moves_positive,
         page_lines: raw.page_lines,
         native: raw.native,
+        control_id: raw.control_id,
         window_class: raw.window_class,
         class_name: raw.class_name,
+        framework_id: raw.framework_id,
         columns: raw.columns,
         state_images: raw.state_images,
         edit,

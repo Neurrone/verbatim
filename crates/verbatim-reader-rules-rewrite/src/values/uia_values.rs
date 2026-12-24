@@ -9,7 +9,9 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};
 
 use super::roles::role_of_type;
-use super::{Nearest, cached, facts, own_window_read, parent_automation_id, rect, uia};
+use super::{
+    Nearest, cached, facts, own_window_read, parent_automation_id, parent_class, rect, uia,
+};
 use crate::api_reads::{self, CachedRead, UiaConversion, UiaRead, uia_read};
 use crate::platform::{
     Access, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally, Value,
@@ -61,11 +63,21 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     /// # Errors
     ///
     /// [`CallError::Gone`] when it does not exist, and
+    /// [`Self::nearest_window`]'s.
+    fn nearest_facts(&mut self) -> Call<WindowFacts> {
+        let window = self.nearest_window()?;
+        facts(&mut WindowReads::new(&mut *self.api), window)
+    }
+
+    /// The element's nearest window.
+    ///
+    /// # Errors
+    ///
     /// [`CallError::Defect`] when the reader asked for a nearest window's
     /// property on a path that did not read the window.
-    fn nearest_facts(&mut self) -> Call<WindowFacts> {
+    fn nearest_window(&self) -> Call<WindowHandle> {
         match self.nearest {
-            Nearest::Known(window) => facts(&mut WindowReads::new(&mut *self.api), window),
+            Nearest::Known(window) => Ok(window),
             Nearest::Unread => {
                 log::defect!(
                     Category::Uia,
@@ -255,6 +267,15 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                         None => false,
                     },
             )),
+            UiaConversion::Integer => self.number(first)?.map(PropertyValue::Integer),
+            UiaConversion::NearestWindowControlId => {
+                Some(PropertyValue::Integer(self.nearest_facts()?.control_id))
+            }
+            UiaConversion::NearestWindowParentClass => {
+                let window = self.nearest_window()?;
+                parent_class(&mut WindowReads::new(&mut *self.api), window)?
+                    .map(PropertyValue::Text)
+            }
             // TODO(port): the drop-down list of a Windows Forms combo box.
             UiaConversion::WinFormsComboBoxList => None,
         })

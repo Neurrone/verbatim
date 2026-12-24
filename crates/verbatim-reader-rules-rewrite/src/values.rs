@@ -20,8 +20,8 @@ use verbatim_windows_calls::api::{UiaCacheApi, Witnessed};
 
 use crate::api_reads::{self, MsaaRead, UiaConversion, UiaRead, WindowRead, msaa_read, uia_read};
 use crate::platform::{
-    Access, Call, CallError, CallErrorExt as _, GoneBy, PlainFacts, Platform, Read, Value,
-    WindowFacts, Windows,
+    Access, Ancestor, Call, CallError, CallErrorExt as _, GoneBy, PlainFacts, Platform, Read,
+    Value, WindowFacts, Windows,
 };
 use crate::platform::{Apis, CallbackApis, MsaaObject};
 use verbatim_windows_calls::api::Missed;
@@ -74,6 +74,8 @@ pub mod uia {
     pub const GRID_COLUMN_COUNT: UiaPropertyId = UiaPropertyId(30063);
     pub const GRID_ITEM_ROW: UiaPropertyId = UiaPropertyId(30064);
     pub const GRID_ITEM_COLUMN: UiaPropertyId = UiaPropertyId(30065);
+    pub const GRID_ITEM_ROW_SPAN: UiaPropertyId = UiaPropertyId(30066);
+    pub const GRID_ITEM_COLUMN_SPAN: UiaPropertyId = UiaPropertyId(30067);
     pub const EXPAND_STATE: UiaPropertyId = UiaPropertyId(30070);
     pub const IS_SELECTED: UiaPropertyId = UiaPropertyId(30079);
     pub const TOGGLE_STATE: UiaPropertyId = UiaPropertyId(30086);
@@ -173,7 +175,10 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
         | UiaConversion::NearestWindowClass
         | UiaConversion::WinFormsComboBoxList
         | UiaConversion::NearestWindowShown
-        | UiaConversion::ControlAndContent => &[],
+        | UiaConversion::ControlAndContent
+        | UiaConversion::Integer
+        | UiaConversion::NearestWindowControlId
+        | UiaConversion::NearestWindowParentClass => &[],
     }
 }
 
@@ -315,6 +320,10 @@ pub fn read_plain<P: Apis>(
             PropertyId::Process => read_window(platform, window, WindowRead::Process)?,
             PropertyId::WindowClass => read_window(platform, window, WindowRead::Class)?,
             PropertyId::WindowShown => read_window(platform, window, WindowRead::Shown)?,
+            PropertyId::WindowControlId => read_window(platform, window, WindowRead::ControlId)?,
+            PropertyId::ParentWindowClass => {
+                read_window(platform, window, WindowRead::ParentClass)?
+            }
             PropertyId::Value
             | PropertyId::Description
             | PropertyId::KeyboardShortcut
@@ -341,7 +350,12 @@ pub fn read_plain<P: Apis>(
             | PropertyId::IsContent
             | PropertyId::SystemMenu
             | PropertyId::UiaProvider
-            | PropertyId::ClientChildCount => {
+            | PropertyId::ClientChildCount
+            | PropertyId::FrameworkId
+            | PropertyId::ProviderDescription
+            | PropertyId::ControlType
+            | PropertyId::RowSpan
+            | PropertyId::ColumnSpan => {
                 log::defect!(
                     Category::Uia,
                     ?id,
@@ -684,6 +698,22 @@ fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts
         .ok_or(CallError::Gone(GoneBy::Check))
 }
 
+/// The class name of `window`'s parent, `None` when it has no parent, or its
+/// parent has gone.
+///
+/// # Errors
+///
+/// [`CallError::Gone`] when `window` does not exist.
+fn parent_class<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<Option<String>> {
+    let miss = |miss: P::Miss| CallError::Missed(miss.into());
+    let Some(parent) = platform.ancestor(window, Ancestor::Parent).map_err(miss)? else {
+        // Windows answers a window gone so too, which fails the read.
+        return facts(platform, window).map(|_| None);
+    };
+    let parent = platform.window(parent).map_err(miss)?;
+    Ok(parent.map(|parent| parent.class))
+}
+
 /// `fact` of `window`, read from the window alone.
 fn read_window<P: Apis>(
     platform: &mut Platform<P>,
@@ -705,6 +735,8 @@ fn read_window<P: Apis>(
         WindowRead::SystemMenu => Some(PropertyValue::Flag(
             facts(platform, window)?.style.system_menu(),
         )),
+        WindowRead::ControlId => Some(PropertyValue::Integer(facts(platform, window)?.control_id)),
+        WindowRead::ParentClass => parent_class(platform, window)?.map(PropertyValue::Text),
         // A window gone has no probe, and fails the read.
         WindowRead::Provider => Some(PropertyValue::Probe(crate::node::probe(platform, window)?)),
     })

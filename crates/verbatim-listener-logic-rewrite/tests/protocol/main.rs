@@ -114,6 +114,7 @@ fn facts(
     owner_is_fronts: bool,
 ) -> Box<WindowFacts> {
     let facet = |handle: WindowHandle, process| Facet {
+        control_id: 0,
         handle,
         class: Class::of("Window"),
         process: verbatim_model::window::ServingProcess::Process(process),

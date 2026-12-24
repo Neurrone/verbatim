@@ -81,6 +81,8 @@ pub enum PropertyValue {
     States(StateSet),
     /// A count or one-based position.
     Count(u32),
+    /// A whole number that names a thing.
+    Integer(i32),
     /// Yes or no.
     Flag(bool),
     /// A rectangle.
@@ -113,6 +115,7 @@ impl PropertyValue {
             Self::Role(_) => ValueKind::Role,
             Self::States(_) => ValueKind::States,
             Self::Count(_) => ValueKind::Count,
+            Self::Integer(_) => ValueKind::Integer,
             Self::Flag(_) => ValueKind::Flag,
             Self::Rect(_) => ValueKind::Rect,
             Self::Window(_) => ValueKind::Window,

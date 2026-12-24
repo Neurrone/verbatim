@@ -16,9 +16,9 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_PARENT, GA_ROOT, GA_ROOTOWNER, GET_ANCESTOR_FLAGS, GET_WINDOW_CMD,
     GUITHREADINFO, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
-    GetDesktopWindow, GetForegroundWindow, GetGUIThreadInfo, GetWindow, GetWindowLongPtrW,
-    GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText,
-    IsHungAppWindow, IsWindow, IsWindowVisible,
+    GetDesktopWindow, GetDlgCtrlID, GetForegroundWindow, GetGUIThreadInfo, GetWindow,
+    GetWindowLongPtrW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
+    InternalGetWindowText, IsHungAppWindow, IsWindow, IsWindowVisible,
 };
 use windows::core::{BOOL, s, w};
 
@@ -112,6 +112,14 @@ pub fn window_thread(handle: isize) -> Option<ThreadId> {
 pub fn style(handle: isize) -> isize {
     // SAFETY: a local read of the window's style; any handle is tolerated.
     unsafe { GetWindowLongPtrW(hwnd(handle), GWL_STYLE) }
+}
+
+/// The window's control id (`GetDlgCtrlID`), zero for one with none and for
+/// one that names no window.
+#[must_use]
+pub fn control_id(handle: isize) -> i32 {
+    // SAFETY: a local read of the window; any handle is tolerated, failing.
+    unsafe { GetDlgCtrlID(hwnd(handle)) }
 }
 
 /// The window's rectangle in screen coordinates (`GetWindowRect`), `None`

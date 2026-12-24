@@ -470,6 +470,7 @@ pub fn window_facts<A: WindowsApi + Witnessed>(
     let (Some(ex_style), Some(style)) = (ex_style, style) else {
         return Ok(None);
     };
+    let control_id = api.control_id(&window)?;
     Ok(Some(WindowFacts {
         class,
         process: serving,
@@ -478,6 +479,7 @@ pub fn window_facts<A: WindowsApi + Witnessed>(
         visible,
         topmost: ex_style & TOPMOST != 0,
         style: Style::of(style),
+        control_id,
     }))
 }
 
@@ -940,7 +942,8 @@ mod tests {
             .answers(WindowsCall::Owner { window }, &Some(owner))
             .answers(WindowsCall::Visible { window }, &true)
             .answers(WindowsCall::ExStyle { window }, &denied)
-            .answers(WindowsCall::Style { window }, &denied);
+            .answers(WindowsCall::Style { window }, &denied)
+            .answers(WindowsCall::ControlId { window }, &0);
         let facts = window_facts(&mut Replayed::new(script), window)
             .unwrap()
             .unwrap();

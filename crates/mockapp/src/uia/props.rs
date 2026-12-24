@@ -23,8 +23,9 @@ use windows::Win32::UI::Accessibility::{
     ToggleState, ToggleState_Indeterminate, ToggleState_On, UIA_AccessKeyPropertyId,
     UIA_AnnotationTypesPropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
     UIA_ControllerForPropertyId, UIA_E_ELEMENTNOTAVAILABLE,
-    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_FullDescriptionPropertyId,
-    UIA_GridItemColumnPropertyId, UIA_GridItemRowPropertyId, UIA_HasKeyboardFocusPropertyId,
+    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_FrameworkIdPropertyId,
+    UIA_FullDescriptionPropertyId, UIA_GridItemColumnPropertyId, UIA_GridItemColumnSpanPropertyId,
+    UIA_GridItemRowPropertyId, UIA_GridItemRowSpanPropertyId, UIA_HasKeyboardFocusPropertyId,
     UIA_HelpTextPropertyId, UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId,
     UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
     UIA_IsGridItemPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
@@ -299,6 +300,10 @@ pub(super) fn get_property_value(
         node.class_name
             .as_deref()
             .map_or_else(empty_variant, bstr_variant)
+    } else if id == UIA_FrameworkIdPropertyId.0 {
+        node.framework_id
+            .as_deref()
+            .map_or_else(empty_variant, bstr_variant)
     } else if id == UIA_ControlTypePropertyId.0 {
         i32_variant(role_to_control_type(node.role))
     } else if id == UIA_ValueValuePropertyId.0 {
@@ -350,6 +355,14 @@ pub(super) fn get_property_value(
     } else if id == UIA_GridItemColumnPropertyId.0 {
         node.cell.map_or_else(empty_variant, |cell| {
             i32_variant(i32::try_from(cell.column).unwrap_or(0))
+        })
+    } else if id == UIA_GridItemRowSpanPropertyId.0 {
+        node.cell.map_or_else(empty_variant, |cell| {
+            i32_variant(i32::try_from(cell.row_span).unwrap_or(0))
+        })
+    } else if id == UIA_GridItemColumnSpanPropertyId.0 {
+        node.cell.map_or_else(empty_variant, |cell| {
+            i32_variant(i32::try_from(cell.column_span).unwrap_or(0))
         })
     } else if id == UIA_FullDescriptionPropertyId.0 || id == UIA_HelpTextPropertyId.0 {
         node.description

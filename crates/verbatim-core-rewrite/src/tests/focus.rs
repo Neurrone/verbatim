@@ -88,8 +88,7 @@ const ENTERED_PLACED: &str = "Entered { list_shortcut: Ok(None) }";
 
 /// What an ancestry entry's read holds of the facts its speech and
 /// presentability add, none of which the tests' controls have.
-const PRESENTATION: &str =
-    "position_in_set: Ok(None), set_size: Ok(None), is_content: Ok(None), system_menu: Ok(None)";
+const PRESENTATION: &str = "position_in_set: Ok(None), set_size: Ok(None), is_content: Ok(None), system_menu: Ok(None), automation_id: Ok(None)";
 
 /// What a fixture commit holds of its focus, which nothing was read of.
 pub(super) fn fixture_entry() -> EntryFields {

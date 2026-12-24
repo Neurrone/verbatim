@@ -119,6 +119,7 @@ fn focus_checked_with(
     use verbatim_model::window::ServingProcess;
     use verbatim_model::{ThreadId, WindowHandle};
     let facts = |class: &str| WindowFacts {
+        control_id: 0,
         class: class.to_owned(),
         process: ServingProcess::Process(Pid::of::<8120>()),
         program: Pid::of::<8120>(),

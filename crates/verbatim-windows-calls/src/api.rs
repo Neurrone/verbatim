@@ -820,6 +820,8 @@ api! {
         /// `GetWindowLongPtrW(GWL_STYLE)`; a 0 is its failure only when the
         /// last error it leaves is set.
         Style => fn style(window: P<WindowHandle>) -> P<Result<isize, i32>>, reads;
+        /// `GetDlgCtrlID`: 0 for a window with none, and for no window.
+        ControlId => fn control_id(window: P<WindowHandle>) -> P<i32>, reads;
         /// `InternalGetWindowText`'s text; an empty text is its failure
         /// only when the last error it leaves is set.
         Text => fn text(window: P<WindowHandle>) -> P<Result<Utf16, i32>>, reads;

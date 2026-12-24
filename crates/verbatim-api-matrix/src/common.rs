@@ -569,6 +569,15 @@ pub fn text(text: &str) -> Option<PropertyValue> {
     Some(PropertyValue::Text(text.to_owned()))
 }
 
+/// The number `number`, as a read answers it.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with a read's answer, which may be none"
+)]
+pub const fn integer(number: i32) -> Option<PropertyValue> {
+    Some(PropertyValue::Integer(number))
+}
+
 /// The flag `flag`, as a read answers it.
 #[expect(
     clippy::unnecessary_wraps,

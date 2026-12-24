@@ -33,6 +33,7 @@ fn a_consoles_provider_is_used_only_when_it_reports_formatting() {
 
     let console = WindowHandle::of::<40>();
     let facts = Some(WindowFacts {
+        control_id: 0,
         class: "ConsoleWindowClass".to_owned(),
         process: ServingProcess::Process(Pid::of::<70>()),
         program: Pid::of::<71>(),

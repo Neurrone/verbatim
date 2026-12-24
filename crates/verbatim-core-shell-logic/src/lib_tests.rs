@@ -178,6 +178,10 @@ impl WindowsApi for Desk {
         Ok(Ok(0x1000_0000))
     }
 
+    fn control_id(&mut self, _: &WindowHandle) -> Result<i32, Infallible> {
+        Ok(0)
+    }
+
     fn text(&mut self, _: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
         Ok(Ok(Utf16::from("")))
     }

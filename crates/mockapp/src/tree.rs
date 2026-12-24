@@ -20,6 +20,10 @@ pub(crate) struct GridCell {
     pub(crate) row: u32,
     /// The zero-based column.
     pub(crate) column: u32,
+    /// How many rows it spans.
+    pub(crate) row_span: u32,
+    /// How many columns it spans.
+    pub(crate) column_span: u32,
     /// The index of its containing grid.
     pub(crate) grid: usize,
 }
@@ -35,6 +39,8 @@ pub(crate) struct NodeData {
     pub(crate) name: Option<String>,
     /// The UIA class name (`ClassName`).
     pub(crate) class_name: Option<String>,
+    /// The UIA framework id (`FrameworkId`).
+    pub(crate) framework_id: Option<String>,
     pub(crate) value: Option<String>,
     pub(crate) states: StateSet,
     /// Accessible description (UIA `FullDescription`, MSAA `accDescription`).
@@ -154,6 +160,8 @@ impl Tree {
                 Some(GridCell {
                     row: cell.row,
                     column: cell.column,
+                    row_span: cell.row_span,
+                    column_span: cell.column_span,
                     grid: by_fixture_id.get(&cell.grid).copied()?,
                 })
             });
@@ -253,6 +261,7 @@ fn insert(
         role: node.role,
         name: node.name,
         class_name: node.class_name,
+        framework_id: node.framework_id,
         value: node.value,
         states: node.states,
         description: node.description,
@@ -362,8 +371,10 @@ mod tests {
             backward_moves_positive: false,
             page_lines: None,
             native: None,
+            control_id: 0,
             window_class: None,
             class_name: None,
+            framework_id: None,
             columns: Vec::new(),
             state_images: false,
             edit: crate::fixture::EditKind::Classic,

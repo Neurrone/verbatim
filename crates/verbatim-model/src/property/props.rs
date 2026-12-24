@@ -201,3 +201,45 @@ marker!(
     u32,
     Count
 );
+marker!(
+    /// [`PropertyId::FrameworkId`].
+    FrameworkId,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::ProviderDescription`].
+    ProviderDescription,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::ControlType`].
+    ControlType,
+    i32,
+    Integer
+);
+marker!(
+    /// [`PropertyId::RowSpan`].
+    RowSpan,
+    u32,
+    Count
+);
+marker!(
+    /// [`PropertyId::ColumnSpan`].
+    ColumnSpan,
+    u32,
+    Count
+);
+marker!(
+    /// [`PropertyId::WindowControlId`].
+    WindowControlId,
+    i32,
+    Integer
+);
+marker!(
+    /// [`PropertyId::ParentWindowClass`].
+    ParentWindowClass,
+    String,
+    Text
+);

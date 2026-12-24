@@ -636,6 +636,7 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
 )]
 fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     let facts = Some(WindowFacts {
+        control_id: 0,
         class: "CASCADIA_HOSTING_WINDOW_CLASS".to_owned(),
         process: ServingProcess::Process(Pid::of::<9000>()),
         program: Pid::of::<9000>(),

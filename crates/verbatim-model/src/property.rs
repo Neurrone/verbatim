@@ -26,11 +26,13 @@ pub use crate::objects::RuntimeId;
 
 pub use table::PROPERTIES;
 use table::{
-    AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT, COMBO_BOX_LIST, DESCRIPTION,
-    HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN, HAS_VALUE_PATTERN, IS_CONTENT, KEYBOARD_SHORTCUT, LEVEL,
-    LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, PARENT_AUTOMATION_ID, POSITION_IN_SET,
-    PROCESS, RANGE_VALUE, RECT, ROLE, RUNTIME_ID, SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU,
-    TABLE_COUNTS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION, WINDOW_CLASS, WINDOW_SHOWN,
+    AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT, COLUMN_SPAN, COMBO_BOX_LIST,
+    CONTROL_TYPE, DESCRIPTION, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN,
+    HAS_VALUE_PATTERN, IS_CONTENT, KEYBOARD_SHORTCUT, LEVEL, LIST_SHORTCUT, MSAA_ADDRESS, NAME,
+    NATIVE_WINDOW, PARENT_AUTOMATION_ID, PARENT_WINDOW_CLASS, POSITION_IN_SET, PROCESS,
+    PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID, SET_SIZE, STATES,
+    SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION,
+    WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_SHOWN,
 };
 pub use value::{Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch};
 
@@ -145,6 +147,26 @@ pub enum PropertyId {
     /// whose MSAA role is client, which NVDA classes by its child count;
     /// absent for any other object, and for a UI Automation element.
     ClientChildCount,
+    /// The UI framework the object is made with, as UI Automation's
+    /// `FrameworkId` names it.
+    FrameworkId,
+    /// UI Automation's description of the providers that serve the object.
+    ProviderDescription,
+    /// UI Automation's own number for the control's type, before it is a role.
+    ControlType,
+    /// How many rows a grid's cell spans: none when the cell gives none, which
+    /// NVDA takes as one (`nvda/source/NVDAObjects/UIA/__init__.py` 2252).
+    RowSpan,
+    /// How many columns a grid's cell spans, as [`Self::RowSpan`] (2289).
+    ColumnSpan,
+    /// The control id of the object's own window, or of its nearest
+    /// ancestor's, 0 for a window with none: NVDA's `windowControlID`, read
+    /// from Windows with no call into the application.
+    WindowControlId,
+    /// The class name of the parent of the object's own window, or of its
+    /// nearest ancestor's, none for a window with no parent: read from
+    /// Windows with no call into the application.
+    ParentWindowClass,
 }
 
 impl PropertyId {
@@ -186,6 +208,13 @@ impl PropertyId {
             Self::UiaProvider => &UIA_PROVIDER,
             Self::ListShortcut => &LIST_SHORTCUT,
             Self::ClientChildCount => &CLIENT_CHILD_COUNT,
+            Self::FrameworkId => &FRAMEWORK_ID,
+            Self::ProviderDescription => &PROVIDER_DESCRIPTION,
+            Self::ControlType => &CONTROL_TYPE,
+            Self::RowSpan => &ROW_SPAN,
+            Self::ColumnSpan => &COLUMN_SPAN,
+            Self::WindowControlId => &WINDOW_CONTROL_ID,
+            Self::ParentWindowClass => &PARENT_WINDOW_CLASS,
         }
     }
 
@@ -211,6 +240,9 @@ pub enum ValueKind {
     States,
     /// A count or a one-based position.
     Count,
+    /// A whole number that is a name rather than a count, such as a control
+    /// type or a control id.
+    Integer,
     /// Yes or no.
     Flag,
     /// A [`Rect`](crate::tree::Rect).
