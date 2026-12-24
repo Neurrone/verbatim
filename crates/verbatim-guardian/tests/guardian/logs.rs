@@ -14,7 +14,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::{FramesLog, load_recorded};
 
-use super::copies::{copied_without_readers, synthesizer_host};
+use super::copies::{copied_alone, copied_without_readers, synthesizer_host};
 use super::held::Held;
 use super::{
     GUARDIAN, Guardian, Names, bound, core, find_window, given_to, pid_of, quit, window_of,
@@ -92,9 +92,21 @@ fn a_refused_launch_says_why_on_its_own_standard_error() {
 struct Boxed(Child, ProcessHandle);
 
 impl Boxed {
-    /// Launches `exe` on `instance`.
-    fn launch(exe: &Path, instance: &str) -> Self {
-        let child = Command::new(exe)
+    /// Launches the guardian on `instance`.
+    fn launch(instance: &str) -> Self {
+        Self::started(Command::new(GUARDIAN), instance)
+    }
+
+    /// [`Self::launch`], its logs' folder made in `parent`.
+    fn launch_logging(parent: &Path, instance: &str) -> Self {
+        let mut command = Command::new(GUARDIAN);
+        command.env("VERBATIM_GUARDIAN_TEST_LOGS", parent);
+        Self::started(command, instance)
+    }
+
+    /// `command`, a guardian's, started on `instance`.
+    fn started(mut command: Command, instance: &str) -> Self {
+        let child = command
             .env("VERBATIM_GUARDIAN_LEAVE_FLAG", "1")
             .env("VERBATIM_GUARDIAN_TEST_INSTANCE", instance)
             .stdin(Stdio::null())
@@ -161,7 +173,7 @@ fn a_launch_the_running_verbatim_declines_shows_why() {
     let mut old = Guardian::start(&names, &[], None);
     let core = old.core_started();
     let guardian = Held::hold(old.child.id());
-    let mut launch = Boxed::launch(Path::new(GUARDIAN), &names.instance);
+    let mut launch = Boxed::launch(&names.instance);
     let_no_one_open(&launch.0);
     drop(guardian);
     let (shown, given) = launch.told();
@@ -266,7 +278,7 @@ fn a_launch_refused_by_the_running_verbatim_shows_why() {
         )
     };
     assert!(!pipe.is_invalid(), "{}", std::io::Error::last_os_error());
-    let (shown, given) = Boxed::launch(Path::new(GUARDIAN), &names.instance).told();
+    let (shown, given) = Boxed::launch(&names.instance).told();
     // SAFETY: the pipe made above, closed once.
     unsafe { windows::Win32::Foundation::CloseHandle(pipe) }.expect("it closes");
     let (plain, detail) = shown.split_once('\n').expect("two lines");
@@ -281,18 +293,18 @@ fn a_launch_refused_by_the_running_verbatim_shows_why() {
 /// A launch that does not become the guardian says why in its message box
 /// and on the standard error it was given, and neither makes a folder nor
 /// removes an older launch's: here one whose instance pipe's name is no name.
+/// It is no copy: Explorer opens the program of a window on the desktop that is
+/// shown, for some milliseconds past the program's exit too, and a copy could
+/// then not be removed.
 #[test]
 fn a_launch_that_fails_prunes_no_older_launch() {
     let names = Names::new("failed-launch");
-    let copies = names.copies();
-    let logs = copies.join("logs");
+    let logs = names.folder.join("logs");
     let older: Vec<PathBuf> = (0..12).map(|n| logs.join(format!("older-{n}"))).collect();
     for folder in &older {
         std::fs::create_dir_all(folder).expect("an older launch's folder");
     }
-    let exe = copies.join("verbatim-guardian.exe");
-    std::fs::copy(GUARDIAN, &exe).expect("the guardian is copied");
-    let mut launch = Boxed::launch(&exe, &"x".repeat(300));
+    let mut launch = Boxed::launch_logging(&names.folder, &"x".repeat(300));
     let (shown, given) = launch.told();
     assert!(!launch.0.wait().expect("its exit").success());
     for told in [shown, given] {
@@ -398,10 +410,8 @@ fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
     on_own_desktop!();
     let names = Names::new("unmade");
     let copies = names.copies();
-    std::fs::create_dir_all(&copies).expect("a folder for the copy");
+    let exe = copied_alone(&names);
     std::fs::write(copies.join("logs"), "a file").expect("a file named logs");
-    let exe = copies.join("verbatim-guardian.exe");
-    std::fs::copy(GUARDIAN, &exe).expect("the guardian is copied");
     let output = Command::new(&exe)
         .env("VERBATIM_GUARDIAN_LEAVE_FLAG", "1")
         .env("VERBATIM_GUARDIAN_TEST_INSTANCE", &names.instance)

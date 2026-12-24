@@ -8,7 +8,8 @@
 //! removed folder's name can stay taken until Windows finishes the removal.
 //! Creating a folder fails when one is there, so no two tests or runs ever
 //! share one, and a folder a failed run left is passed over and kept, until
-//! `cargo xtask clean-targets` removes it by [`clean`] after [`KEPT`].
+//! `cargo xtask clean-targets` removes it by [`clean`] after [`KEPT`]. A test
+//! may have it in another folder ([`TempFolder::new_in`]).
 //!
 //! Tier: tool. A dev-dependency of tests, and a dependency of the test tools `verbatim-e2e` and `xtask`. It runs in the test's own process and threads.
 //!
@@ -124,6 +125,20 @@ impl TempFolder {
     /// already.
     pub fn create(name: &str) -> io::Result<Self> {
         Self::under(&std::env::temp_dir(), name, &NEXT)
+    }
+
+    /// [`TempFolder::new`], in `parent` in place of the system temp folder: for
+    /// tests that write programs or much else, `CARGO_TARGET_TMPDIR`, which is on
+    /// the build's own drive, where Windows Defender may look at new files later
+    /// than it does on the system's.
+    ///
+    /// # Panics
+    ///
+    /// As [`TempFolder::new`] does.
+    #[must_use]
+    pub fn new_in(parent: &Path, name: &str) -> Self {
+        Self::under(parent, name, &NEXT)
+            .unwrap_or_else(|error| panic!("create the test's own temp folder: {error}"))
     }
 
     /// Removes the folder with what it holds, returning a failure rather

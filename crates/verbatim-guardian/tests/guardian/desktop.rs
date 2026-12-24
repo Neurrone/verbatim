@@ -29,6 +29,7 @@
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStrExt as _;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
+use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -126,7 +127,7 @@ pub fn deadline() -> Option<Instant> {
 pub fn run(here: &str) {
     let path = here.strip_suffix("::here").expect("a function in the test");
     let (_, test) = path.split_once("::").expect("a test in this executable");
-    let folder = TempFolder::new("guardian-desktop");
+    let folder = TempFolder::new_in(Path::new(super::TEMP), "guardian-desktop");
     let output = folder.join("output.txt");
     std::fs::File::create(&output).expect("the output file");
     let desktop = Desktop::new();

@@ -2,7 +2,7 @@
 //! `target`, of every git worktree whose work is on main, clears the main
 //! checkout's stale build output ([`main_tree`]), and says how much space
 //! each freed; and deletes the old folders that tests left in the system's
-//! temp folder ([`verbatim_test_temp::clean`]), and says how many.
+//! temp folder and in this checkout's `target/tmp` ([`verbatim_test_temp::clean`]), and says how many.
 //!
 //! A worktree's work is on main when its branch's tip, or its HEAD when
 //! it has no branch, is an ancestor of `main` or of `origin/main`; a
@@ -196,8 +196,14 @@ pub fn run(rest: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let cleaned = test_folders(&std::env::temp_dir(), dry_run)
-        .and_then(|()| clean(crate::workspace_root(), dry_run));
+    let root = crate::workspace_root();
+    // Cargo's folder for tests' own files (`CARGO_TARGET_TMPDIR`), once a build made it.
+    let tests = root.join("target").join("tmp");
+    let temps = [std::env::temp_dir(), tests];
+    let mut temps = temps.iter().filter(|temp| temp.is_dir());
+    let cleaned = temps
+        .try_for_each(|temp| test_folders(temp, dry_run))
+        .and_then(|()| clean(root, dry_run));
     match cleaned {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,

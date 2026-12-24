@@ -39,12 +39,12 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: outside Verbatim. Windows had set the guardian's exit time within 3 ms of its last line, which it does once a process's last thread begins to exit, so none of its code was left to run; a debugger could no longer attach. That thread stayed in one wait in the kernel, without one switch to it. In a shorter case, 0.45 s, caught with more facts, a request to a file was pending on it, its log file was still open, and 13 threads of Windows Defender, at priority 4, stood ready without a processor. So Windows most likely waited to close the log until Defender had looked at it; that is inferred, since seeing the wait itself needs administrator rights. It was not F: itself: no operation there took 10 s in that hour (event 170 of the ReFS operational log).
 - Fix: none in Verbatim. A recurrence is matched to this entry by the failure's words "its own code ended ... ago, and Windows has yet to finish ending it". The words "its own code still runs" mean another fault, Verbatim's own.
 
-## A failed launch's copied guardian that cannot be removed
+## Core never ready where the window in front goes during its first read of the focus
 
-- Test: `verbatim-guardian`'s `logs::a_launch_that_fails_prunes_no_older_launch`, locally, four times on 2026-12-22: at 15:32, twice within ten seconds at 18:18 in two worktrees, and once in 20 runs of it alone.
-- How: every assertion passes, then its folder's removal panics with "Access is denied. (os error 5)", and the copied `verbatim-guardian.exe` is left in it.
-- Cause: Explorer had the copy in use. Asked throughout 20 runs which processes used the file (`FileProcessIdsUsingFileInformation`), Windows named only the guardian itself in 19, and `explorer.exe` too in one, from 9 ms before the guardian's exit was seen until at most 4 ms after it. That the failing runs are those where Explorer still had it at the removal is inferred: none failed while being asked. The test's own handles are not the cause: with them still open the copy was removed at the first try, 10 times of 10.
-- Fix: none yet. The guardian shows its message box there, and the test closes it at once and removes the copy.
+- Test: any of `verbatim-guardian`'s on a desktop of its own that waits for "Core is ready", seen in `a_reader_killed_just_before_its_core_ends_has_its_log_cut`, locally, once on 2026-12-24.
+- How: the log stops after "synthesizer started" with every process up and answering its pings, and the test's 9 seconds run out.
+- Cause: Verbatim's own, shown by the run's recording. Core reads the focus once as it starts (`with_focus::initial`). Windows named a window in front that was gone at the next call, 0.1 ms later, so the read ended with no object (`FocusWindowRead::Gone`). Nothing reads it again before the next focus event, and a test's empty desktop has none, so Core commits no focus and never says that it is ready. In a run that passes, no window is in front and the desktop window is read. Whose window it was is not shown.
+- Fix: none yet; what Core does when that window goes is a question of behaviour beside NVDA's, whose `_setInitialFocus` also reads once.
 
 ## A killed child's exit code missing from the agent's job
 

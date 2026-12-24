@@ -3,6 +3,14 @@
 //! a Core has the synthesizer host and eSpeak NG's data beside it, as an
 //! installed Verbatim has, so eSpeak NG speaks; it has no sounds, so each is
 //! spoken by its words.
+//!
+//! Only a test on a desktop of its own runs a copy ([`copy_into`] holds it to
+//! that). Of a program whose window is on the desktop that is shown, Explorer
+//! opens the file, for its button on the taskbar, and at times had it still a few
+//! milliseconds after the program's exit, so the copy could not be removed: 7
+//! times of 1,000, eight at once, and Windows named `explorer.exe` as the file's
+//! user during the refusal. No event tells when Explorer is done
+//! (Claude, 2026-12-24).
 
 use std::path::{Path, PathBuf};
 
@@ -14,6 +22,13 @@ const SYNTH_HOST: &str = "verbatim-synth-host.exe";
 
 /// eSpeak NG's data, which the host's build puts beside it.
 const ESPEAK_DATA: &str = "espeak-ng-data";
+
+/// Copies the guardian alone to `names`'s own folder: the copy.
+pub fn copied_alone(names: &Names) -> PathBuf {
+    let copies = names.copies();
+    std::fs::create_dir_all(&copies).expect("a folder for the copy");
+    copy_into(Path::new(GUARDIAN), &copies)
+}
 
 /// Copies the guardian, Core and its synthesizer to `names`'s own folder: the
 /// guardian's copy.
@@ -62,6 +77,10 @@ pub fn synthesizer_host(guardian: &mut Guardian, core: &ProcessHandle) -> Proces
 
 /// Copies the program `from` into `folder`: the copy.
 fn copy_into(from: &Path, folder: &Path) -> PathBuf {
+    assert!(
+        super::desktop::deadline().is_some(),
+        "a test that runs a copy calls `on_own_desktop!` first"
+    );
     let to = folder.join(from.file_name().expect("a file's name"));
     std::fs::copy(from, &to).expect("a program is copied");
     to

@@ -452,8 +452,8 @@ every worktree uses them.
   and maps. It skips the main checkout while cargo builds there or an
   end-to-end run holds `target\e2e-run.lock`. Until the main checkout builds
   again, a new worktree gets no third-party builds copied from it.
-- It also deletes the folders tests left in the system's temp folder, a
-  failed test's among them, once they are two days old and nothing in them is
+- It also deletes the folders tests left in the system's temp folder and in
+  this checkout's `target\tmp`, a failed test's among them, once they are two days old and nothing in them is
   open, and prints how many. One to keep longer is moved elsewhere.
 - Git removes a worktree that has a submodule only with
   `git worktree remove --force`, which also deletes its `target`.
