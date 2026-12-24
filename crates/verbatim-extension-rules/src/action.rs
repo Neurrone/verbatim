@@ -12,7 +12,7 @@ use crate::names::{
 };
 use crate::planned::{RoleName, StateName};
 use crate::raw::{refuse_misplaced, shown};
-use crate::refusal::{Check, Parsed, Refused, Report};
+use crate::refusal::{NOT_YET, Parsed, Refused, Report};
 use crate::rule::{Backends, Change, Changes, ClassPart, LevelChange, TextChange, TextSource};
 
 names! {
@@ -102,12 +102,12 @@ pub(crate) fn parse(
     }
     if value.is_array() {
         let reason = "is a list; a rule on an event has exactly one action";
-        let refused = report.refuse(Check::SeveralActions, "action", reason);
+        let refused = report.refuse("action", reason);
         return (Err(refused), Err(refused));
     }
     let Some(table) = value.as_table().filter(|table| !table.is_empty()) else {
         let reason = "must be one word or a table with a change";
-        let refused = report.refuse(Check::ActionForm, "action", reason);
+        let refused = report.refuse("action", reason);
         return (Err(refused), Err(refused));
     };
     let mut wrong = Ok(());
@@ -141,12 +141,12 @@ fn one_word(report: &mut Report, word: &str) -> (Parsed<Subject>, Parsed<Action>
                 "\"{word}\" is not an action{}",
                 near(word, &EventWord::names())
             );
-            let refused = report.unknown(Check::UnknownAction, "action", &reason);
+            let refused = report.unknown("action", &reason);
             return (Err(refused), Err(refused));
         }
     };
     let reason = format!("\"{word}\" needs a value; write it below `[rules.action]`");
-    let refused = report.refuse(Check::ActionForm, "action", reason);
+    let refused = report.refuse("action", reason);
     (Ok(subject), Err(refused))
 }
 
@@ -162,7 +162,7 @@ fn subject(report: &mut Report, table: &Table, wrong: &mut Parsed<()>) -> Parsed
         } else if let Some(word) = EventWord::named(key) {
             on_event.push(word);
             let reason = format!("is one word; write `action = \"{key}\"` above `[rules.match]`");
-            *wrong = Err(report.refuse(Check::ActionForm, &path, reason));
+            *wrong = Err(report.refuse(&path, reason));
         } else if let Some(word) = ControlWord::named(key) {
             on_control.push(word);
         } else if matches!(key.as_str(), "id" | "backend") {
@@ -172,7 +172,7 @@ fn subject(report: &mut Report, table: &Table, wrong: &mut Parsed<()>) -> Parsed
             known.extend(EventWord::names());
             known.extend(ControlWord::names());
             let reason = format!("is not an action{}", near(key, &known));
-            *wrong = Err(report.unknown(Check::UnknownAction, &path, &reason));
+            *wrong = Err(report.unknown(&path, &reason));
         }
     }
     let mut written: Vec<&str> = on_window.iter().map(|word| word.name()).collect();
@@ -191,7 +191,7 @@ fn subject(report: &mut Report, table: &Table, wrong: &mut Parsed<()>) -> Parsed
         ([], [], [_, ..]) => Subject::Control,
         (_, [], []) | ([], _, []) => {
             let reason = format!("has {}; exactly one is allowed", written.join(" and "));
-            return Err(report.refuse(Check::SeveralActions, "action", reason));
+            return Err(report.refuse("action", reason));
         }
         _ => {
             written.extend(on_control.iter().map(|word| word.name()));
@@ -199,7 +199,7 @@ fn subject(report: &mut Report, table: &Table, wrong: &mut Parsed<()>) -> Parsed
                 "mixes actions on a window, an event and a control: {}",
                 written.join(", ")
             );
-            return Err(report.refuse(Check::MixedActions, "action", reason));
+            return Err(report.refuse("action", reason));
         }
     };
     Ok(subject)
@@ -208,7 +208,7 @@ fn subject(report: &mut Report, table: &Table, wrong: &mut Parsed<()>) -> Parsed
 fn read_with(report: &mut Report, value: &Value) -> Parsed<Backend> {
     backend(value).ok_or_else(|| {
         let reason = format!("{} is not \"uia\" or \"msaa\"", shown(value));
-        report.unknown(Check::ActionValue, "action.read-with", &reason)
+        report.unknown("action.read-with", &reason)
     })
 }
 
@@ -231,7 +231,7 @@ fn class(report: &mut Report, value: &Value) -> Parsed<Action> {
             .ok_or_else(|| {
                 let reason =
                     "must be a class name, or a part of one: { after = ..., before = ... }";
-                report.refuse(Check::ActionValue, path, reason)
+                report.refuse(path, reason)
             });
     };
     let mut wrong = Ok(());
@@ -239,7 +239,7 @@ fn class(report: &mut Report, value: &Value) -> Parsed<Action> {
         if !matches!(key.as_str(), "after" | "before") {
             let reason = "is not a part of a name; there are `after` and `before`";
             let path = format!("{path}.{key}");
-            wrong = Err(report.unknown(Check::ActionValue, &path, reason));
+            wrong = Err(report.unknown(&path, reason));
         }
     }
     let mut mark = |key: &str| {
@@ -247,7 +247,7 @@ fn class(report: &mut Report, value: &Value) -> Parsed<Action> {
         let text = value.as_str().map(str::to_owned);
         Some(text.and_then(NonEmptyString::new).ok_or_else(|| {
             let reason = "must be a text that is not empty";
-            report.refuse(Check::ActionValue, &format!("{path}.{key}"), reason)
+            report.refuse(&format!("{path}.{key}"), reason)
         }))
     };
     let (after, before) = (mark("after").transpose(), mark("before").transpose());
@@ -259,7 +259,7 @@ fn class(report: &mut Report, value: &Value) -> Parsed<Action> {
         (None, Some(before)) => ClassPart::Before(before),
         (None, None) => {
             let reason = "needs `after`, `before` or both";
-            return Err(report.refuse(Check::ActionValue, path, reason));
+            return Err(report.refuse(path, reason));
         }
     }))
 }
@@ -279,7 +279,7 @@ impl<'a> Changing<'a> {
         Self {
             report,
             backends,
-            changes: Changes::default(),
+            changes: Changes::none(),
             changed: BTreeMap::new(),
             result: Ok(()),
         }
@@ -313,26 +313,26 @@ impl<'a> Changing<'a> {
         self.result.map(|()| self.changes)
     }
 
-    fn refuse(&mut self, check: Check, path: &str, reason: impl Into<String>) -> Refused {
-        let refused = self.report.refuse(check, path, reason);
+    fn refuse(&mut self, path: &str, reason: impl Into<String>) -> Refused {
+        let refused = self.report.refuse(path, reason);
         self.result = Err(refused);
         refused
     }
 
-    fn unknown(&mut self, check: Check, path: &str, reason: &str) -> Refused {
-        let refused = self.report.unknown(check, path, reason);
+    fn unknown(&mut self, path: &str, reason: &str) -> Refused {
+        let refused = self.report.unknown(path, reason);
         self.result = Err(refused);
         refused
     }
 
     /// Notes that `by` changes `what`, refusing a second change to it.
-    fn change(&mut self, what: &str, by: &str) -> bool {
-        if let Some(first) = self.changed.get(what) {
-            let reason = format!("and `{first}` both change `{what}`");
-            self.refuse(Check::ChangedTwice, &format!("action.{by}"), reason);
+    fn change(&mut self, what: String, by: &str) -> bool {
+        if let Some(first) = self.changed.get(&what) {
+            let reason = format!("changes {what}, which `{first}` already changes");
+            self.refuse(&format!("action.{by}"), reason);
             return false;
         }
-        self.changed.insert(what.to_owned(), by.to_owned());
+        self.changed.insert(what, by.to_owned());
         true
     }
 
@@ -344,7 +344,7 @@ impl<'a> Changing<'a> {
     ) {
         let Some(table) = value.as_table().filter(|table| !table.is_empty()) else {
             let reason = format!("names what it changes, as in `{word}.name = ...`");
-            self.refuse(Check::ActionValue, &format!("action.{word}"), reason);
+            self.refuse(&format!("action.{word}"), reason);
             return;
         };
         for (what, value) in table {
@@ -354,7 +354,7 @@ impl<'a> Changing<'a> {
 
     fn unknown_property(&mut self, path: &str, known: &[String]) {
         let reason = format!("cannot be changed; there are {}", known.join(", "));
-        self.unknown(Check::UnknownProperty, path, &reason);
+        self.unknown(path, &reason);
     }
 
     fn set(&mut self, what: &str, value: &Value, path: &str) {
@@ -362,7 +362,7 @@ impl<'a> Changing<'a> {
             self.unknown_property(path, &Settable::names());
             return;
         };
-        self.change(what, &format!("set.{what}"));
+        self.change(format!("`{what}`"), &format!("set.{what}"));
         match settable {
             Settable::Role => {
                 self.changes.role = self.name::<RoleName>(value, path, "a role");
@@ -374,7 +374,7 @@ impl<'a> Changing<'a> {
             Settable::AnnouncedAsContainer => {
                 self.changes.announced_as_container = value.as_bool();
                 if value.as_bool().is_none() {
-                    self.refuse(Check::ActionValue, path, "must be true or false");
+                    self.refuse(path, "must be true or false");
                 }
             }
             Settable::Level => self.changes.level = self.level(value, path).ok(),
@@ -394,7 +394,7 @@ impl<'a> Changing<'a> {
                 .map(TextSource::Written)
                 .ok_or_else(|| {
                     let reason = "must be a text or { from = \"a fact\" }; `clear` empties it";
-                    self.refuse(Check::ActionValue, path, reason)
+                    self.refuse(path, reason)
                 }),
         };
         if let Ok(source) = source {
@@ -406,15 +406,14 @@ impl<'a> Changing<'a> {
 
     fn copy(&mut self, text: SpokenText, table: &Table, path: &str) -> Parsed<TextSource> {
         if table.len() == 1 && table.contains_key("message") {
-            let reason = "a text of the module's own, { message = ... }, is not supported by \
-                          this version of Verbatim yet";
-            return Err(self.refuse(Check::NotYet, path, reason));
+            let reason = format!("a text of the module's own, {{ message = ... }}, {NOT_YET}");
+            return Err(self.refuse(path, reason));
         }
         let from = table.get("from");
         let is_known = table.keys().all(|key| key == "from" || key == "of");
         let (Some(from), true) = (from, is_known) else {
             let reason = "must be a value, { from = ... } or { from = ..., of = ... }";
-            return Err(self.refuse(Check::ActionValue, path, reason));
+            return Err(self.refuse(path, reason));
         };
         let from = self.source::<Text>(from, path)?;
         let of = match table.get("of") {
@@ -425,16 +424,16 @@ impl<'a> Changing<'a> {
                     shown(of),
                     OneStep::names().join(", ")
                 );
-                self.unknown(Check::CopySource, path, &reason)
+                self.unknown(path, &reason)
             })?),
         };
         if of.is_none() && from == Text::from(text) {
             let reason = "copies itself; it needs another fact, or `of`";
-            return Err(self.refuse(Check::CopySource, path, reason));
+            return Err(self.refuse(path, reason));
         }
         if from.is_uia_only() && self.backends? != Backends::Only(Backend::Uia) {
             let reason = format!("\"{}\" is known only with `backend = \"uia\"`", from.name());
-            return Err(self.refuse(Check::CopySource, path, reason));
+            return Err(self.refuse(path, reason));
         }
         Ok(match of {
             Some(step) => TextSource::Near(step, from),
@@ -451,7 +450,7 @@ impl<'a> Changing<'a> {
                 shown(from),
                 near(word, &T::names())
             );
-            self.unknown(Check::CopySource, path, &reason)
+            self.unknown(path, &reason)
         })
     }
 
@@ -463,13 +462,8 @@ impl<'a> Changing<'a> {
                 Value = "value",
             }
         }
-        if let Some(table) = value.as_table() {
-            let from = table.get("from").filter(|_| table.len() == 1);
-            let Some(from) = from else {
-                let reason = "must be a whole number from 1, or { from = \"value\" } or \
-                              { from = \"name\" }";
-                return Err(self.refuse(Check::ActionValue, path, reason));
-            };
+        let from = value.as_table().filter(|table| table.len() == 1);
+        if let Some(from) = from.and_then(|table| table.get("from")) {
             return Ok(match self.source::<LevelSource>(from, path)? {
                 LevelSource::Name => LevelChange::FromName,
                 LevelSource::Value => LevelChange::FromValue,
@@ -484,7 +478,7 @@ impl<'a> Changing<'a> {
             .ok_or_else(|| {
                 let reason = "must be a whole number from 1, or { from = \"value\" } or \
                               { from = \"name\" }";
-                self.refuse(Check::ActionValue, path, reason)
+                self.refuse(path, reason)
             })
     }
 
@@ -499,8 +493,9 @@ impl<'a> Changing<'a> {
             *then = transform;
             return;
         }
-        let is_set = self.changed.contains_key(what);
-        if !is_set && self.change(what, &format!("transform.{what}")) {
+        let property = format!("`{what}`");
+        let is_set = self.changed.contains_key(&property);
+        if !is_set && self.change(property, &format!("transform.{what}")) {
             let change = transform.map(TextChange::Transform);
             self.changes
                 .texts
@@ -509,7 +504,7 @@ impl<'a> Changing<'a> {
     }
 
     fn clear(&mut self, cleared: Cleared) {
-        if !self.change(cleared.name(), "clear") {
+        if !self.change(format!("`{}`", cleared.name()), "clear") {
             return;
         }
         let text = match cleared {
@@ -526,7 +521,7 @@ impl<'a> Changing<'a> {
 
     fn states(&mut self, value: &Value, path: &str, change: Change) {
         for state in self.listed::<StateName>(value, path) {
-            if self.change(&format!("states {}", state.name()), by(path)) {
+            if self.change(format!("the state `{}`", state.name()), by(path)) {
                 self.changes.states.insert(state, change);
             }
         }
@@ -542,10 +537,14 @@ impl<'a> Changing<'a> {
         };
         if change == Change::Add && behaviours.iter().filter(is_edit).count() > 1 {
             let reason = "adds both kinds of `editable-text`; a control has at most one";
-            self.refuse(Check::TwoEditable, path, reason);
+            self.refuse(path, reason);
         }
         for behaviour in behaviours {
-            if self.change(&format!("behaviours {}", behaviour.name()), by(path)) {
+            let name = format!("`{}`", behaviour.name());
+            if !self.report.supported.behaviours.contains(&behaviour) {
+                self.refuse(path, format!("{name} {NOT_YET}"));
+            }
+            if self.change(format!("the behaviour {name}"), by(path)) {
                 self.changes.behaviours.insert(behaviour, change);
             }
         }
@@ -561,7 +560,7 @@ impl<'a> Changing<'a> {
         let named = T::named(word);
         if named.is_none() {
             let reason = format!("{} is not {what}{}", shown(value), near(word, &T::names()));
-            self.unknown(Check::ActionValue, path, &reason);
+            self.unknown(path, &reason);
         }
         named
     }
@@ -573,7 +572,7 @@ impl<'a> Changing<'a> {
             None => vec![value],
         };
         if values.is_empty() {
-            self.refuse(Check::ActionValue, path, "is an empty list");
+            self.refuse(path, "is an empty list");
         }
         let mut found = Vec::new();
         for value in values {
@@ -582,7 +581,7 @@ impl<'a> Changing<'a> {
             };
             if found.contains(&name) {
                 let reason = format!("names {} twice", shown(value));
-                self.refuse(Check::ChangedTwice, path, reason);
+                self.refuse(path, reason);
             } else {
                 found.push(name);
             }
@@ -598,5 +597,5 @@ fn by(path: &str) -> &str {
 
 /// Refuses a table with none of the actions, whose keys are refused by name.
 fn empty(report: &mut Report) -> Refused {
-    report.refuse(Check::ActionForm, "action", "has no action")
+    report.refuse("action", "has no action")
 }

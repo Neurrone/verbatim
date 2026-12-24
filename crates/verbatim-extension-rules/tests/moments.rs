@@ -2,6 +2,8 @@
 
 #![allow(clippy::panic, clippy::unwrap_used)]
 
+mod supported;
+
 use verbatim_extension_rules::{
     Event, FocusKind, Moment, MsaaKind, OneStep, Origin, Pattern, Read, Relative, UiaKind, load,
 };
@@ -17,7 +19,8 @@ fn judged(backend: &str, matched: &str, action: &str, origin: Origin) -> (Vec<Mo
         "applications = [\"a\"]\n[[rules]]\nid = \"a\"\n{backend}\naction = {action}\n\
          [rules.match]\n{matched}\n"
     );
-    let module = load(&text, origin).unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"));
+    let module = load(&text, origin, &supported::all())
+        .unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"));
     let rule = module.rules.first().unwrap();
     (rule.moments(origin), rule.reads().into_iter().collect())
 }

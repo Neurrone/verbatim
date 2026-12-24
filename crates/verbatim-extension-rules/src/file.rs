@@ -10,9 +10,9 @@ use crate::action::{self, Action, EventWord, Subject, backend};
 use crate::event::Event;
 use crate::matcher::{MatchParser, by_one_of_identifying, word};
 use crate::moment::Moment;
-use crate::names::{Fact, MsaaKind, Property, Relative, UiaKind, Vocabulary, near};
+use crate::names::{Behaviour, Fact, MsaaKind, Property, Relative, UiaKind, Vocabulary, near};
 use crate::raw::{identifies, is_findable, misplaced, names_directly, refuse_misplaced, shown};
-use crate::refusal::{Check, Parsed, Refusal, Refused, Report, RuleName, Warning};
+use crate::refusal::{NOT_YET, Parsed, Refusal, Refused, Report, RuleName, Warning};
 use crate::rule::{
     About, Backends, Changes, ClassStep, EventAction, EventRule, EventRuleFact, FocusAction,
     OneOrMore, RenameFact, Rule, RuleFact, TextChange, TextSource, WindowFact, WindowRule,
@@ -28,6 +28,18 @@ pub enum Origin {
     Installed,
     /// The developer folder's, which has no manifest.
     DeveloperFolder,
+}
+
+/// What the Verbatim that loads a file can act on yet. A rule that names
+/// another behaviour or kind of event is refused by that name, so that it
+/// never seems to work. `kind = "any"` names no kind, so it loads and also
+/// covers those that never come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Supported {
+    /// The behaviours Core has.
+    pub behaviours: BTreeSet<Behaviour>,
+    /// The events it hears.
+    pub events: BTreeSet<Event>,
 }
 
 /// A good `module.toml`.
@@ -86,11 +98,11 @@ const LATER_KEYS: &[&str] = &[
 /// # Errors
 ///
 /// The refusals, never none of them, if anything in the file is wrong.
-pub fn load(text: &str, origin: Origin) -> Result<Module, Vec<Refusal>> {
-    let mut report = Report::new(origin);
+pub fn load(text: &str, origin: Origin, supported: &Supported) -> Result<Module, Vec<Refusal>> {
+    let mut report = Report::new(origin, supported.clone());
     let module = match text.parse::<Table>() {
         Ok(table) => module(&mut report, &table),
-        Err(error) => Err(report.refuse(Check::Toml, "", format!("is not valid TOML: {error}"))),
+        Err(error) => Err(report.refuse("", not_toml(text, &error))),
     };
     match module {
         Ok((applications, rules)) if report.refusals.is_empty() => Ok(Module {
@@ -102,15 +114,49 @@ pub fn load(text: &str, origin: Origin) -> Result<Module, Vec<Refusal>> {
     }
 }
 
+/// What is wrong with a text that is not TOML, and where: the library's own
+/// message is a drawing of several lines.
+fn not_toml(text: &str, error: &toml::de::Error) -> String {
+    let message = error.message().replace('\n', " ");
+    let Some(span) = error.span() else {
+        return format!("the file is not valid TOML: {message}");
+    };
+    let before = text.get(..span.start).unwrap_or(text);
+    let line = before.matches('\n').count().saturating_add(1);
+    let of_line = before.rsplit('\n').next().unwrap_or_default();
+    let of_line = of_line.trim_start_matches('\u{feff}');
+    let column = of_line.chars().count().saturating_add(1);
+    let word = text.get(span).unwrap_or_default();
+    // It takes a bare word for the start of the value it looks most like.
+    let is_bare = [
+        "string values must be quoted",
+        "invalid float",
+        "invalid boolean",
+    ]
+    .iter()
+    .any(|start| message.starts_with(start));
+    let what = if is_bare && word.is_empty() {
+        "a value is missing here".to_owned()
+    } else if is_bare && matches!(word.to_lowercase().as_str(), "true" | "false") {
+        format!("`{word}` must be written `{}`", word.to_lowercase())
+    } else if is_bare {
+        format!("`{word}` is not a value; a text must stand in straight quotes, \"like this\"")
+    } else if message.starts_with("missing escaped value") {
+        r"the `\` before it must be written `\\`".to_owned()
+    } else {
+        message
+    };
+    format!("line {line}, column {column} is not valid TOML: {what}")
+}
+
 fn module(report: &mut Report, table: &Table) -> Parsed<(Applications, Vec<Rule>)> {
     for key in table.keys() {
         if LATER_KEYS.contains(&key.as_str()) {
-            let reason = "is not supported by this version of Verbatim yet";
-            report.refuse(Check::NotYet, key, reason);
+            report.refuse(key, NOT_YET);
         } else if !matches!(key.as_str(), "applications" | "sleep-mode" | "rules") {
             let known = ["applications", "sleep-mode", "rules"].map(str::to_owned);
             let reason = format!("is not a key of `module.toml`{}", near(key, &known));
-            report.unknown(Check::UnknownFileKey, key, &reason);
+            report.unknown(key, &reason);
         }
     }
     let applications = applications(report, table);
@@ -124,28 +170,29 @@ fn applications(report: &mut Report, table: &Table) -> Parsed<Applications> {
     let key = "applications";
     let sleep_mode = match table.get("sleep-mode") {
         None => Ok(false),
-        Some(value) => value.as_bool().ok_or_else(|| {
-            report.refuse(Check::Declaration, "sleep-mode", "must be true or false")
-        }),
+        Some(value) => value
+            .as_bool()
+            .ok_or_else(|| report.refuse("sleep-mode", "must be true or false")),
     };
     let Some(value) = table.get(key) else {
-        return Err(report.refuse(Check::Applications, key, "is not written"));
+        return Err(report.refuse(key, "is not written"));
     };
     if value.as_str() == Some("any") {
-        if sleep_mode? {
-            let reason = "with every application would leave Verbatim silent everywhere";
-            return Err(report.refuse(Check::Declaration, "sleep-mode", reason));
+        if sleep_mode.is_ok() && table.contains_key("sleep-mode") {
+            let reason = "cannot stand in a file for every application, which would leave \
+                          Verbatim silent everywhere";
+            return Err(report.refuse("sleep-mode", reason));
         }
+        sleep_mode?;
         return Ok(Applications::Any);
     }
     let programs = value.as_array().and_then(OneOrMore::new);
     let Some(programs) = programs else {
         let reason = "must be \"any\" or a list of one or more program names";
-        return Err(report.refuse(Check::Applications, key, reason));
+        return Err(report.refuse(key, reason));
     };
-    let names = programs.parse(|name| {
-        program(name).map_err(|reason| report.refuse(Check::Applications, key, reason))
-    })?;
+    let names =
+        programs.parse(|name| program(name).map_err(|reason| report.refuse(key, reason)))?;
     Ok(Applications::Programs {
         names,
         sleep_mode: sleep_mode?,
@@ -180,7 +227,7 @@ fn rules(report: &mut Report, value: Option<&Value>, is_any: bool) -> Parsed<Vec
         .and_then(|list| list.iter().map(Value::as_table).collect());
     let Some(tables) = tables else {
         let reason = "must be written as `[[rules]]` tables";
-        return Err(report.refuse(Check::RulesForm, "rules", reason));
+        return Err(report.refuse("rules", reason));
     };
     let mut seen = BTreeSet::new();
     let mut rules = Vec::new();
@@ -193,15 +240,11 @@ fn rules(report: &mut Report, value: Option<&Value>, is_any: bool) -> Parsed<Vec
         });
         let id = match id {
             Some(id) if seen.insert(id.clone()) => Ok(id),
-            Some(_) => Err(report.refuse(
-                Check::SameId,
-                "id",
-                "is used by an earlier rule of this file",
-            )),
+            Some(_) => Err(report.refuse("id", "is used by an earlier rule of this file")),
             None if table.contains_key("id") => {
-                Err(report.refuse(Check::NoId, "id", "must be a text that is not empty"))
+                Err(report.refuse("id", "must be a text that is not empty"))
             }
-            None => Err(not_written(report, table, Check::NoId, "id")),
+            None => Err(not_written(report, table, "id")),
         };
         let about = RuleParser { report, is_any }.about(table);
         rules.push(id.and_then(|id| Ok(Rule { id, about: about? })));
@@ -211,10 +254,10 @@ fn rules(report: &mut Report, value: Option<&Value>, is_any: bool) -> Parsed<Vec
 
 /// Refuses a rule without `key`, by the place TOML put the line in if it is
 /// in the rule's match or action.
-fn not_written(report: &mut Report, rule: &Table, check: Check, key: &str) -> Refused {
+fn not_written(report: &mut Report, rule: &Table, key: &str) -> Refused {
     match misplaced(rule, key) {
         Some(path) => refuse_misplaced(report, &path, key),
-        None => report.refuse(check, key, "is not written"),
+        None => report.refuse(key, "is not written"),
     }
 }
 
@@ -236,19 +279,17 @@ impl RuleParser<'_> {
         let (subject, action) = if let Some(value) = table.get("action") {
             action::parse(self.report, value, backends)
         } else {
-            let refused = not_written(self.report, table, Check::NoAction, "action");
+            let refused = not_written(self.report, table, "action");
             (Err(refused), Err(refused))
         };
         let is_on_window = matches!(subject, Ok(Subject::ReadWith | Subject::ReadClassAs { .. }));
         if is_on_window && table.contains_key("backend") {
             let reason = "cannot stand in a rule on a window, such as `read-with` or \
                           `read-class-as`";
-            self.report.refuse(Check::WindowBackend, "backend", reason);
+            self.report.refuse("backend", reason);
         }
         let Some(value) = table.get("match") else {
-            return Err(self
-                .report
-                .refuse(Check::NoMatch, "match", "is not written"));
+            return Err(self.report.refuse("match", "is not written"));
         };
         let events = match (subject, value.as_table()) {
             (Ok(Subject::Event(word)), Some(matched)) => Some(self.events(word, matched, backends)),
@@ -298,7 +339,7 @@ impl RuleParser<'_> {
                 let when = parser.whole::<OneOrMore<TextTest>>(value);
                 if !parser.names_raw_class {
                     let reason = "must name `raw-window-class`, whose part it takes";
-                    parser.report.refuse(Check::ClassStep, "match", reason);
+                    parser.report.refuse("match", reason);
                 }
                 when.map(|when| About::Window(WindowRule::TakePart { part, when }))
             }
@@ -311,7 +352,7 @@ impl RuleParser<'_> {
                         let reason = "must name either `raw-window-class` or \
                                       `unwrapped-window-class`, which says when the class is \
                                       renamed";
-                        Err(parser.report.refuse(Check::ClassStep, "match", reason))
+                        Err(parser.report.refuse("match", reason))
                     }
                 };
                 when.and_then(|when| {
@@ -349,7 +390,7 @@ impl RuleParser<'_> {
         if self.is_any && !names_directly(value, is_findable) {
             let reason = "in an any-application file must directly name a class, framework, \
                           automation id or activity";
-            self.report.refuse(Check::NotFindable, "match", reason);
+            self.report.refuse("match", reason);
         }
         about
     }
@@ -370,15 +411,14 @@ impl RuleParser<'_> {
             )
         };
         let reason = format!("is not a key of a rule{hint}");
-        self.report.unknown(Check::UnknownRuleKey, key, &reason);
+        self.report.unknown(key, &reason);
     }
 
     fn backends(&mut self, table: &Table) -> Parsed<Backends> {
         match table.get("backend") {
             Some(value) => backend(value).map(Backends::Only).ok_or_else(|| {
                 let reason = format!("{} is not \"uia\" or \"msaa\"", shown(value));
-                self.report
-                    .unknown(Check::UnknownBackend, "backend", &reason)
+                self.report.unknown("backend", &reason)
             }),
             None => match misplaced(table, "backend") {
                 Some(path) => Err(refuse_misplaced(self.report, &path, "backend")),
@@ -390,11 +430,11 @@ impl RuleParser<'_> {
     fn inner_window(&mut self, backends: Parsed<Backends>) {
         if matches!(backends, Ok(Backends::Both | Backends::Only(Backend::Uia))) {
             let reason = "`use-inner-window` needs `backend = \"msaa\"`";
-            self.report.refuse(Check::InnerWindow, "backend", reason);
+            self.report.refuse("backend", reason);
         }
         if self.report.origin != Origin::BuiltIn {
             let reason = "`use-inner-window` is only for Verbatim's own rules";
-            self.report.refuse(Check::BuiltInOnly, "action", reason);
+            self.report.refuse("action", reason);
         }
     }
 
@@ -411,13 +451,13 @@ impl RuleParser<'_> {
                  controls the rule is about, {}",
                 by_one_of_identifying()
             );
-            self.report.refuse(Check::Costly, "action.set", reason);
+            self.report.refuse("action.set", reason);
         }
     }
 
     fn no_kind(&mut self) -> Refused {
         let reason = "is not written; \"any\" covers every kind";
-        self.report.refuse(Check::NoKind, "match.kind", reason)
+        self.report.refuse("match.kind", reason)
     }
 
     fn event_action(&mut self, word: EventWord, events: OneOrMore<Event>) -> Parsed<EventAction> {
@@ -476,6 +516,9 @@ impl RuleParser<'_> {
                 continue;
             }
             for event in sent.into_iter().flatten() {
+                if kind != KindWord::Any && !self.report.supported.events.contains(&event) {
+                    all = Err(self.report.refuse(path, format!("{event} {NOT_YET}")));
+                }
                 if !known.contains(&event) {
                     known.push(event);
                 }
@@ -514,7 +557,7 @@ impl RuleParser<'_> {
             word.name(),
             kind.name()
         );
-        Err(self.report.refuse(Check::ActionKind, "match.kind", reason))
+        Err(self.report.refuse("match.kind", reason))
     }
 
     /// Refuses a kind that one of the rule's backends never sends.
@@ -529,7 +572,7 @@ impl RuleParser<'_> {
             Backends::Both => "by both backends, which a rule with no `backend` covers".to_owned(),
         };
         let reason = format!("\"{}\" is never sent {with}{only}", kind.name());
-        self.report.refuse(Check::KindBackend, "match.kind", reason)
+        self.report.refuse("match.kind", reason)
     }
 
     /// Refuses a change of which the properties at the top of the match
@@ -562,9 +605,7 @@ impl RuleParser<'_> {
                 "names no property of \"{}\", so that kind would never match",
                 event.name()
             );
-            result = Err(self
-                .report
-                .refuse(Check::PropertyKind, "match.property", reason));
+            result = Err(self.report.refuse("match.property", reason));
         }
         result
     }

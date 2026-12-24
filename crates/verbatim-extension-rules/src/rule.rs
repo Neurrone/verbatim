@@ -35,6 +35,14 @@ impl<T> OneOrMore<T> {
         })
     }
 
+    /// The list of this alone.
+    pub(crate) fn one(item: T) -> Self {
+        Self {
+            first: Box::new(item),
+            rest: Vec::new(),
+        }
+    }
+
     /// Every item through `read`, each one's mistake recorded.
     pub(crate) fn parse<U>(self, mut read: impl FnMut(T) -> Parsed<U>) -> Parsed<OneOrMore<U>> {
         let first = read(*self.first);
@@ -75,9 +83,11 @@ pub enum About {
     Control {
         /// The interfaces it is judged for.
         backends: Backends,
-        /// The controls it changes.
+        /// The controls it changes. It names a fact that only one
+        /// interface has only if `backends` is that one.
         when: Matcher<RuleFact>,
-        /// What it changes.
+        /// What it changes, copying a text that only UI Automation has only
+        /// if `backends` is that one.
         changes: Box<Changes>,
     },
 }
@@ -139,7 +149,8 @@ pub enum WindowRule {
     Rename {
         /// The class to see.
         class: NonEmptyString,
-        /// Which name [`RenameFact::Class`] tests.
+        /// Which name [`RenameFact::Class`] tests, every one in `when`; there
+        /// is always at least one.
         step: ClassStep,
         /// The windows.
         when: Matcher<RenameFact>,
@@ -343,7 +354,10 @@ pub enum EventFact {
 pub struct EventRule {
     /// What it does, to which events.
     pub action: EventAction,
-    /// What must hold of them, or `None` for a rule on every one.
+    /// What must hold of them, or `None` for a rule on every one. It names
+    /// only facts every one of those events has when the rule is judged
+    /// ([`Rule::moments`]), so one that only a single backend has only if
+    /// they are all of that backend.
     pub when: Option<Matcher<EventRuleFact>>,
 }
 
@@ -374,8 +388,10 @@ pub enum FocusAction {
     AllowRepeat,
 }
 
-/// What a rule changes of a control: always at least one thing.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What a rule changes of a control. Only [`load`](crate::load) makes one,
+/// so it always changes at least one thing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Changes {
     /// Its name, value and description.
     pub texts: BTreeMap<SpokenText, TextChange>,
@@ -396,6 +412,23 @@ pub struct Changes {
     pub behaviours: BTreeMap<Behaviour, Change>,
     /// Where a focus on it goes instead.
     pub redirect_focus: Option<Redirect>,
+}
+
+impl Changes {
+    /// No change yet, for the parser to add to.
+    pub(crate) const fn none() -> Self {
+        Self {
+            texts: BTreeMap::new(),
+            role: None,
+            presentation: None,
+            level: None,
+            announced_as_container: None,
+            clears_position: false,
+            states: BTreeMap::new(),
+            behaviours: BTreeMap::new(),
+            redirect_focus: None,
+        }
+    }
 }
 
 /// Whether a rule adds something or takes it away.

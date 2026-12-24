@@ -5,7 +5,7 @@ use verbatim_model::class::NonEmptyString;
 
 use crate::names::{Fact, Vocabulary, names, near};
 use crate::raw::shown;
-use crate::refusal::{Check, Parsed, Refused, Report};
+use crate::refusal::{Parsed, Refused, Report};
 use crate::rule::{OneOrMore, SetTest};
 
 names! {
@@ -34,27 +34,22 @@ pub enum TextTest {
     HasWord(OneOrMore<Word>),
 }
 
-/// A test of a whole number.
+/// A test of a value that has an order.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NumberTest {
+pub enum OrderedTest<T> {
     /// It is one of these.
-    Is(OneOrMore<i64>),
+    Is(OneOrMore<T>),
     /// It is no less than one of these.
-    AtLeast(OneOrMore<i64>),
+    AtLeast(OneOrMore<T>),
     /// It is less than one of these.
-    Below(OneOrMore<i64>),
+    Below(OneOrMore<T>),
 }
 
+/// A test of a whole number.
+pub type NumberTest = OrderedTest<i64>;
+
 /// A test of a program's version.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum VersionTest {
-    /// It is one of these.
-    Is(OneOrMore<Version>),
-    /// It is no less than one of these.
-    AtLeast(OneOrMore<Version>),
-    /// It is less than one of these.
-    Below(OneOrMore<Version>),
-}
+pub type VersionTest = OrderedTest<Version>;
 
 /// A text that is not empty and has no space.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,66 +89,52 @@ impl Version {
     }
 }
 
+/// Makes a test of its items, or the refusal of ones that do not suit it.
+type Make<C> = fn(&mut Report, OneOrMore<<C as Condition>::Item>, &str) -> Parsed<C>;
+
 /// The tests of one type of fact, and how each is read.
 pub(crate) trait Condition: Sized {
     type Item;
-    /// Whether the fact holds several values at once, so that a plain list
-    /// would not say which of two things it means.
-    const HOLDS_SEVERAL: bool = false;
-    fn takes(word: TestWord) -> bool;
     fn item(report: &mut Report, fact: Fact, value: &Value, path: &str) -> Parsed<Self::Item>;
-    /// The test, or its refusal if its items do not suit it.
-    fn new(
-        report: &mut Report,
-        word: TestWord,
-        items: OneOrMore<Self::Item>,
-        path: &str,
-    ) -> Parsed<Self>;
-}
-
-fn unsuited(report: &mut Report, path: &str) -> Refused {
-    report.refuse(Check::TestType, path, "is not a test for this fact")
+    /// The test that the fact is, or holds, one of these.
+    fn any_of(items: OneOrMore<Self::Item>) -> Self;
+    /// The test of any other word, or `None` for one that does not suit the
+    /// fact. Only a fact that holds several values at once has an `all-of`.
+    fn other(word: TestWord) -> Option<Make<Self>>;
 }
 
 impl Condition for TextTest {
     type Item = String;
 
-    fn takes(word: TestWord) -> bool {
-        matches!(
-            word,
-            TestWord::AnyOf | TestWord::Prefix | TestWord::Contains | TestWord::HasWord
-        )
-    }
-
     fn item(report: &mut Report, _: Fact, value: &Value, path: &str) -> Parsed<String> {
         value.as_str().map(str::to_owned).ok_or_else(|| {
             let reason = format!("must be a text, not {}", shown(value));
-            report.refuse(Check::WrongType, path, reason)
+            report.refuse(path, reason)
         })
     }
 
-    fn new(
-        report: &mut Report,
-        word: TestWord,
-        items: OneOrMore<String>,
-        path: &str,
-    ) -> Parsed<Self> {
+    fn any_of(items: OneOrMore<String>) -> Self {
+        Self::Is(items)
+    }
+
+    fn other(word: TestWord) -> Option<Make<Self>> {
         match word {
-            TestWord::AnyOf => Ok(Self::Is(items)),
-            TestWord::Prefix => items
-                .parse(|text| part(report, text, path))
-                .map(Self::Prefix),
-            TestWord::Contains => items
-                .parse(|text| part(report, text, path))
-                .map(Self::Contains),
-            TestWord::HasWord => items
-                .parse(|text| {
+            TestWord::Prefix => Some(|report, items, path| {
+                let parts = items.parse(|text| part(report, text, path));
+                parts.map(Self::Prefix)
+            }),
+            TestWord::Contains => Some(|report, items, path| {
+                let parts = items.parse(|text| part(report, text, path));
+                parts.map(Self::Contains)
+            }),
+            TestWord::HasWord => Some(|report, items, path| {
+                let words = items.parse(|text| {
                     let text = part(report, text, path)?;
-                    Word::new(text)
-                        .ok_or_else(|| report.refuse(Check::TextTest, path, "must be one word"))
-                })
-                .map(Self::HasWord),
-            TestWord::AllOf | TestWord::AtLeast | TestWord::Below => Err(unsuited(report, path)),
+                    Word::new(text).ok_or_else(|| report.refuse(path, "must be one word"))
+                });
+                words.map(Self::HasWord)
+            }),
+            TestWord::AnyOf | TestWord::AllOf | TestWord::AtLeast | TestWord::Below => None,
         }
     }
 }
@@ -162,72 +143,58 @@ impl Condition for TextTest {
 fn part(report: &mut Report, text: String, path: &str) -> Parsed<NonEmptyString> {
     NonEmptyString::new(text).ok_or_else(|| {
         let reason = "must not be empty, since every text would match";
-        report.refuse(Check::TextTest, path, reason)
+        report.refuse(path, reason)
     })
 }
 
-impl Condition for NumberTest {
-    type Item = i64;
+/// A value [`OrderedTest`] can test.
+pub(crate) trait Ordered: Sized {
+    /// How a rule writes one, for a refusal.
+    const FORM: &str;
+    fn read(value: &Value) -> Option<Self>;
+}
 
-    fn takes(word: TestWord) -> bool {
-        is_of_numbers(word)
-    }
+impl Ordered for i64 {
+    const FORM: &str = "a whole number";
 
-    fn item(report: &mut Report, _: Fact, value: &Value, path: &str) -> Parsed<i64> {
-        value.as_integer().ok_or_else(|| {
-            let reason = format!("must be a whole number, not {}", shown(value));
-            report.refuse(Check::WrongType, path, reason)
-        })
-    }
-
-    fn new(report: &mut Report, word: TestWord, items: OneOrMore<i64>, path: &str) -> Parsed<Self> {
-        match word {
-            TestWord::AnyOf => Ok(Self::Is(items)),
-            TestWord::AtLeast => Ok(Self::AtLeast(items)),
-            TestWord::Below => Ok(Self::Below(items)),
-            TestWord::AllOf | TestWord::Prefix | TestWord::Contains | TestWord::HasWord => {
-                Err(unsuited(report, path))
-            }
-        }
+    fn read(value: &Value) -> Option<Self> {
+        value.as_integer()
     }
 }
 
-impl Condition for VersionTest {
-    type Item = Version;
+impl Ordered for Version {
+    const FORM: &str = "a text of numbers and dots, such as \"16\" or \"16.0.15000\"";
 
-    fn takes(word: TestWord) -> bool {
-        is_of_numbers(word)
-    }
-
-    fn item(report: &mut Report, _: Fact, value: &Value, path: &str) -> Parsed<Version> {
-        value.as_str().and_then(Version::new).ok_or_else(|| {
-            let reason = format!(
-                "must be a text of numbers and dots, such as \"16\" or \"16.0.15000\", not {}",
-                shown(value)
-            );
-            report.refuse(Check::WrongType, path, reason)
-        })
-    }
-
-    fn new(
-        report: &mut Report,
-        word: TestWord,
-        items: OneOrMore<Version>,
-        path: &str,
-    ) -> Parsed<Self> {
-        match word {
-            TestWord::AnyOf => Ok(Self::Is(items)),
-            TestWord::AtLeast => Ok(Self::AtLeast(items)),
-            TestWord::Below => Ok(Self::Below(items)),
-            TestWord::AllOf | TestWord::Prefix | TestWord::Contains | TestWord::HasWord => {
-                Err(unsuited(report, path))
-            }
-        }
+    fn read(value: &Value) -> Option<Self> {
+        value.as_str().and_then(Self::new)
     }
 }
 
-const fn is_of_numbers(word: TestWord) -> bool {
-    matches!(word, TestWord::AnyOf | TestWord::AtLeast | TestWord::Below)
+impl<T: Ordered> Condition for OrderedTest<T> {
+    type Item = T;
+
+    fn item(report: &mut Report, _: Fact, value: &Value, path: &str) -> Parsed<T> {
+        T::read(value).ok_or_else(|| {
+            let reason = format!("must be {}, not {}", T::FORM, shown(value));
+            report.refuse(path, reason)
+        })
+    }
+
+    fn any_of(items: OneOrMore<T>) -> Self {
+        Self::Is(items)
+    }
+
+    fn other(word: TestWord) -> Option<Make<Self>> {
+        match word {
+            TestWord::AtLeast => Some(|_, items, _| Ok(Self::AtLeast(items))),
+            TestWord::Below => Some(|_, items, _| Ok(Self::Below(items))),
+            TestWord::AnyOf
+            | TestWord::AllOf
+            | TestWord::Prefix
+            | TestWord::Contains
+            | TestWord::HasWord => None,
+        }
+    }
 }
 
 /// The names a fact with one value may have.
@@ -236,45 +203,32 @@ pub(crate) struct OneOf<T>(pub(crate) OneOrMore<T>);
 impl<T: Vocabulary> Condition for OneOf<T> {
     type Item = T;
 
-    fn takes(word: TestWord) -> bool {
-        word == TestWord::AnyOf
-    }
-
     fn item(report: &mut Report, fact: Fact, value: &Value, path: &str) -> Parsed<T> {
         name(report, fact, value, path)
     }
 
-    fn new(report: &mut Report, word: TestWord, items: OneOrMore<T>, path: &str) -> Parsed<Self> {
-        if Self::takes(word) {
-            Ok(Self(items))
-        } else {
-            Err(unsuited(report, path))
-        }
+    fn any_of(items: OneOrMore<T>) -> Self {
+        Self(items)
+    }
+
+    fn other(_: TestWord) -> Option<Make<Self>> {
+        None
     }
 }
 
 impl<T: Vocabulary> Condition for SetTest<T> {
     type Item = T;
-    const HOLDS_SEVERAL: bool = true;
-
-    fn takes(word: TestWord) -> bool {
-        matches!(word, TestWord::AnyOf | TestWord::AllOf)
-    }
 
     fn item(report: &mut Report, fact: Fact, value: &Value, path: &str) -> Parsed<T> {
         name(report, fact, value, path)
     }
 
-    fn new(report: &mut Report, word: TestWord, items: OneOrMore<T>, path: &str) -> Parsed<Self> {
-        match word {
-            TestWord::AnyOf => Ok(Self::AnyOf(items)),
-            TestWord::AllOf => Ok(Self::AllOf(items)),
-            TestWord::Prefix
-            | TestWord::Contains
-            | TestWord::HasWord
-            | TestWord::AtLeast
-            | TestWord::Below => Err(unsuited(report, path)),
-        }
+    fn any_of(items: OneOrMore<T>) -> Self {
+        Self::AnyOf(items)
+    }
+
+    fn other(word: TestWord) -> Option<Make<Self>> {
+        (word == TestWord::AllOf).then_some(|_, items, _| Ok(Self::AllOf(items)))
     }
 }
 
@@ -296,7 +250,7 @@ fn name<T: Vocabulary>(report: &mut Report, fact: Fact, value: &Value, path: &st
             shown(value),
             fact.name()
         );
-        report.unknown(Check::UnknownValue, path, &reason)
+        report.unknown(path, &reason)
     })
 }
 
@@ -319,22 +273,21 @@ pub(crate) fn tests<C: Condition>(
             ));
         }
         let found = found.into_iter().collect::<Parsed<Vec<C>>>()?;
-        return OneOrMore::new(found)
-            .ok_or_else(|| report.refuse(Check::EmptyList, path, "holds no test"));
+        return OneOrMore::new(found).ok_or_else(|| report.refuse(path, "holds no test"));
     }
-    let plain = match value.as_array() {
-        Some(_) if C::HOLDS_SEVERAL => Err(plain_list(report, path)),
-        Some(_) | None => Ok(()),
+    let holds_several = C::other(TestWord::AllOf).is_some();
+    let plain = if holds_several && value.is_array() {
+        Err(plain_list(report, path))
+    } else {
+        Ok(())
     };
     let items = listed::<C>(report, fact, value, path);
     plain?;
-    let test = C::new(report, TestWord::AnyOf, items?, path)?;
-    OneOrMore::new([test]).ok_or_else(|| unsuited(report, path))
+    items.map(|items| OneOrMore::one(C::any_of(items)))
 }
 
 pub(crate) fn plain_list(report: &mut Report, path: &str) -> Refused {
     report.refuse(
-        Check::PlainList,
         path,
         "can hold several at once, so write { any-of = [...] } or { all-of = [...] }",
     )
@@ -351,33 +304,29 @@ fn test<C: Condition>(
     let Some(word) = TestWord::named(key) else {
         let reason = "is not a test of a value; there are any-of, all-of, prefix, contains, \
                       has-word, at-least and below";
-        return Err(report.unknown(Check::UnknownTest, path, reason));
+        return Err(report.unknown(path, reason));
     };
-    if matches!(word, TestWord::AnyOf | TestWord::AllOf) {
-        if !value.is_array() {
-            return Err(report.refuse(Check::GroupNotList, path, "must be a list"));
-        }
-        if word == TestWord::AllOf && !C::HOLDS_SEVERAL {
-            let reason = format!(
-                "can never match: `{}` holds one value at a time",
-                fact.name()
-            );
-            return Err(report.refuse(Check::AllOfSingle, path, reason));
-        }
-    } else if !C::takes(word) {
-        let of = match word {
-            TestWord::AtLeast | TestWord::Below => "numbers",
-            TestWord::AnyOf
-            | TestWord::AllOf
-            | TestWord::Prefix
-            | TestWord::Contains
-            | TestWord::HasWord => "text",
-        };
-        let reason = format!("is a test for {of}, which `{}` is not", fact.name());
-        return Err(report.refuse(Check::TestType, path, reason));
+    if matches!(word, TestWord::AnyOf | TestWord::AllOf) && !value.is_array() {
+        return Err(report.refuse(path, "must be a list"));
     }
+    if word == TestWord::AnyOf {
+        return listed::<C>(report, fact, value, path).map(C::any_of);
+    }
+    let Some(make) = C::other(word) else {
+        let name = fact.name();
+        let reason = match word {
+            TestWord::AllOf => format!("can never match: `{name}` holds one value at a time"),
+            TestWord::AtLeast | TestWord::Below => {
+                format!("is a test for numbers, which `{name}` is not")
+            }
+            TestWord::AnyOf | TestWord::Prefix | TestWord::Contains | TestWord::HasWord => {
+                format!("is a test for text, which `{name}` is not")
+            }
+        };
+        return Err(report.refuse(path, reason));
+    };
     let items = listed::<C>(report, fact, value, path)?;
-    C::new(report, word, items, path)
+    make(report, items, path)
 }
 
 /// A value, or each value of a list.
@@ -392,13 +341,7 @@ fn listed<C: Condition>(
         None => vec![value],
     };
     OneOrMore::new(values)
-        .ok_or_else(|| {
-            report.refuse(
-                Check::EmptyList,
-                path,
-                "is an empty list, which can never match",
-            )
-        })?
+        .ok_or_else(|| report.refuse(path, "is an empty list, which can never match"))?
         .parse(|each| C::item(report, fact, each, path))
 }
 

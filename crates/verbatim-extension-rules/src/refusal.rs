@@ -2,73 +2,10 @@
 
 use std::fmt;
 
-use crate::file::Origin;
-use crate::names::names;
-
-names! {
-    /// Which check a file failed, by a name that stays the same when the
-    /// words of its message change.
-    Check {
-        Toml = "toml",
-        UnknownFileKey = "unknown-file-key",
-        NotYet = "not-yet",
-        Applications = "applications",
-        Declaration = "declaration",
-        RulesForm = "rules-form",
-        NoId = "no-id",
-        SameId = "same-id",
-        UnknownRuleKey = "unknown-rule-key",
-        UnknownBackend = "unknown-backend",
-        WindowBackend = "window-backend",
-        NoMatch = "no-match",
-        NoAction = "no-action",
-        BelowMatch = "below-match",
-        NotFindable = "not-findable",
-        NoKind = "no-kind",
-        KindPlace = "kind-place",
-        ActionKind = "action-kind",
-        InnerWindow = "inner-window",
-        BuiltInOnly = "built-in-only",
-        KindBackend = "kind-backend",
-        PropertyKind = "property-kind",
-        UnknownFact = "unknown-fact",
-        UnknownValue = "unknown-value",
-        MissingName = "missing-name",
-        MatchNotTable = "match-not-table",
-        EmptyMatch = "empty-match",
-        PlainList = "plain-list",
-        GroupNotList = "group-not-list",
-        EmptyList = "empty-list",
-        UnknownTest = "unknown-test",
-        AllOfSingle = "all-of-single",
-        TestType = "test-type",
-        WrongType = "wrong-type",
-        TextTest = "text-test",
-        NeverMissing = "never-missing",
-        FactAction = "fact-action",
-        Costly = "costly",
-        ContentByIds = "content-by-ids",
-        TooDeep = "too-deep",
-        FactInRelative = "fact-in-relative",
-        FactNotShared = "fact-not-shared",
-        FactBackend = "fact-backend",
-        RelativeOfFocus = "relative-of-focus",
-        PatternAtJoin = "pattern-at-join",
-        UnwrappedClass = "unwrapped-class",
-        PartNeedsRaw = "part-needs-raw",
-        ClassOfItself = "class-of-itself",
-        ClassStep = "class-step",
-        UnknownAction = "unknown-action",
-        SeveralActions = "several-actions",
-        MixedActions = "mixed-actions",
-        ActionForm = "action-form",
-        ActionValue = "action-value",
-        UnknownProperty = "unknown-property",
-        CopySource = "copy-source",
-        ChangedTwice = "changed-twice",
-        TwoEditable = "two-editable",
-    }
-}
+use crate::file::{Origin, Supported};
+/// What a refusal says of a name in the format that this Verbatim cannot act
+/// on yet.
+pub(crate) const NOT_YET: &str = "is not supported by this version of Verbatim yet";
 
 /// A rule, as a refusal names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,10 +22,8 @@ pub struct Refusal {
     /// The rule it is in, or `None` for a mistake of the file itself.
     pub rule: Option<RuleName>,
     /// The key it is at, such as `match.parent.role`; empty when the text
-    /// is not TOML.
+    /// is not TOML, whose reason is then a whole sentence.
     pub key: String,
-    /// The check that failed.
-    pub check: Check,
     /// What is wrong, in words that follow the key.
     pub reason: String,
 }
@@ -152,6 +87,7 @@ pub(crate) type Parsed<T> = Result<T, Refused>;
 #[derive(Debug)]
 pub(crate) struct Report {
     pub(crate) origin: Origin,
+    pub(crate) supported: Supported,
     /// The rule being read.
     pub(crate) rule: Option<RuleName>,
     pub(crate) refusals: Vec<Refusal>,
@@ -159,20 +95,20 @@ pub(crate) struct Report {
 }
 
 impl Report {
-    pub(crate) const fn new(origin: Origin) -> Self {
+    pub(crate) const fn new(origin: Origin, supported: Supported) -> Self {
         Self {
             origin,
+            supported,
             rule: None,
             refusals: Vec::new(),
             warnings: Vec::new(),
         }
     }
 
-    pub(crate) fn refuse(&mut self, check: Check, key: &str, reason: impl Into<String>) -> Refused {
+    pub(crate) fn refuse(&mut self, key: &str, reason: impl Into<String>) -> Refused {
         let refusal = Refusal {
             rule: self.rule.clone(),
             key: key.to_owned(),
-            check,
             reason: reason.into(),
         };
         if !self.refusals.contains(&refusal) {
@@ -183,12 +119,12 @@ impl Report {
 
     /// Refuses a word that is in none of the lists. In the developer folder
     /// no manifest says which Verbatim the file needs, so the message does.
-    pub(crate) fn unknown(&mut self, check: Check, key: &str, reason: &str) -> Refused {
+    pub(crate) fn unknown(&mut self, key: &str, reason: &str) -> Refused {
         let newer = match self.origin {
             Origin::DeveloperFolder => "; a newer Verbatim may know it",
             Origin::BuiltIn | Origin::Installed => "",
         };
-        self.refuse(check, key, format!("{reason}{newer}"))
+        self.refuse(key, format!("{reason}{newer}"))
     }
 
     pub(crate) fn warn(&mut self, key: &str, reason: String) {

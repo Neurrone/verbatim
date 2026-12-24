@@ -4,7 +4,7 @@
 use toml::{Table, Value};
 
 use crate::names::{Fact, Relative, Vocabulary as _};
-use crate::refusal::{Check, Refused, Report};
+use crate::refusal::{Refused, Report};
 use crate::rule::Used;
 
 /// A value as a refusal shows it.
@@ -110,38 +110,37 @@ pub(crate) fn names_directly(value: &Value, wanted: fn(&str, &Value) -> bool) ->
         || (!any_of.is_empty() && any_of.iter().all(|each| names_directly(each, wanted)))
 }
 
-/// Where TOML put a line meant for the rule, into its match or its action,
-/// or `None` if it is in neither.
+/// Where TOML put a line meant for the rule, at the top of its match or its
+/// action, or `None` if it is in neither.
 pub(crate) fn misplaced(rule: &Table, key: &str) -> Option<String> {
-    fn held(value: &Value, key: &str, path: &str) -> Option<String> {
-        let table = value.as_table()?;
-        if table.contains_key(key) {
-            return Some(format!("{path}.{key}"));
+    let holds = |part: &str| {
+        let table = rule.get(part).and_then(Value::as_table);
+        table.is_some_and(|table| table.contains_key(key))
+    };
+    let part = ["match", "action"].into_iter().find(|part| holds(part))?;
+    Some(format!("{part}.{key}"))
+}
+
+/// Whether a table gives an event both ids of its window's client object,
+/// alone or in its `all-of`.
+pub(crate) fn has_ids_of_content(value: &Value) -> bool {
+    /// Whether the fact must be this number, in any way of writing that.
+    fn is_only(value: &Value, number: i64) -> bool {
+        let list = value.as_table().and_then(|table| table.get("any-of"));
+        let list = list.unwrap_or(value);
+        match list.as_array() {
+            Some(list) => {
+                !list.is_empty() && list.iter().all(|each| each.as_integer() == Some(number))
+            }
+            None => list.as_integer() == Some(number),
         }
-        table.iter().find_map(|(part, value)| {
-            let path = format!("{path}.{part}");
-            if matches!(part.as_str(), "any-of" | "all-of") {
-                let mut each = (1_usize..).zip(items(Some(value)));
-                return each
-                    .find_map(|(number, value)| held(value, key, &format!("{path}[{number}]")));
-            }
-            let is_group =
-                matches!(part.as_str(), "not" | "current-focus") || Relative::named(part).is_some();
-            if is_group {
-                held(value, key, &path)
-            } else {
-                None
-            }
-        })
     }
-    let in_match = rule
-        .get("match")
-        .and_then(|value| held(value, key, "match"));
-    let action = rule.get("action").and_then(Value::as_table);
-    in_match.or_else(|| {
-        let is_there = key != "action" && action.is_some_and(|action| action.contains_key(key));
-        is_there.then(|| format!("action.{key}"))
-    })
+    fn holds(value: &Value, key: &str, number: i64) -> bool {
+        let all_of = items(value.get("all-of")).iter();
+        value.get(key).is_some_and(|each| is_only(each, number))
+            || all_of.into_iter().any(|each| holds(each, key, number))
+    }
+    holds(value, "object-id", -4) && holds(value, "child-id", 0)
 }
 
 /// Refuses a line of the rule that is at `path` in its match or its action.
@@ -153,5 +152,5 @@ pub(crate) fn refuse_misplaced(report: &mut Report, path: &str, key: &str) -> Re
         "a fact"
     };
     let reason = format!("is not {what}; the line `{key} = ...` must stand above `[rules.match]`");
-    report.refuse(Check::BelowMatch, path, reason)
+    report.refuse(path, reason)
 }

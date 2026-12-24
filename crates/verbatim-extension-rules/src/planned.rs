@@ -1,206 +1,126 @@
 //! The roles and states of a rule file: the model's, and those the design
 //! lists that the model does not have yet.
 //!
-//! A name moves out of the tables here when the model gains it: the tests
+//! A name moves out of the lists here when the model gains it: the tests
 //! fail until it does. Then its rules match without a change to them.
+
+use std::fmt::Debug;
 
 use verbatim_model::{Role, State};
 
 use crate::names::Vocabulary;
 
-/// The role a rule names.
+/// A role or state as a rule names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum RoleName {
+pub enum ModelName<T> {
     /// One the model has.
-    Model(Role),
+    Model(T),
     /// One it does not have yet, which no control has.
-    Planned(PlannedRole),
+    Planned(PlannedName),
 }
+
+/// The role a rule names.
+pub type RoleName = ModelName<Role>;
 
 /// The state a rule names.
+pub type StateName = ModelName<State>;
+
+/// A name the model does not have yet, always one of the lists here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum StateName {
-    /// One the model has.
-    Model(State),
-    /// One it does not have yet, which no control has.
-    Planned(PlannedState),
-}
+pub struct PlannedName(&'static str);
 
-/// The name of a role the model does not have yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PlannedRole(&'static str);
-
-/// The name of a state the model does not have yet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct PlannedState(&'static str);
-
-impl PlannedRole {
-    /// Every one: "Roles the skeleton adds" in the design.
-    pub const ALL: &[Self] = &[
-        Self("heading"),
-        Self("paragraph"),
-        Self("block-quote"),
-        Self("section"),
-        Self("article"),
-        Self("region"),
-        Self("landmark"),
-        Self("figure"),
-        Self("caption"),
-        Self("footnote"),
-        Self("endnote"),
-        Self("note"),
-        Self("comment"),
-        Self("suggestion"),
-        Self("definition"),
-        Self("marked-content"),
-        Self("inserted-content"),
-        Self("deleted-content"),
-        Self("page"),
-        Self("footer"),
-        Self("form"),
-        Self("frame"),
-        Self("internal-frame"),
-        Self("text-frame"),
-        Self("embedded-object"),
-        Self("icon"),
-        Self("desktop-icon"),
-        Self("image-map"),
-        Self("canvas"),
-        Self("shape"),
-        Self("chart-element"),
-        Self("video"),
-        Self("audio"),
-        Self("switch"),
-        Self("label"),
-        Self("box"),
-        Self("panel"),
-        Self("filler"),
-        Self("line"),
-        Self("ruler"),
-        Self("viewport"),
-        Self("layered-pane"),
-        Self("root-pane"),
-        Self("scroll-pane"),
-        Self("split-pane"),
-        Self("glass-pane"),
-        Self("option-pane"),
-        Self("desktop-pane"),
-        Self("directory-pane"),
-        Self("input-window"),
-        Self("edit-bar"),
-        Self("rich-edit"),
-        Self("password-edit"),
-        Self("date-editor"),
-        Self("check-menu-item"),
-        Self("radio-menu-item"),
-        Self("tear-off-menu"),
-        Self("color-chooser"),
-        Self("file-chooser"),
-        Self("font-chooser"),
-        Self("table-body"),
-        Self("table-footer"),
-        Self("redundant-object"),
-    ];
-
-    /// Its name in a rule file.
+impl PlannedName {
+    /// The name in a rule file.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         self.0
     }
 }
 
-impl PlannedState {
-    /// Every one: "States the skeleton adds" in the design.
-    pub const ALL: &[Self] = &[
-        Self("editable"),
-        Self("modal"),
-        Self("autocomplete"),
-        Self("clickable"),
-        Self("on"),
-        Self("multi-selectable"),
-        Self("indeterminate"),
-        Self("draggable"),
-        Self("dragging"),
-        Self("drop-target"),
-        Self("sorted"),
-        Self("sorted-ascending"),
-        Self("sorted-descending"),
-        Self("has-long-description"),
-        Self("has-details"),
-        Self("has-formula"),
-        Self("has-comment"),
-        Self("has-note"),
-        Self("obscured"),
-        Self("cropped"),
-        Self("overflowing"),
-        Self("unlocked"),
-        Self("pinned"),
-        Self("iconified"),
-        Self("defunct"),
-        Self("internal-link"),
-        Self("has-popup-dialog"),
-        Self("has-popup-grid"),
-        Self("has-popup-list"),
-        Self("has-popup-tree"),
-    ];
+/// A list of the model's: the roles or the states.
+pub trait OfModel: Copy + Debug + PartialEq {
+    /// The names the design adds to it, with spaces between them.
+    const PLANNED: &'static str;
+    /// The one of this name.
+    fn of_name(name: &str) -> Option<Self>;
+    /// Its name.
+    fn its_name(self) -> String;
+    /// Every one the model has.
+    fn all() -> Vec<Self>;
+}
 
-    /// Its name in a rule file.
-    #[must_use]
-    pub const fn name(self) -> &'static str {
-        self.0
+impl OfModel for Role {
+    // "Roles the skeleton adds" in the design.
+    const PLANNED: &'static str = "\
+        heading paragraph block-quote section article region landmark figure caption \
+        footnote endnote note comment suggestion definition marked-content \
+        inserted-content deleted-content page footer form frame internal-frame \
+        text-frame embedded-object icon desktop-icon image-map canvas shape \
+        chart-element video audio switch label box panel filler line ruler viewport \
+        layered-pane root-pane scroll-pane split-pane glass-pane option-pane \
+        desktop-pane directory-pane input-window edit-bar rich-edit password-edit \
+        date-editor check-menu-item radio-menu-item tear-off-menu color-chooser \
+        file-chooser font-chooser table-body table-footer redundant-object";
+
+    fn of_name(name: &str) -> Option<Self> {
+        Self::named(name)
+    }
+
+    fn its_name(self) -> String {
+        self.name()
+    }
+
+    fn all() -> Vec<Self> {
+        Self::ALL.into_iter().collect()
     }
 }
 
-impl RoleName {
+impl OfModel for State {
+    // "States the skeleton adds" in the design.
+    const PLANNED: &'static str = "\
+        editable modal autocomplete clickable on multi-selectable indeterminate \
+        draggable dragging drop-target sorted sorted-ascending sorted-descending \
+        has-long-description has-details has-formula has-comment has-note obscured \
+        cropped overflowing unlocked pinned iconified defunct internal-link \
+        has-popup-dialog has-popup-grid has-popup-list has-popup-tree";
+
+    fn of_name(name: &str) -> Option<Self> {
+        Self::named(name)
+    }
+
+    fn its_name(self) -> String {
+        self.name()
+    }
+
+    fn all() -> Vec<Self> {
+        Self::ALL.into_iter().collect()
+    }
+}
+
+impl<T: OfModel> ModelName<T> {
     /// Its name in a rule file.
     #[must_use]
     pub fn name(self) -> String {
         match self {
-            Self::Model(role) => role.name(),
-            Self::Planned(role) => role.name().to_owned(),
+            Self::Model(one) => one.its_name(),
+            Self::Planned(name) => name.as_str().to_owned(),
         }
     }
 }
 
-impl StateName {
-    /// Its name in a rule file.
-    #[must_use]
-    pub fn name(self) -> String {
-        match self {
-            Self::Model(state) => state.name(),
-            Self::Planned(state) => state.name().to_owned(),
-        }
-    }
-}
-
-impl Vocabulary for RoleName {
+impl<T: OfModel> Vocabulary for ModelName<T> {
     fn named(name: &str) -> Option<Self> {
-        let planned = || PlannedRole::ALL.iter().find(|each| each.0 == name);
-        Role::named(name)
-            .map(Self::Model)
-            .or_else(|| planned().copied().map(Self::Planned))
+        let mut planned = T::PLANNED.split_whitespace();
+        T::of_name(name).map(Self::Model).or_else(|| {
+            let planned = planned.find(|each| *each == name);
+            planned.map(|name| Self::Planned(PlannedName(name)))
+        })
     }
 
     fn names() -> Vec<String> {
-        let model = Role::ALL.into_iter().map(Role::name);
+        let model = T::all().into_iter().map(T::its_name);
         model
-            .chain(PlannedRole::ALL.iter().map(|each| each.0.to_owned()))
-            .collect()
-    }
-}
-
-impl Vocabulary for StateName {
-    fn named(name: &str) -> Option<Self> {
-        let planned = || PlannedState::ALL.iter().find(|each| each.0 == name);
-        State::named(name)
-            .map(Self::Model)
-            .or_else(|| planned().copied().map(Self::Planned))
-    }
-
-    fn names() -> Vec<String> {
-        let model = State::ALL.into_iter().map(State::name);
-        model
-            .chain(PlannedState::ALL.iter().map(|each| each.0.to_owned()))
+            .chain(T::PLANNED.split_whitespace().map(str::to_owned))
             .collect()
     }
 }
@@ -228,16 +148,13 @@ mod tests {
 
     #[test]
     fn a_planned_name_is_dropped_once_the_model_has_it() {
-        for role in PlannedRole::ALL {
-            assert_eq!(Role::named(role.0), None, "remove it from PlannedRole::ALL");
+        fn check<T: OfModel>() {
+            for name in T::PLANNED.split_whitespace() {
+                assert_eq!(T::of_name(name), None, "remove `{name}` from its list");
+            }
         }
-        for state in PlannedState::ALL {
-            assert_eq!(
-                State::named(state.0),
-                None,
-                "remove it from PlannedState::ALL"
-            );
-        }
+        check::<Role>();
+        check::<State>();
     }
 
     #[test]

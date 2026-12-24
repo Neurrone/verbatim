@@ -3,48 +3,48 @@
 
 #![allow(clippy::panic, clippy::unwrap_used)]
 
-#[expect(clippy::too_many_lines, reason = "each is a list of cases")]
 mod cases;
+mod supported;
 
-use std::collections::BTreeSet;
+use cases::{file, rule};
+use supported::{all, core_of_today};
+use verbatim_extension_rules::{Behaviour, Module, Origin, load};
 
-use cases::{ANY, NOTEPAD, file, msaa, rule, uia};
-use verbatim_extension_rules::{Check, Module, Origin, Refusal, RuleName, load};
-
-fn refusals(text: &str, origin: Origin) -> Vec<Refusal> {
-    load(text, origin).err().unwrap_or_default()
-}
-
-fn checks(text: &str, origin: Origin) -> Vec<(Check, String)> {
-    let refusals = refusals(text, origin).into_iter();
-    refusals.map(|each| (each.check, each.key)).collect()
+/// What is refused, each as an author reads it but without the name of a
+/// rule `a`.
+fn refusals(text: &str, origin: Origin) -> Vec<String> {
+    let refusals = load(text, origin, &all()).err().unwrap_or_default();
+    let read = |refusal: String| match refusal.strip_prefix("rule \"a\": ") {
+        Some(rest) => rest.to_owned(),
+        None => refusal,
+    };
+    refusals.iter().map(|each| read(each.to_string())).collect()
 }
 
 fn good(text: &str) -> Module {
-    load(text, Origin::BuiltIn).unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"))
+    load(text, Origin::BuiltIn, &all()).unwrap_or_else(|refusals| panic!("{refusals:#?}\n{text}"))
 }
 
 #[test]
 fn every_valid_file_loads() {
-    for (shows, text) in cases::valid::cases() {
-        let loaded = load(&text, Origin::BuiltIn);
-        assert!(loaded.is_ok(), "{shows}: {loaded:#?}");
-        assert_eq!(loaded.unwrap().warnings, [], "{shows}");
-        if !text.contains("use-inner-window") {
-            assert!(load(&text, Origin::Installed).is_ok(), "{shows}, installed");
+    for case in cases::valid() {
+        assert_eq!(good(&case.file).warnings, [], "{}", case.shows);
+        if !case.file.contains("use-inner-window") {
+            let installed = refusals(&case.file, Origin::Installed);
+            assert!(installed.is_empty(), "{}: {installed:#?}", case.shows);
         }
     }
 }
 
 #[test]
-fn every_broken_file_is_refused_by_its_own_check_alone() {
+fn every_broken_file_has_its_one_refusal() {
     let mut wrong = Vec::new();
-    for (shows, check, key, text) in cases::broken() {
-        let found = refusals(&text, Origin::BuiltIn);
-        let is_right = matches!(found.as_slice(), [one] if one.check == check && one.key == key);
-        if !is_right {
+    for case in cases::broken() {
+        let found = refusals(&case.file, Origin::BuiltIn);
+        if case.refusal.is_empty() || found != [case.refusal] {
             wrong.push(format!(
-                "{shows}: wanted {check:?} at {key}, found {found:#?}"
+                "{}: wanted {}, found {found:#?}",
+                case.shows, case.refusal
             ));
         }
     }
@@ -52,89 +52,91 @@ fn every_broken_file_is_refused_by_its_own_check_alone() {
 }
 
 #[test]
-fn every_check_has_a_broken_file() {
-    let mut shown: BTreeSet<Check> = cases::broken().into_iter().map(|case| case.1).collect();
-    // Shown by `an_action_only_for_built_in_rules`, which needs an origin.
-    shown.insert(Check::BuiltInOnly);
-    let all: BTreeSet<Check> = Check::ALL.iter().copied().collect();
-    assert_eq!(
-        all.difference(&shown).collect::<Vec<_>>(),
-        Vec::<&Check>::new()
-    );
-}
-
-#[test]
 fn an_action_only_for_built_in_rules() {
     let text = file(
-        ANY,
+        "applications = \"any\"",
         "msaa",
         "kind = \"focus\"\nwindow-class = \"bosa_sdm\"",
         "\"use-inner-window\"",
     );
-    assert_eq!(checks(&text, Origin::BuiltIn), []);
+    good(&text);
     for origin in [Origin::Installed, Origin::DeveloperFolder] {
         assert_eq!(
-            checks(&text, origin),
-            [(Check::BuiltInOnly, "action".to_owned())]
+            refusals(&text, origin),
+            ["action: `use-inner-window` is only for Verbatim's own rules"]
         );
     }
+}
+
+/// Core has three of the format's behaviours today, and hears a part of its
+/// events. A rule that names another one is refused by that name.
+#[test]
+fn what_core_does_not_have_yet_is_refused_by_name() {
+    let today = |text: &str| {
+        let refusals = load(text, Origin::BuiltIn, &core_of_today()).err();
+        let refusals = refusals.unwrap_or_default().into_iter();
+        refusals.map(|each| each.to_string()).collect::<Vec<_>>()
+    };
+    let three = "[\"editable-text\", \"tree-view-item\", \"dialog\"]";
+    for key in ["add-behaviours", "remove-behaviours"] {
+        let change = |names: &str| rule("role = \"pane\"", &format!("{key} = {names}"));
+        assert_eq!(today(&change(three)), [""; 0]);
+        for fourth in Behaviour::ALL {
+            if !core_of_today().behaviours.contains(fourth) {
+                let name = fourth.name();
+                assert_eq!(
+                    today(&change(&format!("[\"dialog\", \"{name}\"]"))),
+                    [format!(
+                        "rule \"a\": action.{key}: `{name}` is not supported by this version of \
+                         Verbatim yet"
+                    )]
+                );
+            }
+        }
+    }
+    let heard = |matched| today(&rule(matched, "\"refuse\""));
+    assert_eq!(heard("kind = \"focus\""), [""; 0]);
+    // Every kind is a rule on those that come, and names none.
+    assert_eq!(heard("kind = \"any\"\nwindow-class = \"a\""), [""; 0]);
+    // With no backend, both must send it.
+    assert_eq!(
+        heard("kind = [\"focus\", \"alert\"]"),
+        ["UI Automation", "MSAA"].map(|backend| format!(
+            "rule \"a\": match.kind: {backend} \"alert\" is not supported by this version of \
+             Verbatim yet"
+        ))
+    );
 }
 
 #[test]
 fn every_mistake_is_reported() {
     let text = file(
-        NOTEPAD,
+        "applications = [\"notepad\"]",
         "java",
         "roll = \"a\"\nstates = [\"busy\", \"ticked\"]",
         "set.role = \"edit\"\nclear = \"role\"",
     );
-    let found: BTreeSet<_> = checks(&text, Origin::BuiltIn).into_iter().collect();
+    let mut found = refusals(&text, Origin::BuiltIn);
+    found.sort();
     let wanted = [
-        (Check::UnknownBackend, "backend"),
-        (Check::ActionValue, "action.set.role"),
-        (Check::ActionValue, "action.clear"),
-        (Check::UnknownFact, "match.roll"),
-        (Check::PlainList, "match.states"),
-        (Check::UnknownValue, "match.states"),
+        "action.clear: \"role\" is not a name it takes",
+        "action.set.role: \"edit\" is not a role; did you mean \"editable-text\"?",
+        "backend: \"java\" is not \"uia\" or \"msaa\"",
+        "match.roll: is not a fact; did you mean \"role\"?",
+        "match.states: \"ticked\" is not one of the names for `states`; did you mean \"linked\"?",
+        "match.states: can hold several at once, so write { any-of = [...] } or { all-of = [...] }",
     ];
-    let wanted = wanted.map(|(check, key)| (check, key.to_owned()));
-    assert_eq!(found, BTreeSet::from(wanted));
+    assert_eq!(found, wanted);
 }
 
 #[test]
-fn a_refusal_names_the_rule_the_key_and_the_reason() {
-    let one = |text: &str, origin| {
-        let found = refusals(text, origin);
-        assert_eq!(found.len(), 1, "{found:#?}");
-        found.into_iter().next().unwrap()
-    };
+fn a_refusal_names_its_rule_and_in_the_developer_folder_a_newer_verbatim() {
     let unknown = rule("role = \"butto\"", "clear = \"name\"");
-    let refusal = one(&unknown, Origin::Installed);
-    assert_eq!(refusal.rule, Some(RuleName::Id("a".to_owned())));
+    let found = load(&unknown, Origin::DeveloperFolder, &all()).unwrap_err();
     assert_eq!(
-        refusal.to_string(),
+        found.first().unwrap().to_string(),
         "rule \"a\": match.role: \"butto\" is not one of the names for `role`; did you mean \
-         \"button\"?"
-    );
-    assert_eq!(
-        one(&unknown, Origin::DeveloperFolder).to_string(),
-        format!("{refusal}; a newer Verbatim may know it")
-    );
-    let nameless = rule("role = \"pane\"", "clear = \"name\"").replace("id = \"a\"", "");
-    assert_eq!(
-        one(&nameless, Origin::BuiltIn).to_string(),
-        "rule number 1: id: is not written"
-    );
-    let name = msaa("kind = \"focus\"\nname = \"x\"", "\"refuse\"");
-    assert_eq!(
-        one(&name, Origin::BuiltIn).to_string(),
-        "rule \"a\": match.name: cannot be used by `refuse` before an MSAA \"focus\" event is \
-         accepted: name, value, description and presentation are not read before an MSAA focus \
-         is accepted"
-    );
-    assert_eq!(
-        one(&format!("roles = 1\n{NOTEPAD}"), Origin::BuiltIn).to_string(),
-        "roles: is not a key of `module.toml`; did you mean \"rules\"?"
+         \"button\"?; a newer Verbatim may know it"
     );
 }
 
@@ -152,7 +154,7 @@ fn a_renamed_class_is_a_warning_in_a_built_in_file() {
         assert_eq!(warnings.len(), 1, "{name}");
         let warning = warnings.first().unwrap().to_string();
         assert!(warning.contains(&format!("use \"{seen}\"")), "{warning}");
-        let installed = load(&text, Origin::Installed).unwrap();
+        let installed = load(&text, Origin::Installed, &all()).unwrap();
         assert_eq!(installed.warnings, []);
     }
     for name in [
@@ -173,6 +175,11 @@ fn a_file_with_a_byte_order_mark_loads() {
         "\u{feff}{}",
         rule("role = \"pane\"", "clear = \"name\"")
     ));
+    // An editor shows no mark, so it counts for no column.
+    assert_eq!(
+        refusals("\u{feff}rules = [", Origin::BuiltIn),
+        ["line 1, column 10 is not valid TOML: unclosed array, expected `]`"]
+    );
 }
 
 /// Every value of every case is replaced in turn by one of a wrong type:
@@ -229,21 +236,20 @@ fn no_value_of_a_wrong_type_stops_the_parser() {
         empty(),
         Value::Table(nested),
     ];
-    let valid = cases::valid::cases().into_iter().map(|case| case.1);
-    let broken = cases::broken().into_iter().map(|case| case.3);
     let mut tried = 0_usize;
-    for text in valid.chain(broken) {
-        let Ok(table) = text.parse::<toml::Table>() else {
+    for case in cases::valid().into_iter().chain(cases::broken()) {
+        let Ok(table) = case.file.parse::<toml::Table>() else {
             continue;
         };
         for wrong in &wrongs {
             at_each_place(&Value::Table(table.clone()), wrong, &mut |changed| {
                 tried += 1;
                 let text = toml::to_string(&changed).unwrap();
-                if let Err(refusals) = load(&text, Origin::Installed) {
-                    assert!(!refusals.is_empty(), "{text}");
+                if let Err(refusals) = load(&text, Origin::Installed, &all()) {
+                    let is_toml = |each: &str| !each.contains("is not valid TOML");
+                    let mut each = refusals.iter().map(ToString::to_string);
                     assert!(
-                        refusals.iter().all(|each| each.check != Check::Toml),
+                        !refusals.is_empty() && each.all(|each| is_toml(&each)),
                         "{text}"
                     );
                 }
@@ -256,7 +262,7 @@ fn no_value_of_a_wrong_type_stops_the_parser() {
 #[test]
 fn a_text_test_names_every_way_a_text_can_match() {
     use verbatim_extension_rules::{About, Matcher, ObjectFact, RuleFact, Text, TextTest};
-    let module = good(&uia(
+    let module = good(&rule(
         "name = { prefix = [\"a\", \"b\"], has-word = \"c\" }",
         "clear = \"name\"",
     ));

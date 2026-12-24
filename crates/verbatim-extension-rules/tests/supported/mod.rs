@@ -1,0 +1,35 @@
+//! What the Verbatim that loads the tests' files can act on.
+
+#![allow(dead_code, reason = "each test file uses its part")]
+
+use verbatim_extension_rules::{Behaviour, Event, FocusKind, Supported};
+use verbatim_model::Backend;
+
+/// Everything the format documents.
+pub fn all() -> Supported {
+    let backends = [Backend::Uia, Backend::Msaa].into_iter();
+    Supported {
+        behaviours: Behaviour::ALL.iter().copied().collect(),
+        events: backends.flat_map(Event::sent_by).collect(),
+    }
+}
+
+/// The behaviours of Core today that the format names, `Is` in
+/// `crates/verbatim-core-rewrite/src/objects/behaviours.rs`, and the events
+/// that move the focus.
+pub fn core_of_today() -> Supported {
+    let behaviours = [
+        Behaviour::EditableText,
+        Behaviour::TreeViewItem,
+        Behaviour::Dialog,
+    ];
+    let is_focus = |event: &Event| {
+        FocusKind::ALL
+            .iter()
+            .any(|kind| kind.name() == event.name())
+    };
+    Supported {
+        behaviours: behaviours.into_iter().collect(),
+        events: all().events.into_iter().filter(is_focus).collect(),
+    }
+}

@@ -42,9 +42,45 @@ macro_rules! names {
 }
 pub(crate) use names;
 
-names! {
-    /// A fact a rule can match.
-    Fact {
+/// What one fact belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FactOf {
+    /// The window, which any rule may use.
+    Window,
+    /// A control, in both backends.
+    Control,
+    /// A control in UI Automation alone.
+    UiaControl,
+    /// A control in MSAA alone.
+    MsaaControl,
+    /// An event, in both backends.
+    Event,
+    /// A UI Automation event.
+    UiaEvent,
+    /// An MSAA event.
+    MsaaEvent,
+    /// An MSAA focus before it is accepted.
+    Focus,
+}
+
+/// The facts, each below what it belongs to.
+macro_rules! facts {
+    ($($of:ident { $($variant:ident = $name:literal,)+ })+) => {
+        names! {
+            /// A fact a rule can match.
+            Fact { $($($variant = $name,)+)+ }
+        }
+
+        impl Fact {
+            pub(crate) const fn of(self) -> FactOf {
+                match self { $($(Self::$variant)|+ => FactOf::$of,)+ }
+            }
+        }
+    };
+}
+
+facts! {
+    Window {
         WindowClass = "window-class",
         RawWindowClass = "raw-window-class",
         UnwrappedWindowClass = "unwrapped-window-class",
@@ -53,6 +89,8 @@ names! {
         ControlId = "control-id",
         ApplicationVersion = "application-version",
         WindowsVersion = "windows-version",
+    }
+    Control {
         Role = "role",
         States = "states",
         Name = "name",
@@ -60,24 +98,38 @@ names! {
         Description = "description",
         Presentation = "presentation",
         IsWindowContent = "is-window-content",
+    }
+    UiaControl {
         AutomationId = "automation-id",
         UiaClassName = "uia-class-name",
         Framework = "framework",
         ProviderDescription = "provider-description",
         ControlType = "control-type",
         Supports = "supports",
+    }
+    MsaaControl {
         Attributes = "attributes",
+    }
+    Event {
         Kind = "kind",
+    }
+    UiaEvent {
         Property = "property",
         Activity = "activity",
+    }
+    MsaaEvent {
         ObjectId = "object-id",
         ChildId = "child-id",
+    }
+    Focus {
         IsCurrentFocus = "is-current-focus",
         InCurrentFocusWindow = "in-current-focus-window",
         FocusInside = "focus-inside",
         WindowFocused = "window-focused",
     }
+}
 
+names! {
     /// A control one step from another by its place.
     OneStep {
         Parent = "parent",
@@ -297,63 +349,6 @@ impl Vocabulary for Relative {
     }
 }
 
-/// What one fact belongs to.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum FactOf {
-    /// The window, which any rule may use.
-    Window,
-    /// A control, in both backends.
-    Control,
-    /// A control in UI Automation alone.
-    UiaControl,
-    /// A control in MSAA alone.
-    MsaaControl,
-    /// An event, in both backends.
-    Event,
-    /// A UI Automation event.
-    UiaEvent,
-    /// An MSAA event.
-    MsaaEvent,
-    /// An MSAA focus before it is accepted.
-    Focus,
-}
-
-impl Fact {
-    pub(crate) const fn of(self) -> FactOf {
-        match self {
-            Self::WindowClass
-            | Self::RawWindowClass
-            | Self::UnwrappedWindowClass
-            | Self::TopLevelWindowClass
-            | Self::ParentWindowClass
-            | Self::ControlId
-            | Self::ApplicationVersion
-            | Self::WindowsVersion => FactOf::Window,
-            Self::Role
-            | Self::States
-            | Self::Name
-            | Self::Value
-            | Self::Description
-            | Self::Presentation
-            | Self::IsWindowContent => FactOf::Control,
-            Self::AutomationId
-            | Self::UiaClassName
-            | Self::Framework
-            | Self::ProviderDescription
-            | Self::ControlType
-            | Self::Supports => FactOf::UiaControl,
-            Self::Attributes => FactOf::MsaaControl,
-            Self::Kind => FactOf::Event,
-            Self::Property | Self::Activity => FactOf::UiaEvent,
-            Self::ObjectId | Self::ChildId => FactOf::MsaaEvent,
-            Self::IsCurrentFocus
-            | Self::InCurrentFocusWindow
-            | Self::FocusInside
-            | Self::WindowFocused => FactOf::Focus,
-        }
-    }
-}
-
 impl Text {
     pub(crate) const fn fact(self) -> Fact {
         match self {
@@ -423,18 +418,24 @@ impl UiaKind {
     }
 }
 
-/// `; did you mean "..."?` for the nearest of `known`, or nothing if none is
-/// near.
+/// `; did you mean "..."?` for the nearest of `known`, or else the first that
+/// `word` is the start of; nothing if there is neither.
 pub(crate) fn near(word: &str, known: &[String]) -> String {
-    let allowed = word.chars().count() / 3;
-    known
+    let length = word.chars().count();
+    let nearest = known
         .iter()
         .map(|each| (distance(word, each), each))
-        .filter(|(distance, _)| *distance <= allowed.max(1))
+        .filter(|(distance, _)| *distance <= (length / 3).max(1))
         .min()
-        .map_or_else(String::new, |(_, each)| {
-            format!("; did you mean \"{each}\"?")
-        })
+        .map(|(_, each)| each);
+    let begun = || {
+        known
+            .iter()
+            .find(|each| length > 2 && each.starts_with(word))
+    };
+    nearest
+        .or_else(begun)
+        .map_or_else(String::new, |each| format!("; did you mean \"{each}\"?"))
 }
 
 /// How many characters must be added, left out or changed to make `b` of `a`.
@@ -472,6 +473,9 @@ mod tests {
             "; did you mean \"window-class\"?"
         );
         assert_eq!(near("xyzzy", &known), "");
+        // The skeleton's `edit-bar` begins so too, but comes later.
+        let roles = crate::planned::RoleName::names();
+        assert_eq!(near("edit", &roles), "; did you mean \"editable-text\"?");
     }
 
     #[test]

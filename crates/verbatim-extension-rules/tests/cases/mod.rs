@@ -1,26 +1,28 @@
-//! The format's cases: files that load, and broken ones, each with one
-//! mistake, the check it fails and the key that is refused.
+//! The format's cases: files that load, and broken ones with one mistake
+//! each. `valid.txt` and `broken.txt` hold them, a blank line between two:
+//!
+//! - what the case shows, after `# `;
+//! - the file: the rule's `backend`, or `both` for none, its match, and its
+//!   action if that is not `clear = "name"`, with ` | ` between them. `any`
+//!   before the backend is a file for every application. `file` stands before
+//!   a whole file. ` ; ` ends a line of any of them;
+//! - for a broken file, its one refusal, without the rule's name.
 
-pub use verbatim_extension_rules::Check;
+/// One case.
+pub struct Case {
+    pub shows: &'static str,
+    pub file: String,
+    /// Empty for a file that loads.
+    pub refusal: &'static str,
+}
 
-pub mod action;
-pub mod file;
-pub mod matching;
-pub mod moment;
-pub mod rule;
-pub mod valid;
+const NOTEPAD: &str = "applications = [\"notepad\"]";
 
-/// What it shows, the check, the key it must name, and the file.
-pub type Broken = (&'static str, Check, &'static str, String);
-
-pub const NOTEPAD: &str = "applications = [\"notepad\"]\n";
-pub const ANY: &str = "applications = \"any\"\n";
-
-/// A file with one rule. `action` is one word in quotes, or the lines of
-/// its table.
+/// A file with one rule, named `a`. `action` is one word in quotes, or the
+/// lines of its table.
 pub fn file(head: &str, backend: &str, matched: &str, action: &str) -> String {
     let backend = match backend {
-        "" => String::new(),
+        "both" => String::new(),
         name => format!("backend = \"{name}\""),
     };
     let rule = format!("{head}\n[[rules]]\nid = \"a\"\n{backend}\n");
@@ -33,25 +35,46 @@ pub fn file(head: &str, backend: &str, matched: &str, action: &str) -> String {
 
 /// A rule for Notepad in both backends.
 pub fn rule(matched: &str, action: &str) -> String {
-    file(NOTEPAD, "", matched, action)
+    file(NOTEPAD, "both", matched, action)
 }
 
-/// A rule for Notepad in UI Automation.
-pub fn uia(matched: &str, action: &str) -> String {
-    file(NOTEPAD, "uia", matched, action)
+fn written(line: &str) -> String {
+    let parts: Vec<String> = line
+        .split(" |")
+        .map(|part| part.trim().replace(" ; ", "\n"))
+        .collect();
+    let (kind, matched, action) = match parts.as_slice() {
+        [kind, matched] => (kind.as_str(), matched, "clear = \"name\""),
+        [kind, matched, action] => (kind.as_str(), matched, action.as_str()),
+        _ => panic!("{line}"),
+    };
+    match kind.strip_prefix("any ") {
+        _ if kind == "file" => matched.clone(),
+        Some(backend) => file("applications = \"any\"", backend, matched, action),
+        None => file(NOTEPAD, kind, matched, action),
+    }
 }
 
-/// A rule for Notepad in MSAA.
-pub fn msaa(matched: &str, action: &str) -> String {
-    file(NOTEPAD, "msaa", matched, action)
+fn cases(text: &'static str) -> Vec<Case> {
+    text.split("\n\n")
+        .map(|case| {
+            let mut lines = case.lines();
+            let shows = lines.next().and_then(|line| line.strip_prefix("# "));
+            Case {
+                shows: shows.unwrap_or_else(|| panic!("{case}")),
+                file: written(lines.next().unwrap()),
+                refusal: lines.next().unwrap_or_default(),
+            }
+        })
+        .collect()
 }
 
-/// Every broken file.
-pub fn broken() -> Vec<Broken> {
-    let mut all = file::cases();
-    all.extend(rule::cases());
-    all.extend(matching::cases());
-    all.extend(moment::cases());
-    all.extend(action::cases());
-    all
+/// The files that load.
+pub fn valid() -> Vec<Case> {
+    cases(include_str!("valid.txt"))
+}
+
+/// The broken ones.
+pub fn broken() -> Vec<Case> {
+    cases(include_str!("broken.txt"))
 }

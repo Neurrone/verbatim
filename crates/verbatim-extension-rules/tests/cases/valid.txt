@@ -1,0 +1,122 @@
+# read-with
+both | window-class = "SysListView32" ; windows-version = { at-least = 22000 } | read-with = "msaa"
+
+# read-class-as, a fixed name for a raw class
+any both | raw-window-class = "TEdit" ; control-id = 3 | read-class-as = "Edit"
+
+# read-class-as, a fixed name for an unwrapped class
+any both | unwrapped-window-class = ["TEdit", "TMemo"] | read-class-as = "Edit"
+
+# read-class-as, a part
+any both | raw-window-class = { prefix = "WindowsForms" } | read-class-as = { after = ".", before = ".app." }
+
+# refuse, a focus
+msaa | kind = "focus" ; role = "pane" ; focus-inside = false ; not = { current-focus = { states = "focused" } } ; ancestor = { role = "list" } | "refuse"
+
+# refuse, every kind
+both | kind = "any" ; window-class = "x" | "refuse"
+
+# refuse, a change
+uia | kind = ["name-change", "value-change"] ; property = ["name", "range-value"] ; name = { prefix = ["a", "b"], contains = "c" } ; previous = { previous = { role = "tab" } } | "refuse"
+
+# silent
+msaa | kind = ["focus", "foreground", "menu-start"] ; role = "pane" ; missing = "name" | "silent"
+
+# silent-in-speech, both backends
+both | kind = ["focus", "foreground"] ; blank = "name" ; parent = { role = "list" } | "silent-in-speech"
+
+# use-inner-window
+any msaa | kind = "focus" ; window-class = { prefix = "bosa_sdm" } ; object-id = [-4, 21] ; states = "focused" | "use-inner-window"
+
+# accept, a kind of one backend
+msaa | kind = "show" ; is-window-content = true | "accept"
+
+# refuse, by an object the program numbers
+msaa | kind = "show" ; object-id = [-4, 21] ; child-id = 0 | "refuse"
+
+# refuse, by a name a UI Automation focus carries
+uia | kind = "focus" ; name = "a" ; supports = "text" | "refuse"
+
+# accept
+any uia | kind = "notification" ; activity = "a" | "accept"
+
+# accept, both backends
+both | kind = "alert" ; window-class = "a" | "accept"
+
+# trust-focus
+msaa | kind = "focus" ; role = "pane" ; child = { states = { any-of = ["focused", "selected"] } } | "trust-focus"
+
+# allow-repeat
+both | kind = "focus" ; role = "pane" | "allow-repeat"
+
+# set
+uia | role = "pane" | set.role = "editable-text" ; set.name = { from = "automation-id" } ; set.value = "x" ; set.description = "y" ; set.presentation = "content"
+
+# set, a text of the module and of another control
+both | role = "pane" | set.name = "a" ; set.value = { from = "value", of = "first-child" } ; set.level = 2 ; set.announced-as-container = false
+
+# set, a level from a text
+both | role = "pane" | set.level = { from = "value" } ; clear = "value"
+
+# set, a level beside a cleared position
+both | role = "pane" | set.level = 2 ; clear = "position"
+
+# set and transform of one property
+both | role = "pane" | set.value = { from = "description" } ; transform.value = "strip-ampersand"
+
+# attributes
+msaa | attributes = { tag = ["ul", "ol"], xml-roles = { has-word = "treegrid" } }
+
+# clear
+both | role = "pane" | clear = ["name", "value", "description", "position"]
+
+# transform
+both | role = "pane" | transform.name = "strip-ampersand" ; transform.value = "strip-ampersand" ; transform.description = "trim"
+
+# add-states and remove-states
+both | role = "pane" | add-states = "checked" ; remove-states = ["busy", "offscreen"]
+
+# add-behaviours and remove-behaviours
+both | role = "pane" | add-behaviours = "row-navigation" ; remove-behaviours = ["progress-bar"]
+
+# redirect-focus
+both | role = "pane" | redirect-focus = "active-child"
+
+# a read named beside what identifies the control
+both | any-of = [{ role = "pane", last-child = { role = "list" } }, { value = "b" }]
+
+# a read inside a denial that says which controls
+both | window-class = "a" ; not = { role = "cell", previous = { role = "cell" } }
+
+# a denied fact of a relative that the other interface may read
+uia | role = "pane" ; not = { parent = { automation-id = "a" } }
+
+# no child, and no first child
+uia | role = "pane" ; missing = { any-of = ["child", "first-child"] }
+
+# groups
+both | any-of = [{ role = "pane" }, { all-of = [{ name = "a" }, { not = { value = "b" } }] }]
+
+# patterns
+uia | role = "list" ; supports = { all-of = ["value", "text"] } ; not = { supports = "selection" }
+
+# missing
+both | role = "pane" ; missing = { any-of = ["value", "next"] } ; parent = { missing = "parent" }
+
+# any application, found in each branch
+any uia | any-of = [{ window-class = "a" }, { framework = "WPF" }]
+
+# declarations alone
+file | applications = ["notepad"] ; sleep-mode = true
+
+# a read of an ancestor that says which ancestors
+msaa | kind = "focus" ; ancestor = { role = "list", child = { window-class = "z" } } | "refuse"
+
+# a parent and an ancestor of a focus, by nothing else
+uia | kind = "focus" ; parent = { ancestor = { window-class = "z" } } | "silent"
+
+# one of the client object's ids beside another object's
+msaa | kind = "show" ; object-id = -4 ; any-of = [{ child-id = 0 }, { child-id = 1 }] | "refuse"
+
+# TOML 1.1: a table over several lines, with a comment and a comma after its last entry
+both | not = { # not a list ; role = "list", ; name = "a", ; }

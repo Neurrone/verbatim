@@ -8,11 +8,14 @@
 
 #![allow(clippy::panic, clippy::unwrap_used)]
 
+mod supported;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use supported::all;
 use toml::{Table, Value};
-use verbatim_extension_rules::{Check, Module, Origin, load};
+use verbatim_extension_rules::{Module, Origin, load};
 
 fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -58,17 +61,20 @@ fn without_messages(value: Value) -> Value {
 /// Loads a module, without what comes later if that is all it is refused
 /// for.
 fn loaded(place: &str, text: &str) -> Module {
-    let refusals = match load(text, Origin::BuiltIn) {
+    let refusals = match load(text, Origin::BuiltIn, &all()) {
         Ok(module) => return module,
         Err(refusals) => refusals,
     };
     for refusal in &refusals {
-        assert_eq!(refusal.check, Check::NotYet, "{place}: {refusal}");
+        let is_later = refusal
+            .reason
+            .ends_with("is not supported by this version of Verbatim yet");
+        assert!(is_later, "{place}: {refusal}");
     }
     let mut table: Table = text.parse().unwrap();
     table.remove("typing-echo");
     let text = toml::to_string(&without_messages(Value::Table(table))).unwrap();
-    load(&text, Origin::BuiltIn).unwrap_or_else(|refusals| panic!("{place}: {refusals:#?}"))
+    load(&text, Origin::BuiltIn, &all()).unwrap_or_else(|refusals| panic!("{place}: {refusals:#?}"))
 }
 
 #[test]

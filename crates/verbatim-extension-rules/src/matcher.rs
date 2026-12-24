@@ -9,9 +9,10 @@ use crate::file::Origin;
 use crate::moment::Moment;
 use crate::names::{Fact, FactOf, Relative, SpokenText, Text, Vocabulary as _, near};
 use crate::raw::{
-    IDENTIFYING, identifies, is_on_demand, names_directly, refuse_misplaced, relatives, shown,
+    IDENTIFYING, has_ids_of_content, identifies, is_on_demand, items, names_directly,
+    refuse_misplaced, relatives, shown,
 };
-use crate::refusal::{Check, Parsed, Refused, Report};
+use crate::refusal::{Parsed, Refused, Report};
 use crate::rule::{
     AttributeTest, Backends, EventFact, EventRuleFact, FocusTest, Matcher, NearFact, ObjectFact,
     OneOrMore, RenameFact, RuleFact, Step, Used, Uses as _, WindowClass, WindowFact,
@@ -24,6 +25,30 @@ pub(crate) enum Atom {
     Event(EventRuleFact),
     /// The class a part was taken from, which only a rename tests.
     UnwrappedClass(OneOrMore<TextTest>),
+}
+
+impl From<WindowFact> for Atom {
+    fn from(fact: WindowFact) -> Self {
+        Self::Object(ObjectFact::Window(fact))
+    }
+}
+
+impl From<ObjectFact> for Atom {
+    fn from(fact: ObjectFact) -> Self {
+        Self::Object(fact)
+    }
+}
+
+impl From<EventRuleFact> for Atom {
+    fn from(fact: EventRuleFact) -> Self {
+        Self::Event(fact)
+    }
+}
+
+impl From<EventFact> for Atom {
+    fn from(fact: EventFact) -> Self {
+        Self::Event(EventRuleFact::Event(fact))
+    }
 }
 
 /// The facts one place of a rule can hold. `None` is a fact it cannot.
@@ -142,7 +167,7 @@ struct Around {
     steps: u8,
     /// The relative or `current-focus` that holds it.
     inside: Option<&'static str>,
-    /// Whether what is around it says which controls the rule is about.
+    /// Whether what is around it says which controls it is read of.
     is_identified: bool,
 }
 
@@ -197,11 +222,8 @@ impl MatchParser<'_> {
     }
 
     fn empty(&mut self, path: &str) -> Refused {
-        self.report.refuse(
-            Check::EmptyMatch,
-            path,
-            "holds no fact, so it would match everything",
-        )
+        self.report
+            .refuse(path, "holds no fact, so it would match everything")
     }
 
     /// The facts of a table, which must all hold.
@@ -213,33 +235,32 @@ impl MatchParser<'_> {
     ) -> Parsed<Option<Matcher<L>>> {
         let Some(table) = value.as_table() else {
             let reason = "must be a table of facts";
-            return Err(self.report.refuse(Check::MatchNotTable, path, reason));
+            return Err(self.report.refuse(path, reason));
         };
         if table.is_empty() {
             return Err(self.empty(path));
         }
         let mut found = Vec::new();
-        let number = |key| table.get(key).and_then(Value::as_integer);
-        if number("object-id") == Some(-4) && number("child-id") == Some(0) {
+        // A table inside that has both refuses them itself.
+        let is_inside = items(table.get("all-of")).iter().any(has_ids_of_content);
+        if has_ids_of_content(value) && !is_inside {
             let reason = "-4 with `child-id = 0` is written `is-window-content = true`";
             let path = format!("{path}.object-id");
-            found.push(Err(self.report.refuse(Check::ContentByIds, &path, reason)));
+            found.push(Err(self.report.refuse(&path, reason)));
         }
         let around = Around {
-            is_identified: around.is_identified
-                || around.inside.is_some()
-                || names_directly(value, identifies),
+            is_identified: around.is_identified || names_directly(value, identifies),
             ..around
         };
         for (key, value) in table {
             let here = format!("{path}.{key}");
-            if !around.is_identified && self.is_costly(key, value) {
+            if !around.is_identified && self.is_costly(key, value, around) {
                 let reason = format!(
                     "is read on demand, so the rule must also directly say which controls it \
                      is about, {}",
                     by_one_of_identifying()
                 );
-                found.push(Err(self.report.refuse(Check::Costly, &here, reason)));
+                found.push(Err(self.report.refuse(&here, reason)));
             }
             // Read with the action, whose events it says.
             let is_top_kind = path == "match" && Fact::named(key) == Some(Fact::Kind);
@@ -288,7 +309,7 @@ impl MatchParser<'_> {
             "any-of" | "all-of" => {
                 let Some(list) = value.as_array().filter(|list| !list.is_empty()) else {
                     let reason = "must be a list of one or more tables of facts";
-                    return Err(self.report.refuse(Check::GroupNotList, here, reason));
+                    return Err(self.report.refuse(here, reason));
                 };
                 let mut found = Vec::new();
                 for (number, each) in (1_usize..).zip(list) {
@@ -315,7 +336,7 @@ impl MatchParser<'_> {
                 let mut known = known_names();
                 known.extend(["any-of", "all-of", "not", "missing", "blank"].map(str::to_owned));
                 let reason = format!("is not a fact{}", near(key, &known));
-                Err(self.report.unknown(Check::UnknownFact, here, &reason))
+                Err(self.report.unknown(here, &reason))
             }
         }
     }
@@ -338,17 +359,19 @@ impl MatchParser<'_> {
         self.subject?;
         fact.map(Matcher::Fact).ok_or_else(|| {
             let reason = "cannot stand here";
-            self.report.refuse(Check::FactAction, here, reason)
+            self.report.refuse(here, reason)
         })
     }
 
     /// Whether this read needs a fact that says which controls the rule is
     /// about. A focus has few parents, and there is one focus an event.
-    fn is_costly(&self, key: &str, value: &Value) -> bool {
-        if matches!(
+    fn is_costly(&self, key: &str, value: &Value, around: Around) -> bool {
+        let is_on_window = matches!(
             self.subject,
             Ok(Subject::ReadWith | Subject::ReadClassAs { .. })
-        ) {
+        );
+        let is_of_event = Fact::named(key) == Some(Fact::FocusInside) && around.inside.is_some();
+        if is_on_window || is_of_event {
             return false; // Refused for another reason.
         }
         // With no moments, the kind was refused, and may have been a focus.
@@ -374,11 +397,11 @@ impl MatchParser<'_> {
         if matches!(used, Used::Relative(_)) {
             if around.inside == Some("current-focus") {
                 let reason = "cannot stand in `current-focus`, which holds no relative";
-                return Err(self.report.refuse(Check::RelativeOfFocus, path, reason));
+                return Err(self.report.refuse(path, reason));
             }
             if around.steps >= 2 {
                 let reason = "is a third step; relatives nest once, so at most two steps";
-                result = Err(self.report.refuse(Check::TooDeep, path, reason));
+                result = Err(self.report.refuse(path, reason));
             }
         }
         let is_of_event = used == Used::CurrentFocus
@@ -388,13 +411,13 @@ impl MatchParser<'_> {
             );
         if let Some(inside) = around.inside.filter(|_| is_of_event) {
             let reason = format!("belongs to the event, so it cannot stand in `{inside}`");
-            return Err(self.report.refuse(Check::FactInRelative, path, reason));
+            return Err(self.report.refuse(path, reason));
         }
         if let Used::Fact(fact) = used {
             self.usable_class(fact, path)?;
         }
         self.usable_backend(of, path)?;
-        self.had(used, Check::FactAction, path)?;
+        self.had(used, path)?;
         result
     }
 
@@ -410,17 +433,17 @@ impl MatchParser<'_> {
         if fact == Fact::UnwrappedWindowClass && !is_fixed {
             self.subject?;
             let reason = "is only for `read-class-as` with a fixed name";
-            return Err(self.report.refuse(Check::UnwrappedClass, path, reason));
+            return Err(self.report.refuse(path, reason));
         }
         if is_decided_class && (is_fixed || takes_part) {
             let reason = "is what `read-class-as` rules decide; use `raw-window-class` or \
                           `unwrapped-window-class`";
-            return Err(self.report.refuse(Check::ClassOfItself, path, reason));
+            return Err(self.report.refuse(path, reason));
         }
         if takes_part && fact != Fact::RawWindowClass {
             let reason = "is not allowed: a rule taking a part of the class names only \
                           `raw-window-class`";
-            return Err(self.report.refuse(Check::PartNeedsRaw, path, reason));
+            return Err(self.report.refuse(path, reason));
         }
         Ok(())
     }
@@ -439,31 +462,31 @@ impl MatchParser<'_> {
         match self.backends {
             Ok(Backends::Only(backend)) if backend != needs && !is_on_window => {
                 let reason = format!("is not known with `backend = \"{}\"`", word(backend));
-                Err(self.report.refuse(Check::FactBackend, path, reason))
+                Err(self.report.refuse(path, reason))
             }
             Ok(Backends::Both) if !is_on_window => {
                 let reason = format!(
                     "is not a shared fact; it needs `backend = \"{}\"`",
                     word(needs)
                 );
-                Err(self.report.refuse(Check::FactNotShared, path, reason))
+                Err(self.report.refuse(path, reason))
             }
             Ok(_) | Err(Refused { .. }) => Ok(()),
         }
     }
 
     /// Whether every moment the rule may wait for has this.
-    fn had(&mut self, used: Used, check: Check, path: &str) -> Parsed<()> {
+    fn had(&mut self, used: Used, path: &str) -> Parsed<()> {
         for moment in &self.moments {
             if let Some(why) = moment.lacks(used) {
                 let action = match self.subject? {
                     Subject::Control => "an action on a control".to_owned(),
-                    Subject::ReadWith => "read-with".to_owned(),
-                    Subject::ReadClassAs { .. } => "read-class-as".to_owned(),
-                    Subject::Event(word) => word.name().to_owned(),
+                    Subject::ReadWith => "`read-with`".to_owned(),
+                    Subject::ReadClassAs { .. } => "`read-class-as`".to_owned(),
+                    Subject::Event(word) => format!("`{}`", word.name()),
                 };
-                let reason = format!("cannot be used by `{action}` {moment}: {why}");
-                return Err(self.report.refuse(check, path, reason));
+                let reason = format!("cannot be used by {action} {moment}: {why}");
+                return Err(self.report.refuse(path, reason));
             }
         }
         Ok(())
@@ -476,7 +499,7 @@ impl MatchParser<'_> {
             return refused;
         }
         let reason = "must stand at the top of the match, not in a group";
-        self.report.refuse(Check::KindPlace, path, reason)
+        self.report.refuse(path, reason)
     }
 
     /// Whether every moment the rule may wait for has the patterns it
@@ -485,40 +508,39 @@ impl MatchParser<'_> {
         let mut patterns = Vec::new();
         supports.uses(&mut |used| patterns.push(used));
         for pattern in patterns {
-            self.had(pattern, Check::PatternAtJoin, path)?;
+            self.had(pattern, path)?;
         }
         Ok(())
     }
 
     /// The value of a fact.
     fn fact(&mut self, fact: Fact, value: &Value, path: &str) -> Parsed<Atom> {
-        let window = |fact| Atom::Object(ObjectFact::Window(fact));
         let text = |parser: &mut Self, text| {
             let tests = parser.tests(fact, value, path)?;
-            Ok(Atom::Object(ObjectFact::Text(text, tests)))
+            Ok(ObjectFact::Text(text, tests).into())
+        };
+        let class = |parser: &mut Self, class| {
+            let tests = parser.tests(fact, value, path)?;
+            parser.warn_of_renamed(&tests, path);
+            Ok(WindowFact::Class(class, tests).into())
         };
         Ok(match fact {
-            Fact::WindowClass => window(self.seen_class(WindowClass::Own, fact, value, path)?),
-            Fact::ParentWindowClass => {
-                window(self.seen_class(WindowClass::Parent, fact, value, path)?)
+            Fact::WindowClass => class(self, WindowClass::Own)?,
+            Fact::ParentWindowClass => class(self, WindowClass::Parent)?,
+            Fact::TopLevelWindowClass => class(self, WindowClass::TopLevel)?,
+            Fact::RawWindowClass => {
+                WindowFact::Class(WindowClass::Raw, self.tests(fact, value, path)?).into()
             }
-            Fact::TopLevelWindowClass => {
-                window(self.seen_class(WindowClass::TopLevel, fact, value, path)?)
-            }
-            Fact::RawWindowClass => window(WindowFact::Class(
-                WindowClass::Raw,
-                self.tests(fact, value, path)?,
-            )),
             Fact::UnwrappedWindowClass => Atom::UnwrappedClass(self.tests(fact, value, path)?),
-            Fact::ControlId => window(WindowFact::ControlId(self.tests(fact, value, path)?)),
+            Fact::ControlId => WindowFact::ControlId(self.tests(fact, value, path)?).into(),
             Fact::WindowsVersion => {
-                window(WindowFact::WindowsVersion(self.tests(fact, value, path)?))
+                WindowFact::WindowsVersion(self.tests(fact, value, path)?).into()
             }
-            Fact::ApplicationVersion => window(WindowFact::ApplicationVersion(
-                self.tests(fact, value, path)?,
-            )),
-            Fact::Role => Atom::Object(ObjectFact::Role(self.one_of(fact, value, path)?)),
-            Fact::States => Atom::Object(ObjectFact::States(self.tests(fact, value, path)?)),
+            Fact::ApplicationVersion => {
+                WindowFact::ApplicationVersion(self.tests(fact, value, path)?).into()
+            }
+            Fact::Role => ObjectFact::Role(self.one_of(fact, value, path)?).into(),
+            Fact::States => ObjectFact::States(self.tests(fact, value, path)?).into(),
             Fact::Name => text(self, Text::Name)?,
             Fact::Value => text(self, Text::Value)?,
             Fact::Description => text(self, Text::Description)?,
@@ -526,38 +548,22 @@ impl MatchParser<'_> {
             Fact::UiaClassName => text(self, Text::UiaClassName)?,
             Fact::Framework => text(self, Text::Framework)?,
             Fact::ProviderDescription => text(self, Text::ProviderDescription)?,
-            Fact::Presentation => {
-                Atom::Object(ObjectFact::Presentation(self.one_of(fact, value, path)?))
-            }
-            Fact::IsWindowContent => {
-                Atom::Object(ObjectFact::IsWindowContent(self.yes_no(value, path)?))
-            }
-            Fact::ControlType => {
-                Atom::Object(ObjectFact::ControlType(self.one_of(fact, value, path)?))
-            }
-            Fact::Supports => Atom::Object(ObjectFact::Supports(self.tests(fact, value, path)?)),
-            Fact::Attributes => Atom::Object(ObjectFact::Attributes(self.attributes(value, path)?)),
+            Fact::Presentation => ObjectFact::Presentation(self.one_of(fact, value, path)?).into(),
+            Fact::IsWindowContent => ObjectFact::IsWindowContent(self.yes_no(value, path)?).into(),
+            Fact::ControlType => ObjectFact::ControlType(self.one_of(fact, value, path)?).into(),
+            Fact::Supports => ObjectFact::Supports(self.tests(fact, value, path)?).into(),
+            Fact::Attributes => ObjectFact::Attributes(self.attributes(value, path)?).into(),
             Fact::Kind => return Err(self.misplaced_kind(path)),
-            Fact::Property => Atom::Event(EventRuleFact::Event(self.property(value, path)?)),
-            Fact::Activity => Atom::Event(EventRuleFact::Event(EventFact::Activity(
-                self.tests(fact, value, path)?,
-            ))),
-            Fact::ObjectId => Atom::Event(EventRuleFact::Event(EventFact::ObjectId(
-                self.tests(fact, value, path)?,
-            ))),
-            Fact::ChildId => Atom::Event(EventRuleFact::Event(EventFact::ChildId(
-                self.tests(fact, value, path)?,
-            ))),
-            Fact::IsCurrentFocus => {
-                Atom::Event(EventRuleFact::IsCurrentFocus(self.yes_no(value, path)?))
+            Fact::Property => self.property(value, path)?.into(),
+            Fact::Activity => EventFact::Activity(self.tests(fact, value, path)?).into(),
+            Fact::ObjectId => EventFact::ObjectId(self.tests(fact, value, path)?).into(),
+            Fact::ChildId => EventFact::ChildId(self.tests(fact, value, path)?).into(),
+            Fact::IsCurrentFocus => EventRuleFact::IsCurrentFocus(self.yes_no(value, path)?).into(),
+            Fact::InCurrentFocusWindow => {
+                EventRuleFact::InCurrentFocusWindow(self.yes_no(value, path)?).into()
             }
-            Fact::InCurrentFocusWindow => Atom::Event(EventRuleFact::InCurrentFocusWindow(
-                self.yes_no(value, path)?,
-            )),
-            Fact::FocusInside => Atom::Event(EventRuleFact::FocusInside(self.yes_no(value, path)?)),
-            Fact::WindowFocused => {
-                Atom::Event(EventRuleFact::WindowFocused(self.yes_no(value, path)?))
-            }
+            Fact::FocusInside => EventRuleFact::FocusInside(self.yes_no(value, path)?).into(),
+            Fact::WindowFocused => EventRuleFact::WindowFocused(self.yes_no(value, path)?).into(),
         })
     }
 
@@ -584,45 +590,36 @@ impl MatchParser<'_> {
     fn yes_no(&mut self, value: &Value, path: &str) -> Parsed<bool> {
         value.as_bool().ok_or_else(|| {
             let reason = "must be true or false";
-            self.report.refuse(Check::WrongType, path, reason)
+            self.report.refuse(path, reason)
         })
     }
 
-    /// A class seen after the rules that rename it.
-    fn seen_class(
-        &mut self,
-        class: WindowClass,
-        fact: Fact,
-        value: &Value,
-        path: &str,
-    ) -> Parsed<WindowFact> {
-        let tests: OneOrMore<TextTest> = self.tests(fact, value, path)?;
-        // Only a whole name can be known never to match. In an installed
-        // file the real name matches too.
-        if self.report.origin == Origin::BuiltIn {
-            for test in tests.iter() {
-                let TextTest::Is(names) = test else { continue };
-                for name in names.iter() {
-                    let seen = verbatim_window_classes::normalize(name);
-                    if seen != name {
-                        self.report.warn(
-                            path,
-                            format!(
-                                "\"{name}\" never matches, since a built-in rule renames that \
-                                 class; use \"{seen}\", or `raw-window-class`"
-                            ),
-                        );
-                    }
+    /// Warns of a class no control is seen with, in a built-in file. In an
+    /// installed one the real name matches too.
+    fn warn_of_renamed(&mut self, tests: &OneOrMore<TextTest>, path: &str) {
+        if self.report.origin != Origin::BuiltIn {
+            return;
+        }
+        for test in tests.iter() {
+            // Only a whole name can be known never to match.
+            let TextTest::Is(names) = test else { continue };
+            for name in names.iter() {
+                let seen = verbatim_window_classes::normalize(name);
+                if seen != name {
+                    let reason = format!(
+                        "\"{name}\" never matches, since a built-in rule renames that class; \
+                         use \"{seen}\", or `raw-window-class`"
+                    );
+                    self.report.warn(path, reason);
                 }
             }
         }
-        Ok(WindowFact::Class(class, tests))
     }
 
     fn attributes(&mut self, value: &Value, path: &str) -> Parsed<OneOrMore<AttributeTest>> {
         let reason = "must be a table of attribute names, each with a test of its text";
         let Some(table) = value.as_table() else {
-            return Err(self.report.refuse(Check::WrongType, path, reason));
+            return Err(self.report.refuse(path, reason));
         };
         let mut found = Vec::new();
         for (name, value) in table {
@@ -632,8 +629,7 @@ impl MatchParser<'_> {
                 tests,
             }));
         }
-        OneOrMore::new(every(found)?)
-            .ok_or_else(|| self.report.refuse(Check::WrongType, path, reason))
+        OneOrMore::new(every(found)?).ok_or_else(|| self.report.refuse(path, reason))
     }
 
     /// The properties of a change, each one some kind of the rule tells.
@@ -656,7 +652,7 @@ impl MatchParser<'_> {
         {
             for each in untold {
                 let reason = format!("\"{}\" changes with none of the rule's kinds", each.name());
-                result = Err(self.report.refuse(Check::PropertyKind, path, reason));
+                result = Err(self.report.refuse(path, reason));
             }
         }
         result.map(|()| EventFact::Property(properties))
@@ -683,13 +679,13 @@ impl MatchParser<'_> {
                 "any-of" | "all-of" => self.absent_names(absence, value, key, path, around),
                 _ => {
                     let reason = "takes one name, { any-of = [...] } or { all-of = [...] }";
-                    Err(self.report.unknown(Check::UnknownTest, &here, reason))
+                    Err(self.report.unknown(&here, reason))
                 }
             });
         }
         if found.is_empty() {
             let reason = "takes one name, { any-of = [...] } or { all-of = [...] }";
-            found.push(Err(self.report.refuse(Check::UnknownTest, path, reason)));
+            found.push(Err(self.report.refuse(path, reason)));
         }
         self.combined(found, true, path)
     }
@@ -705,13 +701,11 @@ impl MatchParser<'_> {
     ) -> Parsed<Matcher<L>> {
         let here = format!("{path}.{key}");
         let Some(list) = value.as_array() else {
-            return Err(self
-                .report
-                .refuse(Check::GroupNotList, &here, "must be a list"));
+            return Err(self.report.refuse(&here, "must be a list"));
         };
         if list.is_empty() {
             let reason = "is an empty list, which can never match";
-            return Err(self.report.refuse(Check::EmptyList, &here, reason));
+            return Err(self.report.refuse(&here, reason));
         }
         let mut found = Vec::new();
         for name in list {
@@ -729,7 +723,7 @@ impl MatchParser<'_> {
     ) -> Parsed<Matcher<L>> {
         let Some(name) = value.as_str() else {
             let reason = format!("{} is not the name of a fact or a relative", shown(value));
-            return Err(self.report.refuse(Check::MissingName, path, reason));
+            return Err(self.report.refuse(path, reason));
         };
         let fact = Fact::named(name);
         let used = if let Some(fact) = fact {
@@ -743,13 +737,13 @@ impl MatchParser<'_> {
                 "\"{name}\" is not a fact or a relative{}",
                 near(name, &known_names())
             );
-            return Err(self.report.unknown(Check::MissingName, path, &reason));
+            return Err(self.report.unknown(path, &reason));
         };
         let text = Text::named(name);
         let is_text = text.is_some() || fact == Some(Fact::Activity);
         if absence == Absence::Blank && !is_text {
             let reason = format!("\"{name}\" is not a text, so it cannot be blank");
-            return Err(self.report.refuse(Check::MissingName, path, reason));
+            return Err(self.report.refuse(path, reason));
         }
         let is_missable = match fact {
             None | Some(Fact::ParentWindowClass | Fact::ApplicationVersion) => true,
@@ -757,28 +751,27 @@ impl MatchParser<'_> {
         };
         if !is_missable {
             let reason = format!("\"{name}\" cannot be missing");
-            return Err(self.report.refuse(Check::MissingName, path, reason));
+            return Err(self.report.refuse(path, reason));
         }
         if absence == Absence::Missing {
             self.never_missing(name, fact.filter(|_| is_text), path)?;
         }
         self.usable(used, path, around)?;
-        let object = |fact| L::atom(Atom::Object(fact));
         let fact = match (absence, used) {
-            (Absence::Blank, _) => match text {
-                Some(text) => object(ObjectFact::Blank(text)),
-                None => L::atom(Atom::Event(EventRuleFact::Event(EventFact::BlankActivity))),
-            },
+            (Absence::Blank, _) => L::atom(text.map_or_else(
+                || EventFact::BlankActivity.into(),
+                |text| ObjectFact::Blank(text).into(),
+            )),
             (Absence::Missing, Used::Relative(relative)) => L::step(Step::Missing(relative)),
             (Absence::Missing, Used::CurrentFocus) => L::current_focus(FocusTest::Missing),
             (Absence::Missing, Used::Fact(Fact::ParentWindowClass)) => {
-                object(ObjectFact::Window(WindowFact::MissingParentClass))
+                L::atom(WindowFact::MissingParentClass.into())
             }
             (Absence::Missing, Used::Fact(Fact::ApplicationVersion)) => {
-                object(ObjectFact::Window(WindowFact::MissingApplicationVersion))
+                L::atom(WindowFact::MissingApplicationVersion.into())
             }
             (Absence::Missing, Used::Fact(_) | Used::Pattern(_)) => {
-                SpokenText::named(name).and_then(|text| object(ObjectFact::Missing(text)))
+                SpokenText::named(name).and_then(|text| L::atom(ObjectFact::Missing(text).into()))
             }
         };
         self.backends?;
@@ -809,7 +802,7 @@ impl MatchParser<'_> {
             "\"{name}\" is never missing in UI Automation, which answers an empty text; write \
              `blank = \"{name}\"`{or}"
         );
-        Err(self.report.refuse(Check::NeverMissing, path, reason))
+        Err(self.report.refuse(path, reason))
     }
 }
 
@@ -833,7 +826,11 @@ fn known_names() -> Vec<String> {
 /// The advice for a rule that reads without saying which controls.
 pub(crate) fn by_one_of_identifying() -> String {
     let names: Vec<&str> = IDENTIFYING.iter().map(|fact| fact.name()).collect();
-    format!("by one of {}", names.join(", "))
+    let content = Fact::IsWindowContent.name();
+    let names = names
+        .join(", ")
+        .replace(content, &format!("{content} = true"));
+    format!("by one of {names}")
 }
 
 /// A backend's name in a rule file.

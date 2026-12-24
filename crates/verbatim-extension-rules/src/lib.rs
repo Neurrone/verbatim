@@ -14,6 +14,8 @@
 //! - A rule's kind fixes what its matcher can hold ([`About`]): a rule on a
 //!   window has no place for a control's fact, only a rule on an event has
 //!   one for an event's, and relatives nest at most twice by their types.
+//! - What the format has and this Verbatim does not yet is the caller's to
+//!   say ([`Supported`]): Core owns both lists.
 //! - A mistake is a `Refused`, which only recording a refusal makes, so
 //!   the parser cannot drop part of a file without saying why.
 //! - Every closed list of names is one `names!` declaration in `names.rs`.
@@ -48,18 +50,18 @@ mod rule;
 mod values;
 
 pub use event::{Event, FocusEvent};
-pub use file::{Applications, Module, Origin, ProgramName, load};
+pub use file::{Applications, Module, Origin, ProgramName, Supported, load};
 pub use moment::{Moment, Read};
 pub use names::{
     Behaviour, ControlType, Fact, FocusKind, MsaaKind, OneStep, Pattern, Presentation, Property,
     Redirect, Relative, SpokenText, Text, Transform, UiaKind,
 };
-pub use planned::{PlannedRole, PlannedState, RoleName, StateName};
-pub use refusal::{Check, Refusal, RuleName, Warning};
+pub use planned::{ModelName, PlannedName, RoleName, StateName};
+pub use refusal::{Refusal, RuleName, Warning};
 pub use rule::{
     About, AttributeTest, Backends, Change, Changes, ClassPart, ClassStep, EventAction, EventFact,
     EventRule, EventRuleFact, FocusAction, FocusTest, LevelChange, Matcher, NearFact, ObjectFact,
     OneOrMore, RenameFact, Rule, RuleFact, SetTest, Step, TextChange, TextSource, WindowClass,
     WindowFact, WindowRule,
 };
-pub use values::{NumberTest, TextTest, Version, VersionTest, Word};
+pub use values::{NumberTest, OrderedTest, TextTest, Version, VersionTest, Word};
