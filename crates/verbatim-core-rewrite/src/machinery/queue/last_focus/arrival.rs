@@ -3,20 +3,16 @@
 //! writes the focus.
 
 use verbatim_model::Backend;
-use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{
-    CoreRef, PropertyRead, PropertyReads, PropertySet, SetMismatch, Token, UiaFocusTell,
-};
+use verbatim_protocol::peer::{CoreRef, Token, UiaFocusTell};
 use verbatim_window_classes::{UiaLists, by_classes};
 
 use super::{CaretTarget, LastQueuedFocus, QueuedFocus};
-use crate::features::CaretRead;
 use crate::machinery::acceptance::{Acceptance, Background, Requested, should_accept};
 use crate::machinery::event;
 use crate::machinery::focus::Focus;
 use crate::machinery::named::Named;
 use crate::machinery::reducer::{Decision, Defect, Refusal};
+use crate::machinery::what::{Uncached, class_cached};
 
 /// What `tell`, a listener's UI Automation focus on the element of `token`,
 /// queues, judged against the last queued focus `last` and the committed focus
@@ -43,43 +39,17 @@ pub(super) fn judge(
     if event::unfocused(tell.checked.keyboard_focus.as_ref()) {
         return Err(Decision::Refused(Refusal::NoKeyboardFocus));
     }
-    match caret_target(tell, facts) {
-        Ok(caret) => Ok(QueuedFocus::Element {
+    let class = facts.window.class.name().map(str::to_owned);
+    match class_cached(class, &tell.cached) {
+        Ok(class) => Ok(QueuedFocus::Element {
             token: token.clone(),
             identity: tell.element.identity(),
             root: facts.root.handle,
-            caret,
+            caret: CaretTarget::of_element(&class),
         }),
         // Its tell broke the listener's caching rule.
-        Err(
-            SetMismatch::Missing(_)
-            | SetMismatch::Repeated(_)
-            | SetMismatch::Unasked(_)
-            | SetMismatch::WrongKind { .. },
-        ) => Err(Decision::Defect(Defect::Uncached)),
+        Err(Uncached) => Err(Decision::Defect(Defect::Uncached)),
     }
-}
-
-/// The caret target of a UI Automation focus, judged from what its tell
-/// cached and its window's class; a tell that lacks a value its kind
-/// caches broke the listener's rule.
-fn caret_target(tell: &UiaFocusTell, facts: &WindowFacts) -> Result<CaretTarget, SetMismatch> {
-    // All but the window's class, the last, which the window's facts give.
-    let cached = <CaretRead as PropertySet>::PROPERTIES
-        .iter()
-        .filter(|id| **id != PropertyId::WindowClass)
-        .map(|id| {
-            let answer = tell.cached.answer(*id);
-            answer.cloned().ok_or(SetMismatch::Missing(*id))
-        });
-    let mut reads = cached.collect::<Result<Vec<_>, _>>()?;
-    let class = facts.window.class.name();
-    reads.push(PropertyRead {
-        id: PropertyId::WindowClass,
-        value: Ok(class.map(|class| PropertyValue::Text(class.to_owned()))),
-    });
-    let read = CaretRead::parse(PropertyReads(reads))?;
-    Ok(CaretTarget::of_element(&read))
 }
 
 /// Whether the element of a UI Automation focus told as `tell` is native,

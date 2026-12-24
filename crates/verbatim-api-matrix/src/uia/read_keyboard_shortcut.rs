@@ -18,7 +18,7 @@ fn value() {
     );
 }
 
-/// A control with no shortcut.
+/// A control with no shortcut, whose shortcut is empty.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn missing() {

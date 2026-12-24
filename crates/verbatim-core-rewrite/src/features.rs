@@ -205,45 +205,51 @@ property_set! {
 }
 
 property_set! {
-    /// What a UI Automation focus's caret target is judged from, which
-    /// every path that queues one reads: a focus's tell caches all but the
-    /// window's class, which its window's facts give, and the object with
-    /// the focus reads them as part of its [`CandidateRead`].
-    pub struct CaretRead, CaretReadFields {
-        role: props::Role,
-        class_name: props::ClassName,
-        automation_id: props::AutomationId,
-        text_pattern: props::HasTextPattern,
-        window_class: props::WindowClass,
-    }
-}
-
-property_set! {
     /// What a candidate's judgements read before it is queued, its ancestors
     /// read at its job's turn:
     /// the role (a menu start's test, the queued focus's role), the states
-    /// (`shouldAllowIAccessibleFocusEvent`) and the caret target's set.
+    /// (`shouldAllowIAccessibleFocusEvent`), and what an element is told apart
+    /// by, which its caret target is judged from.
     pub struct CandidateRead, CandidateReadFields {
         role: props::Role,
         states: props::States,
         class_name: props::ClassName,
         automation_id: props::AutomationId,
+        framework_id: props::FrameworkId,
         text_pattern: props::HasTextPattern,
         window_class: props::WindowClass,
     }
 }
 
+/// What UI Automation alone answers of a control read as `$read` through the
+/// API `$api`: none of an MSAA object, whose class name is its window's.
+macro_rules! uia_facts {
+    ($read:expr, $api:expr) => {
+        match $api {
+            NodeApi::Uia => behaviours::UiaFacts::new(
+                $read.text_pattern().or_empty().copied(),
+                $read.class_name().or_empty().cloned(),
+                $read.automation_id().or_empty().cloned(),
+                $read.framework_id().or_empty().cloned(),
+            ),
+            NodeApi::Msaa | NodeApi::Ia2 | NodeApi::Window => behaviours::UiaFacts::NONE,
+        }
+    };
+}
+
 impl CandidateRead {
-    /// What its caret target is judged from.
+    /// What a candidate read by UI Automation is told apart by, which its
+    /// caret target is judged from.
     #[must_use]
-    pub fn caret(&self) -> CaretRead {
-        CaretRead::new(CaretReadFields {
-            role: self.role().map(<Option<&_>>::copied),
-            class_name: self.class_name().map(<Option<&_>>::cloned),
-            automation_id: self.automation_id().map(<Option<&_>>::cloned),
-            text_pattern: self.text_pattern().map(<Option<&_>>::copied),
-            window_class: self.window_class().map(<Option<&_>>::cloned),
-        })
+    pub fn of_element(&self) -> behaviours::ClassRead {
+        behaviours::ClassRead::new(
+            NodeApi::Uia,
+            self.role().or_empty().copied(),
+            self.window_class().or_empty().cloned(),
+            uia_facts!(self, NodeApi::Uia),
+            None,
+            None,
+        )
     }
 }
 
@@ -270,7 +276,7 @@ macro_rules! kept {
                 $api,
                 $read.role().or_empty().copied(),
                 $read.window_class().or_empty().cloned(),
-                $read.text_pattern().or_empty().copied(),
+                uia_facts!($read, $api),
                 $identity.and_then(Identity::event_ids),
                 $client_children,
             ),

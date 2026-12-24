@@ -187,9 +187,8 @@ pub struct ClassRead {
     role: Option<Role>,
     /// Its nearest window's class, as read.
     window_class: Option<String>,
-    /// Whether it has a UI Automation text pattern, which only UI Automation
-    /// answers.
-    text_pattern: Option<bool>,
+    /// What only UI Automation answers of it.
+    uia: UiaFacts,
     /// The MSAA object it is, as its identity holds it: `None` for an element,
     /// or an object with no address.
     msaa: Option<EventIds>,
@@ -199,13 +198,47 @@ pub struct ClassRead {
     client_children: Option<u32>,
 }
 
+/// What only UI Automation answers of a control, each `None` when it was not
+/// read, or failed; a text a control does not give is empty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UiaFacts {
+    /// Whether it has a text pattern.
+    text_pattern: Option<bool>,
+    /// The class name the element itself has, not its window's.
+    class_name: Option<String>,
+    /// Its automation id.
+    automation_id: Option<String>,
+    /// The framework it is made with.
+    framework: Option<String>,
+}
+
+impl UiaFacts {
+    /// A control UI Automation does not read.
+    pub(crate) const NONE: Self = Self::new(None, None, None, None);
+
+    /// Every fact of an element, in the order of the fields.
+    pub(crate) const fn new(
+        text_pattern: Option<bool>,
+        class_name: Option<String>,
+        automation_id: Option<String>,
+        framework: Option<String>,
+    ) -> Self {
+        Self {
+            text_pattern,
+            class_name,
+            automation_id,
+            framework,
+        }
+    }
+}
+
 impl ClassRead {
     /// Every fact of a control, in the order of the fields.
     pub(crate) const fn new(
         api: NodeApi,
         role: Option<Role>,
         window_class: Option<String>,
-        text_pattern: Option<bool>,
+        uia: UiaFacts,
         msaa: Option<EventIds>,
         client_children: Option<u32>,
     ) -> Self {
@@ -213,7 +246,7 @@ impl ClassRead {
             api,
             role,
             window_class,
-            text_pattern,
+            uia,
             msaa,
             client_children,
         }
@@ -221,7 +254,7 @@ impl ClassRead {
 
     /// A control read through `api`, of which only the role was read.
     pub(crate) const fn of_role(api: NodeApi, role: Option<Role>) -> Self {
-        Self::new(api, role, None, None, None, None)
+        Self::new(api, role, None, UiaFacts::NONE, None, None)
     }
 
     /// The API its node was read through.
@@ -241,7 +274,22 @@ impl ClassRead {
 
     /// Whether it has a UI Automation text pattern.
     pub(super) const fn text_pattern(&self) -> Option<bool> {
-        self.text_pattern
+        self.uia.text_pattern
+    }
+
+    /// Whether NVDA chooses `WordDocument` for it
+    /// (`NVDAObjects/UIA/__init__.py` 1264 to 1273): an element that offers the
+    /// text pattern, whose class name or window's class is `_WwG` or whose
+    /// automation id starts with `UIA_AutomationId_Word_Content`, with the
+    /// document role. A read that failed matches nothing, as NVDA's cached
+    /// read that raises leaves the class unchosen.
+    pub(crate) fn is_word_document(&self) -> bool {
+        const WORD: Option<&str> = Some("_WwG");
+        let content = self.uia.automation_id.as_deref();
+        let named = self.uia.class_name.as_deref() == WORD
+            || self.window_class.as_deref() == WORD
+            || content.is_some_and(|id| id.starts_with("UIA_AutomationId_Word_Content"));
+        self.uia.text_pattern == Some(true) && named && self.role == Some(Role::Document)
     }
 
     /// The MSAA object it is.
@@ -462,8 +510,8 @@ mod tests {
     use verbatim_protocol::peer::NodeApi;
 
     use super::{
-        BehaviourRule, Behaviours, ClassRead, Composed, Is, Judged, Override, Rules, needs_by,
-        present_by,
+        BehaviourRule, Behaviours, ClassRead, Composed, Is, Judged, Override, Rules, UiaFacts,
+        needs_by, present_by,
     };
     use crate::features::announcement::{Change, Presented, Rewrite};
     use crate::features::{FocusRead, FocusReadFields, Placed};
@@ -475,7 +523,7 @@ mod tests {
     fn class(role: Role, window_class: &str, text_pattern: Option<bool>) -> ClassRead {
         ClassRead {
             window_class: Some(window_class.to_owned()),
-            text_pattern,
+            uia: UiaFacts::new(text_pattern, None, None, None),
             ..ClassRead::of_role(NodeApi::Uia, Some(role))
         }
     }

@@ -17,7 +17,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, Said};
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::named::Named;
-use crate::objects::behaviours::{self, ClassRead, Judged, Rules};
+use crate::objects::behaviours::{self, ClassRead, Judged, Rules, UiaFacts};
 
 /// What a tell's kind becomes.
 enum Becomes {
@@ -92,7 +92,7 @@ fn told_behaviours(cx: &Cx, event: &Event<On>) -> Judged {
 /// values `told` with it, which every UI Automation kind caches as NVDA's
 /// base cache request has them (`UIAHandler/__init__.py` 61 to 74 and 548 to
 /// 555), and from the class of its tell's `window`: unread when the tell's
-/// kind caches no role or text pattern, as an MSAA event's caches nothing, or
+/// kind caches not all of them, as an MSAA event's caches nothing, or
 /// its window's walk failed.
 pub(crate) fn chosen_told(window: &TellWindow, told: &Cached, rules: &Rules<'_>) -> Judged {
     class_told(window, told).map_or(Judged::UNREAD, |class| {
@@ -107,20 +107,34 @@ fn class_told(window: &TellWindow, told: &Cached) -> Option<ClassRead> {
         Ok(None) => None,
         Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => return None,
     };
-    // Only UI Automation caches a text pattern, and its element has no MSAA
-    // ids.
-    Some(ClassRead::new(
+    class_cached(window_class, told).ok()
+}
+
+/// What an element is told apart by, from the values `told` with it and its
+/// window's class; [`Uncached`] when the tell's kind caches one of them not.
+pub(crate) fn class_cached(
+    window_class: Option<String>,
+    told: &Cached,
+) -> Result<ClassRead, Uncached> {
+    // Only UI Automation caches these, and its element has no MSAA ids.
+    Ok(ClassRead::new(
         NodeApi::Uia,
-        cached::<props::Role>(told).ok()?,
+        cached::<props::Role>(told)?,
         window_class,
-        cached::<props::HasTextPattern>(told).ok()?,
+        UiaFacts::new(
+            cached::<props::HasTextPattern>(told)?,
+            cached::<props::ClassName>(told)?,
+            cached::<props::AutomationId>(told)?,
+            cached::<props::FrameworkId>(told)?,
+        ),
         None,
         None,
     ))
 }
 
 /// Its kind caches no value of the property.
-struct Uncached;
+#[derive(Debug)]
+pub(crate) struct Uncached;
 
 /// The value of `P` cached in `told`.
 fn cached<P: Property>(told: &Cached) -> Result<Option<P::Value>, Uncached> {

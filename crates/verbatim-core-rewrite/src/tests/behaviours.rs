@@ -24,7 +24,7 @@ use super::rig::Rig;
 use crate::features::{AncestryRead, ControlRead, EnteredRead, focus_text};
 use crate::machinery::events::Because;
 use crate::machinery::events::Outcome as Ran;
-use crate::machinery::what::chosen_told;
+use crate::machinery::what::{chosen_told, class_cached};
 use crate::objects::behaviours::{self, Behaviours, ClassRead, Is, Judged, Rules};
 use crate::{Decision, Peer, Verdict};
 
@@ -252,7 +252,16 @@ fn window(class: &str) -> Box<WindowFacts> {
 
 /// The values a UI Automation tell caches of a control's role and whether
 /// it has a text pattern.
+/// The text of `id` that a control of these tests has.
+fn named(id: PropertyId) -> PropertyValue {
+    PropertyValue::Text(id.entry().name.to_owned())
+}
+
 fn cached(role: Role, text_pattern: bool) -> Cached {
+    let text = |id| PropertyRead {
+        id,
+        value: Ok(Some(named(id))),
+    };
     let reads = PropertyReads(vec![
         PropertyRead {
             id: PropertyId::Role,
@@ -262,6 +271,9 @@ fn cached(role: Role, text_pattern: bool) -> Cached {
             id: PropertyId::HasTextPattern,
             value: Ok(Some(PropertyValue::Flag(text_pattern))),
         },
+        text(PropertyId::ClassName),
+        text(PropertyId::AutomationId),
+        text(PropertyId::FrameworkId),
     ]);
     Cached::new(reads).expect("each of its property's kind")
 }
@@ -304,6 +316,9 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
                 PropertyValue::Text(class.to_owned()),
             ),
             has(PropertyId::HasTextPattern, PropertyValue::Flag(text)),
+            has(PropertyId::ClassName, named(PropertyId::ClassName)),
+            has(PropertyId::AutomationId, named(PropertyId::AutomationId)),
+            has(PropertyId::FrameworkId, named(PropertyId::FrameworkId)),
         ]));
         let (_, _, class) = read.expect("each answered").split(None, NodeApi::Uia);
         class
@@ -320,6 +335,8 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
         let ancestor = read::<EnteredRead>(role, class, text);
         assert_eq!(focus, ancestor, "{class}");
         assert_eq!(behaviours::of(&focus, &rules), kind, "{class}");
+        let told = class_cached(Some(class.to_owned()), &cached(role, text));
+        assert_eq!(told.expect("each cached"), focus, "{class}");
         let told = chosen_told(&Ok(Some(window(class))), &cached(role, text), &rules);
         assert_eq!(told, Judged::chosen(kind), "{class}");
     }

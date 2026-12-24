@@ -10,8 +10,8 @@ use crate::peer::CachedId;
 use crate::peer::fixtures::Example;
 
 // Every UI Automation kind whose element can be outside the focus ancestry
-// caches its role, whether it has a text pattern, its framework, the
-// description of its provider and its control type, from NVDA's base cache
+// caches its role, whether it has a text pattern, its class name, automation
+// id and framework, the description of its provider and its control type, from NVDA's base cache
 // request (`UIAHandler/__init__.py` 61 to 74), which that control's
 // behaviours and the rules of extensions tell it by; the caret and text
 // changes, heard only on the
@@ -44,6 +44,7 @@ const ELEMENT_SELECTED_CACHED: &[CachedId] = &[
     CachedId::NativeWindow,
     CachedId::Process,
     CachedId::HasTextPattern,
+    CachedId::AutomationId,
     CachedId::FrameworkId,
     CachedId::ProviderDescription,
     CachedId::ControlType,
@@ -57,6 +58,7 @@ const WINDOW_OPENED_CACHED: &[CachedId] = &[
     CachedId::NativeWindow,
     CachedId::Role,
     CachedId::HasTextPattern,
+    CachedId::AutomationId,
     CachedId::FrameworkId,
     CachedId::ProviderDescription,
     CachedId::ControlType,
@@ -82,6 +84,8 @@ const PROPERTY_CHANGED_CACHED: &[CachedId] = &[
     CachedId::HasTextPattern,
     CachedId::Role,
     CachedId::HasValuePattern,
+    CachedId::ClassName,
+    CachedId::AutomationId,
     CachedId::FrameworkId,
     CachedId::ProviderDescription,
     CachedId::ControlType,

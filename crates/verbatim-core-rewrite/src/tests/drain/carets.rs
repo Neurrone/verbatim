@@ -6,15 +6,15 @@ use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{EventKind, fixtures};
+use verbatim_protocol::peer::{EventKind, NodeApi, fixtures};
 
 use super::{
     CANDIDATE, READ, TOP, accepts, candidate_of, ids, last_focus, msaa_focus_committed, reads,
     reads_node, told, under_top, win,
 };
-use crate::features::{CaretRead, CaretReadFields};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+use crate::objects::behaviours::{ClassRead, UiaFacts};
 use crate::tests::APP;
 use crate::tests::inputs;
 use crate::tests::msaa::{answers, client, committed, object_committed};
@@ -239,7 +239,7 @@ fn an_msaa_caret_event_with_no_queued_focus_is_refused() {
 fn a_word_document_focus_ignores_msaa_caret_events() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.change(|core| {
-        let word = CaretTarget::of_element(&caret_read(
+        let word = CaretTarget::of_element(&element(
             true,
             Some(Role::Document),
             [Some("_WwG"), None, None],
@@ -262,7 +262,7 @@ fn a_word_document_is_chosen_as_nvda_chooses_it() {
     let ignores = CaretTarget::IgnoresWordDocument;
     let word = Some("_WwG");
     let content = Some("UIA_AutomationId_Word_Content_1");
-    let of = |text, role, names| CaretTarget::of_element(&caret_read(text, role, names));
+    let of = |text, role, names| CaretTarget::of_element(&element(text, role, names));
     assert_eq!(of(true, doc, [word, None, None]), ignores);
     assert_eq!(of(true, doc, [None, word, None]), ignores);
     assert_eq!(of(true, doc, [None, None, content]), ignores);
@@ -277,15 +277,10 @@ fn a_word_document_is_chosen_as_nvda_chooses_it() {
 
 /// What a caret target is judged from: the text pattern, the role, and the
 /// class name, the window's class and the automation id.
-fn caret_read(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> CaretRead {
-    let [class_name, window_class, automation_id] = names.map(|name| Ok(name.map(str::to_owned)));
-    CaretRead::new(CaretReadFields {
-        role: Ok(role),
-        class_name,
-        automation_id,
-        text_pattern: Ok(Some(text)),
-        window_class,
-    })
+fn element(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> ClassRead {
+    let [class_name, window_class, automation_id] = names.map(|name| name.map(str::to_owned));
+    let uia = UiaFacts::new(Some(text), class_name, automation_id, None);
+    ClassRead::new(NodeApi::Uia, role, window_class, uia, None, None)
 }
 
 /// A generic MSAA event in a window neither its class nor a verdict

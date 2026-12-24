@@ -18,12 +18,13 @@ use verbatim_protocol::peer::{
 };
 
 use crate::core::Core;
-use crate::features::{CandidateRead, CaretRead};
+use crate::features::CandidateRead;
 use crate::machinery::acceptance::{Background, Requested};
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::{Focus, Instance, Job};
 use crate::machinery::kinds::Kind;
 use crate::machinery::reducer::{Decision, Refusal, Shared};
+use crate::objects::behaviours::ClassRead;
 
 /// The last queued focus, with which focus it is: `None` at start and after a
 /// retake that found none. A foreground never empties it, as NVDA's never
@@ -140,31 +141,15 @@ pub(crate) enum CaretTarget {
 }
 
 impl CaretTarget {
-    /// NVDA's choice of `WordDocument` for a UI Automation element
-    /// (`NVDAObjects/UIA/__init__.py` 1264 to 1273): one that offers the
-    /// text pattern, whose class name or window's class is `_WwG` or whose
-    /// automation id starts with `UIA_AutomationId_Word_Content`, with the
-    /// document role. A read that failed matches nothing, as NVDA's
-    /// cached read that raises leaves the class unchosen.
-    pub(crate) fn of_element(read: &CaretRead) -> Self {
-        let word =
-            |name: Result<Option<&String>, _>| name.or_empty().is_some_and(|name| name == WORD);
-        let content = read
-            .automation_id()
-            .or_empty()
-            .is_some_and(|id| id.starts_with("UIA_AutomationId_Word_Content"));
-        let word = word(read.class_name()) || word(read.window_class()) || content;
-        let text_pattern = read.text_pattern().or_empty() == Some(&true);
-        if text_pattern && word && read.role().or_empty() == Some(&Role::Document) {
+    /// Whether the element read or told as `class` takes one.
+    pub(crate) fn of_element(class: &ClassRead) -> Self {
+        if class.is_word_document() {
             Self::IgnoresWordDocument
         } else {
             Self::Takes
         }
     }
 }
-
-/// Word's document window class.
-const WORD: &str = "_WwG";
 
 /// A focus to join, with all that its join judges, so that no answer from
 /// before a read can be handed in.
