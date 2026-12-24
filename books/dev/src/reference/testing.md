@@ -31,6 +31,7 @@ A test runs against one fixed application and exercises one backend. Nothing abo
 - Editing behaviour is covered against both: each editing scenario exists once for the Windows Forms box and once for Windows 11 Notepad. Formatting, such as spelling errors, has tests of its own.
 - Terminal behaviour is covered in both terminals: each terminal scenario exists once for Windows Terminal and once for the console host, and asserts the program that owns the window.
 - Scripted providers are tested in `mockapp`.
+- The mapping of ARIA and HTML to Core's roles, states and properties is tested in the API matrix, by one table whose rows hold the HTML and the exact facts expected, in Chrome and in Firefox. It asserts no speech.
 
 A test never falls back to another target when its own is missing, and never chooses its expectation from what the application answered. When a target is missing, the test fails.
 
