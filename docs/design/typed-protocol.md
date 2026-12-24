@@ -157,7 +157,9 @@ pub struct PausedFindAllRef(CoreRef<PausedFindAll>);
 
 ### 1.4 Extensions
 
-Each kind is one op of the extension `read` interface (`docs/design/rewrite/extensions-design.md`, "Typed reads in one request"; `docs/design/rewrite/extension-api-additions.md`), whose WIT is in that design, in place of `related`, `ancestors` and `descendants`: `path-from`, `msaa-related`, `uia-controller-for`, `ia2-controller-for`, `ia2-error-message`, `ia2-details`, `ancestors`, `siblings`, `first-children`, `document-order`, `flow`, `subtree`, `uia-find`, `uia-normalize`, `child-at`, `resume`. A path is a `list<relation>` refused over 10 at the boundary; the tree is a variant whose UI Automation case takes a UI Automation node handle; matchers stay TOML text parsed by Core; a paused walk is a resource handle the instance owns and passes to `resume` by value. One `read` stays one `Wants` and one `Resume` of the extension's lane. Dickson decides the WIT, a public contract, in the extensions build, whose first step walks him through it.
+An extension reads through seven plain functions, each one request ([the extension system](extensions.md), "Reads"), which add no kind: `path` is `PathFrom`, `children` a `Subtree` one level deep, `ancestors` `Ancestors`, and `find` a `Subtree` or `UiaFind`. Their WIT is a public contract, Dickson's.
+
+An interface that puts several kinds in one request is added only if a measured hook needs it, one operation for each kind. WIT cannot hold everything these types do, so Core's parse would then refuse as `bad-request`, before anything is sent: a path of more than 10 steps; a zero or too large budget, count or depth; a pause deeper than its walk; a step naming a later step, or one whose answer holds another API's nodes; a property the node's API cannot read; and a matcher that does not parse. A node handle would be typed by its API, and a paused walk would be a resource moved into `resume`, so that it cannot be resumed twice.
 
 ### 1.5 The relations
 

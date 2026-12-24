@@ -1,0 +1,459 @@
+# The rules of extensions
+
+Part of [the extension system](extensions.md), which defines its terms. A rule corrects what one program or UI framework reports wrongly. It is text in a module's `module.toml`, applied by Core and the readers with no extension code. The format is a public contract (Dickson, 2026-12-24); [the Extensions guide](../../books/extensions/src/reference/rules.md) explains it to authors, and this page has its full lists, its order of judging and its reasons. File names ending in `.py` are NVDA's, under `nvda/source/`.
+
+One mistake refuses the whole file, by name, and an earlier version keeps running (Dickson, 2026-12-24).
+
+## A rule's parts
+
+- `id`: its name, any text that is not empty, once in its file.
+- `match`: the facts that must be true. An empty one is refused, since it would match everything.
+- `action`: what Verbatim does. The action says what the rule is about: a window, an event or a control. A `match` naming a fact its action cannot use is refused, naming both.
+- `backend`, optional: `uia` or `msaa`. Left out, the rule covers both, and may name only what both have (the shared facts and kinds below). A rule about a window never has a `backend`.
+
+Leaving it out always means these two, whatever Verbatim adds later. A third interface, such as Java's, gets a name of its own, and only a rule that writes that name applies to it. So an existing file neither stops loading nor reaches controls its author never saw.
+
+A module says where its rules apply with `applications = ["notepad"]`, or `applications = "any"`.
+
+- A program name is the executable's, without its `.exe` or `.bin`, in any case of letters. LibreOffice, which runs as `soffice.bin`, is `soffice`. For a program that only hosts others, it is the name of the program it hosts (`wwahost`) or the one it works for (WebView2, a console window).
+- In an any-application module every rule must directly name what makes it quick to find: its window's class (`window-class`, `raw-window-class` or `unwrapped-window-class`), its parent or top-level window's class, `uia-class-name`, `framework`, `automation-id` or `activity`. Any one is enough, by a whole name, `prefix` or `contains`. "Directly" means outside `not`, `missing` and any relative; inside an `any-of`, every entry must name one. Whole names are looked up in a table; the few rules with only a part of a name are tested one by one.
+
+A file has no key for its kind. Whether global modules need one, or `applications = "any"` with commands says it, is judged with the first of them.
+
+## Matchers
+
+- A text or number must be equal. Letters' case counts.
+- A plain list means any of these. It is refused for `states`, `supports`, `missing` and `blank`, which can hold several at once: there an author writes `{ any-of = [...] }` or `{ all-of = [...] }`, or a single name. An empty list is refused.
+- For a text: `prefix`, `contains` and `has-word`. `has-word = "dialog"` is for a text that is a list of words with single spaces between them, and matches one whole word. For a number or version: `at-least` and `below`. Each takes a list as above. Two of them in one table must both hold. There are no regular expressions.
+- `missing`: a fact or relative that is not there. `blank`: a text with nothing to say. "Missing, empty and unreadable", below, has both.
+- `any-of`, `all-of`, `not`, each holding matchers. `not` over several facts denies them together: it matches unless every one of them is true. To deny each, write `not = { any-of = [...] }`.
+- A relative holding a matcher. `parent`, `previous`, `next`, `first-child` and `last-child` each name one control by its place. `ancestor` and `child` match if any one of them does. Relatives nest once, so at most two steps; `missing = "parent"` is a step.
+- `current-focus`, holding a matcher on the control that has the focus now. It is not a step, and it holds no relative: a rule with one is refused.
+
+**Relatives are what Verbatim's reader gives,** ported from NVDA's `parent`, `next`, `previous`, `firstChild`, `lastChild` and `children` (`relations.rs`):
+
+- Each relative is read through whichever interface reads its own window, so a step can cross from one interface to the other.
+- In UI Automation, single steps and `ancestor` use the raw view, and `child` the control view, as NVDA does. In MSAA a parent the application skips is put back, as NVDA does (`NVDAObjects/IAccessible/__init__.py` 1229 to 1261).
+- The desktop is a control with no parent, so `parent = { missing = "parent" }` finds a control directly on it.
+- Above the application's own process, a control is a window described by Windows without calling the other program: the role `pane`, its window's facts, its title as its name, and `focused` if it has its thread's keyboard focus.
+- A matcher on a relative may use the shared facts and those of the rule's own `backend`. A relative read through the other interface has none of the latter, so a test of one does not match, and a `not` around it does. So a rule that denies such a fact can start to apply when a program changes the interface of that window; deny a shared fact instead where one serves.
+- `missing = "child"` means that there is none in the view `child` uses, so in UI Automation none in the control view. `missing = "first-child"` asks the raw view, and the two can differ.
+- `child` looks at the first 4,096 children, the most one request may walk, and ends at the first that matches. NVDA has no limit.
+- A step that fails while the control itself answers finds no relative, as in NVDA.
+
+**A matcher sees raw values,** as the application gave them, never what another rule made of them. So an author must not copy the role Verbatim speaks. The focus report shows both: "role: editable text, set by notepad/goto-line, raw: dialog". The exceptions are `window-class`, `parent-window-class` and `top-level-window-class`, which are seen after `read-class-as` ("Wrapped class names").
+
+## Missing, empty and unreadable
+
+These are three things, and a fact is only ever one of them.
+
+- **Missing:** the control has none. `missing = "name"` matches.
+- **Empty:** it gives a text of no characters. `name = ""` matches, and `missing` does not.
+- **Unreadable:** the control no longer answers at all. Nothing matches, neither a value, `true`, `false`, `missing` nor `blank`. A `not` around such a test therefore matches.
+
+`blank = "name"` is what most authors want: missing, empty, or only spaces, in either backend.
+
+**When one call fails and the control otherwise answers,** no error code matters, a time-out included:
+
+- *A text in MSAA* is missing, as are a null text and one of only spaces (`NVDAObjects/IAccessible/__init__.py` 973 to 984).
+- *A text in UI Automation* is empty, as in NVDA (`UIA/__init__.py` 1883 to 1887).
+- *The role* is `unknown`, and there are no states, patterns or attributes, as in NVDA.
+- *A yes-or-no question,* such as `focus-inside`, matches neither `true` nor `false`. To make a failure count as "no", write `not = { focus-inside = true }`; to have it count as neither, `focus-inside = false`.
+
+**What is never missing:** in UI Automation, a name, description, automation id, class name, framework or provider description. A rule that could be judged there and writes `missing` for one is refused, with the advice to write `blank`, or `backend = "msaa"`. `value` can be missing in both: in UI Automation that is a control with neither a value nor a range value.
+
+An IAccessible2 attribute that is not there matches no test. There is no test for "there, whatever it holds": the one correction that needs it, LibreOffice's cells with a formula (`soffice.py` 296), is `on-node` code that reads the attribute. A test inside `attributes` can come later without breaking a file.
+
+## What can be matched
+
+"Free" means that Verbatim holds the fact by then whether or not a rule names it.
+
+**A window, in any rule; Windows answers all of these without calling the application:**
+
+- `window-class`, `parent-window-class`, `top-level-window-class`, all after `read-class-as`, and `raw-window-class`, always the real name;
+- `control-id`, a number;
+- `windows-version`: the build, a whole number, as in `{ at-least = 22000 }`;
+- `application-version`: a text of numbers and dots, as in `{ at-least = "16.0.15000" }`, compared part by part as numbers, an absent part counting as 0. For a process with a package identity it is the package's version, for any other the `ProductVersion` text of its file. A program with neither has none, and matches no test. It is read once per process.
+
+**A control, in both backends:**
+
+- `role`, `states`, `name`, `value`, `description`: no further read for the focus and its ancestors when they are spoken, and for any control Core reads to speak it.
+- `presentation`, `layout` or `content`: worked out from the raw facts.
+- `is-window-content = true`: the control is what fills its window, not something inside. In MSAA it is the window's client object with child id 0; for an event, by the event's ids, and otherwise by the object's own identity, which is one more question, and matches neither `true` nor `false` if the object has none. In UI Automation it is an element with a window handle of its own, which is read with it.
+
+**A control, with `backend = "uia"`, all read with the control:** `automation-id`, `uia-class-name`, `framework`, `provider-description`, `control-type`, and `supports` (the control patterns it offers) with `value` or `text`. `supports` with `selection` or `table` is read on demand.
+
+**A control, with `backend = "msaa"`:** `attributes`, a table of IAccessible2's own attributes, never the page's HTML attributes, which a browser must not be asked for too early ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)). Each is tested as any text: `attributes = { tag = "blockquote" }`, `attributes = { xml-roles = { has-word = "treegrid" } }`. They are read with the focus, its ancestors and the caret's containers. For a focus not yet accepted they are one call more, made only when a rule needs them. Their names are open, so a misspelt one cannot be refused; the focus report lists the ones a control has.
+
+**An event:** `kind`, always written at the top of the match; `"any"` covers every kind. With `backend = "uia"`, also `property` for a change and `activity` for a notification. With `backend = "msaa"`, also `object-id` and `child-id`.
+
+- Ids are signed whole numbers, as Windows defines them, so -4 is a window's client object. An event Windows sends for a window itself, object 0 and child 0, is seen as -4, as in NVDA; for `destroy` the number is the real one. Ids are for numbers a program chooses and for ranges: `object-id = -4` together with `child-id = 0` is refused, since `is-window-content = true` says it.
+
+**A focus, before it is accepted, with `backend = "msaa"`:** the facts under "Refusing a focus".
+
+**A rule never causes a read of an event's control.** It is judged after Core's own tests have decided to read that control, and what the rule needs joins that read. If Core would not read it, nothing would be spoken, so the rule has nothing to do. So a rule naming the `role` and `states` of every changed list item costs nothing when you press Select All in a long list.
+
+**What a read on demand may cost.** Relatives, `focus-inside`, `supports` with `selection` or `table`, and a text copied from a relative are asked for only once everything else in the rule matches. A rule that uses one must also directly say which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. It is refused otherwise. A window's class or control id is not enough, since everything in the window shares it: a rule for Excel's sheet that named only a `child` would have read the children of every cell you arrow to.
+
+- *Where it must stand:* in the same table as the read, or in one around it. An `any-of` standing there counts if every entry names one. What stands inside a `not` counts only for a read inside that same `not`.
+- *One exception:* a rule on a focus, foreground or menu start may name `parent` or `ancestor` without it. There is one such control for each event, and its parents are few. Before the focus is accepted this is still a read; "Refusing a focus" gives its cost.
+
+## Names
+
+Roles and states have the names the theme files already use: Verbatim's own, in kebab case.
+
+- *Roles that exist:* `window`, `dialog`, `pane`, `property-page`, `group`, `menu-bar`, `menu`, `menu-item`, `button`, `toggle-button`, `check-box`, `radio-button`, `combo-box`, `list`, `list-item`, `slider`, `spin-button`, `tab-control`, `tab`, `static-text`, `editable-text`, `link`, `tool-bar`, `status-bar`, `tree`, `tree-item`, `split-button`, `drop-down-button`, `menu-button`, `graphic`, `progress-bar`, `scroll-bar`, `table`, `row`, `cell`, `column-header`, `row-header`, `header`, `header-item`, `data-grid`, `data-item`, `calendar`, `tool-tip`, `title-bar`, `separator`, `document`, `application`, `alert`, `hotkey-field`, `thumb`, `terminal`, `ip-address`, `animation`, `clock`, `drop-list`, `dial`, `grip`, `indicator`, `border`, `whitespace`, `math`, `chart`, `diagram`, `column`, `character`, `sound`, `tree-view-button`, `drop-down-button-grid`, `help-balloon`, `caret`, `cursor`, `busy-indicator`, `unknown`.
+- *Roles the skeleton adds,* the rest of NVDA's that a control can have: `heading`, `paragraph`, `block-quote`, `section`, `article`, `region`, `landmark`, `figure`, `caption`, `footnote`, `endnote`, `note`, `comment`, `suggestion`, `definition`, `marked-content`, `inserted-content`, `deleted-content`, `page`, `footer`, `form`, `frame`, `internal-frame`, `text-frame`, `embedded-object`, `icon`, `desktop-icon`, `image-map`, `canvas`, `shape`, `chart-element`, `video`, `audio`, `switch`, `label`, `box`, `panel`, `filler`, `line`, `ruler`, `viewport`, `layered-pane`, `root-pane`, `scroll-pane`, `split-pane`, `glass-pane`, `option-pane`, `desktop-pane`, `directory-pane`, `input-window`, `edit-bar`, `rich-edit`, `password-edit`, `date-editor`, `check-menu-item`, `radio-menu-item`, `tear-off-menu`, `color-chooser`, `file-chooser`, `font-chooser`, `table-body`, `table-footer`, `redundant-object`.
+- *States:* `focused`, `focusable`, `selected`, `selectable`, `checked`, `mixed`, `disabled`, `read-only`, `expanded`, `collapsed`, `pressed`, `half-pressed`, `has-popup`, `offscreen`, `busy`, `protected`, `required`, `invalid-entry`, `checkable`, `multiline`, `visited`, `linked`, `invisible`.
+- *States the skeleton adds:* `editable`, `modal`, `autocomplete`, `clickable`, `on`, `multi-selectable`, `indeterminate`, `draggable`, `dragging`, `drop-target`, `sorted`, `sorted-ascending`, `sorted-descending`, `has-long-description`, `has-details`, `has-formula`, `has-comment`, `has-note`, `obscured`, `cropped`, `overflowing`, `unlocked`, `pinned`, `iconified`, `defunct`, `internal-link`, `has-popup-dialog`, `has-popup-grid`, `has-popup-list`, `has-popup-tree`.
+- *Control types and frameworks:* UI Automation's own names, such as `"ComboBox"` and `"WinForm"`.
+
+*Behaviours.* Each is a feature of Core with a neutral name, for either backend, and one Core does not have yet is refused by name.
+
+- `editable-text`: caret keys, with a changed selection spoken from the field's own caret events, and the sounds for suggestions. `editable-text-without-selection-events`: the same for a field that sends none, so the selection is compared after each selection key (Visual Studio, PowerPoint). A control has at most one of the two; adding one replaces the other.
+- `dialog`: its text is read when it is entered. `tree-view-item`. `progress-bar`. `row-navigation`: moving by cell in a row.
+- `value-from-selection`: the value is the selected item's name, spoken too when the selection changes. `value-after-list-selection`: the control keeps its own value, which is read again and spoken when an item of its drop-down list is selected, for a box that does not report the change. The list may be a window or a child of its own.
+- `position-in-description`: a description such as "L2, 3 of 10" is taken as the level and position, and is not spoken as a description (Qt, iTunes).
+- `spoken-when-shown`: announced when it appears, as a toast or a balloon tip is, if the user's setting for these is on. The same element appearing again within a second is not announced again, as NVDA does for toasts (`UIA/__init__.py` 2815 to 2834).
+- `value-after-keys`: the value is spoken after a key that changed it, for a control that sends no event (Windows' calendar, Office's symbol table). The keys are the arrows, Home, End, Page Up, Page Down, Control+Home and Control+End: all of NVDA's for the calendar (`SysMonthCal32.py`). Its symbol table has only the arrows, Home and End, but a key that changes nothing says nothing.
+
+## What each kind of event carries
+
+These lists are closed, one per backend, and Core and the readers share them. A rule naming a kind its backend never sends is refused; with no `backend`, both must send it. One a version does not hear yet is refused too.
+
+**MSAA:** every event carries the window's facts, `object-id`, `child-id`, and so `is-window-content`. Its kinds: `focus`, `foreground`, `menu-start` and `menu-end` (a popup's included), `alert`, `name-change`, `value-change`, `state-change`, `description-change`, `selection`, `selection-add`, `selection-remove`, `selection-within`, `show`, `hide`, `destroy`, `live-region-change`.
+
+**UI Automation:** every event but `foreground` carries the window's facts, `role`, `control-type`, `name`, `uia-class-name`, `automation-id`, `framework`, `provider-description`, `is-window-content` and `supports` with `text`. Its kinds:
+
+- `foreground`, which Windows tells of a window, whichever backend reads it: only the window's facts and `is-window-content`.
+- `focus`, `menu-start`, `alert`, `window-open`, `tool-tip-open`, `live-region-change`, `text-change`, `selection-add`, `selection-remove`: nothing more.
+- `selection`: also `states`.
+- `notification`: also `activity`.
+- `name-change`, with `property` `name`; `description-change`, `help-text`; `item-status-change`, `item-status`; `value-change`, `value` or `range-value`; `state-change`, `expand-state`, `toggle-state` or `is-enabled`. A `property` that none of the rule's kinds has, or a kind that has none of the rule's properties, is refused.
+
+Caret, terminal and console events are Core's hot path and are not offered.
+
+**Three of these facts join the common reads for the rules** (Dickson, 2026-12-24; not to be built until he says so): the UI Automation class name with a followed control's changes (WPF's and Visual Studio's text views); a window's control id (Media Player Classic, Outlook, Word's spelling field, Explorer, Poedit); and the class of a control's parent window (Explorer's address bar, Excel), which events already carry.
+
+## Actions
+
+**On a window, exactly one:**
+
+- `read-with = "uia"` or `"msaa"`: which backend reads the window.
+- `read-class-as`: the class every other rule and Core see in place of the real one. Its value is a fixed name, `"Edit"`, or a part of the real name, `{ after = ".", before = ".app." }`.
+
+**On an event, exactly one:**
+
+- `refuse`: the event never happened. No later part of Verbatim sees it and no hook runs. That is a difference from NVDA for a control that ignores an event itself, as WPF's text view does: there the application module's handler has already run. So a built-in `refuse` hides those events from an installed module. A refused focus never becomes the focus.
+- `silent`, only for `focus`, `foreground` and `menu-start`: the focus moves, and what is announced above it, the new window and the containers entered, is still announced. The control's own announcement is left out, in speech and braille. Hooks still run.
+- `silent-in-speech`, for the same kinds: as `silent`, but braille still shows the control. NVDA has both: a control that does nothing on focus, such as the Alt+Tab list (`IAccessible/__init__.py` 2482), and one that only leaves out the speech, such as a link control whose link is about to get the focus (2458).
+- `accept`: the event is taken although Verbatim leaves out others like it because of where they come from. Its window is not in front, it has no window, the focus is in another program, or its kind is one Verbatim takes only from certain windows, as `show` is. It lifts all of these together, for any kind. For an MSAA event, a rule with it may name only what the event carries, since it is judged before any read. It does not lift what comes after: the focused-state test and the repeat test for a focus, and for `show` the test that it is about a window's content or an object the program numbers itself (`IAccessibleHandler/__init__.py` 898 to 908).
+- `trust-focus`, only for the three kinds above: skip the check that the control or an ancestor has the focused state.
+- `allow-repeat`, likewise: the same ids no longer make a focus on this control a repeat. NVDA needs this for Excel's cells, Word's spelling window and three Outlook controls, which report every move under the same ids. In MSAA the control is then judged as Core judges a list item by ADR 0004 (until that check is built, such a focus is never a repeat): the focus is a repeat only if no key came since and the control reads the same as what was spoken. So each move is heard, and a focus sent twice for one move is said once, where NVDA says it twice. In UI Automation it lifts the test by runtime id, and nothing takes its place.
+- `use-inner-window`, only in built-in rules, for `focus` with `backend = "msaa"`: if the keyboard focus is in a window inside this control's, that window's content takes the control's place. See "A window inside a dialog". An installed file that uses it is refused: one toolkit needs it, and its meaning may still change.
+
+For any other event `silent` would do what `refuse` does, so only `refuse` and `accept` are allowed there.
+
+**On a control, one or more in one rule:**
+
+- `set.name`, `set.value`, `set.description`: to a text, to one of the module's own messages, or to a copy (below).
+- `set.role`, `set.presentation`: to one of the names above.
+- `set.level`: to a whole number from 1, or a copy of `name` or `value`. A copied text that is not a whole number changes nothing.
+- `set.announced-as-container`: `false` leaves the control out of what is announced when the focus enters it from outside, and `true` puts it in, whatever its role or presentation. Nothing else changes: object navigation still finds it, and a focus on it is spoken. A menu is never announced this way.
+- `clear`: `name`, `value`, `description` or `position` ("2 of 5"), one or a list of all to clear.
+- `transform.name`, `transform.value`, `transform.description`: `strip-ampersand` or `trim`. There is no word for direction marks, since Verbatim removes them from every name, value and description ([the parity entry](../parity/text.md)). It works on the raw text or, with `set` on the same property in the same rule, on what `set` gave. No other two changes to one property are allowed in a rule.
+- `add-states`, `remove-states`, `add-behaviours`, `remove-behaviours`: one or a list of all.
+- `redirect-focus`: `parent` or `active-child`. If there is none, the focus stays. The active child is found in this order:
+  1. the child the control names when asked which one has the focus (MSAA only);
+  2. the first child it names when asked what is selected;
+  3. the first of its first 4,096 children, in order, that is focused or selected.
+
+  A child named in the first two counts only if it is a child of the control and itself says that it is focused or selected. So HTML Help's index, whose first answer fails and whose second is right (`hh.py` 31 to 43), costs a few calls and not one for each keyword; and Qt, whose first answer is not to be trusted (`qt.py` 13 to 34), is found by the list.
+
+**A text in the user's language** is `{ message = "taskbar" }`, a name in the module's own `locale/` folder. A rule cannot name one of Verbatim's messages, since each would become part of this contract. A plain text is spoken as written, whatever the language; a test refuses it in built-in modules.
+
+**A copy** is `{ from = "automation-id" }`, another text of the same control: `name`, `value`, `description`, `automation-id`, `uia-class-name`, `framework` or `provider-description`. `{ from = "name", of = "previous" }` takes it from `parent`, `previous`, `next`, `first-child` or `last-child`, one step away. The property becomes exactly what the source has: a text, an empty text, or missing. The source is raw, whatever other rules make of it. If it could not be read, or that relative is not there, the whole rule changes nothing.
+
+```toml
+[[rules]]
+id = "drop-down-is-named-by-its-label"
+backend = "uia"
+[rules.match]
+uia-class-name = "NetUIDropdownAnchor"
+blank = "name"
+previous = { role = "static-text" }
+[rules.action]
+set.name = { from = "name", of = "previous" }
+```
+
+A rule with several changes makes them all or, if one is not valid, is refused. The focus report names the rule beside each property it changed.
+
+**Declarations** are module-wide settings Core applies without a call: `sleep-mode` (refused with `applications = "any"`), `typing-echo = true` (Calculator speaks typed keys outside edit fields), and later `browse-mode = "off"`. Visual Studio Code also needs browse mode refused for one document only (`code.py` 98); that is a control action, and comes with browse mode.
+
+## Raw or corrected
+
+Each of Core's decisions reads one or the other, never both:
+
+- **Raw:** whether a focus is accepted, whether it is a repeat, whether two controls are the same, whether an object is a window's outer frame, which behaviours Core gives a control, and every matcher. So removing `focused` changes what is said and not which focuses pass; to stop a focus, write `refuse`.
+- **Corrected:** everything said and shown; which containers are announced; object navigation; Report status bar's search for a status bar; and browse mode's decisions, such as whether a list turns it off.
+- **A new role brings no behaviour,** and takes none away. NVDA too chooses a control's classes from what the application said, and a module changes the role afterwards. So a rule that calls a pane a dialog also adds `dialog`, if its text should be read, and Tween's page, a pane called `property-page` (`tween.py` 60 to 69), is not read as a dialog.
+- **Presentation** is worked out from the corrected role, name and description, unless a rule sets it. So a pane that a rule calls an edit field is content, and simple object navigation stops at it.
+
+## Wrapped class names
+
+Windows Forms and ATL put a control's real class inside a longer name, and NVDA unwraps it with two patterns (`NVDAObjects/window/__init__.py` 25, 26, 338 to 356). As rules, in a built-in module for every application:
+
+```toml
+[[rules]]
+id = "windows-forms-class"
+[rules.match]
+raw-window-class = { prefix = "WindowsForms" }
+[rules.action]
+read-class-as = { after = ".", before = ".app." }
+
+[[rules]]
+id = "atl-class"
+[rules.match]
+raw-window-class = { prefix = "ATL:" }
+[rules.action]
+read-class-as = { after = ":" }
+
+[[rules]]
+id = "delphi-edit-class"
+[rules.match]
+unwrapped-window-class = ["TEdit", "TMemo", "TMaskEdit"]
+[rules.action]
+read-class-as = "Edit"
+```
+
+**What a part of a name is.** `after` is the first place its text occurs. `before` is the last place its text occurs in what follows. If a named mark is absent, or nothing is left, the rule does nothing and the class stays as it is.
+
+**In what order.** Three steps, and a name is never unwrapped twice or renamed twice:
+
+1. Rules giving a fixed name to a `raw-window-class`. If one matches, that is the class.
+2. Otherwise at most one rule taking a part. It names only `raw-window-class`.
+3. Then rules giving a fixed name to an `unwrapped-window-class`: the result of step 2, or the real name if step 2 changed nothing. Only a rule that gives a fixed name may use this fact.
+
+A rule giving a fixed name names exactly one of `raw-window-class` and `unwrapped-window-class`, which says its step. It may add `control-id` and the versions, but no other class, since those are what these rules decide.
+
+Where two rules match at one step, the usual layers decide. NVDA's class map is written for step 3, so one rule covers both `TEdit` and a wrapped `TEdit`.
+
+**Is it the same as NVDA's?** `normalizeWindowClassName` looks in the map, then takes the first pattern that matches, then looks in the map again. Its first look finds only names that neither pattern matches, since no name in the map starts with `WindowsForms` or `ATL:`; step 3 finds those too, unchanged. Against `^WindowsForms[0-9]*\.(.*)\.app\..*$` and `^ATL:(.*)$`, they agree on repeated `.app.`, a mark sharing the first dot, an empty middle, a missing mark, nested names, a second colon and letters' case. The checker's tests hold examples.
+
+**Two differences remain.** NVDA allows only digits between `WindowsForms` and the first dot. The rule would also unwrap `WindowsFormsX.EDIT.app.0`. And a class name holding a line break, which NVDA's `.` does not match, may be unwrapped here. Comparing both methods over 600,000 made-up names found no other. No program with such names is known; the cost is, at worst, a control read as its inner class. Making it exact would need a form for "only digits", which has no second user.
+
+**In a built-in rule** these three see only the corrected name: `RichEdit20A` is seen as `RichEdit20`, and naming the first writes a warning with the name to use. **In an installed rule** they match the real name or the corrected one, as NVDA's own table looks up both (`NVDAObjects/IAccessible/__init__.py` 600 to 604). So a class that a later Verbatim renames breaks no installed file. `raw-window-class` always means the real name.
+
+## When each rule is judged
+
+The action, the backend and the facts named decide the moment; the author does not choose. Each moment has a fixed list of facts, and a rule naming a fact its moment lacks is refused at load, naming the fact and the action.
+
+1. **As the listener hears an event,** before any call into the application. Only `refuse`, only from a built-in rule (Dickson, 2026-12-24), and only when it names nothing but the kind and window classes, with the ids and `is-window-content` in MSAA or `uia-class-name` and `automation-id` in UI Automation. ADR 0003 allows the latter for a terminal's notifications, which repeat all its output. The MSAA user is Excel's `EXCEL7` events, which freeze some builds of Excel 2016 (`win_event.rs` 582; NVDA drops them in the same place). An installed rule with the same facts is judged at the join, before Core asks anything of the application, with the same outcome for one more message to Core. So Core sees and can report every installed refusal. The one thing lost is a window that must never be asked anything; the only known one, Windows Live Messenger's, is gone.
+2. **Where the backend is chosen:** window facts only, for `read-class-as` and then `read-with`.
+3. **At the join,** when Core decides whether the event enters its queue, in this order:
+   1. `refuse` rules that name only what the event carries. No call is made for an event they refuse.
+   2. Core's own tests of where the event comes from, which `accept` lifts.
+   3. For an MSAA focus, foreground or menu start, the one read of the object, with what the rules need ("Refusing a focus").
+   4. `use-inner-window`. Everything after it sees the control that took the place.
+   5. Every other `refuse` of a focus, foreground or menu start, then the focused-state and repeat tests with `trust-focus` and `allow-repeat`.
+
+   What a rule may name there:
+   - **A UI Automation event:** what the event carries, `name` included. A relative, `current-focus`, `states` and the patterns read on demand are not possible for a focus, since Core makes no read there.
+   - **An MSAA focus, foreground or menu start:** the object's `role`, `states`, `is-window-content` and `attributes`, with `ancestor` and `child`, and the facts below. Not `name`, `value`, `description` or `presentation`, of the object or of any other control: only NVDA's support for Kindle 1.19 and older needs one.
+   - **Any other MSAA event:** what the event carries. So `accept` cannot ask an alert's role.
+4. **At the event's turn, or when a control is read:** everything about the control and its relatives, and `current-focus`. Here `silent`, `silent-in-speech`, any other `refuse` and all control actions are judged, `redirect-focus` before the focus is committed, as NVDA does.
+
+So a refused focus never becomes the last queued focus, and a later repeat is not judged against it. With no `backend`, a rule may use only what the moment has in both.
+
+**One UI Automation focus does need a relative,** and stays in the reader's code: Office's empty menu item, trusted only if it has no name and nothing before it (`UIA/__init__.py` 1226 to 1233; `focus_reads` in `check.rs`). NVDA's other overrides of the UI Automation focus test need only what the event carries. Letting `trust-focus` name `previous` can be added later without breaking a file.
+
+No module extends what an event carries, because the registration is a recorded call and a changed one would fail every recording.
+
+## Refusing a focus
+
+NVDA lets a module decide in code, before a focus is queued, whether to take it. Here a rule says it, and no hook does (Dickson, 2026-12-24). The reason is order and waiting, not the price of a call: code there would hold that focus, and the speech of the next key, for another process. Nearly every NVDA override that is code is for MSAA, where Core has already read the object. These facts cover them, but for two old programs' (Lotus Notes asks which window holds the caret, and Kindle 1.19 a name). Before a focus is accepted, all of them need `backend = "msaa"`:
+
+- the object's own role, states, attributes and window;
+- a matching `ancestor` or `child`;
+- `current-focus`: a matcher on the committed focus, its states read now, and never its name, value or description. It matches only a focus in the event's own program, so that one request reaches both;
+- `is-current-focus = true`: the object is the committed focus;
+- `in-current-focus-window = true`: the committed focus is in the same window;
+- `focus-inside = true`: the object says that something inside it has the focus (MSAA's `accFocus`);
+- `window-focused = true`: the object's window has the keyboard focus of its own thread, even if another program is in front. Windows answers this without the application. NVDA asks the thread in front for Office's dialogs (`msOffice.py` 23); the speech is the same, since a focus not in front is refused anyway.
+
+A focus whose role and states could both not be read is refused by Core for every program, so no rule is needed for dying objects (Spotify).
+
+```toml
+[[rules]]
+id = "list-focus-every-second"
+backend = "msaa"
+action = "refuse"
+[rules.match]
+kind = "focus"
+window-class = "SysListView32"
+[[rules.match.any-of]]
+is-current-focus = true
+[[rules.match.any-of]]
+current-focus = { role = "menu-item", states = "focused" }
+[[rules.match.any-of]]
+current-focus = { role = "menu", not = { states = "invisible" } }
+```
+
+That is uTorrent's correction. The rest are in [the rules for NVDA's corrections](../porting/rules/readme.md). `current-focus` needs no other fact to say which controls the rule is about: it is one control, asked at most once a focus. As in NVDA, a rule covers a foreground change or a menu's start only when `kind` names it.
+
+**What Core has then, and what a rule adds.** Before a focus is accepted, Core has what the event carried and one read of the object: its role, states, window class, class name, automation id and whether it has text (`CandidateRead`, `features.rs`). It has no ancestor, child or attribute. Rules get theirs in that same read:
+
+- Core first tests what the event itself carries: the program, the window and the ids. Rules these rule out ask for nothing.
+- For the rest, Core adds to its request the `ancestor`, `child`, `focus-inside`, `attributes`, `window-focused` or `current-focus` states they name. A step of a request can already run only if an earlier step found an object with a given role and states (`Test` and `Condition`, `verbatim-protocol/src/peer/condition.rs` and `matcher.rs`; run by `runs` in the reader's `execute.rs`). So the outpost asks for each only if they leave its rule possible. Such a test reads the role and states again, two calls in MSAA, because no step reuses what another read; rules with the same test share it. It can test for equal values only, so a rule's `prefix`, `contains` and `has-word` are judged by Core on the answer. Rules share one walk up and one list of children, and a request holds 16 steps.
+- So there is no second request, no new kind of request and no new waiting state. The steps and conditions exist. New are three answers, asked only when a rule needs them (Dickson, 2026-12-24): whether the focus is inside an object (`focus-inside`), whether its window has the keyboard (`window-focused`), and which child is selected (`active-child`).
+
+What it costs, in calls to the application inside that request, beside the two of a test:
+
+- **Qt:** nothing for a control that says it is focused. Otherwise a walk up, which Core's own focused-state test makes anyway; for a list, tree, menu bar or row, also its children up to the first focused or selected one.
+- **Acrobat:** one call for a document or page, if the focus is already in its window. A walk up only for link text.
+- **Start's search:** one walk up, for the results page only. The window looked for belongs to another program, so the walk must go on through the windows above the page's process, as Windows describes them. Until `walk_step` passes that edge (`ProcessBoundary`), the two rules do not match.
+- **Kindle:** the states of the current focus, only while that is the book's page.
+- **A menu start matched by its attributes,** as classic Teams' was: one call for each menu start.
+
+**Adobe Acrobat needs no more than this.** When you tab through a form, Acrobat sometimes reports a focus on the whole document before the field. NVDA refuses the document if the focus is already in that window and the document names something inside it (`adobeAcrobat.py` 259 to 270). Otherwise, or if the question fails, it takes the document without the focused-state test, since that is what the class above it says (line 238). The same trust covers any message Acrobat shows in place of a document, which fills the window (335 to 340). As rules:
+
+```toml
+[[rules]]
+id = "document-is-trusted"
+backend = "msaa"
+action = "trust-focus"
+[rules.match]
+kind = "focus"
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+[[rules.match.any-of]]
+role = "document"
+[[rules.match.any-of]]
+role = "page"
+states = "read-only"
+[[rules.match.any-of]]
+is-window-content = true
+
+[[rules]]
+id = "document-before-its-field"
+backend = "msaa"
+action = "refuse"
+[rules.match]
+kind = "focus"
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+focus-inside = true
+in-current-focus-window = true
+[[rules.match.any-of]]
+role = "document"
+[[rules.match.any-of]]
+role = "page"
+states = "read-only"
+```
+
+Qt cannot share `focus-inside`. NVDA says that Qt "doesn't do accFocus properly" and looks through the children itself (`qt.py` 13), which is the `child` fact.
+
+**A window inside a dialog.** Office's older dialogs, such as Word's Font, report a focus on an item of the dialog while the keyboard is in a real edit field in a window inside it. NVDA puts that field in the item's place before the repeat and focused-state tests (`IAccessibleHandler/__init__.py` 603 to 609, `msOffice.py` 65 to 84). It does so only for a window's content and for object 21, Office's clipboard (`IAccessible/__init__.py` 669 to 673), hence the `object-id`. A refusal would lose the item's name, and a redirect at the event's turn comes after the repeat test.
+
+```toml
+[[rules]]
+id = "office-dialog-field"
+backend = "msaa"
+action = "use-inner-window"
+[rules.match]
+kind = "focus"
+window-class = { prefix = "bosa_sdm" }
+object-id = [-4, 21]
+states = "focused"
+```
+
+- The content of the window with the keyboard focus takes the control's place if that window lies inside this one and its own class does not match the rule. Otherwise the action does nothing.
+- **The event is judged before the swap.** A `refuse` that names only what the event carries sees the event's own control, once, and is not judged again on the field. So `sdm-child-windows-are-not-focused`, which drops the focus the field's own window reports (`IAccessibleHandler/__init__.py` 707 to 720), cannot refuse the field that was swapped in.
+- **The field is judged after it.** Its ids are its own window's, with object -4 and child 0. The repeat test and every other rule take them. It passes the focused-state test, because the item said that it is focused.
+- **Name and shortcut** are the replaced control's, as if the application had given them.
+- **Containers** are the content of the window the item is in, which is the dialog, and then the dialog's own containers. The item's own parent is not asked, since MSAA's answer there is wrong (`msOffice.py` 38 to 48). The item is not announced as a container.
+- Finding the window costs no call into the application; reading its content costs one read, only for these focuses.
+- *Differences from NVDA.* It swaps for every event of the focused item, so a new name, value or state told of the item is spoken as the field's; here it is not spoken, and only what the field's window reports is. From Word 2010 on the spelling field keeps its own name there (`winword.py` 525) and gets the dialog's label here. In object navigation the field is the item's child there, and here it is not.
+
+**wxWidgets' web views need an action, not a refusal.** Such a control is a container around a web page, named "wxWebView". NVDA says nothing for the container. If it holds Edge's WebView2, NVDA waits until the page's own window exists, then sets the focus on the container again, so that it passes to the page and the page is read (`wx.py` 23 to 70).
+
+- *Without it,* you would hear the container announced, and the focus can stay there with the page unread if the page's window was not ready.
+- *With only a `silent` rule,* you would hear nothing at all in that case, which is worse.
+- *With it,* you hear the page.
+
+For an Internet Explorer view NVDA sets the focus to that view's window at once.
+
+The simplest owner is Core: one behaviour, "a container that passes its focus to the web page inside it", for both kinds of view, named by a built-in rule. It waits for the page's window without polling and gives up at the next focus. A hook would need two abilities no module has, setting the focus and waiting for a window. It belongs to the browse documents phase. The wait is a new lifecycle, so it gets its short design there.
+
+Kindle's own refusal matches on the `attributes` of the current focus, which Core holds.
+
+## How rules combine
+
+- **Different properties add up.** Two rules that match one control and change its role and its name both apply. So do two that name different states or different behaviours. Only the same property, the same state or the same behaviour is a conflict, and the order below decides it. A rule can so win one of its changes and lose another. The two `editable-text` behaviours count as one.
+- Core chooses a control's behaviours from the raw facts, then applies the rules that add or remove behaviours, then its own overrides, then the other control actions. `behaviours.rs` has this order.
+- Layers, lowest first: built-in any-application, built-in for the application, installed any-application, then the installed extension for the application or the developer folder. Whether installed extensions may write any-application rules is open ([the roadmap](../roadmap/extension-host.md)). A higher layer wins a property. Within a module the later rule wins. This differs from NVDA, which gives global plugins the last word over application modules (`NVDAObjects/__init__.py`, the plugin loop after the application module): here the more specific module wins. Two installed any-application modules go in order of extension id; the focus report names both.
+- `refuse` from any layer stands, and beats `accept`, `trust-focus` and `allow-repeat`. `silent` beats `silent-in-speech`.
+- **The choice of backend ignores layers.** Any matching `read-with = "uia"` wins; otherwise any matching `"msaa"`; otherwise the window is asked. The result is the same as NVDA's (`UIAHandler/__init__.py` 1206 to 1241): an extension cannot force MSAA on a class listed as good.
+- **The relatives of all controls in one read are asked for in one request.** So a list of forty rows costs one more request, not forty. Each request to an outpost costs 1 to 1.5 ms by an old figure.
+
+## When the rules change while Verbatim runs
+
+While rules are only built-in, readers and Core have the same files compiled in. Once an extension can be installed, reloaded or turned off, the two sides change at different times. A focus judged by both sides under different rules can then be refused by both and never spoken.
+
+- Core numbers each set and sends it to every reader. An event names the set its reader used, and Core judges that event by that set.
+- Core owns every set. A reader holds a labelled copy, and "which set I used" is the event's own fact, so no fact has two owners.
+- Core keeps an old set until the listener says every check begun under it has ended. If the listener ends, Core drops them all. A hung application's check can hold a set longer, which costs only memory.
+- A control action, judged at an event's turn or when a control is read, uses the set in force then.
+- After a change, Core reads the focus once, which covers a window that reports a focus by both APIs, one on each side of the change. It waits until the listener and the front application's outpost have each said they use the new set; earlier, such a pair could still arrive. It is the queued job that already runs after a listener is replaced (`retake`): it goes behind any focus already waiting, gives way to one told during its read, and is silent if the focus is the committed one. So a focus that moved meanwhile is not spoken twice.
+
+**Why not change over only when neither side has an event in flight:** each application's events are checked on its own worker, so one hung application would delay the change without end, and stopping the listener to make a gap would lose events.
+
+## What stops this becoming a programming language
+
+- One matcher, and changes to one control only. No variables, arithmetic, counters, order of events, comparison of two facts, joining of two texts, or reference to another rule. A rule cannot ask for a Verbatim setting, the keys held down or a window's style bits.
+- At most two steps to a relative (`ancestor` and `child` count as one), and one step to a copied text.
+- A new form or fact needs two unrelated users in living programs, or one where no hook can do it because it happens before the focus is accepted (moments 1 to 3 of "When each rule is judged"). Everything else is a hook, or Core's.
+- Choosing an interface by a user's setting is Core's: Word's documents, Excel's cells and Chromium's pages, where NVDA also weighs the version, the package, the user the program runs as, and whether its helper got in (`UIAHandler/__init__.py` 298 to 345, 1290 to 1345).
+
+## Rules in documents
+
+- **In documents read through UI Automation,** such as Word's, rules on a control's own facts apply to the text, never one with a fact read on demand (Claude, 2026-12-24). NVDA corrects every container there as it corrects a control (`NVDAObjects/UIA/__init__.py` 836 to 849). Without it, Word's unknown parts would be spoken as "unknown", and the lists of Edge and Chrome read this way would not say "read only".
+- **In web pages** browse mode's own reading makes the built-in corrections, as NVDA's buffer does (Claude, 2026-12-24; `virtualBuffers/gecko_ia2.py`, `_normalizeControlField`, 101 to 211). In NVDA neither the control's classes nor an application module reach that text. The built-in web rules serve the focus and controls read one at a time.
+- **Whether an installed extension's rules also reach a web page's text** is decided with browse mode, before 1.0, since turning it on or off later would change what installed files say.
+
+The web rules are ported from NVDA's classes, whose tests differ from its buffer's, so applying them to the text would change NVDA's speech:
+
+- *Region:* the buffer asks for the role landmark or section and no name; the class for a name and no role. So a region without a name is "region" as you read the page, and not when the focus enters it.
+- *Figure:* the buffer asks for the role grouping and the page's role `figure`; the class for the page's role alone, and in Chromium also for a grouping with the tag `figure`.
+- *Block quote:* the buffer asks for the tag alone; the class also for the role section.
+- *A text that only looks like an edit field:* the buffer makes it plain text in both browsers; the class only in Firefox.
+- *The same in both:* article and switch.
+- *Only in the classes:* tree grid as a table, a layout table, the toggle button, a grid cell that can take the focus, Google's editable mark, a page list as read-only, and no address for a document.
+
+## How the format grows
+
+Until 1.0 a name may still change, and built-in files change with it (Dickson, 2026-12-24). After 1.0 a new fact, action, kind or name only adds. These, which NVDA's corrections need, can all be added later, since a file that used one today is refused:
+
+- *`redirect-focus` to an ancestor that matches,* `{ ancestor = { role = "menu" } }`. Office's empty menu item needs it: NVDA climbs up to four parents (`UIA/__init__.py` 2910), and `parent` goes one. Until then a hook of a module for the Office programs hands that focus on to the menu.
+- *`read-text-with`,* with the text phase, for built-in rules only, since some readers write into the program's memory. Its values name the readers Verbatim will have: `accessibility` (the interface's own text), `name-and-value` (the control's name and value as its text), and `screen` (text as drawn). Edit, rich edit and Scintilla controls are known by `window-class`, which `read-class-as` already corrects, so they need no value.
+- *Sentence navigation* as one key with `yes` or `never`, with the caret keys of Office's second set; the behaviours `terminal` and `live-text`, with their phases.
+- *Facts:* a window's title, by what Windows keeps and never by asking the program; a list whose items hold no text.
+- *Event kinds:* a document's page change, a changed layout, a changed "controller for", and drag and drop.
+- *Words for `clear`:* the keyboard shortcut and the header texts of a row. *`set.level` from an attribute.*
+- *Where a parent or children are read from,* `own-window` or `parent-window`.
+
+**What freezes at 1.0,** because changing it would change what a loading file means:
+
+- *How roles and states are read.* A matcher sees Verbatim's name for what the application said. The table from each interface's roles, states and control types to those names, and the repairs the readers make before a rule sees them, stay as they are. A new name is given only to what was `unknown`.
+- *The order of rules:* layers, then the later rule; different properties adding up; `refuse` beating `accept`; and `uia` winning in any layer.
+- *What each behaviour does,* such as the keys of `value-after-keys` and the one second of `spoken-when-shown`. A different one gets a new name.
+- *What each action lifts or skips.* A new test in Core of where an event comes from is not lifted by the `accept` of an older file.
+- *What each moment and event kind has.* It may grow and never shrink.
+- *The settled meanings of this page:* missing and failed facts, the numbering of ids, the tree relatives walk, parent classes, the limit of `child`, which child is active, and what a copy of a missing text does.
+
+**A file that needs a newer Verbatim** says so by the `api` in its package's `manifest.toml`: there is one version for the calls and the rules, so adding a fact raises it. Verbatim reads that line first and refuses the package with "needs Verbatim's extension API 1.1 or later", before it looks at a rule. The keys `id`, `name`, `version` and `api` of the manifest therefore never change. A file in the developer folder has no manifest. There an unknown word is refused by name, and the message adds that a newer Verbatim may know it.
+
+## Limits
+
+- **Two mistakes load without a word:** a misspelt program name and a misspelt window class. Neither can be checked, since the program may not be installed. The focus report shows both names as Verbatim sees them.
+- **No rule for NVDA's corrections has met a running application:** all were written from NVDA's source.
+- **Some corrections fit awkwardly.** Refusing a focus takes five facts beyond the object's own, and Office's dialogs an action with one user.
+- **A wrong built-in `refuse` cannot be undone by an extension.** It needs an update.
