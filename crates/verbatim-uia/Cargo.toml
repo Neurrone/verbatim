@@ -12,7 +12,6 @@ verbatim-model.workspace = true
 verbatim-process.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
 verbatim-recording.workspace = true
-verbatim-text.workspace = true
 verbatim-win32.workspace = true
 verbatim-windows-calls.workspace = true
 windows.workspace = true

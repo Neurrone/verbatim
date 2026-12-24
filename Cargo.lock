@@ -2787,7 +2787,6 @@ dependencies = [
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
- "verbatim-text",
  "verbatim-win32",
  "verbatim-windows-calls",
  "windows",

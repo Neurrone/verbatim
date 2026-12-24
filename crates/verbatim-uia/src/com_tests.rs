@@ -100,11 +100,6 @@ fn each_scalar_reader_answers_only_its_own_type() {
     assert_eq!(variant_optional_bool(&not_supported()), None);
     assert_eq!(variant_f64(&VARIANT::from(0.25f64)), Some(0.25));
     assert_eq!(variant_f64(&VARIANT::from(1i32)), None);
-    assert!(variant_bool(&VARIANT::from(true)));
-    assert!(!variant_bool(&VARIANT::from(false)));
-    // Absent or unsupported reads as not set.
-    assert!(!variant_bool(&VARIANT::default()));
-    assert!(!variant_bool(&not_supported()));
 }
 
 #[test]
@@ -131,8 +126,6 @@ fn a_variant_with_no_element_has_none() {
     assert!(variant_element(&VARIANT::default()).is_none());
     assert!(variant_element(&not_supported()).is_none());
     assert!(variant_element(&VARIANT::from(1i32)).is_none());
-    assert_eq!(variant_element_count(&VARIANT::default()), 0);
-    assert_eq!(variant_element_count(&not_supported()), 0);
 }
 
 #[test]

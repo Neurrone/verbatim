@@ -3,14 +3,12 @@
 //! Event registrations attach cache requests so events arrive with name,
 //! role, states, and patterns prefetched in one round trip; callbacks arrive
 //! on dedicated multithreaded-apartment threads separate from the threads that
-//! make UIA calls. Everything here runs inside an outpost process and maps
-//! into the normalized model ([`verbatim_model`]).
+//! make UIA calls. Everything here runs inside an outpost process.
 //!
 //! The pieces:
 //!
 //! - [`Uia`] — a per-thread client wrapper; each outpost thread that talks to
-//!   UIA owns one, for focus and query lookups and the cache requests the
-//!   shapes declare.
+//!   UIA owns one, for lookups and cache requests.
 //! - [`Registration`] â€” a property-change, automation-event, or notification
 //!   subscription over a [`Scope`] (given windows, the whole desktop, or
 //!   given elements) that can be moved without waiting, as two event
@@ -22,11 +20,8 @@
 //!   than a UIA connection, its outcome read by [`raw_probe_verdict`]; the
 //!   readers send it raw ([`raw_probe_parts`]) for the reader rules to
 //!   judge (blocking; run it only on a deadline-guarded worker).
-//! - [`map`] â€” control-type, role, and state mapping into the model.
-//! - The shape module ([`Shape`], [`Cached`], [`Request`], [`Live`]) â€” every
-//!   cached read of an element, declared together with the cache request
-//!   that fills it: the only cached reads in
-//!   the workspace.
+//! - [`ById`], filled by an [`IdRequest`]: every cached read of an element,
+//!   by the ids its request held: the only cached reads in the workspace.
 //! - [`calls`] â€” what this crate counts as a cross-process call, in the
 //!   per-thread count `verbatim_win32::calls` keeps, and its count of
 //!   failed cached reads.
@@ -40,13 +35,13 @@
 //! - [`text`] â€” the same kind of wrappers over the text pattern and its
 //!   ranges (milestone M4), which the outpost's text protocol reads with.
 //!
-//! Tier: Windows-specific. It runs inside the outposts and the focus listener. Each thread that talks to UIA owns one `Uia` client of the multithreaded apartment, and event callbacks arrive on dedicated multithreaded-apartment threads apart from the threads that make calls. Start reading at `lib.rs`'s module list, then the shapes and `Registration`.
+//! Tier: Windows-specific. It runs inside the outposts and the focus listener. Each thread that talks to UIA owns one `Uia` client of the multithreaded apartment, and event callbacks arrive on dedicated multithreaded-apartment threads apart from the threads that make calls. Start reading at `lib.rs`'s module list, then `by_id.rs` and `Registration`.
 //!
 //! - The two UIA timeouts are settings of the process, not of a client, so UIA's first-time setup sets them once, and every client and the provider probe wait for it; each bounds one request into a provider, and an operation of many requests is bounded by the deadline of the program it runs in (`verbatim_model::limits`).
 //! - The coclass is `CUIAutomation8`, as NVDA creates, and every client turns on event coalescing and connection recovery and tells UIA's proxies never to raise the events Verbatim subscribes to from an application's `WinEvent`s, as NVDA's `ignoreWinEventsMap` does.
 //! - `raw_probe` sends the one `WM_GETOBJECT` message and makes no UIA connection, so it answers correctly where a connection would meet another process's queued remote operation; it blocks, so it is called only from deadline-guarded threads.
 //! - Every call that reaches the application is counted where it is made, in `verbatim_win32::calls`' per-thread count; the calls that connect to a window by its handle also count as connections, which the focus listener keeps at zero.
-//! - A cached read is declared by a shape together with the request that fills it, and each shape's unit test asserts that the request holds exactly the reads the shape makes, so a missing read and an over-fetch both fail.
+//! - A cached read of an id its request did not hold is refused with no read made ([`CachedRead::NotRequested`]), because UI Automation raises and reports an error for one, which cost a quarter of a processor in a terminal flood.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -72,7 +67,7 @@
 mod answered;
 pub use answered::served_only_by_uia_proxies;
 mod by_id;
-pub use by_id::ByIdExt;
+pub use by_id::{ById, ByIdExt, CachedRead, IdRequest};
 mod cache;
 pub mod calls;
 mod client;
@@ -80,12 +75,9 @@ mod com;
 mod element;
 mod focus;
 mod group;
-pub mod map;
 mod mta;
 mod probe;
 mod proxy;
-mod registry;
-mod shape;
 mod subscribe;
 pub mod text;
 
@@ -102,15 +94,6 @@ pub use group::{FocusHandle, HandlerGroup};
 pub use mta::{Apartment, InMta};
 pub use probe::{
     RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, raw_probe, raw_probe_parts, raw_probe_verdict,
-};
-pub use registry::Interning;
-pub use shape::{
-    Absent, Agile, Ancestor, AncestorGates, ById, Cached, CachedRead, Cell, ComboBoxRefresh,
-    Covers, Description, DialogText, Direction, ElementValue, Fill, FocusInput, GridCounts,
-    IdRequest, Kept, LEFT_OUT_WHEN_UNSUPPORTED, ListenerEvent, ListenerProgress, ListenerSelection,
-    Live, Node, NodeGates, Place, Position, PropertyEvent, RecordedEvent, Request, RoleCore,
-    SelectedItem, SelectionContainer, Shape, ShellButton, Shortcut, States, SuggestionsRefresh,
-    TextAreaPattern, TextEvent, Ungated, ValueSet, WindowLookup,
 };
 pub use subscribe::{
     ActiveTextPositionCallback, ElementCallback, EventCallback, Group, Keyed, LISTENER_EVENTS,

@@ -68,19 +68,12 @@ impl Follower {
         let built = parts
             .into_iter()
             .map(|part| {
-                let shared = caches.iter().find(|(properties, patterns, _)| {
-                    *properties == part.properties && *patterns == part.patterns
-                });
-                let cache = if let Some((_, _, cache)) = shared {
+                let shared = (caches.iter()).find(|(properties, _)| *properties == part.properties);
+                let cache = if let Some((_, cache)) = shared {
                     cache.clone()
                 } else {
                     let cache = crate::cache::cache_request(uia.client(), &part.properties)?;
-                    for &pattern in part.patterns {
-                        // SAFETY: `cache` is a live cache request; a pattern id
-                        // is a plain value.
-                        unsafe { cache.AddPattern(pattern) }.called()?;
-                    }
-                    caches.push((Arc::clone(&part.properties), part.patterns, cache.clone()));
+                    caches.push((Arc::clone(&part.properties), cache.clone()));
                     cache
                 };
                 Ok(Built {

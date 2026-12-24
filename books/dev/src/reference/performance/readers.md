@@ -16,7 +16,7 @@ Measured on this machine on 2026-12-07 in a release build by `measure_a_followed
 
 ## Event caches
 
-UI Automation fills an event registration's cache request inside the application for every event, so each request holds only what is read from it, declared as a shape (`crates/verbatim-uia/src/shape/mod.rs`). Every `verbatim_uia::Registration` registers its subscriptions as one event handler group, one `AddEventHandlerGroup` per element of its scope, as NVDA does.
+UI Automation fills an event registration's cache request inside the application for every event, so each request holds only what is read from it, by property id, and a read of any other id is refused (`crates/verbatim-uia/src/by_id.rs`). Every `verbatim_uia::Registration` registers its subscriptions as one event handler group, one `AddEventHandlerGroup` per element of its scope, as NVDA does.
 
 ## Remote programs and the instruction limit
 

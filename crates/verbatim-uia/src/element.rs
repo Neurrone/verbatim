@@ -1,7 +1,7 @@
 //! Safe wrappers over the UIA client interfaces: an element's live reads,
 //! the tree walker's steps, and the pattern methods the crate calls, each
 //! method holding one documented `unsafe` call. An element's cached reads
-//! are not here: the shape module makes every one (`crate::Shape`).
+//! are not here: [`crate::ById`] makes every one.
 //!
 //! The `windows` crate marks every COM method `unsafe` because its bindings
 //! are generated, not because these calls have preconditions the caller
@@ -34,7 +34,8 @@ use verbatim_windows_calls::failure::Call;
 
 /// Safe live reads and calls on a UIA element ([`IUIAutomationElement`]),
 /// each a cross-process call to the application's provider, counted once.
-/// The element's cache is read through a shape alone ([`crate::Cached`]).
+/// The element's cache is read by the ids it was filled with alone
+/// ([`crate::ById`]).
 pub trait ElementExt {
     /// The control type, read live. Cross-process.
     ///
@@ -348,9 +349,4 @@ impl WalkerExt for IUIAutomationTreeWalker {
         // SAFETY: as in `parent`.
         unsafe { self.NormalizeElementBuildCache(element, cache) }.found()
     }
-}
-
-/// Whether `text` is there and not blank.
-pub(crate) fn has_text(text: Option<&str>) -> bool {
-    text.is_some_and(|text| !text.trim().is_empty())
 }

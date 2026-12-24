@@ -14,9 +14,7 @@ use verbatim_protocol::peer::fixtures::request;
 use verbatim_reader_rules_rewrite::platform::{Access, Call, CallError};
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_rules_rewrite::values::uia;
-use verbatim_uia::{
-    Part, PropertyEvent, Registration, Scope, Subscription, UIA_CONNECTION_TIMEOUT, Uia,
-};
+use verbatim_uia::{Part, Registration, Scope, Subscription, UIA_CONNECTION_TIMEOUT, Uia};
 use verbatim_windows_calls::failure::AppFailure;
 use windows::Win32::UI::Accessibility::{IUIAutomation2, UIA_NamePropertyId};
 use windows::core::{AgileReference, Interface as _};
@@ -138,13 +136,13 @@ fn a_registration_over_an_ended_applications_window_is_answered(ends: Ends) {
     let window = window.expect("mockapp's window's element");
     ends.end(app);
     answered_made_then_gone(before, || {
-        let window = AgileReference::new(window.element()).expect("an agile reference");
+        let window = AgileReference::new(&window).expect("an agile reference");
         let names = Subscription::Properties {
             properties: vec![UIA_NamePropertyId],
             callback: Arc::new(|_, _| {}),
         };
         Registration::with_parts(
-            vec![Part::shaped::<PropertyEvent>(names)],
+            vec![Part::by_ids(names, &[UIA_NamePropertyId.0])],
             Scope::Subtrees(vec![window]),
         )
         .map(drop)

@@ -262,18 +262,12 @@ thread of its own:
 - Waits in test code (`xtask/src/waits.rs`): a fixed sleep or a retry
   counter anywhere in test code fails it (`books/dev/src/reference/testing.md`, "Waits are
   for evidence").
-- UIA cached reads (`xtask/src/shapes.rs`): every cached
-  read of a UIA element goes through `verbatim-uia`'s shape module. The
-  readers read by property ids chosen as they run
-  (`crates/verbatim-uia/src/shape/by_id.rs`); the typed shapes beside it
-  are the old reading layer, which only `verbatim-event-record` still
-  uses. A raw cached read
-  (an identifier starting `GetCached`, or a `.Cached` getter such as
-  `.CachedName(`) fails it anywhere but `verbatim-uia`'s shape module and
-  the cached-children read in its `client.rs`; a raw cache refill
-  (`build_updated_cache` or `BuildUpdatedCache`) fails it outside
-  `verbatim-uia`; and `.claim(`, which wraps a remote program's element
-  as a shape, fails it outside `verbatim-uia-rops`. Comments and strings
+- UI Automation cached reads (`xtask/src/cached_reads.rs`): every cached
+  read of an element is `ById::cached`
+  (`crates/verbatim-uia/src/by_id.rs`), which refuses a property its
+  request did not hold. A raw cached read (an identifier starting
+  `GetCached`, or a `.Cached` getter such as `.CachedName(`) fails the
+  check anywhere else. Comments and strings
   are not scanned, and tests are scanned like everything else.
 - Owners' rules (`xtask/src/ownership.rs`), rules over named modules,
   each module allowed to `use` only its own allow-list:

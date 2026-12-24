@@ -14,7 +14,7 @@ use verbatim_windows_calls::failure::{Api, Call, CallError, failure};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation6, IUIAutomationCacheRequest, IUIAutomationElement,
-    IUIAutomationEventHandlerGroup, TreeScope, UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    IUIAutomationEventHandlerGroup, TreeScope, UIA_PROPERTY_ID,
 };
 use windows::core::AgileReference;
 use windows_core::Interface;
@@ -555,12 +555,8 @@ pub(super) fn log_call(
     }
 }
 
-/// A cache request the parts asking for its properties and patterns share.
-pub(super) type SharedCache = (
-    Arc<[UIA_PROPERTY_ID]>,
-    &'static [UIA_PATTERN_ID],
-    IUIAutomationCacheRequest,
-);
+/// A cache request the parts asking for its properties share.
+pub(super) type SharedCache = (Arc<[UIA_PROPERTY_ID]>, IUIAutomationCacheRequest);
 
 /// Sets registration `id` up and makes its first registration
 /// ([`Follower::set_up`]), keeping it in `followers`, or what of it is

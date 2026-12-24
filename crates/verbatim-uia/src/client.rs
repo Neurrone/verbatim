@@ -15,13 +15,13 @@ use verbatim_windows_calls::failure::{AppFailure, Call, CallError};
 use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    IUIAutomation, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
-    IUIAutomationTreeWalker, TreeScope_Children, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
+    IUIAutomation, IUIAutomationCondition, IUIAutomationElement, IUIAutomationTreeWalker,
+    TreeScope_Children, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
 };
 
 use crate::com::Called as _;
 use crate::element::ElementExt;
-use crate::shape::{Cached, Live, Request, Shape};
+use crate::{ById, IdRequest};
 pub use setup::release_mta_usage;
 pub(crate) use setup::{create_client, ensure_ready};
 
@@ -70,26 +70,6 @@ impl Uia {
     #[must_use]
     pub fn client(&self) -> &IUIAutomation {
         &self.client
-    }
-
-    /// The cache request of `S`, a shape with no gates.
-    /// Local.
-    ///
-    /// # Errors
-    ///
-    /// Returns the call's error if the cache request cannot be built.
-    pub fn request_fixed<S: crate::Ungated>(&self) -> Call<crate::Request<S>> {
-        crate::Request::build(&self.client, ())
-    }
-
-    /// The cache request of `S` for `gates`, which every element it fills
-    /// carries. Local.
-    ///
-    /// # Errors
-    ///
-    /// Returns the call's error if the cache request cannot be built.
-    pub fn request<S: Shape>(&self, gates: S::Gates) -> Call<Request<S>> {
-        Request::build(&self.client, gates)
     }
 
     /// The raw-view tree walker, the full tree NVDA's own walker uses.
@@ -165,154 +145,11 @@ impl Uia {
         unsafe { self.client.CreatePropertyCondition(property, value) }.called()
     }
 
-    /// Fetches the currently focused element with the M1 properties prefetched.
-    /// Runs a cross-process call, so callers must invoke it only on a
-    /// deadline-guarded worker. An element served only by UIA's own proxies
-    /// is refused (`crate::answered`, the proxy rule).
-    ///
-    /// # Errors
-    ///
-    /// Returns the call's error if there is no focused element or the call
-    /// fails, and an error when the proxy rule refuses the element.
-    fn focused_element(&self, cache: &IUIAutomationCacheRequest) -> Call<IUIAutomationElement> {
-        count(CallKind::Uia);
-        verbatim_win32::calls::count_connection();
-        // A new connection to the focused application, made only by that
-        // application's outpost.
-        // SAFETY: `cache` is a live cache request from this client; the
-        // call is a normal cross-process fetch.
-        let element = unsafe { self.client.GetFocusedElementBuildCache(cache) }.called()?;
-        crate::answered::checked(None, element)
-    }
-
-    /// The element that has the keyboard focus, its cache filled by
-    /// `request`. Cross-process.
-    ///
-    /// # Errors
-    ///
-    /// Returns the call's error if there is no focused element or the call fails.
-    pub fn focused<S: Shape>(&self, request: &Request<S>) -> Call<Cached<S>> {
-        Ok(Cached::filled(
-            self.focused_element(request.described()?)?,
-            request.gates(),
-        ))
-    }
-
-    /// `parent`'s children in the raw view, in order, each with its cache
-    /// filled by `request`, in one call: `parent`'s cache is rebuilt
-    /// through a copy of `request` scoped to its children alone, as NVDA
-    /// fetches children, so `parent` itself is filled with nothing, and the
-    /// children are read from it. Cross-process; the outpost's worker only.
-    ///
-    /// # Errors
-    ///
-    /// Returns the call's error if the cache request cannot be copied or the
-    /// element does not answer.
-    pub fn children<S: Shape>(&self, parent: &Live, request: &Request<S>) -> Call<Vec<Cached<S>>> {
-        let (cache, gates) = request.parts();
-        // SAFETY: `cache` is a live cache request; the copy is this call's.
-        let scoped = unsafe { cache.Clone() }.called()?;
-        Ok(self
-            .children_from(parent.element(), &scoped)?
-            .into_iter()
-            .map(|child| Cached::filled(child, gates))
-            .collect())
-    }
-
-    /// `element`'s raw-view children, read by rebuilding its cache with
-    /// `request` set to its children alone in the raw view.
-    fn children_from(
-        &self,
-        element: &IUIAutomationElement,
-        request: &IUIAutomationCacheRequest,
-    ) -> Call<Vec<IUIAutomationElement>> {
-        // SAFETY: `request` is a live cache request; the scope is a plain
-        // value.
-        unsafe { request.SetTreeScope(TreeScope_Children) }.called()?;
-        // SAFETY: `self.client` is a live IUIAutomation; the call takes no
-        // arguments.
-        let raw_view = unsafe { self.client.RawViewCondition() }.called()?;
-        // SAFETY: `request` is a live cache request and `raw_view` a live
-        // condition from the same client.
-        unsafe { request.SetTreeFilter(&raw_view) }.called()?;
-        let fresh = element.build_updated_cache(request)?;
-        // SAFETY: `fresh` is a live element whose cache was just built; an
-        // element with no children answers a null array, which `windows`
-        // reports as an error carrying no failure code.
-        match unsafe { fresh.GetCachedChildren() } {
-            Ok(array) => Ok(crate::element::elements_of(&array)),
-            Err(error) if error.code().is_ok() => Ok(Vec::new()),
-            Err(error) => {
-                crate::calls::count_failed_read();
-                Err(error).called()
-            }
-        }
-    }
-
-    /// Fetches the element for a top-level window handle with properties
-    /// prefetched. Cross-process; the outpost's worker only, for its own
-    /// application's windows that have a provider, so an element served
-    /// only by UIA's own proxies is refused (`crate::answered`, the proxy
-    /// rule).
-    ///
-    /// # Errors
-    ///
-    /// Returns the call's error if the handle has no UIA element or the call
-    /// fails, and an error when the proxy rule refuses the element.
-    pub(crate) fn element_from_handle(
-        &self,
-        hwnd: isize,
-        cache: &IUIAutomationCacheRequest,
-    ) -> Call<IUIAutomationElement> {
-        crate::answered::checked(Some(hwnd), self.any_element_from_handle(hwnd, cache)?)
-    }
-
-    /// The element for a window handle as UIA serves it, by its own proxies
-    /// for a window with no provider, with no proxy rule. Cross-process.
-    fn any_element_from_handle(
-        &self,
-        hwnd: isize,
-        cache: &IUIAutomationCacheRequest,
-    ) -> Call<IUIAutomationElement> {
-        count(CallKind::Uia);
-        verbatim_win32::calls::count_connection();
-        // A new connection to the window by its handle, which returns UIA's
-        // client-side window proxy in place of the application's element
-        // when it arrives while a remote operation from another process
-        // waits to be evaluated there; only the window's own application's
-        // outpost makes it.
-        // SAFETY: HWND wraps a caller-supplied handle;
-        // ElementFromHandleBuildCache tolerates an invalid handle by
-        // returning an error.
-        unsafe {
-            self.client
-                .ElementFromHandleBuildCache(verbatim_win32::window::hwnd(hwnd), cache)
-        }
-        .called()
-    }
-
-    /// [`element_from_handle`](Self::element_from_handle), the element's
-    /// cache filled by `request`. Cross-process.
-    ///
-    /// # Errors
-    ///
-    /// Returns the call's error if the handle has no UIA element or the call fails.
-    pub fn window_element<S: crate::Shape>(
-        &self,
-        hwnd: isize,
-        request: &crate::Request<S>,
-    ) -> Call<crate::Cached<S>> {
-        Ok(crate::Cached::filled(
-            self.element_from_handle(hwnd, request.described()?)?,
-            request.gates(),
-        ))
-    }
-
     /// The element for the top-level window `hwnd`, its cache filled by
     /// `request`, found by descending its owner chain from the desktop's
     /// root in the raw view, since the raw view puts an owned window under
-    /// its visible owner ([`verbatim_win32::provider::raw_view_parent_window`]). No proxy
-    /// rule, and no connection by handle: a new connection by handle while
+    /// its visible owner ([`verbatim_win32::provider::raw_view_parent_window`]). No
+    /// connection by handle: a new connection by handle while
     /// another process's remote operation waits can answer UIA's window
     /// proxy, and a walk down from the root is not affected. `Ok(None)`
     /// when the root or an owner on the way has no such child.
@@ -326,14 +163,9 @@ impl Uia {
         clippy::map_err_ignore,
         reason = "a TryFromIntError's whole content is that the handle is wider than 32 bits, no argument a window handle takes"
     )]
-    pub fn window_element_from_root<S: crate::Shape>(
-        &self,
-        hwnd: isize,
-        request: &crate::Request<S>,
-    ) -> Call<Option<crate::Cached<S>>> {
-        let (cache, gates) = request.parts();
-        // SAFETY: `cache` is a live cache request; the copy is this call's.
-        let raw_scoped = unsafe { cache.Clone() }.called()?;
+    pub fn window_element_from_root(&self, hwnd: isize, request: &IdRequest) -> Call<Option<ById>> {
+        // SAFETY: `request` holds a live cache request; the copy is this call's.
+        let raw_scoped = unsafe { request.cache_request().Clone() }.called()?;
         // SAFETY: `self.client` is a live IUIAutomation; the call takes no
         // arguments.
         let raw_view = unsafe { self.client.RawViewCondition() }.called()?;
@@ -364,7 +196,7 @@ impl Uia {
                 None => return Ok(None),
             }
         }
-        Ok(found.map(|element| crate::Cached::filled(element, gates)))
+        Ok(found.map(|element| request.filled(element)))
     }
 
     /// The element for a top-level window handle, with no cache: for a
@@ -374,7 +206,7 @@ impl Uia {
     /// # Errors
     ///
     /// Returns the call's error if the handle has no UIA element or the call fails.
-    pub fn window_live(&self, hwnd: isize) -> Call<Live> {
+    pub fn window_live(&self, hwnd: isize) -> Call<IUIAutomationElement> {
         count(CallKind::Uia);
         verbatim_win32::calls::count_connection();
         // SAFETY: HWND wraps a caller-supplied handle; ElementFromHandle
@@ -384,7 +216,6 @@ impl Uia {
                 .ElementFromHandle(verbatim_win32::window::hwnd(hwnd))
         }
         .called()
-        .map(Live::new)
     }
 }
 

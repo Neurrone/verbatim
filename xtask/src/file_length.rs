@@ -17,15 +17,9 @@ use crate::waits::{collect_crate_files, collect_rust_files};
 /// The most lines a file may have.
 const LIMIT: usize = 1000;
 
-/// The build that makes reads table-driven.
-const TABLE_READS: &str = "deleted once reads are table-driven";
-
 /// The files over the limit, from the workspace root, each with what
 /// removes it from this list.
-const EXCEPTIONS: &[(&str, &str)] = &[
-    ("crates/verbatim-uia/src/shape/mod.rs", TABLE_READS),
-    ("crates/verbatim-uia/src/shape/shapes.rs", TABLE_READS),
-];
+const EXCEPTIONS: &[(&str, &str)] = &[];
 
 /// Runs the check from the workspace root `root`, returning its findings as
 /// the error.

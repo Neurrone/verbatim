@@ -18,8 +18,7 @@ use windows::Win32::System::Variant::{
     VariantToStringAlloc,
 };
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, IUIAutomationElementArray, UiaGetReservedMixedAttributeValue,
-    UiaGetReservedNotSupportedValue,
+    IUIAutomationElement, UiaGetReservedMixedAttributeValue, UiaGetReservedNotSupportedValue,
 };
 use windows::core::{IUnknown, Interface};
 
@@ -196,27 +195,6 @@ pub fn variant_element(value: &VARIANT) -> Option<IUIAutomationElement> {
     IUnknown::try_from(value)
         .ok()
         .and_then(|unknown| unknown.cast().ok())
-}
-
-/// How many elements a `VARIANT` holding an element array (`VT_UNKNOWN`,
-/// as UIA gives a cached `ControllerFor`) names, 0 when it holds no array:
-/// empty, UIA's "not supported" sentinel, or another type. Local: reading
-/// the array's length does not reach the application.
-#[must_use]
-pub(crate) fn variant_element_count(value: &VARIANT) -> i32 {
-    IUnknown::try_from(value)
-        .ok()
-        .and_then(|unknown| unknown.cast::<IUIAutomationElementArray>().ok())
-        // SAFETY: `array` is a live element array, whose length is read
-        // in this process.
-        .map_or(0, |array| unsafe { array.Length() }.unwrap_or(0))
-}
-
-/// Reads a `VARIANT` boolean property, defaulting to `false` when the value is
-/// absent or not a boolean (an unsupported property reads as "not set").
-#[must_use]
-pub fn variant_bool(value: &VARIANT) -> bool {
-    bool::try_from(value).unwrap_or(false)
 }
 
 /// What a `VARIANT` UI Automation or MSAA answered holds, parsed once, so

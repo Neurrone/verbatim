@@ -406,7 +406,7 @@ with its options and reasons.
   [the parity ledger](https://github.com/Neurrone/verbatim/blob/main/docs/parity/readme.md).
 - **UI Automation:** [verbatim-uia](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia/src/lib.rs),
   remote operations in [verbatim-uia-rops](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia-rops/src/lib.rs),
-  the readers' cached reads by property id, each request holding the ids its element is read by, in [`by_id.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia/src/shape/by_id.rs).
+  the readers' cached reads by property id, each request holding the ids its element is read by, in [`by_id.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia/src/by_id.rs).
 - **Which backend speaks for a window:** Core's per-window verdict, from
   NVDA's class lists or a probe ([the backends parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/backends.md)),
   which a user's configuration and an app module are to override per

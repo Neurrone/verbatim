@@ -9,8 +9,8 @@
 //! `ci` is the standard check for both local runs and GitHub Actions, so
 //! the two cannot drift. On every host it runs the check of the crate
 //! tiers (`xtask/src/tiers.rs`) and the scans that test code waits for evidence
-//! (`xtask/src/waits.rs`), that UIA caches are read through shapes alone
-//! (`xtask/src/shapes.rs`), and that the pure owners name nothing impure
+//! (`xtask/src/waits.rs`), that UI Automation caches are read in one place
+//! (`xtask/src/cached_reads.rs`), and that the pure owners name nothing impure
 //! (`xtask/src/ownership.rs`), that shared state matches its baseline
 //! (`xtask/src/shared_state.rs`), that records are sealed
 //! (`xtask/src/sealing.rs`), that no Rust file is over its length
@@ -155,7 +155,6 @@ mod port_list;
 mod reach;
 mod replay;
 mod sealing;
-mod shapes;
 mod shared_state;
 mod test_features;
 mod tiers;
@@ -168,6 +167,7 @@ mod waits;
 #[cfg(windows)]
 mod agent;
 #[cfg(windows)]
+mod cached_reads;
 mod check;
 #[cfg(windows)]
 mod clean_targets;

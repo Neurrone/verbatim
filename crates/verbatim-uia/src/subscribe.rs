@@ -99,33 +99,36 @@ pub use thread::{Reply, Work, start_registering_thread};
 
 /// Invoked on a UIA callback thread for a property change, with the cached
 /// element and the changed property id.
-pub type PropertyCallback<E = IUIAutomationElement> = Arc<dyn Fn(&E, i32) + Send + Sync>;
+pub type PropertyCallback = Arc<dyn Fn(&IUIAutomationElement, i32) + Send + Sync>;
 
 /// Invoked on a UIA callback thread for a property change, with the cached
 /// element, the changed property id, and the new value UIA delivers with
 /// the event, which [`PropertyCallback`] leaves out.
-pub type PropertyValueCallback<E = IUIAutomationElement> =
-    Arc<dyn Fn(&E, i32, &VARIANT) + Send + Sync>;
+pub type PropertyValueCallback = Arc<dyn Fn(&IUIAutomationElement, i32, &VARIANT) + Send + Sync>;
 
 /// Invoked on a UIA callback thread for a change to an element's structure,
 /// with the cached element and the kind of change.
-pub type StructureCallback<E = IUIAutomationElement> =
-    Arc<dyn Fn(&E, StructureChangeType) + Send + Sync>;
+pub type StructureCallback = Arc<dyn Fn(&IUIAutomationElement, StructureChangeType) + Send + Sync>;
 
 /// Invoked on a UIA callback thread for an automation event, with the cached
 /// element that raised it.
-pub type ElementCallback<E = IUIAutomationElement> = Arc<dyn Fn(&E) + Send + Sync>;
+pub type ElementCallback = Arc<dyn Fn(&IUIAutomationElement) + Send + Sync>;
 
 /// Invoked on a UIA callback thread for one of several automation events,
 /// with the cached element that raised it and the event's id.
-pub type EventCallback<E = IUIAutomationElement> = Arc<dyn Fn(&E, i32) + Send + Sync>;
+pub type EventCallback = Arc<dyn Fn(&IUIAutomationElement, i32) + Send + Sync>;
 
 /// Invoked on a UIA callback thread for a notification: the raising element,
 /// the kind and processing hint, and the optional display string and
 /// activity id.
-pub type NotificationCallback<E = IUIAutomationElement> = Arc<
-    dyn Fn(&E, NotificationKind, NotificationProcessing, Option<String>, Option<String>)
-        + Send
+pub type NotificationCallback = Arc<
+    dyn Fn(
+            &IUIAutomationElement,
+            NotificationKind,
+            NotificationProcessing,
+            Option<String>,
+            Option<String>,
+        ) + Send
         + Sync,
 >;
 
@@ -134,8 +137,8 @@ pub type NotificationCallback<E = IUIAutomationElement> = Arc<
 /// when the application moves the place being read without moving the
 /// caret, such as scrolling to an in-page link's target), with the cached
 /// element and the range that is now active, when the event carries one.
-pub type ActiveTextPositionCallback<E = IUIAutomationElement> =
-    Arc<dyn Fn(&E, Option<&IUIAutomationTextRange>) + Send + Sync>;
+pub type ActiveTextPositionCallback =
+    Arc<dyn Fn(&IUIAutomationElement, Option<&IUIAutomationTextRange>) + Send + Sync>;
 
 #[cfg(test)]
 mod tests;

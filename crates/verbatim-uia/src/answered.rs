@@ -1,28 +1,14 @@
-//! The proxy rule: an outpost's lookup by handle, or of the focused element, in a
-//! window whose verdict says it has a provider is not answered when the
-//! element it returns is served only by `UIAutomationCore.dll`'s own proxies,
-//! as a lookup of an application busy past the connection timeout returns
-//! it. Such an element is not read or kept; the next event or query that
-//! needs the window looks it up again, so a refusal is never retried here.
+//! The proxy rule: whether an element is served only by
+//! `UIAutomationCore.dll`'s own proxies, as a lookup of an application busy
+//! past the connection timeout returns it.
 //!
-//! The test reads the provider description cached with the lookup (UIA
-//! property 30107, no extra call): answered when any provider it names
+//! The test reads the element's provider description (UIA property 30107):
+//! it has a provider of its own when any provider it names
 //! comes from a module other than `UIAutomationCore.dll`, under whatever
 //! role (main, override, nested), so File Explorer's child windows whose
-//! main provider is the MSAA proxy under an override from `DUI70.dll` are
-//! answered. An empty or missing description counts as answered: a lookup
-//! is refused only on positive evidence.
-
-use verbatim_log::{self as log, Category};
-use windows::Win32::Foundation::E_FAIL;
-use windows::Win32::UI::Accessibility::{
-    IUIAutomationCacheRequest, IUIAutomationElement, UIA_ProviderDescriptionPropertyId,
-};
-
-use verbatim_windows_calls::failure::{Api, Call, failure};
-
-use crate::com::Called as _;
-use crate::shape::{Cached, ProviderOrigin};
+//! main provider is the MSAA proxy under an override from `DUI70.dll`
+//! count as served by their own. So does an empty or missing description:
+//! an element is judged a proxy's only on positive evidence.
 
 /// Whether `description`, a provider description as UIA reports it (UIA
 /// property 30107), names providers and every one of them comes from
@@ -40,40 +26,6 @@ pub fn served_only_by_uia_proxies(description: &str) -> bool {
         .peekable();
     modules.peek().is_some()
         && modules.all(|module| module.eq_ignore_ascii_case("UIAutomationCore.dll"))
-}
-
-/// A copy of `cache` that also caches the provider description, for
-/// [`checked`]. Local; made once per request (`Request::described`).
-pub(crate) fn with_description(
-    cache: &IUIAutomationCacheRequest,
-) -> Call<IUIAutomationCacheRequest> {
-    // SAFETY: `cache` is a live cache request; the copy is the caller's.
-    let copy = unsafe { cache.Clone() }.called()?;
-    // SAFETY: a live cache request; a plain property id.
-    unsafe { copy.AddProperty(UIA_ProviderDescriptionPropertyId) }.called()?;
-    Ok(copy)
-}
-
-/// `element`, returned by a lookup of `window` (`None` for the focused element)
-/// with a cache from [`with_description`], or an error when the proxy rule
-/// refuses it. Local: the description is read from the cache.
-pub(crate) fn checked(
-    window: Option<isize>,
-    element: IUIAutomationElement,
-) -> Call<IUIAutomationElement> {
-    let description = Cached::<ProviderOrigin>::filled(element.clone(), ())
-        .read()
-        .description
-        .unwrap_or_default();
-    if !served_only_by_uia_proxies(&description) {
-        return Ok(element);
-    }
-    log::handled!(
-        Category::Uia,
-        window,
-        "a lookup served only by UIA's proxies is not answered"
-    );
-    Err(failure(Api::Uia, E_FAIL.0))
 }
 
 #[cfg(test)]

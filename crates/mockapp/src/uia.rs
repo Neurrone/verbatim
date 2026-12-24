@@ -204,12 +204,12 @@ fn raise_property_changed(
 }
 
 /// Maps a normalized [`Role`] to the UIA control type mockapp serves for it
-/// — the inverse of `verbatim_uia::map::role_from_control_type` (further
-/// refined by `verbatim_uia::map::refine_button_role`), restricted to the
+/// — the inverse of the readers' own mapping
+/// (`verbatim_reader_rules_rewrite::values`), restricted to the
 /// roles that map cleanly in both directions. A fixture author who picks
 /// [`Role::Dialog`] or [`Role::PropertyPage`] gets [`Role::Window`] back on
 /// read, because UIA has no distinct control type for either; that mirrors
-/// UIA itself (and `verbatim_uia`'s own forward map), not a mockapp gap.
+/// UIA itself (and the readers' own forward map), not a mockapp gap.
 /// [`Role::ToggleButton`] shares the Button control type with
 /// [`Role::Button`] itself, matching real UIA: what distinguishes them is
 /// `TogglePattern` availability ([`props::toggle_available`]).

@@ -13,8 +13,8 @@ use serde_json::Value;
 #[cfg(not(windows))]
 use crate::coverage;
 use crate::{
-    copies, docs, failures, file_length, markers, matrix, ownership, reach, replay, sealing,
-    shapes, shared_state, test_features, tiers, uia_facts_trigger, waits, workspace_root,
+    cached_reads, copies, docs, failures, file_length, markers, matrix, ownership, reach, replay,
+    sealing, shared_state, test_features, tiers, uia_facts_trigger, waits, workspace_root,
 };
 
 /// The crates `ci` lints and tests on a host other than Windows, each
@@ -152,7 +152,7 @@ pub(super) fn repository_checks(
             })]
         }),
         one("waits in test code", waits::check),
-        one("UIA cached reads through shapes", shapes::check),
+        one("UI Automation cached reads", cached_reads::check),
         one("pure owners' names", ownership::check),
         one("shared state against its baseline", shared_state::check),
         one("sealed records", sealing::check),

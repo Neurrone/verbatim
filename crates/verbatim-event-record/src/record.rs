@@ -15,7 +15,7 @@ use crate::hooks::{Heard, Hook, RawEvent, Sink, spawn_hook_thread};
 use verbatim_ia2::EVENT_THREAD_PRIORITY;
 use verbatim_ia2::event_clock;
 use verbatim_process::report_error;
-use verbatim_uia::{Registration, Scope, UIA_CONNECTION_TIMEOUT, Uia, WindowLookup};
+use verbatim_uia::{ById, IdRequest, Registration, Scope, UIA_CONNECTION_TIMEOUT, Uia};
 use verbatim_win32::window::{
     rect, related, top_level_windows, window_class_name, window_exists, window_is_visible,
 };
@@ -23,7 +23,7 @@ use windows::Win32::Foundation::{HANDLE, HWND, WAIT_FAILED, WAIT_OBJECT_0, WAIT_
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
 use windows::Win32::System::SystemInformation::GetSystemTime;
-use windows::Win32::UI::Accessibility::IUIAutomationElement;
+use windows::Win32::UI::Accessibility::{IUIAutomationElement, UIA_NativeWindowHandlePropertyId};
 use windows::Win32::UI::WindowsAndMessaging::{
     EVENT_CONSOLE_CARET, EVENT_CONSOLE_LAYOUT, EVENT_CONSOLE_UPDATE_REGION,
     EVENT_CONSOLE_UPDATE_SCROLL, EVENT_CONSOLE_UPDATE_SIMPLE, EVENT_MAX, EVENT_MIN,
@@ -141,7 +141,7 @@ fn start(options: Options) -> Result<Recording, String> {
 
     let uia = Uia::new().map_err(|error| format!("could not start UI Automation: {error}"))?;
     let request = uia
-        .request_fixed::<WindowLookup>()
+        .id_request(&WINDOW_IDS)
         .map_err(|error| format!("could not make a cache request: {error}"))?;
     // A `--window` target that cannot be found is refused before anything
     // is written. It comes first, so that the agent connection brings
@@ -255,15 +255,14 @@ fn start(options: Options) -> Result<Recording, String> {
     Ok(recording)
 }
 
+/// What a window's lookup caches of its element: its window handle.
+const WINDOW_IDS: [i32; 1] = [UIA_NativeWindowHandlePropertyId.0];
+
 /// The element for `window`, found from the root, or `None` when it is
 /// not there.
-fn find_window(
-    uia: &Uia,
-    request: &verbatim_uia::Request<WindowLookup>,
-    window: isize,
-) -> Option<IUIAutomationElement> {
+fn find_window(uia: &Uia, request: &IdRequest, window: isize) -> Option<IUIAutomationElement> {
     match uia.window_element_from_root(window, request) {
-        Ok(found) => found.map(|element| element.live().element().clone()),
+        Ok(found) => found.as_ref().map(ById::element).cloned(),
         Err(error) => {
             report_error!("window {window:#X} could not be looked up: {error}");
             None
@@ -527,7 +526,7 @@ fn watch(
         report_error!("the window watcher could not start UI Automation");
         return;
     };
-    let Ok(request) = uia.request_fixed::<WindowLookup>() else {
+    let Ok(request) = uia.id_request(&WINDOW_IDS) else {
         report_error!("the window watcher could not make a cache request");
         return;
     };

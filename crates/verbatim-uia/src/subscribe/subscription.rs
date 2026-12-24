@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, UIA_EVENT_ID, UIA_MenuOpenedEventId, UIA_NotificationEventId,
-    UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_SelectionItem_ElementSelectedEventId,
-    UIA_Window_WindowOpenedEventId,
+    UIA_PROPERTY_ID, UIA_SelectionItem_ElementSelectedEventId, UIA_Window_WindowOpenedEventId,
 };
 use windows::core::AgileReference;
 
@@ -15,7 +14,6 @@ use super::{
     PropertyCallback, PropertyValueCallback, StructureCallback,
 };
 use crate::focus::FocusCallback;
-use crate::shape::{Cached, Ungated, delivered};
 
 /// The properties an outpost follows on the focus, by UI Automation's id:
 /// the reader rules' one list (`verbatim_reader_rules_rewrite::event::FOLLOWED`),
@@ -108,16 +106,15 @@ impl Group {
 }
 
 /// What a registration listens for. Its callbacks receive each event's
-/// element as `E`: the raw element, or for a part made with
-/// [`Part::shaped`] the element as its shape.
+/// element, whose cache [`crate::ById::delivered`] reads by the part's ids.
 #[derive(Clone)]
-pub enum Subscription<E = IUIAutomationElement> {
+pub enum Subscription {
     /// Changes to these properties.
     Properties {
         /// The properties to watch.
         properties: Vec<UIA_PROPERTY_ID>,
         /// Called for each change.
-        callback: PropertyCallback<E>,
+        callback: PropertyCallback,
     },
     /// Changes to these properties, with the new value of each, for a
     /// caller that records it (`verbatim-event-record`).
@@ -125,13 +122,13 @@ pub enum Subscription<E = IUIAutomationElement> {
         /// The properties to watch.
         properties: Vec<UIA_PROPERTY_ID>,
         /// Called for each change.
-        callback: PropertyValueCallback<E>,
+        callback: PropertyValueCallback,
     },
     /// Changes to the structure of the tree under the scope, for a caller
     /// that records it (`verbatim-event-record`).
     Structure {
         /// Called for each change.
-        callback: StructureCallback<E>,
+        callback: StructureCallback,
     },
     /// An automation event, such as `SelectionItem_ElementSelected` or
     /// `MenuOpened`.
@@ -139,12 +136,12 @@ pub enum Subscription<E = IUIAutomationElement> {
         /// The event to watch.
         event: UIA_EVENT_ID,
         /// Called for each event.
-        callback: ElementCallback<E>,
+        callback: ElementCallback,
     },
     /// `AutomationNotification` events (`IUIAutomation5`).
     Notifications {
         /// Called for each notification.
-        callback: NotificationCallback<E>,
+        callback: NotificationCallback,
     },
     /// Several automation events through one handler, such as a text
     /// control's caret and text changes.
@@ -152,12 +149,12 @@ pub enum Subscription<E = IUIAutomationElement> {
         /// The events to watch.
         events: Vec<UIA_EVENT_ID>,
         /// Called for each event, with its id.
-        callback: EventCallback<E>,
+        callback: EventCallback,
     },
     /// Active text position changes (`IUIAutomation6`).
     ActiveTextPosition {
         /// Called for each change.
-        callback: ActiveTextPositionCallback<E>,
+        callback: ActiveTextPositionCallback,
     },
     /// Focus changes anywhere on the desktop. Not part of the event handler
     /// groups: the handler is registered on the registering thread's client
@@ -172,69 +169,8 @@ pub enum Subscription<E = IUIAutomationElement> {
     /// 2026-10-12).
     Focus {
         /// Called for each focus change.
-        callback: FocusCallback<E>,
+        callback: FocusCallback,
     },
-}
-
-impl<S: Ungated> Subscription<Cached<S>> {
-    /// The subscription with callbacks that receive the raw element, each
-    /// wrapping it as the [`Cached<S>`] UIA filled it as.
-    fn erase(self) -> Subscription {
-        match self {
-            Self::Properties {
-                properties,
-                callback,
-            } => Subscription::Properties {
-                properties,
-                callback: Arc::new(move |element, property| {
-                    callback(&delivered::<S>(element), property);
-                }),
-            },
-            Self::PropertyValues {
-                properties,
-                callback,
-            } => Subscription::PropertyValues {
-                properties,
-                callback: Arc::new(move |element, property, value| {
-                    callback(&delivered::<S>(element), property, value);
-                }),
-            },
-            Self::Structure { callback } => Subscription::Structure {
-                callback: Arc::new(move |element, change| {
-                    callback(&delivered::<S>(element), change);
-                }),
-            },
-            Self::Event { event, callback } => Subscription::Event {
-                event,
-                callback: Arc::new(move |element| callback(&delivered::<S>(element))),
-            },
-            Self::Notifications { callback } => Subscription::Notifications {
-                callback: Arc::new(move |element, kind, processing, display, activity| {
-                    callback(
-                        &delivered::<S>(element),
-                        kind,
-                        processing,
-                        display,
-                        activity,
-                    );
-                }),
-            },
-            Self::Events { events, callback } => Subscription::Events {
-                events,
-                callback: Arc::new(move |element, event| {
-                    callback(&delivered::<S>(element), event);
-                }),
-            },
-            Self::ActiveTextPosition { callback } => Subscription::ActiveTextPosition {
-                callback: Arc::new(move |element, range| {
-                    callback(&delivered::<S>(element), range);
-                }),
-            },
-            Self::Focus { callback } => Subscription::Focus {
-                callback: Arc::new(move |element| callback(&delivered::<S>(element))),
-            },
-        }
-    }
 }
 
 /// One [`Subscription`] of a registration, with the properties each of its
@@ -249,33 +185,12 @@ pub struct Part {
     pub(super) properties: Arc<[UIA_PROPERTY_ID]>,
     /// Which groups hold the part.
     pub(super) holders: Holders,
-    /// The patterns the cache request also holds, such as the Text
-    /// pattern [`crate::ListenerEvent`] prefetches, as NVDA's base cache
-    /// request holds it.
-    pub(super) patterns: &'static [UIA_PATTERN_ID],
 }
 
 impl Part {
-    /// A part every group holds for shape `S`: each event's element arrives
-    /// with `S`'s request filled, and the subscription's callbacks receive
-    /// it as a [`Cached<S>`].
-    #[must_use]
-    pub fn shaped<S: Ungated>(subscription: Subscription<Cached<S>>) -> Self {
-        Self {
-            subscription: subscription.erase(),
-            properties: S::PROPERTIES.into(),
-            holders: Holders::Shared {
-                extended_only: false,
-                text_events: false,
-            },
-            patterns: S::PATTERNS,
-        }
-    }
-
     /// A part every group holds, whose events' elements arrive with
     /// `properties` cached, each property by UI Automation's id, for a
-    /// caller that reads its elements by those ids (`crate::ById`), such as
-    /// the rewrite's readers, whose event kinds choose what is cached.
+    /// caller that reads its elements by those ids ([`crate::ById`]).
     #[must_use]
     pub fn by_ids(subscription: Subscription, properties: &[i32]) -> Self {
         Self {
@@ -285,7 +200,6 @@ impl Part {
                 extended_only: false,
                 text_events: false,
             },
-            patterns: &[],
         }
     }
 

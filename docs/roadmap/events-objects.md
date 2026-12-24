@@ -48,7 +48,7 @@ Corrections in code today. The code goes in the change that ships its rule, or o
 
 Decided, and not wired into the rewrite:
 
-- [ ] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `ignores_notifications` in `crates/verbatim-uia/src/map.rs` is called only by its tests. `console-notifications` and `terminal-notifications` become the one place, and the function goes.
+- [ ] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `console-notifications` and `terminal-notifications` are the one place.
 - [ ] Direction marks are removed from every name, value and description ([the parity ledger](../parity/text.md#direction-marks-in-names-and-values)). Only the old `crates/verbatim-uia` does it; the rewrite's readers must, since no rule does.
 
 ### Event intake

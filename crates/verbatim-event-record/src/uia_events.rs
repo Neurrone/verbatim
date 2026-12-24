@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use verbatim_uia::{
-    Cached, Part, RecordedEvent, Subscription, followed_properties, variant_f64, variant_i32,
+    ById, Part, Subscription, followed_properties, variant_f64, variant_i32, variant_i32_array,
     variant_optional_bool, variant_string,
 };
 use verbatim_win32::window::focus_window;
@@ -14,16 +14,19 @@ use windows::Win32::System::Variant::{
     VARENUM, VARIANT, VT_BOOL, VT_BSTR, VT_EMPTY, VT_I4, VT_R8, VT_UNKNOWN,
 };
 use windows::Win32::UI::Accessibility::{
-    StructureChangeType, StructureChangeType_ChildAdded, StructureChangeType_ChildRemoved,
-    StructureChangeType_ChildrenBulkAdded, StructureChangeType_ChildrenBulkRemoved,
-    StructureChangeType_ChildrenInvalidated, StructureChangeType_ChildrenReordered,
-    UIA_AsyncContentLoadedEventId, UIA_ControllerForPropertyId, UIA_Drag_DragCancelEventId,
-    UIA_Drag_DragCompleteEventId, UIA_Drag_DragStartEventId, UIA_DropTarget_DragEnterEventId,
-    UIA_DropTarget_DragLeaveEventId, UIA_DropTarget_DroppedEventId, UIA_EVENT_ID,
-    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_HelpTextPropertyId,
+    IUIAutomationElement, StructureChangeType, StructureChangeType_ChildAdded,
+    StructureChangeType_ChildRemoved, StructureChangeType_ChildrenBulkAdded,
+    StructureChangeType_ChildrenBulkRemoved, StructureChangeType_ChildrenInvalidated,
+    StructureChangeType_ChildrenReordered, UIA_AsyncContentLoadedEventId,
+    UIA_AutomationIdPropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
+    UIA_ControllerForPropertyId, UIA_Drag_DragCancelEventId, UIA_Drag_DragCompleteEventId,
+    UIA_Drag_DragStartEventId, UIA_DropTarget_DragEnterEventId, UIA_DropTarget_DragLeaveEventId,
+    UIA_DropTarget_DroppedEventId, UIA_EVENT_ID, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    UIA_FrameworkIdPropertyId, UIA_HasKeyboardFocusPropertyId, UIA_HelpTextPropertyId,
     UIA_IsEnabledPropertyId, UIA_ItemStatusPropertyId, UIA_LayoutInvalidatedEventId,
     UIA_LiveRegionChangedEventId, UIA_MenuClosedEventId, UIA_MenuOpenedEventId, UIA_NamePropertyId,
-    UIA_PROPERTY_ID, UIA_RangeValueValuePropertyId,
+    UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId,
+    UIA_RangeValueValuePropertyId, UIA_RuntimeIdPropertyId,
     UIA_SelectionItem_ElementAddedToSelectionEventId,
     UIA_SelectionItem_ElementRemovedFromSelectionEventId, UIA_SelectionItem_ElementSelectedEventId,
     UIA_SelectionItemIsSelectedPropertyId, UIA_SystemAlertEventId, UIA_Text_TextChangedEventId,
@@ -81,6 +84,84 @@ const EXTRA_PROPERTIES: [UIA_PROPERTY_ID; 2] = [
     UIA_ItemStatusPropertyId,
     UIA_SelectionItemIsSelectedPropertyId,
 ];
+
+/// An event's element as its line holds it, read from its cache, so that a
+/// delivery makes no cross-process call, the runtime id included (no
+/// `GetRuntimeId`).
+#[derive(Clone, Debug)]
+struct RecordedEvent {
+    /// The name.
+    name: Option<String>,
+    /// The control type id.
+    control_type: Option<i32>,
+    /// The UIA class name.
+    class_name: Option<String>,
+    /// The automation id.
+    automation_id: Option<String>,
+    /// The UIA framework, such as `XAML` or `WinForm`.
+    framework_id: Option<String>,
+    /// The element's own window, none for an element that is not one,
+    /// which UI Automation says with a handle of 0.
+    hwnd: Option<isize>,
+    /// The owning process.
+    process_id: Option<u32>,
+    /// Whether it has the keyboard focus.
+    has_focus: bool,
+    /// The runtime id.
+    runtime_id: Option<Vec<i32>>,
+}
+
+impl RecordedEvent {
+    /// What each part's cache request holds: what [`Self::read`] reads.
+    const IDS: [i32; 9] = [
+        UIA_NamePropertyId.0,
+        UIA_ControlTypePropertyId.0,
+        UIA_ClassNamePropertyId.0,
+        UIA_AutomationIdPropertyId.0,
+        UIA_FrameworkIdPropertyId.0,
+        UIA_NativeWindowHandlePropertyId.0,
+        UIA_ProcessIdPropertyId.0,
+        UIA_HasKeyboardFocusPropertyId.0,
+        UIA_RuntimeIdPropertyId.0,
+    ];
+
+    /// The element an event delivered to a part of [`part`]'s, read.
+    fn delivered(element: &IUIAutomationElement) -> Self {
+        Self::read(&ById::delivered(element.clone(), &Self::IDS))
+    }
+
+    /// `element`, filled with [`Self::IDS`], read from its cache. A
+    /// property whose read failed is none, as one with no value is.
+    fn read(element: &ById) -> Self {
+        let value = |id: UIA_PROPERTY_ID| element.cached(id.0, false).ok();
+        let text = |id| value(id).as_ref().and_then(variant_string);
+        let number = |id| value(id).as_ref().and_then(variant_i32);
+        Self {
+            name: text(UIA_NamePropertyId),
+            control_type: number(UIA_ControlTypePropertyId),
+            class_name: text(UIA_ClassNamePropertyId),
+            automation_id: text(UIA_AutomationIdPropertyId),
+            framework_id: text(UIA_FrameworkIdPropertyId),
+            hwnd: number(UIA_NativeWindowHandlePropertyId)
+                .filter(|&handle| handle != 0)
+                .map(|handle| handle as isize),
+            process_id: number(UIA_ProcessIdPropertyId).map(i32::cast_unsigned),
+            has_focus: value(UIA_HasKeyboardFocusPropertyId)
+                .as_ref()
+                .and_then(variant_optional_bool)
+                .unwrap_or(false),
+            runtime_id: value(UIA_RuntimeIdPropertyId)
+                .as_ref()
+                .and_then(variant_i32_array),
+        }
+    }
+}
+
+/// A part of `subscription`, its events' elements filled for
+/// [`RecordedEvent::delivered`].
+fn part(subscription: Subscription) -> Part {
+    Part::by_ids(subscription, &RecordedEvent::IDS)
+}
 
 /// What every UI Automation callback shares.
 #[derive(Clone)]
@@ -152,9 +233,9 @@ pub(crate) fn desktop_parts(events: &UiaEvents) -> Vec<Part> {
     let focus_events = events.clone();
     let opened_events = events.clone();
     vec![
-        Part::shaped::<RecordedEvent>(Subscription::Focus {
-            callback: Arc::new(move |element: &Cached<RecordedEvent>| {
-                let fields = element.read();
+        part(Subscription::Focus {
+            callback: Arc::new(move |element: &IUIAutomationElement| {
+                let fields = RecordedEvent::delivered(element);
                 let focus = fields
                     .process_id
                     .zip(fields.hwnd)
@@ -162,10 +243,10 @@ pub(crate) fn desktop_parts(events: &UiaEvents) -> Vec<Part> {
                 focus_events.record("uia_focus", &fields, (None, None), focus);
             }),
         }),
-        Part::shaped::<RecordedEvent>(Subscription::Events {
+        part(Subscription::Events {
             events: DESKTOP_EVENTS.iter().map(|(event, _)| *event).collect(),
-            callback: Arc::new(move |element: &Cached<RecordedEvent>, event| {
-                let fields = element.read();
+            callback: Arc::new(move |element: &IUIAutomationElement, event| {
+                let fields = RecordedEvent::delivered(element);
                 if opened_events.in_target(&fields) {
                     opened_events.record(
                         "uia_event",
@@ -194,52 +275,52 @@ pub(crate) fn target_parts(events: &UiaEvents) -> Vec<Part> {
         for_position,
     ] = [events, events, events, events, events].map(Clone::clone);
     vec![
-        Part::shaped::<RecordedEvent>(Subscription::PropertyValues {
+        part(Subscription::PropertyValues {
             properties,
             callback: Arc::new(
-                move |element: &Cached<RecordedEvent>, property, value: &VARIANT| {
+                move |element: &IUIAutomationElement, property, value: &VARIANT| {
                     for_properties.record(
                         "uia_property",
-                        &element.read(),
+                        &RecordedEvent::delivered(element),
                         (Some(property_name(property)), value_of(value)),
                         None,
                     );
                 },
             ),
         }),
-        Part::shaped::<RecordedEvent>(Subscription::Structure {
+        part(Subscription::Structure {
             callback: Arc::new(
-                move |element: &Cached<RecordedEvent>, change: StructureChangeType| {
+                move |element: &IUIAutomationElement, change: StructureChangeType| {
                     for_structure.record(
                         "uia_structure",
-                        &element.read(),
+                        &RecordedEvent::delivered(element),
                         (None, Some(json!(structure_name(change)))),
                         None,
                     );
                 },
             ),
         }),
-        Part::shaped::<RecordedEvent>(Subscription::Events {
+        part(Subscription::Events {
             events: TARGET_EVENTS.iter().map(|(event, _)| *event).collect(),
-            callback: Arc::new(move |element: &Cached<RecordedEvent>, event| {
+            callback: Arc::new(move |element: &IUIAutomationElement, event| {
                 for_events.record(
                     "uia_event",
-                    &element.read(),
+                    &RecordedEvent::delivered(element),
                     (Some(event_name(event)), None),
                     None,
                 );
             }),
         }),
-        Part::shaped::<RecordedEvent>(Subscription::Notifications {
+        part(Subscription::Notifications {
             callback: Arc::new(
-                move |element: &Cached<RecordedEvent>,
+                move |element: &IUIAutomationElement,
                       _kind,
                       _processing,
                       display: Option<String>,
                       activity: Option<String>| {
                     for_notifications.record(
                         "uia_event",
-                        &element.read(),
+                        &RecordedEvent::delivered(element),
                         (
                             Some("Notification".to_owned()),
                             display.or(activity).map(Value::from),
@@ -249,11 +330,11 @@ pub(crate) fn target_parts(events: &UiaEvents) -> Vec<Part> {
                 },
             ),
         }),
-        Part::shaped::<RecordedEvent>(Subscription::ActiveTextPosition {
-            callback: Arc::new(move |element: &Cached<RecordedEvent>, _range| {
+        part(Subscription::ActiveTextPosition {
+            callback: Arc::new(move |element: &IUIAutomationElement, _range| {
                 for_position.record(
                     "uia_event",
-                    &element.read(),
+                    &RecordedEvent::delivered(element),
                     (Some("ActiveTextPositionChanged".to_owned()), None),
                     None,
                 );
@@ -387,5 +468,38 @@ fn structure_name(change: StructureChangeType) -> &'static str {
         "ChildrenReordered"
     } else {
         "Unknown"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_uia::Uia;
+    use windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow;
+
+    use super::*;
+
+    /// The desktop's root, which UI Automation serves in this process,
+    /// is read from its cache as a line holds it.
+    #[test]
+    fn an_events_element_is_read_from_its_cache() {
+        let uia = Uia::new().expect("a client");
+        let root = uia.root_element().expect("the desktop's root");
+        let runtime = verbatim_uia::runtime_id(&root).expect("its runtime id");
+        let request = uia.id_request(&RecordedEvent::IDS).expect("a request");
+        let fields = RecordedEvent::read(&request.fill(&root).expect("the root, filled"));
+        // SAFETY: takes no argument.
+        let desktop = unsafe { GetDesktopWindow() };
+        assert_eq!(
+            fields.control_type.map(control_type_name).as_deref(),
+            Some("Pane")
+        );
+        assert_eq!(fields.class_name.as_deref(), Some("#32769"));
+        assert_eq!(fields.framework_id.as_deref(), Some("Win32"));
+        assert_eq!(fields.automation_id, None);
+        assert_eq!(fields.hwnd, Some(desktop.0 as isize));
+        assert!(fields.name.is_some(), "the root has a name");
+        assert!(fields.process_id.is_some_and(|process| process != 0));
+        assert!(!fields.has_focus);
+        assert_eq!(fields.runtime_id, Some(runtime));
     }
 }
