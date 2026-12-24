@@ -37,16 +37,17 @@ property_set! {
     }
 }
 
-/// The roles `getDialogText` descends into (`behaviors.py` 111 to 122), but
-/// for five that no reader answers yet.
-// TODO(port): NVDA's option pane, panel, paragraph, section and text frame,
-// which `Role` holds. This list is part of the walk's request, so adding them
-// waits until the scenarios are recorded again.
-const CONTAINERS: [Role; 5] = [
+/// The roles `getDialogText` descends into (`behaviors.py` 111 to 122).
+const CONTAINERS: [Role; 10] = [
+    Role::OptionPane,
     Role::PropertyPage,
     Role::Pane,
+    Role::Panel,
     Role::Window,
     Role::Group,
+    Role::Paragraph,
+    Role::Section,
+    Role::TextFrame,
     Role::Unknown,
 ];
 

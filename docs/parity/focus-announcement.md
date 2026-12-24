@@ -40,16 +40,15 @@ NVDA's `Dialog` class, chosen for an MSAA dialog, alert or property page, an `Ms
 
 Verbatim, in the rewrite's Core, does as NVDA, reading the text in the focus's job before its commit, for the focus and each entered dialog, by the same rules (`features/announcement/dialog.rs`). Its differences:
 
-- The text of an MSAA edit field is its value, not its window's text through NVDA's text info, until the text build reads one there (a `TODO(port)`).
+- The text of an MSAA edit field in a rich edit control or an IAccessible2 object is its value, not the text NVDA's text info reads, until a text step reads one there (a `TODO(port)`).
 - The walk ends at an object more than 100 levels below the dialog, and what was read so far is spoken, where NVDA goes as deep as the tree does (`NVDAObjects/behaviors.py` 100 to 146) until Python's recursion fails. Ruled by Dickson, 2026-12-16.
 - The walk ends at an element it has already visited, its text so far spoken: a guard against a provider whose tree loops (`docs/design/security-model.md`, U2), which NVDA would walk until its recursion fails. Ruled by Dickson, 2026-12-16. A looping MSAA tree is usually not recognised as a repeat, its objects having no address, so it is walked to 100 levels, and a text inside the loop can be spoken up to about 100 times.
 - The text shares the 11 seconds of the focus's job (`HANDLING_DEADLINE`). A dialog whose text takes longer, as one with new children without end or a very large tree, has neither its focus nor the text read so far spoken. NVDA's watchdog cancels a slow MSAA read, which loses the dialog's announcement and not the focus's, since each entered container is an event of its own (`eventHandler.py`, `executeEvent`); a UI Automation read is not cancelled, and NVDA goes on reading ([backends](backends.md), "A focus whose ancestors take longer than 11 seconds").
 - When the read of a UI Automation element's next child fails, the children before it are kept, where NVDA fetches them all in one call (`NVDAObjects/UIA/__init__.py` 2211 to 2229) and has all or none.
-- A child whose role is an option pane, panel, paragraph, section or text frame is not descended into, until Verbatim's roles hold these (a `TODO(port)`).
 - An MSAA client inside the dialog that NVDA chooses as a `Dialog` by its window class is judged by its role alone, so the focus in it does not end the text (a `TODO(port)`).
 - A text longer than 1 MiB (`MAX_RANGE_BYTES`) is spoken as far as that, and an MSAA object gives at most its first 10,000 children (`MAX_CHILDREN`, `crates/verbatim-ia2/src/accessible.rs`).
 
-**Approved** (Dickson, 2026-12-16): the edit field, the container roles and the dialog chosen by its window class until they are built ([events and objects](../roadmap/events-objects.md)), the rest as they are.
+**Approved** (Dickson, 2026-12-16): the edit field and the dialog chosen by its window class until they are built ([events and objects](../roadmap/events-objects.md)), the rest as they are.
 
 ### A value that is not a finite number
 

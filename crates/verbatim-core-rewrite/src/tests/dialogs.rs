@@ -11,7 +11,8 @@ use verbatim_protocol::peer::walk_answers::{
     TreeNode,
 };
 use verbatim_protocol::peer::{
-    EventKind, Failure, NodeRef, Outcome, PropertyReads, PropertySet, fixtures,
+    EventKind, Failure, NodeRef, Outcome, PropertyReads, PropertySet, ReaderMsaaNodeRef,
+    ReaderNodeRef, fixtures,
 };
 
 use super::APP;
@@ -168,6 +169,40 @@ fn an_entered_dialogs_text_is_its_description_in_the_ancestry() {
     assert_eq!(rig.decided(), ["no dialog text NotTheWindows"]);
 }
 
+/// An object's own text, whole.
+fn own_text(text: &str) -> StepOutcome {
+    StepOutcome::Done(Done::ReadRange(RangeText {
+        text: text.to_owned(),
+        truncated: false,
+        code_points: u32::try_from(text.chars().count()).expect("a short text"),
+        padded: None,
+    }))
+}
+
+/// The dialog of an MSAA event is read by its ids and walked from the node
+/// that read gave, not from its window's element.
+#[test]
+fn a_dialog_read_for_an_msaa_event_is_walked_from_its_node() {
+    use crate::{Cx, Ended, On, Verdict};
+    async fn runs(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
+        cx.run_event::<crate::DescriptionChange>(on).await?;
+        Ok(Verdict::Pass)
+    }
+    let mut rig = Rig::listening_with(&[APP]);
+    crate::probe::script([(|cx, on, _| Box::pin(runs(cx, on))) as crate::probe::EntryScript]);
+    let ids = super::msaa::client(0);
+    rig.heard(super::drain::win(EventKind::NameChange, ids))
+        .nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [super::drain::reads(&[9])]);
+    assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Read"]);
+    let role = has(PropertyId::Role, PropertyValue::Role(Role::Dialog));
+    let dialog = fixtures::node_read(20, 9, control_of(20, [role]));
+    let read = done([Done::Read(inputs::addressed(dialog, ids))]);
+    assert_eq!(rig.answer(APP, read), ["ask 40 Subtree"]);
+    let sent = rig.descended.clone().expect("a walk");
+    assert!(sent.starts_with("Raw { start: Node(Msaa(Plain("), "{sent}");
+}
+
 /// A dialog whose node the outpost keeps is walked from it, an MSAA one
 /// whose ids name no window too, as NVDA reads the text from the object
 /// itself, and said with its text.
@@ -206,20 +241,50 @@ fn a_dialog_the_outpost_read_is_walked_from_its_node() {
     assert!(sent.contains("106"), "{sent}");
     let values =
         answers::<ChildRead>([has(PropertyId::Role, PropertyValue::Role(Role::StaticText))]);
-    let label = TreeNode {
+    let mut children = vec![TreeNode {
         node: inputs::addressed(fixtures::node_read(107, 9, values), ids),
         parent: None,
-    };
-    let walked = part(vec![label], ReaderTreeEnd::Done);
+    }];
+    // An edit control's, a rich edit control's and an `IAccessible2` one.
+    children.extend([108, 109, 110].map(|number| {
+        let mut field = child(number, Role::EditableText, &[State::ReadOnly], None);
+        field.node = inputs::addressed(field.node, ids);
+        if number == 110 {
+            let sent = fixtures::sent(number, 1);
+            field.node.node = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent));
+        }
+        field
+    }));
+    let walked = part(children, ReaderTreeEnd::Done);
     let walked = done([Done::Subtree(SubtreeAnswer::Tree(walked))]);
-    assert_eq!(rig.answer(APP, walked), ["ask 40 Read"]);
-    let did = rig.answer(APP, names(&["Pick a file"]));
-    assert_eq!(did, ["ask 40 Read"], "an object has no range to read");
-    let texts = done([Done::Read(read_of::<BasicRead>(Vec::new()))]);
+    assert_eq!(rig.answer(APP, walked), ["ask 40 Read Read Read Read"]);
+    let own = names(&["Pick a file", "Folder", "About", "Page"]);
+    // Each but the last could be the next one's label.
+    assert_eq!(rig.answer(APP, own), ["ask 40 Read Read Read"]);
+    let did = rig.answer(APP, names(&["Folder", "About", "Page"]));
+    assert_eq!(
+        did,
+        ["ask 40 Read ReadRange Read ReadRange Read ReadRange Read"],
+        "no step reads the text of an `IAccessible2` object"
+    );
+    let basic = |value| {
+        let read = read_of::<BasicRead>(vec![(PropertyId::Value, value)]);
+        StepOutcome::Done(Done::Read(read))
+    };
+    let no_text = || StepOutcome::Refused(StepRefusal::NoText);
+    let texts = answered([
+        basic(""),
+        no_text(),
+        basic("C:"),
+        own_text("C:\\Windows"),
+        basic("rich"),
+        no_text(),
+        basic("web"),
+    ]);
     let said = [
         "work FocusWindow(Foreground)",
         "stop all speech",
-        "say c106 Dialog Pick a file",
+        "say c106 Dialog Pick a file\nFolder\nC:\\Windows\nAbout\nrich\nPage\nweb",
         "say c105",
     ];
     assert_eq!(rig.answer(APP, texts), said);
@@ -473,14 +538,6 @@ fn a_dialogs_texts_are_the_objects_own() {
     assert_eq!(rig.answer(APP, four), ["ask 40 Read Read"]);
     let did = rig.answer(APP, names(&["Link", "Edit"]));
     assert_eq!(did, [format!("ask 40 {}", ["Read ReadRange"; 4].join(" "))]);
-    let own = |text: &str| {
-        StepOutcome::Done(Done::ReadRange(RangeText {
-            text: text.to_owned(),
-            truncated: false,
-            code_points: u32::try_from(text.chars().count()).expect("a short text"),
-            padded: None,
-        }))
-    };
     let basic = |value: &str| {
         let given = vec![
             (PropertyId::Value, value),
@@ -491,11 +548,11 @@ fn a_dialogs_texts_are_the_objects_own() {
     let failed = StepOutcome::Failed(TIMED_OUT);
     let texts = [
         basic("v1"),
-        own("its text"),
+        own_text("its text"),
         basic("v2"),
-        own("the link's"),
+        own_text("the link's"),
         basic("v3"),
-        own(" "),
+        own_text(" "),
         basic("v4"),
         failed,
     ];

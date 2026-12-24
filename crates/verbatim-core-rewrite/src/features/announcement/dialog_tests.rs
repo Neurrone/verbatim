@@ -1,7 +1,7 @@
 use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::NodeApi;
 
-use super::{Descendants, Words};
+use super::{CONTAINERS, Descendants, Words};
 
 /// One child: its name, role and states, and its container's place.
 type Row = (&'static str, Role, &'static [State], Option<usize>);
@@ -129,6 +129,24 @@ fn a_text_is_compared_with_a_next_sibling_it_may_label() {
         ("beyond", Role::ComboBox, &[], None),
     ]);
     assert_eq!(last.texts()[0].compared(Some("File name:")), None);
+}
+
+/// The walk goes into NVDA's ten container roles (111 to 122).
+#[test]
+fn the_text_is_read_inside_each_of_nvdas_containers() {
+    let nvda = [
+        Role::OptionPane,
+        Role::PropertyPage,
+        Role::Pane,
+        Role::Panel,
+        Role::Window,
+        Role::Group,
+        Role::Paragraph,
+        Role::Section,
+        Role::TextFrame,
+        Role::Unknown,
+    ];
+    assert_eq!(CONTAINERS[..], nvda[..]);
 }
 
 /// The focus ends the whole text in a container that is itself a dialog,

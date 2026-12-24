@@ -7,7 +7,8 @@ use verbatim_protocol::peer::step::{Read as ReadStep, ResumeTree, TreeEnd};
 use verbatim_protocol::peer::walk::Budget;
 use verbatim_protocol::peer::walk_answers::PauseWhy;
 use verbatim_protocol::peer::{
-    CoreRef, Failure, NodeRef, NotRead, Plan, StepFailed, UiaNode, Unanswered,
+    CoreRef, Failure, MsaaNodeRef, NodeApi, NodeRef, NotRead, Plan, StepFailed, TextNodeRef,
+    UiaNode, Unanswered,
 };
 
 use super::Object;
@@ -152,28 +153,30 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
             .take(MAX_STEPS / 2)
             .map(|(text, name)| {
                 let basic = plan.add(ReadStep::<BasicRead>::of(Subject::from(text.node())));
-                let own = match text.node() {
-                    NodeRef::Uia(node) => Some(plan.add(ReadRange {
-                        subject: Subject::from(node),
+                let own = has_text(text.node()).map(|subject| {
+                    plan.add(ReadRange {
+                        subject,
                         start: Point::Start,
                         end: Point::End,
                         through: None,
                         trim: false,
-                    })),
-                    NodeRef::Msaa(_) | NodeRef::Window(_) => None,
-                };
-                (text.role(), name, basic, own)
+                    })
+                });
+                (text, name, basic, own)
             })
             .collect();
         let mut got = cx.ask(about.clone(), plan).await?;
-        for (role, name, basic, own) in asked {
+        for (text, name, basic, own) in asked {
+            let (role, api) = (text.role(), NodeApi::of_held(text.node()));
             let basic = or_gone(got.get(basic))?;
             let read = basic.as_ref();
             let value = read.and_then(|basic| basic.value().or_empty().cloned());
             let description = read.and_then(|basic| basic.description().or_empty().cloned());
             let own = match own {
                 Some(own) => match got.get(own) {
-                    Err(StepFailed::Refused(StepRefusal::NoText)) => None,
+                    Err(StepFailed::Refused(StepRefusal::NoText)) => {
+                        unread_text(api, role, value.as_ref())
+                    }
                     own => or_gone(own)?.map(|own| {
                         if own.truncated {
                             cx.log(Decision::DialogTextTooLong);
@@ -181,17 +184,36 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
                         own.text
                     }),
                 },
-                // TODO(port): the text of an MSAA object's own text model,
-                // once text steps take one. An edit field's is its window's,
-                // which its proxy gives as its value.
-                None if role == Some(Role::EditableText) => value.clone(),
-                None => None,
+                None => unread_text(api, role, value.as_ref()),
             };
             let words = Words::new(name, value, description, own);
             said.extend(words.said(role));
         }
     }
     Ok(said)
+}
+
+/// `node` as the subject of a text step, `None` for one of a kind that no text
+/// step reads. A plain MSAA object has a text of its own when it is an edit
+/// control's; a reader refuses any other, with no call into its application.
+fn has_text(node: &NodeRef) -> Option<Subject<TextNodeRef>> {
+    match node {
+        NodeRef::Uia(node) => Some(Subject::from(node)),
+        NodeRef::Msaa(MsaaNodeRef::Plain(node)) => Some(Subject::from(node)),
+        NodeRef::Msaa(MsaaNodeRef::Ia2(_)) | NodeRef::Window(_) => None,
+    }
+}
+
+/// What stands for the text of an object of `role` that no text step reads:
+/// an MSAA edit field's value, and none for any other, which NVDA too gives
+/// no text but its basic one (`NVDAObjectTextInfo`).
+// TODO(port): the text of an `IAccessible2` object (`IA2TextTextInfo`) and of
+// a rich edit control, once a step reads one.
+fn unread_text(api: NodeApi, role: Option<Role>, value: Option<&String>) -> Option<String> {
+    match (api, role) {
+        (NodeApi::Msaa | NodeApi::Ia2, Some(Role::EditableText)) => value.cloned(),
+        _ => None,
+    }
 }
 
 /// The name of each of `nodes`, in order.
