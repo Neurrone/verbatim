@@ -24,8 +24,8 @@ fn named(heard: Heard<Element>) -> (Call<Value>, Call<Value>) {
 }
 
 /// A text value.
-fn value(text: &str) -> Call<Value> {
-    Ok(Value::Text(text.to_owned()))
+fn value(text: &str) -> Value {
+    Value::Text(text.to_owned())
 }
 
 /// mockapp in front, and what listens to the desktop, with no focus event of
@@ -50,7 +50,7 @@ fn delivered() {
     let (mut app, _own, listener) = in_front();
     app.apply("focus level");
     let heard = listener.focuses(app.process(), 1).remove(0);
-    assert_eq!(named(heard), (value("Level"), Ok(Value::Bool(true))));
+    assert_eq!(named(heard), (Ok(value("Level")), Ok(Value::Bool(true))));
 }
 
 /// Two moves of the focus are heard as two events, in the order the
@@ -63,5 +63,5 @@ fn order() {
     app.apply("focus notes");
     let heard = listener.focuses(app.process(), 2);
     let names: Vec<Call<Value>> = heard.into_iter().map(|heard| named(heard).0).collect();
-    assert_eq!(names, [value("Level"), value("Notes")]);
+    assert_eq!(names, [Ok(value("Level")), Ok(value("Notes"))]);
 }
