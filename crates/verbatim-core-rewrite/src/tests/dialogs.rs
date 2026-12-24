@@ -10,7 +10,9 @@ use verbatim_protocol::peer::walk_answers::{
     PauseWhy, ReaderCrossingWalkEnd, ReaderTreeAnswer, ReaderTreeEnd, StopWhy, SubtreeAnswer,
     TreeNode,
 };
-use verbatim_protocol::peer::{Failure, NodeRef, Outcome, PropertyReads, PropertySet, fixtures};
+use verbatim_protocol::peer::{
+    EventKind, Failure, NodeRef, Outcome, PropertyReads, PropertySet, fixtures,
+};
 
 use super::APP;
 use super::behaviours::{commits_ancestry, control};
@@ -21,6 +23,7 @@ use super::rig::{Did, Rig};
 use crate::Peer;
 use crate::features::EnteredRead;
 use crate::features::announcement::dialog::{BasicRead, ChildRead, NameRead};
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 
 /// The first requests for the text of a dialog that only the listener read:
@@ -220,6 +223,94 @@ fn a_dialog_the_outpost_read_is_walked_from_its_node() {
         "say c105",
     ];
     assert_eq!(rig.answer(APP, texts), said);
+}
+
+/// The dialog as `number`, named so, with no description of its own.
+fn dialog(number: u64) -> NodeRead {
+    let role = has(PropertyId::Role, PropertyValue::Role(Role::Dialog));
+    identified(number, 1, control_of(number, [role]))
+}
+
+/// The application answers the walk of the focused dialog, then the name of
+/// its one text and the rest of it: what Core did then.
+#[track_caller]
+fn one_text(rig: &mut Rig, name: &str) -> Did {
+    let label = part(
+        vec![child(6, Role::StaticText, &[], None)],
+        ReaderTreeEnd::Done,
+    );
+    let walked = done([Done::Subtree(SubtreeAnswer::Tree(label))]);
+    assert_eq!(rig.answer(APP, walked), ["ask 40 Read"]);
+    assert_eq!(rig.answer(APP, names(&[name])), ["ask 40 Read ReadRange"]);
+    rig.answer(APP, only_named(1))
+}
+
+/// A read made for an event has a dialog's text as its description, as the
+/// commit's read has, since NVDA's `Dialog._get_description` is the
+/// property's one getter (`NVDAObjects/behaviors.py` 184 to 189): the text
+/// said at the focus is heard, and another is said.
+#[test]
+fn a_dialog_read_for_an_event_is_described_by_its_text() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    let steps = [
+        Done::Read(dialog(1)),
+        inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
+    ];
+    assert_eq!(rig.answer(Peer::Listener, done(steps)), ["ask 40 Read"]);
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Subtree"]);
+    let committed = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c1 Dialog Saving",
+    ];
+    assert_eq!(one_text(&mut rig, "Saving"), committed);
+    let mut changed = |text| {
+        rig.does(|cx| {
+            let focus = cx.focus().expect("a focus");
+            cx.raise::<crate::DescriptionChange>(focus);
+        })
+        .nothing();
+        assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
+        let read = done([Done::Read(dialog(1))]);
+        assert_eq!(rig.answer(APP, read), ["ask 40 Subtree"]);
+        one_text(&mut rig, text)
+    };
+    changed("Saving").nothing();
+    assert_eq!(changed("Saved"), ["say Saved"]);
+}
+
+/// The dialog of an event outside the focus ancestry, which the listener
+/// reads, is walked from its window's element, as one a commit enters is.
+#[test]
+fn a_dialog_outside_the_ancestry_read_for_an_event_is_walked_from_its_window() {
+    use crate::{Cx, Ended, On, Verdict};
+    async fn runs(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
+        cx.run_event::<crate::DescriptionChange>(on).await?;
+        Ok(Verdict::Pass)
+    }
+    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
+    async fn says(cx: &mut Cx, data: &dyn std::any::Any) -> Result<Verdict, Ended> {
+        let change = data.downcast_ref::<crate::DescriptionChange>();
+        cx.say(format!("{:?}", change.expect("a description change").now()));
+        Ok(Verdict::Pass)
+    }
+    let mut rig = Rig::listening_with(&[APP]);
+    crate::probe::script([
+        (|cx, on, _| Box::pin(runs(cx, on))) as crate::probe::EntryScript,
+        |cx, _, data| Box::pin(says(cx, data)),
+    ]);
+    let read = rig.tell_pumped(EventKind::UiaWindowOpened, 1);
+    assert_eq!(read, ["ask Listener Read"]);
+    let read = done([Done::Read(dialog(1))]);
+    assert_eq!(rig.answer(Peer::Listener, read), FROM_WINDOW);
+    let label = child(6, Role::StaticText, &[], None);
+    let walked = from_window(1, part(vec![label], ReaderTreeEnd::Done));
+    assert_eq!(rig.answer(APP, walked), ["ask 40 Read"]);
+    let named = rig.answer(APP, names(&["Saved"]));
+    assert_eq!(named, ["ask 40 Read ReadRange"]);
+    assert_eq!(rig.answer(APP, only_named(1)), [r#"say Some("Saved")"#]);
 }
 
 /// The walk goes on from each pause that does not end the text: where its

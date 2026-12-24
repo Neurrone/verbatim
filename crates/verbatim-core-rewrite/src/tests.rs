@@ -60,7 +60,7 @@ const CHILD: Pid = Pid::of::<1000>();
 const INTEGRITY: u32 = 0x2000;
 
 /// Core's own process, whose outpost runs from its start.
-const OWN: ProcessRun = run(7);
+pub(crate) const OWN: ProcessRun = run(7);
 
 /// Core's shell watches Core's own process, the one program Core knows
 /// from its start.

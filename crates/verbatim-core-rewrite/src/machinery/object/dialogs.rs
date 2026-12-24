@@ -1,5 +1,4 @@
-//! The text of a dialog a focus enters, read before the focus is committed:
-//! the requests that `features::announcement::dialog`'s rules need.
+//! The correction of a dialog's description, its text: the requests that `features::announcement::dialog`'s rules need.
 
 use verbatim_model::Role;
 use verbatim_protocol::peer::batch::{MAX_STEPS, Point, ReadRange, StepRefusal, Subject};
@@ -11,18 +10,16 @@ use verbatim_protocol::peer::{
     CoreRef, Failure, NodeRef, NotRead, Plan, StepFailed, UiaNode, Unanswered,
 };
 
-use super::record::Kept;
-use super::{Commit, Unnamed};
+use super::Object;
 use crate::features::announcement::dialog::{self, BasicRead, Descendants, NameRead, Text, Words};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::reducer::{Decision, NoDialogText};
 use crate::machinery::thing::Thing;
-use crate::objects::behaviours::{self, Is, Rules};
 
 /// Why a dialog has no text to say.
 enum NoText {
-    /// The focus's whole job ends, so.
+    /// The whole job ends, so.
     Job(GaveUp),
     /// The dialog is said without it, so.
     Dialog(NoDialogText),
@@ -60,43 +57,23 @@ impl From<NoPlace> for NoText {
     }
 }
 
-/// Reads the text of each dialog `commit` brings into the ancestry with no
-/// description of its own, the focus or a walked ancestor, NVDA's
-/// `Dialog._get_description` (`NVDAObjects/behaviors.py` 184 to 189), while
-/// the job holds the ancestry's nodes, and writes it as its description. The
-/// focus's node is `focus`, when found. A dialog whose reads fail, or whose
-/// reader ended, is said without its text.
-pub(super) async fn read_dialogs(
+/// The text of `dialog`, a dialog with no description of its own, whose node
+/// is `node`, for its description: NVDA's `Dialog._get_description`
+/// (`NVDAObjects/behaviors.py` 184 to 189). `None` when it has none, or its
+/// reads failed or its reader ended, which is logged.
+pub(super) async fn text(
     cx: &mut Cx,
-    commit: &mut Commit<Unnamed>,
-    focus: Option<&NodeRef>,
-) -> Result<(), GaveUp> {
-    let rules = Rules::loaded();
-    let wants = |unnamed: &Unnamed| {
-        let own = unnamed.read.description().or_empty().cloned();
-        behaviours::of(&unnamed.class, &rules).has(Is::Dialog)
-            && own.is_none_or(|own| own.trim().is_empty())
-    };
-    let walked = commit.walked.iter_mut().map(|(unnamed, kept)| {
-        let node = match kept {
-            Kept::Node(node) => Some(&*node),
-            Kept::Unkept => None,
-        };
-        (unnamed, node)
-    });
-    let entries = std::iter::once((&mut commit.focus, focus)).chain(walked);
-    for (unnamed, node) in entries {
-        if !wants(unnamed) {
-            continue;
+    dialog: &Object,
+    node: Option<&NodeRef>,
+) -> Result<Option<String>, GaveUp> {
+    match text_of(cx, dialog, node).await {
+        Ok(text) => Ok((!text.is_empty()).then_some(text)),
+        Err(NoText::Dialog(why)) => {
+            cx.log(Decision::NoDialogText(why));
+            Ok(None)
         }
-        match text_of(cx, unnamed, node).await {
-            Ok(text) if text.is_empty() => {}
-            Ok(text) => unnamed.read = unnamed.read.described(text),
-            Err(NoText::Dialog(why)) => cx.log(Decision::NoDialogText(why)),
-            Err(NoText::Job(why)) => return Err(why),
-        }
+        Err(NoText::Job(why)) => Err(why),
     }
-    Ok(())
 }
 
 /// The text of `dialog`, whose node is `node`: NVDA's `getDialogText`, empty
@@ -106,7 +83,7 @@ pub(super) async fn read_dialogs(
 /// read, since the outpost keeps the node of each object it reads: it is
 /// found again as the element of its window, which is the dialog only when
 /// their identities are one.
-async fn text_of(cx: &mut Cx, dialog: &Unnamed, node: Option<&NodeRef>) -> Result<String, NoText> {
+async fn text_of(cx: &mut Cx, dialog: &Object, node: Option<&NodeRef>) -> Result<String, NoText> {
     let about = Thing::from(&dialog.window);
     let mut plan = Plan::new();
     let (start, found) = if let Some(node) = node {

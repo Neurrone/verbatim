@@ -1,7 +1,6 @@
 //! Making a run event's data.
 
-use verbatim_protocol::peer::step::Read;
-use verbatim_protocol::peer::{Identity, NodeApi, Subject, Unanswered};
+use verbatim_protocol::peer::Unanswered;
 
 use super::{
     Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Hide, Made, MadeByCore,
@@ -10,28 +9,21 @@ use super::{
 };
 use crate::core::Core;
 use crate::features::announcement::{Presented, Reported, Shape};
-use crate::features::{AncestryRead as _, ControlRead};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::cx::Cx;
-use crate::machinery::event::EventObject;
 use crate::machinery::events::Ended;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::{Focus, Place};
 use crate::machinery::named::Named;
-use crate::machinery::thing::Thing;
-use crate::objects::behaviours::{self, Behaviours, Judged, Rules};
+use crate::machinery::object;
+use crate::objects::behaviours::Judged;
 
 /// The behaviours the focus ancestry keeps of the entry `at` names, while its
 /// commit is held, as a recorded read.
 #[track_caller]
 pub(crate) fn kept_behaviours(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Option<Judged> {
-    let kept = cx.read_for(behaviours_at, at?);
+    let kept = cx.read_for(object::behaviours_at, at?);
     kept.map(Judged::chosen)
-}
-
-/// The behaviours the focus ancestry keeps of the entry `at` names.
-fn behaviours_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Behaviours> {
-    core.focus.behaviours_at(at)
 }
 
 /// What was said of `on`, as Core diffs a change against it, as a recorded
@@ -55,16 +47,13 @@ pub(crate) fn presented_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Prese
     core.focus.presented_at(at)
 }
 
-/// What the control `on` names is presented as, with its behaviours: from
-/// one fresh read, or from what the focus ancestry kept for a focus whose node
-/// was not found. A focus-ancestry entry's behaviours are those kept since its
-/// commit; any other control's are chosen from the read.
+/// What the control `on` names is presented as, with its behaviours, read
+/// now, or from what the focus ancestry kept for a focus whose node was not
+/// found.
 pub(super) async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> {
-    let fresh = fresh(cx, on).await?;
-    let at = on.ancestry_entry();
-    match fresh {
-        Some(fresh) => Ok(fresh.presented(kept_behaviours(cx, at), &Rules::loaded())),
-        None => kept(cx, at),
+    match object::presented(cx, on).await? {
+        Some(presented) => Ok(presented),
+        None => kept(cx, on.ancestry_entry()),
     }
 }
 
@@ -75,69 +64,6 @@ fn kept(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Result<(Presented, Judged), 
     let behaviours = kept_behaviours(cx, at.clone()).ok_or(Unanswered::NotThere)?;
     let presented = at.and_then(|at| cx.read_for(presented_at, at));
     Ok((presented.ok_or(Unanswered::NotThere)?, behaviours))
-}
-
-/// A fresh read of a control, with what its behaviours are chosen from: the
-/// identity it was read with and the API of the node it was read through.
-pub(crate) struct Fresh {
-    read: ControlRead,
-    identity: Option<Identity>,
-    api: NodeApi,
-}
-
-impl Fresh {
-    /// What it is presented as, with its behaviours: `kept` when its focus
-    /// ancestry entry keeps them, else chosen from the read.
-    pub(crate) fn presented(&self, kept: Option<Judged>, rules: &Rules<'_>) -> (Presented, Judged) {
-        let (read, placed, class) = self.read.split(self.identity.as_ref(), self.api);
-        let behaviours = kept.unwrap_or_else(|| Judged::chosen(behaviours::of(&class, rules)));
-        (Presented::of(&read, &placed, behaviours, rules), behaviours)
-    }
-}
-
-/// One fresh read of the control `on` names, `None` for a focus whose node
-/// was not found. An ancestor no program's reader keeps has nothing to read,
-/// and what was kept of it differs from nothing said, so the read fails.
-pub(crate) async fn fresh(cx: &mut Cx, on: &On) -> Result<Option<Fresh>, GaveUp> {
-    Ok(match on {
-        On::Focus(focus) => match focus.node() {
-            Some(node) => {
-                let mut plan = node.plan();
-                let read = plan.about(|subject| Read::<ControlRead>::of(subject).with_node());
-                let found = cx.ask_focus(plan).await?.get(read)?;
-                Some(Fresh {
-                    api: NodeApi::of_held(&found.node),
-                    read: found.read,
-                    identity: found.identity,
-                })
-            }
-            None => None,
-        },
-        On::Ancestor(at) => {
-            let node = cx.read_for(|core, at| core.focus.ancestor_node(at), at.clone());
-            let node = node.ok_or(Unanswered::NotThere)?;
-            let read = Read::<ControlRead>::of(Subject::from(&node)).with_node();
-            let found = cx.ask(Thing::from(&node), read).await?;
-            Some(Fresh {
-                api: NodeApi::of_held(&found.node),
-                read: found.read,
-                identity: found.identity,
-            })
-        }
-        On::Element(EventObject::Element(element)) => {
-            let heard = cx.read_event::<ControlRead>(element).await?;
-            Some(Fresh {
-                api: heard.node,
-                read: heard.read,
-                identity: heard.identity,
-            })
-        }
-        // Neither reader keeps such an object, so nothing can read it.
-        // TODO(port): MSAA objects, read through their program's reader.
-        On::Element(EventObject::Followed(_) | EventObject::Msaa(_)) => {
-            return Err(Unanswered::NotThere.into());
-        }
-    })
 }
 
 /// Makes a kind with values from one read and the diff.

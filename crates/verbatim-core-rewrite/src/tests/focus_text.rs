@@ -246,16 +246,17 @@ fn a_completed_focus_says_its_line() {
 }
 
 /// A focus event's fresh read of the focus, as a change of its value makes
-/// (`machinery/what/run.rs`), reads no text.
+/// (`machinery/object.rs`), reads no text.
 #[test]
 fn a_fresh_read_of_the_focus_reads_no_text() {
-    use crate::machinery::what::{On, fresh};
+    use crate::machinery::object::presented;
+    use crate::machinery::what::On;
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(said_in(&mut rig, "alpha"), ["say c1 Document alpha"]);
     let probed = rig.probe(|mut cx| async move {
         let focus = cx.read(|core| core.focus().focus_handle());
         let focus = focus.expect("a focus is committed");
-        fresh(&mut cx, &On::Focus(focus)).await?;
+        presented(&mut cx, &On::Focus(focus)).await?;
         Ok(())
     });
     assert_eq!(probed, ["ask 40 Read"]);

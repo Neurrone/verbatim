@@ -23,6 +23,7 @@ pub(crate) mod kinds;
 pub(crate) mod links;
 pub(crate) mod message;
 pub(crate) mod named;
+pub(crate) mod object;
 pub(crate) mod peers;
 pub(crate) mod pump;
 pub(crate) mod queue;

@@ -675,8 +675,13 @@ mod tests {
     /// refuses it, so the job walks again.
     #[test]
     fn a_commit_refuses_an_ancestry_held_before_the_last_commit() {
-        let one =
-            |focus: &Focus| fixture_commit(focus, (NodeApi::Uia, fixtures::window(1)), Vec::new());
+        let one = |focus: &Focus| {
+            fixture_commit(
+                (focus, crate::tests::OWN),
+                (NodeApi::Uia, fixtures::window(1)),
+                Vec::new(),
+            )
+        };
         let mut focus = Focus::default();
         let stale = one(&focus);
         let first = one(&focus);

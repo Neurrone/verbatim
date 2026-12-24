@@ -10,12 +10,12 @@ use verbatim_protocol::peer::{
     CoreRef, Failure, NodeRef, PlainWindow, Plan, StepFailed, property_set, props,
 };
 
-use super::dialogs::read_dialogs;
 use super::record::{Kept, MOST_ANCESTORS, Walk};
-use super::{Commit, NodeFound, Ran, Unnamed, commit_and_run, left_of, pumped_watch};
+use super::{Commit, NodeFound, Ran, commit_and_run, left_of, pumped_watch};
 use crate::features::{ControlRead, EnteredRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
+use crate::machinery::object::{self, Object, correct};
 use crate::machinery::thing::Thing;
 
 property_set! {
@@ -68,6 +68,7 @@ pub(super) async fn read_and_commit(
     // Whether this commit tried ran the committed focus's waiting watch
     // items: once per commit tried, as in `gain_element`.
     let mut pumped = false;
+    let own = cx.read(object::own);
     loop {
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
@@ -91,7 +92,7 @@ pub(super) async fn read_and_commit(
         let mut end = ancestry.end;
         let walked = ancestry.nodes.into_iter().map(|found| {
             let node = Kept::Node(found.node.clone());
-            (Unnamed::of(found), node)
+            (Object::of(found, own), node)
         });
         let mut walked: Vec<_> = walked.collect();
         // A plain focus below another window is only a hung window's, read by
@@ -116,13 +117,13 @@ pub(super) async fn read_and_commit(
             }
         }
         let mut commit = Commit {
-            focus: Unnamed::of(found),
+            focus: Object::of(found, own),
             walked,
             met,
             end,
             held: held.held,
         };
-        read_dialogs(cx, &mut commit, Some(&node)).await?;
+        correct(cx, commit.objects(Some(&node))).await?;
         if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
@@ -143,9 +144,10 @@ pub(super) async fn read_and_commit(
 async fn plain_above(
     cx: &mut Cx,
     held: &Walk,
-    walked: &mut Vec<(Unnamed, Kept)>,
+    walked: &mut Vec<(Object, Kept)>,
     mut end: CrossingWalkEnd,
 ) -> Result<Option<CrossingWalkEnd>, GaveUp> {
+    let own = cx.read(object::own);
     while let CrossingWalkEnd::PlainFrom(window) = end {
         let Some(left) = left_of(MOST_ANCESTORS, walked.len()) else {
             return Ok(Some(CrossingWalkEnd::Most));
@@ -168,7 +170,7 @@ async fn plain_above(
         end = match both {
             Ok((found, above)) => {
                 let node = Kept::Node(found.node.clone());
-                walked.push((Unnamed::of(found), node));
+                walked.push((Object::of(found, own), node));
                 above
             }
             // A window gone since ends the chain, as a parent not read does.

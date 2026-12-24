@@ -220,21 +220,18 @@ fn an_ia2_object_in_an_edit_window_is_no_classic_edit_field() {
 /// `IAccessible2` object in an `Edit` window is no edit field (765).
 #[test]
 fn a_fresh_read_of_an_ia2_object_chooses_no_classic_edit() {
-    use crate::machinery::what::{On, fresh};
-    use crate::objects::behaviours::{Is, Rules};
+    use crate::machinery::object::uncorrected;
+    use crate::machinery::what::On;
+    use crate::objects::behaviours::Is;
     use verbatim_protocol::peer::batch::Done as Answered;
     for (ia2, said) in [(false, "say field"), (true, "say none")] {
         let mut rig = classic_edit(ia2);
         let probed = rig.probe(|mut cx| async move {
             let focus = cx.read(|core| core.focus().focus_handle());
             let focus = focus.expect("a focus is committed");
-            let fresh = fresh(&mut cx, &On::Focus(focus)).await?;
-            let (_, judged) = fresh
-                .expect("a fresh read")
-                .presented(None, &Rules::loaded());
-            let field = judged
-                .known()
-                .is_some_and(|chosen| chosen.has(Is::EditableText));
+            let fresh = uncorrected(&mut cx, &On::Focus(focus)).await?;
+            let (object, _) = fresh.expect("a fresh read");
+            let field = object.behaviours.has(Is::EditableText);
             cx.say(if field { "field" } else { "none" });
             Ok(())
         });

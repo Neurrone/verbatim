@@ -9,7 +9,6 @@
 //! `UnkeptFocus::keep_for`.
 
 mod candidate;
-mod dialogs;
 mod foreground;
 mod judge;
 mod kept;
@@ -52,6 +51,7 @@ use super::event::{Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Watcher;
+use super::object::{self, Object, correct};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
 use super::settings::AppName;
@@ -60,15 +60,12 @@ use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On};
 use crate::core::Core;
-use crate::features::{
-    self, AncestryRead, ControlRead, EnteredRead, FocusRead, FocusSlot, Placed, own_program,
-};
-use crate::objects::behaviours::{Behaviours, ClassRead, Judged};
+use crate::features::{self, ControlRead, EnteredRead, FocusSlot};
+use crate::objects::behaviours::{Behaviours, Judged};
 
 pub(super) use candidate::Candidate;
 use candidate::gain_drawn;
 pub(in crate::machinery) use candidate::{Tests, Unforced, candidate, unforced, window_api};
-use dialogs::read_dialogs;
 use foreground::foreground_steps;
 pub(in crate::machinery) use judge::judge_event;
 pub use kept::{FocusPlan, KeptNode, KeptPlan};
@@ -90,51 +87,8 @@ enum NodeFound {
     ReaderEnded,
 }
 
-/// A node as a step answered it, or its API alone, as the listener's
-/// answers have it: what tells the API a control was read through.
-trait OfApi {
-    fn api(&self) -> NodeApi;
-}
-
-impl OfApi for NodeRef {
-    fn api(&self) -> NodeApi {
-        NodeApi::of_held(self)
-    }
-}
-
-impl OfApi for NodeApi {
-    fn api(&self) -> NodeApi {
-        *self
-    }
-}
-
-impl Unnamed {
-    /// What is kept of `found`, by its place, and what its behaviours are
-    /// chosen from.
-    fn of<S: AncestryRead, N: OfApi>(found: Found<S, N>) -> Self {
-        let api = found.node.api();
-        let (read, placed, class) = found.read.split(found.identity.as_ref(), api);
-        Self {
-            identity: found.identity,
-            window: found.window,
-            read,
-            placed,
-            class,
-        }
-    }
-}
-
-/// A control of the ancestry as read, before the commit names its program.
-struct Unnamed {
-    identity: Option<Identity>,
-    window: NodeWindow,
-    read: FocusRead,
-    placed: Placed,
-    class: ClassRead,
-}
-
-/// What a commit writes, besides its node: its entries `Unnamed` as read,
-/// then `AncestryEntry`s once the commit has named each one's program.
+/// What a commit writes, besides its node: its entries [`Object`]s as read,
+/// then `AncestryEntry`s once they are committed.
 struct Commit<E = AncestryEntry> {
     focus: E,
     /// The ancestors walked, nearest first, each with its node.
@@ -148,7 +102,23 @@ struct Commit<E = AncestryEntry> {
     held: AsOf<Focus, Held>,
 }
 
-impl Commit<Unnamed> {
+impl Commit<Object> {
+    /// Each control the commit brings into the ancestry, the focus, whose node
+    /// is `focus` when found, then each ancestor walked, with its node.
+    fn objects<'a>(
+        &'a mut self,
+        focus: Option<&'a NodeRef>,
+    ) -> impl Iterator<Item = (&'a mut Object, Option<&'a NodeRef>)> {
+        let walked = self.walked.iter_mut().map(|(object, kept)| {
+            let node = match kept {
+                Kept::Node(node) => Some(&*node),
+                Kept::Unkept => None,
+            };
+            (object, node)
+        });
+        std::iter::once((&mut self.focus, focus)).chain(walked)
+    }
+
     /// The outermost entry read, the 99th ancestor, when the walk took the
     /// most ancestors it may. NVDA logs the object one above it, the 100th
     /// ancestor, which it reads and then drops for the desktop (`api.py` 111
@@ -166,8 +136,8 @@ impl Commit<Unnamed> {
         })
     }
 
-    /// Names each entry's program as its answer read it.
-    fn named(self, own: ProcessRun) -> Commit {
+    /// Its entries, each program named as its answer read it.
+    fn entries(self) -> Commit {
         let Self {
             focus,
             walked,
@@ -175,15 +145,14 @@ impl Commit<Unnamed> {
             end,
             held,
         } = self;
-        let entry = |mut unnamed: Unnamed| {
-            unnamed.read = own_program::named(unnamed.read, &unnamed.window, own);
+        let entry = |object: Object| {
             // The window's program, a console window's client, as NVDA
             // names it, not its serving process, which routes requests.
-            let app = match &unnamed.window.program {
+            let app = match &object.window.program {
                 ProgramOf::Owner(program) => program.name.clone(),
                 ProgramOf::Unreadable | ProgramOf::NotRead => AppName::NotRead,
             };
-            AncestryEntry::new(unnamed, app)
+            AncestryEntry::new(object, app)
         };
         let walked = walked.into_iter();
         Commit {
@@ -230,10 +199,10 @@ impl Shared {
         &mut self,
         trace: TraceId,
         found: NodeFound,
-        commit: Commit<Unnamed>,
+        commit: Commit<Object>,
     ) -> Option<(Lent, Vec<UtteranceId>)> {
         let never_ending = commit.never_ending();
-        let commit = commit.named(self.core.own);
+        let commit = commit.entries();
         let Some(next) = self.core.focus.next(&commit) else {
             self.log_of(trace, Decision::NotFocused(NotKept::Walk));
             return None;
@@ -349,7 +318,7 @@ impl crate::Core {
     #[cfg(any(test, feature = "sim"))]
     #[expect(clippy::expect_used, reason = "every property is answered")]
     pub fn commit_focus_fixture(&mut self, reach: Option<(NodeRef, Ticket)>, window: NodeWindow) {
-        let commit = fixture_commit(&self.focus, (NodeApi::Uia, window), Vec::new());
+        let commit = fixture_commit((&self.focus, self.own), (NodeApi::Uia, window), Vec::new());
         let reach = match reach {
             Some((node, watch)) => Reach::Watched {
                 node,
@@ -378,7 +347,7 @@ impl crate::Core {
         focus: (NodeApi, NodeWindow),
         ancestors: Vec<(NodeApi, NodeWindow)>,
     ) {
-        let commit = fixture_commit(&self.focus, focus, ancestors);
+        let commit = fixture_commit((&self.focus, self.own), focus, ancestors);
         let next = self.focus.next(&commit);
         let next = next.expect("the ancestry it was given is the one held, in this step");
         // A fixture's commit drops no stale speech: no job's speech awaits it.
@@ -386,13 +355,13 @@ impl crate::Core {
     }
 }
 
-/// A commit no reader read, of the ancestry `focus` holds now: the focus
-/// `focused` and its ancestors `ancestors`, nearest first, each of its API in
-/// its window, with no identity and nothing read.
+/// A commit no reader read, in Core's process `own`, of the ancestry `focus`
+/// holds now: the focus `focused` and its ancestors `ancestors`, nearest first,
+/// each of its API in its window, with no identity and nothing read.
 #[cfg(any(test, feature = "sim"))]
 #[expect(clippy::expect_used, reason = "every property is answered")]
 fn fixture_commit(
-    focus: &Focus,
+    (focus, own): (&Focus, ProcessRun),
     focused: (NodeApi, NodeWindow),
     ancestors: Vec<(NodeApi, NodeWindow)>,
 ) -> Commit {
@@ -403,18 +372,16 @@ fn fixture_commit(
         });
         let read = ControlRead::parse(PropertyReads(nothing.collect()));
         let read = read.expect("every property answered");
-        let (read, placed, class) = read.split(None, api);
         // Core holds no program's name, and no listener told this window's:
         // it names none.
         let app = AppName::NotRead;
-        let unnamed = Unnamed {
-            identity: None,
+        let found = Found {
+            node: api,
             window,
+            identity: None,
             read,
-            placed,
-            class,
         };
-        AncestryEntry::new(unnamed, app)
+        AncestryEntry::new(Object::of(found, own), app)
     };
     let walked = ancestors
         .into_iter()
@@ -562,6 +529,7 @@ async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
 /// A UI Automation focus, judged as it joined.
 async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), GaveUp> {
     let element = event.object();
+    let own = cx.read(object::own);
     // Whether this job ran the committed focus's waiting watch items: once
     // at most, so a pumped item that moves the focus starts it again once.
     let mut pumped = false;
@@ -582,7 +550,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
         let mut walked: Vec<_> = ancestry
             .nodes
             .into_iter()
-            .map(|found| (Unnamed::of(found), Kept::Unkept))
+            .map(|found| (Object::of(found, own), Kept::Unkept))
             .collect();
         let mut end = ancestry.end;
         // The program's focus, with the walk on through MSAA when the
@@ -601,7 +569,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
                         let ancestors = ancestry.nodes.into_iter();
                         walked.extend(ancestors.map(|found| {
                             let node = Kept::Node(found.node.clone());
-                            (Unnamed::of(found), node)
+                            (Object::of(found, own), node)
                         }));
                         end = ancestry.end;
                     }
@@ -661,7 +629,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
         // TODO(port): the application switch and its hooks (ADR 0003,
         // "Extensions").
         let mut commit = Commit {
-            focus: Unnamed::of(heard.element),
+            focus: Object::of(heard.element, own),
             walked,
             met,
             end,
@@ -671,7 +639,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
             NodeFound::Node(node) => Some(node.clone()),
             NodeFound::Unfound | NodeFound::ReaderEnded => None,
         };
-        read_dialogs(&mut cx, &mut commit, focus_node.as_ref()).await?;
+        correct(&mut cx, commit.objects(focus_node.as_ref())).await?;
         if commit_and_run(&mut cx, node, commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
@@ -722,7 +690,7 @@ enum Ran {
 /// the `FocusEntered` list for each ancestor entered, outermost first, and
 /// the `GainFocus` list. A failure, logged by its entry, ends only its list; a
 /// focus executed inside them ends the rest.
-async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Unnamed>) -> Ran {
+async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -> Ran {
     let committed = cx.with_turn(true, |shared, turn| {
         let trace = turn.borrow().trace();
         shared.commit_focus(trace, found, commit)

@@ -9,9 +9,9 @@ use super::{Ancestry, Kept};
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{FocusRead, Placed};
 use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::focus::Unnamed;
+use crate::machinery::object::Object;
 use crate::machinery::settings::AppName;
-use crate::objects::behaviours::{self, Composed, Is, Judged, Rules};
+use crate::objects::behaviours::{Composed, Is, Judged, Rules};
 
 /// An ancestry as held, live or detached.
 #[derive(Clone, Copy, Debug)]
@@ -273,15 +273,15 @@ impl<'a> HeldAncestry<'a> {
 impl AncestryEntry {
     /// A control read, of the program `app`, with its behaviours chosen, of
     /// which nothing was said yet.
-    pub(in crate::machinery::focus) fn new(unnamed: Unnamed, app: AppName) -> Self {
-        let Unnamed {
+    pub(in crate::machinery::focus) fn new(object: Object, app: AppName) -> Self {
+        let Object {
             identity,
             window,
             read,
             placed,
             class,
-        } = unnamed;
-        let chosen = behaviours::of(&class, &Rules::loaded());
+            behaviours,
+        } = object;
         Self {
             api: class.api(),
             identity,
@@ -289,7 +289,7 @@ impl AncestryEntry {
             app,
             read,
             placed,
-            composed: Composed::new(chosen),
+            composed: Composed::new(behaviours),
             reported: Reported::default(),
         }
     }
