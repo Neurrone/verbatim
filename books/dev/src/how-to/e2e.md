@@ -73,13 +73,13 @@ On the other machine, which needs Windows 11, a signed-in session that does not 
 
 ## Running a scenario repeatedly on GitHub
 
-`gh workflow run ci.yml -f scenario=<name> -f repeat=<n>` runs one scenario n times on GitHub's runner, local-only or not, with no time limit, and uploads every run as the `verbatim-e2e-history` artifact. Refresh the durations CI plans by with `cargo xtask e2e-durations <runs>` after scenarios' durations change.
+`gh workflow run ci.yml -f scenario=<name> -f repeat=<n>` runs one scenario n times on GitHub's runner, local-only or not, at most 400 times, and uploads each run, passed or failed, as an artifact of its own, `e2e-<scenario>-run-<n>`, with its recording and video. Refresh the durations CI plans by with `cargo xtask e2e-durations <runs>` after scenarios' durations change.
 
 ## Reading a failure
 
 1. Match it to [the known failures](https://github.com/Neurrone/verbatim/blob/main/docs/flaky-tests.md) first. For a GitHub run, `cargo xtask flaky <run-id>` prints `known`, `new` or `unnamed` for each failure.
 2. Read the failure's printout, written where the scenario failed: what failed (for speech, both sequences and the first difference), every line carrying the failing step's trace ID from every log in time order, and the timeline up to the failure. The last line before speech stopped is usually the diagnosis; a `cancelled` utterance's cause is in the lines above it.
-3. Read the artifacts in `target/e2e-artifacts/<name>`, or for a GitHub run the `e2e-<scenario>` artifact (`e2e-group-<group>` holds the test output and agent logs):
+3. Read the artifacts in `target/e2e-artifacts/<name>`, or for a GitHub run the `e2e-<scenario>` artifact, which every scenario that ran has, passed or failed (`e2e-group-<group>` holds the test output and agent logs):
    - `summary.txt`: the result, latency counts, outpost crashes.
    - `timeline.txt` and `latency.csv`: inputs and speech, and each utterance's latency.
    - `foreground.txt`: what held the foreground before setup and after teardown.

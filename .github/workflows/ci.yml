@@ -19,7 +19,7 @@ on:
   # - `gh workflow run ci.yml -f scenario=<name> -f repeat=<n>` runs one
   #   end-to-end scenario n times on GitHub's runner, as evidence for an
   #   intermittent failure, without a push for each run. Only the e2e job
-  #   runs, and every run's artifacts are kept (books/dev/src/how-to/e2e.md).
+  #   runs, and each run leaves a zip of its own (books/dev/src/how-to/e2e.md).
   # - `gh workflow run ci.yml -f coverage=true` measures line coverage per
   #   test level (books/dev/src/how-to/coverage.md): the ci job runs
   #   `cargo xtask coverage` instead of `cargo xtask ci`, the e2e groups run
@@ -470,11 +470,13 @@ jobs:
             # Started by hand: one scenario, run E2E_REPEAT times, each in
             # its own test process as a suite run would run it; a failed
             # run fails the step but the remaining runs still go ahead.
-            # A repeat below 1 fails before any run; a name that names no
-            # test fails each run, since the test binary refuses it.
+            # A repeat below 1 fails before any run, as does one above 400,
+            # since each run uploads an artifact and GitHub takes 500 a job;
+            # a name that names no test fails each run, since the test
+            # binary refuses it.
             $repeat = 0
-            if (-not [int]::TryParse($env:E2E_REPEAT, [ref]$repeat) -or $repeat -lt 1) {
-              Write-Error "repeat must be a whole number of at least 1, not '$env:E2E_REPEAT'"
+            if (-not [int]::TryParse($env:E2E_REPEAT, [ref]$repeat) -or $repeat -lt 1 -or $repeat -gt 400) {
+              Write-Error "repeat must be a whole number from 1 to 400, not '$env:E2E_REPEAT'"
               exit 1
             }
             $status = 0
@@ -482,6 +484,10 @@ jobs:
               "run $run of $env:E2E_REPEAT" | Tee-Object -FilePath verbatim-e2e-test-output.log -Append
               cargo test -p verbatim-e2e --test e2e -- --ignored --exact $env:E2E_SCENARIO --test-threads=1 2>&1 | Tee-Object -FilePath verbatim-e2e-test-output.log -Append
               if ($LASTEXITCODE -ne 0) { $status = $LASTEXITCODE }
+              # The scenario's next run clears its folder, so each run's
+              # gets its number, and the upload below makes a zip of each.
+              $folder = "target\e2e-artifacts\$env:E2E_SCENARIO"
+              if (Test-Path $folder) { Move-Item $folder "$folder-run-$run" }
             }
           } else {
             # The group's scenarios, one name a line. No filter would run
@@ -569,7 +575,8 @@ jobs:
       # One artifact per scenario that ran, passing or failing, named
       # e2e-<scenario> and holding its whole directory: video, timeline,
       # logs, and summary.txt, whose "result:" line says whether it
-      # passed. upload-artifact makes one artifact per step, so the loop
+      # passed. A repeated scenario has one for each run, named
+      # e2e-<scenario>-run-<n>. upload-artifact makes one artifact per step, so the loop
       # calls its library, @actions/artifact (the version
       # upload-artifact@v7 uses), from github-script. A group of about 15
       # scenarios stays far below GitHub's 500 artifacts a job. The videos
@@ -632,16 +639,6 @@ jobs:
             if (failed.length > 0) {
               core.setFailed(`no artifact for: ${failed.join(', ')}`);
             }
-      # A run started by hand repeats one scenario, and only the latest run
-      # is in the scenario's own directory, so each run's copy in the
-      # history (which leaves out the video) is kept as well.
-      - name: Upload every run's artifacts of a repeated scenario
-        if: always() && github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v7
-        with:
-          name: verbatim-e2e-history
-          path: target/e2e-artifacts/history/
-          if-no-files-found: ignore
 
   # The real-API matrix (crates/verbatim-api-matrix), on both Windows
   # runners: every test but the one .config/nextest.toml's `matrix` profile
