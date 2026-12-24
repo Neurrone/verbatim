@@ -134,6 +134,8 @@ The listener's events and an outpost's UI Automation events come from two proces
 
 Reason: an outpost waiting on a host would let one extension hold an application's reads, and Core already has the order the hooks are judged in.
 
+Four changes to these rules are recommended and wait for Dickson: [the extension host phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md), "Waiting for Dickson".
+
 ### Progress bars
 
 A bar's change is a tell that joins the event queue and is judged at its turn by its tell's own relation to the foreground window, which the listener read with the foreground window live, and by the background setting. A classic bar is read by an ordinary `Read` its queued entry asks at its turn, as NVDA reads it inside the event's handler, under Core's ordinary due time and endings (no measurement showed a key waiting behind the read, so it is not sent outside the queue); a UI Automation bar's tell carries its percentage and place. Reason: the setting and the acceptance rule are Core's, so a reader that judged a bar needed copies of both and a deadline, limits and a backend judge of its own; NVDA asks Windows for the window in front as it handles the event, which the tell's own relation matches where Core's foreground record lags behind the listener's foreground hold.

@@ -23,7 +23,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   ships, implementing Verbatim's C ABI (the `SynthDriver` trait as C
   exports) and loading the engine; the synthesizer host loads only it.
   [The extensions phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md).
-- **Application identity** — the name a module binds to an outpost by:
+- **Application identity** — the name by which a module claims a program:
   the executable name, replaced by the console client's for a console
   window, the hosted application's for WWAHost, the parent's for
   WebView2. [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
@@ -45,8 +45,8 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   parses it once on arrival and refuses one that does not parse, whole.
   verbatim-model-old, "Tells, requests and batches".
 - **Built-in** — a module folder shipped with Verbatim under
-  `extensions/builtin/` (planned), loaded by the same host as an installed module
-  but never bundled, listed, installed or disabled.
+  `extensions/builtin/` (planned), with the same rules, hooks and API as an
+  installed module, but always on: never listed, installed or disabled.
   [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Call program** — a whole sequence of calls into an application with
   pure stopping rules, such as a focus's walk or a caret read, run by an
@@ -120,8 +120,8 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   navigation's start); Core sends each outpost its own, and the outpost
   keeps the live objects for exactly those and releases the rest.
   verbatim-outpost.
-- **Hook** — a function a module exports and the host calls, on the
-  thread that holds the event, under an epoch deadline.
+- **Hook** — a function in a module's code that Core calls, through the
+  extension's host, for the events, controls and keys the module registered.
   [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Indication** — one entry of the catalogue of everything Verbatim
   can report (a role, a state, a description, a spelling error, an
@@ -150,9 +150,9 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   step outcome for each step: done with its result, refused, not there,
   failed, or skipped.
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
-- **Module** — one contribution inside an extension: an app module bound
-  to applications by identity, or a synthesizer; a folder with
-  `module.toml` and a component, one instance per outpost.
+- **Module** — one contribution inside an extension, such as an application
+  module, a global module or a synthesizer; a folder with `module.toml` and,
+  where rules are not enough, a component.
   [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Normalized model** — `verbatim-model`'s API-agnostic vocabulary
   of nodes, roles, states, and events that both backends map into.
@@ -217,9 +217,9 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   Core's event queue and tried newest first.
   verbatim-core, "One definition of a
   candidate's validity".
-- **Rule** — a module's declaration of the form "match this, do that",
-  with a subject (window, event or node), a required id and a backend,
-  applied by the host as data without calling the module.
+- **Rule** — a matcher and an action with a required id, written in a
+  module's `module.toml` and applied by Core and the readers as data,
+  without calling the module.
   [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Scan mode** — Verbatim's planned document-reading mode family
   (the browse-mode analog), landing with the browse phase.

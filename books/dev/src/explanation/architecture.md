@@ -200,7 +200,9 @@ decision without a name beside its date is listed for Dickson to credit.
   without touching the speech pipeline. Decided 2026-10-04.
 - **D6, extensions are Wasm components or contained native code.** Their
   WIT-defined API is deny-by-default, with capabilities derived from a
-  component's imports, never declared; wasmtime is the runtime. Every
+  component's imports, never declared; wasmtime is the runtime. Most
+  corrections need no code: they are rules, data that Core and the readers
+  apply. Every
   extension, of every kind and native code included, runs in a contained
   host process of its own; Verbatim's built-ins are one such extension, in
   a host started with Verbatim and always running, so no Wasm runtime is in

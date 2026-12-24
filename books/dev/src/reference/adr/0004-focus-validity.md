@@ -45,6 +45,15 @@ The readers report facts and judge nothing. An outpost answers whether it skippe
 - The readers' last focus, NVDA's last queued focus, is the one fact every duplicate test, foreground refusal, menu start rule and identity check compares with. It keeps the fence of the entry that executed it, the newest key that entry arrived behind, so a candidate behind a later key has another fence. A failed try leaves it as it is, as NVDA's does; only a re-take that finds no focus empties it.
 - The read after a hung window answers again has one row: a UI Automation answer on the last focus's element is a duplicate. Any other answer goes to Core's comparison of its new read with the kept focus, which is not a candidate's validity.
 
+## Rules from extensions
+
+Not built. Extensions correct which focuses count by rules, never by code (Dickson, 2026-12-24); [the rules of extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md), "Refusing a focus", has the facts and actions named here. Once they are built:
+
+- **The definition has these rows, in this order:** a `refuse` that names only what the event carries; where the event comes from, lifted by `accept`; the read; `use-inner-window`, which puts a control inside the window in the candidate's place; every other `refuse`; the focused state, lifted by `trust-focus`; and the duplicate test, changed by `allow-repeat`.
+- **An MSAA candidate's one read also carries what the rules need.** Core first tests the rules on what the event carries. For those still possible it adds the ancestor, child, attributes, window focus, focus inside the object or current focus's states they name, each a step that runs only if an earlier step finds the role and states the rule asks for. So there is no second request and no new waiting state, and a caret key's confirming read is that same request.
+- **A UI Automation candidate still needs no read,** so a rule there names only what the event carries.
+- **`allow-repeat` widens the identity check.** For a control so marked, the same ids no longer make a duplicate, child id 0 included; the check for items does. In UI Automation it lifts the test of runtime ids.
+
 ## Options weighed
 
 - **The pump ported into Core: events judged in batches as NVDA's main thread gathers them.** Rejected and stopped. NVDA can judge a batch at once because its thread blocks while it reads; Verbatim, reading at the queue's front, needed new waiting states to stand in for that, and the batch boundaries are timing, not a rule. Each review found more sequences where the copy and NVDA disagreed. [ADR 0007](0007-the-rewrite.md), "How a feature's control flow is written", replaces this rejection.

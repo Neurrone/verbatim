@@ -64,7 +64,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
 | Every terminal's model, for the terminal's life; the focused terminal's reading state, with its tickets and dues, and the keys that reached the program with their times | the terminal monitor | its handler alone, told focus changes and a terminal's end by jobs, and each key by the reducer as it sends or passes it | jobs through `&Core` | "Core's state", monitors; "What Core may ask" |
-| An extension instance's lifecycle, lane with the ids a non-holding call's reads returned, due calls, `held` and dialog | the instance's monitor, in its `Application` or its extension's `Active` state | its handler, which judges nothing of Core's: calls due and results told by jobs; `held` from `Holding` items alone | jobs; the held view | extensions-design, "Records in Core", "Held views and generations" |
+| An extension instance's lifecycle, lane, due calls, the handles it was given and those it keeps, and dialog | the instance's monitor, in its `Application` or its extension's `Active` state | its handler, which judges nothing of Core's: calls due and results told by jobs | jobs; the outposts, told which handles are held | [the extension system](../extensions.md), "Hosts and messages" |
 | The objects a holding call's reads returned | its job | the answers of `cx.ask` | the held view | "References and held views" |
 
 ### Core's process: other reducers and threads
@@ -116,8 +116,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 |---|---|---|---|---|
 | The instance mutex, the restart breaker's history, the session-ending mark, the watched fields' last values | the guardian | the guardian | the guardian | the guardian, sections 3, 6 and 8 |
 | A dead Core's generation being waited out: its process handles, the clean wait's deadline and the 2-second bound | the guardian | the guardian | the guardian | the guardian, section 7 |
-| A host's lanes: instance store, call state | `HostRoot` | the host's reducer | the reducer; the lane's worker by arena | extensions-design, "The host's reducer" |
-| What an instance holds | the host's lane, reported whole by `Holding` | the guest | Core's `held`, written by the reports alone | extensions-design, "Held views and generations" |
+| A host's lanes: instance store, call state | `HostRoot` | the host's reducer | the reducer; the lane's worker by arena | [the extension system](../extensions.md), "Hosts and messages" |
 
 ## 2. Decisions outside Core's running job
 

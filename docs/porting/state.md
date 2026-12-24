@@ -61,12 +61,11 @@ Built: say-all (`features/say_all.rs`), the profiles (`core.settings`, [`machine
   ```rust
   enum Extension {
       Loading,
-      RulesReady { version: Version, rules: Rules },
       Active { current: Loaded, reload: Reload, breaker: Window<Failures>, origin: Origin },
       Failed { reason: LoadError },
       Disabled { by: DisabledBy },
   }
-  enum Reload { None, HaveRules(Rules), HaveCode(Code) }
+  enum Reload { None, Preparing }
   enum Origin { BuiltIn { turned_off: BTreeSet<ModuleId> }, Installed }
   enum DisabledBy { User, Breaker }
   ```
@@ -125,7 +124,7 @@ struct Application {
   enum SelectionMode { Virtual, Native }
   struct Memory { entering: Entering, last_move: LastMove }
   ```
-- The extension instance, one entry per layer, as [the extensions design](../design/extensions.md)'s section 6 gives it: `Closed | Pending { due: NonEmpty<DueCall> } | Open { .. } | Draining { .. }`, with `enum Lane { Free, Running(CallState) }`, `enum CallState { Live(Address), Cancelled }`, and the list dialog's `None | Held | Open`. A choice kept per layer is a field of the entry, never a second map.
+- The extension instance, one entry per layer, as [the extension system](../design/extensions.md), "Lifecycles", gives it: `Closed | Open { lane, due, .. }`, where `due` holds the calls waiting their turn, with `enum Lane { Free, Running(Address), Finishing }`, `Finishing` being a cancelled call that has not returned yet, and the list dialog's `None | Held | Open`. A choice kept per layer is a field of the entry, never a second map.
 
 ## Core: records outside `Application`
 
@@ -193,7 +192,6 @@ Each is kept by an owner's end, an id checked on arrival, or one in-turn transit
 - A request in flight names a live peer generation: the peer's end answers each ticket `ReaderEnded`. It stays because a request has two owners, the asker and the peer.
 - Every id a record names belongs to its peer's current generation; an ask naming an ended one is answered "not there". It stays because records outlive the peer generations whose ids they name.
 - A running outpost request's slot and generation are the slot's `Busy` generation, by the completion's stamp. It stays because a worker's completion crosses threads.
-- A `Pending` extension instance exists only while its extension is `RulesReady`. It stays because the extension and the application are different owners.
 
 ## Not yet shaped
 

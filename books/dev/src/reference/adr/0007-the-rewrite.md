@@ -178,12 +178,13 @@ Goals served: one way per pattern, extensions, size (a read adds no message), an
 
 ## What lives in Core and what in extensions
 
-These rulings stand ([the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md), "The line between Core and extensions"):
+These rulings stand ([the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md), "Goals, and where the line lies"):
 
 - Anything an NVDA add-on could implement through Verbatim's extension API is an extension.
 - A correction for one application, or for a UI framework's bug (.NET, WPF and the like), is an extension and not hard-coded in Core, wherever NVDA keeps it (Dickson, 2026-12-24). Reading a kind of control through Windows calls, such as Scintilla, may stay in Verbatim. The question to ask: if the application or framework were fixed, would this code go?
 - Built-in extensions are always on, as NVDA's own application modules are with `--disable-addons`; turning extensions off means the installed ones (Dickson, 2026-12-24).
 - An extension refuses a focus by a rule that Core judges before the commit, not by code (Dickson, 2026-12-24). Code there would hold that focus, and the speech of the next key, for a call to another process.
+- The exception is a built-in rule that names only what the event itself carries: the listener may judge it as the event is heard, before any call into the application (Dickson, 2026-12-24). A program such as Excel, which some events can freeze when it is asked about them, is then never asked. An installed extension's refusals are all judged in Core, so Core sees and can report every one.
 - What add-ons build on stays in Core.
 - Anything on the hot path stays in Core.
 
@@ -339,17 +340,17 @@ The goals pull against each other in three places:
 
 - Readable feature code against compiler guarantees. Async functions read like NVDA, but a paused job is not data. A dump is therefore an input log and a replay, not a saved state. Queue first keeps every record but a monitor still across a wait on a reader, but a value read from a monitor, or before "run what's pending", and carried across the wait is caught only by the world-change check that Core's rig and scenario replay run, where a test or a recording changes the value across the wait. Explicit state machines would close both gaps, at the readability cost recorded above.
 - A full run recording against speed. Capturing everything Verbatim's replay needs, in every live run, costs time on the event path that has not been measured.
-- A small Core against crossings on the hot path. Every built-in extension's hook is a crossing to a host and back, and each read it makes is two more. The hot-path ruling keeps such crossings off the hot path. No Wasm call has been measured yet, so how much of NVDA can move to extensions within the budget is still an estimate.
+- A small Core against crossings on the hot path. Every built-in extension's hook is a crossing to a host and back, and each read it makes is two more. The hot-path ruling keeps such crossings off the hot path. [The crossing is a small part of the 10 ms budget](https://github.com/Neurrone/verbatim/blob/main/experiments/what-calling-an-extension-costs/readme.md); what a hook's read costs in the program being read is not measured, and is most of what a hook takes.
 
 These goals rest on measurements not yet made:
 
 - Size: the two-times target, until the prototype's slice is built and counted.
-- Performance: the cost of a full run recording in live runs, the cost of a call into an extension, and the build time of the feature-folder layout.
+- Performance: the cost of a full run recording in live runs, what a read by an extension costs in the program being read, and the build time of the feature-folder layout.
 - Least verification: whether recordings and their replay catch what the end-to-end suite catches today, and whether every scenario can run on every push within CI's time.
 
 ## Limits
 
-- The prototype's slice is [the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md)'s. Still open: when the rewrite is ready for daily use; the outcome-rule form (general predicates tied to rulings, per-step entries only for one-off cases), open by Dickson's choice (2026-11-28) and revisited with worked examples; vision provider modules and speech observers; and, at the extensions phase's design, the wait by which a holding call's entry takes its `Wants` items, and call-scoped guest handles.
+- The prototype's slice is [the skeleton phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/skeleton.md)'s. Still open: when the rewrite is ready for daily use; the outcome-rule form (general predicates tied to rulings, per-step entries only for one-off cases), open by Dickson's choice (2026-11-28) and revisited with worked examples; vision provider modules and speech observers; and, at the extensions phase's design, the wait by which a holding call's entry takes its `Wants` items, and call-scoped guest handles. What is recommended for both, and what waits for Dickson, is in [the extension host phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/extension-host.md), "Waiting for Dickson".
 - A focus that arrives during the reads after the caret has moved ends them, where NVDA says the line first, since it checks for a pending focus only before those reads (`NVDAObjects/behaviors.py` 254 to 257).
 - A job can lose an object it has just read, and say nothing, if a newer request for another window of that program gets stuck before the job's next question.
 - What happens between a listener's end and the next one's registration is not heard, such as an alert; of it, only the programs that closed are told. A listener whose registration takes longer than a due time (`HANDLING_DEADLINE`) is run again, and could be so repeatedly; with the program in front stalled, registering took about 6 seconds ([the experiment](https://github.com/Neurrone/verbatim/blob/main/experiments/the-listeners-registration-waits-on-the-foreground-application/readme.md)).
