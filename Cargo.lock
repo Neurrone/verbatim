@@ -2730,6 +2730,7 @@ dependencies = [
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
+ "verbatim-speech",
  "verbatim-text",
  "verbatim-uia",
  "verbatim-windows-calls",

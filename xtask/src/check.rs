@@ -512,10 +512,10 @@ mod tests {
     /// doctests; a change that reaches no package runs no step.
     #[test]
     fn the_fault_crates_are_linted_in_one_command_and_their_tests_left_to_ci() {
-        let steps = steps_for(&["verbatim-gui", "verbatim-uia", "xtask"], false);
+        let steps = steps_for(&["mockapp", "verbatim-gui", "verbatim-uia", "xtask"], false);
         assert_eq!(
             lines(&steps)[2],
-            "fault clippy: clippy -p verbatim-uia -p verbatim-gui -p verbatim-test-features --features faults --all-targets -- -D warnings"
+            "fault clippy: clippy -p verbatim-uia -p mockapp -p verbatim-test-features --features faults --all-targets -- -D warnings"
         );
         assert_eq!(named(&steps, "fault clippy").len(), 1);
         assert_eq!(named(&steps, "fault tests").len(), 0);

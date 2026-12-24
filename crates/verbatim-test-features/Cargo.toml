@@ -17,6 +17,7 @@ verbatim-process = { workspace = true, features = ["test-support"] }
 verbatim-protocol = { workspace = true, features = ["fixtures"] }
 verbatim-reader-rules-rewrite = { workspace = true, features = ["replay", "rig"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }
+verbatim-speech = { workspace = true, features = ["test-support"] }
 verbatim-text = { workspace = true, features = ["serde"] }
 verbatim-uia = { workspace = true, features = ["test-support"] }
 verbatim-windows-calls = { workspace = true, features = ["test-support"] }
