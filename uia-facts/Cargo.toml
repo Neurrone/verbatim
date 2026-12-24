@@ -161,7 +161,10 @@ map_err_ignore = "deny"
 # compile error at each match rather than a silent catch-all arm.
 wildcard_enum_match_arm = "deny"
 
-# Copied from the main root's [profile.dev]; its per-package overrides name
-# crates outside this workspace's graph.
+# Copied from the main root's [profile.dev] and its build-override; its
+# per-package overrides name crates outside this workspace's graph.
 [profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.build-override]
 debug = "line-tables-only"
