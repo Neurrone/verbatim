@@ -129,6 +129,30 @@ fn every_mistake_is_reported() {
     assert_eq!(found, wanted);
 }
 
+/// The two refusals that no file has alone, each after the other mistake that
+/// brings it.
+#[test]
+fn a_mistake_that_comes_with_another_is_reported_too() {
+    let head = "applications = [\"notepad\"]";
+    let part = rule("control-id = 1", "read-class-as = { after = \":\" }");
+    assert_eq!(
+        refusals(&part, Origin::BuiltIn),
+        [
+            "match.control-id: is not allowed: a rule taking a part of the class names only \
+             `raw-window-class`",
+            "match: must name `raw-window-class`, whose part it takes",
+        ]
+    );
+    let of_event = file(head, "java", "property = \"name\"", "clear = \"name\"");
+    assert_eq!(
+        refusals(&of_event, Origin::BuiltIn),
+        [
+            "backend: \"java\" is not \"uia\" or \"msaa\"",
+            "match.property: cannot stand here",
+        ]
+    );
+}
+
 #[test]
 fn a_refusal_names_its_rule_and_in_the_developer_folder_a_newer_verbatim() {
     let unknown = rule("role = \"butto\"", "clear = \"name\"");

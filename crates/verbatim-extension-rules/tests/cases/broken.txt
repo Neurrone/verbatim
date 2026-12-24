@@ -785,3 +785,55 @@ line 1, column 21 is not valid TOML: the `\` before it must be written `\\`
 # a role Windows names otherwise
 both | role = "edit"
 match.role: "edit" is not one of the names for `role`; did you mean "editable-text"?
+
+# a relative in the focus, in a rule that says no control
+both | current-focus = { parent = { role = "pane" } }
+match.current-focus.parent: cannot stand in `current-focus`, which holds no relative
+
+# a missing relative in the focus, in such a rule
+both | current-focus = { missing = "parent" }
+match.current-focus.missing: cannot stand in `current-focus`, which holds no relative
+
+# a part of a class with no mark
+both | raw-window-class = "a" | read-class-as = {}
+action.read-class-as: needs `after`, `before` or both
+
+# set with no property
+both | role = "pane" | set = "x"
+action.set: names what it changes, as in `set.name = ...`
+
+# transform with an empty table
+both | role = "pane" | transform = {}
+action.transform: names what it changes, as in `transform.name = ...`
+
+# an action's empty list
+both | role = "pane" | add-states = []
+action.add-states: is an empty list
+
+# a behaviour both added and removed
+both | role = "pane" | add-behaviours = "dialog" ; remove-behaviours = "dialog"
+action.remove-behaviours: changes the behaviour `dialog`, which `add-behaviours` already changes
+
+# no attribute
+msaa | attributes = {}
+match.attributes: must be a table of attribute names, each with a test of its text
+
+# a fact with no test
+both | name = {}
+match.name: holds no test
+
+# nothing missing
+both | role = "pane" ; missing = {}
+match.missing: takes one name, { any-of = [...] } or { all-of = [...] }
+
+# missing in a way there is not
+both | role = "pane" ; missing = { not = "description" }
+match.missing.not: takes one name, { any-of = [...] } or { all-of = [...] }
+
+# missing with a number
+both | role = "pane" ; missing = 1
+match.missing: 1 is not the name of a fact or a relative
+
+# several missing, not in a list
+both | role = "pane" ; missing = { any-of = "description" }
+match.missing.any-of: must be a list

@@ -371,13 +371,14 @@ impl MatchParser<'_> {
             Ok(Subject::ReadWith | Subject::ReadClassAs { .. })
         );
         let is_of_event = Fact::named(key) == Some(Fact::FocusInside) && around.inside.is_some();
-        if is_on_window || is_of_event {
+        let relatives = relatives(key, value);
+        let is_in_focus = around.inside == Some("current-focus") && !relatives.is_empty();
+        if is_on_window || is_of_event || is_in_focus {
             return false; // Refused for another reason.
         }
         // With no moments, the kind was refused, and may have been a focus.
         let is_focus = self.subject != Ok(Subject::Control)
             && self.moments.iter().all(|moment| moment.is_of_focus());
-        let relatives = relatives(key, value);
         let is_few = !relatives.is_empty()
             && relatives
                 .iter()
