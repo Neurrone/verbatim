@@ -599,9 +599,7 @@ mod tests {
     /// follow's tell.
     #[test]
     fn each_tell_is_of_its_own_kind_and_program() {
-        use super::super::fixtures::{
-            RUN, followed, sent, tell, uia_event, win_event, window_of_class,
-        };
+        use super::super::fixtures::{RUN, followed, sent, tell, window_of_class};
         let run = ProcessKey::Run(RUN);
         for kind in EVENT_KINDS.iter().copied() {
             if kind == EventKind::TerminalChanged {
@@ -609,9 +607,9 @@ mod tests {
             }
             let told = tell(kind, 3);
             assert_eq!(told.kind(), kind);
-            let program = win_event(kind).is_none().then_some(run);
+            let program = WinEvent::example(kind).is_none().then_some(run);
             assert_eq!(told.program(), program, "{kind:?}");
-            if let Some(event) = uia_event(kind) {
+            if let Some(event) = UiaEvent::example(kind) {
                 let followed = followed(event, 3);
                 assert_eq!((followed.kind(), followed.program()), (kind, run));
             }

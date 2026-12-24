@@ -9,7 +9,7 @@ use verbatim_model::objects::MsaaIds;
 use verbatim_model::{Origin, TraceId, WindowHandle};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::{EventThread, Time, WinEventTell, fixtures};
+use verbatim_protocol::peer::{EventThread, Time, WinEvent, WinEventTell, fixtures};
 
 use super::{Heard, Limiter, MAX_FOCUS_ITEMS, MAX_PER_THREAD};
 
@@ -32,7 +32,7 @@ fn heard_on(
         object,
         child,
     };
-    let event = fixtures::win_event(kind).expect("a hook hears it");
+    let event = WinEvent::example(kind).expect("a hook hears it");
     let tell = WinEventTell {
         thread,
         ..fixtures::win(event, ids)

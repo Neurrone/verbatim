@@ -20,9 +20,7 @@ use verbatim_protocol::peer::batch::{
     Subject, Vitals,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
-use verbatim_protocol::peer::fixtures::{
-    RUN, ended, outpost, program, request, uia, uia_event, window,
-};
+use verbatim_protocol::peer::fixtures::{RUN, ended, outpost, program, request, uia, window};
 use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
@@ -30,7 +28,7 @@ use verbatim_protocol::peer::{
     HeldView, HungTell, Id, Keeper, NodeRef, NonEmpty, Outcome as Ending, OutpostAsk,
     OutpostResult, Position, ProcessKey, PropertyReads, ReaderNodeRef, ReaderOutpostTell,
     ReaderRef, ReaderTerminalTell, ReaderTold, ReaderUiaTell, Spent, Time, ToAssignedOutpost,
-    ToUnassignedOutpost, UiaNode, Worked, WorkerId,
+    ToUnassignedOutpost, UiaEvent, UiaNode, Worked, WorkerId,
 };
 
 use verbatim_model::{Pid, TextUnit};
@@ -230,19 +228,19 @@ pub const fn gave(worker: u64, job: Given) -> Did<FromOutpost> {
     Did::Gave(worker, job)
 }
 
-/// What an event of `kind` says, as [`uia_event`] makes it; a terminal's
+/// What an event of `kind` says, as [`UiaEvent::example`] makes it; a terminal's
 /// change.
 fn said(kind: EventKind) -> Said {
     if kind == EventKind::TerminalChanged {
         Said::Terminal
     } else {
-        Said::Uia(uia_event(kind).expect("a follow hears it"))
+        Said::Uia(UiaEvent::example(kind).expect("a follow hears it"))
     }
 }
 
 /// The event of follow `follow`, `kind`, heard at `at`, naming `element`.
 pub fn told(follow: u64, kind: EventKind, at: u64, element: ReaderTold) -> Did<FromOutpost> {
-    let event = uia_event(kind).expect("a follow hears it");
+    let event = UiaEvent::example(kind).expect("a follow hears it");
     let tell = ReaderUiaTell {
         at: Time(at),
         element,

@@ -88,7 +88,7 @@ const FRONT: MsaaIds = MsaaIds {
 
 /// The listener's tell of the MSAA event of `kind` on `ids`.
 pub(super) fn win(kind: EventKind, ids: MsaaIds) -> ListenerTell {
-    let event = fixtures::win_event(kind).expect("a hook hears it");
+    let event = WinEvent::example(kind).expect("a hook hears it");
     ListenerTell::WinEvent(fixtures::win(event, ids))
 }
 

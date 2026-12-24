@@ -6,6 +6,8 @@ use verbatim_model::{NotificationKind, NotificationProcessing, Percent};
 
 use super::PropertyChange;
 use crate::peer::CachedId;
+#[cfg(any(test, feature = "fixtures"))]
+use crate::peer::fixtures::Example;
 
 // Every UI Automation kind whose element can be outside the focus ancestry
 // caches its role and whether it has a text pattern, from NVDA's base cache
@@ -200,6 +202,38 @@ macro_rules! event_kinds {
             pub const fn kind(&self) -> EventKind {
                 match self {
                     $( Self::$uvar { .. } => EventKind::$ukind, )*
+                }
+            }
+        }
+
+        #[cfg(any(test, feature = "fixtures"))]
+        impl WinEvent {
+            /// One of `kind`, its fields the examples of their types; `None`
+            /// for a kind that is no `WinEvent`'s.
+            #[must_use]
+            pub fn example(kind: EventKind) -> Option<Self> {
+                match kind {
+                    $( EventKind::$wkind => Some(Self::$wvar $({ $(
+                        $wfield: Example::example()
+                    ),* })?), )*
+                    $( EventKind::$ukind => None, )*
+                    $( EventKind::$okind => None, )*
+                }
+            }
+        }
+
+        #[cfg(any(test, feature = "fixtures"))]
+        impl UiaEvent {
+            /// One of `kind`, its fields the examples of their types; `None`
+            /// for a focus and a kind that is no UI Automation event's.
+            #[must_use]
+            pub fn example(kind: EventKind) -> Option<Self> {
+                match kind {
+                    $( EventKind::$ukind => Some(Self::$uvar $({ $(
+                        $ufield: Example::example()
+                    ),* })? $((<$utuple>::example()))?), )*
+                    $( EventKind::$wkind => None, )*
+                    $( EventKind::$okind => None, )*
                 }
             }
         }

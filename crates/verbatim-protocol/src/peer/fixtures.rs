@@ -386,57 +386,61 @@ pub fn client(handle: u64) -> MsaaIds {
     }
 }
 
-/// The `WinEvent` of `kind`, a desktop switch to the user's desktop;
-/// `None` for a kind no hook hears.
-#[must_use]
-pub const fn win_event(kind: EventKind) -> Option<WinEvent> {
-    Some(match kind {
-        EventKind::MsaaFocus => WinEvent::Focus,
-        EventKind::Foreground => WinEvent::Foreground,
-        EventKind::MenuStart => WinEvent::MenuStart,
-        EventKind::MenuEnd => WinEvent::MenuEnd,
-        EventKind::PopupStart => WinEvent::PopupStart,
-        EventKind::PopupEnd => WinEvent::PopupEnd,
-        EventKind::SwitchEnd => WinEvent::SwitchEnd,
-        EventKind::ScrollingStart => WinEvent::ScrollingStart,
-        EventKind::DesktopSwitch => WinEvent::DesktopSwitch {
-            input_desktop_open: true,
-        },
-        EventKind::Alert => WinEvent::Alert,
-        EventKind::NameChange => WinEvent::NameChange,
-        EventKind::ValueChange => WinEvent::ValueChange,
-        EventKind::StateChange => WinEvent::StateChange,
-        EventKind::DescriptionChange => WinEvent::DescriptionChange,
-        EventKind::Selection => WinEvent::Selection,
-        EventKind::SelectionAdd => WinEvent::SelectionAdd,
-        EventKind::SelectionRemove => WinEvent::SelectionRemove,
-        EventKind::SelectionWithin => WinEvent::SelectionWithin,
-        EventKind::Show => WinEvent::Show,
-        EventKind::Hide => WinEvent::Hide,
-        EventKind::Destroy => WinEvent::Destroy,
-        EventKind::SystemCaret => WinEvent::SystemCaret,
-        EventKind::LiveRegionChange => WinEvent::LiveRegionChange,
-        EventKind::Ia2CaretMoved => WinEvent::Ia2CaretMoved,
-        EventKind::Ia2DocumentLoadComplete => WinEvent::Ia2DocumentLoadComplete,
-        EventKind::Ia2AttributeChanged => WinEvent::Ia2AttributeChanged,
-        EventKind::Ia2PageChanged => WinEvent::Ia2PageChanged,
-        EventKind::ConsoleCaret => WinEvent::ConsoleCaret,
-        EventKind::ConsoleUpdateRegion => WinEvent::ConsoleUpdateRegion,
-        EventKind::ConsoleUpdateSimple => WinEvent::ConsoleUpdateSimple,
-        EventKind::ConsoleUpdateScroll => WinEvent::ConsoleUpdateScroll,
-        EventKind::ConsoleLayout => WinEvent::ConsoleLayout,
-        EventKind::UiaFocus
-        | EventKind::UiaMenuOpened
-        | EventKind::UiaElementSelected
-        | EventKind::UiaWindowOpened
-        | EventKind::UiaNotification
-        | EventKind::UiaProgress
-        | EventKind::UiaPropertyChanged
-        | EventKind::UiaTextChanged
-        | EventKind::UiaTextSelectionChanged
-        | EventKind::HungWindow
-        | EventKind::TerminalChanged => return None,
-    })
+/// A value a test's event carries where the test names none, by which
+/// `event_kinds!` writes an example of each kind.
+pub trait Example {
+    /// The value.
+    fn example() -> Self;
+}
+
+impl Example for bool {
+    /// A desktop switch to the user's desktop.
+    fn example() -> Self {
+        true
+    }
+}
+
+impl Example for String {
+    /// Empty.
+    fn example() -> Self {
+        Self::new()
+    }
+}
+
+impl Example for verbatim_model::NotificationKind {
+    fn example() -> Self {
+        Self::Other
+    }
+}
+
+impl Example for verbatim_model::NotificationProcessing {
+    fn example() -> Self {
+        Self::All
+    }
+}
+
+impl Example for verbatim_model::Percent {
+    /// 0.
+    #[expect(clippy::expect_used, reason = "0 is a percentage")]
+    fn example() -> Self {
+        Self::try_from(0).expect("0 is a percentage")
+    }
+}
+
+impl<T> Example for Option<T> {
+    /// None.
+    fn example() -> Self {
+        None
+    }
+}
+
+impl Example for super::PropertyChange {
+    /// A name changed to none.
+    #[expect(clippy::expect_used, reason = "a name's value may be none")]
+    fn example() -> Self {
+        let name = super::UiaProperty::of(PropertyId::Name).expect("UI Automation tells it");
+        Self::new(name, Ok(None)).expect("of its kind")
+    }
 }
 
 /// A UI Automation change of `property` to `value`.
@@ -457,74 +461,9 @@ pub fn changed(
     UiaEvent::PropertyChanged(super::PropertyChange::new(property, value).expect("of its kind"))
 }
 
-/// The UI Automation event of `kind`: an empty notification, a progress of
-/// 0 and a name changed to none; `None` for a focus and a kind no UI
-/// Automation event is.
-///
-/// # Panics
-///
-/// Never: 0 is a percentage.
-#[must_use]
-#[expect(clippy::expect_used, reason = "0 is a percentage")]
-pub fn uia_event(kind: EventKind) -> Option<UiaEvent> {
-    Some(match kind {
-        EventKind::UiaMenuOpened => UiaEvent::MenuOpened,
-        EventKind::UiaElementSelected => UiaEvent::ElementSelected,
-        EventKind::UiaWindowOpened => UiaEvent::WindowOpened,
-        EventKind::UiaNotification => UiaEvent::Notification {
-            text: String::new(),
-            kind: verbatim_model::NotificationKind::Other,
-            processing: verbatim_model::NotificationProcessing::All,
-            activity: String::new(),
-        },
-        EventKind::UiaProgress => UiaEvent::Progress {
-            percent: verbatim_model::Percent::try_from(0).expect("0 is a percentage"),
-            place: None,
-        },
-        EventKind::UiaPropertyChanged => changed(PropertyId::Name, Ok(None)),
-        EventKind::UiaTextChanged => UiaEvent::TextChanged,
-        EventKind::UiaTextSelectionChanged => UiaEvent::TextSelectionChanged,
-        EventKind::MsaaFocus
-        | EventKind::Foreground
-        | EventKind::MenuStart
-        | EventKind::MenuEnd
-        | EventKind::PopupStart
-        | EventKind::PopupEnd
-        | EventKind::SwitchEnd
-        | EventKind::ScrollingStart
-        | EventKind::DesktopSwitch
-        | EventKind::Alert
-        | EventKind::NameChange
-        | EventKind::ValueChange
-        | EventKind::StateChange
-        | EventKind::DescriptionChange
-        | EventKind::Selection
-        | EventKind::SelectionAdd
-        | EventKind::SelectionRemove
-        | EventKind::SelectionWithin
-        | EventKind::Show
-        | EventKind::Hide
-        | EventKind::Destroy
-        | EventKind::SystemCaret
-        | EventKind::LiveRegionChange
-        | EventKind::Ia2CaretMoved
-        | EventKind::Ia2DocumentLoadComplete
-        | EventKind::Ia2AttributeChanged
-        | EventKind::Ia2PageChanged
-        | EventKind::ConsoleCaret
-        | EventKind::ConsoleUpdateRegion
-        | EventKind::ConsoleUpdateSimple
-        | EventKind::ConsoleUpdateScroll
-        | EventKind::ConsoleLayout
-        | EventKind::UiaFocus
-        | EventKind::HungWindow
-        | EventKind::TerminalChanged => return None,
-    })
-}
-
 /// The listener's tell of an event of `kind`: a `WinEvent` on window 1's
-/// client object, as [`win_event`] makes it; a UI Automation event on the
-/// element kept as token `token`, as [`uia_event`] makes it; a hung window
+/// client object, as [`WinEvent::example`] makes it; a UI Automation event on
+/// the element kept as token `token`, as [`UiaEvent::example`] makes it; a hung window
 /// 1.
 ///
 /// # Panics
@@ -533,7 +472,7 @@ pub fn uia_event(kind: EventKind) -> Option<UiaEvent> {
 #[must_use]
 #[expect(clippy::panic, reason = "a test names a kind the listener tells")]
 pub fn tell(kind: EventKind, token: u64) -> ListenerTell {
-    match (win_event(kind), uia_event(kind)) {
+    match (WinEvent::example(kind), UiaEvent::example(kind)) {
         (Some(event), _) => ListenerTell::WinEvent(win(event, client(1))),
         (None, Some(event)) => ListenerTell::Uia {
             tell: uia(event, token),

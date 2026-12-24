@@ -12,6 +12,8 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::window::{Topmost, WindowFacts};
 use verbatim_window_classes::SHOW_CLASSES;
 
+use super::kinds::{Facts, NameFrom};
+
 /// The parent class of a toast's window (517).
 const TOAST_PARENT: &str = "ToastChildWindowClass";
 
@@ -104,57 +106,14 @@ impl Named {
     /// The name an event of `kind`, telling a change of `property` when it
     /// is a property's change, goes by.
     pub(crate) fn of(kind: EventKind, property: Option<PropertyId>) -> Self {
-        match kind {
-            // NVDA names a UI Automation menu's opening `gainFocus`
-            // (`UIAHandler/__init__.py` 261).
-            EventKind::MsaaFocus
-            | EventKind::Foreground
-            | EventKind::UiaFocus
-            | EventKind::UiaMenuOpened => Self::GainFocus,
-            // A UI Automation progress bar's range value change (227 to 239).
-            EventKind::ValueChange | EventKind::UiaProgress => Self::ValueChange,
-            EventKind::UiaPropertyChanged => match property {
+        match Facts::of(kind).name {
+            NameFrom::Name(named) => named,
+            // By `UIAPropertyIdsToNVDAEventNames` (`UIAHandler/__init__.py`
+            // 227 to 239).
+            NameFrom::Property => match property {
                 Some(PropertyId::Value | PropertyId::RangeValue) => Self::ValueChange,
                 Some(_) | None => Self::Other,
             },
-            EventKind::Hide => Self::Hide,
-            EventKind::Show => Self::Show,
-            EventKind::Alert => Self::Alert,
-            EventKind::MenuEnd | EventKind::PopupEnd => Self::MenuEnd,
-            EventKind::SwitchEnd => Self::SwitchEnd,
-            EventKind::DesktopSwitch => Self::DesktopSwitch,
-            EventKind::UiaElementSelected => Self::ElementSelected,
-            // No call in `HandleNotificationEvent` (1063); a destroy is
-            // handled before any test (`internalWinEventHandler.py` 101 to
-            // 103); the console's and Verbatim's own kinds are NVDA's none.
-            EventKind::UiaNotification
-            | EventKind::Destroy
-            | EventKind::ConsoleCaret
-            | EventKind::ConsoleUpdateRegion
-            | EventKind::ConsoleUpdateSimple
-            | EventKind::ConsoleUpdateScroll
-            | EventKind::ConsoleLayout
-            | EventKind::TerminalChanged
-            | EventKind::HungWindow => Self::Untested,
-            EventKind::MenuStart
-            | EventKind::PopupStart
-            | EventKind::NameChange
-            | EventKind::StateChange
-            | EventKind::DescriptionChange
-            | EventKind::Selection
-            | EventKind::SelectionAdd
-            | EventKind::SelectionRemove
-            | EventKind::SelectionWithin
-            | EventKind::SystemCaret
-            | EventKind::ScrollingStart
-            | EventKind::LiveRegionChange
-            | EventKind::Ia2CaretMoved
-            | EventKind::Ia2DocumentLoadComplete
-            | EventKind::Ia2AttributeChanged
-            | EventKind::Ia2PageChanged
-            | EventKind::UiaWindowOpened
-            | EventKind::UiaTextChanged
-            | EventKind::UiaTextSelectionChanged => Self::Other,
         }
     }
 }

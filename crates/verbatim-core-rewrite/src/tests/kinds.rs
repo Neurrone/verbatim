@@ -4,6 +4,7 @@ use crate::Drain;
 use crate::commands::Pressed;
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::tell::{EVENT_KINDS, Teller as Told};
 use verbatim_protocol::peer::{PeerGeneration, ReaderUiaTell, fixtures, step};
 
 use super::APP;
@@ -14,7 +15,7 @@ use super::rig::Did;
 use super::rig::Rig;
 use crate::machinery::kinds::{Kind, Teller};
 use crate::probe::Job;
-use crate::{Clipboard, Cx, Decision, GaveUp, Input, Peer};
+use crate::{Clipboard, Cx, Decision, GaveUp, Input, Peer, Wake};
 
 /// One of each kind, the events those `teller` told.
 fn kinds(teller: Teller) -> [Kind; 4] {
@@ -226,4 +227,36 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
     let foreground = fixtures::foreground(1).merge_key();
     let foreground = Kind::of_event(watch, EventKind::Foreground, foreground);
     assert!(!foreground.replaces(&foreground.clone()));
+}
+
+/// Only a focus asks for a pump at once, of the listener's events
+/// (`internalWinEventHandler.py` 193, `eventHandler.py` 66); a destroy and a
+/// console's events ask for none, as neither is taken.
+#[test]
+fn only_a_focus_asks_at_once_and_an_event_not_taken_asks_for_no_pump() {
+    let (mut at_once, mut never) = (Vec::new(), Vec::new());
+    for kind in EVENT_KINDS.iter().copied() {
+        if kind.entry().teller == Told::OutpostTerminal {
+            continue;
+        }
+        let mut rig = Rig::listening_with(&[APP]);
+        let quiet = rig.reducer.next_due().map(Wake::at);
+        let asked = rig.tell(kind, 1) != [""; 0];
+        let _ = rig.decided();
+        if asked {
+            at_once.push(kind);
+        } else if rig.reducer.next_due().map(Wake::at) == quiet {
+            never.push(kind);
+        }
+    }
+    assert_eq!(at_once, [EventKind::MsaaFocus, EventKind::UiaFocus]);
+    let untaken = [
+        EventKind::Destroy,
+        EventKind::ConsoleCaret,
+        EventKind::ConsoleUpdateRegion,
+        EventKind::ConsoleUpdateSimple,
+        EventKind::ConsoleUpdateScroll,
+        EventKind::ConsoleLayout,
+    ];
+    assert_eq!(never, untaken);
 }

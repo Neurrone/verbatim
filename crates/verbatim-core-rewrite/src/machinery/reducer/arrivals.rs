@@ -5,6 +5,7 @@ use verbatim_model::synth::{RunningSynth, SynthId};
 use verbatim_model::{Phrase, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause, Check};
 use verbatim_protocol::peer::batch::{MOST_ABANDONED, Malformed};
+use verbatim_protocol::peer::tell::Teller as HeardBy;
 use verbatim_protocol::peer::{
     Answer, EventKind, FromListener, FromOutpost, IntoCore, ListenerTell, PeerGeneration,
     ProcessKey, ProcessRun, ReaderOutpostTell, RequestNumber, ToListener, WinEvent, WinEventTell,
@@ -23,7 +24,7 @@ use crate::machinery::event::{Event, EventObject};
 use crate::machinery::events::{self as lists};
 use crate::machinery::focus;
 use crate::machinery::keys::HeldKey;
-use crate::machinery::kinds::{Kind, Teller};
+use crate::machinery::kinds::{Facts, Kind, Teller};
 use crate::machinery::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
 use crate::machinery::message;
 use crate::machinery::pump::{PUMP_MAX_DELAY, Urgency};
@@ -376,51 +377,21 @@ impl Shared {
         let check = Check::Unchecked;
         let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
         let trace = cause.trace();
-        let asks = match tell.event {
-            WinEvent::DesktopSwitch {
-                input_desktop_open: false,
-            } => {
-                // The keys held were not for the desktop in front.
-                self.core.keys.switched_away();
-                Urgency::Delayed
-            }
-            WinEvent::Destroy => return self.log_of(trace, Decision::Refused(Refusal::Destroy)),
-            WinEvent::ConsoleCaret
-            | WinEvent::ConsoleUpdateRegion
-            | WinEvent::ConsoleUpdateSimple
-            | WinEvent::ConsoleUpdateScroll
-            | WinEvent::ConsoleLayout => {
-                return self.log_of(trace, Decision::Malformed(from, Some(Malformed::Kind)));
-            }
-            // NVDA's callback asks at once only for a focus
-            // (`internalWinEventHandler.py` 193).
-            WinEvent::Focus => Urgency::Now,
-            WinEvent::Foreground
-            | WinEvent::MenuStart
-            | WinEvent::MenuEnd
-            | WinEvent::PopupStart
-            | WinEvent::PopupEnd
-            | WinEvent::SwitchEnd
-            | WinEvent::ScrollingStart
-            | WinEvent::DesktopSwitch { .. }
-            | WinEvent::Alert
-            | WinEvent::NameChange
-            | WinEvent::ValueChange
-            | WinEvent::StateChange
-            | WinEvent::DescriptionChange
-            | WinEvent::Selection
-            | WinEvent::SelectionAdd
-            | WinEvent::SelectionRemove
-            | WinEvent::SelectionWithin
-            | WinEvent::Show
-            | WinEvent::Hide
-            | WinEvent::SystemCaret
-            | WinEvent::LiveRegionChange
-            | WinEvent::Ia2CaretMoved
-            | WinEvent::Ia2DocumentLoadComplete
-            | WinEvent::Ia2AttributeChanged
-            | WinEvent::Ia2PageChanged => Urgency::Delayed,
-        };
+        let kind = tell.event.kind();
+        if kind.entry().teller != HeardBy::ListenerHook {
+            return self.log_of(trace, Decision::Malformed(from, Some(Malformed::Kind)));
+        }
+        if kind == EventKind::Destroy {
+            return self.log_of(trace, Decision::Refused(Refusal::Destroy));
+        }
+        if let WinEvent::DesktopSwitch {
+            input_desktop_open: false,
+        } = tell.event
+        {
+            // The keys held were not for the desktop in front.
+            self.core.keys.switched_away();
+        }
+        let asks = Facts::of(kind).urgency;
         let runs = self.jobs.round_runs(&self.core.queue);
         let core = &mut self.core;
         let at = after(core.now, PUMP_MAX_DELAY);
@@ -461,7 +432,8 @@ impl Shared {
         let asks = match kind {
             Kind::Command | Kind::Focus => Urgency::Now,
             Kind::Other if job.is_bookkeeping() => Urgency::Now,
-            Kind::Event(..) | Kind::Other => Urgency::Delayed,
+            Kind::Event(_, event, _) => Facts::of(event).urgency,
+            Kind::Other => Urgency::Delayed,
         };
         self.arrive_asking(asks, kind, job, (key, of), cause);
     }

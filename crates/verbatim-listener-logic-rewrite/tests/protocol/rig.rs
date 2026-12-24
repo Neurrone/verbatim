@@ -8,11 +8,11 @@ use verbatim_listener_logic_rewrite::{Input, Listener, StartFailed};
 use verbatim_model::objects::{ElementKey, MsaaIds, Probe};
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::batch::{Batch, ListenerBatch, Op};
-use verbatim_protocol::peer::fixtures::{self, request, text};
+use verbatim_protocol::peer::fixtures::{request, text};
 use verbatim_protocol::peer::{
     Addressed, AppName, Ask, Cached, Cancel, CancelReason, EventKind, EventThread, FromListener,
     Handled, HeldView, HungTell, Id, ListenerAsk, ListenerTell, Position, ProcessKey, ProcessRun,
-    Program, Time, ToListener, WinEvent, WinEventTell, WorkerId,
+    Program, Time, ToListener, UiaEvent, WinEvent, WinEventTell, WorkerId,
 };
 use verbatim_reader_rules_rewrite::event::{About, CheckedEvent, EventCheck, Heard, Object, Said};
 use verbatim_reader_rules_rewrite::platform::Call;
@@ -214,7 +214,7 @@ impl Listening {
         let said = if kind == EventKind::UiaFocus {
             Said::Focus
         } else {
-            Said::Uia(fixtures::uia_event(kind).expect("a UI Automation event's kind"))
+            Said::Uia(UiaEvent::example(kind).expect("a UI Automation event's kind"))
         };
         About {
             trace: verbatim_protocol::peer::fixtures::TRACE,
