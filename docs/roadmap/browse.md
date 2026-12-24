@@ -20,7 +20,7 @@ Waiting for Dickson: each new batch step for live regions and document reads.
 - [ ] Document attributes whose names are not valid XML are dropped.
 - [ ] Interaction before a very large page has fully rendered: commands answer while it loads.
 - [ ] Scan mode over an ordinary application: the same document projection over a window that is not a web document (Verbatim's own).
-- [ ] A fixed corpus of pages measured against NVDA for speed and speech, at parity or consciously accepted near it.
+- [ ] A fixed corpus of pages measured against NVDA for speed and speech, at parity or consciously accepted near it. The one-page HTML standard (192,677 elements) is the main page, being the most punishing; Wikipedia's World War I article, the ARIA specification and German Wikipedia's list of Tatort episodes, with its table of 1,351 rows, are the smaller samples that show how the time grows with a page. All are saved copies served locally, with the credit and notice their licences ask for (Dickson, 2026-12-24). What is timed is what the user waits, from the key to the speech, the browser's own part included.
 - [ ] The editable state of IAccessible2 and MSHTML objects counted for typed-character echo "only in edit controls" (`nvda/source/speech/speech.py:1438`).
 
 The roadmap's Alt+Up and Alt+Down by control, native selection mode, quick navigation to clickable elements and the Find dialog's history are the NVDA items `collapseOrExpandControl`, `toggleNativeAppSelectionMode`, `nextClickable` and `virtualBuffers.findHistory` below.

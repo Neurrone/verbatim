@@ -93,4 +93,5 @@ After 150 changes of 15 kinds to a generated page, the cache kept from the brows
 - A line in Tatort's table took 10 to 22 ms in Chrome and Edge, both the first time and after a change to the table, and up to 7.5 in Firefox.
 - In Firefox, formatting of text held directly in a huge container costs about 10 ms after each change to it.
 - Chrome and Edge stall by themselves while a page changes, while they keep the accessibility tree a screen reader reads. With nothing of Verbatim's loaded, their window's thread stopped for up to 492 ms in Chrome and 378 in Edge on a page of 10,000 elements; without the tree, for 13 and 11.
+- While the browser's thread is stopped, a line cannot be read, because every reading asks the live page. NVDA's copy is read on another thread, under a lock (`nvda/nvdaHelper/remote/vbufRemote.cpp`), so NVDA goes on reading during such a stop, though from what the page was. How often a key meets one on real pages is not measured.
 - Whether Chrome and Edge report spelling errors is not settled: their windows were not in front when it was tried.
