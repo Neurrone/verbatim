@@ -7,7 +7,7 @@ use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::walk_answers::StopWhy;
 use verbatim_protocol::peer::{
-    Backwards, NoPlace, NotRead, PeerGeneration, ProgramOf, RequestNumber, Unanswered,
+    Backwards, NoPlace, NotRead, PeerGeneration, ProgramOf, RequestNumber, StepFailed, Unanswered,
 };
 
 use super::inputs::Unopened;
@@ -242,6 +242,22 @@ pub enum NoObject {
     Failed(crate::machinery::failure::WorkFailed),
     /// The program's read had no answer, so.
     Unread(NotRead),
+}
+
+impl NoObject {
+    /// Whether the window, or what was read in it, has gone: before the
+    /// shell's read or during the reader's. A reader that ended is not
+    /// counted, since its answer comes before Core learns whether its program
+    /// exited or the reader crashed.
+    pub(in crate::machinery) fn gone(&self) -> bool {
+        match self {
+            Self::Gone
+            | Self::Unread(
+                NotRead::Unanswered(Unanswered::NotThere) | NotRead::Step(StepFailed::NotThere),
+            ) => true,
+            Self::Hung | Self::ConsoleHostUnread | Self::Failed(_) | Self::Unread(_) => false,
+        }
+    }
 }
 
 /// Why an event was refused.

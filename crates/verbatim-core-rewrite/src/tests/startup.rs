@@ -10,7 +10,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::synth::{SettingId, SettingValue, SpeechSettings, SynthId, ids};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::EventKind;
-use verbatim_protocol::peer::batch::{Done, Results, StepOutcome};
+use verbatim_protocol::peer::batch::{Done, Missing, Results, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     ListenerTell, Outcome, ProcessKey, PropertyRead, PropertySet, WinEvent, fixtures,
@@ -136,6 +136,39 @@ fn a_window_gone_at_startup_is_read_once_more() {
     ];
     assert_eq!(did, committed);
     assert_eq!(rig.decided(), ["no object Gone"]);
+}
+
+/// A window that goes after the shell's read at startup, during its
+/// application's read or the plain read, is followed by one more read, and a
+/// second one gone by none. A reader that ended says nothing of its window, so
+/// no read follows it.
+#[test]
+fn a_window_that_goes_during_its_read_at_startup_is_read_once_more() {
+    let missing = || super::inputs::answered([StepOutcome::NotThere(Missing::Object)]);
+    let hung = || FocusWindowRead::Hung(WindowHandle::of::<9>());
+
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    assert_eq!(rig.answer(APP, missing()), [READS]);
+    assert_eq!(answered(&mut rig, hung()), ["ask Listener Read"]);
+    rig.answer(Peer::Listener, missing()).nothing();
+    let gone = "no object Unread(Step(NotThere))";
+    assert_eq!(rig.decided(), [gone, gone]);
+
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, hung()), ["ask Listener Read"]);
+    assert_eq!(rig.answer(Peer::Listener, missing()), [READS]);
+    answered(&mut rig, FocusWindowRead::Gone).nothing();
+    assert_eq!(rig.decided(), [gone, "no object Gone"]);
+
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    rig.answer(APP, Outcome::Ended).nothing();
+    let ended = "no object Unread(Unanswered(ReaderEnded))";
+    assert_eq!(rig.decided(), [ended]);
 }
 
 /// A focus queued before the startup job's turn leaves it nothing to do, as

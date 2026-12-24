@@ -9,12 +9,14 @@ use verbatim_model::Role;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{ListenerTell, PropertyChange, UiaProperty};
+use verbatim_protocol::peer::{ListenerTell, Outcome, PropertyChange, UiaProperty};
 
+use super::super::APP;
 use super::super::rig::{Did, Rig};
 use super::super::{drain, inputs, msaa};
 use super::{FAKE, FOCUS_READ, READS, answered, menu_ended, program, started};
 use crate::Input;
+use crate::machinery::work::FocusWindowRead;
 
 /// The focus job's read by the listener.
 pub(super) const LISTENER_READ: &str = "ask Listener Read Ancestors";
@@ -73,6 +75,44 @@ fn a_focus_told_during_the_startup_read_is_said_then_the_object_read() {
         ]
     );
     assert_eq!(rig.decided(), [""; 0]);
+    assert!(rig.idle());
+}
+
+/// A focus told while the startup job reads a window that then proves gone is
+/// where the focus went: the focus is not read once more, and the control told
+/// is said once, whichever read finds the window gone.
+#[test]
+fn a_focus_told_before_the_startups_window_proves_gone_is_said_once() {
+    let said = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "ready",
+        "stop all speech",
+        "say c7",
+    ];
+
+    // The shell's read finds it gone.
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
+    assert_eq!(answered(&mut rig, FocusWindowRead::Gone), [LISTENER_READ]);
+    assert_eq!(rig.decided(), ["no object Gone"]);
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    assert_eq!(
+        inputs::hears(&mut rig, TOLD, WINDOW, &[], end),
+        ["open 40", "assign 40", "ask 40 Read", "launch Outpost"]
+    );
+    assert_eq!(inputs::finds(&mut rig, TOLD, WINDOW), said);
+    assert!(rig.idle());
+
+    // The application's read finds it gone.
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    inputs::focuses(&mut rig, TOLD, WINDOW).nothing();
+    assert_eq!(rig.answer(APP, Outcome::NotThere), [LISTENER_READ]);
+    assert_eq!(rig.decided(), ["no object Unread(Unanswered(NotThere))"]);
+    assert_eq!(reads_told(&mut rig), said);
     assert!(rig.idle());
 }
 

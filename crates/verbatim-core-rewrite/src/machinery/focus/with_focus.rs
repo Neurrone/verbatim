@@ -21,28 +21,45 @@ use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 
 /// NVDA's `_setInitialFocus`: nothing when a focus has been queued since
 /// Core started; otherwise the object with the focus, queued as a focus
-/// with no repeat test. NVDA makes that check once, before its read, so a
+/// with no repeat test. NVDA makes that check once, before its one read, so a
 /// focus told during the read is said first and the object read after it.
 ///
-/// No other read of the focus follows until the next focus event, so a window
-/// that has just gone is read once more, where NVDA reads once, and a hung
-/// window is read as NVDA's plain `Window` (`NVDAObjects/window/__init__.py`
-/// 84 to 98), with calls to Windows alone.
+/// No other read of the focus follows until the next focus event, so where the
+/// window has gone, whichever read finds it, the focus is read once more, where
+/// NVDA reads once. The check is made again before that read: a focus told
+/// meanwhile is where the focus went, and is said once. A hung window is read
+/// as NVDA's plain `Window` (`NVDAObjects/window/__init__.py` 84 to 98), with
+/// calls to Windows alone.
 pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
-    if cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
+    if focus_queued(&mut cx) {
         return Ok(());
     }
-    let mut window = focus_window(&mut cx).await;
-    if matches!(window, Ok(FocusWindowRead::Gone)) {
-        cx.note(Decision::NoObject(NoObject::Gone));
-        window = focus_window(&mut cx).await;
+    let mut read = initial_read(&mut cx).await;
+    if let Err(none) = &read
+        && none.gone()
+    {
+        cx.note(Decision::NoObject(none.clone()));
+        if focus_queued(&mut cx) {
+            return Ok(());
+        }
+        read = initial_read(&mut cx).await;
     }
-    let read = match window {
-        Ok(FocusWindowRead::Hung(window)) => plain_with_focus(&mut cx, window).await,
-        window => object_in(&mut cx, window).await,
-    };
     queue_read(&mut cx, read);
     Ok(())
+}
+
+/// Whether a focus has been queued since Core started, as NVDA tests its
+/// `lastQueuedFocusObject` (`core.py` 427).
+fn focus_queued(cx: &mut Cx) -> bool {
+    cx.with(false, |shared| shared.core.queue.last_focus.is_set())
+}
+
+/// The object with the focus as [`initial`] reads it, a hung window plain.
+async fn initial_read(cx: &mut Cx) -> WithFocus {
+    match focus_window(cx).await {
+        Ok(FocusWindowRead::Hung(window)) => plain_with_focus(cx, window).await,
+        window => object_in(cx, window).await,
+    }
 }
 
 /// NVDA's `_fakeFocus`: run only while the commit held when it was queued
