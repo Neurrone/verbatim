@@ -204,13 +204,13 @@ fn each(b: &mut Builder, array: Reg<kind::Array>, body: impl FnOnce(&mut Builder
 /// `RangeFromChild`, `(10014 << 10) | 4`: the range of an element in the
 /// text, the text a plain call gives it, and of the text's own element the
 /// whole text.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 #[expect(
     unsafe_code,
     clippy::multiple_unsafe_ops_per_block,
     reason = "raw COM calls on live elements"
 )]
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_childs_range_is_read_in_a_program() {
     let app = MockApp::start_page();
     let page = Page::of(app.window());
@@ -476,13 +476,13 @@ fn an_array_of_children_is_kept_inside_another() {
 /// Elements answered in an array carry the cache the program filled: their
 /// names are read from it once the application has ended, when no call can
 /// reach them.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 #[expect(
     unsafe_code,
     clippy::multiple_unsafe_ops_per_block,
     reason = "raw COM calls on live elements"
 )]
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn elements_answered_in_an_array_keep_the_cache_the_program_filled() {
     let app = MockApp::start_page();
     let page = Page::of(app.window());
@@ -873,13 +873,13 @@ fn a_gone_element_in_a_runs_answer_fails_the_run_unless_replaced() {
 /// still listed, as an element an application closed just before is: the
 /// whole instruction fails, as a plain call does, and caught, the run goes
 /// on without the range's other children.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 #[expect(
     unsafe_code,
     clippy::multiple_unsafe_ops_per_block,
     reason = "raw COM calls on live elements"
 )]
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_gone_child_fails_the_read_of_a_ranges_children() {
     let mut app = MockApp::start_page();
     let page = Page::of(app.window());
