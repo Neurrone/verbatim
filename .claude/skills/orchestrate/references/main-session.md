@@ -17,7 +17,7 @@ A batch is the changes that land together, such as one extension's commands or a
 4. The other findings are fixed and the whole change is swept for each bug's class.
 5. The agent that made the last fixes runs `cargo xtask ci` once, the one whole check of the batch, rebases onto `origin/main` and pushes with `git push origin HEAD:main`; there are no pull requests unless asked. A passed ci records the tree it tested, and the project's git hook (`.claude/hooks/guard_git.py`) refuses a push of any other tree, so a rebase that changes the tree runs ci again. For a batch that changes only documents, `cargo xtask check` takes ci's place in this step.
 6. The main session reads GitHub's finished run before the next push. The next build may start while that run goes on, once local `cargo xtask ci` has passed. A failure is matched to `docs/flaky-tests.md` and its artifacts read, naming the process or code responsible, before it is rerun or called environmental. A scenario with a known outside cause is fixed, deleted, or listed with the phase that removes it; local-only is the last resort.
-7. The main session runs `cargo xtask clean-targets`. When a scenario was added, removed or changed length, `cargo xtask e2e-durations` is run on the finished GitHub run and its table committed.
+7. The main session runs `cargo xtask clean-targets` once, at the session's end, or earlier when a drive has under 15 GB free: run between two pieces of work, it made a change of one line build everything again (2026-12-24). When a scenario was added, removed or changed length, `cargo xtask e2e-durations` is run on the finished GitHub run and its table committed.
 
 ## Local end-to-end runs
 
