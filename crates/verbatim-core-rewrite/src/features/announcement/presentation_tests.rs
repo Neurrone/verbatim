@@ -50,6 +50,38 @@ fn a_pane_is_layout_and_a_named_group_is_content() {
     assert!(presentable(&of(None, Role::Dialog), CONTENT));
 }
 
+/// The roles of NVDA's two lists, `presentationType`'s layout roles and those
+/// that are layout with no name (`NVDAObjects/__init__.py` 931 to 968).
+#[test]
+fn each_layout_role_is_layout_and_each_container_only_with_no_name() {
+    let named = |role| presentation(&of(Some("a"), role), CONTENT);
+    let nameless = |role| presentation(&of(None, role), CONTENT);
+    for role in [
+        Role::TextFrame,
+        Role::RootPane,
+        Role::LayeredPane,
+        Role::ScrollPane,
+        Role::SplitPane,
+        Role::Section,
+        Role::Paragraph,
+        Role::Label,
+    ] {
+        assert_eq!(named(role), Presentation::Layout, "{role:?}");
+    }
+    for role in [
+        Role::Panel,
+        Role::OptionPane,
+        Role::InternalFrame,
+        Role::Form,
+        Role::TableBody,
+        Role::Region,
+    ] {
+        assert_eq!(named(role), Presentation::Content, "{role:?}");
+        assert_eq!(nameless(role), Presentation::Layout, "{role:?}");
+    }
+    assert_eq!(nameless(Role::Heading), Presentation::Content);
+}
+
 #[test]
 fn a_static_text_is_content_only_with_text() {
     assert!(presentable(&of(Some("Label"), Role::StaticText), CONTENT));

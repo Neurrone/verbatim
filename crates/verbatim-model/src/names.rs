@@ -61,6 +61,7 @@ mod tests {
             assert_eq!(State::named(&state.name()), Some(state));
         }
         assert_eq!(Role::IpAddress.name(), "ip-address");
+        assert_eq!(Role::Heading.name(), "heading");
         assert_eq!(State::HalfPressed.name(), "half-pressed");
         assert_eq!(Role::named("Pane"), None);
         assert_eq!(State::named(""), None);

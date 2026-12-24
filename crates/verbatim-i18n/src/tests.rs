@@ -795,6 +795,17 @@ fn selection_and_toggle_phrases_are_nvdas() {
         role_name(loader(), verbatim_model::Role::BusyIndicator),
         "busy indicator"
     );
+    // NVDA's words where they are not the role's own name
+    // (`controlTypes/role.py`).
+    for (role, said) in [
+        (verbatim_model::Role::Footnote, "foot note"),
+        (verbatim_model::Role::DateEditor, "date edit"),
+        (verbatim_model::Role::InternalFrame, "frame"),
+        (verbatim_model::Role::InsertedContent, "inserted"),
+        (verbatim_model::Role::MarkedContent, "highlighted"),
+    ] {
+        assert_eq!(role_name(loader(), role), said);
+    }
 }
 
 #[test]

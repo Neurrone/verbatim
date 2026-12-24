@@ -16,10 +16,10 @@ pub enum Backend {
     Msaa,
 }
 
-/// Verbatim's role vocabulary, a superset both backends map into.
-///
-/// M1 carries the roles that appear in Verbatim's own menu and settings
-/// dialog plus common shell roles; the set grows with later milestones.
+/// Verbatim's role vocabulary, a superset both backends map into: NVDA's roles
+/// (`controlTypes/role.py`) that a control can have. No reader answers those
+/// from [`Role::Heading`] to [`Role::RedundantObject`] yet. A role is written
+/// by its name in recordings and files, so a new one may stand anywhere.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Role {
     /// A top-level window.
@@ -180,6 +180,132 @@ pub enum Role {
     /// A progress bar that shows activity but not how far it has got, as
     /// NVDA calls a half-checked progress bar.
     BusyIndicator,
+    /// A heading.
+    Heading,
+    /// A paragraph.
+    Paragraph,
+    /// A quotation set apart from the text around it.
+    BlockQuote,
+    /// A section of a document.
+    Section,
+    /// An article: a part of a page that stands by itself.
+    Article,
+    /// A named region of a page.
+    Region,
+    /// A landmark of a page.
+    Landmark,
+    /// A figure, such as a picture with its caption.
+    Figure,
+    /// A caption of a table or figure.
+    Caption,
+    /// A note at the foot of a page.
+    Footnote,
+    /// A note at the end of a document.
+    Endnote,
+    /// A note.
+    Note,
+    /// A comment on a document's text.
+    Comment,
+    /// A suggested change to a document's text.
+    Suggestion,
+    /// The definition of a term.
+    Definition,
+    /// Text marked for its relevance (HTML `mark`).
+    MarkedContent,
+    /// Text inserted into a document (HTML `ins`).
+    InsertedContent,
+    /// Text deleted from a document (HTML `del`).
+    DeletedContent,
+    /// A page of a document.
+    Page,
+    /// The footer of a page.
+    Footer,
+    /// A form.
+    Form,
+    /// A frame.
+    Frame,
+    /// A frame inside another document or window.
+    InternalFrame,
+    /// A frame that holds text.
+    TextFrame,
+    /// An object embedded in a document.
+    EmbeddedObject,
+    /// An icon.
+    Icon,
+    /// An icon on a desktop inside an application.
+    DesktopIcon,
+    /// An image with links in it.
+    ImageMap,
+    /// An area an application draws in.
+    Canvas,
+    /// A drawn shape.
+    Shape,
+    /// One part of a chart.
+    ChartElement,
+    /// A video.
+    Video,
+    /// A sound recording with its controls.
+    Audio,
+    /// A switch that is on or off.
+    Switch,
+    /// A label of another control.
+    Label,
+    /// A box that lays out what is in it.
+    Box,
+    /// A panel that groups controls.
+    Panel,
+    /// An object that only fills space.
+    Filler,
+    /// A line.
+    Line,
+    /// A ruler, as of a word processor.
+    Ruler,
+    /// The part of a larger content that is shown.
+    Viewport,
+    /// A pane whose children lie over each other.
+    LayeredPane,
+    /// The pane that holds everything in a window.
+    RootPane,
+    /// A pane that scrolls.
+    ScrollPane,
+    /// A pane divided into parts that can be resized.
+    SplitPane,
+    /// A pane drawn over everything in a window.
+    GlassPane,
+    /// A pane that asks the user something.
+    OptionPane,
+    /// A pane that holds windows inside an application.
+    DesktopPane,
+    /// A pane that shows a directory.
+    DirectoryPane,
+    /// A window that text is typed into.
+    InputWindow,
+    /// An edit field in a bar, as for an address or a formula.
+    EditBar,
+    /// An edit field whose text has formatting.
+    RichEdit,
+    /// An edit field for a password.
+    PasswordEdit,
+    /// A field for a date.
+    DateEditor,
+    /// A menu item that can be checked.
+    CheckMenuItem,
+    /// A menu item of which one of a group is checked.
+    RadioMenuItem,
+    /// A menu that can be moved off its menu bar.
+    TearOffMenu,
+    /// A control or dialog that chooses a colour.
+    ColorChooser,
+    /// A control or dialog that chooses a file.
+    FileChooser,
+    /// A control or dialog that chooses a font.
+    FontChooser,
+    /// The body of a table, its rows without its headers.
+    TableBody,
+    /// The footer of a table.
+    TableFooter,
+    /// An object that repeats another.
+    RedundantObject,
     /// Anything not yet mapped into the vocabulary.
     Unknown,
 }
@@ -188,7 +314,7 @@ impl Role {
     /// Every role, in declaration order: the roles of the indication
     /// catalogue (`verbatim_config::Indication`). A role added to the enum is added
     /// here too.
-    pub const ALL: [Role; 73] = [
+    pub const ALL: [Role; 136] = [
         Role::Window,
         Role::Dialog,
         Role::Pane,
@@ -261,6 +387,69 @@ impl Role {
         Role::Caret,
         Role::Cursor,
         Role::BusyIndicator,
+        Role::Heading,
+        Role::Paragraph,
+        Role::BlockQuote,
+        Role::Section,
+        Role::Article,
+        Role::Region,
+        Role::Landmark,
+        Role::Figure,
+        Role::Caption,
+        Role::Footnote,
+        Role::Endnote,
+        Role::Note,
+        Role::Comment,
+        Role::Suggestion,
+        Role::Definition,
+        Role::MarkedContent,
+        Role::InsertedContent,
+        Role::DeletedContent,
+        Role::Page,
+        Role::Footer,
+        Role::Form,
+        Role::Frame,
+        Role::InternalFrame,
+        Role::TextFrame,
+        Role::EmbeddedObject,
+        Role::Icon,
+        Role::DesktopIcon,
+        Role::ImageMap,
+        Role::Canvas,
+        Role::Shape,
+        Role::ChartElement,
+        Role::Video,
+        Role::Audio,
+        Role::Switch,
+        Role::Label,
+        Role::Box,
+        Role::Panel,
+        Role::Filler,
+        Role::Line,
+        Role::Ruler,
+        Role::Viewport,
+        Role::LayeredPane,
+        Role::RootPane,
+        Role::ScrollPane,
+        Role::SplitPane,
+        Role::GlassPane,
+        Role::OptionPane,
+        Role::DesktopPane,
+        Role::DirectoryPane,
+        Role::InputWindow,
+        Role::EditBar,
+        Role::RichEdit,
+        Role::PasswordEdit,
+        Role::DateEditor,
+        Role::CheckMenuItem,
+        Role::RadioMenuItem,
+        Role::TearOffMenu,
+        Role::ColorChooser,
+        Role::FileChooser,
+        Role::FontChooser,
+        Role::TableBody,
+        Role::TableFooter,
+        Role::RedundantObject,
         Role::Unknown,
     ];
 }
@@ -387,15 +576,19 @@ impl State {
         }
     }
 
-    const fn bit(self) -> u32 {
+    const fn bit(self) -> u64 {
         1 << self.index()
     }
 }
 
-/// A set of [`State`]s, stored as a bitmask.
+// Every state has its bit in a [`StateSet`].
+const _: () = assert!(State::ALL.len() <= 64);
+
+/// A set of [`State`]s, stored as a bitmask: 64 bits, room for NVDA's 53 states
+/// (`controlTypes/state.py`). It is written as a number.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct StateSet(u32);
+pub struct StateSet(u64);
 
 impl StateSet {
     /// The empty set.
@@ -651,6 +844,24 @@ mod tests {
                 .collect::<Vec<u32>>(),
             positions
         );
+    }
+
+    /// A set is a number in a recording: one written before the set was
+    /// widened reads as it did, and each of the 64 bits is kept.
+    #[test]
+    fn a_set_is_read_back_from_the_number_it_is_written_as() {
+        let focused_and_checked: StateSet = serde_json::from_str("17").expect("a number is a set");
+        assert_eq!(
+            focused_and_checked,
+            StateSet::new().with(State::Focused).with(State::Checked)
+        );
+        for bit in [0, 31, 32, 63] {
+            let set = StateSet(1 << bit);
+            let written = serde_json::to_string(&set).expect("a set is written");
+            assert_eq!(written, (1_u64 << bit).to_string());
+            let read: StateSet = serde_json::from_str(&written).expect("a number is a set");
+            assert_eq!(read, set, "bit {bit}");
+        }
     }
 
     #[test]

@@ -240,17 +240,19 @@ pub(super) fn properties_speech(
     (spans, first)
 }
 
-/// NVDA's `silentRolesOnFocus` (`controlTypes/role.py` 538 to 551), of the
-/// roles Verbatim reads.
+/// NVDA's `silentRolesOnFocus` (`controlTypes/role.py` 538 to 551).
 const fn silent_on_focus(role: Role) -> bool {
     matches!(
         role,
         Role::Pane
+            | Role::RootPane
+            | Role::Frame
             | Role::Unknown
             | Role::Application
             | Role::Cell
             | Role::ListItem
             | Role::MenuItem
+            | Role::CheckMenuItem
             | Role::TreeItem
             | Role::StaticText
             | Role::Border
@@ -360,7 +362,10 @@ fn negative_states(
     {
         said.insert(State::Selected);
     }
-    if (matches!(role, Role::CheckBox | Role::RadioButton) || states.contains(State::Checkable))
+    if (matches!(
+        role,
+        Role::CheckBox | Role::RadioButton | Role::CheckMenuItem
+    ) || states.contains(State::Checkable))
         && !states.contains(State::Mixed)
         && (reason != Reason::Change || focused)
     {

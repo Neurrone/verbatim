@@ -42,7 +42,8 @@ fn a_button_says_its_name_then_its_role_without_focusable_or_focused() {
 }
 
 /// `silentRolesOnFocus`: a list item with a name says no role; with no name
-/// and no value its role is said.
+/// and no value its role is said. A frame, a root pane and a check menu item
+/// are silent so too, and a radio menu item is not.
 #[test]
 fn a_silent_role_is_said_on_focus_only_with_no_name_or_value() {
     let item = named("alpha", Role::ListItem, &[]);
@@ -52,6 +53,12 @@ fn a_silent_role_is_said_on_focus_only_with_no_name_or_value() {
         ..Presented::default()
     };
     assert_eq!(says(&nameless, Reason::Focus), [Span::role(Role::ListItem)]);
+    let says_role = |role| says(&named("alpha", role, &[State::Checked]), Reason::Focus);
+    for role in [Role::Frame, Role::RootPane, Role::CheckMenuItem] {
+        assert!(!says_role(role).contains(&Span::role(role)), "{role:?}");
+    }
+    let radio = says_role(Role::RadioMenuItem);
+    assert!(radio.contains(&Span::role(Role::RadioMenuItem)));
 }
 
 /// `silentValuesForRoles`: a check box's value is not said; a combo box's is.
@@ -188,15 +195,12 @@ fn the_state_rules_drop_and_negate_as_nvda() {
     let unselected = set(&[State::Selectable, State::Focusable]);
     let said = label_states(Role::ListItem, unselected, focus, unselected, None);
     assert_eq!(said, [Span::lacks(State::Selected)]);
-    // A check box says "not checked", and not with a half-checked state.
-    let said = label_states(
-        Role::CheckBox,
-        StateSet::new(),
-        focus,
-        StateSet::new(),
-        None,
-    );
-    assert_eq!(said, [Span::lacks(State::Checked)]);
+    // A check box or check menu item says "not checked", and not with a
+    // half-checked state.
+    for role in [Role::CheckBox, Role::CheckMenuItem] {
+        let said = label_states(role, StateSet::new(), focus, StateSet::new(), None);
+        assert_eq!(said, [Span::lacks(State::Checked)], "{role:?}");
+    }
     let mixed = set(&[State::Mixed]);
     assert_eq!(
         label_states(Role::CheckBox, mixed, focus, mixed, None),

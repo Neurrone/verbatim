@@ -265,6 +265,69 @@ fn role_to_msaa(role: Role) -> u32 {
         | Role::Caret
         | Role::Cursor
         | Role::BusyIndicator
+        | Role::Heading
+        | Role::Paragraph
+        | Role::BlockQuote
+        | Role::Section
+        | Role::Article
+        | Role::Region
+        | Role::Landmark
+        | Role::Figure
+        | Role::Caption
+        | Role::Footnote
+        | Role::Endnote
+        | Role::Note
+        | Role::Comment
+        | Role::Suggestion
+        | Role::Definition
+        | Role::MarkedContent
+        | Role::InsertedContent
+        | Role::DeletedContent
+        | Role::Page
+        | Role::Footer
+        | Role::Form
+        | Role::Frame
+        | Role::InternalFrame
+        | Role::TextFrame
+        | Role::EmbeddedObject
+        | Role::Icon
+        | Role::DesktopIcon
+        | Role::ImageMap
+        | Role::Canvas
+        | Role::Shape
+        | Role::ChartElement
+        | Role::Video
+        | Role::Audio
+        | Role::Switch
+        | Role::Label
+        | Role::Box
+        | Role::Panel
+        | Role::Filler
+        | Role::Line
+        | Role::Ruler
+        | Role::Viewport
+        | Role::LayeredPane
+        | Role::RootPane
+        | Role::ScrollPane
+        | Role::SplitPane
+        | Role::GlassPane
+        | Role::OptionPane
+        | Role::DesktopPane
+        | Role::DirectoryPane
+        | Role::InputWindow
+        | Role::EditBar
+        | Role::RichEdit
+        | Role::PasswordEdit
+        | Role::DateEditor
+        | Role::CheckMenuItem
+        | Role::RadioMenuItem
+        | Role::TearOffMenu
+        | Role::ColorChooser
+        | Role::FileChooser
+        | Role::FontChooser
+        | Role::TableBody
+        | Role::TableFooter
+        | Role::RedundantObject
         | Role::Unknown => 0,
     }
 }

@@ -50,17 +50,8 @@ pub trait OfModel: Copy + Debug + PartialEq {
 }
 
 impl OfModel for Role {
-    // "Roles the skeleton adds" in the design.
-    const PLANNED: &'static str = "\
-        heading paragraph block-quote section article region landmark figure caption \
-        footnote endnote note comment suggestion definition marked-content \
-        inserted-content deleted-content page footer form frame internal-frame \
-        text-frame embedded-object icon desktop-icon image-map canvas shape \
-        chart-element video audio switch label box panel filler line ruler viewport \
-        layered-pane root-pane scroll-pane split-pane glass-pane option-pane \
-        desktop-pane directory-pane input-window edit-bar rich-edit password-edit \
-        date-editor check-menu-item radio-menu-item tear-off-menu color-chooser \
-        file-chooser font-chooser table-body table-footer redundant-object";
+    // The model has every role the design lists.
+    const PLANNED: &'static str = "";
 
     fn of_name(name: &str) -> Option<Self> {
         Self::named(name)
@@ -159,11 +150,7 @@ mod tests {
 
     #[test]
     fn the_names_are_the_designs() {
-        let roles = [
-            listed("- *Roles that exist:*"),
-            listed("- *Roles the skeleton adds,*"),
-        ];
-        assert_eq!(sorted(RoleName::names()), sorted(roles.concat()));
+        assert_eq!(sorted(RoleName::names()), sorted(listed("- *Roles:*")));
         let states = [
             listed("- *States:*"),
             listed("- *States the skeleton adds:*"),

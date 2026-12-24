@@ -64,6 +64,8 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
         return Presentation::Unavailable;
     }
     let blank = |text: Option<&str>| text.is_none_or(|text| text.trim().is_empty());
+    // TODO(port): a landmark or region is layout when landmarks are not
+    // reported (916 to 919), with that setting.
     let found = match presented.role {
         // TODO(port): NVDA reads the static text's whole text
         // (`makeTextInfo(POSITION_ALL)`); its name stands for it here.
@@ -74,17 +76,38 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
                 Presentation::Content
             }
         }
-        // TODO(port): `TEXTFRAME`, `ROOTPANE`, `LAYEREDPANE`, `SCROLLPANE`,
-        // `SPLITPANE`, `SECTION`, `PARAGRAPH` and `LABEL`, which Verbatim's
-        // `Role` lacks.
-        Some(Role::Unknown | Role::Pane | Role::TitleBar | Role::Whitespace | Role::Border)
+        Some(
+            Role::Unknown
+            | Role::Pane
+            | Role::TextFrame
+            | Role::RootPane
+            | Role::LayeredPane
+            | Role::ScrollPane
+            | Role::SplitPane
+            | Role::Section
+            | Role::Paragraph
+            | Role::TitleBar
+            | Role::Label
+            | Role::Whitespace
+            | Role::Border,
+        )
         | None => Presentation::Layout,
         Some(role) => {
             let unnamed = presented.name.as_ref().is_none_or(Name::is_blank)
                 && blank(presented.description.as_deref());
-            // TODO(port): `PANEL`, `TEXTFRAME`, `OPTIONPANE`,
-            // `INTERNALFRAME`, `FORM`, `TABLEBODY` and `REGION`.
-            if unnamed && matches!(role, Role::Window | Role::PropertyPage | Role::Group) {
+            let container = matches!(
+                role,
+                Role::Window
+                    | Role::Panel
+                    | Role::PropertyPage
+                    | Role::Group
+                    | Role::OptionPane
+                    | Role::InternalFrame
+                    | Role::Form
+                    | Role::TableBody
+                    | Role::Region
+            );
+            if unnamed && container {
                 Presentation::Layout
             } else {
                 Presentation::Content
