@@ -28,6 +28,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 - [ ] Setting `keyboard.handleInjectedKeys`, `boolean(default=true)`. `nvda/source/config/configSpec.py:212`. port: keyboard setting. Generated.
 - [ ] Setting `keyboard.multiPressTimeout`, `integer(default=500, min=100, max=20000)`. `nvda/source/config/configSpec.py:213`. port: keyboard setting. Generated.
 - [ ] Setting `editableText.caretMoveTimeoutMs`, `integer(min=0, max=2000, default=100)`. `nvda/source/config/configSpec.py:363`. port: caret wait timing. Generated.
+- [ ] A change of keyboard layout or input language spoken, the language named only when it changed ("French - French"), and never during say-all (`nvdaControllerInternal_inputLangChangeNotify`, `nvda/source/NVDAHelper/__init__.py:601`; `nvda/nvdaHelper/remote/inputLangChange.cpp:26`). NVDA hears it from inside the application; whether Verbatim can be told of it from outside needs a short test first.
 
 ### Verbatim's own features
 
@@ -67,6 +68,6 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 
 ## Progress
 
-Parity: 0 of 20 NVDA items in scope done.
+Parity: 0 of 21 NVDA items in scope done.
 
 Out of scope: 0 rows.

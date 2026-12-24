@@ -12,6 +12,8 @@ Designs: which source echoes typed characters (`nvda/source/keyboardHandler.py:1
 
 ### Input composition and IME candidates
 
+- [ ] An input mode change spoken, such as "hiragana" in Japanese, or "Native input" and "Full shaped mode" in other input methods (`handleInputConversionModeUpdate`, `nvda/source/NVDAHelper/__init__.py:552`).
+- [ ] "IME opened" and "IME closed" spoken as an input method is turned on and off (`nvdaControllerInternal_IMEOpenStatusUpdate`, `nvda/source/NVDAHelper/__init__.py:587`; `nvda/nvdaHelper/remote/ime.cpp:171`).
 - [ ] **`activateInputCompositionDialog`**: Shows NVDA's input composition settings. `nvda/source/globalCommands.py:3580`.
 - [ ] **`event_stateChange` on `MSCandUI_candidateListItem`**: a state changed. `nvda/source/NVDAObjects/IAccessible/mscandui.py:78`.
 - [ ] **`nextItem` (`MSCandUI21_candidateMenuItem`)** `nvda/source/NVDAObjects/IAccessible/mscandui.py:115`.
@@ -50,6 +52,6 @@ Designs: which source echoes typed characters (`nvda/source/keyboardHandler.py:1
 
 ## Progress
 
-Parity: 0 of 27 NVDA items in scope done.
+Parity: 0 of 29 NVDA items in scope done.
 
 Out of scope: 0 rows.

@@ -168,15 +168,18 @@ decision without a name beside its date is listed for Dickson to credit.
   and much of Win32 are richest through MSAA/IA2. Decided 2026-07-13.
 - **D2, the in-process helper.** An in-process helper, NVDA's nvdaHelper
   analog, ships with browse mode ([the browse phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md))
-  and is required, in every application with a text field, not only
-  browsers: it builds and repairs a web page's browse-mode buffer inside the
-  browser, reads live region text at the event, as NVDA's does, and serves
-  composed text. It is part of its application's outpost and talks only to
-  it, which treats what it sends as untrusted ([ADR 0003](../reference/adr/0003-readers-tell-core-asks.md),
+  and is required: it builds and repairs a web page's browse-mode buffer
+  inside the browser, reads live region text at the event, as NVDA's does,
+  and serves composed text in the application in front, only while a
+  composing input method is active. It is part of its application's outpost
+  and talks only to it, which treats what it sends as untrusted ([ADR 0003](../reference/adr/0003-readers-tell-core-asks.md),
   "Who holds what"). Until it ships, Verbatim injects nothing into another
   process. Why: NVDA shows in-process access is what makes large documents
   fast, and a page's text changes and live region text cannot be had from
-  outside the application. Decided 2026-11-13 (Dickson).
+  outside the application. A composition belongs to the application's own
+  thread, but the keyboard hook knows from outside whether a composing input
+  method is active, so a user who never uses one needs no helper for text
+  fields. Decided 2026-11-13, composed text narrowed 2026-12-24 (Dickson).
 - **D3, the end-to-end suite runs wherever an agent runs; CI is hosted
   runners only.** The suite talks to the agent at an address: loopback by
   default, on a hosted runner or a developer's machine, or the address of

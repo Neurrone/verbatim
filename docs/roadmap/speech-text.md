@@ -6,7 +6,7 @@ Rules: NVDA's behaviour in [symbols and dictionaries](../nvda/symbols-and-dictio
 
 Designs: where each stage runs; dictionaries' rules as linear-time patterns; each run's language carried through the text reads, Core and speech, and spoken in its language's voice by every synthesizer.
 
-Waiting for Dickson: which process runs symbol processing, dictionaries and language switching; the controller call reporting whether speech is in progress (the control protocol).
+Waiting for Dickson: which process runs symbol processing, dictionaries and language switching; the interface by which other programs ask Verbatim to speak (with the control protocol).
 
 ## The work
 
@@ -17,7 +17,7 @@ Waiting for Dickson: which process runs symbol processing, dictionaries and lang
 - [ ] The built-in dictionary's letter-to-digit rule, a space wherever a digit follows a letter, built with the dictionaries once checked whether eSpeak NG and OneCore still need it.
 - [ ] Terminal output's symbol-only lines (vim's "~" rows, box-drawing rules) follow the user's symbol level, silent at the default level as NVDA's are; at `windows_terminal_commands`'s first prompt Verbatim says "ready greater" at the "some" level, as NVDA does.
 - [ ] Speech history: reviewing recent utterances, moving back and forward through them and copying one.
-- [ ] A controller call reporting whether speech is in progress.
+- [ ] Other programs can ask Verbatim to speak, to stop speaking and whether speech is in progress, as NVDA's controller interface allows (`nvdaController_speakText`, `nvdaController_cancelSpeech` and `nvdaController_isSpeaking`, `nvda/source/NVDAHelper/__init__.py:80`, 186 and 209). Not a priority, and after browse mode; its interface is a public contract, which Dickson decides with the control protocol.
 - [ ] Pattern matching in dictionaries runs in linear time: only the `regex` crate, rules needing lookaround rewritten as two passes, patterns from users and extensions compiled with a size limit ([security model](../design/security-model.md), J2).
 - [ ] Direction override and isolate characters in names, file names and link text are spoken (security model, S2).
 - [ ] Speech copied to the clipboard from a protected field is marked to stay out of clipboard history and cloud sync (security model, L7).
@@ -77,6 +77,6 @@ Waiting for Dickson: which process runs symbol processing, dictionaries and lang
 
 ## Progress
 
-Parity: 0 of 36 NVDA items in scope done.
+Parity: 0 of 37 NVDA items in scope done.
 
 Out of scope: 0 rows.

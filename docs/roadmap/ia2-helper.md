@@ -11,7 +11,7 @@ Designs:
 
 Waiting for Dickson:
 
-- The helper as a trust boundary: how it reaches every application without the global hook X8 forbids (NVDA loads it by one, `nvda/nvdaHelper/remote/injection.cpp:322`), and whether it runs in Verbatim's own process for composed text in its dialogs.
+- The helper as a trust boundary: how it reaches the applications that need it (such as browsers, and for composed text the application in front while a composing input method is active) without the global hook X8 forbids (NVDA loads it by one, `nvda/nvdaHelper/remote/injection.cpp:322`), and whether it runs in Verbatim's own process for composed text in its dialogs.
 - How long an application may wait on Verbatim when the helper loads or tells, a budget (NVDA's thread waits up to 10 seconds at its first focus, `nvda/nvdaHelper/remote/injection.cpp:274`).
 - Each new batch step for IAccessible2.
 
