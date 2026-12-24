@@ -20,18 +20,18 @@ This tutorial is a draft written against the API designed for the extensions pha
 In the developer folder, make a folder `notepad-goto` holding one file, `module.toml`:
 
 ```toml
-kind = "app"
-applications = ["notepad.exe"]
+applications = ["notepad"]
 
 [[rules]]
 id = "goto-line-is-edit"
-subject = "node"
 backend = "uia"
-match = { automation-id = "LineNumberBox" }
-action = { set = { role = "edit" } }
+[rules.match]
+automation-id = "LineNumberBox"
+[rules.action]
+set.role = "editable-text"
 ```
 
-- `kind` and `applications` make this an app module for Notepad.
+- `applications` says that the module is for Notepad, by the name of its program without `.exe`.
 - The rule matches the control by its automation id, under UI Automation, and sets its role.
 
 ## Try it

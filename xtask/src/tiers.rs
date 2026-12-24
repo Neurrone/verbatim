@@ -102,6 +102,9 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // NVDA's window-class rules that Core and the readers both
             // apply.
             "verbatim-window-classes",
+            // The rules of extensions, which Core and the readers both
+            // apply.
+            "verbatim-extension-rules",
         ],
     ),
     (

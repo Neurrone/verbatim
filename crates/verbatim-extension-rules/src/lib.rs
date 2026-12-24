@@ -1,0 +1,65 @@
+//! The rules by which extensions correct what applications report wrongly:
+//! their types, and the parser of the `module.toml` they are written in.
+//! The format is a public contract, defined with its reasons in
+//! `docs/design/extension-rules.md`.
+//!
+//! [`load`] takes a file's text and gives either a [`Module`] or every
+//! [`Refusal`]: one mistake refuses the whole file. What a [`Module`] holds
+//! has passed every check, so whatever matches its rules checks nothing
+//! again. Nothing here judges a rule against a window, event or control.
+//!
+//! Tier: logic, since Core and the readers both apply rules. It has no
+//! thread, no I/O and nothing Windows-specific. Start reading at [`Rule`].
+//!
+//! - A rule's kind fixes what its matcher can hold ([`About`]): a rule on a
+//!   window has no place for a control's fact, only a rule on an event has
+//!   one for an event's, and relatives nest at most twice by their types.
+//! - A mistake is a `Refused`, which only recording a refusal makes, so
+//!   the parser cannot drop part of a file without saying why.
+//! - Every closed list of names is one `names!` declaration in `names.rs`.
+//!   Roles and states are the model's; those the design lists and the model
+//!   lacks are in `planned.rs`, whose tests fail once the model gains one.
+//! - When a rule is judged, and what it reads, is worked out from the rule
+//!   ([`Rule::moments`], [`Rule::reads`]) and never stored beside it.
+
+#![forbid(unsafe_code)]
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::unwrap_used
+    )
+)]
+
+mod action;
+mod event;
+mod file;
+mod matcher;
+mod moment;
+mod names;
+mod planned;
+mod raw;
+mod refusal;
+mod rule;
+mod values;
+
+pub use event::{Event, FocusEvent};
+pub use file::{Applications, Module, Origin, ProgramName, load};
+pub use moment::{Moment, Read};
+pub use names::{
+    Behaviour, ControlType, Fact, FocusKind, MsaaKind, OneStep, Pattern, Presentation, Property,
+    Redirect, Relative, SpokenText, Text, Transform, UiaKind,
+};
+pub use planned::{PlannedRole, PlannedState, RoleName, StateName};
+pub use refusal::{Check, Refusal, RuleName, Warning};
+pub use rule::{
+    About, AttributeTest, Backends, Change, Changes, ClassPart, ClassStep, EventAction, EventFact,
+    EventRule, EventRuleFact, FocusAction, FocusTest, LevelChange, Matcher, NearFact, ObjectFact,
+    OneOrMore, RenameFact, Rule, RuleFact, SetTest, Step, TextChange, TextSource, WindowClass,
+    WindowFact, WindowRule,
+};
+pub use values::{NumberTest, TextTest, Version, VersionTest, Word};

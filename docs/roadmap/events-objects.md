@@ -18,7 +18,8 @@ What must exist before the rules are judged:
 
 The rules:
 
-- [ ] The rule types, the parser of `module.toml` with its load checks, and the matcher, with the built-in files compiled into Verbatim ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). The Rust tests take over the cases of `docs/porting/rules/check_rules.py`. Loading installed files stays with [the extension host](extension-host.md).
+- [x] The rule types and the parser of `module.toml` with its load checks (`crates/verbatim-extension-rules`), which say when each rule is judged and what it reads. Its tests hold the cases of `docs/porting/rules/check_rules.py` and load every rule under `docs/porting/rules/`.
+- [ ] The matcher, with the built-in files compiled into Verbatim and what the loader says of each rule logged ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). Loading installed files stays with [the extension host](extension-host.md).
 - [ ] The facts by which a rule refuses a focus before the commit, carried by the candidate's one read ("Refusing a focus" in the rules of extensions). They cover NVDA's `shouldAllowIAccessibleFocusEvent` overrides in its application and toolkit code.
 - [ ] The ten rules to try first, each in its program, since each rests on a different part of the format:
   - `office-dialog-field` with `sdm-focus-elsewhere`, in Word's Font dialog;
