@@ -1,23 +1,31 @@
-//! `cargo xtask check`: the fast local check, `ci`'s steps over only what
-//! a branch's change reaches (`xtask/src/reach.rs`). `cargo xtask ci` stays
-//! the full run, which GitHub Actions makes.
+//! `cargo xtask check`: the quick local check of what a branch changed,
+//! which a landing runs before it pushes. `cargo xtask ci` is the full run,
+//! which GitHub Actions makes on every push.
 //!
 //! The change is every file that differs from the merge base with
 //! `origin/main` (or with the commit `--base` names), committed, staged or
 //! not, and every untracked file that git does not ignore. A change to one
-//! of the workspace's build settings, any manifest among them, or to a
-//! file the plan cannot place, runs the whole of `ci` ([`reach::plan`]).
-//! Otherwise it prints the reached packages and runs the repository
-//! checks as `ci` does; then, when the change reaches a package, `ci`'s
-//! cargo steps with the tests narrowed to the reached packages: rustfmt
-//! and Clippy as `ci` runs them, the programs the reached packages run
-//! built, the unit tests of the reached packages,
-//! the doctests as `ci` runs them when a reached package has a library,
-//! and the fault steps of the reached fault crates. Every cargo call keeps
-//! `ci`'s package selection, so no package's features change and nothing
-//! `ci` built is built again. A change of documents alone reaches no
-//! package, so only the repository checks run, unless a package's code
-//! names one of the documents, whose tests then run too.
+//! of the workspace's build settings or to a file the plan cannot place
+//! runs the whole of `ci` ([`reach::plan`]). Otherwise it runs the
+//! repository checks as `ci` does; then, when a package changed or reads a
+//! changed file ([`steps`]):
+//!
+//! - rustfmt and Clippy of the workspace, as `ci` runs them, so every
+//!   dependent is still compiled;
+//! - Clippy of the changed crates with a `faults` feature with it on, and
+//!   of Core without its `sim` feature when Core changed;
+//! - the tests and doctests of those packages alone, after the programs
+//!   they run are built;
+//! - the replay of every recording, when the replay program is built from
+//!   one of them.
+//!
+//! The tests of what only depends on them, the fault tests and the
+//! workspace-hack checks are left to GitHub's run (Dickson, 2026-12-24),
+//! because they took most of a check's four minutes.
+//!
+//! A step over some packages passes `verbatim-test-features` beside them,
+//! so that it builds nothing the workspace's build does not
+//! (`crates/verbatim-test-features/src/lib.rs`).
 //!
 //! A passed check of documents alone, measured from `origin/main`, records
 //! its tree as `ci` does (`xtask/src/passed_trees.rs`), so it can be pushed
@@ -36,11 +44,13 @@ use std::process::{Command, ExitCode};
 use std::time::Instant;
 
 use crate::ci::{
-    SERIAL_TESTS, Step, args, cargo, ci_after_metadata, logs_folder, nextest_step, programs_step,
-    record_passed, repository_checks, run_steps, without_the_sim_feature,
+    SERIAL_TESTS, Step, args, cargo, ci_after_metadata, fault_clippy_of, has_serial_tests,
+    logs_folder, nextest_step, programs_step, record_passed, repository_checks, run_steps,
+    unit_test_filter, without_the_sim_feature,
 };
 use crate::passed_trees;
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
+use crate::test_features;
 use crate::tiers;
 
 /// The commit a change is measured from, unless `--base` names another.
@@ -133,7 +143,8 @@ pub fn run(rest: &[String]) -> ExitCode {
                 .filter(|file| !file.is_empty()),
         );
         let reads = reach::reads(&workspace, &reach::sources(root, &workspace)?, &known);
-        let plan = reach::plan(&workspace, &reads, &changed);
+        let settled = settled(root, &change, &workspace, &changed)?;
+        let plan = reach::plan(&workspace, &reads, &changed, &settled);
         Ok((plan, workspace, to_record))
     });
     let (reach, workspace, to_record) = match planned {
@@ -189,7 +200,7 @@ pub fn run(rest: &[String]) -> ExitCode {
 }
 
 /// Prints the packages holding a changed file, those reading one, the
-/// changed documents, and the reached packages.
+/// changed documents, the settled build settings, and the tested packages.
 fn print_reach(reach: &Reach) {
     for (package, files) in &reach.changed {
         println!("xtask check: changed in {package}: {}", files.join(", "));
@@ -203,11 +214,17 @@ fn print_reach(reach: &Reach) {
             reach.documents.join(", ")
         );
     }
+    if !reach.settled.is_empty() {
+        println!(
+            "xtask check: only comments or the workspace's own dependencies changed: {}",
+            reach.settled.join(", ")
+        );
+    }
     println!(
-        "xtask check: {} packages reached: {}",
-        reach.reached.len(),
+        "xtask check: {} packages tested: {}",
+        reach.tested.len(),
         reach
-            .reached
+            .tested
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>()
@@ -244,6 +261,42 @@ fn commit_files(root: &Path, commit: &str) -> Result<Vec<String>, String> {
         .map(str::to_owned)
         .collect();
     Ok(files.into_iter().collect())
+}
+
+/// The manifests and lock file among `changed` whose change reaches no
+/// further than their own packages ([`reach::settled`]), read before and
+/// after `change`. One that is missing on either side is not among them.
+fn settled(
+    root: &Path,
+    change: &Change<'_>,
+    workspace: &Workspace,
+    changed: &[String],
+) -> Result<BTreeSet<String>, String> {
+    let members: BTreeSet<&str> = workspace.dirs.keys().map(String::as_str).collect();
+    let before = match change {
+        Change::Branch(base) => merge_base(root, base)?,
+        Change::Commit(commit) => format!("{commit}^"),
+    };
+    let at = |commit: &str, file: &str| git(root, &["show", &format!("{commit}:{file}")]).ok();
+    Ok(changed
+        .iter()
+        .filter(|file| {
+            matches!(file.as_str(), "Cargo.toml" | "Cargo.lock")
+                || workspace.dirs.iter().any(|(package, dir)| {
+                    package != "workspace-hack" && **file == format!("{dir}/Cargo.toml")
+                })
+        })
+        .filter(|file| {
+            let after = match change {
+                Change::Branch(_) => std::fs::read_to_string(root.join(file)).ok(),
+                Change::Commit(commit) => at(commit, file),
+            };
+            at(&before, file)
+                .zip(after)
+                .is_some_and(|(before, after)| reach::settled(file, &before, &after, &members))
+        })
+        .cloned()
+        .collect())
 }
 
 /// HEAD's merge base with `base`, as the commit's full name.
@@ -303,66 +356,82 @@ pub(crate) fn git(root: &Path, git_args: &[&str]) -> Result<String, String> {
         .map_err(|error| format!("git {} printed no UTF-8: {error}", git_args.join(" ")))
 }
 
-/// The cargo steps for `reach` in `workspace`: none when it reaches no
-/// package, the build of the programs the reached packages declare that
-/// they run before their tests, and the doctests only when a reached
-/// package has a library, since only a library has doctests.
-fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
-    let reached = &reach.reached;
-    if reached.is_empty() {
-        return Vec::new();
-    }
-    let mut steps = Vec::new();
-    steps.push(("rustfmt", args(&["fmt", "--all", "--check"])));
-    steps.push((
-        "clippy",
-        args(&[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ]),
-    ));
-    if reached.contains("verbatim-core-rewrite") {
-        steps.push(without_the_sim_feature());
-    }
-    let packages = reached
+/// Cargo's arguments selecting `packages` and, beside them, the crate that
+/// has them built as the whole workspace's build does.
+fn selection(packages: &BTreeSet<String>) -> Vec<String> {
+    packages
         .iter()
-        .map(|package| format!("package(={package})"))
-        .collect::<Vec<_>>()
-        .join(" | ");
-    steps.extend(programs_step(&workspace.programs_run_by(Some(reached))));
-    steps.push(nextest_step(
-        "unit tests",
-        &["nextest", "run", "--no-tests=pass"],
-        &format!("({packages}) & not ({SERIAL_TESTS})"),
-        false,
-    ));
-    steps.push(nextest_step(
-        "unit tests that run one at a time",
-        &["nextest", "run", "--no-tests=pass"],
-        &format!("({packages}) & ({SERIAL_TESTS})"),
-        true,
-    ));
-    if !reached.is_disjoint(&workspace.libraries) {
-        steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
-    }
-    steps.extend(
-        crate::ci::fault_steps()
-            .into_iter()
-            .filter(|(_, cargo_args)| {
-                fault_package(cargo_args).is_some_and(|p| reached.contains(p))
-            }),
-    );
-    steps
+        .map(String::as_str)
+        .chain([test_features::PACKAGE])
+        .flat_map(|package| ["-p".to_owned(), package.to_owned()])
+        .collect()
 }
 
-/// The package a fault step names with `-p`.
-fn fault_package(cargo_args: &[String]) -> Option<&str> {
-    let at = cargo_args.iter().position(|arg| arg == "-p")?;
-    cargo_args.get(at + 1).map(String::as_str)
+/// The cargo steps for `reach` in `workspace`, as the module's docs list
+/// them: none when no package is tested, and the programs the tested
+/// packages declare that they run built before their tests.
+fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
+    let tested = &reach.tested;
+    if tested.is_empty() {
+        return Vec::new();
+    }
+    let mut steps = vec![
+        ("rustfmt", args(&["fmt", "--all", "--check"])),
+        (
+            "clippy",
+            args(&[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ]),
+        ),
+    ];
+    steps.extend(fault_clippy_of(tested, test_features::PACKAGE));
+    if tested.contains("verbatim-core-rewrite") {
+        steps.push(without_the_sim_feature());
+    }
+    let programs = workspace.programs_run_by(Some(tested));
+    steps.extend(programs_step(
+        &selection(&workspace.packages_of(&programs)),
+        &programs,
+    ));
+    let nextest = ["nextest", "run", "--no-tests=pass"];
+    let packages = selection(tested);
+    steps.push(nextest_step(
+        "unit tests",
+        &nextest,
+        &packages,
+        &unit_test_filter(),
+        false,
+    ));
+    if has_serial_tests(tested) {
+        steps.push(nextest_step(
+            "unit tests that run one at a time",
+            &nextest,
+            &packages,
+            SERIAL_TESTS,
+            true,
+        ));
+    }
+    if reach.replays {
+        // By its program alone and no package, which has cargo turn on the
+        // whole workspace's features: `--package`, as `ci` runs it, would
+        // build Core and all above it again without some of them.
+        steps.push((
+            "scenario replay",
+            args(&["run", "--quiet", "--bin", reach::REPLAY, "--"]),
+        ));
+    }
+    let libraries: BTreeSet<String> = tested.intersection(&workspace.libraries).cloned().collect();
+    if !libraries.is_empty() {
+        let mut doctests = args(&["test", "--doc"]);
+        doctests.extend(selection(&libraries));
+        steps.push(("doctests", doctests));
+    }
+    steps
 }
 
 #[cfg(test)]
@@ -371,17 +440,38 @@ mod tests {
     use crate::ci::windows_steps;
     use std::collections::BTreeMap;
 
-    fn reach(changed: &[(&str, &str)], reached: &[&str]) -> Reach {
-        let mut reach = Reach::default();
-        for (package, file) in changed {
-            reach
-                .changed
-                .entry((*package).to_owned())
-                .or_insert_with(Vec::new)
-                .push((*file).to_owned());
-        }
-        reach.reached = reached.iter().map(|name| (*name).to_owned()).collect();
-        reach
+    /// The steps for a change to `tested`, in a workspace of a library
+    /// each, whose guardian runs Core's program and the recorder's.
+    fn steps_for(tested: &[&str], replays: bool) -> Vec<Step> {
+        let set = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        let owns = |package: &str, program: &str| (package.to_owned(), set(&[program]));
+        let workspace = Workspace {
+            libraries: set(&["verbatim-core-rewrite", "verbatim-guardian", "verbatim-uia"]),
+            programs: BTreeMap::from([
+                owns("verbatim-core-shell", "verbatim-core-rewrite"),
+                owns("verbatim-recorder", "verbatim-recorder"),
+                owns("xtask", "xtask"),
+            ]),
+            runs: BTreeMap::from([(
+                "verbatim-guardian".to_owned(),
+                set(&["verbatim-core-rewrite", "verbatim-recorder"]),
+            )]),
+            ..Workspace::default()
+        };
+        let reach = Reach {
+            tested: set(tested),
+            replays,
+            ..Reach::default()
+        };
+        steps(&reach, &workspace)
+    }
+
+    /// Each step's name and arguments, on one line.
+    fn lines(steps: &[Step]) -> Vec<String> {
+        steps
+            .iter()
+            .map(|(name, cargo_args)| format!("{name}: {}", cargo_args.join(" ")))
+            .collect()
     }
 
     fn named<'a>(steps: &'a [Step], name: &str) -> Vec<&'a [String]> {
@@ -392,120 +482,76 @@ mod tests {
             .collect()
     }
 
-    /// rustfmt, Clippy and the doctests run exactly as `ci` runs them, the
-    /// unit tests narrowed to the reached packages by a filter over the
-    /// whole workspace; the workspace-hack checks are left to `ci`, which a
-    /// manifest's change runs.
+    /// rustfmt, Clippy and Clippy without `sim` run exactly as `ci` runs
+    /// them, over the workspace.
     #[test]
-    fn the_steps_are_cis_with_the_tests_narrowed_to_the_reached_packages() {
-        let recorder = BTreeSet::from(["verbatim-recorder".to_owned()]);
-        let other = BTreeSet::from(["mockapp".to_owned()]);
-        let ci = windows_steps(&recorder);
-        // What a reached package declares that it runs is built as `ci`
-        // builds it, and nothing another package alone runs.
-        let workspace = Workspace {
-            libraries: BTreeSet::from(["verbatim-core-rewrite".to_owned()]),
-            runs: BTreeMap::from([
-                ("verbatim-scenario-replay".to_owned(), recorder),
-                ("verbatim-e2e".to_owned(), other),
-            ]),
-            ..Workspace::default()
-        };
-        let leaf = steps(
-            &reach(
-                &[(
-                    "verbatim-core-rewrite",
-                    "crates/verbatim-core-rewrite/src/lib.rs",
-                )],
-                &["verbatim-core-rewrite", "verbatim-scenario-replay"],
-            ),
-            &workspace,
-        );
-        for same in ["rustfmt", "clippy", "programs the tests run", "doctests"] {
-            assert_eq!(named(&leaf, same).len(), 1, "{same}");
-            assert_eq!(named(&leaf, same), named(&ci, same), "{same}");
+    fn the_lints_are_cis() {
+        let ci = windows_steps(&BTreeSet::new());
+        let core = steps_for(&["verbatim-core-rewrite"], true);
+        for same in ["rustfmt", "clippy", "clippy without the sim feature"] {
+            assert_eq!(named(&core, same).len(), 1, "{same}");
+            assert_eq!(named(&core, same), named(&ci, same), "{same}");
         }
-        assert_eq!(
-            named(&leaf, "unit tests"),
-            [args(&[
-                "nextest",
-                "run",
-                "--no-tests=pass",
-                "--workspace",
-                "-E",
-                &format!(
-                    "(package(=verbatim-core-rewrite) | package(=verbatim-scenario-replay)) & not ({SERIAL_TESTS})"
-                ),
-            ])
-            .as_slice()]
-        );
-        assert_eq!(
-            named(&leaf, "unit tests that run one at a time"),
-            [args(&[
-                "nextest",
-                "run",
-                "--no-tests=pass",
-                "--workspace",
-                "--test-threads",
-                "1",
-                "-E",
-                &format!(
-                    "(package(=verbatim-core-rewrite) | package(=verbatim-scenario-replay)) & ({SERIAL_TESTS})"
-                ),
-            ])
-            .as_slice()]
-        );
-        assert_eq!(named(&leaf, "clippy without the sim feature").len(), 1);
-        assert_eq!(named(&leaf, "workspace-hack").len(), 0);
-        assert_eq!(named(&leaf, "fault clippy").len(), 0);
-        assert_eq!(named(&leaf, "fault tests").len(), 0);
-
-        let manifest = steps(
-            &reach(
-                &[("verbatim-gui", "crates/verbatim-gui/src/lib.rs")],
-                &["verbatim-gui", "verbatim-uia"],
-            ),
-            &workspace,
-        );
-        assert_eq!(named(&manifest, "workspace-hack").len(), 0);
-        assert_eq!(named(&manifest, "clippy without the sim feature").len(), 0);
-        let fault_packages: BTreeSet<&str> = named(&manifest, "fault clippy")
-            .into_iter()
-            .chain(named(&manifest, "fault tests"))
-            .filter_map(fault_package)
-            .collect();
-        assert_eq!(
-            fault_packages,
-            BTreeSet::from(["verbatim-gui", "verbatim-uia"])
-        );
-        assert_eq!(named(&manifest, "fault clippy").len(), 2);
-
-        assert_eq!(steps(&Reach::default(), &workspace).len(), 0);
     }
 
-    /// A change that reaches only programs, xtask's among them, runs no
-    /// doctests, which only a library has.
+    /// Core's change runs Core's tests and doctests alone, with the features
+    /// crate beside it, and the replay; no other crate's tests that run one
+    /// at a time, the guardian's among them, and no fault step.
     #[test]
-    fn the_doctests_run_only_when_a_reached_package_has_a_library() {
-        let workspace = Workspace {
-            libraries: BTreeSet::from(["verbatim-model".to_owned()]),
-            ..Workspace::default()
-        };
-        let xtask = steps(
-            &reach(&[("xtask", "xtask/src/reach.rs")], &["xtask"]),
-            &workspace,
+    fn a_change_runs_the_tests_of_its_own_package() {
+        assert_eq!(
+            lines(&steps_for(&["verbatim-core-rewrite"], true))[3..],
+            [
+                format!(
+                    "unit tests: nextest run --no-tests=pass -p verbatim-core-rewrite -p verbatim-test-features -E not ({SERIAL_TESTS})"
+                ),
+                "scenario replay: run --quiet --bin verbatim-scenario-replay --".to_owned(),
+                "doctests: test --doc -p verbatim-core-rewrite -p verbatim-test-features"
+                    .to_owned(),
+            ]
         );
-        assert_eq!(named(&xtask, "doctests").len(), 0);
-        assert_eq!(named(&xtask, "clippy").len(), 1);
-        assert_eq!(named(&xtask, "unit tests").len(), 1);
-        let model = steps(
-            &reach(
-                &[("verbatim-model", "crates/verbatim-model/src/lib.rs")],
-                &["verbatim-model", "xtask"],
-            ),
-            &workspace,
+    }
+
+    /// The guardian's change builds the programs it runs, from their own
+    /// packages, then runs its tests, those that run one at a time too, and
+    /// no replay.
+    #[test]
+    fn the_guardians_change_runs_its_tests_and_builds_what_they_run() {
+        assert_eq!(
+            lines(&steps_for(&["verbatim-guardian"], false))[2..],
+            [
+                "programs the tests run: build -p verbatim-core-shell -p verbatim-recorder -p verbatim-test-features --bin verbatim-core-rewrite --bin verbatim-recorder".to_owned(),
+                format!(
+                    "unit tests: nextest run --no-tests=pass -p verbatim-guardian -p verbatim-test-features -E not ({SERIAL_TESTS})"
+                ),
+                format!(
+                    "unit tests that run one at a time: nextest run --no-tests=pass -p verbatim-guardian -p verbatim-test-features --test-threads 1 -E {SERIAL_TESTS}"
+                ),
+                "doctests: test --doc -p verbatim-guardian -p verbatim-test-features".to_owned(),
+            ]
         );
-        assert_eq!(named(&model, "doctests").len(), 1);
+    }
+
+    /// The changed crates with a `faults` feature are linted with it in one
+    /// command, and their fault tests are left to `ci`; a program has no
+    /// doctests; a change that reaches no package runs no step.
+    #[test]
+    fn the_fault_crates_are_linted_in_one_command_and_their_tests_left_to_ci() {
+        let steps = steps_for(&["verbatim-gui", "verbatim-uia", "xtask"], false);
+        assert_eq!(
+            lines(&steps)[2],
+            "fault clippy: clippy -p verbatim-uia -p verbatim-gui -p verbatim-test-features --features faults --all-targets -- -D warnings"
+        );
+        assert_eq!(named(&steps, "fault clippy").len(), 1);
+        assert_eq!(named(&steps, "fault tests").len(), 0);
+        assert_eq!(
+            lines(&steps_for(&["xtask"], false))
+                .iter()
+                .map(|line| line.split(':').next().unwrap_or_default().to_owned())
+                .collect::<Vec<_>>(),
+            ["rustfmt", "clippy", "unit tests"]
+        );
+        assert_eq!(steps_for(&[], false).len(), 0);
     }
 
     /// Only a change of documents, all of them and measured from

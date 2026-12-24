@@ -55,9 +55,9 @@
 //!
 //! The commands below exist on Windows only.
 //!
-//! `check` is the fast local check: `ci`'s steps over only the packages a
-//! branch's change reaches, or the whole of `ci` when a build setting
-//! changed. See `xtask/src/check.rs` and `xtask/src/reach.rs`.
+//! `check` is the quick local check: the repository checks, Clippy, and the
+//! tests of only the packages a branch changed, or the whole of `ci` when a
+//! build setting changed. See `xtask/src/check.rs` and `xtask/src/reach.rs`.
 //!
 //! `clean-targets` deletes the `target` folder of each worktree whose work
 //! is on main, the main checkout's stale build output and the old folders
@@ -167,6 +167,7 @@ mod replay;
 mod sealing;
 mod shapes;
 mod shared_state;
+mod test_features;
 mod tiers;
 mod uia_facts_trigger;
 mod waits;

@@ -309,7 +309,7 @@ mod tests {
             ])
         );
         assert_eq!(reach.documents, files(&["docs/roadmap.md"]));
-        assert_eq!(reach.reached, set(&["core", "app", "leaf", "gen"]));
+        assert_eq!(reach.tested, set(&["core", "app", "leaf"]));
     }
 
     /// A member reads what its `#[path]` and `include` literals name from

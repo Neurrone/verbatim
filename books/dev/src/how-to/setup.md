@@ -80,33 +80,35 @@ cargo hakari manage-deps
 
 ### Which check to run
 
-Two commands check a change. `cargo xtask check` is the fast local check,
-run before handing a branch back. `cargo xtask ci` is the full run that
-GitHub Actions makes on every push, run before landing work on `main`.
-A change of documents alone, measured from `origin/main`, needs only
-`check`, whose pass then lets the tree be pushed as `ci`'s does.
+Two commands check a change. `cargo xtask check` is the quick local check,
+run before a landing pushes to `main`; most take about a minute.
+`cargo xtask ci` is the full run, which GitHub Actions makes on every push,
+and its result is read before the next push. Locally `ci` is for a change
+of build settings or of third-party dependencies, for which `check` runs it
+by itself.
 
 `cargo xtask check` (`xtask/src/check.rs`) first writes one map file per
 crate, `target/map/<crate>.txt`, each line a file's path, line count and
 first `//!` line (the output of `cargo xtask map <crate>`); agents read it
-before searching for where something lives. It then runs `ci`'s steps with the
-unit tests narrowed to what the branch's change reaches
+before searching for where something lives. It then checks what the branch changed
 (`xtask/src/reach.rs`). The change is every file that differs from the
 branch's merge base with `origin/main`, committed, staged or not, and
 every untracked file git does not ignore; `--base <commit>` measures it
 from another commit. A stale `origin/main` gives an older merge base, so
-`check` reaches more, never less; fetching narrows it.
+`check` tests more, never less; fetching narrows it.
 
 Each changed file is placed in one class. A change to any manifest runs
 the whole of `ci`, since a member's features reach every package sharing
-the dependency they turn on, through cargo's feature unification, which no
+the third-party dependency they turn on, through cargo's feature unification, which no
 edge shows; so does a change to the root `Cargo.lock`,
 `rust-toolchain.toml`, the root `clippy.toml` or `rustfmt.toml`,
-`.cargo/`, `.config/` or `crates/workspace-hack`. A file in a package's
+`.cargo/`, `.config/` or `crates/workspace-hack`. A manifest that differs only in
+comments, or in dependencies between the workspace's own packages that were added
+or removed, with what those change in `Cargo.lock`, is instead a file of its package
+(`xtask/src/reach/manifests.rs`). A file in a package's
 folder that is no document, its Rust source, build script, fixture,
 snapshot, recording or C++ source, reaches that package; `xtask/` is a
-package like any other, so its change runs xtask's own Clippy and tests
-beside the repository checks. A file a package reads reaches it wherever
+package like any other. A file a package reads reaches it wherever
 it lies: a package reads what its Rust code names in a string literal, a
 `#[path]`, `include!`, `include_str!` or `include_bytes!` from the source
 file's folder, any other literal from the package's folder or the
@@ -117,11 +119,10 @@ reaches a package only when a literal names that document itself, so a
 change of documents alone runs only the repository checks, the documents'
 links and paths among them. A file the plan cannot place, held and read by
 no package and no document, runs the whole of `ci`, and `check` names it.
-A read no literal names, such as a path read from another file, is not
-seen, and is left to `ci`. A reached package reaches every package that
-depends on it by any kind of edge and every package that runs its
-program, and theirs in turn; the doctests run only when a reached package
-has a library. `cargo xtask check --commit <commit>` prints the plan for
+A folder holding whole packages, `crates` itself, counts as
+read by none: xtask's repository checks walk it on every change. A read no
+literal names, such as a path read from another file, is not
+seen, and is left to `ci`. `cargo xtask check --commit <commit>` prints the plan for
 one commit's files and runs nothing. A package whose code starts another package's program declares it in its manifest,
 for example `[package.metadata.verbatim] runs = ["verbatim-core-rewrite", "verbatim-recorder"]`
 in the guardian's, since no
@@ -130,17 +131,25 @@ runs" fails when a package names another's program as `<program>.exe`,
 alone or as the last part of a path, without declaring it, or declares a name that is no other package's
 program.
 
-`check` prints the reached packages first, then runs the repository
-checks below and these steps:
+`check` prints the packages it tests first, those holding or reading a changed
+file, then runs the repository checks below and, when there is such a package, these steps:
 
-- rustfmt, Clippy and Clippy of the rewrite's Core without its `sim` feature
-  (when Core is reached) as `ci` runs them, which check only what changed,
-  since cargo keeps the rest;
-- the unit tests of the reached packages, as nextest's `package()` filter
-  over the whole workspace, so no package's features change and nothing
-  `ci` built is built again;
-- the doctests as `ci` runs them;
-- the fault steps of the reached crates with a `faults` feature.
+- rustfmt and Clippy of the whole workspace, as `ci` runs them, so every package
+  that depends on the change is still compiled;
+- Clippy of the changed crates that have a `faults` feature with it on, and of
+  Core without its `sim` feature when Core changed;
+- those packages' own tests and doctests, after the programs they run are built;
+- the replay of every recording, when the replay program is built from one of them.
+
+The tests of packages that only depend on the change, the fault tests and the
+workspace-hack checks are left to GitHub's run.
+
+A cargo command over some packages turns on only the features those ask for, so
+it would build the packages below them again, apart from the whole workspace's
+build. `check` therefore passes `crates/verbatim-test-features` beside them,
+whose manifest turns on every feature a package declares for tests or the
+replay. The repository check "the features of verbatim-test-features" fails when
+a new one is missing there.
 
 `check` and `ci` print one line per step: its name, passed or failed,
 and its time. A failed step also prints the tests that failed, or else
@@ -174,7 +183,7 @@ xtask and takes a few seconds.
 
 ### What cargo xtask ci runs
 
-`cargo xtask ci` is the standard check and exactly what GitHub Actions
+`cargo xtask ci` is exactly what GitHub Actions
 runs, in its `ci`, `ci-arm64` and `ci-linux` jobs. On Windows its steps are
 the crate tier check, the scans below, the documentation
 check, the workspace-hack check above, rustfmt, and pedantic Clippy with

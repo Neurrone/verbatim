@@ -1,4 +1,5 @@
-//! The workspace's members, the folder of each, and what depends on each.
+//! The workspace's members, the folder of each, and what the replay
+//! program is built from.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -6,21 +7,24 @@ use serde_json::Value;
 
 use crate::tiers::Graph;
 
+/// The package of the program that replays the scenarios' recordings.
+pub const REPLAY: &str = "verbatim-scenario-replay";
+
 /// The workspace's packages as `check` needs them.
 #[derive(Debug, Default)]
 pub struct Workspace {
     /// Each member's folder from the workspace root, `/` between its
     /// parts, by name.
     pub dirs: BTreeMap<String, String>,
-    /// Each member's members that depend on it directly, by any kind of
-    /// edge, by name.
-    pub dependents: BTreeMap<String, BTreeSet<String>>,
     /// Each member's programs, its binary targets' names, by member.
     pub programs: BTreeMap<String, BTreeSet<String>>,
     /// The programs each member declares that its code runs, by member.
     pub runs: BTreeMap<String, BTreeSet<String>>,
     /// The members with a library target, the only ones with doctests.
     pub libraries: BTreeSet<String>,
+    /// The members that [`REPLAY`]'s program is built from, itself among
+    /// them, by normal and build edges.
+    pub replayed: BTreeSet<String>,
 }
 
 impl Workspace {
@@ -29,7 +33,8 @@ impl Workspace {
     /// # Errors
     ///
     /// When the JSON is not `cargo metadata`'s, a member's manifest is
-    /// outside the workspace root, or its `runs` is not a list of names.
+    /// outside the workspace root, its `runs` is not a list of names, or no
+    /// member is [`REPLAY`].
     pub fn from_metadata(metadata: &Value) -> Result<Self, String> {
         let root = metadata["workspace_root"]
             .as_str()
@@ -98,25 +103,15 @@ impl Workspace {
                 );
             }
         }
-        let member_name = |id: &str| {
-            graph
-                .packages
-                .get(id)
-                .filter(|(_, member)| *member)
-                .map(|(name, _)| name.clone())
-        };
-        for (id, deps) in graph.edges.iter().chain(&graph.dev_edges) {
-            let Some(dependent) = member_name(id) else {
-                continue;
-            };
-            for dep in deps.iter().filter_map(|dep| member_name(dep)) {
-                workspace
-                    .dependents
-                    .entry(dep)
-                    .or_default()
-                    .insert(dependent.clone());
-            }
-        }
+        let members = || graph.packages.iter().filter(|(_, (_, member))| *member);
+        let (replay, _) = members()
+            .find(|(_, (name, _))| name == REPLAY)
+            .ok_or_else(|| format!("the workspace has no {REPLAY}"))?;
+        let below = graph.reached(replay);
+        workspace.replayed = members()
+            .filter(|(id, _)| *id == replay || below.contains_key(*id))
+            .map(|(_, (name, _))| name.clone())
+            .collect();
         Ok(workspace)
     }
 
@@ -140,31 +135,21 @@ impl Workspace {
             .map(|(name, _)| name.as_str())
     }
 
-    /// `seeds`, every member that depends on one of them, and every member
-    /// that runs a program of one of them, closed over both.
-    pub fn reached(&self, seeds: &BTreeSet<String>) -> BTreeSet<String> {
-        let mut reached = seeds.clone();
-        let mut pending: Vec<String> = seeds.iter().cloned().collect();
-        while let Some(package) = pending.pop() {
-            let programs = self.programs.get(&package);
-            let runners = self
-                .runs
-                .iter()
-                .filter(|(_, runs)| programs.is_some_and(|programs| !programs.is_disjoint(runs)));
-            let next: Vec<&String> = self
-                .dependents
-                .get(&package)
-                .into_iter()
-                .flatten()
-                .chain(runners.map(|(runner, _)| runner))
-                .collect();
-            for package in next {
-                if reached.insert(package.clone()) {
-                    pending.push(package.clone());
-                }
-            }
-        }
-        reached
+    /// Whether the folder `path` holds a member's whole folder, as `crates`
+    /// does.
+    pub fn holds_members(&self, path: &str) -> bool {
+        self.dirs
+            .values()
+            .any(|dir| dir != path && is_at_or_under(dir, path))
+    }
+
+    /// The members holding `programs`, as `--package` names them.
+    pub fn packages_of(&self, programs: &BTreeSet<String>) -> BTreeSet<String> {
+        self.programs
+            .iter()
+            .filter(|(_, own)| !own.is_disjoint(programs))
+            .map(|(package, _)| package.clone())
+            .collect()
     }
 }
 
@@ -185,7 +170,7 @@ fn slashes(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::reach::tests::{reach, set, workspace};
+    use crate::reach::tests::{set, workspace};
 
     /// A file belongs to the member whose folder holds it, not to one whose
     /// name merely begins its folder's, and a file in no member's folder
@@ -212,32 +197,6 @@ mod tests {
         assert_eq!(workspace.package_of("crates/core-old/src/lib.rs"), None);
         assert_eq!(workspace.package_of("docs/roadmap.md"), None);
         assert_eq!(workspace.package_of("crates"), None);
-    }
-
-    /// A member's dependents are reached through every member between, and
-    /// through development and build edges; nothing it depends on is, nor
-    /// a third-party package.
-    #[test]
-    fn the_reached_set_is_the_seeds_and_their_dependents_by_any_edge() {
-        let workspace = workspace();
-        assert_eq!(
-            workspace.reached(&set(&["model"])),
-            set(&["model", "core", "app", "tool", "xtask"])
-        );
-        assert_eq!(workspace.reached(&set(&["core"])), set(&["core", "app"]));
-        assert_eq!(workspace.reached(&set(&["leaf"])), set(&["leaf", "gen"]));
-        assert_eq!(workspace.reached(&set(&[])), set(&[]));
-    }
-
-    /// A change to a program reaches the members that declare they run it,
-    /// though no cargo edge joins them (the reviewer's api-matrix case).
-    #[test]
-    fn a_program_reaches_the_members_that_run_it() {
-        let workspace = workspace();
-        assert_eq!(
-            reach(&workspace, &[], &["crates/mock/src/main.rs"]).reached,
-            set(&["mock", "matrix"])
-        );
     }
 
     /// Only the members' manifests are read, and from the workspace root.

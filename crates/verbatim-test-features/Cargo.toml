@@ -1,0 +1,28 @@
+[package]
+name = "verbatim-test-features"
+description = "Every member's test features turned on, so a cargo command over some packages builds what one over the workspace does"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+verbatim-core-rewrite = { workspace = true, features = ["sim"] }
+verbatim-input = { workspace = true, features = ["fixtures"] }
+verbatim-process = { workspace = true, features = ["test-support"] }
+verbatim-protocol = { workspace = true, features = ["fixtures"] }
+verbatim-reader-rules-rewrite = { workspace = true, features = ["replay", "rig"] }
+verbatim-recording = { workspace = true, features = ["test-support"] }
+verbatim-text = { workspace = true, features = ["serde"] }
+verbatim-uia = { workspace = true, features = ["test-support"] }
+verbatim-windows-calls = { workspace = true, features = ["test-support"] }
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+# In place of the workspace's lints, which a crate cannot add to: every
+# dependency is here for its features alone, and there is no code to lint.
+[lints.cargo]
+unused_dependencies = "allow"

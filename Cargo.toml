@@ -302,3 +302,11 @@ opt-level = 3
 # build with `CARGO_PROFILE_DEV_DEBUG=full` set.
 [profile.dev]
 debug = "line-tables-only"
+
+# Without a setting of its own, cargo builds what only build scripts and
+# procedural macros use with no debug info, and what the packages use too
+# with the profile's, so a crate's build depended on which packages the
+# command selected, and one with a few packages built verbatim-i18n and all
+# above it a second time.
+[profile.dev.build-override]
+debug = "line-tables-only"

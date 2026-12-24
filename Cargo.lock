@@ -2721,6 +2721,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "verbatim-test-features"
+version = "0.1.0"
+dependencies = [
+ "verbatim-core-rewrite",
+ "verbatim-input",
+ "verbatim-process",
+ "verbatim-protocol",
+ "verbatim-reader-rules-rewrite",
+ "verbatim-recording",
+ "verbatim-text",
+ "verbatim-uia",
+ "verbatim-windows-calls",
+ "workspace-hack",
+]
+
+[[package]]
 name = "verbatim-test-log"
 version = "0.1.0"
 dependencies = [

@@ -1,25 +1,29 @@
 //! What a change reaches, for `cargo xtask check`: the workspace packages
-//! a branch's changed files belong to or are read by, and every workspace
-//! package that depends on those, by an edge cargo knows or by running
-//! their programs.
+//! a branch's changed files belong to or are read by, whose tests run, and
+//! whether the replay is built from one of them. What only depends on them
+//! is left to GitHub's run of `ci`.
 //!
 //! Each changed file is placed in one of four classes ([`plan`]):
 //!
 //! - A build setting ([`WHOLE_RUN`]) or any manifest runs the whole of
-//!   `ci`, because a member's features reach every package sharing the
-//!   dependency they turn on, through cargo's feature unification, which
-//!   no edge shows.
+//!   `ci`, because it changes what every package is built from. Three
+//!   changes are left out ([`manifests::settled`]): comments, a dependency
+//!   between two members added or taken away, and what the latter does to
+//!   the lock file. A member's manifest so changed is a file in its folder
+//!   as below; the root's manifest and the lock file then reach nothing.
 //! - A file in a member's folder that is not a document (its Rust source,
 //!   build script, fixture, snapshot, recording, C++ source) reaches that
-//!   member. xtask is a member like any other: its change reaches xtask,
-//!   and the repository checks run as for every change.
+//!   member. xtask is a member like any other.
 //! - A file a member reads, wherever it lies, reaches that member: see
 //!   [`reads`](fn@reads).
 //! - A document ([`is_document`]) no member reads reaches no package:
-//!   only the repository checks, the documents' among them, run. A
-//!   document is read only where a literal names the document itself; a
-//!   literal naming a folder of documents (xtask's `"books"`) starts a
-//!   check's walk, and the repository checks run on every change.
+//!   only the repository checks, the documents' among them, run.
+//!
+//! A literal naming a folder of documents, or one holding whole members
+//! (xtask's `"books"` and `"crates"`), starts a repository check's walk,
+//! and those run on every change, so it makes its member a reader of
+//! nothing (for `"crates"`: Claude, 2026-12-24, since it had every change
+//! to a crate run xtask's tests).
 //!
 //! A file in none of them (no member holds or reads it, and it is no
 //! document) runs the whole of `ci`, so no change goes unchecked
@@ -45,27 +49,29 @@
 //!
 //! A package whose code starts another package's program, which no cargo
 //! edge records, declares it in its manifest, `[package.metadata.verbatim]
-//! runs = ["verbatim-synth-host"]`, with the program's binary target name; a reached
-//! package reaches every package that runs one of its programs.
+//! runs = ["verbatim-synth-host"]`, with the program's binary target name;
+//! the program is built before the package's tests run.
 //! [`undeclared_runs`](reads::undeclared_runs) holds the declarations to the code: a string
 //! literal `<program>.exe` naming another package's program must be
 //! declared, and every declaration must name one.
 //!
 //! The graph is `cargo metadata`'s with all features, read by
-//! [`crate::tiers::Graph`]; development and build edges count, since a
-//! package's tests build against its development dependencies.
+//! [`crate::tiers::Graph`].
 
+mod manifests;
 mod reads;
 mod workspace;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[cfg(windows)]
+pub use manifests::settled;
 pub use reads::check_runs;
 #[cfg(windows)]
 pub use reads::{reads, sources, with_folders};
-pub use workspace::Workspace;
 use workspace::is_at_or_under;
+pub use workspace::{REPLAY, Workspace};
 
 /// The files and folders, from the workspace root, whose change reaches
 /// every package: the workspace's manifest, lock file, toolchain and lint
@@ -104,7 +110,8 @@ pub fn is_document(file: &str) -> bool {
 /// Why a change runs the whole of `ci`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Whole {
-    /// A build setting, one of [`WHOLE_RUN`] or any manifest, changed.
+    /// A build setting, one of [`WHOLE_RUN`] or any manifest, changed in
+    /// more than [`manifests::settled`] allows.
     Setting(String),
     /// A file no member holds or reads, and that is no document, changed.
     Unplaced(String),
@@ -115,8 +122,8 @@ pub enum Whole {
 pub enum Plan {
     /// Everything, because of these changed files.
     Whole { because: Vec<Whole> },
-    /// The repository checks, and `ci`'s cargo steps over the reached
-    /// packages alone, none when it reaches none.
+    /// The repository checks, and the steps over the tested packages, none
+    /// when there are none.
     Reached(Reach),
 }
 
@@ -132,9 +139,14 @@ pub struct Reach {
     /// The changed documents, which reach a package only when one reads
     /// them.
     pub documents: Vec<String>,
-    /// The packages in `changed` and `readers`, and every member that
-    /// depends on one of them or runs one of their programs.
-    pub reached: BTreeSet<String>,
+    /// The root's manifest and the lock file, when [`manifests::settled`]
+    /// finds no more than comments and members' edges changed in them.
+    pub settled: Vec<String>,
+    /// The packages in `changed` and `readers`, whose tests run.
+    pub tested: BTreeSet<String>,
+    /// Whether the replay program is built from one of `tested`, so that it
+    /// replays every recording.
+    pub replays: bool,
 }
 
 /// A file or folder a package reads, from the workspace root, and the
@@ -142,21 +154,28 @@ pub struct Reach {
 pub type Read = (String, String);
 
 /// The plan for `changed`, paths from the workspace root with `/` between
-/// their parts, given the files and folders each package reads, `reads`.
-pub fn plan(workspace: &Workspace, reads: &[Read], changed: &[String]) -> Plan {
+/// their parts, given the files and folders each package reads, `reads`,
+/// and the manifests and lock file among `changed` that
+/// [`manifests::settled`] found to change no build setting.
+pub fn plan(
+    workspace: &Workspace,
+    reads: &[Read],
+    changed: &[String],
+    settled: &BTreeSet<String>,
+) -> Plan {
     let mut because = Vec::new();
     let mut reach = Reach::default();
     for file in changed {
         // Any manifest: a member's features reach every package that
-        // shares the dependency they turn on, through cargo's feature
-        // unification over the workspace, which no edge shows.
+        // shares the third-party dependency they turn on, through cargo's
+        // feature unification, which no edge shows.
         let manifest = file == "Cargo.toml" || file.ends_with("/Cargo.toml");
         let setting = manifest
             || WHOLE_RUN.iter().any(|entry| match entry.strip_suffix('/') {
                 Some(dir) => is_at_or_under(file, dir),
                 None => file.as_str() == *entry,
             });
-        if setting {
+        if setting && !settled.contains(file) {
             because.push(Whole::Setting(file.clone()));
             continue;
         }
@@ -177,7 +196,7 @@ pub fn plan(workspace: &Workspace, reads: &[Read], changed: &[String]) -> Plan {
             let names = if document {
                 file == path
             } else {
-                is_at_or_under(file, path)
+                is_at_or_under(file, path) && !(holder.is_some() && workspace.holds_members(path))
             };
             if names {
                 read = true;
@@ -191,6 +210,8 @@ pub fn plan(workspace: &Workspace, reads: &[Read], changed: &[String]) -> Plan {
         }
         if document {
             reach.documents.push(file.clone());
+        } else if setting && holder.is_none() {
+            reach.settled.push(file.clone());
         } else if holder.is_none() && !read {
             because.push(Whole::Unplaced(file.clone()));
         }
@@ -198,13 +219,13 @@ pub fn plan(workspace: &Workspace, reads: &[Read], changed: &[String]) -> Plan {
     if !because.is_empty() {
         return Plan::Whole { because };
     }
-    let seeds: BTreeSet<String> = reach
+    reach.tested = reach
         .changed
         .keys()
         .chain(reach.readers.keys())
         .cloned()
         .collect();
-    reach.reached = workspace.reached(&seeds);
+    reach.replays = !reach.tested.is_disjoint(&workspace.replayed);
     Plan::Reached(reach)
 }
 
@@ -218,7 +239,8 @@ mod tests {
     /// `core`, with a program; `tool` with a development edge to `model`;
     /// `gen` with a build edge to `leaf`; `mock`, a program alone; `matrix`,
     /// which runs `mock` and depends on nothing; `xtask`, in the root's
-    /// `xtask` folder, a program on `model`; and a third-party `serde` that
+    /// `xtask` folder, a program on `model`; the replay program on `core`,
+    /// with a development edge to `leaf`; and a third-party `serde` that
     /// `model` uses.
     fn fixture() -> Value {
         let id = |name: &str| format!("path+file:///w/crates/{name}#0.1.0");
@@ -241,7 +263,7 @@ mod tests {
         };
         let dep = |name: &str, kind: Option<&str>| serde_json::json!({"pkg": id(name), "dep_kinds": [{"kind": kind, "target": null}]});
         let members = [
-            "model", "core", "app", "tool", "leaf", "gen", "mock", "matrix", "xtask",
+            "model", "core", "app", "tool", "leaf", "gen", "mock", "matrix", "xtask", REPLAY,
         ]
         .map(id);
         serde_json::json!({
@@ -257,6 +279,7 @@ mod tests {
                 member("mock", &[("bin", "mockapp")], None),
                 member("matrix", &[("lib", "matrix")], Some(&["mockapp"])),
                 member("xtask", &[("bin", "xtask")], None),
+                member(REPLAY, &[("bin", REPLAY)], None),
                 {"id": "registry#serde@1", "name": "serde", "manifest_path": "C:\\cargo\\serde\\Cargo.toml", "targets": []},
             ],
             "resolve": {"nodes": [
@@ -269,6 +292,7 @@ mod tests {
                 {"id": id("mock"), "deps": []},
                 {"id": id("matrix"), "deps": []},
                 {"id": id("xtask"), "deps": [dep("model", None)]},
+                {"id": id(REPLAY), "deps": [dep("core", None), dep("leaf", Some("dev"))]},
                 {"id": "registry#serde@1", "deps": []},
             ]},
         })
@@ -287,7 +311,7 @@ mod tests {
     }
 
     pub(super) fn reach(workspace: &Workspace, reads: &[Read], changed: &[&str]) -> Reach {
-        match plan(workspace, reads, &files(changed)) {
+        match plan(workspace, reads, &files(changed), &BTreeSet::new()) {
             Plan::Reached(reach) => reach,
             whole @ Plan::Whole { .. } => panic!("{changed:?} ran everything: {whole:?}"),
         }
@@ -311,7 +335,8 @@ mod tests {
                 plan(
                     &workspace,
                     &[],
-                    &files(&[setting, "crates/leaf/src/lib.rs"])
+                    &files(&[setting, "crates/leaf/src/lib.rs"]),
+                    &BTreeSet::new()
                 ),
                 Plan::Whole {
                     because: vec![Whole::Setting(setting.to_owned())]
@@ -329,7 +354,8 @@ mod tests {
                 plan(
                     &workspace,
                     &[],
-                    &files(&[unplaced, "crates/leaf/src/lib.rs"])
+                    &files(&[unplaced, "crates/leaf/src/lib.rs"]),
+                    &BTreeSet::new()
                 ),
                 Plan::Whole {
                     because: vec![Whole::Unplaced(unplaced.to_owned())]
@@ -367,35 +393,55 @@ mod tests {
         );
     }
 
-    /// A change to xtask reaches xtask alone, which no member depends on,
-    /// while a change to a member xtask uses reaches xtask too.
+    /// A hub's change tests the hub alone, not what depends on it, nor
+    /// xtask, whose checks walk every crate; it runs the replay when the
+    /// replay program is built from it, whose development edges do not
+    /// count.
     #[test]
-    fn a_change_to_xtask_reaches_xtask_alone() {
+    fn a_change_tests_its_own_package_and_replays_what_the_replay_is_built_from() {
         let workspace = workspace();
-        let xtask = reach(
-            &workspace,
-            &[],
-            &["xtask/src/reach.rs", "xtask/e2e-durations.txt"],
-        );
+        let walk = [("crates".to_owned(), "xtask".to_owned())];
+        for (file, package, replays) in [
+            ("crates/model/src/lib.rs", "model", true),
+            ("crates/core/src/lib.rs", "core", true),
+            ("crates/leaf/src/lib.rs", "leaf", false),
+            ("crates/mock/src/main.rs", "mock", false),
+            ("xtask/src/reach.rs", "xtask", false),
+        ] {
+            assert_eq!(
+                reach(&workspace, &walk, &[file]),
+                Reach {
+                    changed: BTreeMap::from([(package.to_owned(), files(&[file]))]),
+                    tested: set(&[package]),
+                    replays,
+                    ..Reach::default()
+                }
+            );
+        }
+    }
+
+    /// A manifest whose change is settled is a file of its package, and the
+    /// root's and the lock file reach nothing.
+    #[test]
+    fn a_settled_manifest_is_a_file_of_its_package() {
+        let changed = files(&["Cargo.lock", "Cargo.toml", "crates/leaf/Cargo.toml"]);
+        let settled = changed.iter().cloned().collect();
         assert_eq!(
-            xtask.changed,
-            BTreeMap::from([(
-                "xtask".to_owned(),
-                files(&["xtask/src/reach.rs", "xtask/e2e-durations.txt"])
-            )])
-        );
-        assert_eq!(xtask.reached, set(&["xtask"]));
-        assert_eq!(
-            reach(&workspace, &[], &["crates/model/src/lib.rs"]).reached,
-            set(&["model", "core", "app", "tool", "xtask"])
+            plan(&workspace(), &[], &changed, &settled),
+            Plan::Reached(Reach {
+                changed: BTreeMap::from([("leaf".to_owned(), files(&["crates/leaf/Cargo.toml"]))]),
+                settled: files(&["Cargo.lock", "Cargo.toml"]),
+                tested: set(&["leaf"]),
+                ..Reach::default()
+            })
         );
     }
 
     /// Any file in a member's folder but a document, its fixtures, worlds,
-    /// scenarios, snapshots and C++ sources, reaches the member and its
-    /// dependents, as its Rust source does.
+    /// scenarios, snapshots and C++ sources, reaches the member, as its
+    /// Rust source does.
     #[test]
-    fn a_members_file_that_is_no_document_reaches_it_and_its_dependents() {
+    fn a_members_file_that_is_no_document_reaches_it() {
         let changed = [
             "crates/core/build.rs",
             "crates/core/src/features/focus/scenarios/a.scenario",
@@ -408,6 +454,6 @@ mod tests {
             reach.changed,
             BTreeMap::from([("core".to_owned(), files(&changed))])
         );
-        assert_eq!(reach.reached, set(&["core", "app"]));
+        assert_eq!(reach.tested, set(&["core"]));
     }
 }

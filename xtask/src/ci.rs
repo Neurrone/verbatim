@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::coverage;
 use crate::{
     copies, docs, failures, file_length, markers, matrix, ownership, passed_trees, reach, replay,
-    sealing, shapes, shared_state, tiers, uia_facts_trigger, waits, workspace_root,
+    sealing, shapes, shared_state, test_features, tiers, uia_facts_trigger, waits, workspace_root,
 };
 
 /// The crates `ci` lints and tests on a host other than Windows, each
@@ -167,6 +167,14 @@ pub(super) fn repository_checks(
                 metadata
                     .map_err(Clone::clone)
                     .and_then(|metadata| uia_facts_trigger::check(root, metadata))
+                    .map(|()| String::new())
+            })]
+        }),
+        Box::new(move || {
+            vec![timed("the features of verbatim-test-features", || {
+                metadata
+                    .map_err(Clone::clone)
+                    .and_then(test_features::check)
                     .map(|()| String::new())
             })]
         }),
@@ -539,18 +547,29 @@ pub(super) const SERIAL_TESTS: &str = concat!(
     " | binary_id(verbatim-guardian::guardian)",
 );
 
+/// Whether one of `packages` has a test among [`SERIAL_TESTS`].
+#[cfg(windows)]
+pub(super) fn has_serial_tests(packages: &BTreeSet<String>) -> bool {
+    SERIAL_TESTS
+        .split("binary_id(")
+        .skip(1)
+        .filter_map(|test| test.split([':', ')']).next())
+        .any(|package| packages.contains(package))
+}
+
 /// Builds `programs`, those the tested packages' manifests declare that
 /// they run (`[package.metadata.verbatim] runs`), before any test starts
-/// one; none for none. Cargo builds a package's programs for its own
+/// one, from the packages `selection` names; none for none. Cargo builds a package's programs for its own
 /// integration tests alone, so a program with none, as the recording
-/// process has, was there only by chance. `--tests` has the programs built
-/// with the features, and so by the same compilations, as the tests' own
-/// build.
-pub(super) fn programs_step(programs: &BTreeSet<String>) -> Option<Step> {
+/// process has, was there only by chance. `selection`
+/// has the programs built with the features, and so by the same
+/// compilations, as the tests' own build.
+pub(super) fn programs_step(selection: &[String], programs: &BTreeSet<String>) -> Option<Step> {
     if programs.is_empty() {
         return None;
     }
-    let mut cargo_args = args(&["build", "--workspace", "--tests"]);
+    let mut cargo_args = args(&["build"]);
+    cargo_args.extend_from_slice(selection);
     for program in programs {
         cargo_args.extend(["--bin".to_owned(), program.clone()]);
     }
@@ -563,17 +582,18 @@ pub(super) fn unit_test_filter() -> String {
     format!("not ({SERIAL_TESTS})")
 }
 
-/// One cargo-nextest run of the workspace's tests as a step: cargo's
-/// arguments `command` (`nextest run` with its options), then `--workspace`, one test at a time when
-/// `serial`, and `filter` as the filter expression.
+/// One cargo-nextest run as a step: cargo's arguments `command` (`nextest
+/// run` with its options), then the packages' `selection`, one test at a
+/// time when `serial`, and `filter` as the filter expression.
 pub(super) fn nextest_step(
     name: &'static str,
     command: &[&str],
+    selection: &[String],
     filter: &str,
     serial: bool,
 ) -> Step {
     let mut cargo_args = args(command);
-    cargo_args.push("--workspace".to_owned());
+    cargo_args.extend_from_slice(selection);
     if serial {
         cargo_args.extend(args(&["--test-threads", "1"]));
     }
@@ -620,12 +640,20 @@ pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
 /// [`SERIAL_TESTS`], which run after them, one at a time. `command` is
 /// `nextest run` with its options.
 pub(super) fn unit_test_steps(programs: &BTreeSet<String>, command: &[&str]) -> Vec<Step> {
-    let mut steps = Vec::from_iter(programs_step(programs));
+    let workspace = args(&["--workspace"]);
+    let mut steps = Vec::from_iter(programs_step(&args(&["--workspace", "--tests"]), programs));
     steps.extend([
-        nextest_step("unit tests", command, &unit_test_filter(), false),
+        nextest_step(
+            "unit tests",
+            command,
+            &workspace,
+            &unit_test_filter(),
+            false,
+        ),
         nextest_step(
             "unit tests that run one at a time",
             command,
+            &workspace,
             SERIAL_TESTS,
             true,
         ),
@@ -682,6 +710,34 @@ pub(super) fn without_the_sim_feature() -> Step {
             "warnings",
         ]),
     )
+}
+
+/// Clippy with the `faults` feature on of those of `packages` that have it
+/// ([`FAULT_CRATES`]), in one command with `beside` among its packages;
+/// none for none.
+#[cfg(windows)]
+pub(super) fn fault_clippy_of(packages: &BTreeSet<String>, beside: &str) -> Option<Step> {
+    let faulty: Vec<&str> = FAULT_CRATES
+        .iter()
+        .copied()
+        .filter(|package| packages.contains(*package))
+        .collect();
+    if faulty.is_empty() {
+        return None;
+    }
+    let mut cargo_args = args(&["clippy"]);
+    for package in faulty.into_iter().chain([beside]) {
+        cargo_args.extend(args(&["-p", package]));
+    }
+    cargo_args.extend(args(&[
+        "--features",
+        "faults",
+        "--all-targets",
+        "--",
+        "-D",
+        "warnings",
+    ]));
+    Some(("fault clippy", cargo_args))
 }
 
 #[cfg(test)]

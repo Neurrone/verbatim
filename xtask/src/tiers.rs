@@ -155,6 +155,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-scenario",
             "verbatim-scenario-replay",
             "verbatim-term-sim",
+            "verbatim-test-features",
             "verbatim-test-console",
             "verbatim-test-log",
             "verbatim-test-temp",
@@ -403,7 +404,7 @@ impl Graph {
 
     /// Every package `from` reaches, each with the path to it from `from`,
     /// shortest first.
-    fn reached(&self, from: &str) -> BTreeMap<String, Vec<String>> {
+    pub fn reached(&self, from: &str) -> BTreeMap<String, Vec<String>> {
         let mut paths: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut queue = VecDeque::from([vec![from.to_owned()]]);
         while let Some(path) = queue.pop_front() {

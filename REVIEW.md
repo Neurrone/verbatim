@@ -103,6 +103,6 @@ Each is tagged **must-fix**, meaning wrong behaviour, a wrong claim, or a test t
 ## The loop
 
 1. The fixing agent reproduces each must-fix before fixing it. A significant bug in a change that needed a design first stops the work, as the main session's guide says.
-2. The fixes go in, `cargo xtask ci` passes, and the loop ends. A large fix gets one look at its own diff.
+2. The fixes go in, `cargo xtask check` passes, and the loop ends. A large fix gets one look at its own diff.
 3. Nits are fixed only where the fix already touches the lines.
 4. A must-fix that contradicts one of Dickson's rulings goes in the report instead of being fixed.
