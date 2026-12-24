@@ -30,6 +30,8 @@ A file has no key for its kind. Whether global modules need one, or `application
 - A relative holding a matcher. `parent`, `previous`, `next`, `first-child` and `last-child` each name one control by its place. `ancestor` and `child` match if any one of them does. Relatives nest once, so at most two steps; `missing = "parent"` is a step.
 - `current-focus`, holding a matcher on the control that has the focus now. It is not a step, and it holds no relative: a rule with one is refused.
 
+**Also refused:** an empty text in `prefix`, `contains` or `has-word`; a space in `has-word`; `all-of` on a fact with one value; a name written twice in an action's list; setting a text to `""`, for which there is `clear`; a copy of a property to itself; and `of` in a copied `set.level`. An `all-of` counts as naming what its entries name.
+
 **Relatives are what Verbatim's reader gives,** ported from NVDA's `parent`, `next`, `previous`, `firstChild`, `lastChild` and `children` (`relations.rs`):
 
 - Each relative is read through whichever interface reads its own window, so a step can cross from one interface to the other.
@@ -51,7 +53,7 @@ These are three things, and a fact is only ever one of them.
 - **Empty:** it gives a text of no characters. `name = ""` matches, and `missing` does not.
 - **Unreadable:** the control no longer answers at all. Nothing matches, neither a value, `true`, `false`, `missing` nor `blank`. A `not` around such a test therefore matches.
 
-`blank = "name"` is what most authors want: missing, empty, or only spaces, in either backend.
+`blank = "name"` is what most authors want: missing, empty, or only spaces, in either backend. A space here, and in `trim`, is any Unicode white space, as in NVDA.
 
 **When one call fails and the control otherwise answers,** no error code matters, a time-out included:
 
@@ -62,6 +64,8 @@ These are three things, and a fact is only ever one of them.
 
 **What is never missing:** in UI Automation, a name, description, automation id, class name, framework or provider description. A rule that could be judged there and writes `missing` for one is refused, with the advice to write `blank`, or `backend = "msaa"`. `value` can be missing in both: in UI Automation that is a control with neither a value nor a range value.
 
+`missing` takes a text of the control, a relative, `current-focus`, `parent-window-class`, `application-version` or `activity`; `blank` takes a text of the control or `activity`. Any other name is refused. `activity` too is never missing.
+
 An IAccessible2 attribute that is not there matches no test. There is no test for "there, whatever it holds": the one correction that needs it, LibreOffice's cells with a formula (`soffice.py` 296), is `on-node` code that reads the attribute. A test inside `attributes` can come later without breaking a file.
 
 ## What can be matched
@@ -71,9 +75,9 @@ An IAccessible2 attribute that is not there matches no test. There is no test fo
 **A window, in any rule; Windows answers all of these without calling the application:**
 
 - `window-class`, `parent-window-class`, `top-level-window-class`, all after `read-class-as`, and `raw-window-class`, always the real name;
-- `control-id`, a number;
+- `control-id`, a signed whole number as Windows gives it, 0 for a window without one, so never missing;
 - `windows-version`: the build, a whole number, as in `{ at-least = 22000 }`;
-- `application-version`: a text of numbers and dots, as in `{ at-least = "16.0.15000" }`, compared part by part as numbers, an absent part counting as 0. For a process with a package identity it is the package's version, for any other the `ProductVersion` text of its file. A program with neither has none, and matches no test. It is read once per process.
+- `application-version`: a text of numbers and dots, as in `{ at-least = "16.0.15000" }`, compared part by part as numbers, an absent part counting as 0. A longer text counts by the numbers and dots it starts with; one that starts with none is no version. For a process with a package identity it is the package's version, for any other the `ProductVersion` text of its file. A program with neither has none, and matches no test. It is read once per process.
 
 **A control, in both backends:**
 
@@ -85,7 +89,7 @@ An IAccessible2 attribute that is not there matches no test. There is no test fo
 
 **A control, with `backend = "msaa"`:** `attributes`, a table of IAccessible2's own attributes, never the page's HTML attributes, which a browser must not be asked for too early ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)). Each is tested as any text: `attributes = { tag = "blockquote" }`, `attributes = { xml-roles = { has-word = "treegrid" } }`. They are read with the focus, its ancestors and the caret's containers. For a focus not yet accepted they are one call more, made only when a rule needs them. Their names are open, so a misspelt one cannot be refused; the focus report lists the ones a control has.
 
-**An event:** `kind`, always written at the top of the match; `"any"` covers every kind. With `backend = "uia"`, also `property` for a change and `activity` for a notification. With `backend = "msaa"`, also `object-id` and `child-id`.
+**An event:** `kind`, always written at the top of the match; `"any"` covers every kind the rule's backend sends, and with no `backend` every kind of each. A fact must be known for every kind a rule covers. So in UI Automation a rule with `"any"` may name only what a `foreground` has. With `backend = "uia"`, also `property` for a change and `activity` for a notification. With `backend = "msaa"`, also `object-id` and `child-id`.
 
 - Ids are signed whole numbers, as Windows defines them, so -4 is a window's client object. An event Windows sends for a window itself, object 0 and child 0, is seen as -4, as in NVDA; for `destroy` the number is the real one. Ids are for numbers a program chooses and for ranges: `object-id = -4` together with `child-id = 0` is refused, since `is-window-content = true` says it.
 
@@ -158,10 +162,10 @@ For any other event `silent` would do what `refuse` does, so only `refuse` and `
 
 - `set.name`, `set.value`, `set.description`: to a text, to one of the module's own messages, or to a copy (below).
 - `set.role`, `set.presentation`: to one of the names above.
-- `set.level`: to a whole number from 1, or a copy of `name` or `value`. A copied text that is not a whole number changes nothing.
+- `set.level`: to a whole number from 1, or a copy of `name` or `value`. A copied text that is not a whole number changes nothing. The level is not part of the `position` that `clear` empties, so a rule may set one and clear the other.
 - `set.announced-as-container`: `false` leaves the control out of what is announced when the focus enters it from outside, and `true` puts it in, whatever its role or presentation. Nothing else changes: object navigation still finds it, and a focus on it is spoken. A menu is never announced this way.
 - `clear`: `name`, `value`, `description` or `position` ("2 of 5"), one or a list of all to clear.
-- `transform.name`, `transform.value`, `transform.description`: `strip-ampersand` or `trim`. There is no word for direction marks, since Verbatim removes them from every name, value and description ([the parity entry](../parity/text.md)). It works on the raw text or, with `set` on the same property in the same rule, on what `set` gave. No other two changes to one property are allowed in a rule.
+- `transform.name`, `transform.value`, `transform.description`: `strip-ampersand`, which removes every `&` as NVDA does (`audacity.py` 19), or `trim`, which removes the spaces at both ends. There is no word for direction marks, since Verbatim removes them from every name, value and description ([the parity entry](../parity/text.md)). It works on the raw text or, with `set` on the same property in the same rule, on what `set` gave. No other two changes to one property are allowed in a rule.
 - `add-states`, `remove-states`, `add-behaviours`, `remove-behaviours`: one or a list of all.
 - `redirect-focus`: `parent` or `active-child`. If there is none, the focus stays. The active child is found in this order:
   1. the child the control names when asked which one has the focus (MSAA only);
@@ -248,7 +252,7 @@ Where two rules match at one step, the usual layers decide. NVDA's class map is 
 
 The action, the backend and the facts named decide the moment; the author does not choose. Each moment has a fixed list of facts, and a rule naming a fact its moment lacks is refused at load, naming the fact and the action.
 
-1. **As the listener hears an event,** before any call into the application. Only `refuse`, only from a built-in rule (Dickson, 2026-12-24), and only when it names nothing but the kind and window classes, with the ids and `is-window-content` in MSAA or `uia-class-name` and `automation-id` in UI Automation. ADR 0003 allows the latter for a terminal's notifications, which repeat all its output. The MSAA user is Excel's `EXCEL7` events, which freeze some builds of Excel 2016 (`win_event.rs` 582; NVDA drops them in the same place). An installed rule with the same facts is judged at the join, before Core asks anything of the application, with the same outcome for one more message to Core. So Core sees and can report every installed refusal. The one thing lost is a window that must never be asked anything; the only known one, Windows Live Messenger's, is gone.
+1. **As the listener hears an event,** before any call into the application. Only `refuse`, only from a built-in rule (Dickson, 2026-12-24), and only when it names nothing but the kind and window classes, with the ids and `is-window-content` in MSAA or `uia-class-name` and `automation-id` in UI Automation. ADR 0003 allows the latter for a terminal's notifications, which repeat all its output. The MSAA users are Excel's `EXCEL7` events, which freeze some builds of Excel 2016, and Windows Live Messenger's hidden window, which makes Messenger quit when it is asked anything (`win_event.rs` 582; NVDA drops both in the same place). An installed rule with the same facts is judged at the join, before Core asks anything of the application, with the same outcome for one more message to Core. So Core sees and can report every installed refusal. The one thing lost is a window that must never be asked anything; the only known one is Messenger's, which the built-in rule covers.
 2. **Where the backend is chosen:** window facts only, for `read-class-as` and then `read-with`.
 3. **At the join,** when Core decides whether the event enters its queue, in this order:
    1. `refuse` rules that name only what the event carries. No call is made for an event they refuse.
@@ -389,7 +393,7 @@ Kindle's own refusal matches on the `attributes` of the current focus, which Cor
 
 - **Different properties add up.** Two rules that match one control and change its role and its name both apply. So do two that name different states or different behaviours. Only the same property, the same state or the same behaviour is a conflict, and the order below decides it. A rule can so win one of its changes and lose another. The two `editable-text` behaviours count as one.
 - Core chooses a control's behaviours from the raw facts, then applies the rules that add or remove behaviours, then its own overrides, then the other control actions. `behaviours.rs` has this order.
-- Layers, lowest first: built-in any-application, built-in for the application, installed any-application, then the installed extension for the application or the developer folder. Whether installed extensions may write any-application rules is open ([the roadmap](../roadmap/extension-host.md)). A higher layer wins a property. Within a module the later rule wins. This differs from NVDA, which gives global plugins the last word over application modules (`NVDAObjects/__init__.py`, the plugin loop after the application module): here the more specific module wins. Two installed any-application modules go in order of extension id; the focus report names both.
+- Layers, lowest first: built-in any-application, built-in for the application, installed any-application, then the installed extension for the application or the developer folder. Whether installed extensions may write any-application rules is open ([the roadmap](../roadmap/extension-host.md)). A higher layer wins a property. Within a module the later rule wins. This differs from NVDA, which gives global plugins the last word over application modules (`NVDAObjects/__init__.py`, the plugin loop after the application module): here the more specific module wins. Two modules of one layer go in order of the extension's id, then the module's folder name, and the later wins; the focus report names both. For built-in modules, a test lists each pair of rules that set one property and that no plain fact shows to be apart, and each pair has a recorded reason (Claude, 2026-12-25).
 - An installed rule never applies to Verbatim's own windows and menu ([the extension system](extensions.md), "An installed extension").
 - `refuse` from any layer stands, and beats `accept`, `trust-focus` and `allow-repeat`. `silent` beats `silent-in-speech`.
 - **The choice of backend ignores layers.** Any matching `read-with = "uia"` wins; otherwise any matching `"msaa"`; otherwise the window is asked. The result is the same as NVDA's (`UIAHandler/__init__.py` 1206 to 1241): an extension cannot force MSAA on a class listed as good.

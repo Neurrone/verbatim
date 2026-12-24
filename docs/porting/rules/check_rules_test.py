@@ -67,6 +67,7 @@ VALID = {
     "set": control(ROLE, 'set.role = "editable-text"\nset.name = { from = "automation-id" }\nset.value = "x"\nset.description = "y"\nset.presentation = "content"', "uia"),
     "set, a text of the module and of another control": control(ROLE, 'set.name = { message = "a" }\nset.value = { from = "value", of = "first-child" }\nset.level = 2\nset.announced-as-container = false'),
     "set, a level from a text": control(ROLE, 'set.level = { from = "value" }\nclear = "value"'),
+    "set, a level beside a cleared position": control(ROLE, 'set.level = 2\nclear = "position"'),
     "set and transform of one property": control(ROLE, 'set.value = { from = "description" }\ntransform.value = "strip-ampersand"'),
     "attributes": control('attributes = { tag = ["ul", "ol"], xml-roles = { has-word = "treegrid" } }', backend="msaa"),
     "clear": control(ROLE, 'clear = ["name", "value", "description", "position"]'),
@@ -182,6 +183,8 @@ BROKEN = [
     ("a missing class name in UI Automation", "never-missing", "match.missing", control('missing = "uia-class-name"', backend="uia")),
     ("a missing role", "missing-name", "match.missing", control('missing = "role"')),
     ("a blank role", "missing-name", "match.blank", control('blank = "role"')),
+    ("a blank current focus", "missing-name", "match.blank", control('blank = "current-focus"')),
+    ("a fact that not every kind has", "fact-action", "match.uia-class-name", rule('kind = "any"\nuia-class-name = "a"', '"refuse"', "uia")),
     ("a plain list in blank", "plain-list", "match.blank", control('blank = ["name", "value"]')),
     ("children read of every control in a window", "costly", "match.child", control('window-class = "EXCEL7"\nchild = { role = "data-grid" }', backend="uia")),
     ("... of every control but some", "costly", "match.child", control('not = { role = "cell" }\nchild = { role = "table" }')),
@@ -344,6 +347,10 @@ class Tests(unittest.TestCase):
         for name in ("WindowsForms10.app.0", "WindowsForms10..app.0", "ATL:", "WindowsForms10.EDIT", "windowsforms10.EDIT.app.0"):
             self.assertEqual(check.seen_class(name), name)
         self.assertEqual(check.seen_class("ATL:WindowsForms10.EDIT.app.0"), "WindowsForms10.EDIT.app.0")
+
+    def test_every_kind_is_judged_for_each_backend(self):
+        judged = {(each.backend, each.kind) for each in check.moments("refuse", "", ["any"])}
+        self.assertEqual(judged, {(one, kind) for one, kinds in check.BACKEND_KINDS.items() for kind in kinds})
 
     def test_markdown(self):
         block = '```toml\n[[rules]]\nid = "a"\nmatch.role = "pane"\naction.clear = "name"\n```\n'

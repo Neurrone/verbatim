@@ -320,12 +320,17 @@ def moments(action, backend, kinds):
     if action not in EVENT_ACTIONS or not kinds:
         return None
     result = []
-    sent = [each for each in KINDS if all(each in BACKEND_KINDS[one] for one in backends)]
-    for kind in sent if "any" in kinds else kinds:
+    # "any" covers what each backend sends, and the kinds of one need not be sent by the other.
+    pairs = (
+        [(kind, one) for one in backends for kind in BACKEND_KINDS[one]]
+        if "any" in kinds
+        else [(kind, one) for kind in kinds for one in backends]
+    )
+    for kind, one in pairs:
         # A refusal of any other event is judged at the join only if its facts allow it, and at
         # the event's turn otherwise, so the turn's facts are its limit.
         at_turn = action in ("silent", "silent-in-speech") or (action == "refuse" and kind not in FOCUS_KINDS)
-        result += [Moment("turn" if at_turn else "join", each, kind) for each in backends]
+        result.append(Moment("turn" if at_turn else "join", one, kind))
     return result
 
 
@@ -542,7 +547,7 @@ class MatchCheck:
         for name in names:
             if not isinstance(name, str):
                 self.report.add("missing-name", path, f"{shown(name)} is not the name of a fact or a relative")
-            elif test == "blank" and name in (*FACTS, *RELATIVES) and name not in TEXTS:
+            elif test == "blank" and name in (*FACTS, *RELATIVES, "current-focus") and name not in TEXTS:
                 self.report.add("missing-name", path, f'"{name}" is not a text, so it cannot be blank')
             elif name in FACTS and name not in MISSABLE:
                 self.report.add("missing-name", path, f'"{name}" cannot be missing')

@@ -74,7 +74,7 @@ The shape is open; it is recommended because an extension built for one version 
 
 ### Reads
 
-Seven functions (open, with the shape), each one request. Putting several in one request is not needed for cost ("Cost"):
+Seven functions (open, with the shape), each one request. None holds several reads, since at the figures under "Cost" that is not worth it; an outpost's own read is measured before one is added:
 
 - `read`: properties of a node;
 - `path`: up to ten steps of parent, next, previous, first child or last child;
@@ -93,12 +93,16 @@ A global module reads only what `reads` names: applications, or the words `focus
 ### Hooks
 
 - `on-event`: for the kinds and matcher it registers. A focus is one of the kinds, after it is committed. A hook that must act before that cannot exist; a rule does it. The event waits for the answer.
-- `on-node`: for matching controls Core reads for its own speech. It may read and change the control, but not speak.
+- `on-node`: for matching controls Core reads for its own speech. It may read and change the control, but not speak. Not for terminal output or progress, whose answers nothing waits for; rules still apply there.
 - `on-command`: a gesture. Later keys and events do not wait.
 - `status-bar`: gives Report status bar a control to read, or the text to say, as NVDA's two hooks do (`api.py`, `getStatusBar` and `getStatusBarText`). File Explorer and Visual Studio Code use the second. It may read, but not speak.
 - `on-list-dialog`: the user answered a list the module showed.
 
-A module is called for nothing it did not register. `on-cancel` says what happens to the event if the hook is ended early; left out, it is `pass` (open, with the defaults for the first proof):
+A module is called for nothing it did not register.
+
+For one event, every layer's rules apply first. Then the hooks run from the highest layer down, each seeing the control as those before it left it. `pass` goes on to the next layer, and after the last to Verbatim's own handling; `handled` ends it. For `status-bar`, the highest layer that gives one wins. This order is part of the API's shape, so it is open too. "Layers" are in [the rules](extension-rules.md), "How rules combine".
+
+`on-cancel` says what happens to the event if the hook is ended early; left out, it is `pass` (open, with the defaults for the first proof):
 
 ```toml
 [[hooks]]
@@ -142,7 +146,7 @@ For every property a rule or hook changed, the focus report names the module and
 - `spell`, `cancel-speech`, `tone`, `browseable-message`, `show-list`, `copy-text`, `log`.
 - `click`: built-ins only at first. The tray lists are its one user, and a click from an event could reach a program running as administrator.
 
-Core refuses any effect or read outside the extension's imports, which it lists at load. A hostile DLL shares its host's pipe, so the host's word is not enough. Speech is judged at its turn by Verbatim's own rules: a command's is dropped once another key is pressed, and speech for an application not in front waits and never interrupts. `copy-text`, `show-list` and `browseable-message` are taken only from a command, or while the module's application is in front.
+Core refuses any effect or read outside the extension's imports, which it lists at load. A hostile DLL shares its host's pipe, so the host's word is not enough. Speech is judged at its turn by Verbatim's own rules: a command's is dropped once another key is pressed, and speech for an application not in front waits and never interrupts. `copy-text`, `show-list` and `browseable-message` are taken only from a command, or while the module's application is in front. `cancel-speech` and `tone` act only while the module's application is in front, or during its command until another key is pressed.
 
 An effect that needs work after the hook asks for it is owned by the call, and the call's end waits for it, so no effect outlives its call and a cancelled call withdraws it:
 
@@ -164,9 +168,10 @@ Declared in `module.toml` with gestures, a number of presses and a description. 
 4. the browse document's commands, while browse mode is on;
 5. the focused control's own commands: Core's, such as caret keys and table movement, and later a module's commands on one control;
 6. the same for the focus's ancestors, only commands marked to work from there;
-7. NVDA's general commands, whether Core or a built-in global module holds them, Report title included. No two may share a default gesture; a test checks it.
+7. the commands that switch configuration profiles;
+8. NVDA's general commands, whether Core or a built-in global module holds them, Report title included. No two may share a default gesture; a test checks it.
 
-The user's own gesture changes are checked at the step of the command they name, as NVDA does. "While Windows is locked" limits the result.
+NVDA also asks its vision enhancement providers, after step 3; they have no counterpart here. The user's own gesture changes are checked at the step of the command they name, as NVDA does. "While Windows is locked" limits the result.
 
 **Gestures** are written with their source, as NVDA's are: `verbatim+t`, later `touch:...` and `braille:...`. The two prefixes are reserved now and refused at load until their phases.
 
@@ -202,23 +207,7 @@ An extension's texts are Fluent files under `locale/<language>/`, with English a
 
 Drafts, not compiled.
 
-### A WPF correction, as a rule
-
-NVDA ignores name and state changes from WPF's text view, which sends them every second (`NVDAObjects/UIA/__init__.py` 2841).
-
-```toml
-applications = "any"
-
-[[rules]]
-id = "wpf-text-view-floods"
-backend = "uia"
-action = "refuse"
-[rules.match]
-kind = ["name-change", "state-change"]
-uia-class-name = "WpfTextView"
-```
-
-The class name arrives with the change through the common reads.
+A correction that is only a rule, for WPF's text view, is in [the Extensions guide](../../books/extensions/src/reference/rules.md), "A correction for every program".
 
 ### A correction that needs code
 
@@ -359,8 +348,6 @@ It stays until its extension is turned off or Verbatim ends.
 
 Staying (Claude, 2026-12-24) serves the first focus of an application that has only just started. It costs about 2.3 MB for each host left running (measured, with one instance), and is looked at again with the first installed extensions.
 
-**A list dialog:** None, Held until the time for a further press passes, Open.
-
 ### What each disturbance does
 
 - **Crash of a guest or host.** Every call out to it ends once. An event goes on as `on-cancel` says: `pass`, the default, or `handled`. A command says nothing. The module's memory is lost.
@@ -469,6 +456,7 @@ Rules and guests run again in a replay, and DLL calls are recorded like calls to
 **Other tests:**
 
 - *Contracts:* a component for each import and export, with every type there and back; each import outside the API refused with its exact message; every import mapped to a line of the install dialog or to nothing; matchers and layers; packages whose paths escape.
+- *Cost:* the build fails if an event of the hot path waits for a host and its registration is not listed with its measurement.
 - *Live:* the container, the memory cap and Wasmtime on ARM64, in the host's own tests.
 - *Built-ins:* one scenario per ported behaviour, compared with NVDA's module run live ([ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md)). A built-in from an NVDA add-on may have the add-on run beside it.
 
@@ -491,8 +479,6 @@ The budget is 10 ms from event to speech queued. [Measured](../../experiments/wh
 - **Three separate reads in one hook:** 3.3 to 4.8 ms, within budget. **Total Commander's left or right panel:** 4.4 to 6.4 ms on each panel change, within budget.
 - **Mouse tracking and object navigation** read many controls, and each that matches an `on-node` registration costs a hook, 0.13 ms.
 - **The first call to an installed extension:** nothing extra once its host is running. If the application's first event arrives sooner, it waits for what is left of the 11 ms.
-
-No request holds several reads, because at these figures none is worth it. An outpost's own read is measured before one is added.
 
 **Limits of the measurement:** the guest was written by hand and not in Rust, on a virtual machine and x64 only, with 20 samples a case, so a rare delay would not show. Asynchronous imports and the memory and processor caps were not in it. Windows' own boost for a woken thread keeps a hook quick on a busy computer; without it a hook took 8 to 15 ms, so it is never turned off.
 

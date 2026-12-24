@@ -1,3 +1,4 @@
+file	class	method	verdict	rules	how
 appModules/calc.py	AppModule	*	rule-and-code	display-focus-is-trusted, display-has-a-name	Finds the display by window class and control id; the display's own members say what follows. The desktop calculator is not in Windows 11. Not shipped, display-focus-is-trusted, display-has-a-name: left out (Dickson, 2026-12-24).
 appModules/calc.py	Display	(class)	rule-and-code	display-focus-is-trusted, display-has-a-name	The focus and the name are rules, the result needs code. Not shipped, display-focus-is-trusted, display-has-a-name: left out (Dickson, 2026-12-24).
 appModules/calc.py	Display	script_executeAndRead	code	on-command with pass-through	Sends the key and remembers that the next name change is a result.

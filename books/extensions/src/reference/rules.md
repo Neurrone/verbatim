@@ -47,7 +47,7 @@ About a window: its class, its parent's and top-level window's classes, its cont
 
 About a control: `role`, `states`, `name`, `value` and `description`, and `is-window-content`, true for the control that fills its window. `uia` adds others, such as `automation-id` (the developer's name for it) and `framework` (the toolkit the program is built with). `msaa` adds `attributes`, from web browsers.
 
-About an event: `kind`, such as `focus` or `name-change`. A rule on an event must write it; `"any"` means all.
+About an event: `kind`, such as `focus` or `name-change`. A rule on an event must write it; `"any"` means all, and then the rule may name only facts that every kind has.
 
 A fact can be tested in these ways:
 
@@ -89,7 +89,7 @@ With `applications = "any"`, every rule must name a class, framework, automation
 - `set.announced-as-container`: whether you hear it when the focus enters it.
 - `set.presentation`: `"layout"`, which is skipped, or `"content"`.
 - `clear`: empty its name, value, description or position ("2 of 5").
-- `transform`: tidy a text: remove ampersands or outer spaces.
+- `transform`: tidy a text: remove every ampersand, or the spaces at both ends.
 - `add-states`, `remove-states`.
 - `add-behaviours`, `remove-behaviours`: something Verbatim does for a type of control, such as `dialog`: reading its text as you enter. A new role brings none.
 - `redirect-focus`: to its `parent` or `active-child`, the one focused or selected.
