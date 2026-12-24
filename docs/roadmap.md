@@ -24,6 +24,14 @@ A narrow slice that shows whether the rewrite meets its goals, and the foundatio
 - Exit: every item checked or ruled; the two worked examples measured against the 2-times target; the scenarios recorded again after the last foundation, replayed on every push and run live on Dickson's machine.
 - [Skeleton](roadmap/skeleton.md).
 
+### Compile times
+
+Shorter builds after an edit, for a new worktree and on GitHub, before the phases that build the most.
+
+- Depends on: the skeleton, and a machine on which nothing else builds while it measures.
+- Exit: each change listed is measured, and kept or ruled out with its figure; Dickson has decided on Mr Boxington and sccache.
+- [Compile times](roadmap/compile-times.md).
+
 ### Commands' keys and saved settings
 
 The keyboard hook's table built from Core's commands, the thread that saves the settings file, and a check of Verbatim's settings and keys against NVDA's. Each setting and command lands with the feature that reads it.

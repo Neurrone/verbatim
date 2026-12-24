@@ -65,7 +65,8 @@ captures and troubleshooting.
 
 - [Roadmap](roadmap.md) — the rewrite's pieces in order, one summary
   each, and the standing tracks; each piece's work is in its own file:
-  [skeleton](roadmap/skeleton.md), [commands' keys and saved
+  [skeleton](roadmap/skeleton.md), [compile
+  times](roadmap/compile-times.md), [commands' keys and saved
   settings](roadmap/command-keys-settings.md), [speech
   reducer](roadmap/speech-reducer.md), [events and
   objects](roadmap/events-objects.md), [text, editing and native
