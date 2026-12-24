@@ -133,6 +133,14 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         Ok(self.flag(property)? == Some(true))
     }
 
+    /// Whether a flag that UI Automation takes as set where the provider gives
+    /// none is set: false only when it is clear. NVDA's property getters answer
+    /// that default (`NVDAObjects/UIA/__init__.py` 2121 to 2128); here a value
+    /// not given reads as absent.
+    fn unless_clear(&mut self, property: UiaPropertyId) -> Call<bool> {
+        Ok(self.flag(property)? != Some(false))
+    }
+
     fn count(&mut self, property: UiaPropertyId) -> Call<Option<u32>> {
         let number = self.number(property)?;
         Ok(number.and_then(|count| u32::try_from(count).ok()))
@@ -241,9 +249,9 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 Some(PropertyValue::Flag(self.nearest_facts()?.visible))
             }
             UiaConversion::ControlAndContent => Some(PropertyValue::Flag(
-                self.set(first)?
+                self.unless_clear(first)?
                     && match second {
-                        Some(second) => self.set(second)?,
+                        Some(second) => self.unless_clear(second)?,
                         None => false,
                     },
             )),

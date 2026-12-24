@@ -9,6 +9,7 @@ mod read_automation_id;
 mod read_class_name;
 mod read_description;
 mod read_has_text_pattern;
+mod read_is_content;
 mod read_keyboard_shortcut;
 mod read_level;
 mod read_list_shortcut;

@@ -748,6 +748,23 @@ fn content_is_a_control_element_that_is_a_content_element() {
     assert_eq!(content(false, true), Some(PropertyValue::Flag(false)));
 }
 
+/// A provider that says of neither whether its element is one leaves UI
+/// Automation's default, both, which NVDA's getters answer.
+#[test]
+fn an_element_whose_provider_says_neither_is_content() {
+    let content = |values: &[_]| one(values, PropertyId::IsContent);
+    let absent = [
+        (IS_CONTROL_ELEMENT, Value::Absent),
+        (IS_CONTENT_ELEMENT, Value::Absent),
+    ];
+    assert_eq!(content(&absent), Some(PropertyValue::Flag(true)));
+    let not_content = [
+        (IS_CONTROL_ELEMENT, Value::Absent),
+        (IS_CONTENT_ELEMENT, Value::Bool(false)),
+    ];
+    assert_eq!(content(&not_content), Some(PropertyValue::Flag(false)));
+}
+
 #[test]
 fn an_elements_own_window_is_its_native_window_and_none_otherwise() {
     let mut script = element(&[(uia::NATIVE_WINDOW, Value::I4(0x300))]);
