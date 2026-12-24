@@ -16,7 +16,6 @@ All written: [the text interface](../design/rewrite/text-interface.md), the code
 Waiting for Dickson:
 
 - Every new batch step (books/dev/src/reference/adr/0007-the-rewrite.md, "How Core asks the readers").
-- The new shape of the text answer that carries controls and formatting ([the text interface](../design/rewrite/text-interface.md)).
 - The outcome-rule form where NVDA's outcomes depend on thread order, revisited with worked examples.
 
 ## Order of the remaining work
@@ -63,7 +62,7 @@ What remains is the foundations, under "The work" in their order: code preparati
 
 The representation is designed first, then this read is built. What is spoken from it, tables, selection and lists stay in [text, editing and native lists](text.md#text-with-controls-and-formatting).
 
-- [ ] Text read together with its controls and formatting, a sequence of texts and the starts, ends and changes of fields (`getTextWithFields`, `nvda/source/textInfos/__init__.py:449`). It is a new shape of the text answer, which [the text interface](../design/rewrite/text-interface.md) leaves to Dickson when it is built.
+- [ ] Text read together with its controls and formatting, a sequence of texts and the starts, ends and changes of fields (`getTextWithFields`, `nvda/source/textInfos/__init__.py:449`). Its design is approved (Dickson, 2026-12-25): a request of its own, `ReadTextWithFormatting`, asked of UI Automation alone, with `ReadRangeWithFormatting` added in browse mode; its answer one flat list of text and controls, which code and extensions can walk as a tree; asked at the caret and the focus from the start, by a remote program that resumes where it stopped. It and the common reads stay off main until both are done, then are recorded and landed together, and the time it adds to a caret key goes to Dickson before anything is recorded.
 
 ### Changes to common speech
 
