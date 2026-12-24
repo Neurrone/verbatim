@@ -15,8 +15,8 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Candidates, Check, Condition as When, Done, Earlier, IsOneOf, Op, Point, Read,
-    ReadSet, Select, StepHolds, StepOutcome, StepPlace, Subject,
+    BatchStep, Candidates, Check, Condition as When, Done, Earlier, IsOneOf, Known, Op, Point,
+    Read, ReadSet, Select, StepHolds, StepOutcome, StepPlace, Subject,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::walk::{
@@ -394,6 +394,78 @@ fn a_plain_window_of_an_edit_class_is_an_edit_field() {
         ]);
         assert_eq!(read.values, values, "{class}");
     }
+}
+
+/// The role and the states of a plain window are judged from one read of its
+/// class, so both ask Windows no more than one does.
+#[test]
+fn a_plain_windows_role_and_states_share_one_read() {
+    use crate::platform::{PlainFacts, PlainRead};
+    let window = WindowHandle::of::<50>();
+    let asked = |set: Vec<PropertyId>| {
+        let mut reader = Reader::new();
+        let script = reader.script();
+        let found = PlainFacts {
+            text: String::new(),
+            visible: true,
+            disabled: false,
+            multiline: false,
+        };
+        script.plain(window, PlainRead::Found(found));
+        place(script, (window, "Edit", NOTEPAD), true);
+        let plain = Subject::<CoreRef<PlainWindow>>::plain(window);
+        reader.ask(vec![read(plain.into(), set)]);
+        reader.script().answered()
+    };
+    let one = asked(vec![PropertyId::Role]);
+    assert_eq!(asked(vec![PropertyId::Role, PropertyId::States]), one);
+}
+
+/// A walk up from a plain window ends before a plain window Core knows, met
+/// by its handle, as NVDA finds two plain windows of one handle equal
+/// (`Window._isEqual`, `NVDAObjects/window/__init__.py` 187 to 188), and
+/// found a node, as a walk of an application's nodes that meets one does.
+#[test]
+fn a_plain_walk_ends_before_a_plain_window_core_knows() {
+    use crate::platform::{PlainFacts, PlainRead};
+    let (child, form) = (WindowHandle::of::<50>(), WindowHandle::of::<60>());
+    let mut reader = Reader::new();
+    let plain = |reader: &mut Reader, window, first| {
+        let found = PlainFacts {
+            text: String::new(),
+            visible: true,
+            disabled: false,
+            multiline: false,
+        };
+        reader.script().plain(window, PlainRead::Found(found));
+        place(
+            reader.script(),
+            (window, "VerbatimHungStart", NOTEPAD),
+            first,
+        );
+    };
+    let subject = |window| Subject::<CoreRef<PlainWindow>>::plain(window).into();
+    let mut held = Vec::new();
+    for (window, first) in [(child, true), (form, false)] {
+        plain(&mut reader, window, first);
+        let outcomes = reader.ask(vec![read(subject(window), Vec::new())]);
+        let [StepOutcome::Done(read)] = outcomes.as_slice() else {
+            panic!("a read: {outcomes:?}");
+        };
+        held.push(Known::Node(super::super::calls_tests::node(read)));
+    }
+    plain(&mut reader, child, false);
+    let script = reader.script();
+    script.ancestor(child, Ancestor::Parent, Some(form));
+    script.desktop(Some(DESKTOP));
+    let stop = WalkStop {
+        before: held,
+        ..WalkStop::default()
+    };
+    let outcomes = reader.ask(vec![up_from(subject(child), stop, &[])]);
+    let ended =
+        "[Done(Ancestors(ReaderCrossingWalkAnswer { nodes: [], end: Before(1), probes: [] }))]";
+    assert_eq!(format!("{outcomes:?}"), ended);
 }
 
 /// The multiline state alone.

@@ -97,6 +97,8 @@ pub(crate) enum Until<'k, P: Apis> {
     Node(Node<P>),
     /// A kept window's own object, fetched at its first comparison.
     Kept(WindowNode),
+    /// A plain window, met by its handle alone, and by a plain window alone.
+    Plain(WindowHandle),
     /// A kept node released, or a window's object gone: met by nothing.
     Nothing,
 }
@@ -558,15 +560,27 @@ impl<P: Apis> Finder<'_, P> {
 
     /// A plain window's ancestors: by `GetAncestor(GA_PARENT)` alone, as
     /// `Window._get_parent` (`NVDAObjects/window/__init__.py` 287 to 293),
-    /// with no probe. None or the desktop above ends the walk at the top;
-    /// any other window goes on from it by plain windows.
-    pub(crate) fn plain_end(&mut self, window: WindowHandle) -> Read<ReaderCrossingWalkEnd> {
-        Ok(match self.platform.ancestor(window, Ancestor::Parent)? {
-            None => ReaderCrossingWalkEnd::Exhausted,
-            Some(parent) if self.platform.desktop()? == Some(parent) => {
-                ReaderCrossingWalkEnd::Exhausted
-            }
-            Some(parent) => ReaderCrossingWalkEnd::PlainFrom(parent),
+    /// with no probe. None or the desktop above ends the walk at the top; a
+    /// plain window of `until`, the walk's `before`, ends it there, equal by
+    /// its handle as to NVDA (`Window._isEqual`, 187 to 188); any other window
+    /// goes on from it by plain windows.
+    pub(crate) fn plain_end(
+        &mut self,
+        window: WindowHandle,
+        until: &[Until<'_, P>],
+    ) -> Read<ReaderCrossingWalkEnd> {
+        let Some(parent) = self.platform.ancestor(window, Ancestor::Parent)? else {
+            return Ok(ReaderCrossingWalkEnd::Exhausted);
+        };
+        if self.platform.desktop()? == Some(parent) {
+            return Ok(ReaderCrossingWalkEnd::Exhausted);
+        }
+        let met = (0..)
+            .zip(until)
+            .find(|(_, known)| matches!(known, Until::Plain(held) if *held == parent));
+        Ok(match met {
+            Some((place, _)) => ReaderCrossingWalkEnd::Before(place),
+            None => ReaderCrossingWalkEnd::PlainFrom(parent),
         })
     }
 
@@ -604,9 +618,8 @@ impl<P: Apis> Finder<'_, P> {
                 Known::Node(known) => match self.arena.node(known, self.names) {
                     Ok(HeldObject::Node(known)) => Ok(Until::Node(known)),
                     Ok(HeldObject::Window(known)) => Ok(Until::Kept(known)),
-                    // A plain node is the end of a walk's chain by windows,
-                    // which no node of an application meets.
-                    Ok(HeldObject::Plain(_)) | Err(NotHeld::Released) => Ok(Until::Nothing),
+                    Ok(HeldObject::Plain(known)) => Ok(Until::Plain(known.handle)),
+                    Err(NotHeld::Released) => Ok(Until::Nothing),
                     Err(NotHeld::WrongKind) => Err(CallError::Defect),
                 },
             })
@@ -640,7 +653,8 @@ impl<P: Apis> Finder<'_, P> {
                     }
                     Err(error) => return Err(error),
                 },
-                Until::Nothing => false,
+                // No node of an application is a plain window.
+                Until::Plain(_) | Until::Nothing => false,
             };
             if met {
                 return Ok(Some(place));

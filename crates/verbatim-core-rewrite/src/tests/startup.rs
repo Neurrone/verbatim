@@ -599,6 +599,76 @@ fn a_hung_window_at_the_return_or_a_menus_end_is_read_plain_and_said() {
     }
 }
 
+/// A second return from another desktop finds the same hung window, and says
+/// the focus alone: NVDA finds two plain windows of one handle equal
+/// (`Window._isEqual`, `NVDAObjects/window/__init__.py` 187 to 188), so its
+/// walk meets the ancestry held, at the parent of a child window, whose walk
+/// Core gives the windows held, or at a top-level window itself, and enters no
+/// ancestor and runs no foreground event (`setFocusObject`, `api.py` 111 to
+/// 142; `doPreGainFocus`, `eventHandler.py` 402 to 419).
+#[test]
+fn a_second_return_to_a_hung_window_says_the_focus_alone() {
+    let class = "VerbatimHungStart";
+    let asked = ["ask Listener Read Ancestors"];
+    // Speech tells the end of the `said` utterances the switch away cut.
+    let again = |rig: &mut Rig, said: u64| {
+        let reads = [super::drain::reads(&[9])];
+        assert_eq!(rig.heard_pumped(super::drain::switch()), reads);
+        assert_eq!(super::drain::accepts(rig, &[9]), SWITCHED);
+        for utterance in 1..=said {
+            super::stale_speech::ends(rig, utterance).nothing();
+        }
+        assert_eq!(rig.heard_pumped(back()), reads);
+        super::drain::accepts(rig, &[9]).nothing();
+    };
+    let candidate = |rig: &mut Rig| {
+        assert_eq!(rig.pass(RETURN), [READS]);
+        rig.decided();
+        let hung = FocusWindowRead::Hung(WindowHandle::of::<9>());
+        assert_eq!(answered(rig, hung), ["ask Listener Read"]);
+        let did = rig.answer(Peer::Listener, plain_candidate(9, class));
+        assert_eq!(did, asked);
+    };
+
+    let mut rig = returned();
+    candidate(&mut rig);
+    let above = ReaderCrossingWalkEnd::PlainFrom(WindowHandle::of::<7>());
+    let focus = plain_read_below::<ControlRead>(9, class, "inner child", above);
+    assert_eq!(rig.answer(Peer::Listener, focus), asked);
+    let top = ReaderCrossingWalkEnd::Exhausted;
+    let title = plain_read_below::<EnteredRead>(7, class, "hungwin title", top);
+    let did = rig.answer(Peer::Listener, title);
+    let committed = [
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say hungwin title Window",
+        "say inner child Window",
+    ];
+    assert_eq!(did, committed);
+    again(&mut rig, 2);
+    candidate(&mut rig);
+    let until = rig.until.clone().expect("a walk");
+    assert_eq!(until.matches("Node(").count(), 2, "{until}");
+    let met = ReaderCrossingWalkEnd::Before(1);
+    let focus = plain_read_below::<ControlRead>(9, class, "inner child", met);
+    let did = rig.answer(Peer::Listener, focus);
+    assert_eq!(did, ["say inner child Window"]);
+
+    let mut rig = returned();
+    candidate(&mut rig);
+    let did = rig.answer(Peer::Listener, plain_read(9, class, "hungwin title"));
+    let committed = [
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say hungwin title Window",
+    ];
+    assert_eq!(did, committed);
+    again(&mut rig, 1);
+    candidate(&mut rig);
+    let did = rig.answer(Peer::Listener, plain_read(9, class, "hungwin title"));
+    assert_eq!(did, ["say hungwin title Window"]);
+}
+
 /// Only the startup reads the focus once more where its window has gone: the
 /// return from another desktop leaves it without an object.
 #[test]

@@ -220,6 +220,14 @@ impl Focus {
         let Some(old) = self.ancestry() else {
             return Level::One;
         };
+        // NVDA compares the focus itself with the ancestry held before its
+        // ancestors (`api.py` 111 to 142): one held is met at its own level,
+        // 1 for the desktop alone. The walk compares only the ancestors.
+        // TODO(port): so for a focus with an identity, too.
+        let is_focus = |held: &AncestryEntry| held.is_plain_window(focus.api, &focus.window);
+        if !focus.is_desktop() && old.entries().any(is_focus) {
+            return Level::Deeper;
+        }
         if old.focus().window.top_level != focus.window.top_level {
             return Level::One;
         }
@@ -368,12 +376,10 @@ impl Focus {
     /// Whether `object`, just read, is the committed focus: by NVDA's `==`,
     /// or, for a plain window, which has no identity, by its handle.
     pub(in crate::machinery) fn is_object<S>(&self, object: &Found<S>) -> bool {
-        let plain = NodeApi::of_held(&object.node) == NodeApi::Window;
+        let api = NodeApi::of_held(&object.node);
         let held = self.ancestry().map(HeldAncestry::focus);
-        let same_window = held.is_some_and(|held| {
-            held.api == NodeApi::Window && held.window.handle == object.window.handle
-        });
-        self.is_focus(object.identity.as_ref()) || (plain && same_window)
+        self.is_focus(object.identity.as_ref())
+            || held.is_some_and(|held| held.is_plain_window(api, &object.window))
     }
 
     /// Whether the element `identity`, told with the values `cached`, is the

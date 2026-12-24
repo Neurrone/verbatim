@@ -138,7 +138,10 @@ impl<P: Apis> Segment<'_, P> {
         let mut start = match self.one_reached(platform, walk.start())? {
             // A plain window's parents are windows, which Core reads.
             Reached::Plain(window, _) => {
-                let end = self.finder(platform).plain_end(window.handle)?;
+                let mut finder = self.finder(platform);
+                let before = finder.until(&stop.before)?;
+                let end = finder.plain_end(window.handle, &before)?;
+                found.holds = matches!(end, ReaderCrossingWalkEnd::Before(_));
                 return Ok(Done::Ancestors(ReaderCrossingWalkAnswer {
                     nodes: Vec::new(),
                     end,

@@ -48,7 +48,7 @@ A UI Automation focus told on an object Core read itself, here, at startup, afte
 
 ## Objects no application serves
 
-The desktop window, a ghost and a hung window with the windows above it are read as NVDA's plain `Window`, with calls to Windows alone, by the focus listener in a slot of its own whose one thread runs only plain reads. Core decides when one is read. So every object NVDA makes is a reader's node, Core holds no copy of facts Windows owns, and no hung application can hold the read. As in NVDA, the read that finds a ghost keeps no watch of the hung window behind it.
+The desktop window, a ghost and a hung window with the windows above it are read as NVDA's plain `Window`, with calls to Windows alone, by the focus listener in a slot of its own whose one thread runs only plain reads. Core decides when one is read. The walk of the windows above ends at a plain window of the ancestry held, met by its handle as in NVDA, so a second read of the same hung window says the focus alone. So every object NVDA makes is a reader's node, Core holds no copy of facts Windows owns, and no hung application can hold the read. As in NVDA, the read that finds a ghost keeps no watch of the hung window behind it.
 
 ## Kept facts
 

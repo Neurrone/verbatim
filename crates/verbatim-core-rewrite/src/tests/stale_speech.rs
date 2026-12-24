@@ -74,7 +74,7 @@ fn announcing(rig: Rig) -> Rig {
 
 /// The speech root ends `utterance`.
 #[track_caller]
-fn ends(rig: &mut Rig, utterance: u64) -> Did {
+pub(super) fn ends(rig: &mut Rig, utterance: u64) -> Did {
     let utterance = UtteranceId(utterance);
     rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
 }

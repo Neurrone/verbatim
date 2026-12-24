@@ -269,13 +269,19 @@ pub fn read_plain<P: Apis>(
     facts: &PlainFacts,
     set: impl IntoIterator<Item = CommonProperty>,
 ) -> Call<PropertyReads> {
+    // The role and the states are both judged from it, read once.
+    let mut field = None;
+    let mut plain_field = |platform: &mut Platform<P>| match field {
+        Some(field) => Ok(field),
+        None => plain_field(platform, window).map(|read| *field.insert(read)),
+    };
     let read = answers(set.into_iter().map(|p| (p.id(), p.id())), |id| {
         Ok(match id {
             PropertyId::Name => {
                 (!facts.text.is_empty()).then(|| PropertyValue::Text(facts.text.clone()))
             }
             PropertyId::Role => {
-                let field = plain_field(platform, window)?;
+                let field = plain_field(platform)?;
                 Some(PropertyValue::Role(
                     field.map_or(Role::Window, |_| Role::EditableText),
                 ))
@@ -288,7 +294,7 @@ pub fn read_plain<P: Apis>(
                 if facts.disabled {
                     states.insert(State::Disabled);
                 }
-                let multiline = match plain_field(platform, window)? {
+                let multiline = match plain_field(platform)? {
                     Some(PlainField::Edit) => facts.multiline,
                     Some(PlainField::Scintilla) => true,
                     None => false,

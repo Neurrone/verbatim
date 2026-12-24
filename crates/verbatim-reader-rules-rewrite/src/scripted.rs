@@ -171,6 +171,8 @@ pub(crate) struct Script {
     refuse_from: Option<usize>,
     /// How many times the gate was asked.
     asks: usize,
+    /// How many calls it answered.
+    answered: usize,
 }
 
 impl Debug for Script {
@@ -292,6 +294,7 @@ impl Script {
             now: None,
             refuse_from: None,
             asks: 0,
+            answered: 0,
         }
     }
 
@@ -300,6 +303,11 @@ impl Script {
     /// scripted.
     pub(crate) fn refuse_from(&mut self, through: usize) {
         self.refuse_from = Some(through);
+    }
+
+    /// How many calls it answered.
+    pub(crate) const fn answered(&self) -> usize {
+        self.answered
     }
 
     /// The facts a call must read that none read.
@@ -632,6 +640,7 @@ impl Source for Script {
             panic!("a call the test did not script: {found}");
         };
         entry.read = true;
+        self.answered += 1;
         let (answer, becomes) = (Json::parse(entry.answer.as_bytes()).ok(), entry.becomes);
         for fact in entry.facts.clone() {
             self.facts[fact].read = true;

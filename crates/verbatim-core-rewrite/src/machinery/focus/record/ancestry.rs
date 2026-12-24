@@ -11,7 +11,7 @@ use crate::features::{FocusRead, Placed};
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus::Unnamed;
 use crate::machinery::settings::AppName;
-use crate::objects::behaviours::{self, Composed, Judged, Rules};
+use crate::objects::behaviours::{self, Composed, Is, Judged, Rules};
 
 /// An ancestry as held, live or detached.
 #[derive(Clone, Copy, Debug)]
@@ -292,6 +292,18 @@ impl AncestryEntry {
             composed: Composed::new(chosen),
             reported: Reported::default(),
         }
+    }
+
+    /// Whether NVDA finds it equal to the node read through `api` in
+    /// `window` as plain windows, which have no identity: two of one handle
+    /// (`Window._isEqual`, `NVDAObjects/window/__init__.py` 187 to 188).
+    pub(super) fn is_plain_window(&self, api: NodeApi, window: &NodeWindow) -> bool {
+        self.api == NodeApi::Window && api == NodeApi::Window && self.window.handle == window.handle
+    }
+
+    /// Whether it is the desktop window.
+    pub(super) fn is_desktop(&self) -> bool {
+        self.composed.behaviours().has(Is::Desktop)
     }
 
     /// Its identity, for the commit to watch its node by.
