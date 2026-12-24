@@ -929,7 +929,7 @@ act ReleaseAtExit
   uia: not applicable, a keystroke sent by SendInput, through no accessibility API
   uia-remote: not applicable, a keystroke sent by SendInput, through no accessibility API
   msaa: not applicable, a keystroke sent by SendInput, through no accessibility API
-  messages: planned skeleton
+  messages: supported messages::act_release_at_exit
   ia2: not applicable, a keystroke sent by SendInput, through no accessibility API
   java: not applicable, a keystroke sent by SendInput, through no accessibility API
   office: not applicable, a keystroke sent by SendInput, through no accessibility API

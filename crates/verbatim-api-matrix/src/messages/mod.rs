@@ -4,6 +4,7 @@
 //! step modules run the edit source's steps through a worker, over
 //! mockapp's classic edit control and the Windows Forms text box.
 
+mod act_release_at_exit;
 mod act_send_held_stroke;
 mod facts;
 mod step_caret;
