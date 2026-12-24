@@ -134,6 +134,8 @@ captures and troubleshooting.
     [rewrite/readme.md](design/rewrite/readme.md):
     [rewrite/text-interface.md](design/rewrite/text-interface.md), the
     text interface over the batch's text steps,
+    [rewrite/text-with-formatting.md](design/rewrite/text-with-formatting.md),
+    text read with its controls and formatting,
     [rewrite/facts.md](design/rewrite/facts.md), the fact tables with
     their failing rows.
   - [extensions.md](design/extensions.md), the extension system, and

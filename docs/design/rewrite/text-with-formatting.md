@@ -1,0 +1,531 @@
+# Text read with its controls and formatting
+
+The design of NVDA's `getTextWithFields` (`nvda/source/textInfos/__init__.py:449`) in Verbatim: a read of text that also answers the controls the text is in and its formatting. Choices are Claude's (2026-12-25) unless marked as Dickson's. NVDA paths are under `nvda/source/`.
+
+## Decided by Dickson, 2026-12-25
+
+- **The answer is sent as a flat list, "but it should be consumed as a tree by our code and extensions, if needed".** For a line that reads "Read the news today", where "the news" is a link and "today" is bold, the list is: the text "Read "; a link starts, with its role, states and name; the text "the news"; the link ends; the text " "; the text "today", bold. Every source of text answers in this one form. "Seen as a tree" gives the tree.
+- **The read with formatting is a request of its own.** One new operation, `ReadTextWithFormatting`, stands beside `ReadText`, and with browse mode a second, `ReadRangeWithFormatting`, beside `ReadRange`. This replaces an earlier ruling, that the choice goes on the existing reads. The read with formatting is asked of UI Automation alone, and never with the two options that only terminals use. As its own kind, a request that breaks either rule cannot be written. As a choice on the existing read, a request for a plain MSAA object's formatting could be written and would be refused only when it arrives. The first is built now, the second with browse mode, its first user, which must read a whole link or table cell. The second also gives extensions the formatting of a range, which the text interface left open.
+- **Core asks for controls and formatting now,** at the caret and the focus: for the unit spoken after a caret key and for the text spoken when an edit field gets the focus, though only the text is spoken until the text phase. Notepad then needs no second recording in the text phase, on one condition: what is asked must be final now, because a replay fails when a call asks for anything else. So "What is asked, exactly" lists every fact, taken from what NVDA speaks and shows in braille. If the text phase finds one missing, Notepad's scenarios are recorded again then.
+- **Reading with controls and formatting may cost more than a plain read.** The added time is measured and reported to him before anything is recorded.
+- **The common reads and this text read stay off main until both are done,** then are recorded and landed together.
+- **The step is named `ReadTextWithFormatting`,** and it is not asked of plain MSAA, which has no way to read formatting.
+
+Not asked for here: any new event, waiting request or process, and the way a rule applies to a web page's text, which comes with browse mode's design.
+
+## What users hear, and what is replaced
+
+- Speech does not change in this step. Speaking controls and formatting is the text phase's (`docs/roadmap/text.md`, "Text with controls and formatting").
+- `Chunk.languages`, `Chunk.formats`, `FormatRun`, `LanguageRun` and `TextAttributes` go. Core's features read none of them: the only use in `crates/verbatim-core-rewrite/src` is a test that builds an empty `languages`. The readers always answer `formats` empty (`execute/text.rs`, `chunk`). The language moves into the formatting, where NVDA has it (`NVDAObjects/UIA/__init__.py:349`).
+- `TextAttributes` held sizes and colours as spoken words, "11.0 pt" and "dark red". The new type holds the raw facts and Core words them, since wording depends on the user's language.
+- The theme's `reported()` (`crates/verbatim-config/src/theme.rs`) builds today's `TextDetails`; it gives a `FormatSet` instead and its switches stay. `TextDetails` goes.
+- NVDA's lines for the behaviour: about 700 for UI Automation (193 to 450 and 591 to 1041 of its file) and 30 for offset sources (`textInfos/offsets.py:762`). The estimate for Verbatim is 1,450 to 1,850 without tests, of which about 150 are the second step with its operation and answer, and about 450 the remote program. The tree view, about 80, comes with its first consumer.
+
+## The types
+
+In the protocol crate. `ReadText`, `ReadRange` and their answers stay as they are, less `ReadText`'s `details` and the chunk's `languages` and `formats`. They answer no controls and no formatting, and alone have `whole`, `trim`, `movement` and `padded`, which terminal reads use.
+
+### The operation, on the wire
+
+```rust
+// In `steps!`.
+/// Units of text with the controls they are in and their formatting.
+ReadTextWithFormatting [TextCondition] {
+    /// The text's element: UI Automation alone has formatting today.
+    subject: Subject<CoreRef<UiaNode>>,
+    at: Point,
+    unit: TextUnit,
+    /// How many, 1 to `MAX_UNITS`.
+    count: u16,
+    /// The formatting the settings report.
+    formats: FormatSet,
+    /// What is read of each control.
+    controls: ReadSet<CoreRef<UiaNode>>,
+    char_offset: bool,
+} => ReaderFormattedChunks,
+
+pub struct ReaderFormattedChunks {
+    pub chunks: NonEmpty<ReaderChunk<ReaderFields>>,
+    pub char_offset: Option<u32>,
+}
+```
+
+Each `Reader` type is the form below in a message, with `ReaderNodeAnswer<CoreRef<UiaNode>>` for each control.
+
+### The step and its answer, in Core
+
+The step is written by hand beside `Read<S>`, not in `plain!`, whose `parse` knows no set.
+
+```rust
+/// Units of text with the controls they are in, each read as the set `S`,
+/// and their formatting: NVDA's `getTextWithFields`.
+pub struct ReadTextWithFormatting<S> {
+    pub subject: Subject<CoreRef<UiaNode>>,
+    pub at: Point,
+    pub unit: TextUnit,
+    pub count: u16,
+    pub formats: FormatSet,
+    pub char_offset: bool,
+    pub set: PhantomData<fn() -> S>,
+}   // Answer = FormattedChunks<S>
+
+pub struct FormattedChunks<S> {
+    pub chunks: NonEmpty<Chunk<Fields<S>>>,
+    pub char_offset: Option<u32>,
+}
+
+/// One unit of text. `ReadText` answers `Chunk`, which has no fields.
+pub struct Chunk<F = ()> {
+    pub unit: TextUnit,
+    pub text: String,
+    pub start: CoreRef<Anchor>,
+    pub offset: u32,
+    pub fields: F,
+    pub first: bool,
+    pub last: bool,
+    pub truncated: bool,
+}
+
+/// `ReadRangeWithFormatting<S>` has a `ReadRange`'s `subject`, `start`, `end`
+/// and `through`, then `formats` and `set`, and answers this.
+pub struct FormattedRange<S> { pub text: String, pub truncated: bool, pub fields: Fields<S> }
+
+/// The controls and the formatting of a text: balanced, in reading order,
+/// and within its limits. Private; made by the parse of a decoded answer,
+/// and by `Chunk::unformatted` for a plain one.
+pub struct Fields<S> {
+    pieces: Vec<Piece<Found<S, CoreRef<UiaNode>>>>,
+    /// Whether outer controls were left out, the text being too deep.
+    outer_missing: bool,
+}
+
+/// `C` is a control as it is held: a `Found`, or a node's answer in a message.
+pub enum Piece<C> {
+    Start(ControlStart<C>),
+    Run(TextRun),
+    /// A leaf with no text, whole: its run only marks its place. It has no end.
+    StandIn { control: C, run: TextRun },
+    End(EndEdge),
+}
+
+pub struct ControlStart<C> { pub control: C, pub edge: StartEdge, pub inner: Inner }
+
+pub enum StartEdge {
+    Here,       // the control starts at this place
+    Earlier,    // it started before what was read
+}
+
+pub enum EndEdge {
+    Here,       // the control ends at this place
+    Later,      // it goes on beyond what was read
+    Unread,     // the source did not ask
+}
+
+/// What is between a control's start and its end.
+pub enum Inner {
+    Contents,   // text and controls, each read in turn
+    LeafText,   // a leaf: nothing inside but its own text, which is real
+}
+
+/// Text of one formatting, from the last run's end to `end`, a byte offset
+/// in the chunk's text. `Err` when every read of the formatting failed.
+pub struct TextRun { pub end: u32, pub format: Result<Format, AppFailure> }
+```
+
+- **What `op` writes.** `controls` is `asked_of_uia::<S>()`: the set's properties, then those of the identity, as `Read<S>` asks them.
+- **What `parse` takes.** Only `Done::ReadTextWithFormatting`; `ReadText` takes only `Done::ReadText`; either refuses the other's as `Malformed::Kind`. Each control goes through `Found::<S, _>::parse`, so one whose properties are not those asked is `Malformed::Properties`.
+- A later step names a chunk of either by `PointOf::ChunkStart` and `ChunkEnd`, whose check of the step's kind admits both.
+- **`MoveBySentence` loses its `details`.** Its answer holds the sentence as a bare string (`Sentence::Moved`), so it could never answer fields for what is spoken. No feature of Core writes the step and no reader runs it yet; its one planned user is the edit control's sentence keys (`docs/design/rewrite/text-interface.md`), whose text has no controls and one formatting. Its `line` is a plain `Chunk`.
+
+### Seen as a tree
+
+Beside `Fields`, a view that borrows the list. A node is a place in it, so no fact is held twice and nothing can disagree with the list.
+
+```rust
+/// A control, a stand-in or a run of text, seen with what is around it.
+pub struct Node<'a, S> { fields: &'a Fields<S>, at: usize }     // Copy; never at an `End`
+pub struct Children<'a, S> { fields: &'a Fields<S>, next: usize }
+
+impl<S> Fields<S> {
+    /// The list, in reading order.
+    pub fn pieces(&self) -> &[Piece<Found<S, CoreRef<UiaNode>>>];
+    /// The outermost nodes.
+    pub fn roots(&self) -> Children<'_, S>;
+}
+
+impl<'a, S> Node<'a, S> {
+    pub fn piece(self) -> &'a Piece<Found<S, CoreRef<UiaNode>>>;
+    pub fn parent(self) -> Option<Self>;
+    /// Empty for text and for a stand-in.
+    pub fn children(self) -> Children<'a, S>;
+}
+
+impl<'a, S> Iterator for Children<'a, S> { type Item = Node<'a, S>; /* next */ }
+```
+
+- **No recursion.** `next` gives the node at its place, then passes that node's contents by counting starts and ends until they balance, and stops at the end of the parent. `parent` counts the same way backwards. So a page's depth costs steps along the list, never stack.
+- **Who uses which.** What must follow reading order walks `pieces`: speech, braille, browse mode's search backwards for the innermost control, the correction of the list and the comparison with what was last spoken. The tree is for a question about one control: what a link or a cell contains, which control a run is in, or a rule or an extension that looks at a control's children.
+- **Extensions.** The same list crosses to them, and the SDK gives this view over it, written there as the SDK's own code.
+- It is built with its first consumer, which this step does not have.
+
+### Which text can be asked
+
+**The subject is a UI Automation element,** as `ReadColours`' is, so a plain MSAA object does not compile:
+
+```rust
+/// ```compile_fail,E0308
+/// fn formatted(edit: &CoreRef<PlainMsaaNode>) -> batch::ReadTextWithFormatting {
+///     batch::ReadTextWithFormatting { subject: Subject::from(edit), /* the rest */ }
+/// }
+/// ```
+```
+
+The real doctest writes every field, beside one that compiles with a `CoreRef<UiaNode>`, so that it fails for the subject alone. Whether an element has a text is known only by asking it: one with none answers `StepRefusal::NoText`, as for every text step.
+
+**A classic edit control's text is read by `ReadText`.** One place in Core turns it into the form speech takes: `spoken_text::<S>(at, unit)` of a plan about a node, in `machinery/focus/kept.rs` beside `text_subject`, which already chooses a text step's subject from the node. For an element it adds a `ReadTextWithFormatting<S>`; for a plain MSAA object it adds a `ReadText`, whose chunk `Chunk::unformatted` turns into a `Chunk<Fields<S>>` of one run, every attribute `None`, in no control. Both give the feature the same type, and no feature matches on the API.
+
+**How another kind of text joins,** each when it gains a source that has formatting, with no refusal at run time:
+
+- **IAccessible2 text.** `Ia2Node` is a kind of reference already. The subject becomes an enum, `FormattedTextNodeRef { Uia, Ia2 }`, declared and widened as `TextNodeRef` is, and the controls' references widen with it. A plain MSAA object still does not compile.
+- **Rich edit controls and Scintilla.** Core holds them as plain MSAA nodes today, and only the window's class tells them apart. The reader, which sees the class, gives them a kind of reference of their own when it makes the reference, as it does for `Ia2Node`, and the enum gains it. A plain edit control never has that kind.
+- NVDA's "Report formatting changes after the cursor" is obeyed only by these sources (`NVDAObjects/window/edit.py:909`; `textInfos/offsets.py:765`), so its field comes with them.
+
+In the model crate:
+
+```rust
+/// Raw formatting. `None`: not asked, or the source has no one value for
+/// it, an attribute whose own read failed among them, as in NVDA.
+#[derive(Default, PartialEq)]
+pub struct Format {
+    pub language: Option<String>,             // always asked
+    pub font_name: Option<String>,
+    pub font_size: Option<FontSize>,          // Points(hundredths) or Css(String)
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
+    pub underline: Option<LineStyle>,
+    pub strikethrough: Option<LineStyle>,
+    pub emphasis: Option<Emphasis>,           // Strong, Emphasised or Both
+    pub highlighted: Option<bool>,
+    pub position: Option<TextPosition>,       // Baseline, Superscript or Subscript
+    pub color: Option<Colour>,                // Rgb(u8, u8, u8), Transparent or Named(String)
+    pub background: Option<Colour>,
+    pub style: Option<String>,
+    pub alignment: Option<Alignment>,
+    pub indents: Option<Indents>,             // first line, left and right, hundredths of a point
+    pub line_spacing: Option<String>,
+    pub link: Option<bool>,
+    pub heading: Option<HeadingLevel>,        // 1 to 9
+    pub bullet: Option<BulletStyle>,
+    pub spelling_error: Option<bool>,
+    pub grammar_error: Option<bool>,
+    pub revision: Option<Revision>,           // Inserted or Deleted
+    pub comment: Option<Comment>,             // Open, Draft or Resolved
+    pub bookmark: Option<bool>,
+    pub page: Option<String>,
+    pub section: Option<u32>,
+    pub line_number: Option<u32>,
+    pub collapsed: Option<bool>,
+}
+```
+
+`FormatSet` stays a bit set, widened to 32 bits, with one member for each setting of NVDA's that changes what a provider is asked; one with an unknown bit does not decode. The three booleans of today's `TextDetails` become members of it. Word's table information, borders and text columns are added by the office phase, as new fields.
+
+A range read with formatting is cut by a chunk's limits, not by the 1 MB of a plain one. It has no `code_points`: the count said of a long selection stays the plain read's.
+
+### How each case is represented
+
+- **A range that starts inside a control.** Every control around the start, below the object whose text it is, comes first, outermost first, its start `Earlier`. The object itself is left out, as NVDA leaves out the root (`NVDAObjects/UIA/__init__.py:825`).
+- **A range that ends inside one.** The control is still ended, `Later`. So the list is always balanced.
+- **Text runs.** They hold no text of their own. The chunk's text is the one copy, and is the runs joined, a stand-in's run among them, so a run cannot overlap another or leave a gap.
+- **Which read owns the text.** The outpost's assembly of the one step, which joins the runs' texts in order, whichever run of the program read each. A run that stops short, and the calls first of all, also read the plain text left; it is used only when time runs short, or as the text of a stretch that is the whole range, and otherwise dropped. `offset` is the length of the text from the unit's start to the point, read with the first run, cut to the joined text and moved back to a character's start, as `at_offset` does today (`crates/verbatim-reader-rules-rewrite/src/text.rs`). So an edit during the read can leave `offset` a little out, never past the text or inside a character, and the edit's own event follows. The anchor keeps this same text. When calls take over, they go on from the place the program reached.
+- **Formatting changes.** Each run has its whole formatting, as each of NVDA's `formatChange` fields does. Core finds what changed.
+- **Embedded objects.** A picture with no text interface is one piece, a `StandIn` with its control and its run. NVDA puts a space there and the object's name in the field's `content` (`NVDAObjects/IAccessible/ia2TextMozilla.py:324`); here the name is a raw property and Core decides that it is the content.
+- **A control whose range answers only itself,** such as a check box in UI Automation, is `LeafText`. The only child is compared with the control being read, or at the top with the text's own element, as NVDA does, and never with the enclosing one. NVDA stops descending there and still yields its text (`NVDAObjects/UIA/__init__.py:756` to 766), so a control with the text "OK" is spoken "OK". Only its web class replaces that text, when the control has a value or a name to say instead (`NVDAObjects/UIA/web.py:236`), and Core does that.
+- **No text at all.** An answer always has a run. An empty document answers one empty run, whose formatting NVDA also reads.
+- **Truncation.** A chunk is cut at 64 KB of text, as today, at 2,048 controls or at 2,048 runs, whichever comes first; a stand-in counts as one of each. Ends are not counted, so the controls open at the cut can always be ended, `Later`, and `truncated` is set. A read of several units adds no further unit once its controls or its runs reach 2,048.
+- **Very deep text.** The opening controls are the starts before the first run, stand-in or end, whether they start here or earlier. They take at most 1,024 of the 2,048, so there is always room for text. Deeper than that, the innermost 1,024 are kept, `outer_missing` is set and the outermost are left out with their ends and logged; the text is still spoken. A walk up also ends at a control already reached, which a faulty tree can cause.
+
+### Options weighed
+
+- **A list of starts, texts and ends, as NVDA's, each text a string.** Rejected in that exact form: the text would be held twice, in the chunk and in the pieces.
+- **Spans beside the text,** each control a byte range, as `FormatRun` was. Rejected: a picture with no text has an empty span, so the order of it and what touches it needs a second rule.
+- **A tree of controls holding their contents, sent as one.** It cannot be unbalanced, and Dickson finds it the more natural form, so the list is seen as one where that helps. Rejected as the form sent, for four reasons. `serde_json` stops at 128 levels, and each control takes at least two, its own and its list of contents, so a page about 60 controls deep would fail. Dropping a deep tree recurses. Types in the component model's interface language cannot be recursive today. And NVDA walks the flat list: speech (`speech/speech.py:1792`, and backwards at 1632), braille (`braille/regions/textInfo.py:134`) and browse mode (`browseMode.py:2004` and 2086, both backwards). The private, checked list gives the same guarantee of balance.
+
+## What Core asks
+
+**Recommended: an operation of its own,** the decision above. Weighed against one operation, `ReadText`, whose `details` is `Plain { whole, trim }` or the fields asked:
+
+- That enum keeps fields from `whole` and `trim`, but not from a plain MSAA subject, which only decoding could refuse. The answer would need the same split again, and each parse would have to refuse the other half.
+- The emitter table (`programs/table.rs`) declares one worst case for each kind of step. `ReadText`'s is fixed by its units; the read with formatting takes what is left of a program and may run again.
+- An operation of its own adds a row to each table that lists kinds, and repeats `ReadText`'s fields for the point, unit, count and offset. The project prefers more kinds to combinations that must not be written.
+
+**The formatting choice names what NVDA's `formatConfig` changes in the calls,** which `_getFormatFieldAtRange` lists (`NVDAObjects/UIA/__init__.py:391` to 418). Settings that only change what is spoken, such as whether links, lists or landmarks are announced, are never sent: Core tests them on the answer, as `getPresentationCategory` does (`textInfos/__init__.py:71`). NVDA's `extraDetail` is Core's too. Core drops spelling errors from the set for a paragraph or a table cell moved to with the caret, as NVDA does (`speech/speech.py:1597`).
+
+**Which reads ask, in this step:** the unit spoken after a caret key (`post_moved`, `features/editable_text.rs`) and the line at the focus (`machinery/focus/text.rs`), both through `spoken_text`. The line that each pass of a caret key's wait reads stays plain, since it is only compared; otherwise every pass would pay. The selection at the focus, a dialog's text and a terminal's reads stay plain too. Review and say-all ask when they are given the text phase's speech.
+
+## What is asked, exactly
+
+At the caret and the focus, for UI Automation. These lists are arguments of recorded calls, so for each kind of text they are fixed, in this order, and no rule or setting of a control's speech changes them.
+
+**The control properties are a set for each kind of text.** The table below is the common set, `TextControl`, which every UI Automation text asks in this step, Notepad's among them. Word and the browsers later get sets of their own, `TextControl`'s properties and then theirs, so Notepad's recorded cache request never changes for them:
+
+- **Word's** adds the equation's MathML, which NVDA reads as a property of the element (`NVDAObjects/UIA/wordDocument.py:1030`). The office phase adds it.
+- **The browsers'** adds whether the invoke pattern is available, from which NVDA makes static text, a grouping, a section or a graphic clickable (`NVDAObjects/UIA/web.py:380`). The browse phase adds it.
+
+Core chooses the set, from facts of the object whose text it is, read before the text is asked for. They are NVDA's own tests (`NVDAObjects/UIA/__init__.py:1264` to 1349): for Word, the class name or window class `_WwG`, or an automation id that starts with `UIA_AutomationId_Word_Content`; for the browsers, the window class `Chrome_RenderWidgetHostHWND` or the framework `Chrome`. Core already makes Word's test for a caret event (`CaretTarget::of_element`, `machinery/queue/last_focus.rs`). The outpost sees only the list it is sent and never chooses one. Each set turns its controls into the one corrected type, so speech has one input.
+
+**Text attributes,** those `_getFormatFieldAtRange` asks with NVDA's default settings, which the default theme matches: link, style id, annotation types and culture. They give `link`, `heading`, the spelling, grammar, comment, bookmark and revision fields, and `language`. Turning on another setting adds its attributes, so a scenario that does so records its own calls.
+
+**Control properties of the common set,** 50 in one cache request. NVDA's own two lists come first, then what it reads by separate calls:
+
+| Speech or braille reads | UI Automation properties |
+|---|---|
+| role, layout | control type, localized control type, ARIA role, content element, control element |
+| states | has keyboard focus, keyboard focusable, enabled, offscreen, password, required, data valid, value is read-only, toggle state, expand state, selection item available, is selected, can select multiple, is grabbed |
+| name, description, value | name, full description, help text, value, range value, value pattern available, text pattern available |
+| shortcut, level, place in a set | access key, accelerator key, level, position in set, size of set |
+| tables: number, span, size, headers, which table | grid item row, column, row span, column span and containing grid; grid row count and column count; row header items and column header items; table pattern available |
+| landmark, role text, current item, placeholder | landmark type, ARIA properties |
+| has comment | annotation types |
+| rules, and Word's and the browsers' own tests | framework, automation id, class name, provider description, process id, native window |
+
+The runtime id comes with the element. The keys come from `getControlFieldSpeech`, `getPresentationCategory`, `getTableInfoSpeech` and braille (`braille/regions/properties.py:244` to 405). Browse mode's own readers of a field use its role and states alone, and the long description's state (`browseMode.py:2004` and 2086). Every property of the table that is not in Verbatim's property table joins it. A header's text is one more call for each header, made only for a cell, as NVDA does (`NVDAObjects/UIA/__init__.py:2266`).
+
+**Left out, and why:**
+
+- `isHidden`, `labelledByContent`, `descriptionIsContent`, where a description came from, error message and long description: the browser's buffer alone fills them, so the web source brings them.
+- The equation's MathML and clickable: in Word's and the browsers' own sets, above.
+- A list's item count and the roles of details: facts of other nodes, so other calls. The browse phase adds each as a property of the control it is said of.
+- Table information in the formatting, which `getTableInfoSpeech` reads: Word's object model gives it, with the office phase.
+
+## How each source fills it
+
+Each is a `TextSource` or the edit source, as the text interface's "Backends" lists. The outpost reports what the provider says, and Core changes it.
+
+| Source | Controls | Formatting | What it cannot supply, and its named miss |
+|---|---|---|---|
+| UI Automation, by calls | A port of `_getTextWithFieldsForUIARange` (726 to 1035): the enclosing element and its parents, then `GetChildren`, each child cut to the range and read in turn | A port of `_getTextWithFields_text` (660 to 721): the whole range, then by format, word and character while a value is mixed | A value unsupported, or still mixed at one character: `None`. Formatting that cannot be read at all: the run's `Err` |
+| UI Automation, by a remote program | The same walk, over as many runs as it needs; see "The remote program" | The same | The same. Time running short: the rest of the text in one run, `Err`, its open controls `Unread` |
+| Edit control by window messages, by `ReadText` | None: Core makes the list one run | None | Every attribute `None`. NVDA gives the line number when its setting is on (`textInfos/offsets.py:428`), which is off by default; the text phase adds it to `ReadText`'s answer |
+| IAccessible2 text | Ports of `_getText` and `_iterRecursiveText` (`ia2TextMozilla.py:356` and 302), descending at each embedded object character | `IAccessibleText::attributes`, which gives its own run | An object with no unique id: no identity. A failed attribute read: the run's `Err` |
+| Web pages, through the helper | The helper's one walk of the live page | The text's own run, never an ancestor's; but in Firefox a run held directly in a container has none, so that container is asked, about 10 ms after each change to a huge one (ADR 0012) | Whether a large ancestor ends here would need its length, so its `EndEdge` is `Unread` |
+| Basic text of an object with none | None | None | Every attribute `None` |
+
+- **UI Automation.** Three rules of Word's are in the source, because they change which calls are made, for an element of Word's class `_WwG` (`UIAHandler/__init__.py:83`): text is always split by format unit first, never tried whole, since a whole stretch can give annotation types that belong to a part of it (`NVDAObjects/UIA/wordDocument.py:526` to 534); a table cell's child that is really the page (`NVDAObjects/UIA/__init__.py:897`), the cell at the top being the enclosing element, so that a later run starting in it sees it too (NVDA tests the text's own element there, and then removes the page as a repeated start, so no speech is known to change), and an empty cell read from its collapsed start (`NVDAObjects/UIA/wordDocument.py:731`). Everything NVDA does to the finished list is Core's.
+- **Embedded detection** in UI Automation is NVDA's: a range whose only child is the element itself (758) is `LeafText`, never `StandIn`, since UI Automation does not say that a leaf has no text.
+- **Web pages.** The helper answers in a message of its own to its outpost, which checks every bound and offset before making a chunk, since the browser may be hostile (rule X8). What counts as a page's text, such as a button's name shown as its text, has to be the helper's, because line lengths and positions depend on it; browse mode's design states those rules. A web control's node reference names it by window and unique id, and the outpost fetches the object only when a later step uses it.
+- **Positions.** The chunk's anchor and a byte offset name any place in it, a control's start included, as today. A source whose chunk joins several objects resolves the offset itself.
+
+## Rules, and raw or corrected
+
+- The step's `controls` is what speech needs and, for UI Automation, always every fact a rule may name, so loading an extension changes no recorded call. For IAccessible2, `attributes` joins it; a set's property that an interface cannot read is not asked of it. It never holds a fact a rule reads on demand (`docs/design/extension-rules.md`, "Rules in documents").
+- So a control's start carries, for a matcher: in both interfaces `role`, `states`, `name`, `value` and `description`; for UI Automation `automation-id`, `uia-class-name`, `framework`, `provider-description`, `control-type`, `supports` with `value` or `text`, and the native window for `is-window-content`; for IAccessible2 `attributes`. The window facts come from the reference's window. In UI Automation these are properties of the one cache request, with no call more.
+- For web pages the same place holds the facts, whatever form a rule takes later. The helper must not ask a browser for HTML attributes to fill them before the check of ADR 0013 has passed.
+- Raw values cross to Core. One function there turns `Fields` into what is spoken, once, before any comparison, in this order: Core's own reading of roles and states; the built-in rules, then the extensions'; then NVDA's work on the whole list. That last is the removal of obvious states (`NVDAObjects/UIA/__init__.py:615`), a control's content replacing its text and Edge's extra ends (`NVDAObjects/UIA/web.py:267`), Word's bullets and equations (`NVDAObjects/UIA/wordDocument.py:712`), and the removal in Word of a control whose start repeats one just before it, with no text or end between (838 to 862).
+- The chunk's text and offsets stay raw, so moving Word's bullet out of the text changes what is spoken and never where a position is.
+
+## What an extension sees
+
+- The same list, from the same steps, through its own text interface, and the SDK's view of it as a tree. A control's start gives a node handle and its properties, corrected by default and raw on request, as every read of an extension does (`docs/design/extensions.md`, "Reads"). Handles end with the call.
+- The formatting is a record with the fields above, each absent or present.
+- A plain read costs what it does today.
+- The exact interface text is a public contract, brought to Dickson in the extensions phase. A read of `attributes` never returns HTML attributes.
+
+## Comparing with what was last spoken
+
+NVDA keeps, for each object, the controls last spoken around the text, the last formatting and the last indentation (`SpeakTextInfoState`, `speech/speech.py:1494`). `getTextInfoSpeech` takes the controls and formatting at the start of the new list, counts how many outer controls are the same in both, speaks the ones left, then the ones entered (1625 to 1746). The shape gives that port all it needs:
+
+- **The opening controls,** as "Very deep text" defines them, and the control of a stand-in when that comes right after them, since NVDA's start of a picture also comes before its space. The ends after the last run are the same controls closed.
+- **Identity** is `Found::identity`: a runtime id, or the window and unique id. NVDA takes two IAccessible2 or web controls as the same when their unique ids are equal, whatever else changed (`virtualBuffers/__init__.py:446`; `ia2TextMozilla.py:56`). It sets no unique id for UI Automation, so there it compares every fact, the runtime id among them (`speech/speech.py:1650`; `NVDAObjects/UIA/__init__.py:609`). So for UI Automation, the same control whose name changed is spoken again. Two controls with no identity are compared by their facts.
+- **Very deep text is aligned first.** Keeping the innermost 1,024 shifts the list when the depth changes by one, so a comparison from the outermost would find nothing in common. When `outer_missing` is set on either side, the comparison first finds the outermost control that both lists hold, by identity, and starts NVDA's count there. The controls outside it, on either side, are spoken neither as left nor as entered.
+- **Raw or corrected:** whether two are the same object reads the raw identity. Whether what would be said of it changed reads the corrected facts, as NVDA does. "Raw or corrected" in the rules' document gains that sentence.
+- `StartEdge` and `EndEdge` are left out of the comparison, as NVDA deletes both first (1604 to 1618). Braille uses them (`braille/regions/textInfo.py:185`; `properties.py:343` and 350): for `Unread` it shows no end, as for `Later`. Where NVDA would show one, that is a difference for browse mode's design.
+
+**Where the memory lives:** in Core, in the record of the object whose text it is, so it goes when that record does: the committed focus's; the navigator's, for a review of an object that is not the focus; and later the browse document's. The navigator on the focus itself uses the focus's, as NVDA keeps one for each object. It is a value: each control's identity and corrected facts, whether outer ones were missing, the formatting and the indentation. It holds no references, so nothing is kept in an outpost between two lines. Say-all copies it and gives it back, as NVDA does. The text phase builds it.
+
+## The cost
+
+A crossing is one trip into the application: one call, or one run of a remote program, however many calls it makes inside. NVDA's counts are read from the source lines above. The runs are estimates from "Instructions" below.
+
+| Read | Between Core and the outpost | Crossings it adds to today's plain read | By calls, where no program can run |
+|---|---|---|---|
+| A caret line in Notepad | None: the same request | None: the one program that reads the line reads these too | 3 for one format: `GetChildren`, the enclosing element, and one `GetAttributeValues`. NVDA makes another, `CompareElements` |
+| A line in a Word table, up to about 30 cells | None | None | `GetChildren` and the enclosing element; 4 for each enclosing control (its range, two comparisons, its parent); about 9 to 12 for each child, whose own children and text are read in turn; for each stretch of text 3, and about 9 for each format unit in it (its text, its attributes and seven to step over it, `UIAHandler/utils.py:114`); and 1 for `offset`: for 30 cells, hundreds |
+| A line of 130 linked words | None | 2: three runs, or fewer when time runs short | The same rates: over 1,500 |
+| A line in a classic edit control | None | None: it is the plain read | None |
+| A line on a web page | None; one message each way between outpost and helper | None: the questions are function calls inside the browser. Asked lean, a line took under 3 ms but for the two cases ADR 0012 names | Not by UI Automation |
+
+That Notepad reports no controls inside a line was not checked live; the measurement below shows it.
+
+### The remote program
+
+The step gets its own shape, emitter and row beside `ReadText`'s (`crates/verbatim-live/src/program/emit.rs`). A program reads one range and stops short of the platform's limit. The next run is a fresh read of the range left.
+
+**One flat loop with an explicit stack,** one thing done in each pass:
+
+- **The walk up:** take the enclosing element, or its parent, until the text's own element; add its start and edges.
+- **A control's contents:** take the next child. Skip it, or cut it to the range, read the text before it, add its start and go in. After the last, read the text left and add the end.
+- **A stretch of text:** whole, then by format, word and character while a value is mixed; Word's starts at format.
+
+It counts each pass's declared worst cost, and stops before a pass that could take the whole program past 10,000.
+
+**The clean place** lies strictly inside the range of the innermost open control, or of the text when none is open, and every empty child exactly there has been read. So a place right after a link's start or right before its end is none. The program notes the last one, as a range and the length of its lists, and the outpost drops what was read after it. Each control open there has text on both sides, and a fresh read gives those first, `Earlier`, from the walk up or as children cut at their start. A control that begins there is `Here`. An empty child there is skipped, as NVDA skips a child that ends where its range starts, so it is neither lost nor read twice. A run that does not finish also answers the plain text from its last clean place, or its start, to the unit's end.
+
+**The next run** is a second shape, `RestOfText`: the text's element and the range from the clean place to the unit's end. It holds no number, so later runs share one kept program. The first run reads `ReadText`'s part for every unit, `offset` included, then the controls of the units that fit; each unit left is a range of its own.
+
+**The join,** one function for programs and calls:
+
+- The next answer's leading `Earlier` controls are matched with the open ones, outermost first, by runtime id, or by their facts when neither has one. Matched starts are dropped; the end and its edge come from the run that reaches them.
+- From the first that differs, having vanished or appeared, the open ones are ended, `Later`, and the new ones start, `Earlier`.
+- Neighbouring runs of equal formatting, with no start or end between, become one. A read from inside mixed text tries the rest whole, then the same units.
+- An empty control that is its parent's first or last child is dropped, as NVDA skips it. A later run cannot tell which was first.
+
+**Progress.** A run finishes its range, passes a clean place beyond its start, or leaves the range to the calls, so no run repeats.
+
+**The bound on time.** The outpost reads the clock before each later run and each of the walk's own calls. Once less than half of the time from the step's start to the request's due (`Run.deadline`) is left, it reads no more controls and makes no more crossings. It ends those open at the last clean place, `Unread`, gives the plain text left as a run of format `Err(TimedOut)`, adds no unit, and logs it. When no run left that text, the calls read it first, which is today's plain read, and cut from it the length of what was read since. So the user hears the whole line, after at most half that time, about 5.5 seconds, and the crossing then under way, without the later controls and formatting. The line is lost only when that crossing passes the due, or when a first run does and a plain read would not. With no due (`None`) there is no bound, as for a step that acts; Core gives every read of text one. The worker does not see Core's cancel, so a withdrawn read ends by the same bound. On a line of very many controls a key can so wait longer than for today's plain read; this goes to Dickson with the measurement.
+
+**Calls remain** where a program cannot run, fails or passes no clean place. They read the range left, with the same places and join. Only a first run's failure may mark the window as classic (`Plan::run`, `programs/mod.rs`): a later one can come from a control that has gone.
+
+**The text's own element** is known by its runtime id, compared by length, then from the last item. An id over 16 items ends the run as if out of room, which bounds the cost; the calls use `CompareElements`.
+
+**Why resume.** Sending long lines to the calls instead would save about 150 lines of code, an estimate, and no lifecycle state. Resuming earns its place: 130 links take 3 crossings, against over 1,500 calls.
+
+**Two differences from NVDA,** for the parity ledger, pending Dickson. NVDA reads the text before an empty first or last child without moving its place (984): "abc", an empty child, "def" gives "abc" then "abcdef", and here "abcdef". And NVDA counts skipped children as first or last; the join cannot.
+
+**Instructions,** all estimates: `ReadText`'s part 104 for one unit; a control around the text 60; a stretch of text 40; a child with its text and the text before it 180; a pass at most about 450. So a line in Notepad takes about 200; about 30 Word cells fit in one run; 130 linked words take about 23,500, three runs; 2,048 controls, about 40. A cache lost in an array adds about 50 property reads for each control and voids these figures.
+
+**What only a live run can settle.** Before the emitter, a matrix case each against mockapp, then a Word table:
+
+- `RangeFromChild`, which our instruction table lacks; Microsoft's formula gives `(10014 << 10) | 4`.
+- A runtime id read and compared inside a program, and the ids' lengths in real applications.
+- An array inside another; without it, a control's children are asked for again on return.
+- Elements answered in an array with the cache `PopulateCache` filled.
+- What today's emitters never use: loops, array writes, `try_catch`, `GetChildren`, the enclosing element, `Navigate`, and the test for a mixed value.
+- `GetChildren` of a range that starts inside a link returns that link, on which the join depends.
+- An element gone in the middle of a run, which once failed the whole run (`9ec01c141`, legacy).
+
+If either of the first two fails, calls read any text with children or a control around it.
+
+**Measured before anything is recorded:** the read after Down Arrow in Notepad, in a Word table and in a paragraph of 130 links, 20 keys each, plain and with formatting, with the number of runs. The added time is reported to Dickson.
+
+**Bytes.** The worst chunk has 64 KB of text, 2,048 controls and 2,048 runs. At about 2 KB for the properties listed above, an estimate, that is 4 MB, and under 8 MB for a read of several units, against a frame's 32 MB (`MAX_BODY_BYTES`). Absent formatting fields are not written, so a run is some tens of bytes. An ordinary line is a few KB. Each run that stops short also sends the outpost the text left, at most 128 KB as UTF-16, and about 5 MB over the 40 runs of the worst chunk; for 130 links it is a few KB, and none of it goes to Core. A name of many megabytes could pass the frame limit; the step then fails, as any too large answer does.
+
+## What is built now, and what waits
+
+**This step:** the types and their decoding; `ReadTextWithFormatting`; the UI Automation source's fields by a program and by calls; `spoken_text` and the two reads that ask; the raw call trait's additions, which are the children of a range, its enclosing element, the range of a child, and elements among what a program answers; the same calls in mockapp, whose `GetChildren` answers nothing today; and the measurement.
+
+It needs from the common reads: the UI Automation properties and the missing roles. It is built after them, and both stay off main until they are recorded and landed together.
+
+**Waits:**
+
+- The correction of the list, the memory and all speech: the text phase.
+- The view as a tree: its first consumer.
+- `ReadRangeWithFormatting`, the helper's source and IAccessible2's: the browse and helper phases.
+- Word's and the browsers' own sets of control properties: the office and browse phases.
+- Word's own attributes, such as page and section, which NVDA reads by a remote call each (`NVDAObjects/UIA/wordDocument.py:865`), and rich edit controls: the office and text phases.
+- Formatting keys with no field yet: highlight colour, table information, text columns, section and column breaks, and hidden text, from Word's object model; vertical alignment, borders, second background colour and pattern, from Excel. All the office phase. Font family, from Java and the old Internet Explorer engine, comes with those sources. The line prefix, Word's bullet, is made by Core from the text.
+- Whether a control's whole text is blank, which decides if its label is spoken in its place (`NVDAObjects/UIA/web.py:236`). Core cannot see it when only part is read, so browse mode's design makes it a fact the source answers.
+
+The recordings committed today stop replaying with this change, since the caret keys and focuses then run other programs, as with the common reads. The one new recording replaces them in the same landing.
+
+**What the recordings hold:** in Notepad, the programs that read controls and formatting after each caret key and at each focus of a text, with NVDA's default settings; in the text box, a classic edit control, the plain read, with no call more. So the text phase can speak them without a new recording there. Word, web pages and settings that are off by default are in none of the ten scenarios, and are recorded when their phases add them.
+
+## Review tables
+
+Only added or changed rows.
+
+**Facts**
+
+| Fact | Owner | Writers | Readers |
+|---|---|---|---|
+| The text of a chunk | `Chunk.text` | The outpost, once | Core; runs name places in it |
+| A control's raw facts in one read | That answer | The outpost | The job that asked |
+| Which controls enclose the text | The answer's order | The outpost | The same job |
+| What was last spoken of a text (text phase) | The record of the text's object | The job that speaks it | The next such job |
+| Which formatting is reported | Core's settings | The settings | Core, which sends the set |
+| Which kind of text it is, and so which step and which properties are asked | The record of the text's object | The read of that object | Core, which sends the list |
+| How far a read has got: the list so far and the range left | The outpost's loop over the step | Each run, or the calls | The next run, or the calls |
+
+**Decisions made outside Core**
+
+| Decision | Facts it needs | Does the outpost see them |
+|---|---|---|
+| Where a child is cut, and which edges are reached | The provider's order of two ends | Yes, only it can ask |
+| Whether to split mixed formatting further | The provider's mixed value | Yes |
+| Whether a control is a leaf, and whether it has text | Its only child is itself; it has no text interface | Yes |
+| Where a chunk is cut | Its bytes, controls and runs | Yes |
+| When to read the rest as plain text | The request's due time and the clock | Yes: the request carries the first, and the worker reads the other |
+
+**Mechanisms:** one, the program that goes on where it stopped, by the same read of a shorter range, as Dickson asked.
+
+**States:** no lifecycle or waiting state is added; the list so far and the range left live in the outpost's loop over one step, and no open frame crosses between runs. The invalid values each type could hold:
+
+| Type | Invalid value | Why, and what is done |
+|---|---|---|
+| `ReadTextWithFormatting` | A plain MSAA subject, or `whole` or `trim` | Cannot be written: the subject is an element, and it has neither field |
+| `ReadTextWithFormatting.count` | 0, or over `MAX_UNITS`, 32 | Decoding refuses both, as for `ReadText`. 32 units cost about 850 of a program |
+| The answer's kind | An answer with fields to a plain read, or the reverse | Each step's parse refuses the other's answer, `Malformed::Kind` |
+| `Fields` | An end with no start, a start left open, a control or a stand-in inside a leaf, no run at all, or more than 2,048 controls or runs | Private list; decoding refuses each |
+| `Fields.outer_missing` | Set without exactly 1,024 opening controls; or more than 1,024 of them, set or not | Decoding refuses both |
+| `Node` | A place at an `End`, or in another list | Cannot be made: private, made only by the view, and it borrows its list |
+| `TextRun` | `end` before the last run's, off a character boundary, or the last one short of the text | Depends on the text beside it; the chunk's or the range's decoding refuses it |
+| `FormattedRange` | Over a chunk's limits of text, controls or runs | Decoding refuses it |
+| `FormatSet` | An unknown bit | Decoding refuses it. An empty set is valid, as the language is always asked |
+| A control | Properties other than those asked | `Found::parse` refuses it, `Malformed::Properties` |
+| `StartEdge`, `EndEdge` | Nested edges that contradict, such as a control that starts `Here` around one that started `Earlier` | Left: a faulty provider can say it, and refusing would lose the text. Harmless, as edges are never compared |
+| `StandIn` | A run of several characters | Left: a provider can give it; Core ignores the run's text |
+| `Format` | A `None` that does not tell not asked, mixed and failed apart | Left: NVDA merges them too, and speaks nothing for each. All of them failing is the run's `Err` |
+| `Format` | A mix no program shows, such as inserted text at heading 9 | Left: each attribute is the provider's word |
+
+**Order**
+
+| Rule | What keeps it |
+|---|---|
+| A start comes before its end, innermost ended first | An `End` names no control, so it can only end the last one opened; a stand-in has no end to misplace |
+| A run ends only at a clean place | The program and the calls answer the last one they noted, and the outpost drops what follows it |
+| Corrected before compared or spoken | The text phase's speech takes the corrected type, which only the correcting function makes |
+| Measured before recorded | The roadmap's order |
+
+**Threads and lifetimes**
+
+| Resource | Thread | Owner, and until when |
+|---|---|---|
+| The provider's ranges and elements during the read | The outpost's worker, which may block | The step, or the outpost's table for those answered |
+| Each control's reference | Core's thread; the outpost releases it on its worker | The job's answer. It is let go with the answer, and at most two answers are held in a loop |
+| The memory of what was spoken | Core's thread | The text object's record |
+
+**Failures**
+
+| Failure | Becomes |
+|---|---|
+| `GetChildren` fails | The step fails with the call's reason, as NVDA's error rises |
+| The enclosing element, or a parent's range, cannot be read | The walk up ends and what was found is used (NVDA, 776 and 791) |
+| A child's range cannot be read | The child is skipped (NVDA, 907) |
+| A control's property fails | That property's `Err`, as in any read |
+| One attribute fails | `None`, as in NVDA (`UIAHandler/utils.py:248`) |
+| Every attribute fails | The run's `Err`: Core speaks the text and leaves the last formatting as it was, so a failure is never spoken as "no bold". NVDA lets a failed `GetAttributeValues` rise out of the read (`UIAHandler/utils.py:265`). The ledger records it as pending when formatting is spoken |
+| The application stops answering | The request's own outcome, as today |
+| A later run fails, cannot import its range, or passes no clean place | The calls read the range that is left; logged, and the window is not marked classic |
+| The first run passes no clean place | The calls read the step; the window is not marked classic |
+| Time runs short | The rest of the unit as the plain text already read, `Err(TimedOut)`; logged |
+| The calls' first `GetText` fails | The step fails, as a plain read would |
+
+One quirk of NVDA is ported as it is: when the walk up ends early, NVDA still removes the last control found, taking it for the root (825).
+
+**Test tools**
+
+| Tool | What it can do that reality cannot | What it cannot do |
+|---|---|---|
+| mockapp with children of ranges | Answer children in an order no program gives; its cases are kept to orders seen in a capture | Word's own faults, such as the page as a cell's child |
+
+## Tests
+
+- **Unit, protocol:** decoding accepts each case under "How each case is represented", and refuses each value the table says it refuses, each broken once on purpose. Each of the two steps refuses the other's answer, and a control with a property missing. The `compile_fail` doctest holds the subject. With the tree view: the children and the parent of each node of a nested list, and 1,024 levels walked.
+- **Unit, readers, over the scripted world:** NVDA's walk with a child cut at each side, before, after and empty; the only child being the element itself; a parent with no range; mixed formatting split by format, word and character; the cut at 2,048 controls inside two open ones; text 2,100 controls deep, spoken with its innermost 1,024, and the same with a link starting the line, which still answers 1,024 opening controls; a leaf with the text "OK"; a line with no children, pinned at one crossing by the program and at 3 more calls without it. Over several runs: two answers joined; an open control that vanished, one that appeared, and one with no identity; an empty child at the stop, and one that is first or last; a stop just after a link's start and just before its end, neither being a clean place; a stop inside mixed text; a second run that fails to import, with the window still read by programs; a run with no clean place; and time running short before a run and during the calls, with the whole text answered and no crossing more; crossings of 5.6 seconds, where the line is still spoken.
+- **Unit, Core:** each pass of a caret key's wait asks plain text, and the spoken read asks `ReadTextWithFormatting` of an element and `ReadText` of a classic edit control, both giving one type. With the text phase's memory: two texts deeper than 1,024 whose depths differ by one are aligned, and only the control that differs is spoken.
+- **Program and calls alike:** the contract suite (`crates/verbatim-api-matrix/src/contract/`) gains the step's case, which its table row requires. The fields of the two ways are compared whole: one format; mixed formats; nested controls cut at each edge; an empty child in the middle, and first. Each is read again with the lowest stop that still passes a clean place in every run, which must give the same list. Its comparison of `languages` goes with the field.
+- **Instructions:** the program has a loop, so its length no longer bounds what it executes, as `crates/verbatim-live/src/program/tests.rs` assumes of today's. Those tests hold each branch of a pass to its declared cost, and the contract suite counts whole runs with `counting`, at a stop below 5,000, since counting doubles what is executed.
+- **API matrix, mockapp:** each thing only a live run settles; the step over a line with a link, a picture, a nested list and two formats; the runs joined equal `GetText` of the range.
+- **Replays:** Notepad and the text box, the ten scenarios' new recordings, with speech unchanged.
+- **Word:** one live read of a document with a link, a table and a list, set beside NVDA's, before the shape is called done. Its scenario belongs to the office phase.
+- **Web pages, later:** Chrome and Firefox, in browse mode's scenarios and the matrix.

@@ -181,7 +181,8 @@ Each object's text is answered by one source in its reader, a `TextSource` (toda
 - The anchors an extension's text call returns are held by that call's job and released when the call ends, as any object a `Wants` read returns (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives"). A range an extension keeps past its call is moved into its lane's record, which holds a bounded number per instance, the bound decided with the extension interface. So an add-on that reads the line at each caret move holds no anchor between moves.
 - A range is two points held by the guest, so NVDA's `collapse`, `copy` and `setEndPoint` cost no call. One request holds several steps, and a step can start from a point an earlier one answered.
 - Selecting is the one write, `updateCaret` when both points are equal and `updateSelection` otherwise. The install dialog shows it as "moves the caret in it".
-- Two things NVDA's add-ons use need an addition, each Dickson's: formatting on `ReadRange` (until then read by units), and a case-insensitive `FindText`, which is NVDA's default (`textInfos/__init__.py` 582). Table, row, column, cell, story, reading chunk and offset units are not offered.
+- NVDA's add-ons read the formatting of a range. `ReadRangeWithFormatting` gives it, with browse mode ([text read with its controls and formatting](text-with-formatting.md)); until then it is read by units.
+- They also use a case-insensitive `FindText`, which is NVDA's default (`textInfos/__init__.py` 582) and needs an addition, Dickson's. Table, row, column, cell, story, reading chunk and offset units are not offered.
 - The guest-side form of the operations, and how many ranges a lane keeps, are part of the extension interface, a public contract, Dickson's in the extensions phase; it lowers through the same model code as Core's `TextInfo`.
 
 ## What the prototype needs, and what the product phase adds
