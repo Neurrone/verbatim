@@ -282,7 +282,7 @@ Live API tests, or the matrix:
 
 - The design's narrower live API tests. Rejected: no build check made sure that every step, event and backend had a test, and real API calls are where many bugs lie.
 - The real-API matrix. Taken. It covers every batch step, read, event and action, by UI Automation (plain and remote), MSAA, window messages, IAccessible2, the Java bridge and Office's object models. Every cell is supported, planned or not applicable, and a build check fails a cell left unsettled.
-- An application counts as supported only once it has live end-to-end scenarios.
+- An application counts as supported only once it has live end-to-end scenarios, but for Edge and WebView2 hosts, which have matrix tests alone ([the testing standard](../testing.md#web-pages)).
 
 Scenarios:
 

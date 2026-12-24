@@ -92,7 +92,8 @@ Waiting for Dickson:
 
 ## Verification
 
-- Matrix cells: the IAccessible2 column for every batch step, read, event and action (text, hypertext, relations, attributes, unique ids); Firefox and Chrome focus and caret scenarios.
+- Matrix cells: the IAccessible2 column for every batch step, read, event and action (text, hypertext, relations, attributes, unique ids); Firefox and Chrome focus and caret scenarios. Edge and a WebView2 host have matrix cells alone ([the testing standard](../../books/dev/src/reference/testing.md#web-pages)).
+- Firefox sends no event when a page's text arrives after its children, so what a test waits for is settled with these reads. In six plain runs, no text or name came after the last element had its `display` attribute.
 
 ## Exit
 

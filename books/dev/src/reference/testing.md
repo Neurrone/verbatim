@@ -39,6 +39,15 @@ A test never falls back to another target when its own is missing, and never cho
 
 Where a scenario exists for two targets, each target's scenario is its own code: one straight sequence of steps with its own exact expectations written inline, such as "line feed" in the text box's editing scenario and "carriage return" in Notepad's. Shared helpers are for mechanics only: opening a target, saving, pressing a key and asserting the utterances the caller gives. Nothing chooses a step or an expectation by target, so no enum or flag naming the target decides what is pressed or what is heard, and reading one scenario's code tells exactly what it does and expects.
 
+## Web pages
+
+- A test page is local HTML, served by a local server the test starts, and loads nothing from the network, so what it says does not depend on a site or a connection.
+- Browse mode has four end-to-end scenarios, three in Chrome and one in Firefox, listed in [its phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md#verification).
+- Edge and WebView2 hosts are covered by the API matrix alone, because they share Chrome's engine.
+- Browser versions are not pinned, because users' browsers update themselves too.
+- No other screen reader runs during a test, because one changes what the browsers answer ([ADR 0013](adr/0013-the-helper-in-applications.md) has what NVDA's file name alone changed). NVDA's reference run of a scenario is a run of its own.
+- In Firefox a test waits for the page's text, not only for its children: the children can come first, with empty text, and a test that went on then read a page with no words.
+
 ## Exact assertions
 
 - Speech is asserted as an exact sequence: every utterance in order, with its exact text, each heard in full, with nothing else in between and nothing after the last one. There is no substring matching, no "any of these", and no skipping of utterances that do not match. The one allowance is an optional utterance, below, approved use by use.

@@ -211,8 +211,12 @@ Statements in `docs/nvda/` that the pinned source contradicts, each corrected wh
 
 ## Verification
 
-- Scenarios, live with NVDA and recorded by Verbatim: quick navigation by each element type, the elements list, find, browse and focus mode switching, forms, table navigation, say-all on page load, a live region, a long description, and a very large page answering before it has rendered.
-- Live applications: Firefox, Chrome, Edge and a WebView2 host.
+- Four scenarios, live with NVDA and recorded by Verbatim, on pages as [the testing standard](../../books/dev/src/reference/testing.md#web-pages) says:
+  - An article, in Chrome: say-all on page load, reading, quick navigation once by each element type, the elements list, find, table navigation and a long description.
+  - A form, in Chrome: every ordinary control, browse and focus mode switching, and a live region a button changes.
+  - A page still loading, in Chrome, the large-page scenario of the exit below: commands answer while the server holds back the page's second half.
+  - An article with a short form, in Firefox.
+- Edge and a WebView2 host: matrix tests alone.
 - The page corpus measured against NVDA.
 
 ## Exit
