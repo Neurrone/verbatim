@@ -47,6 +47,19 @@ impl Reader for SameCoordinate {
     }
 }
 
+/// Reads the screen and says nothing.
+pub(super) struct Silent;
+
+impl Reader for Silent {
+    fn query(&self) -> Query {
+        Query::default()
+    }
+
+    fn read(&mut self, _read: &Result<Snapshot, Refused>) -> Reply {
+        Reply::Heard(Heard::default())
+    }
+}
+
 /// Reads the screen and counts every row of each read, and one row more,
 /// in a summary.
 pub(super) struct CountsEveryRow;
@@ -144,6 +157,35 @@ impl Reader for Scripted {
         let heard = self.script.get(self.at).cloned().unwrap_or_default();
         self.at += 1;
         Reply::Heard(heard)
+    }
+}
+
+/// Reads the whole text and withholds every line with text as volatile.
+pub(super) struct HoldsEveryLine;
+
+impl Reader for HoldsEveryLine {
+    fn query(&self) -> Query {
+        Whole.query()
+    }
+
+    fn read(&mut self, read: &Result<Snapshot, Refused>) -> Reply {
+        let snapshot = read.as_ref().expect("a simulated read");
+        let text = snapshot.text.strip_suffix("\r\n").unwrap_or(&snapshot.text);
+        let mut withheld = Vec::new();
+        let mut row = 0;
+        for line in text.split("\r\n") {
+            if !line.trim_end().is_empty() {
+                withheld.push(Withheld {
+                    row,
+                    reason: Reason::Volatile,
+                });
+            }
+            row += line.chars().count().div_ceil(Size::SMALL.width).max(1);
+        }
+        Reply::Heard(Heard {
+            withheld,
+            ..Heard::default()
+        })
     }
 }
 

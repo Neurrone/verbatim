@@ -4,7 +4,7 @@
 use verbatim_term_sim::conformance::Stream;
 use verbatim_term_sim::oracle::{Heard, Op, Reason, Spoken, Violation, stream};
 
-use crate::readers::Scripted;
+use crate::readers::{HoldsEveryLine, Scripted};
 use crate::rig::{false_reason, flood, growth, holds, line, redrawn, rewritten, says, violations};
 
 /// A row changing once, then held as volatile twice, the first hold
@@ -328,4 +328,15 @@ fn a_held_line_spoken_without_its_change_does_not_resolve_its_hold() {
         violations(&stream, &mut script("%")),
         [false_reason(3, 0, "70%", Reason::Volatile)]
     );
+}
+
+#[test]
+fn the_reader_holding_every_line_of_a_flood_as_volatile_is_caught() {
+    let mut expected: Vec<Violation> = (1..=10)
+        .map(|line| false_reason(1, line - 1, &format!("a{line}"), Reason::Volatile))
+        .collect();
+    expected.extend(
+        (1..=8).map(|line| false_reason(2, line + 1, &format!("b{line}"), Reason::Volatile)),
+    );
+    assert_eq!(violations(&flood(), &mut HoldsEveryLine), expected);
 }

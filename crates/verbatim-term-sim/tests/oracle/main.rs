@@ -5,7 +5,8 @@
 //! that reports from the ground truth by text passes the fixed streams. That
 //! the oracle accepts what is true elsewhere is shown by the terminal reading
 //! rules, which pass it over the corpus, the random streams and every short
-//! stream (`crates/verbatim-text/tests/terminal_oracle.rs`).
+//! stream (`crates/verbatim-text/tests/terminal_oracle.rs`); an accepting
+//! rule that can break without failing those has a test here.
 
 // Test code may panic, index, cast and compute freely.
 #![allow(
@@ -29,12 +30,13 @@ mod rig;
 mod volatile;
 
 use verbatim_term_sim::Flavor;
+use verbatim_term_sim::conformance::Stream;
 use verbatim_term_sim::oracle::{Heard, Op, Reason, Size, Violation, stream};
 
-use readers::{ClaimsEveryChange, CountsEveryRow, SameCoordinate, Scripted};
+use readers::{ClaimsEveryChange, CountsEveryRow, SameCoordinate, Scripted, Silent};
 use rig::{
-    false_reason, flood, footer, holds, line, missed, reprint, rewritten, says, scroll,
-    truth_violations, violations,
+    false_reason, flood, footer, growth, holds, line, missed, reprint, rewritten, says, scroll,
+    truth_violations, violations, violations_in,
 };
 
 #[test]
@@ -163,6 +165,113 @@ fn a_spinner_claimed_beside_its_unchanged_line_is_caught() {
     assert_eq!(
         violations(&stream, &mut reader),
         [false_reason(2, 1, "| a", Reason::Spinner)]
+    );
+}
+
+#[test]
+fn a_line_starting_above_the_read_is_reported_from_the_reads_first_row() {
+    let long = "x".repeat(70);
+    let stream = Stream {
+        about: "a line of 70 characters, longer than the screen".to_owned(),
+        chunks: vec![long.clone().into()],
+        at_ms: Vec::new(),
+    };
+    // The screen holds the line's last 58 characters.
+    let mut reader = Scripted::new(vec![Heard::default(), says(vec![line(0, &long[12..])])]);
+    assert_eq!(violations(&stream, &mut reader), []);
+    assert_eq!(violations(&stream, &mut Silent), [missed(1, 0, &long)]);
+}
+
+#[test]
+fn a_line_joined_to_a_row_of_spaces_above_it_is_not_new() {
+    // The console host marks a row filled to its last column as wrapping,
+    // spaces included, so the row of spaces joins the line below it.
+    let stream = Stream {
+        about: "a line, then a row of spaces written above it".to_owned(),
+        chunks: vec!["\r\nab".into(), format!("\x1b[H{}", " ".repeat(12)).into()],
+        at_ms: Vec::new(),
+    };
+    let mut reader = Scripted::new(vec![Heard::default(), says(vec![line(1, "ab")])]);
+    assert_eq!(violations(&stream, &mut reader), []);
+}
+
+/// A line of 14 characters on the tiny terminal, which fills its buffer,
+/// then `more`.
+fn rotated(more: &str) -> Stream {
+    Stream {
+        about: format!("a line filling the tiny buffer, then {more:?}"),
+        chunks: vec!["cdefgcdefgcdef".into(), more.into()],
+        at_ms: Vec::new(),
+    }
+}
+
+#[test]
+fn a_line_whose_start_left_the_history_grows_from_what_is_left() {
+    let script = |grown: Heard| Scripted {
+        whole: true,
+        ..Scripted::new(vec![
+            Heard::default(),
+            says(vec![line(0, "cdefgcdefgcdef")]),
+            grown,
+        ])
+    };
+    assert_eq!(
+        violations_in(
+            &rotated("ghij"),
+            Size::TINY,
+            &mut script(says(vec![growth(0, "ghij")]))
+        ),
+        []
+    );
+    assert_eq!(
+        violations_in(&rotated("ghij"), Size::TINY, &mut script(Heard::default())),
+        [missed(2, 0, "gcdefgcdefghij")]
+    );
+}
+
+#[test]
+fn a_review_position_is_not_judged_where_the_history_was_erased() {
+    // Erasing the history looks like the alternate screen opening, where
+    // the review position goes to the caret ("Screens").
+    let lines = "a\r\nb\r\nc\r\nd\r\ne\r\nf";
+    let reviewed = |second: Op| {
+        let mut reader = Scripted::new(vec![
+            Heard::default(),
+            Heard {
+                review: Some(1),
+                ..says(vec![
+                    line(0, "b"),
+                    line(1, "c"),
+                    line(2, "d"),
+                    line(3, "e"),
+                    line(4, "f"),
+                ])
+            },
+            Heard {
+                review: Some(4),
+                ..Heard::default()
+            },
+            Heard {
+                review: Some(4),
+                ..Heard::default()
+            },
+        ]);
+        violations(
+            &stream(&[(Op::Write(lines), true), (second, true)]),
+            &mut reader,
+        )
+    };
+    assert_eq!(reviewed(Op::ClearHistory), [missed(1, 0, "a")]);
+    assert_eq!(
+        reviewed(Op::Write("")),
+        [
+            missed(1, 0, "a"),
+            Violation::ReviewMoved {
+                read: 2,
+                went: 1,
+                said: Some(4)
+            }
+        ]
     );
 }
 

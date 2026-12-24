@@ -150,6 +150,40 @@ fn a_redrawn_rows_speech_for_a_row_that_had_no_text_is_caught() {
 }
 
 #[test]
+fn a_row_that_lost_text_while_its_old_text_is_shown_elsewhere_only_lost_text() {
+    let stream = stream(&[
+        (Op::Write("> foo\r\n> foo\r\n"), true),
+        (Op::MoveTo { row: 1, column: 1 }, false),
+        (Op::Write("  foo"), false),
+        (Op::MoveTo { row: 3, column: 1 }, false),
+        (Op::Write("> foo"), true),
+    ]);
+    let mut reader = Scripted::new(vec![
+        Heard::default(),
+        says(vec![line(0, "> foo"), line(1, "> foo")]),
+        holds(vec![], &[(0, Reason::LostText)]),
+    ]);
+    assert_eq!(violations(&stream, &mut reader), []);
+}
+
+#[test]
+fn a_line_that_lost_text_grows_from_its_shorter_text() {
+    let stream = stream(&[
+        (Op::Write("hello world!x"), true),
+        (Op::CarriageReturn, false),
+        (Op::EraseLine(0), true),
+        (Op::Write("yz"), true),
+    ]);
+    let mut reader = Scripted::new(vec![
+        Heard::default(),
+        says(vec![line(0, "hello world!x")]),
+        holds(vec![], &[(0, Reason::LostText)]),
+        says(vec![growth(0, "yz")]),
+    ]);
+    assert_eq!(violations(&stream, &mut reader), []);
+}
+
+#[test]
 fn a_line_that_lost_text_and_gained_it_back_is_judged_by_what_was_said_of_it() {
     // "abc def" loses " def", then gets it back with " gh" after it.
     let stream = stream(&[
