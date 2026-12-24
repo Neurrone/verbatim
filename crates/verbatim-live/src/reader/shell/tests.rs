@@ -131,8 +131,7 @@ fn a_passed_due_is_stepped_before_queued_input() {
         shell
             .process
             .inbox
-            .send(Item::Answered(ListenerAnswer::Registered(Ok(()))), &by())
-            .expect("queued");
+            .send(Item::Answered(ListenerAnswer::Registered(Ok(()))), &by());
         let mut root = Overdue::default();
         let mut left = Left::default();
         while !root.stepped.contains(&"registered") {
@@ -420,7 +419,10 @@ fn a_completion_for_no_pipe_of_the_readers_ends_nothing() {
             &mut Left::default(),
         )
         .expect("the read goes on");
-        shell.port.port().post(usize::MAX).expect("posted");
+        // A wake under a key of no pipe the shell reads or writes.
+        let (stray, _others) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
+        let stray = shell.port.associate(stray).expect("associated");
+        verbatim_process::overlapped::Wakes::wake(shell.port.queue(), &stray).expect("posted");
         let mut frame = Vec::new();
         put_frame(&mut frame, |body| {
             body.extend_from_slice(b"ok");

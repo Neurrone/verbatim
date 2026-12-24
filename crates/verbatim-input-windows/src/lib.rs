@@ -4,8 +4,8 @@
 //! loop; the hook procedure runs on that same thread, has each transition
 //! decided whole by the body the replay runs too ([`KeyDecider`]), carries out the verdict, returning `1` to swallow or
 //! calling `CallNextHookEx` to pass, and hands what each key caused to
-//! [`KeyPorts`], which puts each key Core takes something from in Core's
-//! ring.
+//! [`KeyPorts`], which posts each key Core takes something from to Core's
+//! port.
 //! The code that runs on the thread is in the `hook` and `ports` modules;
 //! this one holds what other threads call: [`InputHook`], and Core's view
 //! the thread reads ([`ForegroundView`]), and the hook's installation,
@@ -56,9 +56,10 @@
 //! - It runs the pure decision machine, which does no I/O and takes
 //!   microseconds against the gesture map it owns.
 //! - It reports through one concrete type, [`KeyPorts`], never a callback,
-//!   so no code that blocks can be handed to it: it puts keys in Core's
-//!   ring and posts to speech's completion port, neither of
-//!   which waits or takes a lock; a backlog waits in memory in front of
+//!   so no code that blocks can be handed to it: it posts to Core's and to
+//!   speech's completion ports, which neither waits nor takes a lock of
+//!   Verbatim's. Each post allocates its item, so its worst case is a wait
+//!   for the process's heap. A backlog waits in memory in front of
 //!   Core, as every backlog between Verbatim's processes does.
 //! - It touches no lock, and makes no call that dispatches sent messages,
 //!   which would deliver the next key while this one is half handled.
@@ -117,7 +118,7 @@ mod records;
 pub use records::KeyRecords;
 mod typed;
 
-pub use ports::KeyPorts;
+pub use ports::{KeyPorts, RecordsHalfFull};
 
 use std::io;
 use std::marker::PhantomData;
@@ -142,7 +143,6 @@ use verbatim_input::state::{DecisionConfig, RaisedGesture};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq};
 use verbatim_process::guardian::page::StampReader;
-use verbatim_process::link::RingWaker;
 use verbatim_process::panics::KeyHookThread;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 
@@ -402,7 +402,7 @@ impl InputHook {
     /// [`InputHook::start`], recording each key the hook receives through
     /// `recorder` while it records: the hook pushes each key's record into
     /// a ring of its own, whose other end, given back, writes them, and
-    /// posts `wake`, a wake of Core's hook ring, when that ring is half full.
+    /// tells Core's port when that ring is half full.
     ///
     /// # Errors
     ///
@@ -411,9 +411,9 @@ impl InputHook {
         config: DecisionConfig,
         map: GestureMap,
         (effects, restart): (Effects, Restart),
-        (recorder, wake): (&'static verbatim_recording::recorder::Recorder, RingWaker),
+        recorder: &'static verbatim_recording::recorder::Recorder,
     ) -> io::Result<(Self, Option<KeyRecords>)> {
-        let (ring, records) = records::ends(recorder, wake).unzip();
+        let (ring, records) = records::ends(recorder).unzip();
         Self::start_with(config, map, (effects, restart), ring).map(|hook| (hook, records))
     }
 

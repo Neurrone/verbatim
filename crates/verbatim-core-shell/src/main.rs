@@ -236,8 +236,7 @@ fn main() -> ExitCode {
     // before it.
     let inbox = core_exit::inbox();
     let quit = Box::new(move || {
-        // Refused only as the process ends.
-        let _ = inbox.send(Item::Quit);
+        inbox.send(Item::Quit);
     });
     match menu_loop.run(quit) {
         // Core's thread is ending the process in its exit.

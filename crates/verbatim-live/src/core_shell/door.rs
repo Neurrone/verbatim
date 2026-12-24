@@ -22,17 +22,18 @@
 //!   takes is a `clock` line through `ClockApi`.
 //!
 //! The items some named crate outside the amendment takes (the keyboard
-//! hook's ring and port, speech's queue, the control plane's completions)
+//! port and the hook's post to it, speech's queue, the control plane's completions)
 //! are listed here too, since Core's shell hands them on.
 
 /// Core's ports, its I/O thread's reads and its writes to its children.
 pub mod link {
     pub use verbatim_process::link::{
-        Arrived, Decode, Inbox, PipeWriter, ReadControl, ReadSet, RingPoster, RingTaker, RingWaker,
-        RootPort, SleepTimer, Slept, Unposted, Unsent, Woke, decode, encode, framed,
+        Arrived, Decode, PipeWriter, ReadControl, ReadSet, RootPort, SleepTimer, Slept, Unsent,
+        Woke, decode, encode, framed,
     };
     pub use verbatim_process::overlapped::Completion;
-    pub use verbatim_process::port_queue::{PortQueue, Poster, Received, port_queue};
+    pub use verbatim_process::overlapped::Wakes;
+    pub use verbatim_process::port_queue::{PortQueue, Poster, Received, Unposted, port_queue};
     pub use verbatim_process::transport::{PortReader, Reading};
 }
 

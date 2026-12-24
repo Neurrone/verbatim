@@ -10,9 +10,9 @@
 //! `Outbox`'s, under the window. Reading uses the transport's
 //! [`PortReader`](crate::transport::PortReader), so a frame's framing is the transport's.
 //!
-//! An inbox posts a packet with no pointer: the items wait on a channel,
-//! and the packet only wakes the port's thread, which drains the channel
-//! (`CLAUDE.md`, "Design principles").
+//! Each item posted to a thread's port is one packet, taken in the order the
+//! packets reached it, whichever thread posted each ([`crate::port_queue`]):
+//! what a key caused is taken behind the key.
 
 mod pipe_writer;
 mod read_set;
@@ -29,10 +29,7 @@ use crate::transport::{Parts, put_frame};
 
 pub use pipe_writer::{PipeWriter, Unsent, WriterState};
 pub use read_set::{Arrived, CoreGone, ReadControl, ReadSet};
-pub use root_port::{
-    Inbox, RingPoster, RingRefused, RingSent, RingTaker, RingWaker, RootPort, SleepTimer, Slept,
-    Unposted, Woke,
-};
+pub use root_port::{RootPort, SleepTimer, Slept, Woke};
 
 /// A frame whose body did not decode as the message expected: why, quoting
 /// none of the body ([`json_error`]).

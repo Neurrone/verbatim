@@ -1,6 +1,6 @@
 //! Core's shell's dumps (`docs/design/trace.md`, "4. Dumps"): at
 //! `DumpRecorder`, recording or not, and at a child's end that shows a defect or that Core
-//! made of one it wanted, the shell drains the keyboard hook's ring, so that Core's ring
+//! made of one it wanted, the shell drains the keyboard hook's key records, so that Core's ring
 //! holds every key decided so far, takes a shared handle on each section
 //! it holds, and sends them to the one dump thread
 //! ([`DumpWriter`], `docs/design/crash-dumps.md`, "2. Threads"), which
@@ -215,7 +215,7 @@ impl Dumping {
     }
 
     /// Answers `DumpRecorder` with a dump of Core's section and `live`,
-    /// every live child's, the hook's ring drained by `drain` first.
+    /// every live child's, the hook's key records drained by `drain` first.
     pub(super) fn asked(&mut self, reply: Responder, live: Vec<Traced>, drain: impl FnOnce()) {
         let Some(dump) = self.dump("asked", None, copies(live)) else {
             reply.answer(Answer::Error(NOTHING_TRACED.to_owned()));
@@ -240,7 +240,7 @@ impl Dumping {
     /// Dumps what a child left at its exit, its code read as `read`, when the
     /// exit is dumped ([`reason`]): its minidump, where its snapshot was asked
     /// for, and in a traced run its section, Core's and `live`, every live
-    /// child's, the hook's ring drained by `drain` first. While Core records into
+    /// child's, the hook's key records drained by `drain` first. While Core records into
     /// `recording`, the logs are the trace, so its dump is the minidump alone, and what the
     /// recording lacks of the child's ring is saved first, however it ended: not
     /// for one that may still write, whose log would pass for whole.
@@ -288,7 +288,7 @@ impl Dumping {
     }
 
     /// The dump of `minidump`, Core's section and `sections`, for `reason`:
-    /// none when there is nothing to write. The hook's ring is drained before it is sent, so
+    /// none when there is nothing to write. The hook's key records are drained before it is sent, so
     /// that Core's ring holds every key decided so far.
     fn dump(
         &self,

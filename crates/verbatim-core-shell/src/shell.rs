@@ -9,8 +9,8 @@
 //! end to Core's inbox. Core's thread writes every pipe itself, through each
 //! child's `PipeWriter`.
 //!
-//! The keyboard hook's thread ([`crate::keys`]) puts each key Core takes
-//! something from in Core's ring, which wakes Core's port, and speech's
+//! The keyboard hook's thread ([`crate::keys`]) posts each key Core takes
+//! something from to Core's port, behind what came before it, and speech's
 //! thread ([`crate::speech`]) carries out Core's speech effects, tells Core's
 //! inbox what speech reached, and asks it for the synthesizers' hosts.
 //!
@@ -51,7 +51,7 @@ use crate::windows::IgnoredProcesses;
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_live::core_shell::door::link::Completion;
-use verbatim_live::core_shell::door::link::{Arrived, Inbox, ReadControl, ReadSet, RootPort};
+use verbatim_live::core_shell::door::link::{Arrived, Poster, ReadControl, ReadSet, RootPort};
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
@@ -95,7 +95,7 @@ pub struct CoreShell<W, D> {
     port: Waiting,
     inbox: CoreInbox,
     /// The I/O thread's inbox.
-    io: Inbox<ReadControl<FromChild>>,
+    io: Poster<ReadControl<FromChild>>,
     table: Table<Writer, Kept, ExitWait>,
     /// The runs Core has the shell watch, each until its exit is taken.
     programs: std::collections::BTreeMap<ProcessRun, ProgramWatch>,
@@ -187,16 +187,17 @@ pub fn run_core(
         control,
         (watched, fault, dumps),
         recorder,
-        |port, core| {
+        |core| {
             let devices = ((keys, keyboard, core_thread), speech, menu);
-            Attached::start(devices, port, core, &before)
+            Attached::start(devices, core, &before)
         },
     )?;
     crate::core_exit::connect(shell.inbox.outside());
     let errors = shell.inbox.outside();
     verbatim_live::core_shell::door::run::on_error(move |line| {
-        // Refused only as the process ends.
-        let _ = errors.send(Item::ErrorLogged { line });
+        // Refused, only its sound is lost: a refusal must not panic here, since
+        // a panic's own line is among those logged.
+        drop(errors.try_send(Item::ErrorLogged { line }));
     });
     let _stops = watch_stops(stops, &shell.inbox.outside())?;
     let mut turns = LiveTurns::of_thread(verbatim_live::System, before)
@@ -224,8 +225,7 @@ fn watch_stops(stops: Stops, inbox: &OutsideInbox) -> std::io::Result<[ExitWait;
     let wait = |event: OwnedHandle, stop: Stop| {
         let inbox = inbox.clone();
         ExitWait::start(Exiting::event(event), move || {
-            // Refused only as the process ends.
-            let _ = inbox.send(Item::Stop(stop));
+            inbox.send(Item::Stop(stop));
         })
     };
     Ok([wait(quit, Stop::Quit)?, wait(replaced, Stop::Replaced)?])
@@ -299,7 +299,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// The shell, with its I/O thread started, the control plane serving
     /// the pipe `control`'s name, setting its event at readiness, told
     /// whether `attach` installs the keyboard hook, and its
-    /// devices made by `attach` on its port, its inbox and the plane's:
+    /// devices made by `attach` of its inbox and the plane's:
     /// the plane first, so that speech's first frame is in its history.
     /// Its lines are written through `recorder`.
     ///
@@ -314,7 +314,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         (pipe, ready, keyboard): (&str, ReadyEvent, Keyboard),
         (mut watched, fault, dumps): (Watched, Fault, Dumps),
         recorder: &'static Recorder,
-        attach: impl FnOnce(&mut RootPort<ToCore>, (&CoreInbox, &PlaneInbox)) -> std::io::Result<D>,
+        attach: impl FnOnce((&CoreInbox, &PlaneInbox)) -> std::io::Result<D>,
     ) -> Result<Self, Unstarted> {
         let mut port = RootPort::<ToCore>::new()?;
         let inbox = CoreInbox::new(port.inbox(), recorder);
@@ -323,7 +323,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             .map_err(Unstarted::ControlPipe)?;
         let frames = plane.inbox();
         let guardian = recording::Guardian::on(watched.requests.take(), &mut port)?;
-        let devices = attach(&mut port, (&inbox, &frames))?;
+        let devices = attach((&inbox, &frames))?;
         let Dumps { to, recording } = dumps;
         Ok(Self {
             port: Waiting::new(port)?,
@@ -408,13 +408,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
     /// reducer reads.
     fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Untaken<Woken>> {
         loop {
-            // Of what one wake brought, the stamp stays busy throughout.
-            if let Some(next) = self.port.next_waiting() {
-                match self.given(next)? {
-                    Some(item) => return Ok(Untaken::items([item])),
-                    None => continue,
-                }
-            }
             // The stamp covers the whole turn: 0 just before the wait, busy
             // as it returns (ADR 0010, "The guardian"). This is the one
             // place Core's thread waits.
@@ -428,26 +421,16 @@ impl<W: Windows<Miss = Infallible>, D: Devices> crate::Waits for CoreShell<W, D>
                     }
                 }
                 Came::Due(due) | Came::Slept(due) => return Ok(Untaken::due(due.0)),
-                Came::Io(completion) => match self.devices.keys(&completion) {
-                    // A wake whose posts an earlier drain took, or the hook's
-                    // empty wake of its half-full key records, which the
-                    // drain has written: no turn.
-                    Some(told) if told.is_empty() => {}
-                    Some(told) => {
-                        let told = told.into_iter().map(|told| told.map(Woken::Hooked));
-                        return Ok(Untaken::items(told));
-                    }
-                    None => self.complete(&completion),
-                },
+                Came::Io(completion) => self.complete(&completion),
             }
         }
     }
 }
 
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
-    /// The turn's item of what the inbox gave: none for what is asked of a
-    /// synthesizer host's process, which is done here, as a write's completion
-    /// is, since the reducer never sees it.
+    /// The turn's item of what came: none for what is asked of a
+    /// synthesizer host's process, or of the key records, which is done here,
+    /// as a write's completion is, since the reducer never sees it.
     ///
     /// # Errors
     ///
@@ -459,6 +442,17 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 message.map(|message| Woken::Message(generation, message))
             }
             ToCore::Arrived(Arrived::Undecoded(frame)) => frame.map(Woken::Undecoded),
+            // The hook pushes a key's record before it posts anything of the
+            // key, so the record is in by now, and its `key` line comes before
+            // the post's `take`.
+            ToCore::Hooked(told) => {
+                self.devices.drain_keys();
+                told.map(Woken::Hooked)
+            }
+            ToCore::KeyRecords => {
+                self.devices.drain_keys();
+                return Ok(None);
+            }
             ToCore::Host(item) => {
                 self.devices.host(item);
                 return Ok(None);
@@ -469,20 +463,20 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
 }
 
 /// The plane's sink: each request it forwards posted to Core's inbox, and
-/// its failure as the end of Core's wait. A request Core's inbox refuses,
-/// as the process ends, is dropped, and its token's drop answers it.
+/// its failure as the end of Core's wait. A request that finds Core's port
+/// gone, as the process ends, is dropped, and its token's drop answers it.
 fn forward_to(core: OutsideInbox) -> CoreSink {
-    Box::new(move |forwarded| {
-        let _ = match crate::control::control_of(forwarded) {
+    Box::new(
+        move |forwarded| match crate::control::control_of(forwarded) {
             Ok(control) => core.send(Item::Control(control)),
-            Err(error) => core.inbox().send(ToCore::PlaneFailed(error)),
-        };
-    })
+            Err(error) => core.post(ToCore::PlaneFailed(error)),
+        },
+    )
 }
 
 /// Starts the shell I/O thread, which reads every child's message pipe and
 /// hands what it reads to `core`, and returns its inbox.
-fn start_io(core: OutsideInbox) -> std::io::Result<Inbox<ReadControl<FromChild>>> {
+fn start_io(core: OutsideInbox) -> std::io::Result<Poster<ReadControl<FromChild>>> {
     let (made, port) = std::sync::mpsc::channel();
     std::thread::Builder::new()
         .name("verbatim-core-io".to_owned())
@@ -508,8 +502,7 @@ fn start_io(core: OutsideInbox) -> std::io::Result<Inbox<ReadControl<FromChild>>
                     Category::Processes,
                     %error, "the shell I/O thread's wait failed"
                 );
-                // Core gone too means the process is already ending.
-                let _ = core.inbox().send(ToCore::IoFailed(error));
+                core.post(ToCore::IoFailed(error));
             }
         })?;
     port.recv()

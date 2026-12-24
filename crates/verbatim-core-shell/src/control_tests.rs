@@ -100,7 +100,6 @@ fn start_with<D: Devices>(
     pipe: &str,
     dumps: Dumps,
     attach: impl FnOnce(
-        &mut verbatim_live::core_shell::door::link::RootPort<crate::shell::ToCore>,
         (
             &crate::shell::CoreInbox,
             &verbatim_control::plane::PlaneInbox,
@@ -327,11 +326,7 @@ fn each_quit_source_stops_the_hook_and_steps_how_core_leaves() {
         Item::Stop(Stop::Quit),
         Item::Stop(Stop::Replaced),
     ] {
-        shell
-            .inbox
-            .outside()
-            .send(item)
-            .expect("Core's inbox takes it");
+        shell.inbox.outside().send(item);
         taken_by.push(taken(&mut shell, &reducer));
     }
     let leaving = |inputs: &[Input]| match inputs {
@@ -396,14 +391,12 @@ pub(super) type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
 /// Devices that note what Core's shell asks of them, whose menu takes every
 /// post, and that do nothing else; with a channel a dump's answer is told
-/// on, their drain of the hook's ring waits a second for it, and notes
-/// whether it came; with a ring's taker, they take each of its wakes; whose
-/// exit sound does what [`ExitSound`] says; and with the plane's inbox, each
+/// on, their drain of the hook's key records waits a second for it, and notes
+/// whether it came; whose exit sound does what [`ExitSound`] says; and with the plane's inbox, each
 /// utterance starts as they are handed it, as on speech's own threads.
 pub(super) struct Noting(
     Noted,
     Option<std::sync::mpsc::Receiver<()>>,
-    Option<HookRing>,
     ExitSound,
     Option<PlaneInbox>,
 );
@@ -417,9 +410,6 @@ enum ExitSound {
     Panics,
 }
 
-/// The taker of a ring of the hook's posts.
-type HookRing = verbatim_live::core_shell::door::link::RingTaker<Stamped<verbatim_input::FromHook>>;
-
 impl Noting {
     fn note(&self, what: String) {
         self.0.lock().expect("noted").push(what);
@@ -430,7 +420,7 @@ impl Devices for Noting {
     type MenuEnding = ();
 
     fn speak(&mut self, item: ToSpeech, _: &impl Hands) {
-        if let (Some(plane), ToSpeech::Say(said)) = (&self.4, &item) {
+        if let (Some(plane), ToSpeech::Say(said)) = (&self.3, &item) {
             let _ = plane.post(Broadcast::speech_started(said.handed.id(), Time(0)));
         }
         if let ToSpeech::ApplySpeech { synthesizers, .. } = &item {
@@ -448,16 +438,6 @@ impl Devices for Noting {
             .as_ref()
             .map(|told| told.recv_timeout(Duration::from_secs(1)).is_ok());
         self.note(format!("drain keys; a dump answered first: {answered:?}"));
-    }
-
-    fn keys(
-        &mut self,
-        completion: &verbatim_live::core_shell::door::link::Completion,
-    ) -> Option<Vec<Stamped<verbatim_input::FromHook>>> {
-        let ring = self.2.as_mut().filter(|ring| ring.woke(completion))?;
-        let taken = ring.take();
-        self.note(format!("keys taken: {}", taken.len()));
-        Some(taken)
     }
 
     /// Always another view than Core's before its first foreground, so that
@@ -483,7 +463,7 @@ impl Devices for Noting {
     fn play(&mut self, sound: EventSound) {
         self.note(format!("play {:?} {}", sound.indication(), sound.trace()));
         let exits = sound.indication() == verbatim_config::Indication::Exit;
-        let panics = exits && self.3 == ExitSound::Panics;
+        let panics = exits && self.2 == ExitSound::Panics;
         assert!(!panics, "the test's panic as Core leaves");
     }
 
@@ -498,7 +478,7 @@ impl Devices for Noting {
     }
 
     fn heard(&mut self, until: std::time::Instant) -> crate::shell::Heard {
-        match self.3 {
+        match self.2 {
             ExitSound::Heard | ExitSound::Panics => crate::shell::Heard::Heard,
             ExitSound::NotHeard => {
                 // The answer of a sound whose end does not come.
@@ -549,9 +529,9 @@ pub(super) fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
 pub(super) fn starting_shell() -> (CoreShell<NoWindows, Noting>, String) {
     let pipe = test_pipe();
     let noted = Noted::default();
-    let shell = start_with(&pipe, Dumps::untraced(), |_, (_, plane)| {
+    let shell = start_with(&pipe, Dumps::untraced(), |(_, plane)| {
         let plane = Some(plane.clone());
-        Ok(Noting(noted, None, None, ExitSound::Heard, plane))
+        Ok(Noting(noted, None, ExitSound::Heard, plane))
     });
     (shell.expect("the shell starts"), pipe)
 }
@@ -565,13 +545,13 @@ pub(super) fn unheard_shell() -> CoreShell<NoWindows, Noting> {
 /// [`noted_shell`], its exit sound as `sound` says.
 fn sounding_shell(sound: ExitSound) -> (CoreShell<NoWindows, Noting>, String, Noted) {
     let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted), None, None, sound, None);
+    let devices = Noting(std::sync::Arc::clone(&noted), None, sound, None);
     let pipe = test_pipe();
-    let shell = start_with(&pipe, Dumps::untraced(), |_, _| Ok(devices)).expect("the shell starts");
+    let shell = start_with(&pipe, Dumps::untraced(), |_| Ok(devices)).expect("the shell starts");
     (shell, pipe, noted)
 }
 
-/// `DumpRecorder` drains the keyboard hook's ring before its dump
+/// `DumpRecorder` drains the keyboard hook's key records before its dump
 /// starts, so that Core's ring holds every key decided before the copy:
 /// the drain, which waits a second for the dump's answer, finds none, and
 /// the dump is answered after it.
@@ -594,13 +574,12 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
     let devices = Noting(
         std::sync::Arc::clone(&noted),
         Some(told),
-        None,
         ExitSound::Heard,
         None,
     );
     let pipe = test_pipe();
     let dumps = Dumps::of(folder.to_path_buf(), None, Some(own));
-    let mut shell = start_with(&pipe, dumps, |_, _| Ok(devices)).expect("the shell starts");
+    let mut shell = start_with(&pipe, dumps, |_| Ok(devices)).expect("the shell starts");
     let reducer = reducer();
     let client = std::thread::spawn(move || {
         let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
@@ -637,11 +616,7 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     let (mut shell, _pipe, noted) = noted_shell();
     let mut reducer = reducer();
     let line = Some("listener-1.1:7".parse().expect("a trace id"));
-    shell
-        .inbox
-        .outside()
-        .send(Item::ErrorLogged { line })
-        .expect("Core's inbox takes it");
+    shell.inbox.outside().send(Item::ErrorLogged { line });
     let mut inputs = taken(&mut shell, &reducer);
     let now = crate::tests::now();
     let effects = reducer.step(inputs.remove(0), now);
@@ -665,11 +640,7 @@ fn each_steps_view_is_published_to_the_devices_before_its_effects() {
     let (mut shell, _pipe, noted) = noted_shell();
     let mut reducer = reducer();
     let line = Some("listener-1.1:7".parse().expect("a trace id"));
-    shell
-        .inbox
-        .outside()
-        .send(Item::ErrorLogged { line })
-        .expect("Core's inbox takes it");
+    shell.inbox.outside().send(Item::ErrorLogged { line });
     let inputs = taken(&mut shell, &reducer);
     crate::tests::started(verbatim_recording::recorder::unrecorded(), |mut turn| {
         crate::steps(&mut reducer, &mut shell, &mut turn, inputs)
@@ -768,8 +739,7 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
     shell
         .inbox
         .outside()
-        .send(Item::ReleaseHeldKeys(crate::Lost::GuiLoopEnded))
-        .expect("Core's inbox takes it");
+        .send(Item::ReleaseHeldKeys(crate::Lost::GuiLoopEnded));
     let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     let woken = the_item(woken);
@@ -808,8 +778,7 @@ fn no_synthesizer_ends_core_with_its_own_end() {
     shell
         .inbox
         .outside()
-        .send(Item::NoSpeech(vec![unstarted()]))
-        .expect("Core's inbox takes it");
+        .send(Item::NoSpeech(vec![unstarted()]));
     let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     let woken = the_item(woken);
@@ -835,11 +804,7 @@ fn a_self_posted_failure_is_stepped_as_it_is_taken() {
         verbatim_protocol::peer::PeerGeneration(verbatim_protocol::peer::fixtures::request(3));
     let mut inputs = Vec::new();
     for item in [Item::Unwaited(generation), Item::Unjoined(generation)] {
-        shell
-            .inbox
-            .outside()
-            .send(item)
-            .expect("Core's inbox takes it");
+        shell.inbox.outside().send(item);
         inputs.push(format!("{:?}", taken(&mut shell, &reducer)));
     }
     assert_eq!(
@@ -851,32 +816,45 @@ fn a_self_posted_failure_is_stepped_as_it_is_taken() {
     );
 }
 
-/// The hook's empty wake of its ring, which it posts when its key records'
-/// ring is half full, has the devices take the ring and write the records,
-/// and brings Core's thread no turn: its wait goes on to its timer.
+/// The hook's key records are written before a key it posted is given to its
+/// turn, so that the key's `key` line comes before its `take`.
 #[test]
-fn an_empty_wake_of_the_hooks_ring_is_taken_and_brings_no_turn() {
-    let noted = Noted::default();
-    let (give, given) = std::sync::mpsc::channel();
-    let devices = std::sync::Arc::clone(&noted);
-    let pipe = test_pipe();
-    let mut shell = start_with(&pipe, Dumps::untraced(), move |port, _| {
-        let (poster, taker) = port.ring(4)?;
-        give.send(poster).expect("the test takes the poster");
-        Ok(Noting(devices, None, Some(taker), ExitSound::Heard, None))
-    })
-    .expect("the shell starts");
-    let poster: verbatim_live::core_shell::door::link::RingPoster<
-        Stamped<verbatim_input::FromHook>,
-    > = given.recv().expect("the poster");
-    poster.waker().wake().expect("the wake is posted");
+fn the_key_records_are_written_before_a_keys_take() {
+    let (mut shell, _pipe, noted) = noted_shell();
+    let key = verbatim_input::FromHook::Handled(1);
+    let told = verbatim_recording::recorder::carrier::HookStamp.stamp(7, 0, key);
+    shell
+        .inbox
+        .outside()
+        .post(crate::shell::ToCore::Hooked(told));
+    let woken = shell.wait(Some(Wake::Timer(Time(0)))).expect("the wait");
+    assert_eq!(
+        *noted.lock().expect("noted"),
+        ["drain keys; a dump answered first: None"]
+    );
+    let opened = crate::tests::opened(verbatim_recording::recorder::unrecorded(), woken);
+    assert!(
+        matches!(opened.as_slice(), [crate::tests::Brought::Item(_)]),
+        "{opened:?}"
+    );
+}
+
+/// The hook's word that its key records' ring is half full has the devices
+/// write them, and brings Core's thread no turn: its wait goes on to its timer.
+#[test]
+fn half_full_key_records_are_written_and_bring_no_turn() {
+    let (mut shell, _pipe, noted) = noted_shell();
+    shell.inbox.outside().post(crate::shell::ToCore::KeyRecords);
     let woken = shell.wait(Some(Wake::Timer(Time(0)))).expect("the wait");
     let opened = crate::tests::opened(verbatim_recording::recorder::unrecorded(), woken);
     assert!(
         matches!(opened.as_slice(), [crate::tests::Brought::Timer]),
         "{opened:?}"
     );
-    assert_eq!(*noted.lock().expect("noted"), ["keys taken: 0"]);
+    assert_eq!(
+        *noted.lock().expect("noted"),
+        ["drain keys; a dump answered first: None"]
+    );
 }
 
 /// A panic as Core leaves, here as its exit sound plays, ends Core as a panic
@@ -885,21 +863,11 @@ fn an_empty_wake_of_the_hooks_ring_is_taken_and_brings_no_turn() {
 #[test]
 fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
     let noted = Noted::default();
-    let devices = Noting(
-        std::sync::Arc::clone(&noted),
-        None,
-        None,
-        ExitSound::Panics,
-        None,
-    );
+    let devices = Noting(std::sync::Arc::clone(&noted), None, ExitSound::Panics, None);
     let pipe = test_pipe();
     let mut shell =
-        start_with(&pipe, Dumps::untraced(), |_, _| Ok(devices)).expect("the shell starts");
-    shell
-        .inbox
-        .outside()
-        .send(Item::Stop(Stop::Quit))
-        .expect("Core's inbox takes it");
+        start_with(&pipe, Dumps::untraced(), |_| Ok(devices)).expect("the shell starts");
+    shell.inbox.outside().send(Item::Stop(Stop::Quit));
     let before = Carrier::of(verbatim_recording::recorder::unrecorded());
     let mut turns = LiveTurns::of_thread(verbatim_live::System, before).expect("the one");
     let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));

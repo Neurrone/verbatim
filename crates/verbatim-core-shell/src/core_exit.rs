@@ -13,7 +13,9 @@
 //!   inbox and parks for good ([`release`]); Core's loop takes it between
 //!   turns and ends. A Core's thread that never takes it is stuck in a
 //!   turn, a hang the guardian judges, so the post has no bound of its
-//!   own. The main thread takes the same path, with no handshake, when the
+//!   own. A thread whose post Core's port refuses ends Core by this path
+//!   too (`Poster::post`), since Core would wait for what is lost. The main
+//!   thread takes the same path, with no handshake, when the
 //!   GUI's loop it runs ends without being asked.
 //! - On the keyboard hook's thread, known by its `KeyHookThread` mark, the
 //!   hook runs no handshake and, outside a catch, ends the process at once.
@@ -73,14 +75,14 @@ pub fn restart() -> ! {
 /// Asks Core's thread to release its held keys and end, from a thread that
 /// is `lost`, then parks this thread for good, with no handshake of its
 /// own. Before Core's shell has started there is nothing to release, and
-/// the process ends at once. It does too where Core's port refuses the wake,
+/// the process ends at once. It does too where Core's port refuses the post,
 /// with the held keys unsent.
 pub fn release(lost: Lost) -> ! {
     match INBOX.get() {
         Some(inbox) => {
-            // A wake refused, as by a system out of memory, would leave Core's
-            // thread asleep; an inbox gone is the process ending already.
-            if let Err(Unposted::Wake(_)) = inbox.send(Item::ReleaseHeldKeys(lost)) {
+            // A post refused, as by a system out of memory, would leave Core's
+            // thread asleep; a port gone is the process ending already.
+            if let Err(Unposted::Refused(..)) = inbox.try_send(Item::ReleaseHeldKeys(lost)) {
                 end_without_detach(CoreEnd::Panicked.code());
             }
             park_forever()

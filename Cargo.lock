@@ -2488,6 +2488,7 @@ dependencies = [
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
+ "verbatim-faults",
  "verbatim-log",
  "verbatim-model",
  "verbatim-protocol",

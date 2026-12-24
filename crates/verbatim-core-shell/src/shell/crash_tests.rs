@@ -280,11 +280,7 @@ fn a_launch_that_comes_as_core_exits_holds_it_for_no_snapshot() {
             super::Item::Hooked,
             super::Item::Launched(ticket, resources),
         ] {
-            shell
-                .inbox
-                .outside()
-                .send(item)
-                .expect("Core's inbox takes it");
+            shell.inbox.outside().send(item);
         }
         // The first is the last turn's; the launch is held.
         drop(crate::Waits::wait(&mut shell, None).expect("Core's wait"));

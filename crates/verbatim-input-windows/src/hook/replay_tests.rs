@@ -26,6 +26,8 @@ impl Outlet for Told {
 
     fn report(&mut self, _: KeyReport) {}
 
+    fn records_half_full(&mut self) {}
+
     fn takes_typing(&self) -> bool {
         false
     }
@@ -80,8 +82,7 @@ impl Both {
             })
             .unwrap(),
         ));
-        let (ring, records) =
-            crate::records::ends(memory.recorder, crate::records::unread_wake()).unwrap();
+        let (ring, records) = crate::records::ends(memory.recorder).unwrap();
         let told = Arc::new(Mutex::new(Vec::new()));
         let (publisher, view) = ForegroundView::new();
         let ports = KeyPorts::of(Told(Arc::clone(&told)));

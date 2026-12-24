@@ -1,6 +1,7 @@
 //! A queue whose every item is one packet posted to an I/O completion
-//! port, which files can join too: how verbatim.exe's reducer takes its
-//! inputs.
+//! port, which files and timers can join too: how speech's thread takes its
+//! inputs, and, behind a [`RootPort`](crate::link::RootPort), every thread of
+//! the link.
 //!
 //! Any thread posts an item with [`Poster::send`], one
 //! `PostQueuedCompletionStatus` that never waits, the item boxed and its
@@ -17,12 +18,18 @@
 //! [`PortReader`](crate::transport::PortReader) reads one with `take_one`
 //! and `read_on`, so that an item is never behind more than one read a file.
 //!
+//! A post is refused only by a system out of memory, and its item is given
+//! back. A sender that went on without it would leave a gap no one learns of,
+//! such as a pipe's end its taker waits for: so [`Poster::post`] ends the
+//! process by a panic, and a sender with an answer of its own to a refusal
+//! uses [`Poster::send`].
+//!
 //! The module's rule for its `unsafe` code: a packet carrying an item is
-//! made only by [`Poster::send`], from a box it gives up; no other code can
-//! post to the port or join a file to it, so no file and no file's wake has
-//! an item's key; and each such packet is taken off the port exactly
-//! once, by [`PortQueue`] or, for those left when everything is dropped, by
-//! the queue's own drop, which turns it back into the box.
+//! made only by [`Poster::send`], from a box it gives up; every other post,
+//! a [`Waker`]'s among them, and every file has a key above the item's,
+//! which the queue gave; and each such packet is taken off the port exactly
+//! once, by [`PortQueue`] or, for those left when it is dropped, by its own
+//! drop or the last poster's, which turns it back into the box.
 
 use std::collections::VecDeque;
 use std::io;
@@ -35,7 +42,7 @@ use std::time::{Duration, Instant};
 use verbatim_log::{self as log, Category};
 use windows::Win32::System::IO::{OVERLAPPED, PostQueuedCompletionStatus};
 
-use crate::overlapped::{Completion, Completions, Port, PortFile};
+use crate::overlapped::{Completion, Completions, Port, PortFile, Wakes};
 
 /// The key of a packet carrying an item.
 const ITEM_KEY: usize = 1;
@@ -43,8 +50,8 @@ const ITEM_KEY: usize = 1;
 /// The key of the packet the last [`Poster`] posts as it is dropped.
 const CLOSED_KEY: usize = 2;
 
-/// The key of the first file associated, above the queue's own.
-const FIRST_FILE_KEY: usize = 3;
+/// The first key given to a file or a [`Waker`], above the queue's own.
+const FIRST_GIVEN_KEY: usize = 3;
 
 /// How many packets one wait takes at most.
 const TAKEN_PER_WAIT: usize = 64;
@@ -55,7 +62,8 @@ pub enum Received<T> {
     /// The next item.
     Item(T),
     /// A completion of an operation on one of the queue's files, or the wake
-    /// its reader posted ([`PortReader::read_on`]), under the file's key.
+    /// its reader posted ([`PortReader::read_on`]), under the file's key; or a
+    /// [`Waker`]'s wake, under its own.
     ///
     /// [`PortReader::read_on`]: crate::transport::PortReader::read_on
     Io(Completion),
@@ -72,7 +80,7 @@ pub enum Received<T> {
 
 /// What the posters and the taker share.
 struct Shared<T> {
-    port: Port,
+    port: Arc<Port>,
     /// The live [`Poster`]s; the last one dropped posts [`CLOSED_KEY`].
     posters: AtomicUsize,
     /// Cleared when the [`PortQueue`] is dropped: later sends fail.
@@ -82,10 +90,9 @@ struct Shared<T> {
     items: PhantomData<std::sync::Mutex<T>>,
 }
 
-impl<T> Drop for Shared<T> {
-    fn drop(&mut self) {
-        // Nothing posts any more, and nothing takes: the items still on the
-        // port are taken here and dropped, so none leaks.
+impl<T> Shared<T> {
+    /// Takes the items on the port and drops them.
+    fn drop_items(&self) {
         let mut completions = Completions::with_capacity(TAKEN_PER_WAIT);
         while let Ok(taken) = self.port.wait(&mut completions, Some(Duration::ZERO)) {
             if taken == 0 {
@@ -100,6 +107,24 @@ impl<T> Drop for Shared<T> {
             }
         }
     }
+}
+
+/// An item whose sender found the queue open just before its drop is on the
+/// port still, and leaks if it is not taken here.
+impl<T> Drop for Shared<T> {
+    fn drop(&mut self) {
+        self.drop_items();
+    }
+}
+
+/// Why an item was not posted; either way it is given back.
+#[derive(Debug)]
+pub enum Unposted<T> {
+    /// The [`PortQueue`] has been dropped.
+    Gone(T),
+    /// The port refused the packet, which only a system out of memory does;
+    /// a later send may succeed.
+    Refused(T, io::Error),
 }
 
 /// Posts items to a [`PortQueue`]. Cloned for every thread that posts.
@@ -139,10 +164,17 @@ impl<T: Send + 'static> Poster<T> {
     /// # Errors
     ///
     /// Gives `item` back when the [`PortQueue`] has been dropped, or the
-    /// port refuses the packet, which only a system out of memory does.
-    pub fn send(&self, item: T) -> Result<(), T> {
+    /// port refuses the packet ([`Unposted`]).
+    pub fn send(&self, item: T) -> Result<(), Unposted<T>> {
         if !self.shared.open.load(Ordering::SeqCst) {
-            return Err(item);
+            return Err(Unposted::Gone(item));
+        }
+        #[cfg(any(test, feature = "test-support"))]
+        if verbatim_faults::hit(
+            verbatim_faults::Fault::PostRefused,
+            &std::any::type_name::<T>(),
+        ) {
+            return Err(Unposted::Refused(item, io::Error::other("a test's fault")));
         }
         let item = Box::into_raw(Box::new(item));
         // SAFETY: the port is open; the pointer is carried, never read by
@@ -156,20 +188,66 @@ impl<T: Send + 'static> Poster<T> {
                 Some(item.cast::<OVERLAPPED>()),
             )
         };
-        if posted.is_ok() {
-            return Ok(());
-        }
-        // SAFETY: the packet was not posted, so the box was never given up.
-        Err(*unsafe { Box::from_raw(item) })
+        posted.map_err(|error| {
+            // SAFETY: the packet was not posted, so the box was never given
+            // up.
+            let item = *unsafe { Box::from_raw(item) };
+            Unposted::Refused(item, crate::overlapped::win32_error(error))
+        })
     }
 
-    /// Whether the [`PortQueue`] is still there to take items: after a
-    /// [`send`](Self::send) that gave its item back, true means the port
-    /// refused the packet, and a later send may succeed; false, that the
-    /// taker has gone.
-    #[must_use]
-    pub fn is_open(&self) -> bool {
-        self.shared.open.load(Ordering::SeqCst)
+    /// Posts `item` as [`send`](Self::send) does, for a sender that cannot go
+    /// on without it: its taker's process ends, and is started again, rather
+    /// than wait for what is lost.
+    ///
+    /// # Errors
+    ///
+    /// Gives `item` back when the [`PortQueue`] has been dropped, its thread
+    /// ending; and, once the port refused it, while this thread is already
+    /// unwinding from a panic, which ends the process itself.
+    ///
+    /// # Panics
+    ///
+    /// The port refused it.
+    #[expect(
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        reason = "the taker would wait for what is lost: the process is started again"
+    )]
+    pub fn post(&self, item: T) -> Result<(), T> {
+        match self.send(item) {
+            Ok(()) => Ok(()),
+            Err(Unposted::Gone(item)) => Err(item),
+            // A panic now would abort the process before the first one's catch
+            // has done its work, such as sending Core's unsent keys.
+            Err(Unposted::Refused(item, _)) if std::thread::panicking() => Err(item),
+            Err(Unposted::Refused(_, error)) => {
+                panic!("a port refused {}: {error}", std::any::type_name::<T>())
+            }
+        }
+    }
+}
+
+/// A wake with no item, under a key of its own, for what joins the queue
+/// beside items and files, such as a timer ([`PortQueue::waker`]).
+pub(crate) struct Waker {
+    port: Arc<Port>,
+    key: usize,
+}
+
+impl Waker {
+    /// The key its wakes come under.
+    pub(crate) const fn key(&self) -> usize {
+        self.key
+    }
+
+    /// Posts the wake, behind everything posted before it.
+    ///
+    /// # Errors
+    ///
+    /// The port refused it, which only a system out of memory does.
+    pub(crate) fn wake(&self) -> io::Result<()> {
+        self.port.post(self.key)
     }
 }
 
@@ -180,7 +258,7 @@ pub struct PortQueue<T> {
     completions: Completions,
     /// What was taken off the port and not yet handed out, in order.
     ready: VecDeque<Taken<T>>,
-    /// The key the next associated file takes; never used twice.
+    /// The key the next file or waker takes; never used twice.
     next_key: usize,
     /// Every poster has gone, and every item before the end was taken.
     closed: bool,
@@ -199,9 +277,12 @@ enum Taken<T> {
 // but the `T`s, which are `Send`.
 unsafe impl<T: Send> Send for PortQueue<T> {}
 
+/// What waits is dropped with the taker, not with the last poster, since an
+/// item may hold what answers a waiter as it is dropped.
 impl<T> Drop for PortQueue<T> {
     fn drop(&mut self) {
         self.shared.open.store(false, Ordering::SeqCst);
+        self.shared.drop_items();
     }
 }
 
@@ -218,13 +299,18 @@ impl<T> std::fmt::Debug for PortQueue<T> {
 ///
 /// Returns the error if the port cannot be made.
 pub fn port_queue<T: Send>() -> io::Result<(Poster<T>, PortQueue<T>)> {
+    Ok(over(Port::new()?))
+}
+
+/// A new queue on `port`, which nothing else posts to.
+fn over<T: Send>(port: Port) -> (Poster<T>, PortQueue<T>) {
     let shared = Arc::new(Shared {
-        port: Port::new()?,
+        port: Arc::new(port),
         posters: AtomicUsize::new(1),
         open: AtomicBool::new(true),
         items: PhantomData,
     });
-    Ok((
+    (
         Poster {
             shared: Arc::clone(&shared),
         },
@@ -232,10 +318,35 @@ pub fn port_queue<T: Send>() -> io::Result<(Poster<T>, PortQueue<T>)> {
             shared,
             completions: Completions::with_capacity(TAKEN_PER_WAIT),
             ready: VecDeque::new(),
-            next_key: FIRST_FILE_KEY,
+            next_key: FIRST_GIVEN_KEY,
             closed: false,
         },
-    ))
+    )
+}
+
+/// Has `times` posts of an `I` refused ([`Poster::send`]), until the guard is
+/// dropped, as a system out of memory would.
+#[cfg(any(test, feature = "test-support"))]
+pub fn refused<I>(times: usize) -> verbatim_faults::Guard {
+    let refused = std::any::type_name::<I>();
+    verbatim_faults::arm(
+        verbatim_faults::Fault::PostRefused,
+        move |item: &&'static str| *item == refused,
+        times,
+    )
+}
+
+impl<T> Wakes for PortQueue<T> {
+    /// # Errors
+    ///
+    /// Also for a key this queue never gave: another port's file may have the
+    /// key of an item, whose packet carries a box (the module's rule).
+    fn wake(&self, file: &PortFile) -> io::Result<()> {
+        if !(FIRST_GIVEN_KEY..self.next_key).contains(&file.key()) {
+            return Err(io::Error::other("a wake for a file of another port"));
+        }
+        self.shared.port.post(file.key())
+    }
 }
 
 impl<T: Send> PortQueue<T> {
@@ -248,55 +359,76 @@ impl<T: Send> PortQueue<T> {
     ///
     /// Returns the error if the association fails; the file is dropped.
     pub fn associate(&mut self, file: OwnedHandle) -> io::Result<PortFile> {
+        let key = self.new_key()?;
+        self.shared.port.associate(file, key)
+    }
+
+    /// A key nothing of this queue has had.
+    fn new_key(&mut self) -> io::Result<usize> {
         let key = self.next_key;
         self.next_key = key
             .checked_add(1)
             .ok_or_else(|| io::Error::other("every port key has been given"))?;
-        self.shared.port.associate(file, key)
+        Ok(key)
     }
 
-    /// Posts a wake under `file`'s key, behind everything posted before it.
+    /// A waker of this queue, under a key nothing else of it has had: its
+    /// wakes are handed out as [`Received::Io`].
     ///
     /// # Errors
     ///
-    /// Returns the error if the port refuses it, or if the key is none this
-    /// queue gave a file: another port's file may have the key of an item,
-    /// whose packet carries a box (the module's rule).
-    pub(crate) fn wake(&self, file: &PortFile) -> io::Result<()> {
-        if !(FIRST_FILE_KEY..self.next_key).contains(&file.key()) {
-            return Err(io::Error::other("a wake for a file of another port"));
-        }
-        self.shared.port.post(file.key())
+    /// The error if every key has been given.
+    pub(crate) fn waker(&mut self) -> io::Result<Waker> {
+        Ok(Waker {
+            key: self.new_key()?,
+            port: Arc::clone(&self.shared.port),
+        })
     }
 
     /// The next item or file's completion, waiting up to `timeout` for one,
     /// or what ended the wait without one: the time running out, which
-    /// leaves the queue open, or the queue's end.
+    /// leaves the queue open, or the queue's end, as a port that can no longer
+    /// be waited on is.
     pub fn recv_timeout(&mut self, timeout: Duration) -> Received<T> {
+        self.wait(Some(timeout)).unwrap_or_else(|error| {
+            log::error!(
+                Category::Processes,
+                %error, "a queue's port could not be waited on"
+            );
+            Received::Closed
+        })
+    }
+
+    /// What was taken off the port and not yet handed out: the next of it,
+    /// with no wait.
+    pub(crate) fn next_ready(&mut self) -> Option<Received<T>> {
+        Some(match self.ready.pop_front()? {
+            Taken::Item(item) => Received::Item(item),
+            Taken::Io(completion) => Received::Io(completion),
+        })
+    }
+
+    /// Waits as [`recv_timeout`](Self::recv_timeout) does, or for ever when
+    /// `timeout` is `None`.
+    ///
+    /// # Errors
+    ///
+    /// The port could not be waited on.
+    pub(crate) fn wait(&mut self, timeout: Option<Duration>) -> io::Result<Received<T>> {
         // A timeout too long to be a time waits for ever.
-        let deadline = Instant::now().checked_add(timeout);
+        let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
         loop {
-            match self.ready.pop_front() {
-                Some(Taken::Item(item)) => return Received::Item(item),
-                Some(Taken::Io(completion)) => return Received::Io(completion),
-                None => {}
+            if let Some(next) = self.next_ready() {
+                return Ok(next);
             }
             if self.closed {
-                return Received::Closed;
+                return Ok(Received::Closed);
             }
-            let timeout =
-                deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
-            match self.shared.port.wait(&mut self.completions, timeout) {
-                Ok(0) => return Received::TimedOut,
-                Ok(_) => self.take_completions(),
-                Err(error) => {
-                    log::error!(
-                        Category::Processes,
-                        %error, "a queue's port could not be waited on"
-                    );
-                    return Received::Closed;
-                }
+            let left = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+            if self.shared.port.wait(&mut self.completions, left)? == 0 {
+                return Ok(Received::TimedOut);
             }
+            self.take_completions();
         }
     }
 
@@ -313,7 +445,7 @@ impl<T: Send> PortQueue<T> {
                 CLOSED_KEY if self.shared.posters.load(Ordering::SeqCst) == 0 => {
                     self.closed = true;
                 }
-                FIRST_FILE_KEY.. => self.ready.push_back(Taken::Io(completion)),
+                FIRST_GIVEN_KEY.. => self.ready.push_back(Taken::Io(completion)),
                 _ => {}
             }
         }
@@ -383,7 +515,8 @@ mod tests {
     fn a_send_after_the_taker_has_gone_gives_the_item_back() {
         let (poster, queue) = port_queue::<u32>().expect("a queue");
         drop(queue);
-        assert_eq!(poster.send(3), Err(3));
+        assert!(matches!(poster.send(3), Err(Unposted::Gone(3))));
+        assert_eq!(poster.post(4), Err(4));
     }
 
     /// Counts its drops.
@@ -396,13 +529,52 @@ mod tests {
         }
     }
 
+    /// They are dropped with the taker, though a poster remains: one may hold
+    /// what answers a waiter as it is dropped.
     #[test]
     fn items_never_taken_are_dropped_with_the_queue() {
         let dropped = Arc::new(AtomicUsize::new(0));
         let (poster, queue) = port_queue::<Counted>().expect("a queue");
         poster.send(Counted(Arc::clone(&dropped))).expect("posted");
         drop(queue);
+        assert_eq!(dropped.load(Ordering::SeqCst), 1);
         drop(poster);
         assert_eq!(dropped.load(Ordering::SeqCst), 1);
+    }
+
+    /// A refused item comes back to its sender, and a sender that cannot go on
+    /// without it panics; the same post is taken once the port takes posts.
+    #[test]
+    fn a_refused_post_gives_its_item_back_or_panics() {
+        /// An item of this test's alone, which its fault names.
+        #[derive(Debug)]
+        struct Marked(u32);
+        let (poster, mut queue) = port_queue::<Marked>().expect("a queue");
+        {
+            let _refused = refused::<Marked>(2);
+            assert!(matches!(
+                poster.send(Marked(3)),
+                Err(Unposted::Refused(Marked(3), _))
+            ));
+            let unwound = std::panic::AssertUnwindSafe(|| poster.post(Marked(4)));
+            assert!(std::panic::catch_unwind(unwound).is_err());
+        }
+        poster.send(Marked(5)).expect("posted");
+        assert!(matches!(
+            queue.recv_timeout(BOUND),
+            Received::Item(Marked(5))
+        ));
+    }
+
+    /// A port that cannot be waited on is an error to a wait that returns one,
+    /// and the queue's end to one that does not.
+    #[test]
+    fn a_failed_wait_is_returned_as_an_error() {
+        let (_poster, mut queue) = over::<u32>(Port::unwaitable());
+        assert!(queue.wait(None).is_err());
+        assert!(matches!(
+            queue.recv_timeout(Duration::ZERO),
+            Received::Closed
+        ));
     }
 }

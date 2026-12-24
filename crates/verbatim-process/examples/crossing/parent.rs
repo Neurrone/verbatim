@@ -209,7 +209,7 @@ fn direct_core(
                 sender.complete(&completion);
                 continue;
             }
-            let reading = reader.take(&completion, &port, |parts| {
+            let reading = reader.take(&completion, &*port, |parts| {
                 let message = Message::parse(parts.without_raw()?, bytes);
                 if let Some(request) = core.take(message, 0) {
                     sender
@@ -278,7 +278,7 @@ fn relay_core(
                     if !reading {
                         continue;
                     }
-                    let taken = reader.take(&completion, &port, |parts| {
+                    let taken = reader.take(&completion, &*port, |parts| {
                         let at = ticks();
                         let body = parts.without_raw()?.to_vec();
                         poster

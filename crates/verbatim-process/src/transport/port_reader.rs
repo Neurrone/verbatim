@@ -6,7 +6,7 @@ use verbatim_log::{self as log, Category};
 
 use super::blocking::read_size;
 use super::frame::{HEADER_END, Lengths, MAX_HEADER_BYTES, Parts, invalid, parse_header};
-use crate::overlapped::{Completion, InFlight, PipeIo, Port, PortFile, Reads, Started};
+use crate::overlapped::{Completion, InFlight, PipeIo, PortFile, Reads, Started, Wakes};
 use crate::port_queue::PortQueue;
 
 /// How many reads that complete at once a [`PortReader`] makes in one turn
@@ -101,6 +101,12 @@ impl PortReader {
         }
     }
 
+    /// The file it reads, for a wake posted under its key ([`Wakes::wake`]).
+    #[must_use]
+    pub const fn file(&self) -> &PortFile {
+        &self.file
+    }
+
     /// The key its completions carry.
     #[must_use]
     pub fn key(&self) -> usize {
@@ -149,11 +155,12 @@ impl PortReader {
     /// already in flight. Hands `frame` the parts of each whole frame read,
     /// in order, and reads on while reads complete at once, until one
     /// waits, `READS_PER_TURN` have been made, or the reading ends. A
-    /// frame `frame` refuses ends the reading with its error.
+    /// frame `frame` refuses ends the reading with its error. `port` is the
+    /// port, or the queue on it, its file joined.
     pub fn take(
         &mut self,
         completion: &Completion,
-        port: &Port,
+        port: &impl Wakes,
         mut frame: impl FnMut(Parts<'_>) -> io::Result<()>,
     ) -> Reading {
         let (mut slot, mut done) = match self.over(completion) {
@@ -169,7 +176,7 @@ impl PortReader {
                 return Reading::Ended(ended);
             }
             if reads == READS_PER_TURN {
-                return match port.post(self.file.key()) {
+                return match port.wake(&self.file) {
                     Ok(()) => {
                         self.slot = ReadSlot::Idle(slot);
                         Reading::Yielded

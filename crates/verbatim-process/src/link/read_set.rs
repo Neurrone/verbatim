@@ -10,9 +10,10 @@ use verbatim_recording::ids::Places;
 use verbatim_recording::recorder::HandOff;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, Stamped, carrier};
 
-use super::root_port::{Inbox, RootPort, Unposted, Woke};
+use super::root_port::{RootPort, Woke};
 use super::{Decode, Undecoded};
-use crate::overlapped::Completion;
+use crate::overlapped::{Completion, Wakes as _};
+use crate::port_queue::Poster;
 use crate::transport::{PortReader, Reading};
 
 /// An item of Core's I/O thread's inbox: what has it read a peer's message
@@ -56,7 +57,7 @@ pub struct CoreGone;
 pub struct ReadSet<M, E, T> {
     /// By port key, which is never used twice.
     pub(super) pipes: BTreeMap<usize, Pipe<M>>,
-    out: Inbox<T>,
+    out: Poster<T>,
     /// What writes each message's `receive` line.
     messages: Carrier<carrier::Pipe>,
     /// What writes each end's `send` line.
@@ -80,12 +81,12 @@ pub(super) enum Pipe<M> {
     Cancelled { reader: PortReader },
 }
 
-impl<M: HandOff, E: HandOff, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
+impl<M: HandOff + Send, E: HandOff, T: From<Arrived<M, E>> + Send + 'static> ReadSet<M, E, T> {
     /// An empty set, handing what it reads to `out`, Core's inbox, a
     /// pipe's end as the item `ended` makes, and recording to `recorder`.
     #[must_use]
     pub const fn new(
-        out: Inbox<T>,
+        out: Poster<T>,
         recorder: &'static Recorder,
         ended: fn(PeerGeneration) -> E,
     ) -> Self {
@@ -114,9 +115,7 @@ impl<M: HandOff, E: HandOff, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
     pub fn serve(mut self, port: &mut RootPort<ReadControl<M>>) -> io::Result<()> {
         loop {
             let turned = match port.wait(None)? {
-                Woke::Inbox(items) => items
-                    .into_iter()
-                    .try_for_each(|item| self.control(port, item)),
+                Woke::Item(item) => self.control(port, item),
                 Woke::Io(completion) => self.io(port, &completion),
                 Woke::Due => Ok(()),
             };
@@ -140,6 +139,7 @@ impl<M: HandOff, E: HandOff, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
             ReadControl::Open(generation, pipe, decode, places) => match port.associate(pipe) {
                 Ok(file) => {
                     let key = file.key();
+                    let woken = port.queue().wake(&file);
                     self.pipes.insert(
                         key,
                         Pipe::Reading {
@@ -149,7 +149,7 @@ impl<M: HandOff, E: HandOff, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
                             places,
                         },
                     );
-                    if let Err(error) = port.port().post(key) {
+                    if let Err(error) = woken {
                         log::warning!(
                             Category::Processes,
                             ?generation, %error, "a peer's pipe could not start reading"
@@ -223,7 +223,7 @@ impl<M: HandOff, E: HandOff, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
                 let out = &self.out;
                 let mut gone = false;
                 let (messages, ends) = (self.messages, self.ends);
-                let reading = reader.take(completion, port.port(), |parts| {
+                let reading = reader.take(completion, port.queue(), |parts| {
                     let body = parts.body;
                     let arrived = match decode(parts) {
                         // A pipe with no places is read while Core does not
@@ -252,7 +252,7 @@ impl<M: HandOff, E: HandOff, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
                             })
                         }
                     };
-                    handed(out.send(arrived.into())).map_err(|CoreGone| {
+                    out.post(arrived.into()).map_err(|_gone| {
                         gone = true;
                         io::Error::other("Core's inbox has gone")
                     })
@@ -279,23 +279,8 @@ impl<M: HandOff, E: HandOff, T: From<Arrived<M, E>>> ReadSet<M, E, T> {
 
     fn hand_on_end(&self, generation: PeerGeneration) -> Result<(), CoreGone> {
         let ended = self.ends.send((self.ended)(generation));
-        handed(self.out.send(Arrived::Ended(ended).into()))
-    }
-}
-
-/// What a send to Core's inbox says of Core: gone only when its thread has
-/// dropped the port. A refused wake leaves the item on the channel, for
-/// Core's next wake to drain, and is logged as a fault.
-pub(super) fn handed<T>(sent: Result<(), Unposted<T>>) -> Result<(), CoreGone> {
-    match sent {
-        Ok(()) => Ok(()),
-        Err(Unposted::Gone(_)) => Err(CoreGone),
-        Err(Unposted::Wake(error)) => {
-            log::error!(
-                Category::Processes,
-                %error, "Core's port refused a wake; the item waits for its next"
-            );
-            Ok(())
-        }
+        self.out
+            .post(Arrived::Ended(ended).into())
+            .map_err(|_gone| CoreGone)
     }
 }

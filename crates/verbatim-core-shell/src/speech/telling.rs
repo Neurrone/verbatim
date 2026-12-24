@@ -57,7 +57,7 @@ impl std::fmt::Debug for ToOthers {
 
 impl Told for ToOthers {
     fn core(&self, told: Stamped<Item>) {
-        let _ = self.core.inbox().send(shell::ToCore::Item(told));
+        self.core.post(shell::ToCore::Item(told));
     }
 
     fn hosts(&self, asked: ToHosts) {

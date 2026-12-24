@@ -138,8 +138,7 @@ fn the_fault_tag_panics_before_the_key_is_decided() {
         })
         .unwrap(),
     ));
-    let (ring, mut records) =
-        crate::records::ends(memory.recorder, crate::records::unread_wake()).unwrap();
+    let (ring, mut records) = crate::records::ends(memory.recorder).unwrap();
     HOOK_STATE.with(|state| state.borrow_mut().as_mut().unwrap().records = Some(ring));
     let (wparam, mut kbd) = right_arrow_struct(true);
     kbd.dwExtraInfo = verbatim_input::extra::FAULT_TAG;

@@ -163,7 +163,7 @@ const AUDIO_FORBIDDEN: [&str; 20] = [
 ];
 
 /// What the hook thread's modules may `use`.
-const HOOK_ALLOWED: [&str; 22] = [
+const HOOK_ALLOWED: [&str; 20] = [
     "std::cell",
     "std::collections",
     // Types of a value alone, which the reads of a key's decision give
@@ -185,11 +185,10 @@ const HOOK_ALLOWED: [&str; 22] = [
     // is written only when the recorder's lock is free.
     "verbatim_process::panics::Panicked",
     "verbatim_process::panics::catching",
+    // Core's port and speech's: a post is one system call and its item's
+    // memory, and what a port refuses is given back.
     "verbatim_process::port_queue::Poster",
-    // Core's ring, whose push is wait-free, for the rewrite's Core.
-    "verbatim_process::link::RingPoster",
-    "verbatim_process::link::RingRefused",
-    "verbatim_process::link::RingSent",
+    "verbatim_process::port_queue::Unposted",
     // Its key and pause toggle, posted to speech's completion port.
     "verbatim_speech::reducer::ToSpeech",
     // A post's stamp, its key's number and place. It holds no recorder, so

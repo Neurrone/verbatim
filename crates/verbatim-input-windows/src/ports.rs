@@ -1,7 +1,10 @@
 //! Where the hook thread sends what each key caused ([`KeyPorts`]): each
 //! key's effect on speech to speech's port, and each key Core
-//! takes something from put in Core's ring, in the order the hook decided
-//! them, with nothing between the hook and the ports to reorder them.
+//! takes something from to Core's port, in the order the hook decided
+//! them, with nothing between the hook and the ports to reorder them. A key
+//! is on Core's port before the hook returns, so before the application gets
+//! it: whatever the key causes comes to Core behind it, as NVDA's hook puts a
+//! key's script in the one event queue (`inputCore.py`, `executeGesture`).
 //!
 //! The hook is given this one concrete type rather than callbacks, so that
 //! no code that blocks can be handed to the hook thread: the lookups are
@@ -9,17 +12,16 @@
 //! completion-port posts, and `cargo xtask ci` checks this module as it
 //! checks the hook's own (`xtask/src/ownership.rs`, the hook rule).
 //!
-//! A post a port refuses, which only a system out of memory or Core's full
-//! ring does, is kept on the hook thread and posted again ahead of the
+//! A post a port refuses, which only a system out of memory does, is kept on the hook thread and posted again ahead of the
 //! next key's posts to the same port ([`Posts`]), with no lock and no
 //! timer.
 
 use std::collections::VecDeque;
+use std::io;
 
 use verbatim_input::{DecidedKey, FromHook, KeySpeechEffect};
 use verbatim_model::KeySeq;
-use verbatim_process::link::{RingPoster, RingRefused, RingSent};
-use verbatim_process::port_queue::Poster;
+use verbatim_process::port_queue::{Poster, Unposted};
 use verbatim_recording::recorder::Stamped;
 use verbatim_recording::recorder::carrier::HookStamp;
 use verbatim_speech::reducer::ToSpeech;
@@ -36,40 +38,38 @@ pub(crate) trait Outlet: Send {
     fn decided(&mut self, decided: &DecidedKey);
     /// Takes what a key caused, after its effect on speech.
     fn report(&mut self, report: KeyReport);
+    /// Has Core write the hook's key records, whose ring is half full.
+    fn records_half_full(&mut self);
     /// Whether it takes the text a key types and the keys passed that
     /// type none, so that the hook translates a key only for ports that
     /// read what it typed.
     fn takes_typing(&self) -> bool;
 }
 
-/// Where the hook thread sends what each key caused: Core's ring and
-/// speech's port. Owned by the hook thread.
+/// The hook's key records' ring is half full, and Core is to write them:
+/// releases and swallowed repeats post Core nothing it writes them at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RecordsHalfFull;
+
+/// Where the hook thread sends what each key caused: Core's port and
+/// speech's. Owned by the hook thread.
 pub struct KeyPorts(Box<dyn Outlet>);
 
 impl KeyPorts {
     /// Ports for the rewrite's Core: each key's effect on speech posted to
     /// speech's port `speech`, then each key Core takes something
-    /// from ([`DecidedKey::for_core`]) put in Core's ring `core`, which Core
+    /// from ([`DecidedKey::for_core`]) to Core's port `core`, which Core
     /// resolves as it takes it, and a harness's numbered stroke's end
     /// behind it. Core is told nothing else: it makes its own commands
     /// from each key.
     ///
-    /// They take no lock: the ring's push is wait-free, and a channel's
-    /// inbox does not type-check. Each post is stamped by a [`HookStamp`],
+    /// They take no lock: a post is one system call, and the memory of its
+    /// item. Each is stamped by a [`HookStamp`],
     /// which holds no recorder, so the hook writes no line.
-    ///
-    /// ```compile_fail,E0308
-    /// # use verbatim_input::FromHook;
-    /// # use verbatim_input_windows::KeyPorts;
-    /// # use verbatim_process::link::RootPort;
-    /// # use verbatim_process::port_queue::port_queue;
-    /// let port = RootPort::<FromHook>::new().expect("a port");
-    /// let (speech, _taken) = port_queue().expect("a port");
-    /// let _ = KeyPorts::to_core(port.inbox(), speech);
-    /// ```
     #[must_use]
-    pub fn to_core<S>(core: RingPoster<Stamped<FromHook>>, speech: Poster<S>) -> Self
+    pub fn to_core<C, S>(core: Poster<C>, speech: Poster<S>) -> Self
     where
+        C: From<Stamped<FromHook>> + From<RecordsHalfFull> + Send + 'static,
         S: From<Stamped<ToSpeech>> + Send + 'static,
     {
         Self(Box::new(ToCore {
@@ -99,6 +99,11 @@ impl KeyPorts {
         self.0.report(report);
     }
 
+    /// Has Core write the hook's key records ([`Outlet::records_half_full`]).
+    pub(crate) fn records_half_full(&mut self) {
+        self.0.records_half_full();
+    }
+
     /// Whether they take what a key typed ([`Outlet::takes_typing`]).
     pub(crate) fn takes_typing(&self) -> bool {
         self.0.takes_typing()
@@ -108,47 +113,6 @@ impl KeyPorts {
 impl std::fmt::Debug for KeyPorts {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("KeyPorts")
-    }
-}
-
-/// The port to Core a hook's posts take: Core's ring, which neither
-/// waits nor takes a lock.
-pub(crate) trait CorePort: Send {
-    /// What it carries.
-    type Item: Send;
-    /// Sends `item`, the hook's post at `place`, stamped by it, or gives
-    /// it back. A send whose item went but whose wake Windows refused
-    /// gives the report Core is to be told of it, to post behind the item:
-    /// Core's thread logs it, as the hook thread may not
-    /// ([`FromHook::WakeRefused`]).
-    fn send(&mut self, item: Self::Item, place: Place) -> Result<Option<Self::Item>, Self::Item>;
-    /// Whether its taker is still there: after a send that gave its item
-    /// back, true means it was refused for now, and a later send may
-    /// succeed.
-    fn is_open(&self) -> bool;
-}
-
-/// A ring item whose wake Windows refused waits in the ring for the next
-/// item's wake ([`RingPoster::send`]); the refusal is reported behind it,
-/// once: the report's own refused wake is not reported again, so a system
-/// refusing every wake cannot make the hook report without end.
-impl CorePort for RingPoster<Stamped<FromHook>> {
-    type Item = FromHook;
-
-    /// The item crosses stamped by its key's number and its place.
-    fn send(&mut self, item: FromHook, place: Place) -> Result<Option<FromHook>, FromHook> {
-        let reports = !matches!(item, FromHook::WakeRefused { .. });
-        match RingPoster::send(self, item, |item| place.stamp(item)) {
-            Ok(RingSent::Woken) => Ok(None),
-            Ok(RingSent::Unwoken(error)) => Ok(reports.then(|| FromHook::WakeRefused {
-                os_error: error.raw_os_error(),
-            })),
-            Err(RingRefused::Full(item) | RingRefused::Gone(item)) => Err(item),
-        }
-    }
-
-    fn is_open(&self) -> bool {
-        RingPoster::is_open(self)
     }
 }
 
@@ -177,39 +141,64 @@ struct PostSubject {
     key_seq: Option<KeySeq>,
 }
 
-/// [`KeyPorts`]' form for the rewrite's Core: its ring and the speech
-/// queue's port.
-struct ToCore<S> {
-    posts: Posts<RingPoster<Stamped<FromHook>>, S>,
+/// [`KeyPorts`]' form for the rewrite's Core: its port and speech's.
+struct ToCore<C, S> {
+    posts: Posts<C, S>,
 }
 
 /// Core's port and speech's port, and the posts each refused
-/// while it was still taken, in the hook's order, with the key each is
-/// of: empty but while a system out of memory refuses packets, or Core's
-/// ring is full. Each port's posts are kept apart, so that a key's cut
-/// never waits behind an item Core's port refused; an item for Core waits
+/// while it was still taken, in the hook's order: empty but while a system out
+/// of memory refuses packets. Each port's posts are kept apart, so that a key's
+/// cut never waits behind an item Core's port refused; an item for Core waits
 /// while any cut is kept, so that it never overtakes its own key's cut,
 /// which the hook posts first. A kept post goes with the next post the
 /// hook makes, at its next key: the hook thread takes no work from
 /// another thread (`xtask/src/ownership.rs`, the hook rule), so nothing
-/// else can tell it that Core has drained its ring.
-struct Posts<L: CorePort, S> {
-    core: L,
+/// else can tell it that a post would be taken.
+struct Posts<C, S> {
+    core: Poster<C>,
     speech: Poster<S>,
     kept_speech: VecDeque<(KeySpeechEffect, Place)>,
-    kept_core: VecDeque<(L::Item, Option<KeySeq>, Place)>,
+    kept_core: VecDeque<ForCore<C>>,
+    /// What Core is to be told of its port's refusals.
+    refused: Refusals,
     /// The place of the last post made.
     last: Place,
 }
 
-impl<L: CorePort, S: From<Stamped<ToSpeech>> + Send + 'static> Posts<L, S> {
+/// A run of posts Core's port refused, which Core is told of once
+/// ([`FromHook::WakeRefused`]), for its thread to log, as the hook's may not:
+/// the report's own refusal makes no other, so that a system refusing every
+/// post cannot make the hook report without end.
+enum Refusals {
+    /// None since a post last went, or the last run was told.
+    None,
+    /// The first of the run was refused for this: told behind the first post
+    /// that goes.
+    Untold(io::Error),
+    /// The report is the next post for Core.
+    Telling,
+}
+
+/// A post for Core, stamped, with the key it is of.
+struct ForCore<C> {
+    item: C,
+    key_seq: Option<KeySeq>,
+}
+
+impl<C, S> Posts<C, S>
+where
+    C: From<Stamped<FromHook>> + From<RecordsHalfFull> + Send + 'static,
+    S: From<Stamped<ToSpeech>> + Send + 'static,
+{
     /// Posts over `core` and `speech`, nothing kept.
-    fn new(core: L, speech: Poster<S>) -> Self {
+    fn new(core: Poster<C>, speech: Poster<S>) -> Self {
         Self {
             core,
             speech,
             kept_speech: VecDeque::new(),
             kept_core: VecDeque::new(),
+            refused: Refusals::None,
             last: Place {
                 key: KeySeq::NONE_YET,
                 number: 0,
@@ -243,76 +232,75 @@ impl<L: CorePort, S: From<Stamped<ToSpeech>> + Send + 'static> Posts<L, S> {
 
     /// Posts `item` for Core, of key `key_seq` if any, behind the items
     /// for Core kept and every kept cut.
-    fn core(&mut self, item: L::Item, key_seq: Option<KeySeq>) {
-        let place = self.place(key_seq);
-        self.kept_core.push_back((item, key_seq, place));
+    fn core(&mut self, item: FromHook, key_seq: Option<KeySeq>) {
+        let item = C::from(self.place(key_seq).stamp(item));
+        self.kept_core.push_back(ForCore { item, key_seq });
         self.flush();
     }
 
     /// Posts what is kept from each list's front until a port refuses:
     /// the speech posts first, then, once none is kept, the items for
-    /// Core. One whose port has closed is dropped, its taker having gone.
+    /// Core. One whose port has closed is dropped, its taker having gone:
+    /// the process is ending.
     fn flush(&mut self) {
         while let Some((effect, place)) = self.kept_speech.pop_front() {
-            if self.try_speech(effect, place) {
+            if self.refuses_speech(effect, place) {
                 self.kept_speech.push_front((effect, place));
                 return;
             }
         }
-        while let Some((item, key_seq, place)) = self.kept_core.pop_front() {
-            match self.try_core(item, key_seq, place) {
-                Ok(None) => {}
-                // The report goes next, behind its item.
-                Ok(Some(report)) => {
-                    let place = self.place(None);
-                    self.kept_core.push_front((report, None, place));
+        while let Some(ForCore { item, key_seq }) = self.kept_core.pop_front() {
+            match self.try_core(item, key_seq) {
+                Ok(()) | Err(Unposted::Gone(_)) => {
+                    // The report goes next, behind the first item to go.
+                    if let Refusals::Untold(error) = &self.refused {
+                        let os_error = error.raw_os_error();
+                        self.refused = Refusals::Telling;
+                        let report = FromHook::WakeRefused { os_error };
+                        let item = C::from(self.place(None).stamp(report));
+                        self.kept_core.push_front(ForCore {
+                            item,
+                            key_seq: None,
+                        });
+                    } else {
+                        self.refused = Refusals::None;
+                    }
                 }
-                Err(item) => {
-                    self.kept_core.push_front((item, key_seq, place));
+                Err(Unposted::Refused(item, error)) => {
+                    self.kept_core.push_front(ForCore { item, key_seq });
+                    if matches!(self.refused, Refusals::None) {
+                        self.refused = Refusals::Untold(error);
+                    }
                     return;
                 }
             }
         }
     }
 
-    /// Posts `effect`, of the key of its `place`, and whether it is to be
-    /// kept: refused while speech's port is still taken.
-    fn try_speech(&mut self, effect: KeySpeechEffect, place: Place) -> bool {
-        if !refused(true, Some(place.key)) {
-            let item = match effect {
-                KeySpeechEffect::Cancel => ToSpeech::KeyPressed(place.key),
-                KeySpeechEffect::TogglePause => ToSpeech::TogglePause,
-            };
-            if self.speech.send(place.stamp(item).into()).is_ok() {
-                return false;
-            }
+    /// Posts `effect`, of the key of its `place`, and whether speech's port
+    /// refused it and is still taken.
+    fn refuses_speech(&mut self, effect: KeySpeechEffect, place: Place) -> bool {
+        if refused(true, Some(place.key)) {
+            return true;
         }
-        self.speech.is_open()
+        let item = match effect {
+            KeySpeechEffect::Cancel => ToSpeech::KeyPressed(place.key),
+            KeySpeechEffect::TogglePause => ToSpeech::TogglePause,
+        };
+        match self.speech.send(place.stamp(item).into()) {
+            Ok(()) | Err(Unposted::Gone(_)) => false,
+            Err(Unposted::Refused(..)) => true,
+        }
     }
 
-    /// Posts `item` for Core: `Ok` once it has gone or its port has
-    /// closed, with a report to post behind it when its port gives one;
-    /// the item given back when its port refused it and is still taken.
-    fn try_core(
-        &mut self,
-        item: L::Item,
-        key_seq: Option<KeySeq>,
-        place: Place,
-    ) -> Result<Option<L::Item>, L::Item> {
-        let sent = if refused(false, key_seq) {
-            Err(item)
-        } else {
-            self.core.send(item, place)
-        };
-        match sent {
-            Ok(report) => Ok(report),
-            Err(item) if self.core.is_open() => Err(item),
-            // Core's thread has gone: the process is ending.
-            Err(closed) => {
-                drop(closed);
-                Ok(None)
-            }
+    /// Posts `item`, of key `key_seq`, for Core.
+    fn try_core(&self, item: C, key_seq: Option<KeySeq>) -> Result<(), Unposted<C>> {
+        if refused(false, key_seq) {
+            // The system's code for no memory left.
+            let error = io::Error::from_raw_os_error(8);
+            return Err(Unposted::Refused(item, error));
         }
+        self.core.send(item)
     }
 }
 
@@ -332,7 +320,11 @@ const fn refused(_: bool, _: Option<KeySeq>) -> bool {
     false
 }
 
-impl<S: From<Stamped<ToSpeech>> + Send + 'static> Outlet for ToCore<S> {
+impl<C, S> Outlet for ToCore<C, S>
+where
+    C: From<Stamped<FromHook>> + From<RecordsHalfFull> + Send + 'static,
+    S: From<Stamped<ToSpeech>> + Send + 'static,
+{
     /// A cancel names the key's number to speech's thread, which fences
     /// off speech earlier keys caused; Core's say-all stops at the key's
     /// press, which carries its cut. Shift's pause toggles.
@@ -340,7 +332,7 @@ impl<S: From<Stamped<ToSpeech>> + Send + 'static> Outlet for ToCore<S> {
         self.posts.speech(effect, key_seq);
     }
 
-    /// Puts the key in Core's ring when Core takes something from it,
+    /// Posts the key to Core when Core takes something from it,
     /// behind its effect on speech.
     fn decided(&mut self, decided: &DecidedKey) {
         if let Some(hooked) = decided.for_core() {
@@ -368,6 +360,11 @@ impl<S: From<Stamped<ToSpeech>> + Send + 'static> Outlet for ToCore<S> {
         }
     }
 
+    /// Refused, it leaves the records for Core's next wake.
+    fn records_half_full(&mut self) {
+        let _ = self.posts.core.send(RecordsHalfFull.into());
+    }
+
     /// Core is told no typed text, so the hook translates no key for it.
     fn takes_typing(&self) -> bool {
         false
@@ -381,7 +378,6 @@ mod tests {
     use verbatim_input::{KeyEvent, KeyRead, KeySource, KeyboardLayout, RaisedGesture, Tables};
     use verbatim_model::stroke::Stroke;
     use verbatim_model::{CaretKey, CoreReading, GestureId};
-    use verbatim_process::link::{RingTaker, RootPort};
     use verbatim_process::port_queue::{PortQueue, Received, port_queue};
     use verbatim_recording::recorder::Stamp;
 
@@ -444,18 +440,8 @@ mod tests {
         // Keys no other test posts, so the selector names this test's post.
         let (first, second) = (KeySeq::new(92_001), KeySeq::new(92_002));
         // Refused as the key posts it.
-        let refusal = verbatim_faults::arm(
-            verbatim_faults::Fault::KeyPostRefused,
-            move |post: &PostSubject| {
-                *post
-                    == PostSubject {
-                        speech: true,
-                        key_seq: Some(first),
-                    }
-            },
-            1,
-        );
-        let (mut ports, _ring, _port, mut speech) = to_core(16);
+        let refusal = refuse(true, first, 1);
+        let (mut ports, _core, mut speech) = to_core();
 
         ports.speech(KeySpeechEffect::Cancel, first);
         assert_eq!(
@@ -479,18 +465,8 @@ mod tests {
         // A key no other test posts, so the selector names this test's post.
         let key = KeySeq::new(93_001);
         // Refused as the key posts it.
-        let refusal = verbatim_faults::arm(
-            verbatim_faults::Fault::KeyPostRefused,
-            move |post: &PostSubject| {
-                *post
-                    == PostSubject {
-                        speech: true,
-                        key_seq: Some(key),
-                    }
-            },
-            1,
-        );
-        let (mut ports, _ring, _port, mut speech) = to_core(16);
+        let refusal = refuse(true, key, 1);
+        let (mut ports, _core, mut speech) = to_core();
 
         ports.speech(KeySpeechEffect::Cancel, key);
         assert_eq!(
@@ -510,21 +486,55 @@ mod tests {
     /// Speech's port's taking end.
     type SpeechTaken = PortQueue<Stamped<ToSpeech>>;
 
-    /// The hook's ports for the rewrite's Core over a ring of `capacity`
-    /// items and speech's port, with the ring's taking end, its
-    /// port, and speech's taking end.
-    fn to_core(
-        capacity: usize,
-    ) -> (
-        KeyPorts,
-        RingTaker<Stamped<FromHook>>,
-        RootPort<()>,
-        SpeechTaken,
-    ) {
-        let mut port = RootPort::<()>::new().expect("Core's port");
-        let (ring, taker) = port.ring(capacity).expect("Core's ring");
+    /// What Core's port takes of the hook's, as Core's shell does.
+    #[derive(Debug)]
+    enum Took {
+        Hooked(Stamped<FromHook>),
+        HalfFull,
+    }
+
+    impl From<Stamped<FromHook>> for Took {
+        fn from(told: Stamped<FromHook>) -> Self {
+            Self::Hooked(told)
+        }
+    }
+
+    impl From<RecordsHalfFull> for Took {
+        fn from(RecordsHalfFull: RecordsHalfFull) -> Self {
+            Self::HalfFull
+        }
+    }
+
+    /// The hook's ports for the rewrite's Core, with the taking ends of
+    /// Core's port and speech's.
+    fn to_core() -> (KeyPorts, PortQueue<Took>, SpeechTaken) {
+        let (core, core_taken) = port_queue::<Took>().expect("Core's port");
         let (speech, speech_taken) = port_queue::<Stamped<ToSpeech>>().expect("speech's port");
-        (KeyPorts::to_core(ring, speech), taker, port, speech_taken)
+        (KeyPorts::to_core(core, speech), core_taken, speech_taken)
+    }
+
+    /// What waits on Core's port.
+    fn waiting(core: &mut PortQueue<Took>) -> Vec<Took> {
+        std::iter::from_fn(|| match core.recv_timeout(Duration::ZERO) {
+            Received::Item(told) => Some(told),
+            Received::Io(_) | Received::TimedOut | Received::Closed => None,
+        })
+        .collect()
+    }
+
+    /// Refuses `times` posts, for speech's port when `speech`, of `key`.
+    fn refuse(speech: bool, key: KeySeq, times: usize) -> verbatim_faults::Guard {
+        verbatim_faults::arm(
+            verbatim_faults::Fault::KeyPostRefused,
+            move |post: &PostSubject| {
+                *post
+                    == PostSubject {
+                        speech,
+                        key_seq: Some(key),
+                    }
+            },
+            times,
+        )
     }
 
     /// Down Arrow, which cuts speech and reaches Core, pressed, numbered
@@ -556,14 +566,18 @@ mod tests {
         });
     }
 
-    /// What Core's ring holds: each key's number, or a stroke's end.
-    fn told(ring: &mut RingTaker<Stamped<FromHook>>) -> Vec<String> {
-        ring.take()
+    /// What waits on Core's port: each key's number, a stroke's end, or a
+    /// post that is no key's.
+    fn told(core: &mut PortQueue<Took>) -> Vec<String> {
+        waiting(core)
             .into_iter()
-            .map(|told| match told.parts().1 {
-                FromHook::Key(key) => format!("key {}", key.key().get()),
-                FromHook::Handled(number) => format!("handled {number}"),
-                FromHook::WakeRefused { .. } => "wake refused".to_owned(),
+            .map(|told| match told {
+                Took::Hooked(told) => match told.parts().1 {
+                    FromHook::Key(key) => format!("key {}", key.key().get()),
+                    FromHook::Handled(number) => format!("handled {number}"),
+                    FromHook::WakeRefused { os_error } => format!("refused {os_error:?}"),
+                },
+                Took::HalfFull => "half full".to_owned(),
             })
             .collect()
     }
@@ -620,23 +634,23 @@ mod tests {
     /// behind everything the stroke caused.
     #[test]
     fn core_is_told_a_key_behind_its_cut_and_the_strokes_end_last() {
-        let (mut ports, mut ring, _port, mut speech) = to_core(8);
+        let (mut ports, mut core, mut speech) = to_core();
         let key = KeySeq::new(1);
         down_arrow(&mut ports, key);
         ports.report(KeyReport::Handled(7));
         assert_eq!(cancelled_keys(&mut speech), [Some(key)]);
-        assert_eq!(told(&mut ring), ["key 1", "handled 7"]);
+        assert_eq!(told(&mut core), ["key 1", "handled 7"]);
     }
 
     /// The reports the old reducer reads tell Core nothing: it makes its
     /// own from each key.
     #[test]
     fn core_is_told_no_report_but_a_strokes_end() {
-        let (mut ports, mut ring, _port, mut speech) = to_core(8);
+        let (mut ports, mut core, mut speech) = to_core();
         for report in reports_but_handled(KeySeq::new(1)) {
             ports.report(report);
         }
-        assert_eq!(told(&mut ring), Vec::<String>::new());
+        assert_eq!(told(&mut core), Vec::<String>::new());
         assert_eq!(cancelled_keys(&mut speech), []);
     }
 
@@ -649,29 +663,19 @@ mod tests {
         let (first, second) = (KeySeq::new(94_001), KeySeq::new(94_002));
         // Refused as the key posts it, and again as the key is posted
         // behind it.
-        let refusal = verbatim_faults::arm(
-            verbatim_faults::Fault::KeyPostRefused,
-            move |post: &PostSubject| {
-                *post
-                    == PostSubject {
-                        speech: true,
-                        key_seq: Some(first),
-                    }
-            },
-            2,
-        );
-        let (mut ports, mut ring, _port, mut speech) = to_core(8);
+        let refusal = refuse(true, first, 2);
+        let (mut ports, mut core, mut speech) = to_core();
 
         down_arrow(&mut ports, first);
         assert_eq!(cancelled_keys(&mut speech), [], "the refused cut is kept");
         assert_eq!(
-            told(&mut ring),
+            told(&mut core),
             Vec::<String>::new(),
             "the key waits behind it"
         );
         down_arrow(&mut ports, second);
         assert_eq!(cancelled_keys(&mut speech), [Some(first), Some(second)]);
-        assert_eq!(told(&mut ring), ["key 94001", "key 94002"]);
+        assert_eq!(told(&mut core), ["key 94001", "key 94002"]);
         drop(refusal);
     }
 
@@ -679,7 +683,7 @@ mod tests {
     /// key's posts, the cut first; a report of no key by the last key's.
     #[test]
     fn each_post_is_placed_among_its_keys_posts() {
-        let (mut ports, mut ring, _port, mut speech) = to_core(8);
+        let (mut ports, mut core, mut speech) = to_core();
         down_arrow(&mut ports, KeySeq::new(3));
         let Received::Item(cut) = speech.recv_timeout(Duration::ZERO) else {
             panic!("the key's cut was posted");
@@ -687,7 +691,13 @@ mod tests {
         assert_eq!(cut.stamp(), Stamp::Key { seq: 3, place: 0 });
         ports.report(KeyReport::Handled(9));
         down_arrow(&mut ports, KeySeq::new(4));
-        let stamps: Vec<_> = ring.take().iter().map(Stamped::stamp).collect();
+        let stamps: Vec<_> = waiting(&mut core)
+            .iter()
+            .map(|took| match took {
+                Took::Hooked(told) => told.stamp(),
+                Took::HalfFull => panic!("no records were pushed"),
+            })
+            .collect();
         assert_eq!(
             stamps,
             [
@@ -698,85 +708,41 @@ mod tests {
         );
     }
 
-    /// A key Core's full ring refuses is kept and goes with the hook's
-    /// next post, once the ring has room; a later key's cut is never held
-    /// behind it.
+    /// A key Core's port refuses is kept and goes ahead of the next key, its
+    /// refusals told once behind it, however many there were; and a later
+    /// key's cut is never held behind it.
     #[test]
-    fn a_full_ring_keeps_the_key_and_no_cut_waits_behind_it() {
-        let (mut ports, mut ring, _port, mut speech) = to_core(2);
-        for key in 1..=4 {
-            down_arrow(&mut ports, KeySeq::new(key));
-        }
-        let cuts: Vec<_> = (1..=4).map(|key| Some(KeySeq::new(key))).collect();
+    fn a_key_cores_port_refuses_goes_first_and_is_reported_once() {
+        // Keys no other test posts, so the selector names this test's post.
+        let (first, second, third) = (
+            KeySeq::new(95_001),
+            KeySeq::new(95_002),
+            KeySeq::new(95_003),
+        );
+        // Refused as the key posts it, and again ahead of the second key.
+        let refusal = refuse(false, first, 2);
+        let (mut ports, mut core, mut speech) = to_core();
+        down_arrow(&mut ports, first);
+        // Its cut's post, then its own.
+        assert_eq!(cancelled_keys(&mut speech), [Some(first)]);
+        // The second key's cut has the hook try again what it keeps.
+        ports.speech(KeySpeechEffect::Cancel, second);
+        assert_eq!(cancelled_keys(&mut speech), [Some(second)], "no cut waits");
+        assert_eq!(told(&mut core), Vec::<String>::new(), "the key is kept");
+        down_arrow(&mut ports, third);
         assert_eq!(
-            cancelled_keys(&mut speech),
-            cuts,
-            "every cut goes at once, the full ring's keys kept"
+            told(&mut core),
+            ["key 95001", "refused Some(8)", "key 95003"]
         );
-        assert_eq!(told(&mut ring), ["key 1", "key 2"]);
-        ports.report(KeyReport::Handled(9));
-        assert_eq!(
-            told(&mut ring),
-            ["key 3", "key 4"],
-            "the kept keys first, the stroke's end kept behind them"
-        );
-        down_arrow(&mut ports, KeySeq::new(5));
-        assert_eq!(told(&mut ring), ["handled 9", "key 5"]);
-    }
-
-    /// A port that takes every item but whose wake Windows refuses: it
-    /// gives the report of the refusal for every item but a report.
-    struct Unwoken(Vec<FromHook>);
-
-    impl CorePort for Unwoken {
-        type Item = FromHook;
-
-        fn send(&mut self, item: FromHook, _: Place) -> Result<Option<FromHook>, FromHook> {
-            let reports = !matches!(item, FromHook::WakeRefused { .. });
-            self.0.push(item);
-            Ok(reports.then_some(FromHook::WakeRefused { os_error: Some(8) }))
-        }
-
-        fn is_open(&self) -> bool {
-            true
-        }
-    }
-
-    /// A refused wake's report is posted right behind its item, before
-    /// the items kept behind it.
-    #[test]
-    fn a_refused_wakes_report_goes_behind_its_item() {
-        // A key no other test posts, so the selector names this test's post.
-        let key = KeySeq::new(95_001);
-        // Refused as it is posted, and again as the first item is posted,
-        // so that both items are kept behind it.
-        let refusal = verbatim_faults::arm(
-            verbatim_faults::Fault::KeyPostRefused,
-            move |post: &PostSubject| {
-                *post
-                    == PostSubject {
-                        speech: true,
-                        key_seq: Some(key),
-                    }
-            },
-            2,
-        );
-        let (speech, _speech_taken) = port_queue::<Stamped<ToSpeech>>().expect("speech's port");
-        let mut posts = Posts::new(Unwoken(Vec::new()), speech);
-        posts.speech(KeySpeechEffect::Cancel, key);
-        posts.core(FromHook::Handled(1), None);
-        assert_eq!(posts.core.0, [], "kept behind the refused cut");
-        posts.core(FromHook::Handled(2), None);
         drop(refusal);
-        let refused = FromHook::WakeRefused { os_error: Some(8) };
-        assert_eq!(
-            posts.core.0,
-            [
-                FromHook::Handled(1),
-                refused.clone(),
-                FromHook::Handled(2),
-                refused
-            ]
-        );
+    }
+
+    /// The hook's word that its records are to be written is posted to Core,
+    /// at once.
+    #[test]
+    fn half_full_records_are_told_to_core() {
+        let (mut ports, mut core, _speech) = to_core();
+        ports.records_half_full();
+        assert_eq!(told(&mut core), ["half full"]);
     }
 }

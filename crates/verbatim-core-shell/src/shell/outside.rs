@@ -95,8 +95,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
                 ?generation,
                 "a launched child's open pipe was dropped undischarged; the child is ended"
             );
-            // Core's thread has gone only as the process ends.
-            let _ = inbox.send(Item::Strayed(generation));
+            inbox.send(Item::Strayed(generation));
         }
     }
 
@@ -251,7 +250,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             Told::WakeRefused { os_error } => verbatim_log::defect!(
                 Category::Processes,
                 ?os_error,
-                "Windows refused the wake of a key the hook put in Core's ring; it came with a later wake"
+                "Windows refused the post of a key of the hook's to Core; it came with a later key"
             ),
             Told::Decided(decision) => crate::log::decision(&decision),
             Told::Gesture(raised) => crate::log::gesture(&raised),

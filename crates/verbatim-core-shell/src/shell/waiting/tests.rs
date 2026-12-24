@@ -47,11 +47,7 @@ fn a_sleep_after_an_abandoned_one_ends_at_its_time() {
     )
     .expect("a memory recorder");
     let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
-    shell
-        .inbox
-        .outside()
-        .send(Item::Hooked)
-        .expect("Core's inbox takes it");
+    shell.inbox.outside().send(Item::Hooked);
     let woken = shell
         .wait(Some(Wake::Sleep(Time(now().0 + 5_000))))
         .expect("the wait");

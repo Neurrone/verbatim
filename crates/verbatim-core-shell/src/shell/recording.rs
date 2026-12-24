@@ -16,7 +16,7 @@ use verbatim_core_shell_logic::recording::{Answered, Recording};
 use verbatim_live::core_shell::door::dump::{Copier, View};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_live::core_shell::door::link::{
-    Completion, PipeWriter, PortReader, Reading, RootPort, Unsent, decode, framed,
+    Completion, PipeWriter, PortReader, Reading, RootPort, Unsent, Wakes as _, decode, framed,
 };
 use verbatim_live::core_shell::door::recording::CoreEnd;
 use verbatim_log::{self as log, Category};
@@ -148,8 +148,7 @@ impl Asked {
 
 impl Drop for Asked {
     fn drop(&mut self) {
-        // Refused only as the process ends.
-        let _ = self.inbox.send(Item::Guardian(self.answer.clone()));
+        self.inbox.send(Item::Guardian(self.answer.clone()));
     }
 }
 
@@ -182,7 +181,7 @@ impl Guardian {
             .map_err(io::Error::other)
             .and_then(|body| framed(&body))
             .and_then(|frame| match writer.send(frame) {
-                Ok(()) => port.port().post(reader.key()),
+                Ok(()) => port.queue().wake(reader.file()),
                 Err(Unsent::Failed(error)) => Err(error),
                 Err(Unsent::Ended) => Err(io::Error::other("an earlier write failed")),
             });
@@ -211,7 +210,7 @@ impl Guardian {
                 *asked = None;
             }
         } else if reader.key() == completion.key {
-            let read = reader.take(completion, port.port(), |parts| {
+            let read = reader.take(completion, port.queue(), |parts| {
                 let asked = asked
                     .take()
                     .ok_or_else(|| io::Error::other("an answer to no request"))?;
@@ -248,8 +247,7 @@ impl Drop for Saving {
         let name = self.file.file_name().unwrap_or_default();
         let log = name.to_string_lossy().into_owned();
         let lacks = told.err().map(|why| ShortLog { log, why });
-        // Refused only as the process ends.
-        let _ = self.inbox.send(Item::RestsSaved(lacks));
+        self.inbox.send(Item::RestsSaved(lacks));
     }
 }
 
@@ -318,8 +316,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     pub(super) fn begin(&self, folder: &Utf16, by: &impl Hands) -> Option<OwnCopying> {
         let mut broken = 0;
         let post = || {
-            // Refused only as the process ends.
-            drop(self.inbox.send(Item::RecordingBegun, by));
+            self.inbox.send(Item::RecordingBegun, by);
             // A line lost before is counted by a `gap` ahead of the item's, which
             // the file then lacks.
             broken = self.recorder.broken();
@@ -390,8 +387,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 }
             });
             log::warning!(Category::Recording, %why, "Core's recording ended before Core");
-            // Refused only as the process ends.
-            let _ = self.inbox.outside().send(Item::CopyingEnded);
+            self.inbox.outside().send(Item::CopyingEnded);
         }
     }
 }

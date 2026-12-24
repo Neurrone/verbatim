@@ -296,8 +296,7 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
     shell
         .inbox
         .outside()
-        .send(super::super::Item::ErrorLogged { line: None })
-        .expect("Core's inbox takes it");
+        .send(super::super::Item::ErrorLogged { line: None });
     let due = Time(crate::tests::now().0 + 5_000_000);
     let woken = shell
         .wait(Some(verbatim_core_rewrite::Wake::Timer(due)))

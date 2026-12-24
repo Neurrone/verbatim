@@ -8,21 +8,19 @@ use std::time::{Duration, Instant};
 use verbatim_audio::{PassRecorder, SoundClosed};
 use verbatim_control::plane::PlaneInbox;
 use verbatim_gui::MenuHandle;
-use verbatim_input::FromHook;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyRecords, ViewPublisher};
 use verbatim_live::core_shell::door::guardian::StampReader;
-use verbatim_live::core_shell::door::link::{Completion, RingTaker, RootPort};
 use verbatim_log::{self as log, Category};
 use verbatim_model::HookForeground;
 use verbatim_recording::line::PartName;
-use verbatim_recording::recorder::{Carrier, Hands, Recorder, Stamped, carrier};
+use verbatim_recording::recorder::{Carrier, Hands, Recorder, carrier};
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::ToSpeech;
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
-use super::to_core::{CoreInbox, Item, ToCore};
+use super::to_core::{CoreInbox, Item};
 use crate::harness::Keyboard;
-use crate::keys::{KeysStart, RING_KEYS};
+use crate::keys::KeysStart;
 use crate::menu::{Gui, GuiEnding};
 use crate::speech::children::HostItem;
 use crate::speech::{Speech, SpeechStart};
@@ -50,12 +48,10 @@ pub trait Devices {
     /// Takes what is asked of a synthesizer host's process, or came of it.
     fn host(&mut self, item: HostItem);
 
-    /// What the hook told, when `completion` is its ring's wake; `None`
-    /// for any other completion.
-    fn keys(&mut self, completion: &Completion) -> Option<Vec<Stamped<FromHook>>>;
-
-    /// Writes the key records the keyboard hook has pushed, before a dump or
-    /// a recording's stop, so that Core's ring holds every key decided so far.
+    /// Writes the key records the keyboard hook has pushed: before what the
+    /// hook posted is taken, so that a key's `key` line comes before its
+    /// `take`; before a dump or a recording's stop, so that Core's ring holds
+    /// every key decided so far; and when the hook says half its ring is full.
     fn drain_keys(&mut self);
 
     /// The view the keyboard hook has, as [`Devices::publish`] gave it.
@@ -66,7 +62,7 @@ pub trait Devices {
     fn publish(&self, view: Option<HookForeground>);
 
     /// Stops the keyboard hook, at a quit, so that no key joins Core's
-    /// unsent keys after it; the keys already in Core's ring are still taken.
+    /// unsent keys after it. The keys behind the quit on Core's port are dropped.
     fn stop_keys(&mut self);
 
     /// Plays an event's sound outside any utterance.
@@ -154,9 +150,6 @@ pub struct MenuEnding(Held<GuiEnding>);
 /// The keyboard hook and speech, started with Core's
 /// shell and held for the process's life.
 pub struct Attached {
-    /// Where the keyboard hook's keys wait for Core's thread, each stamped
-    /// by its key and its place among that key's posts.
-    keys: RingTaker<Stamped<FromHook>>,
     hook: Hook,
     /// The one writer of the hook's view, which stays on Core's thread.
     view: ViewPublisher,
@@ -218,7 +211,7 @@ impl std::fmt::Debug for Attached {
 impl Attached {
     /// Starts speech, telling Core's inbox `core` what it reaches and
     /// reporting it to the control plane's `plane`, then installs the
-    /// keyboard hook, whose ring wakes `port`, unless `keyboard` is
+    /// keyboard hook, which posts to Core's port, unless `keyboard` is
     /// unhooked: speech first, so that the hook's first cut has a port.
     /// It holds `menu`, the GUI's handle, and the hook's view's publisher,
     /// made here on Core's thread, which it cannot leave. `before` writes
@@ -226,7 +219,7 @@ impl Attached {
     ///
     /// # Errors
     ///
-    /// The error of a port that could not be made, of speech that could
+    /// The error of speech that could
     /// not start or of a hook that could not be installed.
     pub fn start(
         ((keys, keyboard, stamp), speech, menu): (
@@ -234,18 +227,16 @@ impl Attached {
             SpeechStart,
             MenuHandle,
         ),
-        port: &mut RootPort<ToCore>,
         (core, plane): (&CoreInbox, &PlaneInbox),
         before: &Carrier<carrier::Start>,
     ) -> std::io::Result<Self> {
         let speech = Speech::start(speech, (core, plane))?;
-        let (ring, taker) = port.ring(RING_KEYS)?;
         let (view, reader) = ForegroundView::new();
         let hook = match keyboard {
             Keyboard::Hooked => {
                 let (held, records) = crate::keys::start(
                     keys,
-                    (ring, speech.posts()),
+                    (core.outside().inbox().clone(), speech.posts()),
                     (reader, stamp),
                     core.recorder(),
                 )?;
@@ -261,13 +252,12 @@ impl Attached {
         };
         // Taken at Core's first wait, after its first `Time`: with no hook,
         // the keyboard is as ready as it will be.
-        core.send(Item::Hooked, before).map_err(|unposted| {
+        core.try_send(Item::Hooked, before).map_err(|unposted| {
             std::io::Error::other(format!(
                 "Core could not be told its hook is installed: {unposted:?}"
             ))
         })?;
         Ok(Self {
-            keys: taker,
             hook,
             view,
             speech,
@@ -285,19 +275,6 @@ impl Devices for Attached {
 
     fn host(&mut self, item: HostItem) {
         self.speech.host(item);
-    }
-
-    fn keys(&mut self, completion: &Completion) -> Option<Vec<Stamped<FromHook>>> {
-        if !self.keys.woke(completion) {
-            return None;
-        }
-        // The ring is taken before the hook's records are written: the hook
-        // pushes a key's record before it posts anything of the key, so
-        // every post taken here has its record in by now, and its `key`
-        // line comes before the post's `take`.
-        let taken = self.keys.take();
-        self.hook.drain();
-        Some(taken)
     }
 
     fn drain_keys(&mut self) {
@@ -383,10 +360,7 @@ impl Detached {
     /// # Errors
     ///
     /// None: the shape's.
-    pub fn attach(
-        _: &mut RootPort<ToCore>,
-        (core, _): (&CoreInbox, &PlaneInbox),
-    ) -> std::io::Result<Self> {
+    pub fn attach((core, _): (&CoreInbox, &PlaneInbox)) -> std::io::Result<Self> {
         // The loop is dropped unrun, so the handle's posts are refused.
         let (menu, _gone) = verbatim_gui::menu();
         Ok(Self {
@@ -409,10 +383,6 @@ impl Devices for Detached {
     }
 
     fn host(&mut self, _: HostItem) {}
-
-    fn keys(&mut self, _: &Completion) -> Option<Vec<Stamped<FromHook>>> {
-        None
-    }
 
     fn drain_keys(&mut self) {}
 

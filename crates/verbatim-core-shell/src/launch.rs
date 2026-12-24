@@ -296,8 +296,7 @@ impl Reply {
     /// Answers with the child's resources.
     fn launched(mut self, resources: Resources) {
         if let Some((inbox, ticket)) = self.answer.take() {
-            // Core's thread has gone only as the process ends.
-            let _ = inbox.send(Item::Launched(ticket, resources));
+            inbox.send(Item::Launched(ticket, resources));
         }
     }
 }
@@ -305,7 +304,7 @@ impl Reply {
 impl Drop for Reply {
     fn drop(&mut self) {
         if let Some((inbox, ticket)) = self.answer.take() {
-            let _ = inbox.send(Item::LaunchFailed(ticket));
+            inbox.send(Item::LaunchFailed(ticket));
         }
     }
 }

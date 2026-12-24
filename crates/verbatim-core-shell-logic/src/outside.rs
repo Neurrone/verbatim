@@ -323,7 +323,7 @@ pub enum Told {
     StopAsked(Stop),
     /// Exit was chosen in Verbatim's menu.
     ExitChosen,
-    /// Windows refused the wake of a key the hook put in Core's ring.
+    /// Windows refused the post of a key of the hook's to Core, which went later.
     WakeRefused {
         /// Windows' error code, when it gave one.
         os_error: Option<i32>,

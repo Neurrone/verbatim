@@ -30,12 +30,28 @@
 fn main() {
     use std::time::{Duration, Instant};
 
+    use verbatim_input::FromHook;
     use verbatim_input::state::DecisionConfig;
     use verbatim_input::{KeyboardLayout, Tables};
-    use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts};
+    use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, RecordsHalfFull};
     use verbatim_model::GestureId;
-    use verbatim_process::link::{RootPort, Woke};
-    use verbatim_process::port_queue::port_queue;
+    use verbatim_process::port_queue::{Received, port_queue};
+    use verbatim_recording::recorder::Stamped;
+
+    /// A key, where the hook told one.
+    struct Took(Option<Stamped<FromHook>>);
+
+    impl From<Stamped<FromHook>> for Took {
+        fn from(told: Stamped<FromHook>) -> Self {
+            Self(Some(told))
+        }
+    }
+
+    impl From<RecordsHalfFull> for Took {
+        fn from(RecordsHalfFull: RecordsHalfFull) -> Self {
+            Self(None)
+        }
+    }
 
     let tables = Tables::for_layout(
         KeyboardLayout::Desktop,
@@ -43,16 +59,14 @@ fn main() {
     );
     // The keys are printed on this thread, not the hook's, which must
     // never block; the speech effects go to a port nothing reads.
-    let mut port = RootPort::<()>::new().expect("Core's port");
-    let (ring, mut taker) = port.ring(1024).expect("Core's ring");
+    let (core, mut taken) = port_queue::<Took>().expect("Core's port");
     let (speech, _speech_taken) =
-        port_queue::<verbatim_recording::recorder::Stamped<verbatim_speech::reducer::ToSpeech>>()
-            .expect("speech's port");
+        port_queue::<Stamped<verbatim_speech::reducer::ToSpeech>>().expect("speech's port");
     let _hook = InputHook::start(
         DecisionConfig::default(),
         tables.gesture_map(),
         (
-            KeyPorts::to_core(ring, speech),
+            KeyPorts::to_core(core, speech),
             // No view is published, so no key is held.
             ForegroundView::new().1,
             // No Core's thread stamps it, so it always reads waiting.
@@ -66,14 +80,10 @@ fn main() {
     println!("Keyboard hook installed. Try caps lock + V. Exiting in 8 seconds.");
     let deadline = Instant::now() + Duration::from_secs(8);
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-        match port.wait(Some(left)).expect("the port's wait") {
-            Woke::Io(completion) if taker.woke(&completion) => {
-                for item in taker.take() {
-                    println!("{:?}", item.item());
-                }
-            }
-            Woke::Io(_) | Woke::Inbox(_) => {}
-            Woke::Due => break,
+        match taken.recv_timeout(left) {
+            Received::Item(Took(Some(told))) => println!("{:?}", told.item()),
+            Received::Item(Took(None)) | Received::Io(_) => {}
+            Received::TimedOut | Received::Closed => break,
         }
     }
     println!("Done; unhooking.");

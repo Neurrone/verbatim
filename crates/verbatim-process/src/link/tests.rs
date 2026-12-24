@@ -8,9 +8,9 @@ use serde::Deserialize;
 use verbatim_protocol::peer::RequestNumber;
 
 use super::read_set::Pipe;
-use super::read_set::handed;
 use super::*;
-use crate::overlapped::{End, Flow, pipe};
+use crate::overlapped::{End, Flow, Wakes as _, pipe};
+use crate::port_queue::{self, Unposted};
 use crate::transport::{BlockingReader, BlockingWriter, read_frame};
 use std::os::windows::io::OwnedHandle;
 use std::sync::mpsc;
@@ -111,7 +111,7 @@ fn finish(port: &mut RootPort<()>, writer: &mut PipeWriter) -> io::Result<()> {
     while matches!(writer.state(), WriterState::InFlight | WriterState::Closing) {
         match port.wait(Some(BOUND)).expect("waited") {
             Woke::Io(completion) => writer.complete(&completion)?,
-            other @ (Woke::Inbox(_) | Woke::Due) => {
+            other @ (Woke::Item(()) | Woke::Due) => {
                 panic!("only the writer's completions come: {other:?}")
             }
         }
@@ -245,42 +245,51 @@ fn an_idle_writer_closes_at_once_and_its_reader_sees_the_end() {
     );
 }
 
-#[test]
-fn inbox_items_come_in_the_order_sent_across_senders() {
-    let mut port = RootPort::<&'static str>::new().expect("a port");
-    let inbox = port.inbox();
-    inbox.send("first").expect("sent");
-    let other = inbox.clone();
-    thread::spawn(move || other.send("second").expect("sent"))
-        .join()
-        .expect("the sender ends");
-    inbox.send("third").expect("sent");
-    let mut taken = Vec::new();
-    while taken.len() < 3 {
-        match port.wait(Some(BOUND)).expect("waited") {
-            Woke::Inbox(items) => taken.extend(items),
+/// The next `count` items `port` gives, failing at anything else.
+fn items<T: Send + std::fmt::Debug>(port: &mut RootPort<T>, count: usize) -> Vec<T> {
+    (0..count)
+        .map(|taken| match port.wait(Some(BOUND)).expect("waited") {
+            Woke::Item(item) => item,
             other @ (Woke::Io(_) | Woke::Due) => {
-                panic!("only the inbox wakes the port: {other:?}")
+                panic!("an item was lost: {other:?} after {taken}")
             }
-        }
-    }
-    assert_eq!(taken, ["first", "second", "third"]);
+        })
+        .collect()
 }
 
+/// What each thread posts before the port's thread waits is taken in the order
+/// posted, whichever thread posted it: an event read after a key was pressed
+/// is taken behind the key.
 #[test]
-fn a_wake_whose_drain_finds_nothing_is_not_returned() {
-    let mut port = RootPort::<u32>::new().expect("a port");
-    let inbox = port.inbox();
-    inbox.send(1).expect("sent");
-    inbox.send(2).expect("sent");
-    // Two wakes are queued; the first drain takes both items.
-    assert!(
-        matches!(port.wait(Some(BOUND)).expect("waited"), Woke::Inbox(items) if items == [1, 2])
+fn items_come_in_the_order_posted_whichever_thread_posts_them() {
+    let mut port = RootPort::<&'static str>::new().expect("a port");
+    for item in ["an event", "a key", "the key's event"] {
+        let inbox = port.inbox();
+        thread::spawn(move || inbox.send(item).expect("sent"))
+            .join()
+            .expect("the sender ends");
+    }
+    assert_eq!(
+        items(&mut port, 3),
+        ["an event", "a key", "the key's event"]
     );
-    assert!(matches!(
-        port.wait(Some(Duration::ZERO)).expect("waited"),
-        Woke::Due
-    ));
+}
+
+/// What was taken off the port with an item before is given to a sleep's wait
+/// with no timer set for it.
+#[test]
+fn a_sleep_with_an_item_already_taken_sets_no_timer() {
+    const SLEEP: Duration = Duration::from_millis(1);
+    let mut port = RootPort::<u32>::new().expect("a port");
+    let sleep = port.sleep_timer().expect("a timer");
+    port.inbox().send(1).expect("sent");
+    port.inbox().send(2).expect("sent");
+    assert_eq!(items(&mut port, 1), [1]);
+    let slept = port.wait_for_sleep(&sleep, SLEEP).expect("waited");
+    assert!(matches!(slept, Slept::Woke(Woke::Item(2))), "{slept:?}");
+    let due = port.wait(Some(SLEEP * 20)).expect("waited");
+    assert!(matches!(due, Woke::Due), "{due:?}");
+    assert_eq!(sleep.went_off(), 0);
 }
 
 /// A sleep's wait ends when its high-resolution timer goes off, with no
@@ -308,14 +317,23 @@ fn a_sleep_is_ended_by_its_timer() {
 fn a_late_sleep_wake_is_passed_over() {
     let mut port = RootPort::<u32>::new().expect("a port");
     let sleep = port.sleep_timer().expect("a timer");
-    // The wake a sleep left early still posts.
-    port.port().post(sleep.key()).expect("posted");
+    port.inbox().send(6).expect("sent");
+    let slept = port
+        .wait_for_sleep(&sleep, Duration::from_millis(1))
+        .expect("waited");
+    assert!(matches!(slept, Slept::Woke(Woke::Item(6))), "{slept:?}");
+    // The sleep was left early, and its wake still comes.
+    let until = Instant::now() + BOUND;
+    while sleep.went_off() == 0 {
+        assert!(Instant::now() < until, "the timer never went off");
+        thread::yield_now();
+    }
     port.inbox().send(7).expect("sent");
-    assert!(matches!(port.wait(Some(BOUND)).expect("waited"), Woke::Inbox(items) if items == [7]));
+    assert_eq!(items(&mut port, 1), [7]);
 }
 
 #[test]
-fn no_item_is_lost_when_sends_race_the_drains() {
+fn no_item_is_lost_when_sends_race_the_waits() {
     const ITEMS: u32 = 20_000;
     let mut port = RootPort::<u32>::new().expect("a port");
     let inbox = port.inbox();
@@ -324,15 +342,7 @@ fn no_item_is_lost_when_sends_race_the_drains() {
             inbox.send(item).expect("sent");
         }
     });
-    let mut taken = Vec::new();
-    while taken.len() < ITEMS as usize {
-        match port.wait(Some(BOUND)).expect("waited") {
-            Woke::Inbox(items) => taken.extend(items),
-            other @ (Woke::Io(_) | Woke::Due) => {
-                panic!("an item was lost: {other:?} after {}", taken.len())
-            }
-        }
-    }
+    let taken = items(&mut port, ITEMS as usize);
     sender.join().expect("the sender ends");
     assert!(taken.into_iter().eq(0..ITEMS), "every item, in order");
 }
@@ -343,87 +353,6 @@ fn an_inbox_whose_port_has_gone_gives_the_item_back() {
     let inbox = port.inbox();
     drop(port);
     assert!(matches!(inbox.send(4), Err(Unposted::Gone(4))));
-}
-
-/// Waits on `port` until `ring` has given `count` items, failing at any
-/// other wake.
-fn drain_ring(port: &mut RootPort<()>, ring: &mut RingTaker<u32>, count: usize) -> Vec<u32> {
-    let mut taken = Vec::new();
-    while taken.len() < count {
-        match port.wait(Some(BOUND)).expect("waited") {
-            Woke::Io(completion) if ring.woke(&completion) => taken.extend(ring.take()),
-            other @ (Woke::Io(_) | Woke::Inbox(_) | Woke::Due) => {
-                panic!("an item was lost: {other:?} after {}", taken.len())
-            }
-        }
-    }
-    taken
-}
-
-#[test]
-fn no_ring_item_is_lost_when_sends_race_the_drains() {
-    const ITEMS: u32 = 20_000;
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (mut poster, mut ring) = port.ring::<u32>(ITEMS as usize).expect("a ring");
-    let sender = thread::spawn(move || {
-        for item in 0..ITEMS {
-            assert!(matches!(
-                poster.send(item, |item| item),
-                Ok(RingSent::Woken)
-            ));
-        }
-    });
-    let taken = drain_ring(&mut port, &mut ring, ITEMS as usize);
-    sender.join().expect("the sender ends");
-    assert!(taken.into_iter().eq(0..ITEMS), "every item, in order");
-}
-
-#[test]
-fn a_full_ring_gives_the_item_back_and_takes_it_once_drained() {
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (mut poster, mut ring) = port.ring::<u32>(2).expect("a ring");
-    assert!(matches!(poster.send(1, |item| item), Ok(RingSent::Woken)));
-    assert!(matches!(poster.send(2, |item| item), Ok(RingSent::Woken)));
-    assert!(matches!(
-        poster.send(3, |item| item),
-        Err(RingRefused::Full(3))
-    ));
-    assert_eq!(drain_ring(&mut port, &mut ring, 2), [1, 2]);
-    assert!(matches!(poster.send(3, |item| item), Ok(RingSent::Woken)));
-    assert_eq!(drain_ring(&mut port, &mut ring, 1), [3]);
-}
-
-#[test]
-fn a_ring_whose_taker_has_gone_gives_the_item_back() {
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (mut poster, ring) = port.ring::<u32>(4).expect("a ring");
-    drop(ring);
-    assert!(matches!(
-        poster.send(4, |item| item),
-        Err(RingRefused::Gone(4))
-    ));
-}
-
-#[test]
-fn each_ring_takes_only_its_own_wakes() {
-    let mut port = RootPort::<()>::new().expect("a port");
-    let (mut first, mut first_ring) = port.ring::<u32>(4).expect("a ring");
-    let (mut second, mut second_ring) = port.ring::<u32>(4).expect("a ring");
-    assert!(matches!(second.send(2, |item| item), Ok(RingSent::Woken)));
-    assert!(matches!(first.send(1, |item| item), Ok(RingSent::Woken)));
-    let mut taken = Vec::new();
-    for _ in 0..2 {
-        let Woke::Io(completion) = port.wait(Some(BOUND)).expect("waited") else {
-            panic!("only the rings wake the port");
-        };
-        assert_ne!(first_ring.woke(&completion), second_ring.woke(&completion));
-        if first_ring.woke(&completion) {
-            taken.push(("first", first_ring.take()));
-        } else {
-            taken.push(("second", second_ring.take()));
-        }
-    }
-    assert_eq!(taken, [("second", vec![2]), ("first", vec![1])]);
 }
 
 #[test]
@@ -482,7 +411,10 @@ struct CoreEnd<M> {
     core: RootPort<Read<M>>,
 }
 
-impl<M: std::fmt::Debug + PartialEq + verbatim_recording::recorder::HandOff> CoreEnd<M> {
+impl<M> CoreEnd<M>
+where
+    M: std::fmt::Debug + PartialEq + Send + 'static + verbatim_recording::recorder::HandOff,
+{
     fn new() -> Self {
         Self::recorded(Box::leak(Box::new(Recorder::off())))
     }
@@ -505,11 +437,7 @@ impl<M: std::fmt::Debug + PartialEq + verbatim_recording::recorder::HandOff> Cor
     /// One turn of the I/O thread.
     fn turn(&mut self) {
         match self.io.wait(Some(BOUND)).expect("waited") {
-            Woke::Inbox(items) => {
-                for item in items {
-                    self.set.control(&mut self.io, item).expect("Core is there");
-                }
-            }
+            Woke::Item(item) => self.set.control(&mut self.io, item).expect("Core is there"),
             Woke::Io(completion) => self.set.io(&self.io, &completion).expect("Core is there"),
             Woke::Due => panic!("the I/O thread was owed a wake"),
         }
@@ -517,11 +445,14 @@ impl<M: std::fmt::Debug + PartialEq + verbatim_recording::recorder::HandOff> Cor
 
     /// What Core's inbox holds now.
     fn arrived(&mut self) -> Vec<Read<M>> {
-        match self.core.wait(Some(Duration::ZERO)).expect("waited") {
-            Woke::Inbox(items) => items,
-            Woke::Due => Vec::new(),
-            Woke::Io(completion) => panic!("Core's port has no files: {completion:?}"),
-        }
+        std::iter::from_fn(
+            || match self.core.wait(Some(Duration::ZERO)).expect("waited") {
+                Woke::Item(item) => Some(item),
+                Woke::Due => None,
+                Woke::Io(completion) => panic!("Core's port has no files: {completion:?}"),
+            },
+        )
+        .collect()
     }
 
     /// Turns the I/O thread until `generation`'s end has reached Core,
@@ -751,13 +682,41 @@ fn close_cancels_the_read_in_flight_and_the_set_no_longer_holds_the_pipe() {
     assert_eq!(end.arrived(), []);
 }
 
-/// Only a port its thread has dropped is Core gone: a refused wake leaves
-/// the item for Core's next wake, and the reading goes on.
+/// Core would wait for good for a pipe's end that its port refused: the I/O
+/// thread does not go on without it, and its panic ends Core.
 #[test]
-fn only_a_dropped_port_is_core_gone() {
-    assert!(handed::<u8>(Ok(())).is_ok());
-    assert!(handed::<u8>(Err(Unposted::Wake(io::Error::other("refused")))).is_ok());
-    assert!(matches!(handed(Err(Unposted::Gone(1u8))), Err(CoreGone)));
+fn a_pipes_end_cores_port_refuses_ends_the_reading_thread() {
+    let mut end = CoreEnd::<Note>::new();
+    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
+    end.control(ReadControl::Open(generation(1), ours, decode, None));
+    drop(theirs);
+    let refused = port_queue::refused::<Read<Note>>(1);
+    let Woke::Io(completion) = end.io.wait(Some(BOUND)).expect("waited") else {
+        panic!("the pipe's first wake or end");
+    };
+    // The set's own answer, so that only its panic is one.
+    let turned = std::panic::AssertUnwindSafe(|| end.set.io(&end.io, &completion));
+    let unwound = std::panic::catch_unwind(turned);
+    assert!(
+        unwound.is_err(),
+        "the thread went on past a gap: {unwound:?}"
+    );
+    assert_eq!(refused.fired(), 1);
+}
+
+/// Core's port dropped is Core gone, which ends the reading quietly.
+#[test]
+fn a_dropped_port_is_core_gone() {
+    let mut end = CoreEnd::<Note>::new();
+    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
+    end.control(ReadControl::Open(generation(1), ours, decode, None));
+    end.turn();
+    drop(theirs);
+    end.core = RootPort::new().expect("another port");
+    let Woke::Io(completion) = end.io.wait(Some(BOUND)).expect("waited") else {
+        panic!("the pipe's end");
+    };
+    assert!(matches!(end.set.io(&end.io, &completion), Err(CoreGone)));
 }
 
 /// A completion that comes while no write is in flight is refused, and the
@@ -766,10 +725,9 @@ fn only_a_dropped_port_is_core_gone() {
 fn a_completion_with_no_write_in_flight_is_refused_and_the_writer_goes_on() {
     let mut port = RootPort::<()>::new().expect("a port");
     let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
-    let mut writer = PipeWriter::new(port.associate(ours).expect("associated"));
-    port.port()
-        .post(writer.key().expect("a key"))
-        .expect("posted");
+    let file = port.associate(ours).expect("associated");
+    port.queue().wake(&file).expect("posted");
+    let mut writer = PipeWriter::new(file);
     let Woke::Io(completion) = port.wait(Some(BOUND)).expect("waited") else {
         panic!("the posted completion");
     };

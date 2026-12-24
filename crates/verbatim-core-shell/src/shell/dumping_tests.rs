@@ -185,7 +185,7 @@ fn a_dump_being_written_at_the_exit_is_waited_for() {
     assert!(folder.join(name).join(DUMP_FILE).is_file(), "{names:?}");
 }
 
-/// The hook's ring is drained for a dumped end, before its dump is sent,
+/// The hook's key records are drained for a dumped end, before its dump is sent,
 /// and not for an end that is not dumped.
 #[test]
 fn a_dumped_end_drains_the_hooks_ring() {

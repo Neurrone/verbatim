@@ -35,6 +35,23 @@ pub struct Port {
     handle: OwnedHandle,
 }
 
+/// What wakes the thread waiting on a file's port, for the file's reader to
+/// go on at a later turn.
+pub trait Wakes {
+    /// Posts a wake under `file`'s key, behind everything posted before it.
+    ///
+    /// # Errors
+    ///
+    /// The port refused it, or `file` is known not to be the port's.
+    fn wake(&self, file: &PortFile) -> io::Result<()>;
+}
+
+impl Wakes for Port {
+    fn wake(&self, file: &PortFile) -> io::Result<()> {
+        self.post(file.key())
+    }
+}
+
 impl Port {
     /// A new port, run by one thread at a time.
     ///
@@ -50,6 +67,20 @@ impl Port {
             // SAFETY: a valid handle just returned, owned by nothing else.
             handle: unsafe { OwnedHandle::from_raw_handle(handle.0) },
         })
+    }
+
+    /// A port whose every wait fails: an event's handle, which is no port.
+    #[cfg(test)]
+    pub(crate) fn unwaitable() -> Self {
+        // SAFETY: an unnamed, unsecured event; the handle returned is owned
+        // below.
+        let event =
+            unsafe { windows::Win32::System::Threading::CreateEventW(None, false, false, None) }
+                .expect("an event");
+        Self {
+            // SAFETY: a valid handle just returned, owned by nothing else.
+            handle: unsafe { OwnedHandle::from_raw_handle(event.0) },
+        }
     }
 
     pub(crate) fn raw(&self) -> HANDLE {

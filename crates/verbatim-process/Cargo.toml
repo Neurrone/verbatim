@@ -7,13 +7,15 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-# What a test of a port's owner reads of its sleep timer.
-test-support = []
+# What a test of a port's owner reads of its sleep timer, and the fault that
+# refuses its posts.
+test-support = ["dep:verbatim-faults"]
 
 [dependencies]
 rtrb.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+verbatim-faults = { workspace = true, optional = true }
 verbatim-log.workspace = true
 tracing.workspace = true
 tracing-appender.workspace = true
@@ -28,6 +30,7 @@ windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
+verbatim-faults.workspace = true
 verbatim-recording = { workspace = true, features = ["test-support"] }
 verbatim-test-temp.workspace = true
 

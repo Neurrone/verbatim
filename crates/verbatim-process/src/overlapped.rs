@@ -44,7 +44,7 @@ use windows::Win32::System::Pipes::ConnectNamedPipe;
 
 pub use new_pipe::{End, Flow, pipe};
 pub(crate) use port::wait_milliseconds;
-pub use port::{Completion, Completions, EventFile, OverlappedFile, Port, PortFile};
+pub use port::{Completion, Completions, EventFile, OverlappedFile, Port, PortFile, Wakes};
 
 /// How an operation a [`PipeIo`] started went: the slot back, or the
 /// operation in flight, which holds the slot's memory until it ends.

@@ -6,10 +6,11 @@ use std::time::Duration;
 use std::{io, mem};
 
 use verbatim_log::{self as log, Category};
-use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unsent, Woke, WriterState};
+use verbatim_process::link::{PipeWriter, RootPort, Unsent, Woke, WriterState};
 use verbatim_process::overlapped::{
     Completion, Connects, InFlight, PipeIo, PortFile, Reads, Started,
 };
+use verbatim_process::port_queue::Poster;
 
 use super::faults::{BuildKind, FAULTS_REFUSED, Injecting, Keyboard, NO_HOOK, injecting};
 use super::pipe::{SecurityDescriptor, pipe_handle};
@@ -28,7 +29,7 @@ pub(super) struct Plane {
     pub(super) port: RootPort<ToPlane>,
     pub(super) name: String,
     pub(super) security: SecurityDescriptor,
-    pub(super) inbox: Inbox<ToPlane>,
+    pub(super) inbox: Poster<ToPlane>,
     pub(super) accepting: Accepting,
     /// Keyed by the port key of the connection's file, which is never
     /// given twice.
@@ -116,11 +117,7 @@ impl Plane {
         loop {
             match self.port.wait(None) {
                 Ok(Woke::Io(completion)) => self.completed(&completion),
-                Ok(Woke::Inbox(items)) => {
-                    for item in items {
-                        self.take(item);
-                    }
-                }
+                Ok(Woke::Item(item)) => self.take(item),
                 // No wait has a timeout, so none runs out; but the port
                 // says so, and nothing is to be done.
                 Ok(Woke::Due) => {}

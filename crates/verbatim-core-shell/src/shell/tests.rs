@@ -156,7 +156,7 @@ fn the_io_threads_or_the_planes_failure_fails_cores_wait() {
             .outside()
             .inbox()
             .send(failure(std::io::Error::other(message)))
-            .expect("Core's inbox takes it");
+            .expect("Core's port takes it");
         let error = crate::Waits::wait(&mut shell, None).expect_err("Core's wait fails");
         assert_eq!(error.to_string(), message);
     }
@@ -322,11 +322,7 @@ fn an_exit_of_a_run_not_watched_is_stepped_and_logged() {
         pid: Pid::of::<4>(),
         created: 1,
     };
-    shell
-        .inbox
-        .outside()
-        .send(super::Item::ProgramExited(run))
-        .expect("the shell's inbox");
+    shell.inbox.outside().send(super::Item::ProgramExited(run));
     let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
     let woken = crate::Waits::wait(&mut shell, Some(verbatim_core_rewrite::Wake::Timer(bound)))
         .expect("Core's wait");
@@ -546,13 +542,14 @@ fn a_writes_completion_ends_no_wait() {
     read.join().expect("the reader").expect("the frame");
 }
 
-/// Two things in the inbox at once, a pipe's end and then an item, are
-/// taken in the order they came, and so are their `take` lines, by which
-/// the replay takes them.
+/// What waits on Core's port as it wakes, a pipe's end, a key and then an item,
+/// is taken in the order it came, one turn each, and so are the `take` lines,
+/// by which the replay takes them: what a key caused is stepped behind it.
 #[test]
-fn what_the_inbox_holds_is_taken_in_the_order_its_lines_say() {
+fn what_waits_on_cores_port_is_taken_in_the_order_it_came() {
     use verbatim_live::core_shell::door::link::Arrived;
     use verbatim_recording::line::{Kind, Take};
+    use verbatim_recording::recorder::carrier::HookStamp;
     let memory = verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
         pid: std::num::NonZeroU32::MIN,
         generation: std::num::NonZeroU32::MIN,
@@ -567,32 +564,36 @@ fn what_the_inbox_holds_is_taken_in_the_order_its_lines_say() {
     let inbox = shell.inbox.outside().inbox().clone();
     for item in [
         ToCore::from(ended),
+        ToCore::Hooked(HookStamp.stamp(7, 0, verbatim_input::FromHook::Handled(1))),
         ToCore::Item(memory.recorder.send(Route::CoreInbox, super::Item::Hooked)),
     ] {
         inbox.send(item).expect("Core's inbox takes it");
     }
     let mut inputs = Vec::new();
-    while inputs.len() < 2 {
+    while inputs.len() < 3 {
         let woken = crate::Waits::wait(&mut shell, None).expect("Core's wait");
-        inputs.extend(inputs_of(&mut shell, memory.recorder, woken));
+        let taken = inputs_of(&mut shell, memory.recorder, woken);
+        assert_eq!(taken.len(), 1, "one turn each: {taken:?}");
+        inputs.extend(taken);
     }
     assert!(
-        matches!(inputs.as_slice(), [Input::PipeEnded(_), Input::Hooked]),
+        matches!(
+            inputs.as_slice(),
+            [Input::PipeEnded(_), Input::HarnessKey(_), Input::Hooked]
+        ),
         "{inputs:?}"
     );
     let lines = memory.log().expect("the log loads").lines;
     let takes: Vec<_> = lines
         .iter()
         .filter_map(|line| {
-            if let Kind::Take(Take::Line(sent)) = &line.line.kind {
-                Some(*sent)
-            } else {
-                None
-            }
+            let Kind::Take(take) = &line.line.kind else {
+                return None;
+            };
+            Some(matches!(take, Take::Key { .. }))
         })
         .collect();
-    assert_eq!(takes.len(), 2);
-    assert!(takes.is_sorted(), "{takes:?}");
+    assert_eq!(takes, [false, true, false], "the key's take is second");
 }
 
 /// A message for a child whose pipe is broken has its `send` line, at the
@@ -737,11 +738,7 @@ fn an_exit_held_before_the_quit_is_kept() {
         super::Item::Exited(super::Exit(GENERATION)),
         super::Item::Quit,
     ] {
-        shell
-            .inbox
-            .outside()
-            .send(item)
-            .expect("Core's inbox takes it");
+        shell.inbox.outside().send(item);
     }
     // The first is the last turn's; the rest are held.
     let woken = crate::Waits::wait(&mut shell, None).expect("Core's wait");
@@ -819,8 +816,7 @@ fn exited<W: Windows<Miss = std::convert::Infallible>, D: super::Devices>(
         )
     });
     let exit = super::Item::Exited(super::Exit(GENERATION));
-    let sent = shell.inbox.outside().send(exit);
-    sent.expect("Core's inbox takes it");
+    shell.inbox.outside().send(exit);
     [commands, messages]
 }
 

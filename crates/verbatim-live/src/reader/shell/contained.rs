@@ -108,6 +108,8 @@ enum Case {
     /// As `Plain`, but the main thread panics in the reader's clean end,
     /// outside its catch, once Core has closed its end.
     End,
+    /// The main thread's port refuses the first item another thread posts it.
+    RefusedPost,
 }
 
 impl Case {
@@ -123,6 +125,7 @@ impl Case {
             Self::UnstartedEnd => "unstarted-end",
             Self::EndedSilently => "ended-silently",
             Self::End => "end",
+            Self::RefusedPost => "refused-post",
         }
     }
 
@@ -138,6 +141,7 @@ impl Case {
             Self::UnstartedEnd,
             Self::EndedSilently,
             Self::End,
+            Self::RefusedPost,
         ]
         .into_iter()
         .find(|case| case.name() == name)
@@ -150,9 +154,11 @@ impl Case {
             Self::Job => vec![plain_read(2), ping(3)],
             Self::Read => vec![plain_read(2)],
             // Core asks nothing and keeps its end open.
-            Self::Registration | Self::UnstartedJob | Self::UnstartedEnd | Self::EndedSilently => {
-                Vec::new()
-            }
+            Self::Registration
+            | Self::UnstartedJob
+            | Self::UnstartedEnd
+            | Self::EndedSilently
+            | Self::RefusedPost => Vec::new(),
             Self::MainThread => vec![ping(2), ping(3)],
             Self::Plain | Self::Callback | Self::End => vec![ping(2)],
         }
@@ -463,6 +469,9 @@ fn child(case: Case, folder: &Path) -> ! {
             |place: &u32| *place == 2,
             1,
         )),
+        Case::RefusedPost => Some(verbatim_process::port_queue::refused::<
+            super::Posting<verbatim_protocol::peer::FromListener>,
+        >(1)),
         Case::End => Some(verbatim_faults::arm(
             verbatim_faults::Fault::ReaderEndPanics,
             |(): &()| true,
@@ -490,7 +499,8 @@ fn child(case: Case, folder: &Path) -> ! {
         | Case::MainThread
         | Case::UnstartedJob
         | Case::UnstartedEnd
-        | Case::EndedSilently => {
+        | Case::EndedSilently
+        | Case::RefusedPost => {
             // The process ends without dropping it, as the reader ends.
             std::mem::forget(armed);
             Pacing {
@@ -900,6 +910,22 @@ fn a_contained_registration_panic_replays_past_it() {
     went_past(&ran, Some("CacheRequest"));
     assert!(ran.replayed.ended);
     assert_eq!(ran.code, Some(ReaderEnd::Panicked.code()));
+}
+
+/// An item the main thread's port refuses ends the reader at once, whichever
+/// thread posted it, rather than leave its main thread waiting for what is lost.
+#[test]
+fn a_post_the_main_threads_port_refuses_ends_the_reader() {
+    let recorded = record(
+        Case::RefusedPost,
+        "reader::shell::contained::a_post_the_main_threads_port_refuses_ends_the_reader",
+    );
+    assert_eq!(
+        recorded.code,
+        Some(ReaderEnd::Panicked.code()),
+        "{}",
+        recorded.stderr
+    );
 }
 
 /// The main thread's panic reading Core's second message ends the reader in

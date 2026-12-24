@@ -106,7 +106,7 @@ impl ChildIo {
                 if completion.key != COMMANDS_KEY || stopped {
                     continue;
                 }
-                let reading = commands.take(&completion, port, |body| {
+                let reading = commands.take(&completion, &**port, |body| {
                     if !stopped && command(body)? == Serving::Stop {
                         stopped = true;
                     }

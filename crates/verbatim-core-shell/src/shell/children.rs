@@ -3,7 +3,7 @@
 
 use std::convert::Infallible;
 use std::os::windows::io::OwnedHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use verbatim_control::plane::Finished;
 use verbatim_core_shell_logic::effects;
@@ -224,16 +224,16 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// taken and dropped; a reader still running at the deadline is left to its
     /// guardian, as before (ADR 0010, "The guardian").
     pub(super) fn await_exits(&mut self, deadline: Instant, after: &AfterTurns) {
-        // What the inbox gave before the quit's turn is held here.
-        let held = self.port.take_waiting();
-        self.drop_items(held, after);
-        while self.table.awaiting() {
+        loop {
+            let awaiting = self.table.awaiting();
             #[expect(
                 clippy::disallowed_methods,
                 reason = "what is left of the exit's bound, after Core's last step"
             )]
             let left = deadline.saturating_duration_since(Instant::now());
-            let woke = match self.port.port().wait(Some(left)) {
+            // With no exit left to come, only what waits on the port is taken.
+            let within = if awaiting { left } else { Duration::ZERO };
+            let woke = match self.port.port().wait(Some(within)) {
                 Ok(woke) => woke,
                 Err(error) => {
                     log::warning!(
@@ -243,38 +243,43 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                     return;
                 }
             };
-            if let Woke::Inbox(items) = woke {
-                self.drop_items(items, after);
-            }
-            // Judged after the look, which finds an exit that came before the
-            // deadline though Core looks after it.
-            if left.is_zero() && self.table.awaiting() {
-                log::warning!(
-                    Category::Processes,
-                    bound = ?EXIT_LIMIT, "a reader had not exited by Core's exit bound"
-                );
-                return;
+            match woke {
+                Woke::Item(item) => self.drop_item(item, after),
+                Woke::Due if !awaiting => return,
+                // An exit that came before the deadline is found first, though
+                // Core looks after it.
+                Woke::Due if left.is_zero() => {
+                    log::warning!(
+                        Category::Processes,
+                        bound = ?EXIT_LIMIT, "a reader had not exited by Core's exit bound"
+                    );
+                    return;
+                }
+                Woke::Due | Woke::Io(_) => {}
             }
         }
     }
 
-    /// Takes by `after` and drops `items`, but records each reader's exit
-    /// among them.
-    fn drop_items(&mut self, items: impl IntoIterator<Item = ToCore>, after: &AfterTurns) {
-        for item in items {
-            let item = match item {
-                ToCore::Item(item) => item,
-                // The exit's words may still need a host.
-                ToCore::Host(item) => {
-                    self.devices.host(item);
-                    continue;
-                }
-                ToCore::Arrived(_) | ToCore::IoFailed(_) | ToCore::PlaneFailed(_) => continue,
-            };
-            // Taken, so that the recording shows what Core's inbox gave
-            // it after its last step.
-            let Ok(()) = items::at_exit(self, after.take(item));
-        }
+    /// Takes by `after` and drops `item`, but records a reader's exit.
+    fn drop_item(&mut self, item: ToCore, after: &AfterTurns) {
+        let item = match item {
+            ToCore::Item(item) => item,
+            // The exit's words may still need a host.
+            ToCore::Host(item) => {
+                self.devices.host(item);
+                return;
+            }
+            // A key behind the quit is lost (ADR 0010, "Limits"): its `key` line,
+            // written as the hook stopped, has no `take`.
+            ToCore::Hooked(_)
+            | ToCore::KeyRecords
+            | ToCore::Arrived(_)
+            | ToCore::IoFailed(_)
+            | ToCore::PlaneFailed(_) => return,
+        };
+        // Taken, so that the recording shows what Core's inbox gave
+        // it after its last step.
+        let Ok(()) = items::at_exit(self, after.take(item));
     }
 
     /// Writes a message to a child, its frame's body `body`, its line written
@@ -326,7 +331,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             let exit = Exit(generation);
             let waited = child.process.try_clone().and_then(|process| {
                 let told = move || {
-                    let _ = inbox.send(Item::Exited(exit));
+                    inbox.send(Item::Exited(exit));
                 };
                 start(Exiting::from(process), Box::new(told))
             });
@@ -348,18 +353,17 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         });
         match closed {
             Closed::Waiting => {}
-            // Refused only as the process ends.
-            Closed::Ended => drop(self.inbox.send(Item::Unwaited(generation), by)),
+            Closed::Ended => self.inbox.send(Item::Unwaited(generation), by),
             // Its `Open` was made as its entry was, and is taken here.
             Closed::NotOpen => return Err(NotOpen),
         }
         // Dumped here, since its entry may have left the table, and after its
-        // end is posted: the dump drains the hook's ring, and the post before
-        // the ring's `key` lines tells the replay that this turn wrote them.
+        // end is posted: the dump drains the hook's key records, and the post
+        // before their `key` lines tells the replay that this turn wrote them.
         if let Some(ended) = unwaited {
             self.dump_at(generation, ExitRead::Code(ENDED_BY_CORE), ended);
         }
-        if self.io.send(ReadControl::Close(generation)).is_err() {
+        if self.io.post(ReadControl::Close(generation)).is_err() {
             log::defect!(Category::Processes, ?generation, "the I/O thread has gone");
         }
         Ok(())
@@ -416,13 +420,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         self.table.insert(generation, writer, child);
         if !joined {
             drop::<OwnedHandle>(messages);
-            // Refused only as the process ends.
-            drop(self.inbox.send(Item::Unjoined(generation), by));
+            self.inbox.send(Item::Unjoined(generation), by);
             return (pid, recording);
         }
         if self
             .io
-            .send(ReadControl::Open(
+            .post(ReadControl::Open(
                 generation,
                 messages,
                 decode_of(kind),
@@ -449,8 +452,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             RunState::Runs(process) => Exiting::from(process),
             RunState::Ended => {
                 self.programs.insert(run, ProgramWatch::Told);
-                // Refused only as the process ends.
-                drop(self.inbox.send(Item::ProgramExited(run), by));
+                self.inbox.send(Item::ProgramExited(run), by);
                 return;
             }
             RunState::Refused => {
@@ -473,7 +475,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         };
         let inbox = self.inbox.outside();
         match ExitWait::start(exiting, move || {
-            let _ = inbox.send(Item::ProgramExited(run));
+            inbox.send(Item::ProgramExited(run));
         }) {
             Ok(wait) => {
                 self.programs.insert(run, ProgramWatch::Waiting(wait));

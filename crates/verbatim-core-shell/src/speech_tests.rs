@@ -1,7 +1,6 @@
 //! Speech as Core's thread holds it, with speech's own thread, the mixer, the
 //! control plane and, where a test asks for one, eSpeak NG's real host.
 
-use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -66,7 +65,6 @@ struct Rig {
     speech: Speech,
     port: RootPort<ToCore>,
     /// What came by the last wait and is not taken yet.
-    come: VecDeque<ToCore>,
     pipe: String,
     _plane: ControlPlane,
 }
@@ -100,7 +98,6 @@ impl Rig {
         Self {
             speech,
             port,
-            come: VecDeque::new(),
             pipe,
             _plane: plane,
         }
@@ -112,7 +109,11 @@ impl Rig {
             match self.next() {
                 ToCore::Host(item) => self.speech.host(item),
                 ToCore::Item(item) => return TestLines::take(unrecorded(), item),
-                other @ (ToCore::Arrived(_) | ToCore::IoFailed(_) | ToCore::PlaneFailed(_)) => {
+                other @ (ToCore::Arrived(_)
+                | ToCore::Hooked(_)
+                | ToCore::KeyRecords
+                | ToCore::IoFailed(_)
+                | ToCore::PlaneFailed(_)) => {
                     panic!("no item: {other:?}")
                 }
             }
@@ -121,14 +122,9 @@ impl Rig {
 
     /// What came to Core's inbox next.
     fn next(&mut self) -> ToCore {
-        loop {
-            if let Some(next) = self.come.pop_front() {
-                return next;
-            }
-            match self.port.wait(Some(BOUND)).expect("a wait") {
-                Woke::Inbox(items) => self.come.extend(items),
-                other @ (Woke::Io(_) | Woke::Due) => panic!("nothing came: {other:?}"),
-            }
+        match self.port.wait(Some(BOUND)).expect("a wait") {
+            Woke::Item(item) => item,
+            other @ (Woke::Io(_) | Woke::Due) => panic!("nothing came: {other:?}"),
         }
     }
 
@@ -706,7 +702,11 @@ fn what_speech_tells_core_is_an_item_of_its_inbox() {
         items.push(match rig.next() {
             ToCore::Item(item) => format!("{:?}", item.item()),
             ToCore::Host(item) => format!("{item:?}"),
-            other @ (ToCore::Arrived(_) | ToCore::IoFailed(_) | ToCore::PlaneFailed(_)) => {
+            other @ (ToCore::Arrived(_)
+            | ToCore::Hooked(_)
+            | ToCore::KeyRecords
+            | ToCore::IoFailed(_)
+            | ToCore::PlaneFailed(_)) => {
                 panic!("{other:?}")
             }
         });

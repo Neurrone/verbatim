@@ -14,8 +14,8 @@ use crate::state::{Act, Decision, KeySource, Verdict};
 /// gives Core each key from its `take` with no hook state
 /// (`docs/design/trace.md`, "The hook has no part"). The key's own `key`
 /// line comes first: the hook pushes a key's record before it posts
-/// anything of the key, and Core's shell writes the records it finds after
-/// taking the hook's ring and before writing the ring's `take` lines.
+/// anything of the key, and Core's shell writes the records it finds as
+/// it takes the post, before it writes the post's `take` line.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FromHook {
@@ -24,9 +24,10 @@ pub enum FromHook {
     /// An end-to-end harness's numbered key stroke has been decided
     /// (`crate::harness`): everything it caused was told before this.
     Handled(u64),
-    /// Windows refused the wake of the item told before this, which only
-    /// a system out of memory does; the item came with a later wake. Core's
-    /// thread logs it as a defect, since the hook's thread may not log.
+    /// Windows refused the post of the item told before this, which only a
+    /// system out of memory does, and it went with a later key: told once for
+    /// each run of refusals. Core's thread logs it as a defect, since the
+    /// hook's thread may not log.
     WakeRefused {
         /// Windows' error code, when it gave one.
         os_error: Option<i32>,

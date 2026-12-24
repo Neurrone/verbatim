@@ -5,8 +5,10 @@ use verbatim_control::plane::Responder;
 use verbatim_core_rewrite::{ChildKind, LaunchTicket};
 use verbatim_core_shell_logic::child::{FromChild, child_log};
 use verbatim_core_shell_logic::inbox;
+use verbatim_input::FromHook;
+use verbatim_input_windows::RecordsHalfFull;
 use verbatim_live::core_shell::door::link::{
-    Arrived, Decode, Inbox, PipeWriter, Unposted, Unsent, decode, framed,
+    Arrived, Decode, PipeWriter, Poster, Unposted, Unsent, decode, framed,
 };
 use verbatim_log::{self as log, Category};
 use verbatim_model::Pid;
@@ -58,8 +60,7 @@ impl From<Exit> for PeerGeneration {
     }
 }
 
-/// What arrives in Core's inbox: an item to take, or the end of the shell
-/// I/O thread.
+/// What is posted to Core's port, taken in the order it reached it.
 #[derive(Debug)]
 pub enum ToCore {
     /// An item Core's thread takes in turn, stamped.
@@ -67,6 +68,12 @@ pub enum ToCore {
     /// What the I/O thread read: a frame, stamped by its `receive` line, or
     /// a pipe's end, an item.
     Arrived(Arrived<FromChild, Item>),
+    /// What the keyboard hook told, stamped by its key and its place among that
+    /// key's posts.
+    Hooked(Stamped<FromHook>),
+    /// The keyboard hook's key records are to be written, their ring half
+    /// full: no turn's.
+    KeyRecords,
     /// What is asked of a synthesizer host's process, or came of it. Core's
     /// reducer never sees it, so it takes no turn and has no line.
     Host(HostItem),
@@ -85,23 +92,30 @@ pub enum ToCore {
 /// holds an [`OutsideInbox`].
 #[derive(Clone, Debug)]
 pub struct CoreInbox {
-    inbox: Inbox<ToCore>,
+    inbox: Poster<ToCore>,
     recorder: &'static Recorder,
 }
 
 impl CoreInbox {
     /// Posts to `inbox`, writing through `recorder`.
     #[must_use]
-    pub fn new(inbox: Inbox<ToCore>, recorder: &'static Recorder) -> Self {
+    pub fn new(inbox: Poster<ToCore>, recorder: &'static Recorder) -> Self {
         Self { inbox, recorder }
     }
 
-    /// Sends `item`, written in a `send` line by `by` and stamped by it.
+    /// Sends `item`, written in a `send` line by `by` and stamped by it. One
+    /// the port refuses ends Core ([`Poster::post`]); one whose port has gone
+    /// is dropped, the process ending.
+    pub fn send(&self, item: Item, by: &impl Hands) {
+        drop(self.inbox.post(ToCore::Item(by.send(item))));
+    }
+
+    /// [`CoreInbox::send`], for a start that ends with the error of a refusal.
     ///
     /// # Errors
     ///
-    /// As [`Inbox::send`].
-    pub fn send(&self, item: Item, by: &impl Hands) -> Result<(), Unposted<ToCore>> {
+    /// As [`Poster::send`].
+    pub fn try_send(&self, item: Item, by: &impl Hands) -> Result<(), Unposted<ToCore>> {
         self.inbox.send(ToCore::Item(by.send(item)))
     }
 
@@ -126,26 +140,36 @@ impl CoreInbox {
 /// callback, or a token's drop, whichever thread drops it.
 #[derive(Clone, Debug)]
 pub struct OutsideInbox {
-    inbox: Inbox<ToCore>,
+    inbox: Poster<ToCore>,
     carrier: Carrier<carrier::Inbox>,
     recorder: &'static Recorder,
 }
 
 impl OutsideInbox {
     /// Sends `item`, written in a `send` line on this thread and stamped
-    /// by it.
+    /// by it, as [`CoreInbox::send`] does.
+    pub fn send(&self, item: Item) {
+        self.post(ToCore::Item(self.carrier.send(item)));
+    }
+
+    /// Posts what is no item of this thread's making, as
+    /// [`OutsideInbox::send`] does: one already stamped, or one with no line.
+    pub fn post(&self, item: ToCore) {
+        drop(self.inbox.post(item));
+    }
+
+    /// [`OutsideInbox::send`], for a thread that must not panic at a refusal.
     ///
     /// # Errors
     ///
-    /// As [`Inbox::send`].
-    pub fn send(&self, item: Item) -> Result<(), Unposted<ToCore>> {
+    /// As [`Poster::send`].
+    pub fn try_send(&self, item: Item) -> Result<(), Unposted<ToCore>> {
         self.inbox.send(ToCore::Item(self.carrier.send(item)))
     }
 
-    /// The inbox itself, for what is not an item: an arrival's reader and
-    /// a failed wait.
+    /// The poster itself, for the I/O thread and the keyboard hook's.
     #[must_use]
-    pub fn inbox(&self) -> &Inbox<ToCore> {
+    pub fn inbox(&self) -> &Poster<ToCore> {
         &self.inbox
     }
 
@@ -159,6 +183,18 @@ impl OutsideInbox {
 impl From<Arrived<FromChild, Item>> for ToCore {
     fn from(arrived: Arrived<FromChild, Item>) -> Self {
         Self::Arrived(arrived)
+    }
+}
+
+impl From<Stamped<FromHook>> for ToCore {
+    fn from(told: Stamped<FromHook>) -> Self {
+        Self::Hooked(told)
+    }
+}
+
+impl From<RecordsHalfFull> for ToCore {
+    fn from(RecordsHalfFull: RecordsHalfFull) -> Self {
+        Self::KeyRecords
     }
 }
 

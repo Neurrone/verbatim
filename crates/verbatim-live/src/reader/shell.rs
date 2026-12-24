@@ -29,9 +29,12 @@ use std::time::Duration;
 use verbatim_log::{Category, SpanKind, under};
 use verbatim_model::TraceId;
 use verbatim_process::child::end_without_detach;
-use verbatim_process::link::{Inbox, PipeWriter, RootPort, Unposted, Woke as PortWoke, framed};
+use verbatim_process::crash::{CrashReason, handshake};
+use verbatim_process::link::{PipeWriter, RootPort, Woke as PortWoke, framed};
 use verbatim_process::log;
+use verbatim_process::overlapped::Wakes as _;
 use verbatim_process::panics::catching;
+use verbatim_process::port_queue::{Poster, Unposted};
 use verbatim_process::recording::start::Own;
 use verbatim_process::scheduling::{ThreadPriority, prioritize_role};
 use verbatim_process::transport::{PortReader, Reading as PortReading};
@@ -94,7 +97,7 @@ pub struct Process<S: Served> {
 /// The main thread's inbox: each item is written in a `send` line by the
 /// thread that sends it, and stamped by that line, which the main thread's
 /// `take` names.
-struct Posts<S: Served>(Inbox<Posting<S>>);
+struct Posts<S: Served>(Poster<Posting<S>>);
 
 impl<S: Served> Clone for Posts<S> {
     fn clone(&self) -> Self {
@@ -112,13 +115,25 @@ impl<S: Served> std::fmt::Debug for Posts<S> {
 type Posting<S> = Stamped<Item<Element, S>>;
 
 impl<S: Served> Posts<S> {
-    /// Sends `item`, stamped by the line `by` writes of it.
-    fn send(
-        &self,
-        item: Item<Element, S>,
-        by: &impl Hands,
-    ) -> Result<(), Box<Unposted<Posting<S>>>> {
-        self.0.send(by.send(item)).map_err(Box::new)
+    /// Sends `item`, stamped by the line `by` writes of it. One whose main
+    /// thread has gone is dropped, the process ending.
+    ///
+    /// One the port refuses, as only a system out of memory has it do, ends the
+    /// reader, which Core starts again: the main thread would wait for what is
+    /// lost. Not by a panic, since the `WinEvent` procedure, one of the senders,
+    /// catches its own and goes on without the event.
+    fn send(&self, item: Item<Element, S>, by: &impl Hands) {
+        match self.0.send(by.send(item)) {
+            Ok(()) | Err(Unposted::Gone(_)) => {}
+            Err(Unposted::Refused(_, error)) => {
+                verbatim_log::defect!(
+                    Category::Processes,
+                    %error, "the reader's port refused a post; the reader ends"
+                );
+                handshake(CrashReason::Panicked);
+                end_without_detach(ReaderEnd::Panicked.code());
+            }
+        }
     }
 }
 
@@ -305,7 +320,7 @@ impl<S: Served> Shell<S> {
         let outside = Carrier::<carrier::Inbox>::of(recorder);
         let delivering = inbox.clone();
         let deliver = Arc::new(move |delivered| {
-            let _ = delivering.send(Item::Delivered(delivered), &outside);
+            delivering.send(Item::Delivered(delivered), &outside);
         });
         let hearing = Hearing::new(deliver, origin, recorder);
         // The one registration thread, which makes the reader's
@@ -316,11 +331,12 @@ impl<S: Served> Shell<S> {
         verbatim_uia::start_registering_thread().map_err(std::io::Error::other)?;
         let telling = inbox.clone();
         let registering = Registering::start(&hearing, move |item, turn| {
-            let _ = telling.send(item, turn);
+            telling.send(item, turn);
         })?;
-        let reader = PortReader::new(port.associate(commands)?);
+        let commands = port.associate(commands)?;
         // The first read starts as a posted wake of the reader's key.
-        port.port().post(reader.key())?;
+        port.queue().wake(&commands)?;
+        let reader = PortReader::new(commands);
         let writer = PipeWriter::new(port.associate(messages)?);
         let to_core = recorder.id().map(|child| PipeId {
             child,
@@ -394,7 +410,7 @@ impl<S: Served> Shell<S> {
         }
         let mut frames = Vec::new();
         let mut undecoded = None;
-        let reading = self.reader.take(completion, self.port.port(), |parts| {
+        let reading = self.reader.take(completion, self.port.queue(), |parts| {
             match parts.without_raw() {
                 Ok(body) => {
                     frames.push(body.to_vec());
@@ -604,7 +620,7 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         let (jobs, taken) = mpsc::channel();
         let inbox = self.process.inbox.clone();
         let done = move |item, turn: &InTurn<'_>| {
-            let _ = inbox.send(item, turn);
+            inbox.send(item, turn);
         };
         let inbox = self.process.inbox.clone();
         let unstarted = move |worker, error, jobs, start: &Carrier<carrier::Start>| {
@@ -612,7 +628,7 @@ impl<S: Served> Link<Element, S> for Shell<S> {
             // takes this word, which ends the reader, is kept unreleased
             // until the process ends, as all the root holds is.
             std::mem::forget(jobs);
-            let _ = inbox.send(Item::Unstarted(worker, error), start);
+            inbox.send(Item::Unstarted(worker, error), start);
         };
         let tells = (done, unstarted);
         match worker::spawn(id, self.runs, leased, taken, tells, self.recorder) {
@@ -661,7 +677,7 @@ impl<S: Served> Link<Element, S> for Shell<S> {
         };
         own.copier = match message {
             ToReader::StartRecording(folder) => folder.path().and_then(|folder| {
-                let post = || drop(self.process.inbox.send(Item::RecordingBegun, by));
+                let post = || self.process.inbox.send(Item::RecordingBegun, by);
                 (own.traced).start_in_mid_run(self.recorder, &folder, post)
             }),
             ToReader::StopRecording => None,
@@ -708,7 +724,7 @@ impl<S: Served> Waits<Element, S> for Shell<S> {
                 Err(error) => Some(Woke::Unwaited(error)),
                 Ok(PortWoke::Due) if cancel.is_some() => None,
                 Ok(PortWoke::Due) => until.map(|due| Woke::Own(Untaken::due(due.0))),
-                Ok(PortWoke::Inbox(items)) => Some(Woke::Own(Untaken::items(items))),
+                Ok(PortWoke::Item(item)) => Some(Woke::Own(Untaken::items([item]))),
                 Ok(PortWoke::Io(completion)) => self.completed(&completion),
             };
             if let Some(woke) = woke {

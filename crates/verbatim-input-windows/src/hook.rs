@@ -40,6 +40,7 @@ use verbatim_model::{CoreReading, HookForeground, KeySeq, WindowHandle};
 use verbatim_process::guardian::page::StampReader;
 use verbatim_process::panics::{Panicked, catching};
 
+use crate::records::Filled;
 use crate::typed::Typed;
 use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, typed};
 
@@ -501,7 +502,10 @@ fn record(
     decided: impl FnOnce() -> crate::records::Decided,
 ) {
     if let (Some(raw), Some(records)) = (raw, state.records.as_mut()) {
-        records.push(raw, decided());
+        match records.push(raw, decided()) {
+            Filled::Half => state.ports.records_half_full(),
+            Filled::NotHalf => {}
+        }
     }
 }
 
@@ -662,6 +666,8 @@ fn decide_reading(
     told
 }
 
+#[cfg(test)]
+mod measure;
 #[cfg(test)]
 mod panic_tests;
 #[cfg(test)]

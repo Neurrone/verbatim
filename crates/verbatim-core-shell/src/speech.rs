@@ -176,8 +176,7 @@ impl Speech {
         let hosts: HostInbox = {
             let inbox = core.outside();
             Arc::new(move |item| {
-                // Core gone means the process is ending.
-                let _ = inbox.inbox().send(ToCore::Host(item));
+                inbox.post(ToCore::Host(item));
             })
         };
         let told = ToOthers::new(core.outside(), Arc::clone(&hosts), plane.clone());

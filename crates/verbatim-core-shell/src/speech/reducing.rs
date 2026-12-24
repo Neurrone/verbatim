@@ -143,32 +143,6 @@ impl ForSpeech {
     }
 }
 
-/// What it is, as a refusal names it, with none of the words to speak.
-impl std::fmt::Display for ForSpeech {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match &self.0 {
-            Posted::Item(item, _) => match item.item() {
-                ToSpeech::Say(_) => "an utterance",
-                ToSpeech::ApplySpeech { .. } => "the synthesizers to try",
-                ToSpeech::StopAllSpeech => "a stop",
-                ToSpeech::DropStaleSpeech(_) => "the stale utterances",
-                ToSpeech::Launched(_) => "a host's launch",
-                ToSpeech::LaunchFailed { .. } => "a host's failed launch",
-                ToSpeech::Exited { .. } => "a host's exit",
-                ToSpeech::Quitting => "that Core quits",
-                ToSpeech::KeyPressed(_) => "a key",
-                ToSpeech::TogglePause => "a pause",
-                ToSpeech::Played(_) => "what the audio thread did",
-                ToSpeech::Read { .. } => "a read of a host",
-                ToSpeech::Lost { .. } => "a host's loss",
-            },
-            Posted::Sounding(..) => "a sound's name",
-            Posted::Checkpoint(_) => "a checkpoint",
-            Posted::Over(_) => "Core's exit",
-        })
-    }
-}
-
 /// The keyboard hook's posts, each stamped by its key.
 impl From<Stamped<ToSpeech>> for ForSpeech {
     fn from(item: Stamped<ToSpeech>) -> Self {
@@ -186,21 +160,10 @@ pub fn port() -> io::Result<(Poster<ForSpeech>, PortQueue<ForSpeech>)> {
     port_queue()
 }
 
-/// Posts `item` to `speech`, whose thread gone means that Core is ending.
-///
-/// # Panics
-///
-/// The port refused it.
-#[expect(
-    clippy::panic,
-    reason = "speech or Core would wait for what is lost: Core is started again"
-)]
+/// Posts `item` to `speech`, as [`Poster::post`] does: its thread gone means
+/// that Core is ending.
 pub fn post(speech: &Poster<ForSpeech>, item: ForSpeech) {
-    if let Err(refused) = speech.send(item)
-        && speech.is_open()
-    {
-        panic!("speech's port refused {refused}");
-    }
+    drop(speech.post(item));
 }
 
 /// The listeners by which the mixer's delivery thread tells speech what the audio

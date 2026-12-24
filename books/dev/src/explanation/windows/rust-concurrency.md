@@ -46,7 +46,8 @@ Two channel families appear:
   performance). The GUI
   (`crates/verbatim-gui/src/gui_core.rs`) uses it.
 
-A third queue is not a channel: verbatim.exe's reducer takes its
+A third queue is not a channel: Core's thread, speech's, a reader's
+main thread, the control plane's and the I/O thread's each take their
 inputs from an I/O completion port
 (`crates/verbatim-process/src/port_queue.rs`), so the items every
 thread posts arrive in one order, and a post never waits.

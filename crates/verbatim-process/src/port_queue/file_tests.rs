@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use super::{FIRST_FILE_KEY, ITEM_KEY, PortQueue, Received, port_queue};
-use crate::overlapped::{Completion, End, Flow, Port, pipe};
+use super::{FIRST_GIVEN_KEY, ITEM_KEY, PortQueue, Received, port_queue};
+use crate::overlapped::{Completion, End, Flow, Port, Wakes as _, pipe};
 use crate::transport::{EVENT_PIPE_BUFFER, PortReader, Reading, Took, put_frame};
 
 /// How long a test waits for what is already on its way.
@@ -242,7 +242,7 @@ impl Drop for Counted {
 }
 
 /// The queue goes with one read in flight, one kept with its wake on the port,
-/// and an item between them never taken: the item is dropped once, and each
+/// and an item between them never taken: the item is dropped with it, once, and each
 /// pipe is closed with its reader, whichever goes first.
 #[test]
 fn a_queue_dropped_with_reads_in_flight_drops_its_items_and_leaves_the_pipes_to_their_readers() {
@@ -271,8 +271,13 @@ fn a_queue_dropped_with_reads_in_flight_drops_its_items_and_leaves_the_pipes_to_
             // ERROR_NO_DATA, a pipe being closed, or ERROR_BROKEN_PIPE.
             assert_eq!(refused.kind(), io::ErrorKind::BrokenPipe, "{refused:?}");
         }
+        assert_eq!(
+            dropped.load(Ordering::SeqCst),
+            1,
+            "the item, with the queue"
+        );
         assert!(poster.send(Counted(Arc::clone(&dropped))).is_err());
-        assert_eq!(dropped.load(Ordering::SeqCst), 1, "the refused one alone");
+        assert_eq!(dropped.load(Ordering::SeqCst), 2, "the refused one");
         drop(poster);
         assert_eq!(dropped.load(Ordering::SeqCst), 2);
     }
@@ -284,7 +289,7 @@ fn a_queue_dropped_with_reads_in_flight_drops_its_items_and_leaves_the_pipes_to_
 fn a_wake_for_another_ports_file_is_refused() {
     let (_poster, mut queue) = port_queue::<u32>().expect("a queue");
     let port = Port::new().expect("a port");
-    for key in [ITEM_KEY, FIRST_FILE_KEY] {
+    for key in [ITEM_KEY, FIRST_GIVEN_KEY] {
         let (ours, _theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
         let file = port.associate(ours, key).expect("associated");
         assert!(queue.wake(&file).is_err(), "key {key}");

@@ -34,7 +34,7 @@ Core decides everything that is spoken. If it panics, crashes or hangs, the user
 
 ## Limits
 
-- When Core dies or hangs, its unsent keys are lost, and a release deferred behind a held key never reaches the application. A caught panic sends the unsent keys first, unless they are torn or Core's thread is stuck.
+- When Core dies or hangs, its unsent keys are lost, with those still on its port; and a release deferred behind a held key never reaches the application. A caught panic sends the unsent keys first, unless they are torn or Core's thread is stuck.
 - A legitimate turn over the Core activity limit, such as a terminal flood's diff not yet measured, restarts Core once four reads have seen it, about 3 to 4 seconds in.
 - A deterministic panic shuts Verbatim down: an application whose focus always panics Core ends Verbatim while it is in front, and a gesture that always panics ends it after three presses within 120 seconds.
 - Every panic in Core costs a restart, about a second of silence, including one on a thread that shares no facts. A restart loses the utterance in progress, Say All's position, an open dialog's unsaved edits and the control-plane clients' connections.
@@ -42,6 +42,8 @@ Core decides everything that is spoken. If it panics, crashes or hangs, the user
 - A fast fail tells the guardian nothing until the process has ended, so no snapshot is taken in time and its threads and stacks are lost, unless `windows_crash_dumps` is on and the machine keeps Windows' dumps.
 - A squatter on the instance pipe's name that the launch cannot end keeps Verbatim from starting. A process of the same user that keeps a handle to the instance pipe keeps the instance alive past the guardian's end.
 - A loop inside a turn of Core's shell I/O thread or the speech reducer is not judged a hang; an audio thread stuck in a driver is not judged.
+- At a clean quit too, a key still behind the quit on Core's port is lost: Core's last step has been made, and sending the key on would need a second way to judge keys, and a `SendInput` after that step (Claude, 2026-12-25). A deferred release among them leaves its key down for the application until it is pressed again.
+- A key Core's port refuses, which only a system out of memory does, stays with the hook and goes ahead of the next key. Until then what it caused can reach Core first, with the older key's number, and be silenced.
 - A launch that dies after the old guardian has exited leaves no Verbatim running.
 - The guardian will need UIAccess when Core does (the installation phase).
 - Accepted risks (Dickson): the guardian's dumps of Core contain user text, as trace dumps do; the Core page and Core's crash link are shared, unnamed, between Core and its guardian only.

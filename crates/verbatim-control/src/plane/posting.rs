@@ -4,7 +4,7 @@
 use verbatim_log::{self as log, Category};
 use verbatim_model::{TraceId, UtteranceEnding, UtteranceId};
 use verbatim_process::clock::ToldAt;
-use verbatim_process::link::{Inbox, Unposted};
+use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::{ProcessRun, Time};
 
@@ -39,7 +39,7 @@ pub(super) enum Answered {
 #[derive(Debug)]
 pub struct Responder {
     /// Taken by the answer, so the drop posts only when unanswered.
-    to: Option<(Inbox<ToPlane>, Ticket)>,
+    to: Option<(Poster<ToPlane>, Ticket)>,
 }
 
 /// Which connection's which request a responder answers.
@@ -50,7 +50,7 @@ pub(super) struct Ticket {
 }
 
 impl Responder {
-    pub(super) fn new(inbox: Inbox<ToPlane>, ticket: Ticket) -> Self {
+    pub(super) fn new(inbox: Poster<ToPlane>, ticket: Ticket) -> Self {
         Self {
             to: Some((inbox, ticket)),
         }
@@ -65,8 +65,8 @@ impl Responder {
         let Some((inbox, ticket)) = self.to.take() else {
             return;
         };
-        if let Err(unposted) = inbox.send(ToPlane::Answer { ticket, answered }) {
-            log_unposted("an answer", &unposted);
+        if inbox.post(ToPlane::Answer { ticket, answered }).is_err() {
+            log_dropped("an answer");
         }
     }
 }
@@ -195,15 +195,15 @@ pub(super) enum ToPlane {
     Finish,
 }
 
-/// The plane's thread is gone, and what was posted was dropped; or its port
-/// refused the wake, and what was posted waits for its next. Either is
+/// The plane's thread is gone, and what was posted was dropped, which is
 /// logged.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PlaneGone;
 
-/// Where any thread posts what the plane broadcasts and keeps. Never blocks.
+/// Where any thread posts what the plane broadcasts and keeps. Never blocks. A
+/// post the port refuses ends the process ([`Poster::post`]).
 #[derive(Clone, Debug)]
-pub struct PlaneInbox(pub(super) Inbox<ToPlane>);
+pub struct PlaneInbox(pub(super) Poster<ToPlane>);
 
 impl PlaneInbox {
     /// Posts `broadcast`, which the plane writes to each connection
@@ -212,7 +212,7 @@ impl PlaneInbox {
     ///
     /// # Errors
     ///
-    /// The plane's thread is gone, or its port refused the wake.
+    /// The plane's thread is gone.
     pub fn post(&self, broadcast: Broadcast) -> Result<(), PlaneGone> {
         self.send("a frame", ToPlane::Broadcast(broadcast))
     }
@@ -222,7 +222,7 @@ impl PlaneInbox {
     ///
     /// # Errors
     ///
-    /// The plane's thread is gone, or its port refused the wake.
+    /// The plane's thread is gone.
     pub fn synthesizer(&self, id: String) -> Result<(), PlaneGone> {
         self.send("the synthesizer's name", ToPlane::Synthesizer(id))
     }
@@ -232,32 +232,22 @@ impl PlaneInbox {
     ///
     /// # Errors
     ///
-    /// The plane's thread is gone, or its port refused the wake.
+    /// The plane's thread is gone.
     pub fn latency(&self, record: LatencyRecord) -> Result<(), PlaneGone> {
         self.send("a latency record", ToPlane::Latency(record))
     }
 
     fn send(&self, what: &str, item: ToPlane) -> Result<(), PlaneGone> {
-        self.0.send(item).map_err(|unposted| {
-            log_unposted(what, &unposted);
+        self.0.post(item).map_err(|_item| {
+            log_dropped(what);
             PlaneGone
         })
     }
 }
 
-fn log_unposted(what: &str, unposted: &Unposted<ToPlane>) {
-    match unposted {
-        Unposted::Gone(_) => {
-            log::debug!(
-                Category::Control,
-                "{what} for the control plane was dropped: its thread has ended"
-            );
-        }
-        Unposted::Wake(error) => {
-            log::error!(
-                Category::Control,
-                %error, "{what} for the control plane waits for its next wake: the port refused this one"
-            );
-        }
-    }
+fn log_dropped(what: &str) {
+    log::debug!(
+        Category::Control,
+        "{what} for the control plane was dropped: its thread has ended"
+    );
 }

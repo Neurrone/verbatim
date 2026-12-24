@@ -244,7 +244,7 @@ impl ControlPlane {
     /// to `bound` for that.
     #[must_use]
     pub fn finish(&self, bound: Duration) -> Finished {
-        if self.inbox.0.send(ToPlane::Finish).is_err() {
+        if self.inbox.0.post(ToPlane::Finish).is_err() {
             return Finished::Gone;
         }
         match self.ended.recv_timeout(bound) {
