@@ -25,7 +25,7 @@ Two more rules keep a cut quick:
 - One read of a host is taken at a time, and a read that completes at once is taken only after what was posted before it. So a cut waits behind at most one read of each host.
 - Nothing speech's thread does waits for another thread: writes to hosts are overlapped, and the audio thread's lane never answers.
 
-Only a system out of memory refuses a post. One refused to Core or the delivery thread ends Core by a panic that says what it was, and the guardian starts Core again, since whoever waits for what was lost would wait for ever. The hook, which neither waits nor panics, keeps its post and makes it ahead of its next.
+Only a system out of memory refuses a post. One of Core's thread's, a launch's or the delivery thread's that is refused ends Core by a panic that says what it was, and the guardian starts Core again, since whoever waits for what was lost could wait for ever. Refused to Core's thread as it quits, it starts Core again too, as any panic there does. The hook, which neither waits nor panics, keeps its post and makes it ahead of its next.
 
 ## The messages
 

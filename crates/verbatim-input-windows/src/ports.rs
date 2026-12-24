@@ -275,8 +275,8 @@ impl<L: CorePort, S: From<Stamped<ToSpeech>> + Send + 'static> Posts<L, S> {
         }
     }
 
-    /// Posts `effect`, of the key of its `place`, and whether it is to be kept: refused while
-    /// speech's port is still taken.
+    /// Posts `effect`, of the key of its `place`, and whether it is to be
+    /// kept: refused while speech's port is still taken.
     fn try_speech(&mut self, effect: KeySpeechEffect, place: Place) -> bool {
         if !refused(true, Some(place.key)) {
             let item = match effect {

@@ -73,7 +73,8 @@ pub fn restart() -> ! {
 /// Asks Core's thread to release its held keys and end, from a thread that
 /// is `lost`, then parks this thread for good, with no handshake of its
 /// own. Before Core's shell has started there is nothing to release, and
-/// the process ends at once.
+/// the process ends at once. It does too where Core's port refuses the wake,
+/// with the held keys unsent.
 pub fn release(lost: Lost) -> ! {
     match INBOX.get() {
         Some(inbox) => {

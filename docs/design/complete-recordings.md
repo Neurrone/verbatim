@@ -151,10 +151,7 @@ The replay and the loader say nothing where one of these is missing, since nothi
 
 **Limits.** A thread the replay does not run, such as Core's launcher and its pipe threads, is held only to the loader's rules and to its acts. A run under a start fault that ends Core as it leaves, `core:crash-at-exit` or `core:fast-fail-at-exit`, does not replay: the fault's call is a line the replay never makes, a miss.
 
-The loader refuses two sound logs, both rare, naming the line (Claude, 2026-12-22):
-
-- One in which Windows refused a post to speech's queue and took a later one, which only a system out of memory does: the refused item's `send` is never taken, or is taken after a sound's end that was posted behind it.
-- A sealed one whose process another program ended with exit code 0, which says that it quit.
+The loader refuses one sound log, a rare one, naming the line (Claude, 2026-12-22): a sealed one whose process another program ended with exit code 0, which says that it quit.
 
 **Accepted cost.** A build that stops making a read is a miss, after which that thread's replay stops, until the scenario is recorded again. A build that adds, moves or changes a call is one already.
 
