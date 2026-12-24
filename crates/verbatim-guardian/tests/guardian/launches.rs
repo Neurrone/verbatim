@@ -8,7 +8,10 @@ use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 
 use super::copies::{copied_without_readers, synthesizer_host};
-use super::{Guardian, Names, bound, given_to, held, never_ends, quit, traces};
+use super::{
+    Guardian, Names, bound, given_to, held, never_ends, next_sound, quit, sounds,
+    sounds_to_the_end, traces,
+};
 
 /// The highest base priority a thread of a normal process has without the
 /// Multimedia Class Scheduler Service, `THREAD_PRIORITY_TIME_CRITICAL`'s.
@@ -32,17 +35,24 @@ fn cores_audio_thread_runs_ahead_of_ordinary_work_whichever_device_plays() {
 }
 
 /// A launch while Verbatim runs replaces it: the old guardian stops its
-/// Core and exits, and the launch starts a new Core.
+/// Core and exits, and the launch starts a new Core. The old Core plays no
+/// exit sound: its sounds end with its start sound, and the new Core plays its
+/// own.
 #[test]
-fn a_launch_replaces_a_running_verbatim() {
+fn a_launch_replaces_a_running_verbatim_with_no_exit_sound() {
     let names = Names::new("replace");
     let mut old = Guardian::start(&names, &[], None);
     let first = old.core_started();
+    let old_sounds = sounds(&names);
+    assert_eq!(next_sound(&old_sounds), "sound: start");
     let mut new = Guardian::start(&names, &[], None);
     old.expect("a launch replaces Verbatim");
+    assert_eq!(sounds_to_the_end(&old_sounds), Vec::<String>::new());
     assert_eq!(old.exited(), 0);
     let second = new.core_started();
     assert_ne!(first, second);
+    let new_sounds = sounds(&names);
+    assert_eq!(next_sound(&new_sounds), "sound: start");
     for met in ["handed over and exited", "Verbatim's guardian starting"] {
         assert!(new.log.iter().any(|line| line.contains(met)), "{met}");
     }

@@ -12,9 +12,7 @@ use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::arguments::GENERATION;
 use verbatim_recording::closes::closes;
-use verbatim_recording::dump::{
-    CopyRecord, DUMP_FILE, DumpRecord, INPUT_INFIX, KEPT, PART, ring_file,
-};
+use verbatim_recording::dump::{CopyRecord, DUMP_FILE, DumpRecord, INPUT_INFIX, PART, ring_file};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
 use verbatim_recording::load::{Log, load_dump};
@@ -140,21 +138,17 @@ pub(super) fn assert_no_core_dump(names: &Names) {
     assert_eq!(core, Vec::<String>::new());
 }
 
-/// Every one of the guardian's `count` dumps of Core's trace, named for
-/// `reason`: each holds Core's section alone, ended, copied, whose ring
-/// holds Core's start lines; and beside each a minidump of its name when
-/// `minidump`. Gives the folders.
-pub(super) fn assert_core_traces(
-    names: &Names,
-    count: usize,
-    reason: &str,
-    minidump: bool,
-) -> Vec<PathBuf> {
+/// The guardian's dumps of Core's trace, in the order it made them, are named as
+/// `left` ends: each its number by the guardian's own count, and its reason.
+/// Each holds Core's section alone, ended, copied, whose ring holds Core's start
+/// lines; and beside each a minidump of its name when `minidump`. Gives the
+/// folders.
+pub(super) fn assert_core_traces(names: &Names, left: &[&str], minidump: bool) -> Vec<PathBuf> {
     let folders = names.folders("core-");
-    assert_eq!(folders.len(), count, "{:?}", names.dumps());
-    for folder in &folders {
+    assert_eq!(folders.len(), left.len(), "{:?}", names.dumps());
+    for (folder, left) in folders.iter().zip(left) {
         let name = folder.file_name().unwrap().to_str().unwrap();
-        assert!(name.ends_with(&format!("-{reason}")), "{name}");
+        assert!(name.ends_with(&format!("-{left}")), "{name}");
         let dmp = folder.with_file_name(format!("{name}.dmp"));
         assert_eq!(dmp.is_file(), minidump, "{}", dmp.display());
         let record = record(folder);
@@ -172,60 +166,41 @@ pub(super) fn assert_core_traces(
     folders
 }
 
-/// [`assert_core_traces`] of the dumps kept of three Cores that each left
-/// one: the newest, by the guardian's own count of its dumps.
-pub(super) fn assert_newest_core_traces(
-    names: &Names,
-    reason: &str,
-    minidump: bool,
-) -> Vec<PathBuf> {
-    let folders = assert_core_traces(names, KEPT, reason, minidump);
-    for (folder, n) in folders.iter().rev().zip([2, 1, 0]) {
-        let name = folder.file_name().unwrap().to_str().unwrap();
-        assert!(name.ends_with(&format!("-{n}-{reason}")), "{name}");
-    }
-    folders
+/// What Core's thread ends with in the dump in `folder`: `ends`.
+pub(super) fn assert_core_ends(folder: &Path, ends: &[&str]) {
+    let log = load(folder, record(folder).sections[0].log);
+    assert_eq!(closes(&log)[threads::CORE], ends, "{}", log.id);
 }
 
-/// What Core's thread ends with in each Core's dump in `folders`: `ends`.
-pub(super) fn assert_core_ends(folders: &[PathBuf], ends: &[&str]) {
-    for folder in folders {
-        let log = load(folder, record(folder).sections[0].log);
-        assert_eq!(closes(&log)[threads::CORE], ends, "{}", log.id);
-    }
-}
-
-/// A panic on Core's thread at `InjectFault`: each Core's dump has a
+/// A panic on Core's thread at `InjectFault`: the Core's dump in `folder` has a
 /// panicking input beside it, the `take` its turn began at, which names
 /// the hand-off line in Core's ring that holds the fault.
-pub(super) fn assert_the_panicking_request(names: &Names, folders: &[PathBuf]) {
-    for folder in folders {
-        let inputs = names.inputs(folder);
-        let [input] = inputs.as_slice() else {
-            panic!(
-                "one panicking input beside {}: {inputs:?}",
-                folder.display()
-            );
-        };
-        let text = std::fs::read_to_string(input).expect("the input");
-        let taken = text
-            .split_once(r#""tk":{"line":"#)
-            .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next())
-            .and_then(|digits| digits.parse::<u64>().ok())
-            .unwrap_or_else(|| panic!("a take: {text}"));
-        let section = &record(folder).sections[0];
-        let log = load(folder, section.log);
-        let handed = log
-            .lines
-            .iter()
-            .find(|line| line.n.get() == taken)
-            .unwrap_or_else(|| panic!("line {taken} in Core's ring"));
-        let handed = handed.line.text().expect("its text");
-        assert!(
-            handed.contains(r#"{"InjectFault":"panic_core"}"#),
-            "{handed}"
+pub(super) fn assert_the_panicking_request(names: &Names, folder: &Path) {
+    let inputs = names.inputs(folder);
+    let [input] = inputs.as_slice() else {
+        panic!(
+            "one panicking input beside {}: {inputs:?}",
+            folder.display()
         );
-    }
+    };
+    let text = std::fs::read_to_string(input).expect("the input");
+    let taken = text
+        .split_once(r#""tk":{"line":"#)
+        .and_then(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()).next())
+        .and_then(|digits| digits.parse::<u64>().ok())
+        .unwrap_or_else(|| panic!("a take: {text}"));
+    let section = &record(folder).sections[0];
+    let log = load(folder, section.log);
+    let handed = log
+        .lines
+        .iter()
+        .find(|line| line.n.get() == taken)
+        .unwrap_or_else(|| panic!("line {taken} in Core's ring"));
+    let handed = handed.line.text().expect("its text");
+    assert!(
+        handed.contains(r#"{"InjectFault":"panic_core"}"#),
+        "{handed}"
+    );
 }
 
 /// The `at`th little-endian 32-bit word from byte `from` of a minidump.
@@ -322,7 +297,16 @@ pub(super) fn assert_a_reader_s_dump(
 /// folder of a dump in the dumps folder, which holds its section and its live
 /// readers'.
 pub fn dumps_all(names: &Names, client: &mut Client, pid: u32) {
-    let frame = client.request(Request::DumpRecorder).expect("the reply");
+    client
+        .send(Request::DumpRecorder)
+        .expect("the dump is asked");
+    let folder = dumped(client);
+    assert_holds_all(names, &folder, pid);
+}
+
+/// The folder of the dump that `client`, which asked for it, is answered with.
+fn dumped(client: &mut Client) -> PathBuf {
+    let frame = client.next_frame().expect("the dump's answer");
     let Frame::Reply {
         payload: ReplyPayload::DumpRecorder { path },
         ..
@@ -330,9 +314,14 @@ pub fn dumps_all(names: &Names, client: &mut Client, pid: u32) {
     else {
         panic!("a dump's folder: {frame:?}");
     };
-    let folder = PathBuf::from(path);
+    PathBuf::from(path)
+}
+
+/// `folder`, in the dumps folder, is a dump of the running Core `pid` that holds
+/// its section and its live readers'.
+fn assert_holds_all(names: &Names, folder: &Path, pid: u32) {
     assert_eq!(folder.parent(), Some(names.dumps.as_path()));
-    let record = record(&folder);
+    let record = record(folder);
     assert!(
         record.sections.len() >= 2,
         "Core's and a reader's: {record:?}"
@@ -342,35 +331,23 @@ pub fn dumps_all(names: &Names, client: &mut Client, pid: u32) {
     assert_one_generation(&record);
     for section in &record.sections {
         assert!(!section.ended, "every process runs: {record:?}");
-        assert_starts(&folder, section.log);
+        assert_starts(folder, section.log);
     }
 }
 
-/// `DumpRecorder` in a run that does not record.
+/// `DumpRecorder` in a run that does not record, asked on two connections before
+/// either's answer is read: each connection is answered with the folder of a
+/// dump of its own, whole, which holds Core's section and its live readers'.
+/// That one thread writes both in turn is the dump writer's own test
+/// (`verbatim-process`, `crash::writer`).
 #[test]
-fn a_dump_asked_of_core_holds_its_section_and_its_readers() {
-    let names = Names::new("dump-asked");
+fn two_dumps_asked_at_once_each_hold_core_and_its_readers() {
+    let names = Names::new("dump-two");
     let mut guardian = Guardian::start(&names, &[], None);
     let pid = guardian.core_started();
     // Readiness: the listener and the spare outposts run, so that each
     // reader's ring has begun; a launch alone left the listener's section
     // unbegun at the copy.
-    guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    dumps_all(&names, &mut client, pid);
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
-}
-
-/// `DumpRecorder` asked on two connections before either's answer is read:
-/// each connection is answered with the folder of a dump of its own, whole.
-/// That one thread writes both in turn is the dump writer's own test
-/// (`verbatim-process`, `crash::writer`).
-#[test]
-fn two_dumps_asked_at_once_are_each_written_and_answered() {
-    let names = Names::new("dump-two");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
     guardian.expect_once("Core is ready");
     let mut clients =
         [(); 2].map(|()| Client::connect_pipe_named(&names.control).expect("Core's control pipe"));
@@ -379,24 +356,14 @@ fn two_dumps_asked_at_once_are_each_written_and_answered() {
             .send(Request::DumpRecorder)
             .expect("the dump is asked");
     }
-    let mut folders = clients.map(|mut client| {
-        let frame = client.next_frame().expect("the dump's answer");
-        let Frame::Reply {
-            payload: ReplyPayload::DumpRecorder { path },
-            ..
-        } = frame
-        else {
-            panic!("a dump's folder: {frame:?}");
-        };
-        PathBuf::from(path)
-    });
+    let mut folders = clients.map(|mut client| dumped(&mut client));
     // Which connection's request reached Core first is not known.
     folders.sort();
     assert_eq!(folders.to_vec(), names.folders("trace-"));
     for (folder, n) in folders.iter().zip(0..) {
         let name = folder.file_name().unwrap().to_str().unwrap();
         assert!(name.ends_with(&format!("-{n}-asked")), "{name}");
-        assert_one_generation(&record(folder));
+        assert_holds_all(&names, folder, pid);
     }
     quit(&names);
     assert_eq!(guardian.exited(), 0);

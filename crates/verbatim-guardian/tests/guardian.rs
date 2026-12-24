@@ -448,7 +448,7 @@ impl Guardian {
 impl Guardian {
     /// Ends Verbatim at once, its dumps taken, for a test that is about
     /// what they hold: a quit plays the exit sound, over a second, and has
-    /// tests of its own ([`a_quit_ends_core_and_its_gui`]). In a build
+    /// tests of its own ([`a_quit_ends_core_and_its_gui_after_the_exit_sound`]). In a build
     /// instrumented for coverage it quits, since no job kills its processes
     /// there and each writes its counts only as it exits
     /// (`books/dev/src/how-to/coverage.md`).
@@ -558,20 +558,25 @@ fn sounds_to_the_end(sounds: &Receiver<String>) -> Vec<String> {
     }
 }
 
-/// Core's quit from the control plane, sent once Core's start sound is
-/// heard, ends Core within the guardian's exiting limit, its GUI ended by
-/// its exit, and the guardian, cleanly: a GUI that did not end would leave
-/// Core's exit at its deadline's warning. Its Core, as every test's,
-/// installs no keyboard hook.
+/// Core plays the start sound before anything else. Its quit from the control
+/// plane plays the exit sound last and ends Core within the guardian's exiting
+/// limit, its GUI ended by its exit, and the guardian, cleanly: a GUI that did
+/// not end would leave Core's exit at its deadline's warning. The guardian,
+/// judging Core's turns, takes the exit's waits for no hang. Its Core, as every
+/// test's, installs no keyboard hook.
 #[test]
-fn a_quit_ends_core_and_its_gui() {
+fn a_quit_ends_core_and_its_gui_after_the_exit_sound() {
     let names = Names::new("quit");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
     guardian.expect_once("installs no keyboard hook");
-    let sounds = sounds(&names);
-    assert_eq!(next_sound(&sounds), "sound: start");
+    // The first frame of any kind, so nothing said or played comes before
+    // the start sound.
+    let heard = frames(&names);
+    assert_eq!(next_sound(&heard), "sound: start");
+    let sounds = sounds_of(heard);
     quit(&names);
+    assert_eq!(sounds_to_the_end(&sounds), ["sound: exit"]);
     guardian.expect("Core exited");
     assert_eq!(guardian.exited(), 0);
     let log = guardian.whole_log();
@@ -580,43 +585,6 @@ fn a_quit_ends_core_and_its_gui() {
         "{log:#?}"
     );
     assert_eq!(names.dumps(), Vec::<String>::new());
-}
-
-/// Core plays the start sound before anything else, and, at a quit, the
-/// exit sound last; the guardian, judging Core's turns, takes the exit's
-/// waits for no hang and exits cleanly.
-#[test]
-fn a_core_plays_the_start_sound_first_and_the_exit_sound_last() {
-    let names = Names::new("sounds");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    // The first frame of any kind, so nothing said or played comes before
-    // the start sound.
-    let heard = frames(&names);
-    assert_eq!(next_sound(&heard), "sound: start");
-    let sounds = sounds_of(heard);
-    quit(&names);
-    assert_eq!(sounds_to_the_end(&sounds), ["sound: exit"]);
-    assert_eq!(guardian.exited(), 0);
-    traces::assert_no_core_dump(&names);
-}
-
-/// A Core restarted after it was ended from outside plays the start sound
-/// again, first.
-#[test]
-fn a_restarted_core_plays_the_start_sound_again() {
-    let names = Names::new("restart-sound");
-    let mut guardian = Guardian::start(&names, &[], None);
-    let first = guardian.core_started();
-    ProcessHandle::open(first, Access::WatchAndEnd)
-        .expect("Core opens")
-        .terminate(1)
-        .expect("Core ends");
-    guardian.core_started();
-    let sounds = sounds(&names);
-    assert_eq!(next_sound(&sounds), "sound: start");
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
 }
 
 /// Core's hidden frame, of process `pid`.
@@ -766,45 +734,6 @@ fn a_gui_loop_that_ends_unasked_restarts_core_with_its_line() {
     assert_eq!(guardian.exited(), 0);
 }
 
-/// A Core a new launch replaces plays no exit sound: its sounds end with
-/// its start sound, and the new Core plays its own.
-#[test]
-fn a_replaced_core_plays_no_exit_sound() {
-    let names = Names::new("replaced-sound");
-    let mut old = Guardian::start(&names, &[], None);
-    old.core_started();
-    let old_sounds = sounds(&names);
-    assert_eq!(next_sound(&old_sounds), "sound: start");
-    let mut new = Guardian::start(&names, &[], None);
-    assert_eq!(sounds_to_the_end(&old_sounds), Vec::<String>::new());
-    assert_eq!(old.exited(), 0);
-    traces::assert_no_core_dump(&names);
-    new.core_started();
-    let new_sounds = sounds(&names);
-    assert_eq!(next_sound(&new_sounds), "sound: start");
-    quit(&names);
-    assert_eq!(new.exited(), 0);
-}
-
-/// A Core ended from outside, as from Task Manager, is counted and
-/// restarted in a new process.
-#[test]
-fn a_killed_core_is_restarted() {
-    let names = Names::new("killed");
-    let mut guardian = Guardian::start(&names, &[], None);
-    let first = guardian.core_started();
-    ProcessHandle::open(first, Access::WatchAndEnd)
-        .expect("Core opens")
-        .terminate(1)
-        .expect("Core ends");
-    let line = guardian.expect("Core exited abnormally");
-    assert!(line.contains("Unknown(1)"), "{line}");
-    let second = guardian.core_started();
-    assert_ne!(first, second);
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
-}
-
 /// Asks Core on `names`' control pipe to raise `fault`, which has no reply:
 /// the connection's end as Core ends answers it.
 fn inject(names: &Names, fault: InjectedFault) {
@@ -814,81 +743,104 @@ fn inject(names: &Names, fault: InjectedFault) {
         .expect("the fault is sent");
 }
 
-/// Raises `fault` in every Core, once each has started and its GUI, whose
-/// start replaces the process's error mode, is up: each of the three ends
-/// unseen by Windows Error Reporting and is counted, the last starts without
-/// extensions, and the breaker's third ends the guardian.
-fn breaker_trips(test: &str, fault: InjectedFault, exit: &str) -> Names {
-    let names = Names::new(test);
+/// Raises `fault` in `core`, the one running, which ends as `exit` says, unseen
+/// by Windows Error Reporting, for the guardian to do `then`.
+fn end_by(
+    fault: InjectedFault,
+    core: &ProcessHandle,
+    (guardian, names): (&mut Guardian, &Names),
+    [exit, then]: [&str; 2],
+) {
+    inject(names, fault);
+    let line = guardian.expect("Core exited abnormally");
+    error_mode::assert_ended_unreported(core);
+    assert!(line.contains(exit), "{line}");
+    assert!(line.contains(then), "{line}");
+}
+
+/// A Core that fails fast is restarted from its exit code: a fast fail runs no
+/// handler, so there is no snapshot and no minidump, its trace alone dumped.
+/// One ended from outside, as from Task Manager, is counted and restarted in a
+/// new process, which plays the start sound again, first.
+#[test]
+fn a_core_that_fails_fast_or_is_ended_from_outside_is_restarted() {
+    let names = Names::new("fast-fail-killed");
     let mut guardian = Guardian::start(&names, &[], None);
+    let core = error_mode::unreported_core(&mut guardian, 1);
+    let ends = ["Crashed(3221226505)", "then=Restart"];
+    end_by(
+        InjectedFault::FastFail,
+        &core,
+        (&mut guardian, &names),
+        ends,
+    );
+    let second = guardian.core_started();
+    ProcessHandle::open(second, Access::WatchAndEnd)
+        .expect("Core opens")
+        .terminate(1)
+        .expect("Core ends");
+    let line = guardian.expect("Core exited abnormally");
+    assert!(line.contains("Unknown(1)"), "{line}");
+    let third = guardian.core_started();
+    assert_ne!(second, third);
+    let sounds = sounds(&names);
+    assert_eq!(next_sound(&sounds), "sound: start");
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    assert_eq!(names.dmps(), Vec::<String>::new());
+    traces::assert_core_traces(&names, &["0-fast-fail", "1-unknown-end"], false);
+}
+
+/// A panic on Core's thread unwinds to Core's end, and one on another thread of
+/// Core's asks Core's thread to end: each ends with `Panicked`, snapshotted and
+/// dumped from outside, the first with the request that panicked, and Core is
+/// restarted.
+#[test]
+fn a_panic_on_cores_thread_or_another_is_restarted_and_dumped() {
+    let names = Names::new("panics");
+    let mut guardian = Guardian::start(&names, &[], None);
+    for (cores, fault) in [
+        (1, InjectedFault::PanicCore),
+        (2, InjectedFault::PanicThread),
+    ] {
+        let core = error_mode::unreported_core(&mut guardian, cores);
+        let ends = ["Ended(Panicked)", "then=Restart"];
+        end_by(fault, &core, (&mut guardian, &names), ends);
+    }
+    guardian.core_started();
+    quit(&names);
+    assert_eq!(guardian.exited(), 0);
+    assert_eq!(names.dmps().len(), 2, "{:?}", names.dumps());
+    let folders = traces::assert_core_traces(&names, &["0-crash", "1-crash"], true);
+    traces::assert_the_panicking_request(&names, &folders[0]);
+    let ends = ["a panic caught by Core's thread", "Stopped(Panicked)"];
+    traces::assert_core_ends(&folders[0], &ends);
+    traces::assert_core_ends(&folders[1], &["Stopped(ThreadLost)"]);
+}
+
+/// A native exception ends Core with its own code, after the snapshot, and it is
+/// restarted, the third time without extensions; the breaker's third such end
+/// ends the guardian. The newest dumps are kept, each with its minidump.
+#[test]
+fn a_crash_is_restarted_and_dumped_and_the_third_ends_verbatim() {
+    let names = Names::new("crash");
+    let mut guardian = Guardian::start(&names, &[], None);
+    let ended = "Crashed(3221225477)";
     for cores in 1..=2 {
         let core = error_mode::unreported_core(&mut guardian, cores);
-        inject(&names, fault);
-        let line = guardian.expect("Core exited abnormally");
-        error_mode::assert_ended_unreported(&core);
-        assert!(line.contains(exit), "{line}");
-        assert!(line.contains("then=Restart"), "{line}");
+        let ends = [ended, "then=Restart"];
+        end_by(InjectedFault::Crash, &core, (&mut guardian, &names), ends);
     }
     guardian.expect("extensions=Off");
     let core = error_mode::unreported_core(&mut guardian, 3);
     // Core's own line, in no fixed order with the guardian's.
     guardian.expect_once("started without extensions");
-    inject(&names, fault);
-    let line = guardian.expect("Core exited abnormally");
-    error_mode::assert_ended_unreported(&core);
-    assert!(line.contains(exit), "{line}");
-    assert!(line.contains("then=Exit"), "{line}");
+    let ends = [ended, "then=Exit"];
+    end_by(InjectedFault::Crash, &core, (&mut guardian, &names), ends);
     guardian.expect("Verbatim stops");
     assert_eq!(guardian.exited(), 0);
-    names
-}
-
-/// A panic on Core's thread unwinds to Core's end, which ends with
-/// `Panicked`, snapshotted and dumped from outside.
-#[test]
-fn a_panic_on_cores_thread_is_restarted_and_dumped() {
-    let names = breaker_trips("panic-core", InjectedFault::PanicCore, "Ended(Panicked)");
-    let dumps = names.dmps();
-    assert_eq!(dumps.len(), KEPT, "{dumps:?}");
-    assert!(
-        dumps.iter().all(|dump| dump.ends_with("-crash.dmp")),
-        "{dumps:?}"
-    );
-    let folders = traces::assert_newest_core_traces(&names, "crash", true);
-    traces::assert_the_panicking_request(&names, &folders);
-    let ends = ["a panic caught by Core's thread", "Stopped(Panicked)"];
-    traces::assert_core_ends(&folders, &ends);
-}
-
-/// A panic on another thread of Core's asks Core's thread to end, which
-/// ends with `Panicked`.
-#[test]
-fn a_panic_on_another_thread_is_restarted_and_dumped() {
-    let names = breaker_trips(
-        "panic-thread",
-        InjectedFault::PanicThread,
-        "Ended(Panicked)",
-    );
     assert_eq!(names.dmps().len(), KEPT, "{:?}", names.dumps());
-    let folders = traces::assert_newest_core_traces(&names, "crash", true);
-    traces::assert_core_ends(&folders, &["Stopped(ThreadLost)"]);
-}
-
-/// A native exception ends Core with its own code, after the snapshot.
-#[test]
-fn a_crash_is_restarted_and_dumped() {
-    let names = breaker_trips("crash", InjectedFault::Crash, "Crashed(3221225477)");
-    assert_eq!(names.dmps().len(), KEPT, "{:?}", names.dumps());
-    traces::assert_newest_core_traces(&names, "crash", true);
-}
-
-/// A fast-fail runs no handler: no snapshot and no minidump, its trace
-/// alone dumped, and Core restarts from its exit code.
-#[test]
-fn a_fast_fail_is_restarted() {
-    let names = breaker_trips("fast-fail", InjectedFault::FastFail, "Crashed(3221226505)");
-    assert_eq!(names.dmps(), Vec::<String>::new());
-    traces::assert_newest_core_traces(&names, "fast-fail", false);
+    traces::assert_core_traces(&names, &["1-crash", "2-crash"], true);
 }
 
 /// A Core stuck in the turn that takes the fault is judged after four
@@ -896,7 +848,7 @@ fn a_fast_fail_is_restarted() {
 /// guardian's code and restarted. One hang, since judging each takes those
 /// reads: that the breaker counts an end by the guardian as it does any
 /// other is `logic`'s `an_exit_is_judged_by_what_was_asked_and_its_code`,
-/// and that its third ends Verbatim, the other faults' tests.
+/// and that its third ends Verbatim, the crash's test.
 #[test]
 fn a_hung_core_is_judged_ended_and_dumped() {
     let names = Names::new("hang");
@@ -912,7 +864,7 @@ fn a_hung_core_is_judged_ended_and_dumped() {
     // the new Core's.
     guardian.expect_once("a dump was written");
     guardian.end(&names);
-    traces::assert_core_traces(&names, 1, "hang", true);
+    traces::assert_core_traces(&names, &["0-hang"], true);
     let dumps = names.dmps();
     let [dump] = dumps.as_slice() else {
         panic!("one minidump: {dumps:?}");
@@ -940,7 +892,7 @@ fn a_crash_as_core_exits_stops_verbatim() {
     assert!(line.contains("then=Exit"), "{line}");
     assert_eq!(guardian.exited(), 0);
     assert_eq!(names.dmps().len(), 1, "{:?}", names.dumps());
-    traces::assert_core_traces(&names, 1, "crash", true);
+    traces::assert_core_traces(&names, &["0-crash"], true);
 }
 
 /// A Core that fails fast after it told its guardian it is exiting ended
@@ -960,5 +912,5 @@ fn a_fast_fail_as_core_exits_stops_verbatim() {
     assert!(line.contains("then=Exit"), "{line}");
     assert_eq!(guardian.exited(), 0);
     assert_eq!(names.dmps(), Vec::<String>::new());
-    traces::assert_core_traces(&names, 1, "fast-fail", false);
+    traces::assert_core_traces(&names, &["0-fast-fail"], false);
 }
