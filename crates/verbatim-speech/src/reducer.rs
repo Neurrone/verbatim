@@ -108,6 +108,9 @@ struct State<E = UtteranceEnd> {
 #[derive(Debug)]
 pub struct SpeechReducer {
     state: State,
+    /// How long a host may owe an answer: [`hosts::HANG_TIMEOUT`], but in a
+    /// test's.
+    hang_timeout: Duration,
     /// Where an utterance let go of without its end being told says so.
     ends: Receiver<Traced>,
     drops: Sender<Traced>,
@@ -140,9 +143,24 @@ impl SpeechReducer {
                 ending: BTreeMap::new(),
                 latency: Records::default(),
             },
+            hang_timeout: hosts::HANG_TIMEOUT,
             ends,
             drops,
             _not_send: PhantomData,
+        }
+    }
+
+    /// [`new`](Self::new), but judging a host hung once it has owed an answer
+    /// for `hang_timeout`, for a test that waits a real host's hang out. Its
+    /// replay must start from the same one, since no recording holds the time;
+    /// one restored has the product's. The product cannot make it: only a
+    /// dev-dependency turns the `test-support` feature on.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn judging_hung_after(hang_timeout: Duration) -> Self {
+        Self {
+            hang_timeout,
+            ..Self::new()
         }
     }
 
@@ -152,6 +170,7 @@ impl SpeechReducer {
         let mut step = Step {
             state: &mut self.state,
             drops: &self.drops,
+            hang_timeout: self.hang_timeout,
             now,
             effects: Vec::new(),
         };
@@ -175,7 +194,7 @@ impl SpeechReducer {
     #[must_use]
     pub fn wake(&self) -> Option<Time> {
         let state = &self.state;
-        [state.hosts_due(), state.stalled_at()]
+        [state.hosts_due(self.hang_timeout), state.stalled_at()]
             .into_iter()
             .flatten()
             .min()
@@ -186,6 +205,7 @@ impl SpeechReducer {
 struct Step<'a> {
     state: &'a mut State,
     drops: &'a Sender<Traced>,
+    hang_timeout: Duration,
     now: Time,
     effects: Vec<Effect>,
 }

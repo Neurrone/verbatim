@@ -21,6 +21,11 @@ verbatim-text.workspace = true
 verbatim-windows-calls.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
+[features]
+# A reducer that judges a host hung after another time than the product's, for
+# tests with real hosts; only a dev-dependency turns it on.
+test-support = []
+
 [dev-dependencies]
 verbatim-core-rewrite = { workspace = true, features = ["sim"] }
 verbatim-recording = { workspace = true, features = ["test-support"] }

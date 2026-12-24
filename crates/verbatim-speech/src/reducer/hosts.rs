@@ -21,7 +21,7 @@ use verbatim_model::synth::{
 /// How long a host may owe a message, with a read of it in flight, before it
 /// is judged hung. A synthesizer produces audio many times faster than real
 /// time, so this long without a message is never normal.
-const HANG_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const HANG_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long a host given up for time has to finish starting.
 const FINISHING_LIMIT: Duration = Duration::from_mins(1);
@@ -198,11 +198,11 @@ impl Up {
         };
     }
 
-    /// When it is judged hung.
-    fn hung_at(&self) -> Option<Time> {
+    /// When it is judged hung, having owed for `hang_timeout`.
+    fn hung_at(&self, hang_timeout: Duration) -> Option<Time> {
         match (&self.owes, self.read) {
             (Owes::Since { first, .. }, Read::InFlight { since }) => {
-                Some(after(since.max(*first), HANG_TIMEOUT))
+                Some(after(since.max(*first), hang_timeout))
             }
             (Owes::Nothing, _) | (Owes::Since { .. }, Read::HeldBack) => None,
         }
@@ -318,12 +318,13 @@ fn out_of_turn(frame: &FromHost) -> String {
 }
 
 impl State {
-    /// The first time at which a host is late.
-    pub(super) fn hosts_due(&self) -> Option<Time> {
+    /// The first time at which a host is late, one that has owed for
+    /// `hang_timeout` being hung.
+    pub(super) fn hosts_due(&self, hang_timeout: Duration) -> Option<Time> {
         let synth = match &self.synth {
             Synth::Starting(attempt) => Some(attempt.due),
             Synth::Running(running) => match &running.host {
-                Host::Up(up) => up.hung_at(),
+                Host::Up(up) => up.hung_at(hang_timeout),
                 Host::Restarting { due, .. } => Some(*due),
                 Host::Gone => None,
             },
@@ -888,7 +889,7 @@ impl Step<'_> {
 
     /// Acts on each host that is late.
     pub(super) fn hosts_timer(&mut self) {
-        let now = self.now;
+        let (now, hang_timeout) = (self.now, self.hang_timeout);
         let due = |due: Time| due <= now;
         match &self.state.synth {
             Synth::Starting(Attempt { due: at, .. })
@@ -900,8 +901,8 @@ impl Step<'_> {
             }
             Synth::Running(Running {
                 host: Host::Up(up), ..
-            }) if up.hung_at().is_some_and(due) => {
-                self.lose(up.host, &format!("it sent nothing for {HANG_TIMEOUT:?}"));
+            }) if up.hung_at(hang_timeout).is_some_and(due) => {
+                self.lose(up.host, &format!("it sent nothing for {hang_timeout:?}"));
             }
             Synth::Running(_) | Synth::Starting(_) | Synth::Unasked | Synth::Failed => {}
         }

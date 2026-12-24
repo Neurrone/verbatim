@@ -261,7 +261,8 @@ fn on_the_runs_clock(played: Played<Instant>) -> Played<Time> {
 }
 
 /// Starts speech's thread, which takes from `queue`, plays through `lane` and
-/// its `control`, and tells the rest through `told`. It ends as Core's exit says
+/// its `control`, and tells the rest through `told`. The thread steps the reducer
+/// that `reducer` makes there. It ends as Core's exit says
 /// ([`ForSpeech::over`]), or once every poster has gone.
 ///
 /// # Errors
@@ -272,6 +273,7 @@ pub fn start(
     (lane, control): (PartLane, PartControl),
     told: Box<dyn Told>,
     recorder: &'static Recorder,
+    reducer: fn() -> SpeechReducer,
 ) -> io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
         .name(SPEECH.to_owned())
@@ -296,7 +298,7 @@ pub fn start(
                 log::defect!(Category::Speech, "speech's turns are open already");
                 return;
             };
-            shell.run(SpeechReducer::new(), turns);
+            shell.run(reducer(), turns);
         })
 }
 
@@ -327,16 +329,20 @@ fn now() -> Time {
 
 impl SpeechShell {
     fn run(mut self, mut reducer: SpeechReducer, mut turns: LiveTurns<System>) {
-        while let Some(woken) = self.wait(&reducer) {
+        while let Some(woken) = self.wait(&reducer, now) {
             let Ok(()) = speech::turn(&mut reducer, &mut self, &mut turns, woken);
         }
         let _after = turns.over(&Over::Ended);
         drop(self.over);
     }
 
-    /// What wakes `reducer` next, what this thread found first; none once
-    /// the thread is to end.
-    fn wait(&mut self, reducer: &SpeechReducer) -> Option<Untaken<ToSpeech>> {
+    /// What wakes `reducer` next, what this thread found first, its own time by
+    /// `now` last; none once the thread is to end.
+    fn wait(
+        &mut self,
+        reducer: &SpeechReducer,
+        now: impl Fn() -> Time,
+    ) -> Option<Untaken<ToSpeech>> {
         loop {
             if let Some((item, audio)) = self.found.pop_front() {
                 self.audio = audio;
@@ -516,11 +522,20 @@ impl speech::Outside for SpeechShell {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
     use speech::Outside as _;
     use verbatim_audio::{Mixer, MixerBuilder, OutputGeneration, RoomNumber};
     use verbatim_control::plane::Broadcast;
     use verbatim_control::protocol::LatencyRecord;
-    use verbatim_windows_calls::api::At;
+    use verbatim_live::core_shell::door::hosts::put_frame;
+    use verbatim_model::synth::{SynthId, Values, Wanted};
+    use verbatim_model::{KeySeq, UtteranceSegment};
+    use verbatim_process::overlapped::{End, Flow, pipe};
+    use verbatim_protocol::peer::RequestNumber;
+    use verbatim_speech::hosting::{FromHost, HostDescription};
+    use verbatim_speech::reducer::Say;
+    use verbatim_windows_calls::api::{At, Opened};
 
     use super::*;
 
@@ -550,6 +565,13 @@ mod tests {
         played: PlayedListener,
     ) -> (SpeechShell, MixerBuilder, std::sync::mpsc::Receiver<String>) {
         let (_, queue) = port().unwrap();
+        shell_on(queue, played)
+    }
+
+    fn shell_on(
+        queue: PortQueue<ForSpeech>,
+        played: PlayedListener,
+    ) -> (SpeechShell, MixerBuilder, std::sync::mpsc::Receiver<String>) {
         let mut mixer = MixerBuilder::silent();
         let (lane, control) = mixer.parts(played);
         let (told, noted) = std::sync::mpsc::channel();
@@ -602,6 +624,77 @@ mod tests {
             let given = given.recv_timeout(Duration::from_secs(10));
             assert_eq!(given, Ok(Played::Room(RoomNumber(1))));
         }
+    }
+
+    /// A host's answer that waits at the port once the time it had has passed is
+    /// taken first; its time is taken only when nothing waits. The host's part
+    /// is played here over its pipes, and the times are the test's.
+    #[test]
+    fn an_answer_that_waits_is_taken_before_its_host_is_judged_hung() {
+        const START: u64 = 1;
+        let (_speech, queue) = port().unwrap();
+        let (mut shell, _mixer, _noted) = shell_on(queue, Box::new(|_| {}));
+        let mut reducer = SpeechReducer::new();
+        let step = |shell: &mut SpeechShell, reducer: &mut SpeechReducer, woken| {
+            let Ok(()) = speech::turn(reducer, shell, &mut At(START), woken);
+        };
+        let given = |item| Untaken::items([by().send(item)]);
+        let synthesizer = SynthId::new("scripted");
+        let apply = ToSpeech::ApplySpeech {
+            request: RequestNumber(NonZeroU64::MIN),
+            synthesizers: vec![Wanted {
+                synthesizer,
+                settings: Vec::new(),
+            }],
+        };
+        step(&mut shell, &mut reducer, given(apply));
+
+        let host = HostNumber(1);
+        let (commands, _host_reads) = pipe(Flow::Outbound, 0, End::Synchronous).unwrap();
+        let (messages, host_writes) = pipe(Flow::Inbound, 0, End::Synchronous).unwrap();
+        let mut host_writes = std::fs::File::from(host_writes);
+        let mut answer = |message: FromHost| {
+            let mut frame = Vec::new();
+            put_frame(&mut frame, |body| {
+                serde_json::to_writer(body, &message).map_err(io::Error::other)
+            })
+            .unwrap();
+            host_writes.write_all(&frame).unwrap();
+        };
+        shell.keep(Beside::Ends(host, HostEnds::new(commands, messages)));
+        step(&mut shell, &mut reducer, given(ToSpeech::Launched(host)));
+        answer(FromHost::Ready(HostDescription {
+            settings: Vec::new(),
+            values: Values::default(),
+        }));
+        let ready = shell.wait(&reducer, || Time(START)).unwrap();
+        step(&mut shell, &mut reducer, ready);
+        let handed = verbatim_speech::Renderer::builtin().say(
+            UtteranceId(1).caller().unwrap(),
+            vec![UtteranceSegment::text("one")],
+            (KeySeq::new(1), "core-1:1".parse().unwrap()),
+        );
+        let say = ToSpeech::Say(Box::new(Say {
+            handed,
+            measured: None,
+        }));
+        step(&mut shell, &mut reducer, given(say));
+
+        let hung = reducer.wake().expect("the host owes the words");
+        answer(FromHost::Failed(OutputGeneration(1), "why".to_owned()));
+        let mut late = At(hung.0);
+        let mut taken = shell.wait(&reducer, || hung).unwrap();
+        let opened = taken.open(&mut late).unwrap();
+        assert!(
+            matches!(opened, Some(Opened::Item(ToSpeech::Read { .. }, _))),
+            "the answer first"
+        );
+        let mut taken = shell.wait(&reducer, || hung).unwrap();
+        let opened = taken.open(&mut late).unwrap();
+        assert!(
+            matches!(opened, Some(Opened::Timer(_))),
+            "its time, as nothing waits"
+        );
     }
 
     /// A sound outside an utterance that ended unheard is told with its

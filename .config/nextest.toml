@@ -23,10 +23,10 @@ retries = 0
 # Every test runs, so one run reports every failure.
 fail-fast = false
 # A test still running after 30 seconds is ended and fails, so that no broken
-# test hangs a run. Three times the slowest there is, on every machine:
-# `verbatim-synth-host`'s hung hosts (`speaking`), whose 10 seconds are the product's own
-# limit for a hung host. The tests of whole Verbatims take up to 5 seconds
-# here and about twice that on GitHub's ARM64 runner (Claude, 2026-12-22).
+# test hangs a run. Three times the slowest there is, on every machine: the
+# tests of whole Verbatims take up to 5 seconds here and about twice that on
+# GitHub's ARM64 runner, and `verbatim-synth-host`'s slowest (`speaking`)
+# plays 6 seconds of sound (Claude, 2026-12-24).
 slow-timeout = { period = "10s", terminate-after = 3 }
 
 # `cargo xtask coverage`'s unit tests, whose instrumented build runs the

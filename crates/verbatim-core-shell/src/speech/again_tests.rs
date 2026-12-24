@@ -23,7 +23,7 @@ fn again(log: Log, middle: bool) -> Alone {
     };
     let from = log.lines.iter().rev().find_map(root);
     let from = middle.then(|| from.expect("a part of speech's"));
-    replay_alone(log, from).expect("speech's thread wrote")
+    replay_alone(log, from, SpeechReducer::new).expect("speech's thread wrote")
 }
 
 /// What each of `judge`'s misses and departures says.

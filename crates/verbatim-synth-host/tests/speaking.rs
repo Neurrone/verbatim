@@ -18,9 +18,9 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
@@ -43,7 +43,7 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamped, carrier};
 use verbatim_scenario_replay::speech::replay_alone;
-use verbatim_speech::reducer::{HostNumber, Say, ToHosts, ToSpeech};
+use verbatim_speech::reducer::{HostNumber, Say, SpeechReducer, ToHosts, ToSpeech};
 use verbatim_speech::{
     Renderer, SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
     SynthId, SynthSink,
@@ -58,9 +58,6 @@ const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::M
 /// The longest a test waits for what it expects: longer than a host is given
 /// before it is judged hung.
 const BOUND: Duration = Duration::from_secs(20);
-
-/// How long a host may owe an answer, and a little more.
-const PAST_HUNG: Duration = Duration::from_millis(10_300);
 
 /// A named manual-reset event, which the stand-in and its test share.
 struct Signal(HANDLE);
@@ -144,7 +141,6 @@ impl SynthDriver for Scripted {
                     self.0.set();
                     hang();
                 }
-                "wait" => self.0.wait(),
                 // Three seconds, more than one read of its pipe holds.
                 "drone" if sink.push_pcm(format, &vec![1_000; 66_150]).is_break() => break,
                 "crash-when-idle" => {
@@ -270,8 +266,6 @@ fn no_device(id: u64) -> Heard {
 struct Teller {
     heard: Sender<Heard>,
     hosts: Sender<HostItem>,
-    /// Where speech's thread waits as it tells of a pause.
-    hold: Option<Mutex<Receiver<()>>>,
 }
 
 impl Told for Teller {
@@ -326,9 +320,6 @@ impl Told for Teller {
             let _ = self
                 .heard
                 .send(Heard::Paused(shown.contains("paused: true")));
-            if let Some(hold) = &self.hold {
-                let _ = hold.lock().unwrap().recv_timeout(BOUND);
-            }
         }
     }
 
@@ -347,16 +338,22 @@ struct Rig {
     all: Vec<Heard>,
     renderer: Renderer,
     memory: Memory,
+    /// What makes the reducer of the run, and of its replay.
+    reducer: fn() -> SpeechReducer,
     _mixer: Mixer,
 }
 
 impl Rig {
     fn new() -> Self {
         let test = std::env::current_exe().expect("the test's own path");
-        Self::with(test, MixerBuilder::silent(), None)
+        Self::with(test, MixerBuilder::silent())
     }
 
-    fn with(exe: PathBuf, mut mixer: MixerBuilder, hold: Option<Receiver<()>>) -> Self {
+    fn with(exe: PathBuf, mixer: MixerBuilder) -> Self {
+        Self::of(exe, mixer, SpeechReducer::new)
+    }
+
+    fn of(exe: PathBuf, mut mixer: MixerBuilder, reducer: fn() -> SpeechReducer) -> Self {
         let memory = memory();
         let recorder = memory.recorder;
         let (speech, queue) = reducing::port().expect("a port");
@@ -375,12 +372,8 @@ impl Rig {
             }
         });
         let (tell, heard) = channel();
-        let told = Teller {
-            heard: tell,
-            hosts,
-            hold: hold.map(Mutex::new),
-        };
-        reducing::start(queue, lane, Box::new(told), recorder).expect("speech's thread");
+        let told = Teller { heard: tell, hosts };
+        reducing::start(queue, lane, Box::new(told), recorder, reducer).expect("speech's thread");
         Self {
             speech,
             sounds,
@@ -388,6 +381,7 @@ impl Rig {
             all: Vec::new(),
             renderer: Renderer::builtin(),
             memory,
+            reducer,
             _mixer: mixer.start().expect("the mixer"),
         }
     }
@@ -466,7 +460,9 @@ impl Drop for Rig {
     fn drop(&mut self) {
         if !std::thread::panicking() {
             let log = self.memory.log().expect("the recording loads");
-            let judge = replay_alone(log, None).expect("speech ran").judge;
+            let judge = replay_alone(log, None, self.reducer)
+                .expect("speech ran")
+                .judge;
             assert!(
                 judge.misses.is_empty() && judge.departures.is_empty(),
                 "{judge:#?}"
@@ -501,7 +497,7 @@ fn synth(what: &str) -> String {
 
 fn espeak_ngs_host_speaks_what_is_said_to_its_end() {
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
-    let mut rig = Rig::with(exe, MixerBuilder::silent(), None);
+    let mut rig = Rig::with(exe, MixerBuilder::silent());
     rig.apply(&["espeak"]);
     rig.say(1, "one two", 1);
     rig.completed(1);
@@ -510,7 +506,7 @@ fn espeak_ngs_host_speaks_what_is_said_to_its_end() {
 
 fn onecores_host_speaks_what_is_said_to_its_end() {
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
-    let mut rig = Rig::with(exe, MixerBuilder::silent(), None);
+    let mut rig = Rig::with(exe, MixerBuilder::silent());
     rig.apply(&["onecore"]);
     rig.say(1, "one two", 1);
     rig.completed(1);
@@ -530,7 +526,7 @@ fn a_host_that_dies_or_hangs_as_it_starts_is_given_up_for_the_next() {
 
 fn no_host_launched_is_no_speech() {
     let exe = PathBuf::from("no-such-host.exe");
-    let mut rig = Rig::with(exe, MixerBuilder::silent(), None);
+    let mut rig = Rig::with(exe, MixerBuilder::silent());
     rig.post(ToSpeech::ApplySpeech {
         request: RequestNumber(NonZeroU64::MIN),
         synthesizers: vec![wanted("one"), wanted("two")],
@@ -581,24 +577,15 @@ fn a_host_that_crashes_while_idle_is_started_again_for_what_is_said_next() {
     assert_found_by_its_pipe(asked);
 }
 
-/// One idle that has hung is found so by the next thing asked of it, as this
-/// one is.
-fn a_host_that_hangs_as_it_speaks_is_ended_and_started_again() {
-    let mut rig = Rig::new();
-    let good = synth("good");
-    let _hung = Signal::of(&good);
-    rig.apply(&[&good]);
-    rig.say(1, "hang-once one", 1);
-    rig.completed(1);
-    assert_eq!(rig.count(&Heard::Launch), 2);
-    assert!(rig.wrote("\"timer\""));
-}
-
 /// A cut's `Cancel`, and the `Speak` sent right behind it, which waits in the
 /// pipe since a hung host reads nothing, do not put off its end: a new host
-/// says what it never took.
+/// says what it never took. The host is judged hung after a second here, not
+/// the product's ten.
 fn a_host_hung_as_its_speech_is_cut_is_ended_and_the_next_words_are_heard() {
-    let mut rig = Rig::new();
+    let test = std::env::current_exe().expect("the test's own path");
+    let mut rig = Rig::of(test, MixerBuilder::silent(), || {
+        SpeechReducer::judging_hung_after(Duration::from_secs(1))
+    });
     let good = synth("good");
     let hung = Signal::of(&good);
     rig.apply(&[&good]);
@@ -651,35 +638,10 @@ fn a_hosts_life_is_recorded_from_its_launch_to_its_exit() {
     );
 }
 
-/// Speech's thread is held until its host would be judged hung, while the
-/// host's answer comes: the answer is taken first.
-fn an_answer_that_waits_is_taken_before_its_host_is_judged_hung() {
-    let (release, hold) = channel();
-    let test = std::env::current_exe().expect("the test's own path");
-    let mut rig = Rig::with(test, MixerBuilder::silent(), Some(hold));
-    let good = synth("good");
-    rig.apply(&[&good]);
-    rig.say(1, "wait one", 1);
-    let asked = Instant::now();
-    rig.post(ToSpeech::TogglePause);
-    rig.until(&Heard::Paused(true));
-    Signal::of(&good).set();
-    let left = PAST_HUNG.saturating_sub(asked.elapsed());
-    assert!(
-        rig.heard.recv_timeout(left).is_err(),
-        "speech's thread is held"
-    );
-    release.send(()).expect("speech's thread waits");
-    rig.post(ToSpeech::TogglePause);
-    release.send(()).expect("speech's thread goes on");
-    rig.completed(1);
-    assert_eq!(rig.count(&Heard::Launch), 1);
-}
-
 fn speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard() {
     let (mixer, there) = unplugged(false);
     let test = std::env::current_exe().expect("the test's own path");
-    let mut rig = Rig::with(test, mixer, None);
+    let mut rig = Rig::with(test, mixer);
     rig.apply(&[&synth("good")]);
     rig.say(1, "lost", 1);
     rig.say(2, "lost too", 1);
@@ -699,7 +661,7 @@ fn speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard() {
 fn a_device_lost_in_mid_speech_ends_what_it_had_and_the_next_is_heard() {
     let (mixer, there) = unplugged(true);
     let test = std::env::current_exe().expect("the test's own path");
-    let mut rig = Rig::with(test, mixer, None);
+    let mut rig = Rig::with(test, mixer);
     rig.apply(&[&synth("good")]);
     rig.say(1, &"word ".repeat(190), 1);
     rig.say(2, "behind", 1);
@@ -734,7 +696,7 @@ fn a_keys_cut_silences_what_plays() {
     let mut mixer = MixerBuilder::silent();
     mixer.tap(Box::new(Sounding(sounds)));
     let test = std::env::current_exe().expect("the test's own path");
-    let mut rig = Rig::with(test, mixer, None);
+    let mut rig = Rig::with(test, mixer);
     rig.apply(&[&synth("good")]);
     rig.say(1, &"word ".repeat(190), 1);
     rig.until(&Heard::Started(UtteranceId(1)));
@@ -831,10 +793,8 @@ fn main() -> ExitCode {
         no_host_launched_is_no_speech,
         a_host_that_crashes_as_it_speaks_is_started_again,
         a_host_that_crashes_while_idle_is_started_again_for_what_is_said_next,
-        a_host_that_hangs_as_it_speaks_is_ended_and_started_again,
         a_host_hung_as_its_speech_is_cut_is_ended_and_the_next_words_are_heard,
         a_hosts_life_is_recorded_from_its_launch_to_its_exit,
-        an_answer_that_waits_is_taken_before_its_host_is_judged_hung,
         speech_with_no_device_ends_and_what_is_said_once_one_is_there_is_heard,
         a_device_lost_in_mid_speech_ends_what_it_had_and_the_next_is_heard,
         a_chunk_longer_than_a_read_is_heard,

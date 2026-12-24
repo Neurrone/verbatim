@@ -65,17 +65,17 @@ struct Replaying {
 impl Speech {
     /// Speech's thread of the process of `world`, `process`, from its start, or
     /// from its part of the root part of Core's numbered `root`; none where that
-    /// process has no such thread. With `restores`, it is restored from its own
+    /// process has no such thread. From its start, `new` makes its reducer. With `restores`, it is restored from its own
     /// saved form after each turn.
     pub(crate) fn of(
         process: &Process,
         world: &Rc<RefCell<World>>,
-        root: Option<NonZeroU64>,
+        (root, new): (Option<NonZeroU64>, fn() -> SpeechReducer),
         restores: bool,
     ) -> Option<Self> {
         let thread = process.thread_as(Role::Speech)?;
         let reducer = match root {
-            None => Some(SpeechReducer::new()),
+            None => Some(new()),
             Some(root) => restored(process, world, thread, root),
         };
         Some(Self {
@@ -267,17 +267,22 @@ pub struct Alone {
 /// Replays speech's thread of Core's log `log` alone, from its start or from its
 /// part of the root part numbered `root`, for a test that runs a real one with no
 /// Core: what Core's turns gave it is taken from its lines. What no step can tell
-/// is held too, over the whole log ([`commands::unlike`]).
+/// is held too, over the whole log ([`commands::unlike`]). `new` makes the reducer
+/// that the live run started from.
 ///
 /// # Errors
 ///
 /// `log` holds no line of speech's thread.
-pub fn replay_alone(log: Log, root: Option<NonZeroU64>) -> Result<Alone, &'static str> {
+pub fn replay_alone(
+    log: Log,
+    root: Option<NonZeroU64>,
+    new: fn() -> SpeechReducer,
+) -> Result<Alone, &'static str> {
     let process = Rc::new(Process::of(log));
     let judge = Rc::new(RefCell::new(Judge::default()));
     let world = World::new(Rc::clone(&process), Rc::clone(&judge));
     let world = Rc::new(RefCell::new(world));
-    let speech = Speech::of(&process, &world, root, root.is_some());
+    let speech = Speech::of(&process, &world, (root, new), root.is_some());
     let mut speech = speech.ok_or("the log holds no line of speech's thread")?;
     let mut ran = 0_usize;
     for turn in turns(std::slice::from_ref(&process)) {

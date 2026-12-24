@@ -36,7 +36,7 @@ use verbatim_recording::extra;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::{Carrier, Hands, carrier};
 use verbatim_speech::EventSound;
-use verbatim_speech::reducer::ToSpeech;
+use verbatim_speech::reducer::{SpeechReducer, ToSpeech};
 
 use crate::harness::Audio;
 use crate::shell::{CoreInbox, ToCore};
@@ -181,7 +181,13 @@ impl Speech {
             })
         };
         let told = ToOthers::new(core.outside(), Arc::clone(&hosts), plane.clone());
-        reducing::start(queue, parts, Box::new(told.clone()), recorder)?;
+        reducing::start(
+            queue,
+            parts,
+            Box::new(told.clone()),
+            recorder,
+            SpeechReducer::new,
+        )?;
         Ok(Self {
             hosts: HostChildren::new(host, hosts, posts.clone(), recorder),
             posts,

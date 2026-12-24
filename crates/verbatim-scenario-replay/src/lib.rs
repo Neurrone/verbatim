@@ -82,7 +82,7 @@ use verbatim_model::{Origin, ReaderGeneration};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{Kind, StopWhy, Take};
 use verbatim_recording::load::start_points;
-use verbatim_speech::reducer::ToSpeech;
+use verbatim_speech::reducer::{SpeechReducer, ToSpeech};
 
 use crate::core::{Core, Spoken};
 use crate::judge::{Judge, same};
@@ -279,7 +279,9 @@ impl Replay {
         core.break_in(options.drop_pipes_at);
         let speech = processes.get(at).and_then(|process| {
             let restores = options.restore_at_quiet;
-            Speech::of(process, core.world(), options.core_from, restores)
+            let new: fn() -> SpeechReducer = SpeechReducer::new;
+            let from = (options.core_from, new);
+            Speech::of(process, core.world(), from, restores)
         });
         let (of_core, of_reader) = match options.deliver_again {
             Some(again) if again.log() == log => (Some(again), None),
