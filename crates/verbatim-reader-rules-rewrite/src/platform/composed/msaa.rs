@@ -462,7 +462,8 @@ impl<A: Apis> Platform<A> {
     pub fn field(&mut self, object: &MsaaObject<A>, field: Field) -> Call<Value> {
         let text = |platform: &mut Self, field| {
             let read = platform.api.text_field(object.object(), &field);
-            Ok(Value::Text(Self::msaa(read)?.lossy()))
+            let text = Self::msaa(read)?;
+            Ok(text.map_or(Value::Absent, |text| Value::Text(text.lossy())))
         };
         match field {
             Field::Name => text(self, TextField::Name),

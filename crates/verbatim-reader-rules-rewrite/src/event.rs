@@ -14,7 +14,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
-use verbatim_model::property::{Number, PropertyId, PropertyValue};
+use verbatim_model::property::{Number, PropertyId, PropertyValue, ValueKind};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Origin, Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::window::{Active, InFront, Topmost, WindowFacts};
@@ -474,7 +474,13 @@ fn property_changed<P: CallbackApis + Witnessed>(
         }
         // A new value of a type no reader reads is told as unread.
         Err(failure) => Err(failure),
-        Ok(Value::Text(text)) if !text.is_empty() => Ok(Some(PropertyValue::Text(text))),
+        // A value can be missing; no other text can (`values::text_of`).
+        Ok(Value::Text(text)) if property == PropertyId::Value => {
+            Ok(Some(PropertyValue::Text(text)))
+        }
+        Ok(value) if property != PropertyId::Value && property.entry().kind == ValueKind::Text => {
+            Ok(Some(PropertyValue::Text(values::text_of(value))))
+        }
         Ok(Value::R8(number)) => {
             let number = Number::finite(number).ok_or_else(|| {
                 log::handled!(

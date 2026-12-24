@@ -11,7 +11,7 @@
 
 use std::mem::ManuallyDrop;
 
-use windows::Win32::Foundation::{E_POINTER, HWND, S_FALSE};
+use windows::Win32::Foundation::{E_OUTOFMEMORY, E_POINTER, HWND, S_FALSE, SysAllocStringLen};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, DISPATCH_FLAGS, DISPPARAMS, EXCEPINFO, IDispatch,
     ITypeInfo,
@@ -31,6 +31,19 @@ use windows_core::{Error, implement};
 use super::{ROLE_ANSWER, role_to_msaa, states_to_msaa};
 use crate::hits;
 use crate::tree::SharedTree;
+
+/// `text` as a string of its own, an empty one too: `BSTR::from` makes that
+/// a null one, which says that the object has no such text.
+fn string(text: &str) -> WinResult<BSTR> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    // SAFETY: a slice of the length passed with it.
+    let made = unsafe { SysAllocStringLen(Some(&units)) }.into_raw();
+    if made.is_null() {
+        return Err(Error::from_hresult(E_OUTOFMEMORY));
+    }
+    // SAFETY: the string just made, owned here and put back once.
+    Ok(unsafe { BSTR::from_raw(made) })
+}
 
 /// The accessible object for one node. Every node in the tree is its own
 /// full `IAccessible`/`IDispatch` object — never a numbered "simple
@@ -172,7 +185,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match guard.nodes[target].name.as_deref() {
-            Some(name) => Ok(name.into()),
+            Some(name) => string(name),
             // S_FALSE, as for the description: a real provider answers
             // it for an object with no name, distinct from an empty one.
             None => Err(Error::from_hresult(S_FALSE)),
@@ -189,7 +202,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match guard.nodes[target].value.as_deref() {
-            Some(value) => Ok(value.into()),
+            Some(value) => string(value),
             // S_FALSE, as for the description: a real provider answers
             // it for an object with no value, distinct from an empty one.
             None => Err(Error::from_hresult(S_FALSE)),
@@ -206,7 +219,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match guard.nodes[target].description.as_deref() {
-            Some(description) => Ok(description.into()),
+            Some(description) => string(description),
             // S_FALSE is MSAA's "this object has no description",
             // distinct from an empty string.
             None => Err(Error::from_hresult(S_FALSE)),
@@ -300,7 +313,7 @@ impl IAccessible_Impl for NodeAccessible_Impl {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match guard.nodes[target].keyboard_shortcut.as_deref() {
-            Some(shortcut) => Ok(shortcut.into()),
+            Some(shortcut) => string(shortcut),
             // S_FALSE is MSAA's "this object has no shortcut".
             None => Err(Error::from_hresult(S_FALSE)),
         }

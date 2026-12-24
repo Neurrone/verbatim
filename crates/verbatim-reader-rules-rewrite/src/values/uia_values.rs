@@ -16,6 +16,23 @@ use crate::platform::{
     WindowFacts, WindowReads,
 };
 
+/// `value` as a text that no element is without, empty for one that gives
+/// none: NVDA's getters answer a name, a description, an automation id, a
+/// class name, a framework and a provider description so
+/// (`NVDAObjects/UIA/__init__.py` 1851 to 1891).
+pub(crate) fn text_of(value: Value) -> String {
+    match value {
+        Value::Text(text) => text,
+        Value::Absent
+        | Value::Bool(_)
+        | Value::I4(_)
+        | Value::R8(_)
+        | Value::I4s(_)
+        | Value::R8s(_)
+        | Value::Mixed => String::new(),
+    }
+}
+
 /// `number`, whose property's read fails when it is not finite, as a value
 /// of a type no reader reads does.
 fn finite(number: f64) -> Call<Number> {
@@ -64,14 +81,21 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         cached(self.api, self.element, property)
     }
 
-    fn text(&mut self, property: UiaPropertyId) -> Call<Option<String>> {
+    /// A text, never missing: empty for an element that gives none, as
+    /// UI Automation answers it ([`text_of`]).
+    fn text(&mut self, property: UiaPropertyId) -> Call<String> {
+        self.cached(property).map(text_of)
+    }
+
+    /// The `Value` pattern's value, `None` for an element without the
+    /// pattern.
+    fn value_text(&mut self, property: UiaPropertyId) -> Call<Option<String>> {
         Ok(match self.cached(property)? {
-            Value::Text(text) if !text.is_empty() => Some(text),
+            Value::Text(text) => Some(text),
             Value::Absent
             | Value::Bool(_)
             | Value::I4(_)
             | Value::R8(_)
-            | Value::Text(_)
             | Value::I4s(_)
             | Value::R8s(_)
             | Value::Mixed => None,
@@ -136,21 +160,20 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         let first = *first;
         let second = rest.first().copied();
         Ok(match conversion {
-            UiaConversion::Text => self.text(first)?.map(PropertyValue::Text),
+            UiaConversion::Text => Some(PropertyValue::Text(self.text(first)?)),
             UiaConversion::FirstText => {
-                let text = match (self.text(first)?, second) {
-                    (Some(text), _) => Some(text),
-                    (None, Some(second)) => self.text(second)?,
-                    (None, None) => None,
-                };
-                text.map(PropertyValue::Text)
+                let text = self.text(first)?;
+                Some(PropertyValue::Text(match second {
+                    Some(second) if text.is_empty() => self.text(second)?,
+                    Some(_) | None => text,
+                }))
             }
-            UiaConversion::Shortcut => self.shortcut(first, second)?,
+            UiaConversion::Shortcut => Some(self.shortcut(first, second)?),
             // An entered list's shortcut alone is said (`speech/speech.py`
             // 969 to 976), so no other role's is read.
             UiaConversion::ListShortcut => {
                 if self.role()? == Role::List {
-                    self.shortcut(first, second)?
+                    Some(self.shortcut(first, second)?)
                 } else {
                     None
                 }
@@ -206,7 +229,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             }
             UiaConversion::ValueFromSelection => Some(PropertyValue::Flag({
                 let class = self.text(uia::CLASS_NAME)?;
-                let looping = class.is_some_and(|class| class.contains("LoopingSelector"));
+                let looping = class.contains("LoopingSelector");
                 let role = self.role()?;
                 !self.set(uia::IS_VALUE_PATTERN_AVAILABLE)?
                     && (role == Role::ComboBox || (role == Role::List && looping))
@@ -234,17 +257,19 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         own_window_read(self.api, self.element)
     }
 
-    /// The access key, else the accelerator key, as one text.
+    /// The access key and the accelerator key as one text, without one that
+    /// is empty.
     fn shortcut(
         &mut self,
         first: UiaPropertyId,
         second: Option<UiaPropertyId>,
-    ) -> Call<Option<PropertyValue>> {
+    ) -> Call<PropertyValue> {
         let mut keys = Vec::new();
         for key in [Some(first), second].into_iter().flatten() {
-            keys.extend(self.text(key)?);
+            keys.push(self.text(key)?);
         }
-        Ok((!keys.is_empty()).then(|| PropertyValue::Text(keys.join("  "))))
+        keys.retain(|key| !key.is_empty());
+        Ok(PropertyValue::Text(keys.join("  ")))
     }
 
     /// The role, judged once per read.
@@ -269,12 +294,12 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             "Shell_SystemDialog",
         ];
         let class = self.text(uia::CLASS_NAME)?;
-        let class = class.as_deref();
-        let named = class.is_some_and(|class| DIALOGS.contains(&class));
+        let class = class.as_str();
+        let named = DIALOGS.contains(&class);
         if self.set(uia::IS_DIALOG)? || (named && self.own_window()?.is_some()) {
             return Ok(Role::Dialog);
         }
-        if matches!(class, Some("TermControl" | "WPFTermControl")) {
+        if matches!(class, "TermControl" | "WPFTermControl") {
             return Ok(Role::Terminal);
         }
         let role = self
@@ -399,7 +424,7 @@ impl<P: Apis> Uia<'_, P> {
                 let mut cached = self.cached();
                 let id = cached.text(uia::AUTOMATION_ID)?;
                 let field = cached.set(uia::HAS_TEXT)?
-                    || matches!(id.as_deref(), Some("SearchTextBox" | "TextBox"));
+                    || matches!(id.as_str(), "SearchTextBox" | "TextBox");
                 if field {
                     let open = self.platform.elements(self.element, uia::CONTROLLER_FOR)?;
                     Some(PropertyValue::Flag(!open.is_empty()))
@@ -470,11 +495,11 @@ impl<P: Apis> Uia<'_, P> {
     fn value(&mut self, value: UiaPropertyId) -> Call<Option<String>> {
         let mut cached = self.cached();
         let class = cached.text(uia::CLASS_NAME)?;
-        if class.as_deref() == Some("UIItem") {
+        if class == "UIItem" {
             return Ok(None);
         }
         let control_type = cached.number(uia::CONTROL_TYPE)?;
-        let looping = class.is_some_and(|class| class.contains("LoopingSelector"));
+        let looping = class.contains("LoopingSelector");
         let selector = control_type == Some(uia::COMBO_BOX_TYPE)
             || (control_type == Some(uia::LIST_TYPE) && looping);
         if selector && !cached.set(uia::IS_VALUE_PATTERN_AVAILABLE)? {
@@ -498,7 +523,7 @@ impl<P: Apis> Uia<'_, P> {
         let range = cached.real(uia::RANGE_VALUE)?;
         if control_type == Some(uia::PROGRESS_BAR_TYPE) {
             let Some(range) = range else {
-                return cached.text(value);
+                return cached.value_text(value);
             };
             let low = cached.real(uia::RANGE_MINIMUM)?;
             let high = cached.real(uia::RANGE_MAXIMUM)?;
@@ -513,12 +538,12 @@ impl<P: Apis> Uia<'_, P> {
             };
             return Ok(Some(format!("{}%", finite(percent)?.rounded())));
         }
-        if let Some(text) = cached.text(value)? {
-            return Ok(Some(text));
-        }
+        let text = cached.value_text(value)?;
         Ok(match range {
-            Some(range) => Some(finite(range)?.rounded()),
-            None => None,
+            Some(range) if text.as_deref().is_none_or(str::is_empty) => {
+                Some(finite(range)?.rounded())
+            }
+            Some(_) | None => text,
         })
     }
 }

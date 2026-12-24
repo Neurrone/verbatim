@@ -18,10 +18,14 @@ fn value() {
     );
 }
 
-/// A node with no description.
+/// A node with no description has an empty one, as no text but the value is
+/// missing in UI Automation.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn missing() {
     let app = MockApp::start(Api::Uia);
-    assert_eq!(property(&app, Child::Bare, PropertyId::Description), None);
+    assert_eq!(
+        property(&app, Child::Bare, PropertyId::Description),
+        text("")
+    );
 }

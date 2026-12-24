@@ -263,8 +263,12 @@ fn an_office_menu_placeholders_focus_reads_no_keyboard_focus() {
     use verbatim_model::Role;
     use verbatim_model::property::{PropertyId, PropertyValue};
     use verbatim_protocol::peer::PropertyRead;
-    let cached = || {
+    let cached = |name: Result<Option<PropertyValue>, AppFailure>| {
         PropertyReads(vec![
+            PropertyRead {
+                id: PropertyId::Name,
+                value: name,
+            },
             PropertyRead {
                 id: PropertyId::Role,
                 value: Ok(Some(PropertyValue::Role(Role::MenuItem))),
@@ -275,21 +279,33 @@ fn an_office_menu_placeholders_focus_reads_no_keyboard_focus() {
             },
         ])
     };
-    for (before, focus) in [(None, None), (Some(el("before")), Some(Ok(true)))] {
+    let named = |name: &str| Ok(Some(PropertyValue::Text(name.to_owned())));
+    // An empty name is no name, and one that could not be read none either.
+    let unnamed = [Ok(None), named(""), Err(AppFailure::TimedOut)];
+    let cases = unnamed.into_iter().flat_map(|name| {
+        [
+            (name.clone(), Some(None), None),
+            (name, Some(Some(el("before"))), Some(Ok(true))),
+        ]
+    });
+    let cases = cases.chain([(named("Save"), None, Some(Ok(true)))]);
+    for (name, before, focus) in cases {
         let found = focus_checked(
-            cached(),
+            cached(name.clone()),
             |world| {
-                world.walk(
-                    el("sender"),
-                    TreeStep::Previous,
-                    &Condition::Raw,
-                    &[],
-                    Ok::<_, CallError>(before),
-                );
+                if let Some(before) = before {
+                    world.walk(
+                        el("sender"),
+                        TreeStep::Previous,
+                        &Condition::Raw,
+                        &[],
+                        Ok::<_, CallError>(before),
+                    );
+                }
             },
-            before.is_some(),
+            focus.is_some(),
         );
-        assert_eq!(found.keyboard_focus, focus, "{before:?}");
+        assert_eq!(found.keyboard_focus, focus, "{name:?} {before:?}");
     }
 }
 

@@ -233,6 +233,8 @@ fn a_value_is_the_value_patterns_else_the_range_rounded_and_none_for_explorers_i
         Some(shown("43"))
     );
     assert_eq!(value(&[]), None);
+    // An empty value is one, and no value is missing.
+    assert_eq!(value(&[(VALUE_VALUE, text(""))]), Some(shown("")));
     assert_eq!(
         value(&[
             (uia::CLASS_NAME, text("UIItem")),
@@ -267,6 +269,21 @@ fn a_range_value_not_finite_fails_alone_and_a_rounded_one_is_never_minus_zero() 
     assert_eq!(slider(-0.4), [Ok(Some(shown("0"))), name]);
 }
 
+/// No text but the value is ever missing: an element that gives none has an
+/// empty one.
+#[test]
+fn a_text_an_element_does_not_give_is_empty() {
+    for (property, id) in [
+        (uia::NAME, PropertyId::Name),
+        (uia::CLASS_NAME, PropertyId::ClassName),
+        (uia::AUTOMATION_ID, PropertyId::AutomationId),
+    ] {
+        for (given, read) in [(text("a"), "a"), (text(""), ""), (Value::Absent, "")] {
+            assert_eq!(one(&[(property, given)], id), Some(shown(read)), "{id:?}");
+        }
+    }
+}
+
 #[test]
 fn a_description_is_the_first_text_that_is_not_empty() {
     let description = |full: &str, help: &str| {
@@ -277,7 +294,7 @@ fn a_description_is_the_first_text_that_is_not_empty() {
     };
     assert_eq!(description("full", "help"), Some(shown("full")));
     assert_eq!(description("", "help"), Some(shown("help")));
-    assert_eq!(description("", ""), None);
+    assert_eq!(description("", ""), Some(shown("")));
 }
 
 #[test]
@@ -296,7 +313,9 @@ fn a_shortcut_is_the_access_key_and_the_accelerator_key_together() {
         shortcut(Value::Absent, text("Ctrl+O")),
         Some(shown("Ctrl+O"))
     );
-    assert_eq!(shortcut(text(""), Value::Absent), None);
+    assert_eq!(shortcut(text(""), text("Ctrl+O")), Some(shown("Ctrl+O")));
+    assert_eq!(shortcut(text("Alt+F"), text("")), Some(shown("Alt+F")));
+    assert_eq!(shortcut(text(""), Value::Absent), Some(shown("")));
 }
 
 #[test]

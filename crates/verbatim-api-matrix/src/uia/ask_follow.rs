@@ -23,7 +23,7 @@ use verbatim_windows_calls::api::{
     Handled, Recorded, Route, TreeScope, UiaApi as _, UiaCallback, UiaEventApi as _, UiaSink,
 };
 
-use crate::common::{Api, Child, FOLLOW, MockApp, Reader, WAIT, follow, node_of, reached};
+use crate::common::{Api, Child, FOLLOW, MockApp, Reader, WAIT, follow, node_of, reached, text};
 
 /// The follow's registration is made, and a change of the node's name
 /// reaches the root as the follow's, with its window's facts;
@@ -63,13 +63,13 @@ fn value() {
     };
     assert_eq!(facts.window.handle, app.window());
     assert_eq!(heard.about.kind(), EventKind::UiaPropertyChanged);
-    // mockapp raises the change with an empty new value, so the change
-    // tells none.
+    // mockapp raises the change with no new value, and a name is never
+    // missing in UI Automation, so the change tells an empty one.
     let Said::Uia(UiaEvent::PropertyChanged(change)) = &heard.about.said else {
         panic!("{:?}", heard.about.said);
     };
     assert_eq!(change.property().id(), PropertyId::Name);
-    assert_eq!(change.value(), &Ok(None));
+    assert_eq!(change.value(), &Ok(text("")));
     reader.unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
     drop(app);

@@ -151,7 +151,7 @@ fn an_msaa_objects_texts_and_location_are_its_fields() {
         ),
         [
             Ok(Some(shown("OK"))),
-            Ok(None),
+            Ok(Some(shown(""))),
             Ok(None),
             Ok(Some(shown("Alt+O"))),
             Ok(Some(PropertyValue::Rect(Rect {
@@ -162,6 +162,37 @@ fn an_msaa_objects_texts_and_location_are_its_fields() {
             })))
         ]
     );
+}
+
+/// A text of an MSAA object is as it gives it, empty too; one of only spaces
+/// is none, as no text is; and one whose call failed keeps its failure.
+#[test]
+fn an_msaa_text_is_missing_empty_or_unreadable() {
+    let failure = AppFailure::TimedOut;
+    let answers = [
+        (Ok(text("a")), Ok(Some(shown("a")))),
+        (Ok(text("")), Ok(Some(shown("")))),
+        (Ok(text(" ")), Ok(None)),
+        (Ok(Value::Absent), Ok(None)),
+        (Err(CallError::Failed(failure)), Err(failure)),
+    ];
+    for (field, id) in [
+        (Field::Name, PropertyId::Name),
+        (Field::Value, PropertyId::Value),
+        (Field::Description, PropertyId::Description),
+        (Field::Shortcut, PropertyId::KeyboardShortcut),
+    ] {
+        for (given, read) in answers.clone() {
+            let mut script = scripted();
+            script.world().field(el("o"), field, given);
+            if matches!(field, Field::Name | Field::Value) {
+                // The role chooses an edit's name and a tree item's value.
+                let role = Ok::<_, CallError>(Value::I4(43));
+                script.world().field(el("o"), Field::Role, role);
+            }
+            assert_eq!(msaa(&mut script, &[id]), [read], "{id:?}");
+        }
+    }
 }
 
 #[test]
@@ -311,7 +342,10 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
         .object_parent(el("o"), Ok::<_, CallError>(Some(el("c"))))
         .object_window(el("c"), Ok::<_, CallError>(WINDOW));
     combo(&mut script, "File name:");
-    assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
+    assert_eq!(
+        msaa(&mut script, &[PropertyId::Name]),
+        [Ok(Some(shown("")))]
+    );
     // Through its window's object.
     let mut script = scripted();
     edit(&mut script);
@@ -343,7 +377,10 @@ fn the_edit_of_a_named_combo_box_has_no_name() {
             Ok::<_, CallError>(el("c")),
         );
     combo(&mut script, "File name:");
-    assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
+    assert_eq!(
+        msaa(&mut script, &[PropertyId::Name]),
+        [Ok(Some(shown("")))]
+    );
     // Under a combo box named only white space, its own name.
     let mut script = scripted();
     edit(&mut script);
@@ -723,6 +760,9 @@ fn a_window_object_at_window_0_is_left_by_its_parent_window() {
         )
         .field(el("c"), Field::Role, Ok::<_, CallError>(Value::I4(46)))
         .field(el("c"), Field::Name, Ok::<_, CallError>(text("File name:")));
-    assert_eq!(msaa(&mut script, &[PropertyId::Name]), [Ok(None)]);
+    assert_eq!(
+        msaa(&mut script, &[PropertyId::Name]),
+        [Ok(Some(shown("")))]
+    );
     assert!(script.world().done(), "{script:?}");
 }

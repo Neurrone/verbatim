@@ -57,10 +57,22 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
             Ok(Some(PropertyValue::Number(Number::finite(0.5).unwrap())))
         ))
     );
-    for value in [Value::Text(String::new()), Value::Bool(true), Value::Absent] {
+    // Only the value can be missing; an empty text is one, and any other
+    // text an element does not give is empty.
+    let empty = || Some(PropertyValue::Text(String::new()));
+    for (property, value, told) in [
+        (PropertyId::Name, Value::Text(String::new()), empty()),
+        (PropertyId::Name, Value::Absent, empty()),
+        (PropertyId::Name, Value::R8(0.5), empty()),
+        (PropertyId::Value, Value::Text(String::new()), empty()),
+        (PropertyId::Value, Value::Bool(true), None),
+        (PropertyId::Value, Value::Absent, None),
+        // A number for a value is of another kind than the value's: none.
+        (PropertyId::Value, Value::R8(0.5), None),
+    ] {
         assert_eq!(
-            changed(&mut script, PropertyId::Name, value),
-            Ok((PropertyId::Name, Ok(None)))
+            changed(&mut script, property, value),
+            Ok((property, Ok(told)))
         );
     }
     // A new value of a type no reader reads is told as unread, never as
@@ -77,11 +89,6 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
     assert_eq!(
         changed(&mut script, PropertyId::RangeValue, Value::R8(f64::NAN)),
         Ok((PropertyId::RangeValue, Err(AppFailure::Unreadable)))
-    );
-    // A number for a name is of another kind than the name's: none.
-    assert_eq!(
-        changed(&mut script, PropertyId::Name, Value::R8(0.5)),
-        Ok((PropertyId::Name, Ok(None)))
     );
 }
 

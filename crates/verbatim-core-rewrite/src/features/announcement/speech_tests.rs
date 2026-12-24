@@ -61,6 +61,30 @@ fn a_silent_role_is_said_on_focus_only_with_no_name_or_value() {
     assert!(radio.contains(&Span::role(Role::RadioMenuItem)));
 }
 
+/// A text the application gave empty says what a missing one does, whole or
+/// as a change: nothing, and a list item with neither a name nor a value
+/// says its role.
+#[test]
+fn an_empty_text_says_what_a_missing_one_does() {
+    use crate::features::announcement::Name;
+    for role in [Role::ListItem, Role::Button, Role::List, Role::StaticText] {
+        let missing = Presented {
+            role: Some(role),
+            ..Presented::default()
+        };
+        let empty = Presented {
+            name: Some(Name::read(String::new())),
+            value: Some(String::new()),
+            description: Some(String::new()),
+            shortcut: Some(String::new()),
+            ..missing.clone()
+        };
+        for reason in [Reason::Focus, Reason::FocusEntered, Reason::Change] {
+            assert_eq!(says(&empty, reason), says(&missing, reason), "{role:?}");
+        }
+    }
+}
+
 /// `silentValuesForRoles`: the value of a check box or a busy indicator is not
 /// said; a combo box's is.
 #[test]

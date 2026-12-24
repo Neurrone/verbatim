@@ -165,9 +165,8 @@ impl Script {
     ) -> &mut Self {
         let fact = self.fact(format!("field({object:?}, {field:?}): {answer:?}"));
         let as_text = |value: Value| match value {
-            Value::Text(text) => Utf16::from(text.as_str()),
-            // A field the object gives no text for reads as empty.
-            Value::Absent => Utf16::from(""),
+            Value::Text(text) => Some(Utf16::from(text.as_str())),
+            Value::Absent => None,
             other @ (Value::Bool(_)
             | Value::I4(_)
             | Value::R8(_)

@@ -181,8 +181,8 @@ api! {
         /// The address of the object's canonical `IUnknown`, none when the
         /// query fails.
         Canonical => fn canonical(object: Ob) -> P<Option<usize>>, reads, counts nothing;
-        /// A text field's `get_acc` read.
-        TextField => fn text_field(object: Ob, field: P<TextField>) -> Result<P<Utf16>, P<i32>>, reads, counts Msaa;
+        /// A text field's `get_acc` read, none for no string.
+        TextField => fn text_field(object: Ob, field: P<TextField>) -> Result<P<Option<Utf16>>, P<i32>>, reads, counts Msaa;
         /// `get_accRole`.
         Role => fn role(object: Ob) -> Result<P<Raw>, P<i32>>, reads, counts Msaa;
         /// `get_accState`.

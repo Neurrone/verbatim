@@ -194,13 +194,18 @@ impl Presented {
     /// What `read`, with what its place `placed` read, says, with nothing
     /// overridden.
     pub(crate) fn read(read: &FocusRead, placed: &Placed) -> Self {
+        // A text read empty has nothing to say, as a missing one, so a
+        // change between the two is none to a listener.
+        let said = |text: Result<Option<&String>, _>| {
+            text.or_empty().filter(|text| !text.is_empty()).cloned()
+        };
         Self {
-            name: read.name().or_empty().cloned().map(Name::read),
+            name: said(read.name()).map(Name::read),
             role: read.role().or_empty().copied(),
-            value: read.value().or_empty().cloned(),
+            value: said(read.value()),
             states: read.states().or_empty().copied().unwrap_or_default(),
-            description: read.description().or_empty().cloned(),
-            shortcut: placed.shortcut().cloned(),
+            description: said(read.description()),
+            shortcut: said(Ok(placed.shortcut())),
             position: Position::of(
                 read.position_in_set().or_empty().copied(),
                 read.set_size().or_empty().copied(),

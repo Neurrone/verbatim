@@ -190,7 +190,9 @@ fn focus_reads<P: Apis>(
     let is = |role| cached(PropertyId::Role) == Some(&PropertyValue::Role(role));
     let class =
         |name: &str| cached(PropertyId::ClassName) == Some(&PropertyValue::Text(name.to_owned()));
-    let unnamed = cached(PropertyId::Name).is_none();
+    // A name read empty names it no more than none does.
+    let unnamed =
+        !matches!(cached(PropertyId::Name), Some(PropertyValue::Text(name)) if !name.is_empty());
     if is(Role::MenuItem) && class("NetUITWMenuItem") && unnamed {
         let sibling = platform.walk(element, TreeStep::Previous, &Condition::Raw, &[]);
         let sibling = sibling

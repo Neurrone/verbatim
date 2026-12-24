@@ -18,10 +18,15 @@ fn value() {
     );
 }
 
-/// A node with no description.
+/// A node with no description, which answers no string, and beside it one
+/// whose description is empty, told apart across the processes.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn missing() {
     let app = MockApp::start(Api::Msaa);
     assert_eq!(property(&app, Child::Bare, PropertyId::Description), None);
+    assert_eq!(
+        property(&app, Child::Level, PropertyId::Description),
+        text("")
+    );
 }

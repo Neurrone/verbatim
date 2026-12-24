@@ -89,9 +89,9 @@ impl MsaaApi for Live {
         &mut self,
         object: &Object,
         read: &TextField,
-    ) -> Result<Result<Utf16, i32>, Infallible> {
+    ) -> Result<Result<Option<Utf16>, i32>, Infallible> {
         let text = object.0.text_field(*read);
-        code(text.map(|text| Utf16::from(text.as_str())))
+        code(text.map(|text| text.map(|text| Utf16::from(text.as_str()))))
     }
 
     fn role(&mut self, object: &Object) -> Result<Result<Raw, i32>, Infallible> {

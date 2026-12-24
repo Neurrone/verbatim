@@ -29,6 +29,7 @@ use verbatim_windows_calls::api::Missed;
 use msaa_values::Msaa;
 pub(crate) use msaa_values::is_client_object;
 pub(crate) use roles::states_of_msaa;
+pub(crate) use uia_values::text_of;
 use uia_values::{Cached, Uia};
 
 /// UI Automation's numbers for the properties the rules name.

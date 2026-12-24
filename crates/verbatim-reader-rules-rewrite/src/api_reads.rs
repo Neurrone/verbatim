@@ -67,7 +67,8 @@ impl UiaRead {
         }
     }
 
-    /// Whether the read can find no value while its element is there:
+    /// Whether an element that is there can have none, which a text but the
+    /// value answers as an empty one:
     /// false for a read of the nearest window's facts from Windows, absent
     /// only when that window is gone.
     #[must_use]
@@ -92,11 +93,11 @@ pub struct CachedRead {
 /// How cached UI Automation values become a property's value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UiaConversion {
-    /// The one string, absent when empty.
+    /// The one string, empty for an element that gives none.
     Text,
-    /// The first of the strings that is not empty.
+    /// The first of the strings that is not empty, else an empty one.
     FirstText,
-    /// The access key, else the accelerator key.
+    /// The access key and the accelerator key, without one that is empty.
     Shortcut,
     /// As [`Self::Shortcut`], of an element whose role is a list; absent
     /// for any other.

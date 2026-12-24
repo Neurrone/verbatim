@@ -12,7 +12,7 @@
       "text": "alpha line\nbeta line\n",
       "controller_for": "level"
     },
-    { "id": "level", "role": "slider", "name": "Level", "value": "7", "states": ["focusable"] },
+    { "id": "level", "role": "slider", "name": "Level", "value": "7", "description": "", "states": ["focusable"] },
     { "id": "bare", "role": "group" }
   ]
 }

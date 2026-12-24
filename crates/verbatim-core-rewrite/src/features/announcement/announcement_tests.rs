@@ -1,7 +1,7 @@
 //! What an announcement fetches and caches, and when a change was
 //! already heard.
 
-use verbatim_model::{State, StateSet};
+use verbatim_model::{Role, State, StateSet};
 
 use super::Values;
 use super::speech::allowed;
@@ -11,9 +11,34 @@ use super::{
 };
 use crate::features::announcement::Allowed;
 use crate::features::announcement::Said;
+use crate::features::{FocusRead, FocusReadFields, Placed};
 
 fn set(states: &[State]) -> StateSet {
     states.iter().copied().collect()
+}
+
+/// A text read empty is presented as a missing one, so that neither counts as
+/// a change from the other.
+#[test]
+fn a_text_read_empty_is_presented_as_a_missing_one() {
+    let read = |text: Option<&str>| {
+        let text = || Ok(text.map(str::to_owned));
+        let read = FocusRead::new(FocusReadFields {
+            name: text(),
+            role: Ok(Some(Role::Slider)),
+            value: text(),
+            states: Ok(None),
+            description: text(),
+            position_in_set: Ok(None),
+            set_size: Ok(None),
+            is_content: Ok(None),
+            system_menu: Ok(None),
+        });
+        Presented::read(&read, &Placed::TOLD)
+    };
+    assert_eq!(read(Some("")), read(None));
+    // Spaces are a text, which speech and layout judge themselves.
+    assert_ne!(read(Some(" ")), read(None));
 }
 
 #[test]

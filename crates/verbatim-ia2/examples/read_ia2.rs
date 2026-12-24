@@ -116,7 +116,7 @@ fn named(window: isize, name: &str) -> (Vec<(Accessible, Ia2)>, usize) {
             && said("states", ia2.states()).is_some()
             && object
                 .text_field(TextField::Name)
-                .is_ok_and(|text| text == name)
+                .is_ok_and(|text| text.as_deref() == Some(name))
         {
             found.push((object.clone(), ia2));
         }

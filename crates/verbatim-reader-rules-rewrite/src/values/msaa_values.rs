@@ -38,9 +38,14 @@ pub(super) struct Place {
 }
 
 impl<P: Apis> Msaa<'_, P> {
+    /// `field`, a text: an empty one as it is, and none for no text or for
+    /// one of only white space, as NVDA's getters give it
+    /// (`NVDAObjects/IAccessible/__init__.py` 973 to 984 and 1174 to 1185).
     fn text(&mut self, field: Field) -> Call<Option<PropertyValue>> {
         Ok(match self.platform.field(self.object, field)? {
-            Value::Text(text) if !text.is_empty() => Some(PropertyValue::Text(text)),
+            Value::Text(text) if text.is_empty() || !text.chars().all(char::is_whitespace) => {
+                Some(PropertyValue::Text(text))
+            }
             Value::Absent
             | Value::Bool(_)
             | Value::I4(_)
@@ -60,7 +65,7 @@ impl<P: Apis> Msaa<'_, P> {
         if self.tree_view_item()? {
             return Ok(None);
         }
-        let value = self.spoken_text(Field::Value)?;
+        let value = self.text(Field::Value)?;
         if beside(self.role_field())? == Some(ROLE_OUTLINE_ITEM)
             && let Some(PropertyValue::Text(text)) = &value
             && text.trim().parse::<i128>().is_ok()
@@ -81,24 +86,6 @@ impl<P: Apis> Msaa<'_, P> {
         }
         let facts = facts(self.platform, self.window)?;
         Ok(verbatim_window_classes::is_tree_view(&facts.class))
-    }
-
-    /// `field`, a name or a value, none when it is only white space
-    /// (`NVDAObjects/IAccessible/__init__.py` 973 to 983).
-    fn spoken_text(&mut self, field: Field) -> Call<Option<PropertyValue>> {
-        Ok(match self.platform.field(self.object, field)? {
-            Value::Text(text) if !text.chars().all(char::is_whitespace) => {
-                Some(PropertyValue::Text(text))
-            }
-            Value::Absent
-            | Value::Bool(_)
-            | Value::I4(_)
-            | Value::R8(_)
-            | Value::Text(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed => None,
-        })
     }
 
     /// Whether this object is the edit field of a combo box with a name,
@@ -126,8 +113,8 @@ impl<P: Apis> Msaa<'_, P> {
         }
         Ok(self
             .other(&parent, window)
-            .spoken_text(Field::Name)?
-            .is_some())
+            .text(Field::Name)?
+            .is_some_and(|name| name != PropertyValue::Text(String::new())))
     }
 
     /// The role judged beside another field: a failed `accRole` is none,
@@ -253,9 +240,9 @@ impl<P: Apis> Msaa<'_, P> {
             MsaaRead::OfWindow(fact) => read_window(self.platform, self.window, fact)?,
             MsaaRead::Name => {
                 if self.in_named_combo_box()? {
-                    None
+                    Some(PropertyValue::Text(String::new()))
                 } else {
-                    self.spoken_text(Field::Name)?
+                    self.text(Field::Name)?
                 }
             }
             MsaaRead::Value => self.value()?,

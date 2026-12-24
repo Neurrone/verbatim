@@ -27,7 +27,7 @@ use windows::Win32::UI::Accessibility::{
     AccessibleChildren, AccessibleObjectFromEvent, CLSID_AccPropServices, IAccIdentity,
     IAccPropServices, IAccessible, WindowFromAccessibleObject,
 };
-use windows::core::{IUnknown, Interface};
+use windows::core::{BSTR, IUnknown, Interface};
 
 use verbatim_model::{CallKind, Rect};
 
@@ -310,12 +310,13 @@ impl Accessible {
         Ok(Self::new(object, child))
     }
 
-    /// A text field at this child id; empty for none. Cross-process.
+    /// A text field at this child id; `None` when the object answered no
+    /// string, which is not an empty one. Cross-process.
     ///
     /// # Errors
     ///
     /// The call's error.
-    pub fn text_field(&self, field: TextField) -> Call<String> {
+    pub fn text_field(&self, field: TextField) -> Call<Option<String>> {
         count(CallKind::Msaa);
         let child = child_variant(self.child);
         let object = &self.object;
@@ -330,7 +331,15 @@ impl Accessible {
             TextField::Shortcut => unsafe { object.get_accKeyboardShortcut(&child) },
         }
         .called()?;
-        Ok(text.to_string())
+        // A null `BSTR` reads as an empty text, so its pointer tells them
+        // apart.
+        let raw = text.into_raw();
+        if raw.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: the `BSTR` just taken apart, owned here and put back once.
+        let text = unsafe { BSTR::from_raw(raw) };
+        Ok(Some(text.to_string()))
     }
 
     /// `accRole` at this child id, as it answered: a number, or a string
