@@ -421,17 +421,20 @@ While rules are only built-in, readers and Core have the same files compiled in.
 ## Rules in documents
 
 - **In documents read through UI Automation,** such as Word's, rules on a control's own facts apply to the text, never one with a fact read on demand (Claude, 2026-12-24). NVDA corrects every container there as it corrects a control (`NVDAObjects/UIA/__init__.py` 836 to 849). Without it, Word's unknown parts would be spoken as "unknown", and the lists of Edge and Chrome read this way would not say "read only".
-- **In web pages** browse mode's own reading makes the built-in corrections, as NVDA's buffer does (Claude, 2026-12-24; `virtualBuffers/gecko_ia2.py`, `_normalizeControlField`, 101 to 211). In NVDA neither the control's classes nor an application module reach that text. The built-in web rules serve the focus and controls read one at a time.
+- **In web pages,** and wherever a program shows web content, the work is split (Dickson, 2026-12-25). NVDA has all of it in its buffer (`virtualBuffers/gecko_ia2.py`, `_normalizeControlField`, 101 to 211; `NVDAObjects/IAccessible/chromium.py` 61 to 76; the page reader, `nvdaHelper/vbufBackends/gecko_ia2/gecko_ia2.cpp`), where neither the control's classes nor an application module reach.
+  - *Core's:* what the page's markup means, for the page's text and for the focus alike, so that one place decides what a switch is. That is the roles switch, article, region, figure and landmark, and a tree grid as a table; sort order, dragging, the type of pop-up, the current item, the placeholder, the level, the author's own name for a control, and the roles of details; clickable, a long description, and a link within the page; the tables' numbers and headers, a header cell never being its own header; which elements are in the document; where a description came from; and how the browser is asked.
+  - *Built-in rules:* what a browser reports wrongly. In both browsers, a text that only looks like an edit field, a link that cannot be activated, and a block quote known by its tag. In Chromium, a toggle button that is checkable, and the tag `figure` reported as a grouping. In Firefox, an ARIA grid that is editable.
+  - The form by which a rule says that it applies to a page's text is an addition to the format, brought to Dickson with browse mode's design.
 - **Whether an installed extension's rules also reach a web page's text** is decided with browse mode, before 1.0, since turning it on or off later would change what installed files say.
 
-The web rules are ported from NVDA's classes, whose tests differ from its buffer's, so applying them to the text would change NVDA's speech:
+NVDA's classes, which serve the focus, and its buffer test some of these differently, and matching NVDA keeps both tests:
 
 - *Region:* the buffer asks for the role landmark or section and no name; the class for a name and no role. So a region without a name is "region" as you read the page, and not when the focus enters it.
 - *Figure:* the buffer asks for the role grouping and the page's role `figure`; the class for the page's role alone, and in Chromium also for a grouping with the tag `figure`.
 - *Block quote:* the buffer asks for the tag alone; the class also for the role section.
 - *A text that only looks like an edit field:* the buffer makes it plain text in both browsers; the class only in Firefox.
 - *The same in both:* article and switch.
-- *Only in the classes:* tree grid as a table, a layout table, the toggle button, a grid cell that can take the focus, Google's editable mark, a page list as read-only, and no address for a document.
+- *Only in the classes:* tree grid as a table, a layout table, a grid cell that can take the focus, Google's editable mark, a page list as read-only, and no address for a document.
 
 ## How the format grows
 

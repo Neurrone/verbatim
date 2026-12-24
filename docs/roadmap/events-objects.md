@@ -8,7 +8,7 @@ Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md),
 
 ### Rules for corrections
 
-Built first, so that this phase's corrections for applications and UI frameworks are written once, as built-in extensions. The format and its meaning are in [the rules of extensions](../design/extension-rules.md); NVDA's corrections written in it, 235 rules that no program has tried, are in [their own folder](../porting/rules/readme.md).
+Built first, so that this phase's corrections for applications and UI frameworks are written once, as built-in extensions. The format and its meaning are in [the rules of extensions](../design/extension-rules.md); NVDA's corrections written in it, 229 rules that no program has tried, are in [their own folder](../porting/rules/readme.md).
 
 What must exist before the rules are judged:
 
@@ -30,7 +30,7 @@ The rules:
   - `list-focus-every-second`, in uTorrent;
   - `drop-down-is-named-by-its-label`, in Office's Options;
   - `help-keyword-list-focus`, in HTML Help's index;
-  - `web-region` and `web-article`, in Firefox and Chrome.
+  - `web-block-quote`, in Firefox and Chrome, and `chromium-figure`, in Chrome and Visual Studio Code.
 - [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/` (planned), each as it is tried in its program.
 
 Corrections in code today. The code goes in the change that ships its rule, or one fact has two owners; every recording replays unchanged.

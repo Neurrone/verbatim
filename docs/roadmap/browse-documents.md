@@ -79,19 +79,16 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 ### Application modules over web documents
 
 - [ ] **`event_gainFocus` on `EnhancedPane`**: what is said and done when it gains the focus. `nvda/source/appModules/bookshelf.py:37`.
-- [ ] **`event_NVDAObject_init` on `AppModule`**: adjusts each object of the application as it is made. `nvda/source/appModules/code.py:118`.
 - [ ] **`event_NVDAObject_init` on `AppModule`**: adjusts each object of the application as it is made. `nvda/source/appModules/itunes.py:24`.
 - [ ] **`event_stateChange` on `WebKitDocument`**: a state changed. `nvda/source/appModules/itunes.py:99`.
 - [ ] **`event_NVDAObject_init` on `AppModule`**: adjusts each object of the application as it is made. `nvda/source/appModules/thunderbird.py:29`.
 - [ ] **`event_gainFocus` on `AppModule`**: what is said and done when it gains the focus. `nvda/source/appModules/thunderbird.py:34`.
 - [ ] **`event_nameChange` on `AppModule`**: its name changed. `nvda/source/appModules/thunderbird.py:53`.
 - [ ] **`EnhancedPane` in `bookshelf`**: a kind of Window. `nvda/source/appModules/bookshelf.py:44`, `nvda/source/appModules/bookshelf.py:32`.
-- [ ] **`VSCodeDocument` in `code`**: a kind of Document. `nvda/source/appModules/code.py:97`, `nvda/source/appModules/code.py:19`. Its root document must not be browsed: a control action that refuses browse mode for one document, matched by `attributes`, comes with this phase.
 - [ ] **`ITunesItem` in `itunes`**: a kind of NVDAObjects.IAccessible.IAccessible. `nvda/source/appModules/itunes.py:41`, `nvda/source/appModules/itunes.py:59`.
 - [ ] **`WebKitDocument` in `itunes`**: a kind of webKit.Document. `nvda/source/appModules/itunes.py:41`, `nvda/source/appModules/itunes.py:98`.
 - [ ] **`TopLevelClient` in `itunes`**: a kind of NVDAObjects.IAccessible.IAccessible. `nvda/source/appModules/itunes.py:41`, `nvda/source/appModules/itunes.py:116`.
 - [ ] **Application module `bookshelf`**: for the executables bookshelf. `nvda/source/appModules/bookshelf.py:43`, `nvda/source/appModules/bookshelf.py:1`.
-- [ ] **Application module `code`**: for the executables code, azuredatastudio, azuredatastudio-insiders, code - insiders. `nvda/source/appModules/code.py:31`, `nvda/source/appModules/code.py:1`.
 - [ ] Visual Studio Code's status bar found breadth-first by role or IAccessible2 id, and its text read (`nvda/source/appModules/code.py:37` to 101). By the `status-bar` hook, answering with the text.
 - [ ] **Application module `itunes`**: for the executables itunes. `nvda/source/appModules/itunes.py:23`, `nvda/source/appModules/itunes.py:1`.
 - [ ] **Application module `thunderbird`**: for the executables thunderbird. `nvda/source/appModules/thunderbird.py:18`, `nvda/source/appModules/thunderbird.py:1`.

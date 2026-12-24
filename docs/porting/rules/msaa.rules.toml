@@ -843,7 +843,7 @@ is-window-content = true
 
 [[file]]
 # browsers: Firefox's and Chromium's controls. These reach the focus and the controls Core reads one at a time. In a page's text
-# browse mode's own reading does the corrections, by NVDA's buffer, whose tests differ (docs/design/extension-rules.md, "Rules in documents").
+# NVDA's tests differ, and how a rule applies there comes with browse mode (docs/design/extension-rules.md, "Rules in documents").
 applications = "any"
 
 # mozilla.py 199 to 205. Hear: what is in the embedded window, not the element around it.
@@ -949,88 +949,8 @@ attributes = { xml-roles = { has-word = ["dialog", "tabpanel"] } }
 remove-behaviours = "dialog"
 
 # ia2Web.py 487 to 502 and chromium.py 197 choose the first class that fits, so the rules from here to gecko-text-leaf stand in the
-# reverse of NVDA's order: the later rule wins. "The first word is region" is written as two tests.
-
-# ia2Web.py 458 to 471 and 501. Hear: "switch", not "toggle button, checkable".
-[[file.rules]]
-id = "web-switch"
-backend = "msaa"
-[file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
-[[file.rules.match.any-of]]
-attributes = { xml-roles = "switch" }
-[[file.rules.match.any-of]]
-attributes = { xml-roles = { prefix = "switch " } }
-[file.rules.action]
-set.role = "switch"
-remove-states = ["pressed", "checkable"]
-
-# ia2Web.py 468 to 470. Hear: "on", not "checked", for a switch that is on.
-[[file.rules]]
-id = "web-switch-on"
-backend = "msaa"
-[file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
-states = "checked"
-[[file.rules.match.any-of]]
-attributes = { xml-roles = "switch" }
-[[file.rules.match.any-of]]
-attributes = { xml-roles = { prefix = "switch " } }
-[file.rules.action]
-add-states = "on"
-remove-states = ["pressed", "checkable", "checked"]
-
-# ia2Web.py 495. Hear: "figure".
-[[file.rules]]
-id = "web-figure"
-backend = "msaa"
-[file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
-[[file.rules.match.any-of]]
-attributes = { xml-roles = "figure" }
-[[file.rules.match.any-of]]
-attributes = { xml-roles = { prefix = "figure " } }
-[file.rules.action]
-set.role = "figure"
-
-# ia2Web.py 493. Hear: "region", only for one that has a name.
-[[file.rules]]
-id = "web-region"
-backend = "msaa"
-[file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
-not = { blank = "name" }
-[[file.rules.match.any-of]]
-attributes = { xml-roles = "region" }
-[[file.rules.match.any-of]]
-attributes = { xml-roles = { prefix = "region " } }
-[file.rules.action]
-set.role = "region"
-
-# ia2Web.py 491. Hear: "article", not "document".
-[[file.rules]]
-id = "web-article"
-backend = "msaa"
-[file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
-role = "document"
-[[file.rules.match.any-of]]
-attributes = { xml-roles = "article" }
-[[file.rules.match.any-of]]
-attributes = { xml-roles = { prefix = "article " } }
-[file.rules.action]
-set.role = "article"
-
-# ia2Web.py 489. Hear: "table", not "tree view".
-[[file.rules]]
-id = "web-treegrid"
-backend = "msaa"
-[file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
-role = "tree"
-attributes = { xml-roles = { has-word = "treegrid" } }
-[file.rules.action]
-set.role = "table"
+# reverse of NVDA's order: the later rule wins. The roles that come from a page's own markup (switch, figure, region, article and tree
+# grid) are Core's, not rules (docs/design/extension-rules.md, "Rules in documents").
 
 # ia2Web.py 487. Hear: "block quote".
 [[file.rules]]

@@ -23,9 +23,17 @@ Waiting for Dickson: each new batch step for live regions and document reads.
 - [ ] The order of the web's reading: the live reader and the live search first, then the measurement below, then the cache.
 - [ ] How often a key meets a stopped browser, measured early, as soon as a line can be read live: real key presses, from the key to the speech, on the four pages of the corpus while they load and while they change, in Firefox, Chrome and Edge. NVDA is timed beside it, its second key in a stop too, since its first speaks from its copy. If keys often wait over 100 ms, what to do goes to Dickson with the figures; the cache of [ADR 0012](../../books/dev/src/reference/adr/0012-reading-web-pages.md) holds no states or formatting, so a line cannot be read from it as it stands.
 - [ ] A fixed corpus of pages measured against NVDA for speed and speech, at parity or consciously accepted near it. The one-page HTML standard (192,677 elements) is the main page, being the most punishing; Wikipedia's World War I article, the ARIA specification and German Wikipedia's list of Tatort episodes, with its table of 1,351 rows, are the smaller samples that show how the time grows with a page. All are saved copies served locally, with the credit and notice their licences ask for (Dickson, 2026-12-24). What is timed is what the user waits, from the key to the speech, the browser's own part included.
+- [ ] The corrections NVDA makes to what a page's elements are said to be, split between Core and built-in rules as [the rules of extensions](../design/extension-rules.md), "Rules in documents", lists. The design draws the exact line, and brings to Dickson the form by which a rule applies to a page's text.
+- [ ] Visual Studio Code used beside Firefox and Chrome for every build of the web rules and of browse mode, since it shows Chromium's controls under a window of its own (Dickson, 2026-12-25). Its items are below; its status bar is in [other browse documents](browse-documents.md).
 - [ ] The editable state of IAccessible2 and MSHTML objects counted for typed-character echo "only in edit controls" (`nvda/source/speech/speech.py:1438`).
 
 The roadmap's Alt+Up and Alt+Down by control, native selection mode, quick navigation to clickable elements and the Find dialog's history are the NVDA items `collapseOrExpandControl`, `toggleNativeAppSelectionMode`, `nextClickable` and `virtualBuffers.findHistory` below.
+
+### Visual Studio Code
+
+- [ ] **`event_NVDAObject_init` on `AppModule`**: adjusts each object of the application as it is made. `nvda/source/appModules/code.py:118`. It gives a control that cannot be edited its name as its text (`nvda/source/appModules/code.py:125`), to get round a fault of Visual Studio Code's, once the text phase has settled how a rule chooses a control's reader; and it turns off sentence navigation in the editor.
+- [ ] **`VSCodeDocument` in `code`**: a kind of Document. `nvda/source/appModules/code.py:97`, `nvda/source/appModules/code.py:19`. Its root document must not be browsed: a control action that refuses browse mode for one document, matched by `attributes`, comes with this phase, brought to Dickson with the design.
+- [ ] **Application module `code`**: for the executables code, azuredatastudio, azuredatastudio-insiders, code - insiders. `nvda/source/appModules/code.py:31`, `nvda/source/appModules/code.py:1`.
 
 ### Browse mode
 

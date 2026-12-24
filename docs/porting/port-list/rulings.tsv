@@ -25,7 +25,7 @@ app module	appModules/audacity.py	audacity	third-party-builtins	extension	a node
 app module	appModules/bookshelf.py	bookshelf	browse-documents	extension	app module over a web document; needs browse mode
 app module	appModules/calculator.py	calculator	windows-builtins	extension	
 app module	appModules/cicero.py	cicero	windows-builtins	extension	`sleep-mode` declarations seeding Core's list
-app module	appModules/code.py	code	browse-documents	extension	app module over a Chromium document; needs browse mode
+app module	appModules/code.py	code	browse	extension	app module over a Chromium document; needs browse mode
 app module	appModules/devenv.py	devenv	office-second-set		
 app module	appModules/digitaleditions.py	digitaleditions	office-second-set	extension	
 app module	appModules/dllhost.py	dllhost	windows-builtins	extension	a node rule
@@ -134,9 +134,9 @@ class	NVDAObjects/IAccessible/chromium.py	ComboboxListItem	ia2-helper	core	brows
 class	NVDAObjects/IAccessible/chromium.py	Document	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/chromium.py	Editor	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/chromium.py	EditorTextInfo	ia2-helper	core	browser support
-class	NVDAObjects/IAccessible/chromium.py	Figure	ia2-helper	core	browser support
+class	NVDAObjects/IAccessible/chromium.py	Figure	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
 class	NVDAObjects/IAccessible/chromium.py	PresentationalList	ia2-helper	core	browser support
-class	NVDAObjects/IAccessible/chromium.py	ToggleButton	ia2-helper	core	browser support
+class	NVDAObjects/IAccessible/chromium.py	ToggleButton	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
 class	NVDAObjects/IAccessible/delphi.py	Form	windows-builtins	extension	node rules by window class
 class	NVDAObjects/IAccessible/delphi.py	TGroupBox	windows-builtins	extension	node rules by window class
 class	NVDAObjects/IAccessible/delphi.py	TRichView	windows-builtins	extension	node rules by window class
@@ -147,7 +147,7 @@ class	NVDAObjects/IAccessible/hh.py	KeywordList	windows-builtins	extension	an `o
 class	NVDAObjects/IAccessible/ia2TextMozilla.py	MozillaCompoundTextInfo	ia2-helper	core	IAccessible2 compound text for browsers
 class	NVDAObjects/IAccessible/ia2Web.py	Application	ia2-helper	core	IAccessible2 web content
 class	NVDAObjects/IAccessible/ia2Web.py	Article	ia2-helper	core	IAccessible2 web content
-class	NVDAObjects/IAccessible/ia2Web.py	BlockQuote	ia2-helper	core	IAccessible2 web content
+class	NVDAObjects/IAccessible/ia2Web.py	BlockQuote	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
 class	NVDAObjects/IAccessible/ia2Web.py	Document	ia2-helper	core	IAccessible2 web content
 class	NVDAObjects/IAccessible/ia2Web.py	Editor	ia2-helper	core	IAccessible2 web content
 class	NVDAObjects/IAccessible/ia2Web.py	EditorChunk	ia2-helper	core	IAccessible2 web content
@@ -161,7 +161,7 @@ class	NVDAObjects/IAccessible/mozilla.py	Document	ia2-helper	core	browser suppor
 class	NVDAObjects/IAccessible/mozilla.py	EmbeddedObject	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/mozilla.py	GeckoPluginWindowRoot	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/mozilla.py	Mozilla	ia2-helper	core	browser support
-class	NVDAObjects/IAccessible/mozilla.py	TextLeaf	ia2-helper	core	browser support
+class	NVDAObjects/IAccessible/mozilla.py	TextLeaf	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
 class	NVDAObjects/IAccessible/msOffice.py	BrokenMsoCommandBar	office-word-outlook	extension	
 class	NVDAObjects/IAccessible/msOffice.py	CommandBarListItem	office-word-outlook	extension	`on-node`
 class	NVDAObjects/IAccessible/msOffice.py	MSOUNISTAT	office-word-outlook	extension	node rules
@@ -351,7 +351,7 @@ class	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor	office-word-outl
 class	NVDAObjects/window/winword.py	WordDocument_WwN	office-word-outlook		
 class	UIAHandler/browseMode.py	UIABrowseModeDocument	browse	core	browse mode over UI Automation
 class	appModules/bookshelf.py	EnhancedPane	browse-documents	extension	app module over a web document; needs browse mode
-class	appModules/code.py	VSCodeDocument	browse-documents	extension	app module over a Chromium document; needs browse mode
+class	appModules/code.py	VSCodeDocument	browse	extension	app module over a Chromium document; needs browse mode
 class	appModules/devenv.py	ObjectsTreeItem	office-second-set		
 class	appModules/devenv.py	VsTextEditPane	office-second-set		
 class	appModules/devenv.py	VsTextEditPaneTextInfo	office-second-set		
@@ -644,13 +644,13 @@ class choice	NVDAObjects/IAccessible/chromium.py	Document._get_treeInterceptorCl
 class choice	NVDAObjects/IAccessible/chromium.py	Editor.TextInfo: choose EditorTextInfo	ia2-helper	core	browser support
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert ComboboxListItem	ia2-helper	core	browser support
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert Editor	ia2-helper	core	browser support
-class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert Figure	ia2-helper	core	browser support
+class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert Figure	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
 class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert PresentationalList	ia2-helper	core	browser support
-class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert ToggleButton	ia2-helper	core	browser support
+class choice	NVDAObjects/IAccessible/chromium.py	findExtraOverlayClasses: insert ToggleButton	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
 class choice	NVDAObjects/IAccessible/ia2Web.py	Editor.TextInfo: choose MozillaCompoundTextInfo	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Application	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Article	ia2-helper	core	IAccessible2 web content
-class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert BlockQuote	ia2-helper	core	IAccessible2 web content
+class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert BlockQuote	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Dialog	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Editor	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert EditorChunk	ia2-helper	core	IAccessible2 web content
@@ -786,9 +786,9 @@ class choice	NVDAObjects/window/winConsole.py	WinConsole._get_TextInfo: choose w
 class choice	NVDAObjects/window/winword.py	WordDocumentTreeInterceptor.TextInfo: choose BrowseModeWordDocumentTextInfo	office-word-outlook		
 class choice	UIAHandler/browseMode.py	UIABrowseModeDocument.TextInfo: choose UIABrowseModeDocumentTextInfo	browse	core	browse mode over UI Automation
 class choice	appModules/bookshelf.py	AppModule.chooseNVDAObjectOverlayClasses: insert EnhancedPane	browse-documents	extension	app module over a web document; needs browse mode
-class choice	appModules/code.py	AppModule.chooseNVDAObjectOverlayClasses: insert VSCodeDocument	browse-documents	extension	app module over a Chromium document; needs browse mode
-class choice	appModules/code.py	AppModule.event_NVDAObject_init.TextInfo: choose NVDAObjectTextInfo	browse-documents	extension	app module over a Chromium document; needs browse mode
-class choice	appModules/code.py	VSCodeDocument._get_treeInterceptorClass: choose NVDAObject._get_treeInterceptorClass	browse-documents	extension	app module over a Chromium document; needs browse mode
+class choice	appModules/code.py	AppModule.chooseNVDAObjectOverlayClasses: insert VSCodeDocument	browse	extension	app module over a Chromium document; needs browse mode
+class choice	appModules/code.py	AppModule.event_NVDAObject_init.TextInfo: choose NVDAObjectTextInfo	browse	extension	app module over a Chromium document; needs browse mode
+class choice	appModules/code.py	VSCodeDocument._get_treeInterceptorClass: choose NVDAObject._get_treeInterceptorClass	browse	extension	app module over a Chromium document; needs browse mode
 class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: insert EditableTextWithoutAutoSelectDetection	office-second-set		
 class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: insert ObjectsTreeItem	office-second-set		
 class choice	appModules/devenv.py	AppModule.chooseNVDAObjectOverlayClasses: insert VsTextEditPane	office-second-set		
@@ -1550,7 +1550,7 @@ event handler	appModules/calculator.py	AppModule.event_NVDAObject_init	windows-b
 event handler	appModules/calculator.py	AppModule.event_UIA_notification	windows-builtins	extension	a holding `on-event` with `on-cancel = "drop"`
 event handler	appModules/calculator.py	AppModule.event_nameChange	windows-builtins	extension	a holding `on-event`
 event handler	appModules/calculator.py	AppModule.event_typedCharacter	windows-builtins	extension	a `[typing-echo]` declaration bound to a module setting
-event handler	appModules/code.py	AppModule.event_NVDAObject_init	browse-documents	extension	app module over a Chromium document; needs browse mode
+event handler	appModules/code.py	AppModule.event_NVDAObject_init	browse	extension	app module over a Chromium document; needs browse mode
 event handler	appModules/devenv.py	VsTextEditPane.event_valueChange	office-second-set		
 event handler	appModules/eclipse.py	AppModule.event_NVDAObject_init	third-party-builtins	extension	a focus veto
 event handler	appModules/eclipse.py	AutocompletionListItem.event_selection	third-party-builtins	extension	
