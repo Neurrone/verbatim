@@ -15,7 +15,7 @@ use crate::hooks::{Heard, Hook, RawEvent, Sink, spawn_hook_thread};
 use verbatim_ia2::EVENT_THREAD_PRIORITY;
 use verbatim_ia2::event_clock;
 use verbatim_process::report_error;
-use verbatim_uia::{ById, IdRequest, Registration, Scope, UIA_CONNECTION_TIMEOUT, Uia};
+use verbatim_uia::{IdRequest, Registration, Scope, UIA_CONNECTION_TIMEOUT, Uia};
 use verbatim_win32::window::{
     rect, related, top_level_windows, window_class_name, window_exists, window_is_visible,
 };
@@ -258,11 +258,13 @@ fn start(options: Options) -> Result<Recording, String> {
 /// What a window's lookup caches of its element: its window handle.
 const WINDOW_IDS: [i32; 1] = [UIA_NativeWindowHandlePropertyId.0];
 
-/// The element for `window`, found from the root, or `None` when it is
-/// not there.
+/// The element for `window`, found from the root, or by its handle when
+/// the root does not list it, as it does not list the Start menu's search
+/// (Windows 11 build 26300); `None` when neither answers one.
 fn find_window(uia: &Uia, request: &IdRequest, window: isize) -> Option<IUIAutomationElement> {
     match uia.window_element_from_root(window, request) {
-        Ok(found) => found.as_ref().map(ById::element).cloned(),
+        Ok(Some(found)) => Some(found.element().clone()),
+        Ok(None) => uia.window_live(window).ok(),
         Err(error) => {
             report_error!("window {window:#X} could not be looked up: {error}");
             None
