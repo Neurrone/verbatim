@@ -21,7 +21,7 @@
 //!   the process's own set-up, never answers; each clock read the reducer
 //!   takes is a `clock` line through `ClockApi`.
 //!
-//! The items some named crate outside the amendment takes (the keyboard
+//! The items some named crate outside the amendment takes (Core's
 //! port and the hook's post to it, speech's queue, the control plane's completions)
 //! are listed here too, since Core's shell hands them on.
 

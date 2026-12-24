@@ -1,6 +1,6 @@
 //! Manual sanity check for the keyboard hook: installs the real
 //! `WH_KEYBOARD_LL` hook with the desktop layout's gestures and prints each
-//! key it puts in Core's ring, then exits after a few seconds.
+//! key it posts to Core's port, then exits after a few seconds.
 //!
 //! This is a developer aid, not a test: it needs an interactive desktop and is
 //! never run in CI. Run it with a timeout and press, for example, caps lock

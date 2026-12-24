@@ -495,7 +495,8 @@ pub(crate) fn decide(state: &mut HookState, event: KeyEvent, extra_info: usize) 
 /// Pushes the record of a key received as `raw`, decided as `decided` says,
 /// asked only while the run is recorded: before anything the key posts, so
 /// that its `key` line, which Core's shell writes as it drains the records
-/// before it takes its ring, comes before the `take` of any of its posts.
+/// once it has an item of its port, before that item's `take`, comes before
+/// the `take` of any of its posts.
 fn record(
     state: &mut HookState,
     raw: Option<crate::records::Raw>,
