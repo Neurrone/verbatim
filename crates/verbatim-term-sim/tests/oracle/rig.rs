@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use verbatim_term_sim::conformance::{Stream, history, streams};
+use verbatim_term_sim::conformance::Stream;
 use verbatim_term_sim::oracle::{
     Heard, Op, Reader, Reason, Size, Spoken, Violation, Withheld, observe, stream,
 };
@@ -50,23 +50,6 @@ pub(super) fn truth_violations(stream: &Stream, flavor: Flavor, size: Size) -> V
         review: None,
     };
     observe(&mut size.terminal(flavor), stream, &mut truth).violations()
-}
-
-/// The conformance corpus's terminal in the console host.
-pub(super) fn corpus_size() -> Size {
-    Size {
-        width: 120,
-        height: 30,
-        history: history(Flavor::ConsoleHost),
-    }
-}
-
-/// The stream of the corpus named `name`.
-pub(super) fn corpus_stream(name: &str) -> Stream {
-    streams()
-        .into_iter()
-        .find_map(|(found, stream)| (found == name).then_some(stream))
-        .expect("the stream is in the corpus")
 }
 
 /// Five lines on the five-row screen, then two more, which scroll the

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use verbatim_term_sim::oracle::{
     Heard, Observation, Reader, Reason, Reply, Seen, Size, Spoken, Withheld,
 };
-use verbatim_term_sim::{Query, Refused, Snapshot, screen_rows};
+use verbatim_term_sim::{Query, Refused, Snapshot};
 
 use crate::rig::rows;
 
@@ -44,89 +44,6 @@ impl Reader for SameCoordinate {
             review,
             ..Heard::default()
         })
-    }
-}
-
-/// Reads from where the read before said to start, as the read program
-/// does, and speaks the lines with text that a longest common subsequence
-/// of the two reads' lines with text leaves unmatched.
-pub(super) struct TextDiff {
-    pub(super) query: Query,
-    pub(super) previous: Vec<String>,
-}
-
-impl Reader for TextDiff {
-    fn query(&self) -> Query {
-        self.query
-    }
-
-    fn read(&mut self, read: &Result<Snapshot, Refused>) -> Reply {
-        let rows = rows(read, Size::SMALL.width);
-        let lines = |rows: &[String]| -> Vec<usize> {
-            (0..rows.len())
-                .filter(|&row| !rows[row].is_empty())
-                .collect()
-        };
-        let (old, new) = (lines(&self.previous), lines(&rows));
-        let mut longest = vec![vec![0_usize; new.len() + 1]; old.len() + 1];
-        for i in (0..old.len()).rev() {
-            for j in (0..new.len()).rev() {
-                longest[i][j] = if self.previous[old[i]] == rows[new[j]] {
-                    longest[i + 1][j + 1] + 1
-                } else {
-                    longest[i + 1][j].max(longest[i][j + 1])
-                };
-            }
-        }
-        let mut moved = vec![None; self.previous.len()];
-        let mut matched = BTreeSet::new();
-        let (mut i, mut j) = (0, 0);
-        while i < old.len() && j < new.len() {
-            if self.previous[old[i]] == rows[new[j]] {
-                moved[old[i]] = Some(new[j]);
-                matched.insert(new[j]);
-                i += 1;
-                j += 1;
-            } else if longest[i + 1][j] >= longest[i][j + 1] {
-                i += 1;
-            } else {
-                j += 1;
-            }
-        }
-        let spoken = new
-            .iter()
-            .filter(|row| !matched.contains(*row))
-            .map(|&row| Spoken::Line {
-                row,
-                text: rows[row].clone(),
-            })
-            .collect();
-        let snapshot = read.as_ref().expect("a simulated read");
-        self.query = Query {
-            start: Some(snapshot.next_start),
-            screen_rows: screen_rows(&snapshot.screen),
-            count: false,
-            above: 0,
-        };
-        self.previous = rows;
-        Reply::Heard(Heard {
-            spoken,
-            moved: Some(moved),
-            ..Heard::default()
-        })
-    }
-}
-
-/// Reads the screen and says nothing.
-pub(super) struct Silent;
-
-impl Reader for Silent {
-    fn query(&self) -> Query {
-        Query::default()
-    }
-
-    fn read(&mut self, _read: &Result<Snapshot, Refused>) -> Reply {
-        Reply::Heard(Heard::default())
     }
 }
 
@@ -227,35 +144,6 @@ impl Reader for Scripted {
         let heard = self.script.get(self.at).cloned().unwrap_or_default();
         self.at += 1;
         Reply::Heard(heard)
-    }
-}
-
-/// Reads the whole text and withholds every line with text as volatile.
-pub(super) struct HoldsEveryLine;
-
-impl Reader for HoldsEveryLine {
-    fn query(&self) -> Query {
-        Whole.query()
-    }
-
-    fn read(&mut self, read: &Result<Snapshot, Refused>) -> Reply {
-        let snapshot = read.as_ref().expect("a simulated read");
-        let text = snapshot.text.strip_suffix("\r\n").unwrap_or(&snapshot.text);
-        let mut withheld = Vec::new();
-        let mut row = 0;
-        for line in text.split("\r\n") {
-            if !line.trim_end().is_empty() {
-                withheld.push(Withheld {
-                    row,
-                    reason: Reason::Volatile,
-                });
-            }
-            row += line.chars().count().div_ceil(Size::SMALL.width).max(1);
-        }
-        Reply::Heard(Heard {
-            withheld,
-            ..Heard::default()
-        })
     }
 }
 
