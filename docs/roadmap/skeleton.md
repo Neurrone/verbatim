@@ -83,6 +83,7 @@ Each step comes before what is built on it, and everything that changes what a r
 - [ ] The VM's crash-dump script (`vm/scripts/Enable-VerbatimCrashDumps.ps1`) rerun as administrator on the VM, now that it names the rewrite's processes.
 - [ ] Prose that still names mockapp or the deleted crates outside backticks rewritten, `verbatim-model`'s guide among it, which still describes batches.
 - [ ] Decide whether the ownership check gets a pure-owner rule over the rewrite's reducers; the determinism rule covers them today.
+- [ ] `verbatim-process` no longer depends on the reader rules, so a change to them no longer rebuilds and retests the 12 crates that reach them only through it. Its one use is the rule for whether a run has ended (`crates/verbatim-process/src/run.rs`), which moves whole, with `Exit`, `Opening` and `RunState`, to a crate both use. Nothing a user hears changes.
 
 ### Logging and latency
 
@@ -90,6 +91,7 @@ Each step comes before what is built on it, and everything that changes what a r
  - [x] Logging on `tracing-appender`, with one file for the guardian, Core and the recording process; a run whose logs lost lines or were not closed fails end to end (sections 3.3, 3.4 and 3.6). Built (Claude, 2026-12-17).
  - [x] The trace in spans (section 3.7). Built (Claude, 2026-12-17).
  - [x] One trace id from the input's first process: `Tell` carries the reader's trace and Core adopts it (section 3.7). Built (Claude, 2026-12-17).
+- [ ] Why idle threads wake late. In two recordings Core's or speech's idle thread ran 25 to 111 ms after it was woken, so an Escape silenced speech 111 ms late; a busy queue, a late post and the recorder are ruled out, and the recording holds no scheduling data. One run is captured with a Windows scheduling trace to find the cause before any change.
 
 ### Recording and replay
 
@@ -186,6 +188,7 @@ Every item is built. A later change to what a recording holds records the scenar
 - [x] Focus speech, NVDA's `getPropertiesSpeech` (`nvda/source/speech/speech.py:2013`). Built: 3ae575e8e, and the focus ancestry as site 1 of the typed protocol, climbing by container with NVDA's limit (Claude, 2026-12-16).
 - [x] Classic edit text, NVDA's `EditTextInfo` (`nvda/source/NVDAObjects/window/edit.py:166`): caret, selection and line by window messages, in the harness's text box ([classic edit](../../books/dev/src/explanation/design/classic-edit.md)). With it, the text a focus says (`nvda/source/speech/speech.py:905`) for UI Automation text too, so Notepad's document is read on focus before `dialog_in_notepad` and `switching_windows` are recorded.
 - [ ] Port NVDA's exact-output tests as tests of the existing ports: `nvda/tests/unit/test_speechShortcutKeys.py` (10) and the four of `nvda/tests/unit/test_controlTypes.py` in `TestProcessStates` and `TestStateOrder`.
+- [ ] Core takes keys and events in the order they arrived. Today an event can be taken before the key that caused it, and its speech is then dropped as older than the key, so a focus is silent, though no recording shows it yet: a wake empties the whole inbox, events whose own wakes come after the key's among them, while keys wait in a ring of their own (`crates/verbatim-process/src/link/root_port.rs`, `crates/verbatim-core-shell/src/shell/waiting.rs`). Each wake carries its own item, as speech's `PortQueue` does, and keys are sent the same way, which removes the ring. Before the phases that add events.
 
 ### Checks from the first commit
 
@@ -295,6 +298,7 @@ A third change to the queue's or the protocol's design while building the protot
 - [ ] `cargo xtask nvda capture` deleted, superseded by each scenario's live NVDA run. The transcript add-on stays, as an exploration tool; compare mode is removed, superseded by `cargo xtask scenario nvda`.
 - [ ] The startup assertion removed from every scenario, once the startup scenario exists.
 - [ ] UI Automation read shapes (`crates/verbatim-uia/src/shape/`) and `xtask/src/shapes.rs` deleted once reads are table-driven.
+- [ ] The unused second WinEvent table deleted (`WinEventKind`, `LISTENER_SUBSCRIPTIONS` and what only they use, in `crates/verbatim-reader-rules-rewrite/src/win_event.rs`). Its test holds the only literal list of ids and kinds, so `each_hooked_event_is_told_as_its_own_kind` becomes a literal list of the live table's 27 rows (`LISTENER_EVENTS`), whose own tests take their expected kinds from the table. Nothing a user hears changes. Before the events phase.
 - [ ] No scenario deleted without Dickson's approval, naming what still covers it. A standing rule.
 
 ### Kept after a check

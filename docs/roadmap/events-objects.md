@@ -10,6 +10,7 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 
 ### First
 
+- [ ] A change on a focused classic (MSAA) control is spoken. Today ticking a check box or moving a slider in a classic dialog says nothing, since every WinEvent but the caret's is taken as another object's (`crates/verbatim-core-rewrite/src/machinery/drain.rs`). At the event's turn Core compares its window, object and child ids with those of the committed focus and its MSAA ancestors, as NVDA's `liveNVDAObjectTable` does (`nvda/source/IAccessibleHandler/__init__.py:583`), with no call; only on a match it reads the control from its kept node and says what changed (`machinery/what/run.rs`, where an ancestor has no read yet). The comparison leaves room for IAccessible2's unique ids. It judges by the focus record, so it has a short design, and needs a recording of a user changing a control. With it, the test that sends a tree view item a UI Automation change, which cannot happen (`a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_the_default`), is rewritten from a recording, and the two tree view tests in `src/tests/commands.rs` take a class UI Automation reads.
 - [ ] Each event kind's fixed facts (urgency, acceptance class, job kind) in one table in Core, and the per-kind test fixtures written from `event_kinds!`, so a new kind with no behaviour touches about 5 files instead of 9.
 - [ ] Each API trait in `crates/verbatim-windows-calls/src/api.rs` declares its own handle types (`UiaApi` its element, range, cache request, walker, condition and text pattern; `MsaaApi` its MSAA and IAccessible2 objects; `ProcessApi`, `MenuApi` and `FilesApi` theirs), and the shared `Objects` trait is deleted, so a new object kind touches only that API's implementations. The local branch `handle-types-prototype` shows that the shapes convert, with one handle trait per API that the API trait extends, and that the recording's lines do not change. Built before the first IAccessible2 interface after `IAccessible2` itself.
 
@@ -164,6 +165,6 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 
 ## Progress
 
-Parity: 1 of 114 NVDA items in scope done, with 1 more ruled not applicable.
+Parity: 1 of 115 NVDA items in scope done, with 1 more ruled not applicable.
 
 Out of scope: 0 rows.
