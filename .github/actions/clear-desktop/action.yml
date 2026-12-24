@@ -13,6 +13,14 @@
 #   account" over the whole screen, in front. Windows starts it at the logon,
 #   before a job's first step, so nothing here can keep it from starting.
 #   Once ended it does not come back (run 51559749054).
+# - wsl.exe, on windows-11-arm: a console, in front, that asks for a key to
+#   install the Windows Subsystem for Linux, which the image lacks. Windows
+#   shows a new one each time wsl.exe is run there, and GitHub's own
+#   provjobd.exe runs `wsl -u root -e ls` every 90 seconds for as long as the
+#   job runs (run 51612349473). Verbatim read each one out in the middle of a
+#   test, 3 seconds or more (run 51609295797). No policy turns the question off
+#   and nothing there installs WSL (run 51613735394), so a command that
+#   exits with 1, as wsl.exe does there, is started in its place.
 #
 # Ending that setup lets Windows go on with the logon it held up, and the
 # programs that then start keep the disk's queue at 2 to 7 for a while. Two
@@ -49,8 +57,16 @@ runs:
       shell: pwsh
       run: |
         Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name OneDriveSetup -ErrorAction SilentlyContinue
+        if (Test-Path "$env:ProgramFiles\WSL\wsl.exe") {
+          Write-Host 'wsl: installed, so it asks nothing'
+        } else {
+          $options = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+          New-Item $options -Force | Out-Null
+          Set-ItemProperty $options -Name Debugger -Value "$env:SystemRoot\System32\cmd.exe /d /c exit 1 & rem"
+          Write-Host 'wsl: not installed; a command that fails is started in its place from now on'
+        }
         $setupEnded = $false
-        foreach ($name in 'SystemPropertiesPerformance', 'WWAHost') {
+        foreach ($name in 'SystemPropertiesPerformance', 'wsl', 'WWAHost') {
           $shown = Get-Process $name -ErrorAction SilentlyContinue
           if (-not $shown) { Write-Host "${name}: not running"; continue }
           $shown | Stop-Process
