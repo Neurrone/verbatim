@@ -25,11 +25,9 @@ pub enum Teller {
 /// window or the state at decision time, is judged where that is known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Facts {
-    /// The pump its arrival asks for.
-    pub(crate) urgency: Urgency,
     /// Its name to the acceptance rules.
     pub(crate) name: NameFrom,
-    /// What its job is.
+    /// What its job is, which says the pump it asks for ([`JobKind::urgency`]).
     pub(crate) job: JobKind,
 }
 
@@ -42,13 +40,26 @@ pub(crate) enum NameFrom {
     Property,
 }
 
-/// What the job of an event is to the jobs around it.
+/// What the job of an event is to the jobs around it: which [`Kind`] it has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum JobKind {
     /// Its event's ([`Kind::Event`]).
     Event,
-    /// [`Kind::Other`]: a focus that no arrival queued as one.
-    Other,
+    /// A focus's ([`Kind::Focus`]).
+    Focus,
+}
+
+impl JobKind {
+    /// The pump one asks for as it arrives: a focus at once, both as its
+    /// `WinEvent` is heard (`internalWinEventHandler.py` 193) and as NVDA
+    /// queues its `gainFocus` (`eventHandler.py` 66), any other event within
+    /// the pump's delay.
+    pub(crate) const fn urgency(self) -> Urgency {
+        match self {
+            Self::Focus => Urgency::Now,
+            Self::Event => Urgency::Delayed,
+        }
+    }
 }
 
 impl Facts {
@@ -56,69 +67,63 @@ impl Facts {
     #[expect(clippy::match_same_arms, reason = "a table has one row for each kind")]
     pub(crate) const fn of(kind: EventKind) -> Self {
         use NameFrom::Name;
-        use Urgency::{Delayed, Now};
-        const fn row(urgency: Urgency, name: NameFrom, job: JobKind) -> Facts {
-            Facts { urgency, name, job }
+        const fn row(name: NameFrom, job: JobKind) -> Facts {
+            Facts { name, job }
         }
         match kind {
-            // NVDA's callback asks at once only for a focus
-            // (`internalWinEventHandler.py` 193).
-            EventKind::MsaaFocus => row(Now, Name(Named::GainFocus), JobKind::Other),
-            EventKind::Foreground => row(Delayed, Name(Named::GainFocus), JobKind::Event),
-            EventKind::MenuStart => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::MenuEnd => row(Delayed, Name(Named::MenuEnd), JobKind::Event),
-            EventKind::PopupStart => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::PopupEnd => row(Delayed, Name(Named::MenuEnd), JobKind::Event),
-            EventKind::SwitchEnd => row(Delayed, Name(Named::SwitchEnd), JobKind::Event),
-            EventKind::ScrollingStart => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::DesktopSwitch => row(Delayed, Name(Named::DesktopSwitch), JobKind::Event),
-            EventKind::Alert => row(Delayed, Name(Named::Alert), JobKind::Event),
-            EventKind::NameChange => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::ValueChange => row(Delayed, Name(Named::ValueChange), JobKind::Event),
-            EventKind::StateChange => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::DescriptionChange => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::Selection => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::SelectionAdd => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::SelectionRemove => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::SelectionWithin => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::Show => row(Delayed, Name(Named::Show), JobKind::Event),
-            EventKind::Hide => row(Delayed, Name(Named::Hide), JobKind::Event),
+            EventKind::MsaaFocus => row(Name(Named::GainFocus), JobKind::Focus),
+            EventKind::Foreground => row(Name(Named::GainFocus), JobKind::Event),
+            EventKind::MenuStart => row(Name(Named::Other), JobKind::Event),
+            EventKind::MenuEnd => row(Name(Named::MenuEnd), JobKind::Event),
+            EventKind::PopupStart => row(Name(Named::Other), JobKind::Event),
+            EventKind::PopupEnd => row(Name(Named::MenuEnd), JobKind::Event),
+            EventKind::SwitchEnd => row(Name(Named::SwitchEnd), JobKind::Event),
+            EventKind::ScrollingStart => row(Name(Named::Other), JobKind::Event),
+            EventKind::DesktopSwitch => row(Name(Named::DesktopSwitch), JobKind::Event),
+            EventKind::Alert => row(Name(Named::Alert), JobKind::Event),
+            EventKind::NameChange => row(Name(Named::Other), JobKind::Event),
+            EventKind::ValueChange => row(Name(Named::ValueChange), JobKind::Event),
+            EventKind::StateChange => row(Name(Named::Other), JobKind::Event),
+            EventKind::DescriptionChange => row(Name(Named::Other), JobKind::Event),
+            EventKind::Selection => row(Name(Named::Other), JobKind::Event),
+            EventKind::SelectionAdd => row(Name(Named::Other), JobKind::Event),
+            EventKind::SelectionRemove => row(Name(Named::Other), JobKind::Event),
+            EventKind::SelectionWithin => row(Name(Named::Other), JobKind::Event),
+            EventKind::Show => row(Name(Named::Show), JobKind::Event),
+            EventKind::Hide => row(Name(Named::Hide), JobKind::Event),
             // Handled before any test (`internalWinEventHandler.py` 101 to 103),
             // and by Core's arrival, which takes none.
-            EventKind::Destroy => row(Delayed, Name(Named::Untested), JobKind::Event),
-            EventKind::SystemCaret => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::LiveRegionChange => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::Ia2CaretMoved => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::Ia2DocumentLoadComplete => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::Ia2AttributeChanged => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::Ia2PageChanged => row(Delayed, Name(Named::Other), JobKind::Event),
+            EventKind::Destroy => row(Name(Named::Untested), JobKind::Event),
+            EventKind::SystemCaret => row(Name(Named::Other), JobKind::Event),
+            EventKind::LiveRegionChange => row(Name(Named::Other), JobKind::Event),
+            EventKind::Ia2CaretMoved => row(Name(Named::Other), JobKind::Event),
+            EventKind::Ia2DocumentLoadComplete => row(Name(Named::Other), JobKind::Event),
+            EventKind::Ia2AttributeChanged => row(Name(Named::Other), JobKind::Event),
+            EventKind::Ia2PageChanged => row(Name(Named::Other), JobKind::Event),
             // The console's kinds are none of NVDA's tested events.
-            EventKind::ConsoleCaret => row(Delayed, Name(Named::Untested), JobKind::Event),
-            EventKind::ConsoleUpdateRegion => row(Delayed, Name(Named::Untested), JobKind::Event),
-            EventKind::ConsoleUpdateSimple => row(Delayed, Name(Named::Untested), JobKind::Event),
-            EventKind::ConsoleUpdateScroll => row(Delayed, Name(Named::Untested), JobKind::Event),
-            EventKind::ConsoleLayout => row(Delayed, Name(Named::Untested), JobKind::Event),
+            EventKind::ConsoleCaret => row(Name(Named::Untested), JobKind::Event),
+            EventKind::ConsoleUpdateRegion => row(Name(Named::Untested), JobKind::Event),
+            EventKind::ConsoleUpdateSimple => row(Name(Named::Untested), JobKind::Event),
+            EventKind::ConsoleUpdateScroll => row(Name(Named::Untested), JobKind::Event),
+            EventKind::ConsoleLayout => row(Name(Named::Untested), JobKind::Event),
             // NVDA names a UI Automation menu's opening `gainFocus`
             // (`UIAHandler/__init__.py` 261).
-            EventKind::UiaMenuOpened => row(Delayed, Name(Named::GainFocus), JobKind::Event),
-            EventKind::UiaElementSelected => {
-                row(Delayed, Name(Named::ElementSelected), JobKind::Event)
-            }
-            EventKind::UiaWindowOpened => row(Delayed, Name(Named::Other), JobKind::Event),
+            EventKind::UiaMenuOpened => row(Name(Named::GainFocus), JobKind::Event),
+            EventKind::UiaElementSelected => row(Name(Named::ElementSelected), JobKind::Event),
+            EventKind::UiaWindowOpened => row(Name(Named::Other), JobKind::Event),
             // No call in `HandleNotificationEvent` (`UIAHandler/__init__.py`
             // 1063).
-            EventKind::UiaNotification => row(Delayed, Name(Named::Untested), JobKind::Event),
+            EventKind::UiaNotification => row(Name(Named::Untested), JobKind::Event),
             // A UI Automation progress bar's range value change
             // (`UIAHandler/__init__.py` 227 to 239).
-            EventKind::UiaProgress => row(Delayed, Name(Named::ValueChange), JobKind::Event),
-            EventKind::UiaPropertyChanged => row(Delayed, NameFrom::Property, JobKind::Event),
-            EventKind::UiaTextChanged => row(Delayed, Name(Named::Other), JobKind::Event),
-            EventKind::UiaTextSelectionChanged => row(Delayed, Name(Named::Other), JobKind::Event),
-            // A focus asks at once (`eventHandler.py` 66).
-            EventKind::UiaFocus => row(Now, Name(Named::GainFocus), JobKind::Other),
+            EventKind::UiaProgress => row(Name(Named::ValueChange), JobKind::Event),
+            EventKind::UiaPropertyChanged => row(NameFrom::Property, JobKind::Event),
+            EventKind::UiaTextChanged => row(Name(Named::Other), JobKind::Event),
+            EventKind::UiaTextSelectionChanged => row(Name(Named::Other), JobKind::Event),
+            EventKind::UiaFocus => row(Name(Named::GainFocus), JobKind::Focus),
             // Verbatim's own kinds.
-            EventKind::TerminalChanged => row(Delayed, Name(Named::Untested), JobKind::Event),
-            EventKind::HungWindow => row(Delayed, Name(Named::Untested), JobKind::Event),
+            EventKind::TerminalChanged => row(Name(Named::Untested), JobKind::Event),
+            EventKind::HungWindow => row(Name(Named::Untested), JobKind::Event),
         }
     }
 }
@@ -128,7 +133,8 @@ impl Facts {
 pub(crate) enum Kind {
     /// A key press's.
     Command,
-    /// A focus event's.
+    /// A focus's: a focus event's, and any other that NVDA queues as a
+    /// `gainFocus`.
     Focus,
     /// Another event's, of this teller and kind, with what it is merged by.
     Event(Teller, EventKind, Option<MergeKey>),
@@ -138,12 +144,11 @@ pub(crate) enum Kind {
 
 impl Kind {
     /// The kind of the job of an event of `kind` that `teller` told, merged
-    /// by `merge`, and that is no focus the arrival queued: a follow's focus
-    /// is no focus waiting, as only its watch takes it.
+    /// by `merge`.
     pub(crate) fn of_event(teller: Teller, kind: EventKind, merge: Option<MergeKey>) -> Self {
         match Facts::of(kind).job {
             JobKind::Event => Self::Event(teller, kind, merge),
-            JobKind::Other => Self::Other,
+            JobKind::Focus => Self::Focus,
         }
     }
 
@@ -172,7 +177,7 @@ mod tests {
     #[test]
     fn each_kinds_facts_are_its_own() {
         let expected = [
-            (K::MsaaFocus, Now, Named::GainFocus, JobKind::Other),
+            (K::MsaaFocus, Now, Named::GainFocus, JobKind::Focus),
             (K::Foreground, Delayed, Named::GainFocus, JobKind::Event),
             (K::MenuStart, Delayed, Named::Other, JobKind::Event),
             (K::MenuEnd, Delayed, Named::MenuEnd, JobKind::Event),
@@ -252,18 +257,18 @@ mod tests {
                 Named::Other,
                 JobKind::Event,
             ),
-            (K::UiaFocus, Now, Named::GainFocus, JobKind::Other),
+            (K::UiaFocus, Now, Named::GainFocus, JobKind::Focus),
             (K::TerminalChanged, Delayed, Named::Untested, JobKind::Event),
             (K::HungWindow, Delayed, Named::Untested, JobKind::Event),
         ];
         assert_eq!(expected.map(|(kind, ..)| kind), EVENT_KINDS);
         let teller = Teller::Follow(request(1));
         for (kind, urgency, named, job) in expected {
-            assert_eq!(Facts::of(kind).urgency, urgency, "{kind:?}");
+            assert_eq!(Facts::of(kind).job.urgency(), urgency, "{kind:?}");
             assert_eq!(Named::of(kind, None), named, "{kind:?}");
             let job = match job {
                 JobKind::Event => Kind::Event(teller, kind, None),
-                JobKind::Other => Kind::Other,
+                JobKind::Focus => Kind::Focus,
             };
             assert_eq!(Kind::of_event(teller, kind, None), job, "{kind:?}");
         }

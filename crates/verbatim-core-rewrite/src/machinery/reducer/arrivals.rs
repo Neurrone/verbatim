@@ -24,7 +24,7 @@ use crate::machinery::event::{Event, EventObject};
 use crate::machinery::events::{self as lists};
 use crate::machinery::focus;
 use crate::machinery::keys::HeldKey;
-use crate::machinery::kinds::{Facts, Kind, Teller};
+use crate::machinery::kinds::{Facts, JobKind, Kind, Teller};
 use crate::machinery::links::{Ending, Halt, Life, Owner, Pair, Peer, Replied, ToChild};
 use crate::machinery::message;
 use crate::machinery::pump::{PUMP_MAX_DELAY, Urgency};
@@ -391,7 +391,7 @@ impl Shared {
             // The keys held were not for the desktop in front.
             self.core.keys.switched_away();
         }
-        let asks = Facts::of(kind).urgency;
+        let asks = Facts::of(kind).job.urgency();
         let runs = self.jobs.round_runs(&self.core.queue);
         let core = &mut self.core;
         let at = after(core.now, PUMP_MAX_DELAY);
@@ -425,14 +425,15 @@ impl Shared {
         (key, of): (Option<HeldKey>, Option<Awaited>),
         cause: Cause,
     ) {
-        // A focus and a key ask at once (`eventHandler.py` 66, `inputCore.py`
-        // 583 to 604); so does Core's own bookkeeping of its peers, which
-        // stands for work NVDA does in place (Claude, 2026-12-10); any other
-        // entry within the pump's delay.
+        // An event asks as its job says ([`JobKind::urgency`]), and a key at
+        // once (`inputCore.py` 583 to 604); so does Core's own bookkeeping of
+        // its peers, which stands for work NVDA does in place (Claude,
+        // 2026-12-10); any other entry within the pump's delay.
         let asks = match kind {
-            Kind::Command | Kind::Focus => Urgency::Now,
+            Kind::Command => Urgency::Now,
+            Kind::Focus => JobKind::Focus.urgency(),
             Kind::Other if job.is_bookkeeping() => Urgency::Now,
-            Kind::Event(_, event, _) => Facts::of(event).urgency,
+            Kind::Event(_, event, _) => Facts::of(event).job.urgency(),
             Kind::Other => Urgency::Delayed,
         };
         self.arrive_asking(asks, kind, job, (key, of), cause);

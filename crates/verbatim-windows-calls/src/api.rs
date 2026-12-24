@@ -254,6 +254,35 @@ pub trait Misses {
 ///     reads(&mut api);
 /// }
 /// ```
+///
+/// What refuses it is the second `Recorded` alone, as the same code with one
+/// is accepted:
+///
+/// ```
+/// use verbatim_windows_calls::api::{Live, Recorded, WindowsApi};
+/// fn reads(_: &mut impl WindowsApi) {}
+/// fn recorded_once<A: WindowsApi + Live>(mut api: Recorded<A>) {
+///     reads(&mut api);
+/// }
+/// ```
+///
+/// [`LinkApi`], whose recording is written by hand, asks for it too:
+///
+/// ```compile_fail,E0277
+/// use verbatim_windows_calls::api::{LinkApi, Live, Recorded};
+/// fn reads(_: &mut impl LinkApi) {}
+/// fn recorded_twice<A: LinkApi + Live>(mut api: Recorded<Recorded<A>>) {
+///     reads(&mut api);
+/// }
+/// ```
+///
+/// ```
+/// use verbatim_windows_calls::api::{LinkApi, Live, Recorded};
+/// fn reads(_: &mut impl LinkApi) {}
+/// fn recorded_once<A: LinkApi + Live>(mut api: Recorded<A>) {
+///     reads(&mut api);
+/// }
+/// ```
 pub trait Live: Misses<Miss = std::convert::Infallible> {}
 
 /// A live object with its recording id, which each clone keeps, and the
