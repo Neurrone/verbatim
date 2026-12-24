@@ -1,6 +1,6 @@
 # Keys and commands
 
-Every caret and editing key on the prototype's form, where Core's process sends every key: the hook holds a caret key, Core reads the caret, Core sends the key from its unsent keys and waits for its effect, one request to the outpost a pass, and the hook's 150 ms release covers every case. With them, typed echo and the generated gesture map published to the hook.
+Every caret and editing key on the prototype's form, where Core's process sends every key: the hook holds a caret key, Core reads the caret, Core sends the key from its unsent keys and waits for its effect, one request to the outpost a pass, and the hook's 150 ms release covers every case. With them, typed echo.
 
 Rules: [holding caret keys](../../books/dev/src/explanation/design/key-holding.md); NVDA's behaviour in [input](../nvda/input.md).
 
@@ -29,6 +29,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 - [ ] Setting `keyboard.multiPressTimeout`, `integer(default=500, min=100, max=20000)`. `nvda/source/config/configSpec.py:213`. port: keyboard setting. Generated.
 - [ ] Setting `editableText.caretMoveTimeoutMs`, `integer(min=0, max=2000, default=100)`. `nvda/source/config/configSpec.py:363`. port: caret wait timing. Generated.
 - [ ] A change of keyboard layout or input language spoken, the language named only when it changed ("French - French"), and never during say-all (`nvdaControllerInternal_inputLangChangeNotify`, `nvda/source/NVDAHelper/__init__.py:601`; `nvda/nvdaHelper/remote/inputLangChange.cpp:26`). NVDA hears it from inside the application; whether Verbatim can be told of it from outside needs a short test first.
+- [ ] The key layouts of NVDA's languages, one `gestures.ini` a language under `nvda/source/locale/`, taken for the interface language, or else for the language without its region, as NVDA's `loadLocaleGestureMap` does. The mechanism is built here; each binding lands with its command.
 
 ### Verbatim's own features
 
@@ -64,7 +65,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 
 ## Exit
 
-- Every key has one sender, and NVDA's map is generated and checked.
+- Every key has one sender, and the hook's table is built from Core's commands ([its phase](command-keys-settings.md)).
 - Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
 
 ## Progress

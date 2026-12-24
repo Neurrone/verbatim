@@ -2,7 +2,7 @@
 
 Status: reviewed once; the saver thread and the speech messages approved.
 
-In halves. The saver half, to be built with [the generated tables](../roadmap/generated-tables.md), is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech`, Core's side of it and [the speech reducer](../../books/dev/src/explanation/design/speech.md)'s, is built; `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The saver half is not built: Core holds only the file's `ReaderSettings` and speech's section. Each section says which half it belongs to.
+In halves. The saver half, to be built with [the commands' keys and saved settings](../roadmap/command-keys-settings.md), is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech`, Core's side of it and [the speech reducer](../../books/dev/src/explanation/design/speech.md)'s, is built; `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The saver half is not built: Core holds only the file's `ReaderSettings` and speech's section. Each section says which half it belongs to.
 
 Terms used here:
 

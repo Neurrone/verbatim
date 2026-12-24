@@ -65,8 +65,8 @@ captures and troubleshooting.
 
 - [Roadmap](roadmap.md) — the rewrite's pieces in order, one summary
   each, and the standing tracks; each piece's work is in its own file:
-  [skeleton](roadmap/skeleton.md), [generated settings and gesture
-  tables](roadmap/generated-tables.md), [speech
+  [skeleton](roadmap/skeleton.md), [commands' keys and saved
+  settings](roadmap/command-keys-settings.md), [speech
   reducer](roadmap/speech-reducer.md), [events and
   objects](roadmap/events-objects.md), [text, editing and native
   lists](roadmap/text.md), [focus and announcements](roadmap/focus.md),
@@ -163,7 +163,7 @@ captures and troubleshooting.
   - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
-  - [settings-owner.md](design/settings-owner.md) — the generated tables' phase: who
+  - [settings-owner.md](design/settings-owner.md) — the phase of commands' keys and saved settings: who
     writes `settings.toml`, reviewed once, its saver thread approved; and
     the speech reducer's phase: how a speech setting is changed and saved.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton and

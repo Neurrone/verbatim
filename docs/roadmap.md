@@ -4,7 +4,7 @@ The rewrite is the plan: Verbatim is rebuilt on main, and the product before it 
 
 Each piece's file under `docs/roadmap/` holds its designs, the decisions waiting for Dickson, its work as checklists, its verification, its exit and its parity as one number. The pieces below run in order, one at a time, with two exceptions: the [speech reducer](roadmap/speech-reducer.md)'s first part, built, came before the rest of the skeleton; and [checks and cleanup](roadmap/logging-tools.md#checks-and-cleanup), the tests, checks and cleanup no feature depends on, are done between pieces or when something needs one. Commands stay in Core. Every piece follows the porting guide, [the state plan](porting/state.md), the rewrite's design and [the testing standard](../books/dev/src/reference/testing.md).
 
-In an NVDA entry `Legacy: "X"`, and in a "Re-add:" item "Legacy rows:", names the row of [the old product's test coverage table](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/reference/test-coverage.md), on the `legacy` branch, whose tests return with it, and "Generated." marks a setting or binding the generated tables carry; whether a behaviour goes to Core or a built-in extension is in the port list's rulings ([the port list](porting/port-list/readme.md)). A "Re-add:" item brings back a feature of the old product with the tests it names, where a test of the port does not already cover it.
+In an NVDA entry `Legacy: "X"`, and in a "Re-add:" item "Legacy rows:", names the row of [the old product's test coverage table](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/reference/test-coverage.md), on the `legacy` branch, whose tests return with it, and "Generated." (or "Local layouts generated") marks a setting or binding that is work of the feature it stands under and lands with the code that reads it, or never where the entry says "covered:" or "not applicable:" ([what a ported item carries](porting/verification.md#what-a-ported-item-carries)); whether a behaviour goes to Core or a built-in extension is in the port list's rulings ([the port list](porting/port-list/readme.md)). A "Re-add:" item brings back a feature of the old product with the tests it names, where a test of the port does not already cover it.
 
 The published site's homepage, `books/index.html`, carries one line of status for the rewrite and its phases, and changes with this page.
 
@@ -24,13 +24,13 @@ A narrow slice that shows whether the rewrite meets its goals, and the foundatio
 - Exit: every item checked or ruled; the two worked examples measured against the 2-times target; the scenarios recorded again after the last foundation, replayed on every push and run live on Dickson's machine.
 - [Skeleton](roadmap/skeleton.md).
 
-### Generated settings and gesture tables
+### Commands' keys and saved settings
 
-The settings table generated from NVDA's `config/configSpec.py`, and the gesture and command map from its `@script` decorators, `__gestures` tables and locale layouts, feeding Core's commands and the hook's table, with the thread that saves the settings file. A port-list entry marked "Generated." is covered by these items.
+The keyboard hook's table built from Core's commands, the thread that saves the settings file, and a check of Verbatim's settings and keys against NVDA's. Each setting and command lands with the feature that reads it.
 
 - Depends on: the skeleton.
-- Exit: every "Generated." entry is carried by a table, each feature keeping its behaviour item; the hook swallows only gestures Core has a command for; every settings change is saved.
-- [Generated settings and gesture tables](roadmap/generated-tables.md).
+- Exit: the hook swallows only gestures Core has a command for; every settings change is saved; the check runs in `cargo xtask ci`.
+- [Commands' keys and saved settings](roadmap/command-keys-settings.md).
 
 ### Speech reducer
 
@@ -66,10 +66,10 @@ The committed focus's announcements, dialogs, menus, toasts and progress bars, t
 
 ### Keys and commands
 
-Every caret and editing key sent by Core from its unsent keys, typed echo, and the generated gesture map published to the hook.
+Every caret and editing key sent by Core from its unsent keys, and typed echo.
 
-- Depends on: events and objects, the generated tables, and the keys design.
-- Exit: every key has one sender, and NVDA's map is generated and checked.
+- Depends on: events and objects, the commands' keys and saved settings, and the keys design.
+- Exit: every key has one sender.
 - [Keys and commands](roadmap/keys.md).
 
 ### Extension host and API
@@ -122,9 +122,9 @@ Hung and flooding applications, outpost retirement, the security fixes, and what
 
 ### Verbatim's own windows and everyday settings
 
-The menu, the settings dialogs and exit, over the generated settings table, and Verbatim's own features.
+The menu, the settings dialogs and exit, over the saved settings, and Verbatim's own features.
 
-- Depends on: the speech reducer and the generated tables.
+- Depends on: the speech reducer, and the commands' keys and saved settings.
 - Exit: each of the old product's windows and settings is restored with its tests.
 - [Verbatim's own windows and everyday settings](roadmap/own-windows.md).
 
@@ -204,7 +204,7 @@ Profiles, their triggers and their management.
 
 Input help, the input gestures dialog, layered commands, Sticky Keys, key names and localization.
 
-- Depends on: the generated tables and the extension host for layers.
+- Depends on: the commands' keys and saved settings, and the extension host for layers.
 - Exit: Verbatim ships in two languages.
 - [Input help, gestures and localization](roadmap/input-help.md).
 
@@ -367,7 +367,7 @@ One line of work builds the pieces in order. The loads are the open checklist it
 | Piece | Items | Load, effort-hours | Ends |
 |---|---|---|---|
 | Skeleton | 98 | 53 to 91 | 2026-12-18 to 2026-12-22 |
-| Generated tables | 4 | 2 to 4 | 2026-12-19 to 2026-12-23 |
+| Commands' keys and saved settings | 4 | 2 to 4 | 2026-12-19 to 2026-12-23 |
 | Speech reducer | 44 | 24 to 41 | 2026-12-22 to 2026-12-28 |
 | Events and objects | 116 | 63 to 108 | 2026-12-29 to 2027-01-09 |
 | Text, editing and native lists | 85 | 46 to 79 | 2027-01-03 to 2027-01-18 |

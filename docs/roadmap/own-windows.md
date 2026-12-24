@@ -1,6 +1,6 @@
 # Verbatim's own windows and everyday settings
 
-The menu, the settings dialogs and exit, over the generated settings table; the settings everyday use needs; and Verbatim's own features.
+The menu, the settings dialogs and exit, over the saved settings; the settings everyday use needs; and Verbatim's own features.
 
 Rules: [the settings design](../design/settings-owner.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Every existing feature is kept unless Dickson authorizes its removal; every new settings-file key is his.
 
