@@ -19,9 +19,10 @@
 //! if it does.
 //!
 //! The header is brought up to date before every write, so where Verbatim is ended
-//! without warning the file holds no more than its header says. Sound past what the
-//! header says is read by ffmpeg as chunks, eight bytes at a time: 41 MB of silence
-//! took it 47 seconds (run 51581924165).
+//! without warning, or a write fails, the file holds no more than its header says,
+//! though it may hold less: how much is there is told by the file's length alone.
+//! Sound past what the header says is read by ffmpeg as chunks, eight bytes at a
+//! time: 41 MB of silence took it 47 seconds (run 51581924165).
 //!
 //! [`MixerBuilder::record_sound`]: crate::MixerBuilder::record_sound
 
@@ -123,15 +124,27 @@ struct Played {
     blocks: Consumer<Block>,
 }
 
+/// What a [`Writer`] writes to: a file, which a test watches between its writes.
+trait Output: Write + Seek {
+    /// Lengthens it to `length` bytes with zeros.
+    fn lengthen(&mut self, length: u64) -> io::Result<()>;
+}
+
+impl Output for File {
+    fn lengthen(&mut self, length: u64) -> io::Result<()> {
+        self.set_len(length)
+    }
+}
+
 /// A file being written.
-struct Writer {
+struct Writer<O = File> {
     path: PathBuf,
-    file: File,
+    file: O,
     started: Instant,
     /// Its start on the run's clock, in microseconds.
     at: u64,
     format: PcmFormat,
-    /// Frames written so far, silence included.
+    /// Frames written so far, silence included, and those being written.
     frames: u64,
     /// The blocks lost before it.
     lost_before: u64,
@@ -323,17 +336,31 @@ impl Writer {
         format: PcmFormat,
         lost: u64,
     ) -> Result<Self, String> {
-        let failed = |error: io::Error| format!("the sound file cannot be made: {error}");
+        File::create_new(path)
+            .and_then(|file| Self::over(file, path, (started, at), format, lost))
+            .map_err(|error| format!("the sound file cannot be made: {error}"))
+    }
+}
+
+impl<O: Output> Writer<O> {
+    /// [`Writer::create`] over `file`, just made at `path` and empty.
+    fn over(
+        file: O,
+        path: &Path,
+        (started, at): (Instant, u64),
+        format: PcmFormat,
+        lost: u64,
+    ) -> io::Result<Self> {
         let mut writer = Self {
             path: path.to_path_buf(),
-            file: File::create_new(path).map_err(failed)?,
+            file,
             started,
             at,
             format,
             frames: 0,
             lost_before: lost,
         };
-        writer.write_header().map_err(failed)?;
+        writer.write_header()?;
         Ok(writer)
     }
 
@@ -378,7 +405,7 @@ impl Writer {
             // A file is lengthened with zeros, which are silence.
             let frame = channels.get().saturating_mul(2);
             self.file
-                .set_len(HEADER.saturating_add(starts_at.saturating_mul(frame)))?;
+                .lengthen(HEADER.saturating_add(starts_at.saturating_mul(frame)))?;
         }
         let mut bytes =
             Vec::with_capacity(first.len().saturating_add(second.len()).saturating_mul(2));
@@ -554,6 +581,79 @@ mod tests {
         writer.played([&block, &[]], after(100)).unwrap();
         writer.close(after(450), 0).unwrap();
         expected = [vec![HALF; 100], vec![0; 350]].concat();
+        assert_eq!(std::fs::read(&path).unwrap(), file(&expected));
+    }
+
+    /// A file that is read after each change made to it, as a kill there would
+    /// leave it.
+    struct Watched {
+        file: File,
+        path: PathBuf,
+        /// How many of the changes left it short of what its header counts.
+        short: usize,
+    }
+
+    impl Watched {
+        /// Checks that the header counts all the sound the file holds.
+        fn changed(&mut self) {
+            let read = std::fs::read(&self.path).unwrap();
+            let counted = u32::from_le_bytes(read[56..60].try_into().unwrap());
+            let held = u32::try_from(read.len() - 60).unwrap();
+            assert!(held <= counted, "{held} bytes held, {counted} counted");
+            if held < counted {
+                self.short += 1;
+            }
+        }
+    }
+
+    impl Write for Watched {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let written = self.file.write(bytes)?;
+            self.changed();
+            Ok(written)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    impl Seek for Watched {
+        fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+            self.file.seek(to)
+        }
+    }
+
+    impl Output for Watched {
+        fn lengthen(&mut self, length: u64) -> io::Result<()> {
+            self.file.lengthen(length)?;
+            self.changed();
+            Ok(())
+        }
+    }
+
+    /// Wherever Verbatim is ended, the file holds no sound its header does not
+    /// count: after each write of a block, of a silence before one, and of the
+    /// silence to the stop.
+    #[test]
+    fn a_file_never_holds_more_than_its_header_counts() {
+        let dir = verbatim_test_temp::TempFolder::new("audio-wav-order");
+        let path = dir.join("speech.wav");
+        let from = Instant::now();
+        let after = |ms| from + Duration::from_millis(ms);
+        let watched = Watched {
+            file: File::create_new(&path).unwrap(),
+            path: path.clone(),
+            short: 0,
+        };
+        let mut writer = Writer::over(watched, &path, (from, AT), FORMAT, 0).unwrap();
+        let block = [0.5; 100];
+        writer.played([&block, &[]], after(100)).unwrap();
+        writer.played([&block, &[]], after(300)).unwrap();
+        // The header of each block, and the silence before the second.
+        assert_eq!(writer.file.short, 3);
+        writer.close(after(450), 0).unwrap();
+        let expected = [vec![HALF; 100], vec![0; 100], vec![HALF; 100], vec![0; 150]].concat();
         assert_eq!(std::fs::read(&path).unwrap(), file(&expected));
     }
 

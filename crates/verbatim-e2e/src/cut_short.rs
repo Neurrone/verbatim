@@ -2,13 +2,15 @@
 //! collect it.
 //!
 //! [`RunLock`] is `target/e2e-run.lock`, held by the test process for the
-//! whole of one scenario's run and holding the scenario's name, which it
-//! takes out as the run ends, passed or failed. A name still there once no
-//! process holds the lock is therefore of a run cut short: its test process
-//! died, or was ended as the suite's time ran out, and its recording is
-//! still on the stage. [`keep_left`], which is `cargo xtask e2e-cut-short`,
-//! finalizes that and copies it to the scenario's artifacts, and a run whose
-//! Verbatim did not start does the same for itself ([`keep`]).
+//! whole of one scenario's run. It holds the scenario's name from when the
+//! run has deleted the recordings earlier runs left on the stage
+//! ([`RunLock::clear_stage`]) until the run ends, passed or failed. A name
+//! still there once no process holds the lock is therefore of a run cut
+//! short: its test process died, or was ended as the suite's time ran out,
+//! and what is recorded on the stage is that run's. [`keep_left`],
+//! which is `cargo xtask e2e-cut-short`, finalizes that and copies it to the
+//! scenario's artifacts, and a run whose Verbatim did not start does the same
+//! for itself ([`keep`]).
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read as _, Seek as _, Write as _};
@@ -21,12 +23,18 @@ use crate::scenario::{stage_directory, workspace_root};
 /// The note [`keep`] leaves in the scenario's artifacts.
 pub const NOTE: &str = "cut-short.txt";
 
-/// The workspace's run lock, holding the name of the run under way.
+/// The workspace's run lock, held for the run under way.
 #[derive(Debug)]
-pub struct RunLock(File);
+pub struct RunLock {
+    file: File,
+    /// The scenario whose recording the run leaves on this machine's stage, or
+    /// empty for a run that leaves none.
+    scenario: String,
+}
 
 impl RunLock {
-    /// Takes the lock in the folder `target` for a run of `scenario`.
+    /// Takes the lock in the folder `target` for a run of `scenario`, or of
+    /// none where the run leaves no recording on this machine's stage.
     /// Another run's test process holding it fails, as two runs at once
     /// share the desktop, the stage and the artifacts, and a second run
     /// started while a first was saving its recording deleted the first's
@@ -38,9 +46,24 @@ impl RunLock {
     /// The lock is held, or its file cannot be opened or written.
     pub(crate) fn hold(target: &Path, scenario: &str) -> Result<Self, String> {
         let mut lock = Self::take(target)?;
-        lock.write(scenario)
+        scenario.clone_into(&mut lock.scenario);
+        lock.write("")
             .map_err(|error| format!("could not write the run lock: {error}"))?;
         Ok(lock)
+    }
+
+    /// Deletes the recordings earlier runs left on `stage`, then writes the
+    /// run's scenario in the lock: written before, a run cut short in between
+    /// would be given an earlier run's recording as its own.
+    ///
+    /// # Errors
+    ///
+    /// A recording cannot be deleted, as while a process still holds it, or
+    /// the lock cannot be written.
+    pub(crate) fn clear_stage(&mut self, stage: &Path) -> io::Result<()> {
+        clear(stage)?;
+        let scenario = self.scenario.clone();
+        self.write(&scenario)
     }
 
     /// Takes the lock in the folder `target`, as it was left.
@@ -58,7 +81,10 @@ impl RunLock {
             })
             .map_err(|error| format!("could not open the run lock {}: {error}", path.display()))?;
         match file.try_lock() {
-            Ok(()) => Ok(Self(file)),
+            Ok(()) => Ok(Self {
+                file,
+                scenario: String::new(),
+            }),
             Err(TryLockError::WouldBlock) => Err(format!(
                 "another scenario run in this workspace holds {}; scenarios run one at a time, so wait for that run's test process to exit",
                 path.display()
@@ -72,9 +98,9 @@ impl RunLock {
 
     /// Makes `name` the whole of the file.
     fn write(&mut self, name: &str) -> io::Result<()> {
-        self.0.set_len(0)?;
-        self.0.rewind()?;
-        self.0.write_all(name.as_bytes())
+        self.file.set_len(0)?;
+        self.file.rewind()?;
+        self.file.write_all(name.as_bytes())
     }
 }
 
@@ -105,13 +131,12 @@ fn recordings(stage: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-/// Deletes the recordings an earlier run left on `stage`, so that those there
-/// later are of the run about to start.
+/// Deletes the recordings on `stage`.
 ///
 /// # Errors
 ///
 /// One cannot be deleted, as while a process still holds it.
-pub(crate) fn clear(stage: &Path) -> io::Result<()> {
+fn clear(stage: &Path) -> io::Result<()> {
     if !stage.exists() {
         return Ok(());
     }
@@ -233,7 +258,7 @@ fn copy_folder(from: &Path, to: &Path) -> io::Result<()> {
 pub fn keep_left() -> Result<Option<String>, String> {
     let mut lock = RunLock::take(&workspace_root().join("target"))?;
     let mut name = String::new();
-    lock.0
+    lock.file
         .read_to_string(&mut name)
         .map_err(|error| format!("could not read the run lock: {error}"))?;
     if name.is_empty() {
@@ -262,10 +287,25 @@ mod tests {
         fs::read_to_string(target.join("e2e-run.lock")).unwrap()
     }
 
+    /// Leaves `lock` as a process that ends with no unwinding does: its
+    /// handle closes, and nothing is dropped.
+    fn cut_short(target: &Path, lock: RunLock) {
+        let mut lock = std::mem::ManuallyDrop::new(lock);
+        drop(std::mem::replace(
+            &mut lock.file,
+            File::open(target.join("e2e-run.lock")).unwrap(),
+        ));
+    }
+
+    /// A run cut short leaves its name only once no earlier run's recording is
+    /// on the stage, so none is taken for its own.
     #[test]
     fn a_run_that_ends_takes_its_name_out_and_one_cut_short_leaves_it() {
         let target = TempFolder::new("e2e-run-lock");
-        let lock = RunLock::hold(target.path(), "a_longer_name").unwrap();
+        let stage = target.join("stage");
+        fs::create_dir_all(stage.join("recording")).unwrap();
+        let mut lock = RunLock::hold(target.path(), "a_longer_name").unwrap();
+        lock.clear_stage(&stage).unwrap();
         assert!(
             RunLock::hold(target.path(), "second")
                 .unwrap_err()
@@ -276,21 +316,26 @@ mod tests {
 
         let run = target.path().to_owned();
         let ended = std::thread::spawn(move || {
-            let _lock = RunLock::hold(&run, "failed").unwrap();
+            let mut lock = RunLock::hold(&run, "failed").unwrap();
+            lock.clear_stage(&run.join("stage")).unwrap();
             panic!("the run failed");
         });
         assert!(ended.join().is_err());
         assert_eq!(left(target.path()), "");
 
-        // As a process that ends with no unwinding: the handle closes, and
-        // nothing is dropped.
-        let mut lock = std::mem::ManuallyDrop::new(RunLock::hold(target.path(), "short").unwrap());
-        let file = std::mem::replace(
-            &mut lock.0,
-            File::open(target.join("e2e-run.lock")).unwrap(),
+        fs::create_dir_all(stage.join("recording")).unwrap();
+        cut_short(
+            target.path(),
+            RunLock::hold(target.path(), "early").unwrap(),
         );
-        drop(file);
+        assert_eq!(left(target.path()), "");
+        assert!(stage.join("recording").exists());
+
+        let mut lock = RunLock::hold(target.path(), "short").unwrap();
+        lock.clear_stage(&stage).unwrap();
+        cut_short(target.path(), lock);
         assert_eq!(left(target.path()), "short");
+        assert_eq!(recordings(&stage).unwrap(), Vec::<PathBuf>::new());
     }
 
     #[test]

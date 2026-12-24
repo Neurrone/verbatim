@@ -36,7 +36,7 @@ use super::{
     VerbatimRun, VerbatimState, harness_marker, is_audible, is_remote,
 };
 use crate::agent_client::AgentClient;
-use crate::cut_short;
+use crate::cut_short::RunLock;
 use crate::run_recording::{Level, RunFolder};
 use crate::speech::SpeechCollector;
 use crate::timeline::Timeline;
@@ -180,7 +180,9 @@ impl ScenarioRun {
     ///
     /// In order: closes the Notepad harness tabs an earlier run left, as
     /// tabs, and ends every process the agent launched for an earlier run
-    /// that is still running, by its own handle; stages the binaries and
+    /// that is still running, by its own handle; deletes the recordings
+    /// earlier runs left on the stage, and names the run in `run_lock`
+    /// ([`RunLock::clear_stage`]; both runner-direct mode); stages the binaries and
     /// writes the settings (runner-direct mode); closes any window an
     /// earlier run left open: those of a scenario abandoned before its
     /// cleanup by handle, the rest by their harness title (a Notepad harness
@@ -207,8 +209,9 @@ impl ScenarioRun {
         before: Option<Opened>,
         lines: Option<Selection>,
         keeping: Keeping,
+        run_lock: &mut RunLock,
     ) -> io::Result<Self> {
-        Self::start(theme, before, &REWRITE, (lines, keeping), None)
+        Self::start(theme, before, &REWRITE, (lines, keeping), None, run_lock)
     }
 
     /// [`ScenarioRun::launch_with`] for NVDA's reference run ([`crate::nvda_run`]),
@@ -218,13 +221,17 @@ impl ScenarioRun {
     /// # Errors
     ///
     /// As [`ScenarioRun::launch_with`], before Verbatim's launch.
-    pub(crate) fn recording_with(before: Option<Opened>) -> io::Result<Self> {
+    pub(crate) fn recording_with(
+        before: Option<Opened>,
+        run_lock: &mut RunLock,
+    ) -> io::Result<Self> {
         Self::start(
             None,
             before,
             &REWRITE,
             (None, Keeping::AsAsked),
             Some(connect_nothing),
+            run_lock,
         )
     }
 
@@ -245,6 +252,7 @@ impl ScenarioRun {
         images: &'static Images,
         (lines, keeping): (Option<Selection>, Keeping),
         other: Option<fn(&mut AgentClient) -> io::Result<OtherReader>>,
+        run_lock: &mut RunLock,
     ) -> io::Result<Self> {
         let agent_addr =
             endpoint().ok_or_else(|| io::Error::other(format!("{ENDPOINT_ENV} is not set")))?;
@@ -265,10 +273,11 @@ impl ScenarioRun {
             println!("ended {ended} process(es) an earlier run left running");
         }
         // Only now does no recording process of an earlier run hold its
-        // folder. The stage of a remote run is the other machine's.
+        // folder. The stage of a remote run is the other machine's, so its
+        // lock never names it.
         let remote = is_remote();
         if !remote {
-            cut_short::clear(&stage_directory())?;
+            run_lock.clear_stage(&stage_directory())?;
         }
         // Windows Terminal windows are watched from here on: one opened
         // before the run is not the run's (`ScenarioRun::foreign_terminal_windows`).

@@ -54,7 +54,9 @@ fn sound(path: &Path, bytes: &[u8]) -> Result<Sound, String> {
         return Err("its header holds no start".to_owned());
     }
     let start: [u8; 8] = field(44, 8)?.try_into().map_err(|_short| "a short start")?;
-    if word(56)? == 0 {
+    // By the file's length: the header counts sound before it is written, which
+    // a Core that ended in between never did.
+    if bytes.len() == HEADER {
         return Err("it holds no audio".to_owned());
     }
     Ok(Sound {
@@ -332,7 +334,7 @@ mod tests {
     use super::*;
 
     /// A header with a start reads; a short one, one with no start and one
-    /// with no audio are each skipped with why.
+    /// with no audio after it, whatever it counts, are each skipped with why.
     #[test]
     fn a_sound_files_header_gives_its_start() {
         let mut bytes = Vec::new();
@@ -362,9 +364,10 @@ mod tests {
             })
         );
         assert!(sound(path, &bytes[..40]).is_err());
-        let mut silent = bytes.clone();
-        silent[56..60].copy_from_slice(&0_u32.to_le_bytes());
-        assert_eq!(sound(path, &silent), Err("it holds no audio".to_owned()));
+        assert_eq!(
+            sound(path, &bytes[..HEADER]),
+            Err("it holds no audio".to_owned())
+        );
         let mut startless = bytes;
         startless[36..40].copy_from_slice(b"LIST");
         assert_eq!(

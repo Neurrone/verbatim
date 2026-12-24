@@ -16,6 +16,7 @@ use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::{After, Reference, Scenario as File, Step};
 use verbatim_scenario::speech::{self, Both, Steps};
 
+use crate::cut_short::RunLock;
 use crate::nvda_capture::{self, Nvda};
 use crate::scenario::{ScenarioRun, workspace_root};
 use crate::speech::{FrameSource, RequestSink, SpeechCollector};
@@ -160,7 +161,7 @@ impl Run {
 /// # Errors
 ///
 /// Returns an error when the run left no speech that may be kept.
-pub fn record(found: &'static Found, run: &str) -> io::Result<()> {
+pub fn record(found: &'static Found, run: &str, run_lock: &mut RunLock) -> io::Result<()> {
     if let Reference::None(why) = &found.scenario.reference {
         return Err(io::Error::other(format!(
             "NVDA runs no reference none scenario: {why}"
@@ -171,7 +172,7 @@ pub fn record(found: &'static Found, run: &str) -> io::Result<()> {
         fs::remove_dir_all(&dir)?;
     }
     fs::create_dir_all(&dir)?;
-    let mut scenario = ScenarioRun::recording_with(scenario_file::opened(found)?)?;
+    let mut scenario = ScenarioRun::recording_with(scenario_file::opened(found)?, run_lock)?;
     let ran = ran(found, &mut scenario, &dir);
     // Whatever happened, what shows why is kept and the desktop is cleared.
     let mut problems = scenario.clean_up();

@@ -229,8 +229,10 @@ pub fn run_named(name: &str) {
         crate::ENDPOINT_ENV
     );
     if let Some(run) = nvda_run::asked() {
-        let _run_lock = hold_run_lock(def.name);
-        nvda_run::record(def.found, run).unwrap_or_else(|error| panic!("{name}: {error}"));
+        // NVDA's run records nothing on the stage.
+        let mut run_lock = hold_run_lock(def.name, "");
+        nvda_run::record(def.found, run, &mut run_lock)
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
         return;
     }
     run(&def);
@@ -238,12 +240,11 @@ pub fn run_named(name: &str) {
 
 /// Takes the workspace's run lock for one run of the scenario `name`, from
 /// before it clears its artifacts until it has archived them. Panics, before
-/// the run touches anything, when another test process holds it. A remote
-/// run's holds no name: its recording is on the other machine's stage, and
-/// one cut short leaves nothing on this one's.
-fn hold_run_lock(name: &str) -> RunLock {
-    let left = if is_remote() { "" } else { name };
-    RunLock::hold(&crate::scenario::workspace_root().join("target"), left)
+/// the run touches anything, when another test process holds it. `records` is
+/// the scenario whose recording the run leaves on the stage, or empty
+/// ([`RunLock::hold`]).
+fn hold_run_lock(name: &str, records: &str) -> RunLock {
+    RunLock::hold(&crate::scenario::workspace_root().join("target"), records)
         .unwrap_or_else(|error| panic!("scenario {name:?}: {error}"))
 }
 
@@ -263,7 +264,7 @@ fn hold_run_lock(name: &str) -> RunLock {
 /// happened before it, and every problem it meets is a failure of the
 /// run, reported together with the body's own.
 fn run(def: &ScenarioDef) {
-    let _run_lock = hold_run_lock(def.name);
+    let mut run_lock = hold_run_lock(def.name, def.name);
     let dir = artifacts::scenario_dir(&artifacts::artifacts_root(), def.name);
     if dir.exists() {
         std::fs::remove_dir_all(&dir).unwrap_or_else(|error| {
@@ -280,7 +281,8 @@ fn run(def: &ScenarioDef) {
         .and_then(|()| def.opened())
         .and_then(|before| {
             let theme = def.found.theme();
-            ScenarioRun::launch_with(theme.as_deref(), before, def.lines(), def.keeping())
+            let theme = theme.as_deref();
+            ScenarioRun::launch_with(theme, before, def.lines(), def.keeping(), &mut run_lock)
         });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
