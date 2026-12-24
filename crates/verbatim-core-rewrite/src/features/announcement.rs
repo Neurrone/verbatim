@@ -13,7 +13,8 @@ use std::num::NonZeroU32;
 
 pub use presentation::Shape;
 pub use speech::Position;
-use verbatim_model::{Message, Role, StateSet};
+use verbatim_model::property::Attributes;
+use verbatim_model::{Landmark, Message, Role, StateSet};
 
 use crate::core::NotSend;
 use crate::features::{FocusRead, Placed};
@@ -70,6 +71,8 @@ struct Values {
     level: Fetched<Option<NonZeroU32>>,
     /// The role the speech judges by, `_role`.
     real_role: Option<Role>,
+    /// The kind of landmark it is, said with its role.
+    landmark: Option<Landmark>,
     /// The states the control has, `_states`.
     real_states: StateSet,
 }
@@ -174,6 +177,19 @@ pub struct Presented {
     shortcut: Option<String>,
     position: Option<Position>,
     level: Option<NonZeroU32>,
+    /// The kind of landmark it is, said before its role (`_get_landmark`,
+    /// `NVDAObjects/IAccessible/ia2Web.py` 226 to 234, and `_get_roleText`,
+    /// `NVDAObjects/__init__.py` 503 to 511).
+    landmark: Option<Landmark>,
+}
+
+/// The landmark of a control with `role`, of the ARIA roles its attributes
+/// give: the first of them that makes one, which must be the first of them all
+/// but for an object that is a landmark by its role.
+fn landmark(role: Option<Role>, attributes: &Attributes) -> Option<Landmark> {
+    let mut roles = attributes.text("xml-roles")?.split(' ').enumerate();
+    let (at, found) = roles.find_map(|(at, role)| Some((at, Landmark::of_aria_role(role)?)))?;
+    (at == 0 || role == Some(Role::Landmark)).then_some(found)
 }
 
 impl Presented {
@@ -211,6 +227,10 @@ impl Presented {
                 read.set_size().or_empty().copied(),
             ),
             level: placed.level().and_then(NonZeroU32::new),
+            landmark: read
+                .ia2_attributes()
+                .or_empty()
+                .and_then(|attributes| landmark(read.role().or_empty().copied(), attributes)),
         }
     }
 

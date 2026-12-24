@@ -11,7 +11,7 @@
 
 use std::num::NonZeroU32;
 
-use verbatim_model::{Role, State, StateSet};
+use verbatim_model::{Message, Role, State, StateSet};
 
 use super::{Allowed, Fetched, Presented, Reason, Said, TextContent, Values};
 use crate::machinery::speech::Span;
@@ -136,6 +136,7 @@ impl Values {
             position: Fetched::when(allowed.position, || presented.position),
             level: Fetched::when(allowed.level, || presented.level),
             real_role: presented.role,
+            landmark: presented.landmark,
             real_states: presented.states,
         };
         let description = values.description.got().cloned().flatten();
@@ -183,7 +184,12 @@ pub(super) fn properties_speech(
         && let Some(role) = role
         && (!on_focus || (name.is_none() && value.is_none()) || !silent_on_focus(role))
     {
-        spans.push(Span::role(role));
+        if let Some(landmark) = values.landmark {
+            spans.push(Span::message(Message::Landmark(landmark)));
+            spans.push(Span::role(Role::Landmark));
+        } else {
+            spans.push(Span::role(role));
+        }
     }
     if let Some(value) = value {
         spans.push(Span::value(value));
@@ -278,9 +284,8 @@ const fn silent_value(role: Role) -> bool {
 /// change or all for any other, and for a change those `lost`; each label
 /// in NVDA's order of states.
 // TODO(port): NVDA's states Verbatim's `State` lacks have no rule here:
-// `EDITABLE`, `DEFUNCT`, `MODAL`, `INDETERMINATE`, `DRAGGING`, `DRAGGABLE`,
-// `CLICKABLE`, `ON`, `SORTED`, `DROPTARGET`,
-// `INTERNAL_LINK` and `MULTISELECTABLE`, until the state set grows.
+// `INDETERMINATE`, `DRAGGABLE`, `CLICKABLE`, `SORTED`, `DROPTARGET` and
+// `INTERNAL_LINK`, until the state set grows.
 pub(super) fn label_states(
     role: Role,
     states: StateSet,
@@ -324,13 +329,11 @@ fn positive_states(role: Role, states: StateSet, reason: Reason, positive: State
     // NVDA says neither (64 and 65).
     said.remove(State::Defunct);
     said.remove(State::Modal);
-    // TODO(port): NVDA says "has auto complete", "iconified" and "pinned", and
-    // "editable" of what is no edit field (31, 32 and 84 to 93). Read already,
-    // as the two above.
-    said.remove(State::Autocomplete);
-    said.remove(State::Iconified);
-    said.remove(State::Pinned);
-    said.remove(State::Editable);
+    // An edit field is editable by its role, and what cannot take the focus is
+    // not edited (31, 32, 92 and 93).
+    if role == Role::EditableText || !states.contains(State::Focusable) {
+        said.remove(State::Editable);
+    }
     if role == Role::ComboBox {
         said.remove(State::HasPopup);
     }

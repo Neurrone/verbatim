@@ -11,12 +11,21 @@ use verbatim_model::synth::{SynthId, ids};
 /// `SegmentContent::Message` spans. Wording matches NVDA's.
 #[must_use]
 pub fn message_text(loader: &FluentLanguageLoader, message: verbatim_model::Message) -> String {
-    use verbatim_model::Message;
+    use verbatim_model::{Landmark, Message};
     match message {
         Message::NoNextObject => i18n_embed_fl::fl!(loader, "message-no-next-object"),
         Message::NoPreviousObject => i18n_embed_fl::fl!(loader, "message-no-previous-object"),
         Message::NoContainingObject => i18n_embed_fl::fl!(loader, "message-no-containing-object"),
         Message::NoObjectsInside => i18n_embed_fl::fl!(loader, "message-no-objects-inside"),
+        Message::Landmark(landmark) => match landmark {
+            Landmark::Banner => i18n_embed_fl::fl!(loader, "landmark-banner"),
+            Landmark::Complementary => i18n_embed_fl::fl!(loader, "landmark-complementary"),
+            Landmark::ContentInfo => i18n_embed_fl::fl!(loader, "landmark-content-info"),
+            Landmark::Main => i18n_embed_fl::fl!(loader, "landmark-main"),
+            Landmark::Navigation => i18n_embed_fl::fl!(loader, "landmark-navigation"),
+            Landmark::Search => i18n_embed_fl::fl!(loader, "landmark-search"),
+            Landmark::Form => i18n_embed_fl::fl!(loader, "landmark-form"),
+        },
         Message::Desktop => i18n_embed_fl::fl!(loader, "message-desktop"),
         Message::Top => i18n_embed_fl::fl!(loader, "message-top"),
         Message::Bottom => i18n_embed_fl::fl!(loader, "message-bottom"),

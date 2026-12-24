@@ -26,11 +26,22 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
     if !chromium && !class.starts_with("Mozilla") {
         return;
     }
+    chosen.add(Is::PageObject);
     if chromium && read.role() == Some(Role::ToggleButton) {
         chosen.add(Is::ChromiumToggleButton);
     }
-    if read.aria_role() == Some("switch") {
-        chosen.add(Is::Switch);
+    match read.aria_role() {
+        Some("region") => chosen.add(Is::Region),
+        Some("switch") => chosen.add(Is::Switch),
+        Some(_) | None => {}
+    }
+}
+
+/// NVDA's `Region` (`ia2Web.py` 280 and 281), which only a region with a name
+/// is (493).
+pub(in crate::objects) fn region(presented: &mut Presented) {
+    if presented.name().is_some() {
+        presented.set_role(Some(Role::Region));
     }
 }
 

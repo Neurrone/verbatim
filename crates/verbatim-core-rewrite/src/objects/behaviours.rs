@@ -51,6 +51,14 @@ pub enum Is {
     /// (`NVDAObjects/IAccessible/chromium.py` 134 to 139): it is not
     /// checkable, as Chromium says it is.
     ChromiumToggleButton,
+    /// An object of a web page, NVDA's `Ia2Web`
+    /// (`NVDAObjects/IAccessible/ia2Web.py` 103 to 255), of which its row's
+    /// presentation is ported (`features::announcement::presentation`).
+    PageObject,
+    /// A named region of a web page, NVDA's `Region`
+    /// (`NVDAObjects/IAccessible/ia2Web.py` 280 and 281), which browsers say is
+    /// a landmark.
+    Region,
     /// A switch of a web page, NVDA's `Switch`
     /// (`NVDAObjects/IAccessible/ia2Web.py` 458 to 471): on or off, where
     /// browsers say a toggle button that is checked or not.
@@ -59,13 +67,15 @@ pub enum Is {
 
 impl Is {
     /// Every behaviour.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::EditableText,
         Self::TreeViewItem,
         Self::Desktop,
         Self::Dialog,
         Self::GenericClient,
         Self::ChromiumToggleButton,
+        Self::PageObject,
+        Self::Region,
         Self::Switch,
     ];
 
@@ -78,8 +88,8 @@ impl Is {
             | Self::Desktop
             | Self::Dialog
             | Self::GenericClient
-            | Self::ChromiumToggleButton
-            | Self::Switch => &[],
+            | Self::PageObject => &[],
+            Self::ChromiumToggleButton | Self::Region | Self::Switch => &[Self::PageObject],
         }
     }
 
@@ -93,6 +103,8 @@ impl Is {
             Self::GenericClient => 1 << 4,
             Self::ChromiumToggleButton => 1 << 5,
             Self::Switch => 1 << 6,
+            Self::PageObject => 1 << 7,
+            Self::Region => 1 << 8,
         }
     }
 }
@@ -174,6 +186,8 @@ impl Composed {
             | Is::Dialog
             | Is::GenericClient
             | Is::ChromiumToggleButton
+            | Is::PageObject
+            | Is::Region
             | Is::Switch => self.plain.has(is),
         }
     }
@@ -513,6 +527,7 @@ pub const PRESENT: &[(Is, Override)] = &[
     (Is::Dialog, dialog),
     (Is::GenericClient, iaccessible::generic_client),
     (Is::ChromiumToggleButton, web::chromium_toggle_button),
+    (Is::Region, web::region),
     (Is::Switch, web::switch),
 ];
 
@@ -592,6 +607,7 @@ mod tests {
             is_content: Ok(None),
             system_menu: Ok(None),
             automation_id: Ok(None),
+            ia2_attributes: Ok(None),
         })
     }
 
@@ -630,6 +646,8 @@ mod tests {
                 | Is::Dialog
                 | Is::GenericClient
                 | Is::ChromiumToggleButton
+                | Is::PageObject
+                | Is::Region
                 | Is::Switch => &[],
             }
         }
@@ -827,20 +845,28 @@ mod tests {
         let chosen = |role, aria, class| super::choose(&page(role, aria, class));
         assert_eq!(
             chosen(Role::ToggleButton, "button", CHROME),
-            set(&[Is::ChromiumToggleButton])
+            set(&[Is::PageObject, Is::ChromiumToggleButton])
         );
         assert_eq!(
             chosen(Role::ToggleButton, "switch", CHROME),
-            set(&[Is::ChromiumToggleButton, Is::Switch])
+            set(&[Is::PageObject, Is::ChromiumToggleButton, Is::Switch])
         );
         assert_eq!(
             chosen(Role::ToggleButton, "switch", "MozillaWindowClass"),
-            set(&[Is::Switch])
+            set(&[Is::PageObject, Is::Switch])
         );
-        for none in [
+        assert_eq!(
+            chosen(Role::Landmark, "region", "MozillaWindowClass"),
+            set(&[Is::PageObject, Is::Region])
+        );
+        for plain in [
             page(Role::ToggleButton, "button", "MozillaWindowClass"),
-            page(Role::ToggleButton, "switch", "Edit"),
             page(Role::CheckBox, "checkbox", CHROME),
+        ] {
+            assert_eq!(super::choose(&plain), set(&[Is::PageObject]), "{plain:?}");
+        }
+        for none in [
+            page(Role::ToggleButton, "switch", "Edit"),
             msaa(Role::ToggleButton, CHROME, -4, -7),
         ] {
             assert_eq!(super::choose(&none), Behaviours::NONE, "{none:?}");

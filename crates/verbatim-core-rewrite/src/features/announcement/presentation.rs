@@ -39,6 +39,9 @@ pub enum Shape {
         at: EventIds,
         /// Whether its window has a system menu (`WS_SYSMENU`).
         system_menu: bool,
+        /// Whether it is an object of a web page
+        /// ([`Is::PageObject`](crate::objects::behaviours::Is::PageObject)).
+        page: bool,
     },
     /// No identity tells which API read it: no override applies.
     Unknown,
@@ -57,11 +60,15 @@ pub(crate) enum Presentation {
 /// `reportLandmarks`, `reportTables` and `reportTableCellCoords`, are at
 /// their schema defaults, all true (`config/configSpec.py`), so none makes a
 /// role layout.
-// TODO(port): the settings once the settings file carries them; the
-// landmark and `roleText`, set only by the web classes.
+// TODO(port): the settings once the settings file carries them; and a
+// `roleText` of a page's own (`roledescription`).
 pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation {
     if presented.states.contains(State::Invisible) {
         return Presentation::Unavailable;
+    }
+    // A role text, which a landmark has, is something to say (921 to 924).
+    if presented.landmark.is_some() {
+        return Presentation::Content;
     }
     let blank = |text: Option<&str>| text.is_none_or(|text| text.trim().is_empty());
     // TODO(port): a landmark or region is layout when landmarks are not
@@ -123,10 +130,19 @@ pub(super) fn presentation(presented: &Presented, shape: Shape) -> Presentation 
 /// NVDA's `isPresentableFocusAncestor`, with MSAA's overrides
 /// ([`iaccessible::presentable`]).
 pub(super) fn presentable(presented: &Presented, shape: Shape) -> bool {
-    if let Shape::Object { at, system_menu } = shape
-        && let Some(verdict) = iaccessible::presentable(presented.role, at, system_menu)
+    if let Shape::Object {
+        at,
+        system_menu,
+        page,
+    } = shape
     {
-        return verdict;
+        // `ia2Web.py` 187 to 192: a page's row, whose cells say it.
+        if page && presented.role == Some(Role::Row) {
+            return false;
+        }
+        if let Some(verdict) = iaccessible::presentable(presented.role, at, system_menu) {
+            return verdict;
+        }
     }
     match presentation(presented, shape) {
         Presentation::Layout | Presentation::Unavailable => false,

@@ -41,6 +41,7 @@ property_set! {
         is_content: props::IsContent,
         system_menu: props::SystemMenu,
         automation_id: props::AutomationId,
+        ia2_attributes: props::Ia2Attributes,
     }
 }
 
@@ -60,6 +61,7 @@ impl FocusRead {
             is_content: self.is_content().map(<Option<&_>>::copied),
             system_menu: self.system_menu().map(<Option<&_>>::copied),
             automation_id: self.automation_id().map(<Option<&_>>::cloned),
+            ia2_attributes: self.ia2_attributes().map(<Option<&_>>::cloned),
         })
     }
 }
@@ -276,6 +278,7 @@ macro_rules! kept {
                 is_content: $read.is_content().map(<Option<&_>>::copied),
                 system_menu: $read.system_menu().map(<Option<&_>>::copied),
                 automation_id: $read.automation_id().map(<Option<&_>>::cloned),
+                ia2_attributes: $read.ia2_attributes().map(<Option<&_>>::cloned),
             }),
             behaviours::ClassRead::new(
                 $api,

@@ -88,7 +88,8 @@ impl Attributes {
     }
 }
 
-/// What an attribute of [`Attributes`] holds.
+/// What an attribute of [`Attributes`] holds: one with parts is a variant of its
+/// own, not a text to parse again (Claude, 2026-12-25).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Attribute {
     /// A text.

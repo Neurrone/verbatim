@@ -2,7 +2,7 @@
 //! boundary (`NVDAObjects/__init__.py` 909 to 979 and 1164 to 1178).
 
 use verbatim_model::objects::MsaaIds;
-use verbatim_model::{Role, State, StateSet, WindowHandle};
+use verbatim_model::{Landmark, Role, State, StateSet, WindowHandle};
 
 use super::{Presentation, Shape, presentable, presentation};
 use crate::features::announcement::{Name, Presented};
@@ -26,7 +26,32 @@ fn msaa(object: i32, child: i32, system_menu: bool) -> Shape {
     Shape::Object {
         at: at.event_ids(),
         system_menu,
+        page: false,
     }
+}
+
+/// NVDA's web objects say a landmark by its kind, named or not, and leave a
+/// table's row out (`ia2Web.py` 187 to 192).
+#[test]
+fn a_pages_landmark_is_content_and_its_row_is_not_said() {
+    let mut form = of(None, Role::Form);
+    form.landmark = Some(Landmark::Form);
+    let object = msaa(-4, -7, false);
+    assert!(presentable(&form, object));
+    let row = of(Some("Anne Smith"), Role::Row);
+    assert!(presentable(&row, object));
+    let Shape::Object {
+        at, system_menu, ..
+    } = object
+    else {
+        panic!("an object");
+    };
+    let page = Shape::Object {
+        at,
+        system_menu,
+        page: true,
+    };
+    assert!(!presentable(&row, page));
 }
 
 #[test]

@@ -207,7 +207,8 @@ pub(super) fn role_of_msaa(role: i32) -> Role {
         .unwrap_or(Role::Unknown)
 }
 
-/// NVDA's `IAccessibleStatesToNVDAStates`.
+/// NVDA's `IAccessibleStatesToNVDAStates`, more than one selectable item among
+/// them, which is read for rules and never said (Claude, 2026-12-25).
 pub(crate) fn states_of_msaa(bits: i32) -> StateSet {
     const STATES: [(i32, State); 19] = [
         (0x1, State::Disabled),

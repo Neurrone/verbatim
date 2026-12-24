@@ -43,7 +43,10 @@ impl IndicationCategory {
 /// The states that are indications, which a theme can sound, reword or
 /// silence. The reducer never speaks focusable, selectable or checkable, so
 /// they have none. Focused, offscreen and invisible are spoken only on a
-/// query, and always then, so they deliberately have no entry either.
+/// query, and always then, so they deliberately have no entry either. The
+/// states a web page adds that are spoken, on, editable, having auto
+/// completion, iconified and pinned, have no entry yet, since an entry's id is
+/// part of the theme files' format.
 const SPOKEN_STATES: [State; 17] = [
     State::Selected,
     State::Checked,

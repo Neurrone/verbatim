@@ -328,6 +328,7 @@ impl AncestryEntry {
             Some(Some(at)) => Shape::Object {
                 at,
                 system_menu: flag(self.read.system_menu()),
+                page: self.composed.has(Is::PageObject),
             },
             Some(None) => Shape::Element {
                 content: flag(self.read.is_content()),

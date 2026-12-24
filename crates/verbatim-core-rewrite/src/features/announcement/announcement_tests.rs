@@ -1,7 +1,8 @@
 //! What an announcement fetches and caches, and when a change was
 //! already heard.
 
-use verbatim_model::{Role, State, StateSet};
+use verbatim_model::property::{Attribute, Attributes};
+use verbatim_model::{Landmark, Role, State, StateSet};
 
 use super::Values;
 use super::speech::allowed;
@@ -34,12 +35,30 @@ fn a_text_read_empty_is_presented_as_a_missing_one() {
             is_content: Ok(None),
             system_menu: Ok(None),
             automation_id: Ok(None),
+            ia2_attributes: Ok(None),
         });
         Presented::read(&read, &Placed::TOLD)
     };
     assert_eq!(read(Some("")), read(None));
     // Spaces are a text, which speech and layout judge themselves.
     assert_ne!(read(Some(" ")), read(None));
+}
+
+/// A page's ARIA roles make a landmark by the first of them that names one,
+/// which must be the first of them all but for a landmark by its role
+/// (`NVDAObjects/IAccessible/ia2Web.py` 226 to 234).
+#[test]
+fn a_landmark_is_told_by_the_pages_own_roles() {
+    let of = |role, roles: &str| {
+        let roles = ("xml-roles".to_owned(), Attribute::Text(roles.to_owned()));
+        super::landmark(Some(role), &Attributes([roles].into()))
+    };
+    assert_eq!(of(Role::Section, "main"), Some(Landmark::Main));
+    assert_eq!(of(Role::Section, "group search"), None);
+    assert_eq!(of(Role::Landmark, "group search"), Some(Landmark::Search));
+    assert_eq!(of(Role::Landmark, "region"), None);
+    let none = Attributes::default();
+    assert_eq!(super::landmark(Some(Role::Landmark), &none), None);
 }
 
 #[test]

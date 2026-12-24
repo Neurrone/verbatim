@@ -253,6 +253,10 @@ pub fn state_name(loader: &FluentLanguageLoader, state: verbatim_model::State) -
         State::InvalidEntry => i18n_embed_fl::fl!(loader, "state-invalid-entry"),
         State::Visited => i18n_embed_fl::fl!(loader, "state-visited"),
         State::Linked => i18n_embed_fl::fl!(loader, "state-linked"),
+        State::Autocomplete => i18n_embed_fl::fl!(loader, "state-autocomplete"),
+        State::Iconified => i18n_embed_fl::fl!(loader, "state-iconified"),
+        State::Editable => i18n_embed_fl::fl!(loader, "state-editable"),
+        State::Pinned => i18n_embed_fl::fl!(loader, "state-pinned"),
         State::On => i18n_embed_fl::fl!(loader, "state-on"),
         State::Focusable
         | State::Selectable
@@ -260,11 +264,7 @@ pub fn state_name(loader: &FluentLanguageLoader, state: verbatim_model::State) -
         | State::MultiSelectable
         | State::HasComment
         | State::Dragging
-        | State::Editable
         | State::Modal
-        | State::Autocomplete
-        | State::Iconified
-        | State::Pinned
         | State::Defunct => return None,
     })
 }

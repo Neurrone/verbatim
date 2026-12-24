@@ -206,7 +206,8 @@ impl<P: Apis> Msaa<'_, P> {
     /// 1140, for an object that has it.
     // TODO(port): the states its attributes tell, draggable, dragging, drop
     // target and sorted (1117 to 1135), which a candidate's read would pay a
-    // call for; Core has the attributes of a focus and its ancestors.
+    // call for; Core has the attributes of a focus and its ancestors (Claude,
+    // 2026-12-25).
     fn with_ia2_states(&mut self, mut states: StateSet) -> Call<StateSet> {
         let Some(ia2) = self.object.ia2() else {
             return Ok(states);
@@ -366,7 +367,7 @@ impl<P: Apis> Msaa<'_, P> {
     /// attribute `level`.
     // TODO(port): NVDA gives no index and total to an object that has
     // `IAccessibleTableCell`, which no call here asks for: here to one whose
-    // role is a cell's, a row's header or a column's.
+    // role is a cell's, a row's header or a column's (Claude, 2026-12-25).
     fn ia2_place(&mut self, ia2: &P::Ia2) -> Call<Place> {
         let (level, total, index) = self.platform.ia2_group_position(ia2)?;
         let given = |number: i32| u32::try_from(number).ok().filter(|&number| number != 0);

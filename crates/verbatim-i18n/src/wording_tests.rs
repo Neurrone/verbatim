@@ -3,7 +3,7 @@
 //! `i18n/en/verbatim.ftl`.
 
 use verbatim_config::{Indication, Presentation, ThemeProblem};
-use verbatim_model::{Earcon, Message, Phrase, State, TextFormat, TypingEcho};
+use verbatim_model::{Earcon, Landmark, Message, Phrase, State, TextFormat, TypingEcho};
 
 use crate::messages::{
     TerminalLabels, ThemeLabels, terminal_labels, theme_indication_summary, theme_labels,
@@ -104,6 +104,13 @@ fn each_navigation_and_review_message_is_worded() {
         (Message::NoContainingObject, "No containing object"),
         (Message::NoObjectsInside, "No objects inside"),
         (Message::Desktop, "Desktop"),
+        (Message::Landmark(Landmark::Banner), "banner"),
+        (Message::Landmark(Landmark::Complementary), "complementary"),
+        (Message::Landmark(Landmark::ContentInfo), "content info"),
+        (Message::Landmark(Landmark::Main), "main"),
+        (Message::Landmark(Landmark::Navigation), "navigation"),
+        (Message::Landmark(Landmark::Search), "search"),
+        (Message::Landmark(Landmark::Form), "form"),
         (Message::Top, "Top"),
         (Message::Bottom, "Bottom"),
         (Message::Left, "Left"),

@@ -3,7 +3,7 @@
 
 use std::num::NonZeroU32;
 
-use verbatim_model::{Role, State, StateSet};
+use verbatim_model::{Landmark, Message, Role, State, StateSet};
 
 use super::{Allowed, Position, Values, allowed, label_states, properties_speech, shortcut_spans};
 use crate::features::announcement::{Presented, Reason, Said, TextContent};
@@ -39,6 +39,24 @@ fn a_button_says_its_name_then_its_role_without_focusable_or_focused() {
     let cancel = named("Cancel", Role::Button, &[State::Focusable, State::Focused]);
     let said = [Span::label("Cancel"), Span::role(Role::Button)];
     assert_eq!(says(&cancel, Reason::Focus), said);
+}
+
+/// A landmark says its kind before the word (`_get_roleText`,
+/// `NVDAObjects/__init__.py` 503 to 511), whatever its role.
+#[test]
+fn a_landmark_says_its_kind() {
+    let main = Presented {
+        role: Some(Role::Section),
+        landmark: Some(Landmark::Main),
+        ..Presented::default()
+    };
+    for reason in [Reason::Focus, Reason::FocusEntered] {
+        let said = [
+            Span::message(Message::Landmark(Landmark::Main)),
+            Span::role(Role::Landmark),
+        ];
+        assert_eq!(says(&main, reason), said);
+    }
 }
 
 /// A read-only text says so after its role: its own Value pattern's answer or
@@ -316,6 +334,25 @@ fn the_state_rules_drop_and_negate_as_nvda() {
     assert_eq!(said, [Span::lacks(State::On)]);
     let said = label_states(Role::Switch, off, Reason::Change, off, Some(on));
     assert_eq!(said, [Span::lacks(State::On)]);
+    // "Editable" is said of what can take the focus and is no edit field (31,
+    // 32, 92 and 93), and the other states `IAccessible2` adds of anything.
+    let editable = set(&[State::Editable, State::Focusable]);
+    let said = |role, states| label_states(role, states, focus, states, None);
+    assert_eq!(
+        said(Role::Document, editable),
+        [Span::state(State::Editable)]
+    );
+    assert_eq!(said(Role::EditableText, editable), []);
+    assert_eq!(said(Role::Section, set(&[State::Editable])), []);
+    let others = set(&[State::Pinned, State::Iconified, State::Autocomplete]);
+    assert_eq!(
+        said(Role::Tab, others),
+        [
+            Span::state(State::Autocomplete),
+            Span::state(State::Iconified),
+            Span::state(State::Pinned)
+        ]
+    );
     // Linked is said only for a change.
     let linked = set(&[State::Linked]);
     assert_eq!(

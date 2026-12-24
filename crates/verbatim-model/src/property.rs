@@ -303,7 +303,6 @@ impl PropertyApis {
         msaa: false,
         ia2: false,
     };
-    /// MSAA alone.
     /// `IAccessible2` alone.
     pub const IA2: Self = Self {
         uia: false,

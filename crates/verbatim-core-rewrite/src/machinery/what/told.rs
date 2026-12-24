@@ -238,6 +238,7 @@ const fn nothing_read() -> FocusRead {
         is_content: Ok(None),
         system_menu: Ok(None),
         automation_id: Ok(None),
+        ia2_attributes: Ok(None),
     })
 }
 
@@ -301,6 +302,7 @@ impl Carries {
             is_content: read.is_content().map(<Option<&_>>::copied),
             system_menu: read.system_menu().map(<Option<&_>>::copied),
             automation_id: read.automation_id().map(<Option<&_>>::cloned),
+            ia2_attributes: read.ia2_attributes().map(<Option<&_>>::cloned),
         })
     }
 }

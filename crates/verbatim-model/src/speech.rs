@@ -390,6 +390,43 @@ pub enum Phrase {
     },
 }
 
+/// The kinds of landmark a page has, NVDA's `aria.landmarkRoles` (`aria.py` 76
+/// to 91).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Landmark {
+    /// `banner`.
+    Banner,
+    /// `complementary`.
+    Complementary,
+    /// `contentinfo`.
+    ContentInfo,
+    /// `main`.
+    Main,
+    /// `navigation`.
+    Navigation,
+    /// `search`.
+    Search,
+    /// `form`.
+    Form,
+}
+
+impl Landmark {
+    /// The landmark an ARIA role makes, none for a role that makes none.
+    #[must_use]
+    pub fn of_aria_role(role: &str) -> Option<Self> {
+        Some(match role {
+            "banner" => Self::Banner,
+            "complementary" => Self::Complementary,
+            "contentinfo" => Self::ContentInfo,
+            "main" => Self::Main,
+            "navigation" => Self::Navigation,
+            "search" => Self::Search,
+            "form" => Self::Form,
+            _ => return None,
+        })
+    }
+}
+
 /// A fixed reader message a [`SegmentContent::Message`] segment names.
 /// Localization happens at the presentation stage, like every other span.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -402,6 +439,9 @@ pub enum Message {
     NoContainingObject,
     /// Object navigation found no children — NVDA's "No objects inside".
     NoObjectsInside,
+    /// What kind of landmark an object is, said before its role, as in NVDA's
+    /// "navigation landmark".
+    Landmark(Landmark),
     /// The name of the desktop window, where a dead element's Parent lands
     /// — NVDA's "Desktop".
     Desktop,
