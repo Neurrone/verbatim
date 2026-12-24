@@ -6,9 +6,12 @@
 //! Verbatim's Windows `Platform` on a desktop, with no Verbatim running.
 //! `cargo xtask ci` holds the modules and the cells to each other.
 //!
-//! The tests are ignored by default, since they need the desktop, and run
-//! with `cargo test -p verbatim-api-matrix -- --ignored` once
-//! `cargo build -p mockapp` has built the scripted provider.
+//! The tests are ignored by default, since they need the desktop. GitHub's
+//! `api-matrix` job runs them on every push, on x64 and ARM64, and
+//! `cargo nextest run --profile matrix -p verbatim-api-matrix --run-ignored only`
+//! runs the same ones here, once `cargo build -p mockapp` has built the
+//! scripted provider and `cargo build -p verbatim-e2e` the text box. The
+//! profile, in `.config/nextest.toml`, names the one test it leaves out.
 //!
 //! Tier: Windows-specific, a test crate with no thread of its own beyond each test's workers. Each test holds one lock for its whole run, so the tests run one at a time. `cargo xtask ci` holds the modules and the cells to each other (`xtask/src/matrix.rs`; the file's format is read by `xtask/src/matrix/file.rs`):
 //!

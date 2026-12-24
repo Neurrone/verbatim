@@ -1,4 +1,4 @@
-# Environment preparation shared by the ci, ci-arm64 and e2e jobs of
+# Environment preparation shared by the ci, ci-arm64, api-matrix and e2e jobs of
 # ci.yml, not a workaround in the harness: the runner image's own
 # background work stalls the runner, and windows and tests time out
 # while it runs. In every stall whose load was recorded on 2026-11-27 the

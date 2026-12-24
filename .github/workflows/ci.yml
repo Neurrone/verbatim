@@ -1,13 +1,13 @@
 # CI per books/dev/src/explanation/architecture.md D3: GitHub-hosted Windows runners build and run
 # unit and provider tests, then the end-to-end suite runner-direct (the e2e
-# job below); a Linux runner lints and tests the vocabulary and logic
+# job below) and the real-API matrix (the api-matrix job); a Linux runner lints and tests the vocabulary and logic
 # tiers and xtask (the ci-linux job).
 #
 # The nvda/ submodule is reference material only and is deliberately not
 # checked out here (actions/checkout does not fetch submodules by default).
 # The third_party/espeak-ng submodule is fetched by each job that builds
 # the Windows workspace (ci, ci-arm64, e2e): eSpeak NG is built from it.
-# ci-linux, docs and changes build no crate that needs it.
+# ci-linux, api-matrix, docs and changes build no crate that needs it.
 
 name: CI
 
@@ -15,7 +15,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  # Started by hand, one of two runs:
+  # Started by hand, one of three runs:
   # - `gh workflow run ci.yml -f scenario=<name> -f repeat=<n>` runs one
   #   end-to-end scenario n times on GitHub's runner, as evidence for an
   #   intermittent failure, without a push for each run. Only the e2e job
@@ -25,10 +25,11 @@ on:
   #   `cargo xtask coverage` instead of `cargo xtask ci`, the e2e groups run
   #   the suite against an instrumented build, and the coverage job merges
   #   the levels.
+  # - `gh workflow run ci.yml -f matrix=true` runs the api-matrix job alone.
   workflow_dispatch:
     inputs:
       scenario:
-        description: The end-to-end scenario to run, by its exact name (none for a coverage run)
+        description: The end-to-end scenario to run, by its exact name (none for a coverage or a matrix run)
         required: false
         type: string
       repeat:
@@ -38,6 +39,11 @@ on:
         type: string
       coverage:
         description: Measure line coverage of every test level instead
+        required: false
+        default: false
+        type: boolean
+      matrix:
+        description: Run the real-API matrix on both Windows runners instead
         required: false
         default: false
         type: boolean
@@ -284,7 +290,7 @@ jobs:
   # scenario nor coverage fails here.
   plan:
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && !inputs.matrix
     runs-on: ubuntu-latest
     outputs:
       groups: ${{ steps.plan.outputs.groups }}
@@ -318,7 +324,7 @@ jobs:
 
   e2e:
     needs: [changes, plan]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && !inputs.matrix
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -401,17 +407,7 @@ jobs:
         with:
           path: target/e2e-stage/windows-terminal-*
           key: ${{ steps.windows-terminal-cache.outputs.cache-primary-key }}
-      # Environment preparation, not a workaround in the harness: runner
-      # image 20261007.264.1 shows its own "System Properties" message box
-      # (SystemPropertiesPerformance.exe, "Windows created a temporary
-      # paging file...") at logon. It stays for the whole run, Show Desktop
-      # cannot minimize it, and it takes the foreground whenever the window
-      # in front closes, so it is closed before the suite. The suite's
-      # starting-state check fails, naming it, if such a window is left
-      # (books/dev/src/explanation/design/e2e.md).
-      - name: Close the runner image's paging-file message box
-        shell: pwsh
-        run: Get-Process SystemPropertiesPerformance -ErrorAction SilentlyContinue | Stop-Process
+      - uses: ./.github/actions/clear-desktop
       - uses: ./.github/actions/quiet-runner
       # Every live test is #[ignore]d, so a plain `cargo test` lists it as
       # ignored rather than reporting a pass it never ran; this step runs
@@ -646,6 +642,63 @@ jobs:
           name: verbatim-e2e-history
           path: target/e2e-artifacts/history/
           if-no-files-found: ignore
+
+  # The real-API matrix (crates/verbatim-api-matrix), on both Windows
+  # runners: every test but the one .config/nextest.toml's `matrix` profile
+  # leaves out. It reads the ci-arm64 and e2e jobs' build caches and saves
+  # none, so theirs are not evicted. Nothing it builds needs eSpeak NG or
+  # wxWidgets.
+  api-matrix:
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'workflow_dispatch' || inputs.matrix)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-11-arm
+            cache: ci-arm64
+          - runner: windows-latest
+            cache: e2e
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # First, so that the logon it lets go on ends beside the build.
+      - uses: ./.github/actions/clear-desktop
+      - name: Install rustup if the image lacks it
+        if: runner.arch == 'ARM64'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            Invoke-WebRequest https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe -OutFile rustup-init.exe
+            .\rustup-init.exe -y --default-toolchain none --profile minimal
+            Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.cargo\bin"
+          }
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.cache }}
+          save-if: false
+      # The version .config/nextest.toml names.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.151
+      # mockapp is the scripted provider the tests start, and verbatim-e2e
+      # builds the Windows Forms text box they read.
+      - name: Build mockapp, the text box and the matrix's tests
+        shell: pwsh
+        run: |
+          cargo build -p mockapp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build -p verbatim-e2e
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo nextest run --profile matrix -p verbatim-api-matrix --no-run
+      - uses: ./.github/actions/quiet-runner
+      # Every live test is #[ignore]d, so only the ignored ones are asked for.
+      # The profile (.config/nextest.toml) runs them one at a time, since they
+      # share the desktop, ends one still running after 30 seconds, and goes
+      # on after a failure; one failure fails the job.
+      - name: Run the real-API matrix
+        run: cargo nextest run --profile matrix -p verbatim-api-matrix --run-ignored only
 
   # A coverage run's last job: merges the unit and faults levels'
   # lcov files and every e2e group's with `cargo xtask coverage merge`,
