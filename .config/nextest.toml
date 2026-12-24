@@ -33,21 +33,29 @@ retries = 0
 fail-fast = false
 # A test still running after 30 seconds is ended and fails, so that no broken
 # test hangs a run. Three times the slowest there is, on every machine: the
-# tests of whole Verbatims take up to 5 seconds here and about twice that on
-# GitHub's ARM64 runner, and `verbatim-synth-host`'s slowest (`speaking`)
+# tests of whole Verbatims take up to 5 seconds here and up to 7 on GitHub's
+# x64 runner, and `verbatim-synth-host`'s slowest (`speaking`)
 # plays 6 seconds of sound (Claude, 2026-12-24).
 slow-timeout = { period = "10s", terminate-after = 3 }
 
 # The rest of `verbatim-guardian`'s `guardian`, most of which start a whole
-# Verbatim, on a desktop, pipes, dumps and logs of the test's own: at most eight
-# at once, whatever the machine's processors (Claude, 2026-12-24). Every profile
-# uses this.
+# Verbatim, on a desktop, pipes, dumps and logs of the test's own. Each counts
+# as two of the tests nextest runs at once, one for each processor, since a
+# Verbatim is a guardian, a Core and several readers: two at once on GitHub's
+# four processors, six on twelve. As one each, four shared those four
+# processors, a hung Core's dump, written below normal priority, and the next
+# Core's start took seconds, and tests ended at 8 to 9.8 of their 10 seconds, one
+# past its last wait (Claude, 2026-12-24). As three each they end about a second
+# sooner still, and the whole step takes twice as long as with one. A test counts
+# as two in its group as well, so 16 is at most eight at once, whatever the
+# machine's processors. Every profile uses this.
 [test-groups]
-guardian = { max-threads = 8 }
+guardian = { max-threads = 16 }
 
 [[profile.default.overrides]]
 filter = 'binary_id(verbatim-guardian::guardian)'
 test-group = 'guardian'
+threads-required = 2
 
 # `cargo xtask coverage`'s unit tests, whose instrumented build runs the
 # tests of whole Verbatims up to 1.8 times as long (the longest 7.7 seconds
