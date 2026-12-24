@@ -92,7 +92,9 @@
 //! `e2e-group` prints the end-to-end scenarios of one of the CI `e2e`
 //! job's groups, and `e2e-durations` rewrites the table of scenario
 //! durations the groups are sized by. See `xtask/src/group.rs` and
-//! `xtask/src/durations.rs`.
+//! `xtask/src/durations.rs`. `e2e-cut-short` finalizes the recording a
+//! scenario's run cut short left on the stage and copies it to the
+//! scenario's artifacts (`verbatim_e2e::cut_short`).
 //!
 //! `windows-terminal` downloads and unpacks the pinned portable Windows
 //! Terminal the terminal scenarios drive (`verbatim_e2e::windows_terminal`).
@@ -285,6 +287,8 @@ fn main() -> ExitCode {
         #[cfg(windows)]
         Some("e2e-durations") => durations::run(&args[1..]),
         #[cfg(windows)]
+        Some("e2e-cut-short") => cut_short(),
+        #[cfg(windows)]
         Some("windows-terminal") => windows_terminal(),
         #[cfg(windows)]
         Some("warm-speech") => warm_speech(),
@@ -390,6 +394,10 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
+        "  e2e-cut-short  finalize the recording a scenario's run cut short left in target/e2e-stage, and copy it to the scenario's artifacts"
+    );
+    #[cfg(windows)]
+    eprintln!(
         "  windows-terminal  download and unpack the terminal scenarios' pinned portable Windows Terminal into target/e2e-stage"
     );
     #[cfg(windows)]
@@ -461,6 +469,25 @@ fn activate_speech() -> Result<(String, Duration, u64), String> {
         .Size()
         .map_err(|error| format!("read the first utterance's size: {error}"))?;
     Ok((voice.to_string(), activated, bytes))
+}
+
+/// Keeps the recording of the scenario's run that was cut short, if one was.
+#[cfg(windows)]
+fn cut_short() -> ExitCode {
+    match verbatim_e2e::cut_short::keep_left() {
+        Ok(Some(scenario)) => {
+            println!("{scenario} was cut short; its recording is with its artifacts");
+            ExitCode::SUCCESS
+        }
+        Ok(None) => {
+            println!("no scenario's run was cut short");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("could not keep the recording of a run cut short: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Downloads, checks, and unpacks the pinned portable Windows Terminal the

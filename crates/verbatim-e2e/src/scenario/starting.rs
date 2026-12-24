@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use verbatim_agent::protocol::EventOutcome;
+use verbatim_agent::protocol::{EventOutcome, LaunchEnd};
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_log::{NoSelection, Selection, VERBATIM_LOG};
@@ -41,6 +41,10 @@ use crate::timeline::Timeline;
 use crate::{ENDPOINT_ENV, endpoint};
 pub(super) use desktop::{SETTINGS_TITLE, minimize_failure, settings_prelaunch};
 pub(super) use failure::{StartFailure, with_cleanup};
+
+/// How long the processes of a Verbatim whose start failed have to go once
+/// ended, which ending them does at once: it bounds a hang.
+const START_ENDS_WITHIN: Duration = Duration::from_secs(10);
 
 /// The wait for Verbatim's readiness, with `folder` recorded or not.
 pub(super) fn ready_timeout(folder: Option<&RunFolder>) -> Duration {
@@ -419,7 +423,15 @@ impl ScenarioRun {
             let (control, speech, timeline) = match connected {
                 Ok(connected) => connected,
                 Err(error) => {
-                    let killed = agent.kill_process(verbatim_pid).map(|_| ());
+                    // Waited for, since the runner finalizes its recording next.
+                    let killed = agent
+                        .end_launch(verbatim_pid, Duration::ZERO, START_ENDS_WITHIN)
+                        .and_then(|end| match end {
+                            LaunchEnd::Exited | LaunchEnd::Ended => Ok(()),
+                            LaunchEnd::StillRunning => Err(io::Error::other(format!(
+                                "a process of it still ran after {START_ENDS_WITHIN:?}"
+                            ))),
+                        });
                     let mut error = with_cleanup(error, "ending Verbatim", killed);
                     // Read once Verbatim is ended, so they hold all it wrote; the
                     // runner writes them to the scenario's artifacts

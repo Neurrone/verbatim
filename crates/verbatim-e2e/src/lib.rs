@@ -65,6 +65,7 @@
 pub mod agent_client;
 pub mod artifacts;
 pub mod command_line;
+pub mod cut_short;
 pub mod nvda;
 mod nvda_capture;
 pub mod nvda_pin;

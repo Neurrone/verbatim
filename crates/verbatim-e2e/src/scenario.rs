@@ -204,7 +204,7 @@ const HARNESS_FILE_EXTENSIONS: [&str; 2] = ["json", "dmp"];
 pub const REMOTE_ENV: &str = "VERBATIM_E2E_REMOTE";
 
 /// Whether this is a remote run; see [`REMOTE_ENV`].
-fn is_remote() -> bool {
+pub(crate) fn is_remote() -> bool {
     std::env::var(REMOTE_ENV).is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
 }
 

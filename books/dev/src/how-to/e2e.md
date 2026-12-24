@@ -88,6 +88,7 @@ On the other machine, which needs Windows 11, a signed-in session that does not 
    - `runner-load.txt` and `runner-load-launched-process-<pid>.txt`: the machine's load as it failed. A processor near 100% names its cause in the top processes (Defender's `MsMpEng.exe`, Windows Update's `TiWorker.exe` or a `svchost.exe` running `wuauserv`, `SearchIndexer.exe`, the recorder's `ffmpeg.exe`); a disks' queue well above 1 with an idle processor points at the disk; little memory available, at paging; an idle machine, back at the window's thread and `dwm.exe`.
    - `verbatim-<pid>.dmp`, `not-responding-process-<pid>.dmp` and `launched-process-<pid>.dmp`, with a `.txt` of each process's state: minidumps.
    - `recording/`: the run's recording and video.
+   - `cut-short.txt`: there when the run ended before it could collect its recording, as when the suite's time ran out, its test process died or Verbatim did not start; it says whether the recording beside it could be finalized. `cargo xtask e2e-cut-short` makes it, and GitHub runs that after the suite's step.
    - Earlier runs, without video: `target/e2e-artifacts/history/<name>`.
 
 ### Reading a minidump

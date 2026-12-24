@@ -35,6 +35,7 @@ use verbatim_scenario::files::Found;
 use verbatim_scenario::scenario::{Check, Start};
 
 use crate::artifacts::{self, OutpostCrash, RunResult, ScenarioSummary};
+use crate::cut_short::{self, RunLock};
 use crate::scenario::{
     Keeping, Opened, ScenarioRun, build_dump_replay, launch_evidence_of, write_launch_evidence,
     write_start_failure,
@@ -235,44 +236,12 @@ pub fn run_named(name: &str) {
     run(&def);
 }
 
-/// Takes the workspace's run lock, `target/e2e-run.lock`, for one run of
-/// the scenario `name`, from before it clears its artifacts until it has
-/// archived them; the lock is released when the returned file is dropped,
-/// or when this process ends however it ends. Panics, before the run
-/// touches anything, when another test process holds it: two runs at once
-/// share the desktop, the stage and the artifacts, and a second run
-/// started while a first was saving its recording deleted the first's
-/// artifacts folder under it. The in-process lock (`ScenarioRun`'s) does not
-/// cover this, since each `cargo test` is its own process.
-fn hold_run_lock(name: &str) -> std::fs::File {
-    let folder = crate::scenario::workspace_root().join("target");
-    let path = folder.join("e2e-run.lock");
-    // `target` is missing when cargo builds elsewhere (`CARGO_TARGET_DIR`).
-    let file = std::fs::create_dir_all(&folder)
-        .and_then(|()| {
-            std::fs::OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(&path)
-        })
-        .unwrap_or_else(|error| {
-            panic!(
-                "scenario {name:?}: could not open the run lock {}: {error}",
-                path.display()
-            )
-        });
-    match file.try_lock() {
-        Ok(()) => file,
-        Err(std::fs::TryLockError::WouldBlock) => panic!(
-            "scenario {name:?}: another scenario run in this workspace holds {}; scenarios run one at a time, so wait for that run's test process to exit",
-            path.display()
-        ),
-        Err(std::fs::TryLockError::Error(error)) => panic!(
-            "scenario {name:?}: could not take the run lock {}: {error}",
-            path.display()
-        ),
-    }
+/// Takes the workspace's run lock for one run of the scenario `name`, from
+/// before it clears its artifacts until it has archived them. Panics, before
+/// the run touches anything, when another test process holds it.
+fn hold_run_lock(name: &str) -> RunLock {
+    RunLock::hold(&crate::scenario::workspace_root().join("target"), name)
+        .unwrap_or_else(|error| panic!("scenario {name:?}: {error}"))
 }
 
 /// Runs one scenario and fails it, after collecting everything, if
@@ -302,6 +271,11 @@ fn run(def: &ScenarioDef) {
             )
         });
     }
+    // The stage of a remote run is the other machine's.
+    let is_local = !crate::scenario::is_remote();
+    if is_local && let Err(error) = cut_short::clear(&crate::scenario::stage_directory()) {
+        panic!("scenario {:?}: {error}", def.name);
+    }
 
     let started = def
         .build_replay()
@@ -312,6 +286,12 @@ fn run(def: &ScenarioDef) {
         });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
+        // The start has ended whatever Verbatim it launched.
+        if is_local
+            && let Err(kept) = cut_short::keep(&dir, "This run ended as its reader's start failed.")
+        {
+            eprintln!("what the failed start recorded: {kept}");
+        }
         panic!("scenario {:?}: starting the run failed: {error}", def.name)
     });
     let mut foreground = vec![format!("before setup: {}", scenario.foreground_report())];

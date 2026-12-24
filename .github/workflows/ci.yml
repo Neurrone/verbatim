@@ -430,9 +430,10 @@ jobs:
       # the agent may wait up to a minute for while the runner stalls
       # (books/dev/src/how-to/e2e.md, "Reading a failure"); a run
       # started by hand to repeat one scenario repeats it as often as
-      # asked, so it has the job's limit instead.
+      # asked, so it has five and a half hours, which leaves the steps after
+      # it half an hour of the job's six.
       - name: Run the E2E suite against a local agent
-        timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && !inputs.coverage && 360 || 11 }}
+        timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && !inputs.coverage && 330 || 11 }}
         env:
           VERBATIM_E2E_ENDPOINT: 127.0.0.1:44001
           VERBATIM_E2E_SKIP_LOCAL_ONLY: ${{ inputs.scenario != '' && '0' || '1' }}
@@ -446,6 +447,7 @@ jobs:
           # profiles included, so they are cleared first: the uploads below
           # then hold only what this group's scenarios wrote.
           Remove-Item -Recurse -Force target\e2e-artifacts -ErrorAction SilentlyContinue
+          Remove-Item -Force target\e2e-run.lock -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force target\coverage-profiles -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force target\coverage -ErrorAction SilentlyContinue
           $agent = Start-Process -FilePath "target\debug\verbatim-agent.exe" `
@@ -481,13 +483,13 @@ jobs:
             }
             $status = 0
             for ($run = 1; $run -le $repeat; $run++) {
+              # Read by end-e2e-run.ps1.
+              Set-Content target\e2e-run-number.txt $run
               "run $run of $env:E2E_REPEAT" | Tee-Object -FilePath verbatim-e2e-test-output.log -Append
               cargo test -p verbatim-e2e --test e2e -- --ignored --exact $env:E2E_SCENARIO --test-threads=1 2>&1 | Tee-Object -FilePath verbatim-e2e-test-output.log -Append
               if ($LASTEXITCODE -ne 0) { $status = $LASTEXITCODE }
-              # The scenario's next run clears its folder, so each run's
-              # gets its number, and the upload below makes a zip of each.
-              $folder = "target\e2e-artifacts\$env:E2E_SCENARIO"
-              if (Test-Path $folder) { Move-Item $folder "$folder-run-$run" }
+              ./.github/scripts/end-e2e-run.ps1
+              if ($LASTEXITCODE -ne 0) { $status = $LASTEXITCODE }
             }
           } else {
             # The group's scenarios, one name a line. No filter would run
@@ -499,9 +501,22 @@ jobs:
             }
             cargo test -p verbatim-e2e --test e2e -- --ignored --exact @names --test-threads=1 2>&1 | Tee-Object -FilePath verbatim-e2e-test-output.log
             $status = $LASTEXITCODE
+            ./.github/scripts/end-e2e-run.ps1
+            if ($LASTEXITCODE -ne 0) { $status = $LASTEXITCODE }
           }
           Stop-Process -Id $agent.Id -ErrorAction SilentlyContinue
           exit $status
+      # When the suite's time ran out, the runner ended its step and every
+      # process of it, and the scenario in progress was never collected: its
+      # recording is finalized here. The step's limit bounds that, since the
+      # recording process's finishing has none of its own.
+      - name: Keep the recording of a scenario cut short
+        if: always()
+        timeout-minutes: 5
+        env:
+          E2E_SCENARIO: ${{ inputs.scenario }}
+        shell: pwsh
+        run: ./.github/scripts/end-e2e-run.ps1
       # The group's coverage, passing or failing: the lcov file and HTML
       # report of its profiles, which the coverage job merges, and the
       # profiles themselves, in an artifact of their own so that job does
@@ -576,7 +591,8 @@ jobs:
       # e2e-<scenario> and holding its whole directory: video, timeline,
       # logs, and summary.txt, whose "result:" line says whether it
       # passed. A repeated scenario has one for each run, named
-      # e2e-<scenario>-run-<n>. upload-artifact makes one artifact per step, so the loop
+      # e2e-<scenario>-run-<n>. One whose run was cut short holds its
+      # recording and cut-short.txt, and no summary. upload-artifact makes one artifact per step, so the loop
       # calls its library, @actions/artifact (the version
       # upload-artifact@v7 uses), from github-script. A group of about 15
       # scenarios stays far below GitHub's 500 artifacts a job. The videos
