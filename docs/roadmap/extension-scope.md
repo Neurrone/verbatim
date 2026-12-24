@@ -8,7 +8,7 @@ Waiting for Dickson: the extension design's scope question, taken on its default
 
 ### The extension machinery
 
-- [ ] The speech-text stage kind, a step of the speech reducer's pipeline in a host of its own asked only by the speech pipeline; its registration names the utterance kinds it takes; Verbatim's own interface speech and its messages about extensions never pass through it; a stage that fails speaks its declared failure indication, never the original text. What gives speech back from a stage that never answers waits for the ruling on long-running handlers.
+- [ ] The speech-text stage kind, a step of the speech reducer's pipeline in a host of its own asked only by the speech pipeline; its registration names the utterance kinds it takes; it applies everywhere, Verbatim's own windows included ([security model](../design/security-model.md), section 7; whether that changes waits for Dickson, in [the extension host](extension-host.md)); a stage that fails speaks its declared failure indication, never the original text. What gives speech back from a stage that never answers waits for the ruling on long-running handlers.
 - [ ] The network imports (HTTP with every method and streamed bodies, and WebSockets) to named hosts or a host the user enters, in the extension's own host, with loopback reachability from the container measured; re-consent on an update that adds a flow (a new exit, host or device, or a new source in an extension that has an exit).
 - [ ] The data folder each extension reads and writes, with its size cap, through a `wasi:filesystem` preopen resolved by `cap-std` once checked from its source; a secret store outside the settings file, shipped with the network imports ([security model](../design/security-model.md), X14).
 
