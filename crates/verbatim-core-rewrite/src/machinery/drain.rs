@@ -624,11 +624,11 @@ async fn other(
     }
     // `winEventToNVDAEvent` makes no other object in a UI Automation window
     // (576 to 582), judged as the focus's candidate judges it.
-    let mut queued_after = None;
+    let mut sent_to = None;
     let refused = if caret {
         match cx.with(false, |shared| shared.core.queue.last_focus.caret_target()) {
-            Some((CaretTarget::Takes, after)) => {
-                queued_after = Some(after);
+            Some((CaretTarget::Takes, reached)) => {
+                sent_to = Some(reached);
                 None
             }
             Some((CaretTarget::IgnoresWordDocument, _)) => Some(Refusal::WordDocument),
@@ -652,12 +652,12 @@ async fn other(
     }
     let cause = heard.cause();
     let window = (seen.facts, seen.program);
-    let (job, kind) = if let Some(after) = queued_after {
+    let (job, kind) = if let Some(reached) = sent_to {
         // NVDA queues either as `caret` on the focus, which its pending
         // test for a caret event counts, a show included (634 to 664).
         let event = Event::of_win(WinEvent::SystemCaret, window, ());
         (
-            lists::Job::on_focus(event, after).into(),
+            lists::Job::on_focus(event, reached).into(),
             EventKind::SystemCaret,
         )
     } else {

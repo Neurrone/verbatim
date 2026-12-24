@@ -28,9 +28,32 @@ use crate::machinery::reducer::{Decision, Refusal, Shared};
 /// The last queued focus: `None` at start and after a retake that found
 /// none. A foreground never empties it, as NVDA's never does.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) struct LastQueuedFocus(
-    #[serde(with = "crate::machinery::saved::held")] Option<(FocusCommit, QueuedFocus)>,
-);
+pub(crate) struct LastQueuedFocus(Option<(Reached, QueuedFocus)>);
+
+/// Whether the last queued focus was committed, as it was written: what an
+/// MSAA caret event sent to it carries, to run on the committed focus only
+/// when that is the focus it was sent to.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) enum Reached {
+    /// It was committed before it was written: the focus read again and found
+    /// to be the one held ([`LastQueuedFocus::retaken`]).
+    Already,
+    /// It joined while this commit was held, so it was committed only once a
+    /// later one is.
+    Since(#[serde(with = "crate::machinery::saved::held")] FocusCommit),
+}
+
+impl Reached {
+    /// Whether it is committed by now, `focus` the focus's record: at the turn
+    /// of an event sent to it, every focus queued before that event has been
+    /// committed or refused.
+    pub(in crate::machinery) fn is_committed(&self, focus: &Focus) -> bool {
+        match self {
+            Self::Already => true,
+            Self::Since(after) => focus.committed_since(after),
+        }
+    }
+}
 
 /// A focus that joined. Private to this file, so that only the join makes
 /// one.
@@ -239,22 +262,21 @@ impl LastQueuedFocus {
                 (QueuedFocus::Object(object), Job::drawn(node, event))
             }
         };
-        let after = core.focus.this_commit();
-        core.queue.last_focus.write(queued, after);
+        let reached = Reached::Since(core.focus.this_commit());
+        core.queue.last_focus.write(queued, reached);
         Ok(job)
     }
 
     /// Writes `queued`, as `_trackFocusObject` writes it as a focus is
-    /// queued (`eventHandler.py` 173 to 183). `after` is the commit held as
-    /// it is written, so that a later event tells whether any focus was
-    /// committed since.
+    /// queued (`eventHandler.py` 173 to 183), `reached` as its writer knows
+    /// it.
     // TODO(port): not below the lock screen while Windows is locked
     // (177 to 183), once Core keeps the lock record.
-    fn write(&mut self, queued: QueuedFocus, after: FocusCommit) {
-        self.0 = Some((after, queued));
+    fn write(&mut self, queued: QueuedFocus, reached: Reached) {
+        self.0 = Some((reached, queued));
     }
 
-    /// The focus, without the commit it was written after.
+    /// The focus, without whether it was committed.
     fn focus(&self) -> Option<&QueuedFocus> {
         self.0.as_ref().map(|(_, focus)| focus)
     }
@@ -286,8 +308,7 @@ impl LastQueuedFocus {
     /// The focus was read again and nothing queued: `object`, the committed
     /// focus, is the last queued focus, or none is when none was found.
     pub(in crate::machinery) fn retaken(core: &mut Core, object: Option<QueuedObject>) {
-        let after = core.focus.this_commit();
-        let last = object.map(|object| (after, QueuedFocus::Object(object)));
+        let last = object.map(|object| (Reached::Already, QueuedFocus::Object(object)));
         core.queue.last_focus.0 = last;
     }
 
@@ -380,21 +401,21 @@ impl LastQueuedFocus {
         self.0.is_some()
     }
 
-    /// Where an MSAA caret event goes, with the commit held as it was
-    /// queued, `None` when none is queued.
-    pub(crate) fn caret_target(&self) -> Option<(CaretTarget, FocusCommit)> {
-        self.0.as_ref().map(|(after, focus)| match focus {
+    /// Where an MSAA caret event goes, with whether it was committed, `None`
+    /// when none is queued.
+    pub(crate) fn caret_target(&self) -> Option<(CaretTarget, Reached)> {
+        self.0.as_ref().map(|(reached, focus)| match focus {
             QueuedFocus::Element { caret, .. }
-            | QueuedFocus::Object(QueuedObject { caret, .. }) => (*caret, after.clone()),
+            | QueuedFocus::Object(QueuedObject { caret, .. }) => (*caret, reached.clone()),
         })
     }
 
     /// Makes `object` the last queued focus of `core` by no rule, for a test.
     #[cfg(test)]
     pub(crate) fn set(core: &mut Core, object: QueuedObject) {
-        let after = core.focus.this_commit();
+        let reached = Reached::Since(core.focus.this_commit());
         let queued = QueuedFocus::Object(object);
-        core.queue.last_focus.write(queued, after);
+        core.queue.last_focus.write(queued, reached);
     }
 
     /// Its element's id, for a test.

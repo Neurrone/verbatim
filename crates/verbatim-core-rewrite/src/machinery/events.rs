@@ -12,7 +12,7 @@ use verbatim_protocol::peer::{EventKind, NodeRef};
 use super::cx::Cx;
 use super::event::Event;
 use super::failure::GaveUp;
-use super::focus::FocusCommit;
+use super::queue::last_focus::Reached;
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
 use super::started::StartedPlace;
@@ -739,10 +739,7 @@ pub struct Job(About);
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum About {
     On(Box<Event<On>>),
-    Focus(
-        Box<Event<()>>,
-        #[serde(with = "crate::machinery::saved::held")] FocusCommit,
-    ),
+    Focus(Box<Event<()>>, Reached),
 }
 
 impl Job {
@@ -754,12 +751,11 @@ impl Job {
     /// NVDA's `processGenericWinEvent` queues `caret` on it
     /// (`IAccessibleHandler/__init__.py` 634 to 667): at its turn every
     /// focus queued before it has been committed or refused, so it runs on
-    /// the committed focus when a focus was committed since the commit
-    /// `after`, the one held as the last queued focus was written. When
-    /// none was, that focus was never committed, and it is dropped, as
-    /// NVDA's caret handlers act only on the focus object.
-    pub(in crate::machinery) fn on_focus(event: Event<()>, after: FocusCommit) -> Self {
-        Self(About::Focus(Box::new(event), after))
+    /// the committed focus when the last queued focus was committed by then,
+    /// as `reached` tells. One never committed drops it, as NVDA's caret
+    /// handlers act only on the focus object.
+    pub(in crate::machinery) fn on_focus(event: Event<()>, reached: Reached) -> Self {
+        Self(About::Focus(Box::new(event), reached))
     }
 }
 
@@ -788,8 +784,8 @@ impl Queued for Job {
     fn run(self, cx: Cx) -> Running {
         match self.0 {
             About::On(event) => Box::pin(told(cx, *event)),
-            About::Focus(event, after) => {
-                if cx.still(&after) {
+            About::Focus(event, reached) => {
+                if !cx.read_for(|core, reached| reached.is_committed(&core.focus), reached) {
                     cx.note(Decision::Dropped(Dropped::NeverCommitted));
                     return Box::pin(async { Ok(()) });
                 }

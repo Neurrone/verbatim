@@ -157,6 +157,24 @@ fn a_focus_that_stayed_is_kept_in_silence() {
     assert_eq!(rig.read(|core| core.queue.last_focus().shown()), held);
 }
 
+/// An MSAA caret event runs on a focus found again, which was committed
+/// before the listener ended and by nothing since.
+#[test]
+fn an_msaa_caret_event_runs_on_a_focus_found_again() {
+    let mut rig = ready();
+    replaced(&mut rig);
+    assert_eq!(answered(&mut rig, program("Edit")), ["ask 40 Read"]);
+    found(&mut rig, 21, drain::ids(9, -4, 5)).nothing();
+    assert_eq!(rig.decided(), ["repeat"]);
+    let drained = drain::carets::caret_drained(&mut rig);
+    assert_eq!(drained, ["watch 40 created 1"]);
+    assert_eq!(rig.decided(), [""; 0]);
+    assert_eq!(
+        super::super::pump::watched(&mut rig),
+        [EventKind::SystemCaret]
+    );
+}
+
 /// A ghost, which has no identity, is known again by its window: one that
 /// stayed is kept in silence, and another is read.
 #[test]

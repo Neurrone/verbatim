@@ -254,6 +254,11 @@ impl Focus {
         self.stamp(())
     }
 
+    /// Whether a focus was committed since `kept` was the commit held.
+    pub(in crate::machinery) fn committed_since(&self, kept: &FocusCommit) -> bool {
+        !self.generation.still(kept, &SEAL)
+    }
+
     /// The commit held live, `None` before the first and while detached.
     pub(in crate::machinery) fn live_commit(&self) -> Option<FocusCommit> {
         match &self.now {

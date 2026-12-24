@@ -3,7 +3,7 @@
 //! asserts the commits and each event's fate as logged on its own trace, never
 //! speech, but in `foregrounds`, whose rule is what is said.
 
-mod carets;
+pub(super) mod carets;
 mod foregrounds;
 mod refusals;
 

@@ -19,7 +19,7 @@ use crate::tests::rig::{Did, Rig};
 use crate::{Cx, Input};
 
 /// The MSAA caret's location change, drained: what Core did at the drain.
-fn caret_drained(rig: &mut Rig) -> Did {
+pub(in crate::tests) fn caret_drained(rig: &mut Rig) -> Did {
     told(rig, EventKind::SystemCaret, ids(9, objid::CARET, 0)).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
     accepts(rig, &[9])

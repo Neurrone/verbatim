@@ -10,7 +10,7 @@ NVDA's citations here are to the pinned source under `nvda/source/`.
 
 ## The last queued focus
 
-`LastQueuedFocus` (`machinery/queue/last_focus.rs`) is NVDA's `lastQueuedFocusObject`, written as a focus joins the queue, as `queueEvent` writes it (`eventHandler.py` 177 to 183). Every focus joins through one call, `Shared::join_focus`, so the judgement and the write are one step. A UI Automation focus is judged in NVDA's order, the repeat test included, as it arrives; MSAA focus and foreground events are judged by the drain. A foreground never empties it, so a return to a window whose focus did not change is silent, as in NVDA. It hands out no value: its readers judge through its methods at the moment they decide.
+`LastQueuedFocus` (`machinery/queue/last_focus.rs`) is NVDA's `lastQueuedFocusObject`, written as a focus joins the queue, as `queueEvent` writes it (`eventHandler.py` 177 to 183). Every focus joins through one call, `Shared::join_focus`, so the judgement and the write are one step. A UI Automation focus is judged in NVDA's order, the repeat test included, as it arrives; MSAA focus and foreground events are judged by the drain. A foreground never empties it, so a return to a window whose focus did not change is silent, as in NVDA. It hands out no value: its readers judge through its methods at the moment they decide. It also holds whether its focus was committed (`Reached`), which an MSAA caret event sent to it carries: the event runs on the committed focus, or is dropped when the focus it was sent to was never committed. A focus read again after the listener restarts, and found to be the one held, is written as committed already.
 
 ## The foreground
 
