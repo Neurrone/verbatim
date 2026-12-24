@@ -389,7 +389,8 @@ pub enum FocusAction {
 }
 
 /// What a rule changes of a control. Only [`load`](crate::load) makes one,
-/// so it always changes at least one thing.
+/// with at least one change; a copy that a caller alters is not checked
+/// again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Changes {
