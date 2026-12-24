@@ -52,6 +52,7 @@ The two agreed closely, so each range covers both. The pages have 100,000 elemen
 - The next heading, nothing cached: 0.04 ms at 50 elements, 0.28 at 500, 2.9 at 5,000.
 - Something the page does not have, nothing cached: a heading 85 to 92 ms, a landmark 329 to 358.
 - The cache: built in 314 to 336 ms, the longest slice 8. Finding words the page does not have then took 2.8 ms.
+- By UI Automation from outside the browser, on by default in Firefox 162: the next heading by its role, 1.5, 7.3 and 70 ms at the three distances, against 2.4, 14 and 135 in Edge for the same question. Firefox gives no heading's level that way.
 
 ### Real pages
 
@@ -75,6 +76,15 @@ Three figures in a row are Chrome, Edge and Firefox. A search for something abse
 
 For the three smaller pages the cache took 40 to 190 ms of work, the longest slice 8 to 9, or 11 to 17 for the Tatort list in Chrome and Edge.
 
+### The browsers' own stops
+
+The longest time the browser's window thread did not answer, on the HTML standard, with nothing of Verbatim's loaded and one start for each figure. "The tree" is the accessibility tree a browser keeps for a screen reader, switched on here from the command line.
+
+- Opening the page, then reloading it, with the tree: 11.6 and 10.0 s in Edge, 10.7 and 9.2 in Chrome. The page was shown after 28 s in Edge and 29 in Chrome.
+- The same with 232,630 elements added to the file: with the tree, 20.0 and 17.7 s in Edge, 18.3 and 17.8 in Chrome; without it, at most 0.22 and 1.8.
+- One change adding 98,815 elements to the open page, with the tree: 17.0 s in Edge and 16.6 in Chrome; in Edge without it, 36 ms.
+- Firefox: held at most 0.6 s, but whether its tree was on is not confirmed.
+
 ### Whether changes are reported
 
 After 150 changes of 15 kinds to a generated page, the cache kept from the browser's events equalled a fresh reading in all three browsers, and so it did in all 14 comparisons on the real pages. In Firefox this holds for a cache begun once the page's text had arrived: one begun earlier stayed without text, and no event corrected it.
@@ -94,4 +104,4 @@ After 150 changes of 15 kinds to a generated page, the cache kept from the brows
 - In Firefox, formatting of text held directly in a huge container costs about 10 ms after each change to it.
 - Chrome and Edge stall by themselves while a page changes, while they keep the accessibility tree a screen reader reads. With nothing of Verbatim's loaded, their window's thread stopped for up to 492 ms in Chrome and 378 in Edge on a page of 10,000 elements; without the tree, for 13 and 11.
 - While the browser's thread is stopped, a line cannot be read, because every reading asks the live page. NVDA's copy is read on another thread, under a lock (`nvda/nvdaHelper/remote/vbufRemote.cpp`), so NVDA goes on reading during such a stop, though from what the page was. How often a key meets one on real pages is not measured.
-- Whether Chrome and Edge report spelling errors is not settled: their windows were not in front when it was tried.
+- Chrome and Edge reported no spelling error in a field, even with their window in front and the field focused. Those were new profiles, and the cause is not known. Firefox reports them once a field has had the focus.
