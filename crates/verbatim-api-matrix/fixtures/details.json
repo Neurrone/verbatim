@@ -1,0 +1,25 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    {
+      "id": "notes",
+      "role": "list",
+      "name": "Files",
+      "keyboard_shortcut": "Alt+F",
+      "class_name": "DetailList",
+      "automation_id": "FileList"
+    },
+    {
+      "id": "level",
+      "role": "tree_item",
+      "name": "Disks",
+      "keyboard_shortcut": "Ctrl+D",
+      "position_in_set": 2,
+      "set_size": 3,
+      "level": 4
+    },
+    { "id": "bare", "role": "group", "content": false }
+  ]
+}

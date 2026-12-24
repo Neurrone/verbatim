@@ -569,6 +569,15 @@ pub fn text(text: &str) -> Option<PropertyValue> {
     Some(PropertyValue::Text(text.to_owned()))
 }
 
+/// The flag `flag`, as a read answers it.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with a read's answer, which may be none"
+)]
+pub const fn flag(flag: bool) -> Option<PropertyValue> {
+    Some(PropertyValue::Flag(flag))
+}
+
 /// A role's value.
 #[expect(
     clippy::unnecessary_wraps,

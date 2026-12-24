@@ -77,7 +77,7 @@ step ReadText
   office: planned office-word-outlook
 
 step ReadRange
-  uia: planned skeleton
+  uia: supported uia::step_read_range
   uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: supported messages::step_read_range
@@ -267,16 +267,16 @@ read Description
   office: not applicable, not an object model property
 
 read KeyboardShortcut
-  uia: planned skeleton
+  uia: supported uia::read_keyboard_shortcut
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned skeleton
+  msaa: supported msaa::read_keyboard_shortcut
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
 
 read PositionInSet
-  uia: planned skeleton
+  uia: supported uia::read_position_in_set
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_position_in_set
   messages: planned events-objects
@@ -285,7 +285,7 @@ read PositionInSet
   office: not applicable, not an object model property
 
 read SetSize
-  uia: planned skeleton
+  uia: supported uia::read_set_size
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_set_size
   messages: planned events-objects
@@ -294,7 +294,7 @@ read SetSize
   office: not applicable, not an object model property
 
 read Level
-  uia: planned skeleton
+  uia: supported uia::read_level
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_level
   messages: planned events-objects
@@ -312,16 +312,16 @@ read Rect
   office: not applicable, not an object model property
 
 read ClassName
-  uia: planned skeleton
+  uia: supported uia::read_class_name
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned skeleton
+  msaa: supported msaa::read_class_name
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
   office: not applicable, not an object model property
 
 read AutomationId
-  uia: planned skeleton
+  uia: supported uia::read_automation_id
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -458,7 +458,7 @@ read ParentAutomationId
 read ChildCount
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned skeleton
+  msaa: supported msaa::read_child_count
   messages: planned events-objects
   ia2: planned browse
   java: planned java
@@ -494,7 +494,7 @@ read IsContent
 read SystemMenu
   uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  msaa: planned skeleton
+  msaa: supported msaa::read_system_menu
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
@@ -512,9 +512,9 @@ read UiaProvider
   live: A new connection fails while another process's remote operation is queued
 
 read ListShortcut
-  uia: planned skeleton
+  uia: supported uia::read_list_shortcut
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned skeleton
+  msaa: supported msaa::read_list_shortcut
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java

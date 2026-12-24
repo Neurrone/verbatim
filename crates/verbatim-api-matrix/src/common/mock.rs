@@ -41,6 +41,15 @@ impl MockApp {
         Self::start_over(Api::Msaa, "native.json")
     }
 
+    /// The same over controls with what the matrix's fixture leaves out
+    /// (`fixtures/details.json`): in `Notes`'s place a list with a shortcut, a
+    /// class and an automation id, in `Level`'s a tree item with a shortcut, a
+    /// place among its siblings and a level, and in `Bare`'s a group that is no
+    /// content.
+    pub fn start_details(api: Api) -> Self {
+        Self::start_over(api, "details.json")
+    }
+
     /// The same over a host whose client area answers MSAA's client role and
     /// has no children (`fixtures/client.json`), as a generic client such as a
     /// hidden frame does.
