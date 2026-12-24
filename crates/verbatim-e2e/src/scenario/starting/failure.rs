@@ -72,7 +72,7 @@ mod tests {
 
     use super::*;
     use crate::scenario::STDERR_FILE_NAME;
-    use crate::scenario::launch_evidence::write_start_failure;
+    use crate::scenario::launch_evidence::{launched_verbatim, write_start_failure};
 
     /// A cleanup that fails after a start failed is appended to the
     /// start's error, which keeps its cause and the logs it carries
@@ -95,10 +95,23 @@ mod tests {
             error.to_string(),
             "Verbatim did not say it was ready\nthen closing the harness documents failed too: a tab did not close"
         );
+        assert!(launched_verbatim(&error));
         let dir = TempFolder::new("e2e-start-failure");
         write_start_failure(&dir, &error).expect("writes");
         let kept = |name| fs::read(dir.join(name)).expect("reads");
         assert_eq!(kept(STDERR_FILE_NAME), b"early");
         assert_eq!(kept(VERBATIM_LOG), b"log");
+    }
+
+    /// A start that failed before its launch says so, with its cleanup's
+    /// failure too: what is on the stage is not its recording.
+    #[test]
+    fn a_start_that_failed_before_the_launch_launched_nothing() {
+        let error = with_cleanup(
+            io::Error::other("the taskbar did not answer"),
+            "closing what the start opened",
+            Err(io::Error::other("a tab did not close")),
+        );
+        assert!(!launched_verbatim(&error));
     }
 }

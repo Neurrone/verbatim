@@ -37,8 +37,8 @@ use verbatim_scenario::scenario::{Check, Start};
 use crate::artifacts::{self, OutpostCrash, RunResult, ScenarioSummary};
 use crate::cut_short::{self, RunLock};
 use crate::scenario::{
-    Keeping, Opened, ScenarioRun, build_dump_replay, launch_evidence_of, write_launch_evidence,
-    write_start_failure,
+    Keeping, Opened, ScenarioRun, build_dump_replay, is_remote, launch_evidence_of,
+    launched_verbatim, write_launch_evidence, write_start_failure,
 };
 use crate::scenario_file::Walked;
 use crate::speech::{FailurePoint, SpeechFailure};
@@ -238,9 +238,12 @@ pub fn run_named(name: &str) {
 
 /// Takes the workspace's run lock for one run of the scenario `name`, from
 /// before it clears its artifacts until it has archived them. Panics, before
-/// the run touches anything, when another test process holds it.
+/// the run touches anything, when another test process holds it. A remote
+/// run's holds no name: its recording is on the other machine's stage, and
+/// one cut short leaves nothing on this one's.
 fn hold_run_lock(name: &str) -> RunLock {
-    RunLock::hold(&crate::scenario::workspace_root().join("target"), name)
+    let left = if is_remote() { "" } else { name };
+    RunLock::hold(&crate::scenario::workspace_root().join("target"), left)
         .unwrap_or_else(|error| panic!("scenario {name:?}: {error}"))
 }
 
@@ -271,11 +274,6 @@ fn run(def: &ScenarioDef) {
             )
         });
     }
-    // The stage of a remote run is the other machine's.
-    let is_local = !crate::scenario::is_remote();
-    if is_local && let Err(error) = cut_short::clear(&crate::scenario::stage_directory()) {
-        panic!("scenario {:?}: {error}", def.name);
-    }
 
     let started = def
         .build_replay()
@@ -286,8 +284,10 @@ fn run(def: &ScenarioDef) {
         });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);
-        // The start has ended whatever Verbatim it launched.
-        if is_local
+        // The start has ended the Verbatim it launched, if it came to that;
+        // the stage of a remote run is the other machine's.
+        if launched_verbatim(&error)
+            && !is_remote()
             && let Err(kept) = cut_short::keep(&dir, "This run ended as its reader's start failed.")
         {
             eprintln!("what the failed start recorded: {kept}");

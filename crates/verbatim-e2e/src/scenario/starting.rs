@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use verbatim_agent::protocol::{EventOutcome, LaunchEnd};
+use verbatim_agent::protocol::EventOutcome;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_log::{NoSelection, Selection, VERBATIM_LOG};
@@ -24,27 +24,25 @@ use super::dumps::ToDump;
 use super::foreground::{describe_window, describe_windows};
 use super::images::{
     Images, REWRITE, VERBATIM_EXE_ENV, build_default_source_binaries, launch_logs_dir,
-    stage_binaries, verbatim_exe_path, verbatim_stderr_log_path,
+    stage_binaries, stage_directory, verbatim_exe_path, verbatim_stderr_log_path,
 };
 use super::names::is_harness_window;
 use super::settings::{run_settings, stage_theme, write_remote_settings, write_settings};
 use super::trace_dumps::{DUMPED_RING_BYTES, dumps_folder_entries};
+use super::verbatim_run::end_with_its_recording;
 use super::{
     CLOSE_TIMEOUT, DOCUMENT_MARKER, HARNESS_FILE_EXTENSIONS, LOG_ENV, MINIMIZE_TIMEOUT,
     READY_TIMEOUT, RECORDED_READY_TIMEOUT, REMOTE_ENV, Reader, STDERR_FILE_NAME, ScenarioRun,
     VerbatimRun, VerbatimState, harness_marker, is_audible, is_remote,
 };
 use crate::agent_client::AgentClient;
+use crate::cut_short;
 use crate::run_recording::{Level, RunFolder};
 use crate::speech::SpeechCollector;
 use crate::timeline::Timeline;
 use crate::{ENDPOINT_ENV, endpoint};
 pub(super) use desktop::{SETTINGS_TITLE, minimize_failure, settings_prelaunch};
 pub(super) use failure::{StartFailure, with_cleanup};
-
-/// How long the processes of a Verbatim whose start failed have to go once
-/// ended, which ending them does at once: it bounds a hang.
-const START_ENDS_WITHIN: Duration = Duration::from_secs(10);
 
 /// The wait for Verbatim's readiness, with `folder` recorded or not.
 pub(super) fn ready_timeout(folder: Option<&RunFolder>) -> Duration {
@@ -266,12 +264,17 @@ impl ScenarioRun {
         if ended > 0 {
             println!("ended {ended} process(es) an earlier run left running");
         }
+        // Only now does no recording process of an earlier run hold its
+        // folder. The stage of a remote run is the other machine's.
+        let remote = is_remote();
+        if !remote {
+            cut_short::clear(&stage_directory())?;
+        }
         // Windows Terminal windows are watched from here on: one opened
         // before the run is not the run's (`ScenarioRun::foreign_terminal_windows`).
         let _ = agent.take_foreign_terminal_windows()?;
 
         let verbatim_exe = verbatim_exe_path().with_file_name(images.launched);
-        let remote = is_remote();
         if other.is_some() && remote {
             return Err(io::Error::other(format!(
                 "NVDA runs on this machine, where its speech is read on 127.0.0.1; unset {REMOTE_ENV}"
@@ -423,16 +426,9 @@ impl ScenarioRun {
             let (control, speech, timeline) = match connected {
                 Ok(connected) => connected,
                 Err(error) => {
-                    // Waited for, since the runner finalizes its recording next.
-                    let killed = agent
-                        .end_launch(verbatim_pid, Duration::ZERO, START_ENDS_WITHIN)
-                        .and_then(|end| match end {
-                            LaunchEnd::Exited | LaunchEnd::Ended => Ok(()),
-                            LaunchEnd::StillRunning => Err(io::Error::other(format!(
-                                "a process of it still ran after {START_ENDS_WITHIN:?}"
-                            ))),
-                        });
-                    let mut error = with_cleanup(error, "ending Verbatim", killed);
+                    // The recording holds what failed, to its last second.
+                    let ended = end_with_its_recording(&mut agent, verbatim_pid, folder.as_ref());
+                    let mut error = with_cleanup(error, "ending Verbatim", ended);
                     // Read once Verbatim is ended, so they hold all it wrote; the
                     // runner writes them to the scenario's artifacts
                     // ([`write_start_failure`]), as no scenario is made to

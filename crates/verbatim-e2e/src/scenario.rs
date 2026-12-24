@@ -81,7 +81,8 @@ pub use images::{
 };
 pub(crate) use images::{build_dump_replay, workspace_root};
 pub(crate) use launch_evidence::{
-    LaunchEvidence, launch_evidence_of, write_launch_evidence, write_start_failure,
+    LaunchEvidence, launch_evidence_of, launched_verbatim, write_launch_evidence,
+    write_start_failure,
 };
 pub use names::{DOCUMENT_MARKER, harness_marker, run_token};
 use starting::no_verbatim;

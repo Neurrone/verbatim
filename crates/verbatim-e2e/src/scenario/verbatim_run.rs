@@ -5,7 +5,7 @@ use std::io;
 use std::time::Duration;
 
 use verbatim_agent::protocol::{
-    EventOutcome, ProcessExit, ProcessInfo, ProcessState, WindowCondition,
+    EventOutcome, LaunchEnd, ProcessExit, ProcessInfo, ProcessState, WindowCondition,
 };
 use verbatim_control::client::Client as ControlClient;
 use verbatim_control::protocol::{Frame, Request};
@@ -21,6 +21,7 @@ use super::{
     JOB_EMPTY_TIMEOUT, QUIT_TIMEOUT, Reader, STDERR_FILE_NAME, ScenarioRun, VerbatimRun,
     VerbatimState, WINDOW_TIMEOUT,
 };
+use crate::agent_client::AgentClient;
 use crate::run_recording::RunFolder;
 use crate::{ENDPOINT_ENV, endpoint};
 
@@ -208,10 +209,10 @@ impl ScenarioRun {
     /// Ends, by process id and with everything in its job, each Verbatim
     /// the scenario started that may still be running: the one it runs
     /// with and each a second start replaced, one of which a failed
-    /// replacement can leave running. Each job's emptying, on the agent's
-    /// job handle, is the evidence that none of its processes still holds
-    /// a log open when the logs are collected and deleted. Returns each
-    /// one that could not be ended.
+    /// replacement can leave running ([`end_with_its_recording`]). Each job's
+    /// emptying, on the agent's job handle, is the evidence that none of its
+    /// processes still holds a log open when the logs are collected and
+    /// deleted. Returns each one that could not be ended.
     pub(super) fn end_by_pid(&mut self) -> Vec<String> {
         let pids: Vec<u32> = self
             .replaced
@@ -221,28 +222,10 @@ impl ScenarioRun {
             .collect();
         let mut problems = Vec::new();
         for pid in pids {
-            // A recorded run's guardian is ended alone first, so its
-            // generation ends with its own job and its recording process,
-            // in the launch's job, finishes the folder before the job ends.
-            if let Some(folder) = self.run_folder(pid) {
-                match self.agent.kill_process_alone(pid) {
-                    Ok(_) => {
-                        if let Err(error) = folder.await_finished(&mut self.agent) {
-                            problems.push(format!("Verbatim (pid {pid}): {error}"));
-                        }
-                    }
-                    Err(error) => problems.push(format!(
-                        "could not end Verbatim's guardian (pid {pid}) alone: {error}"
-                    )),
-                }
-            }
-            if let Err(error) = self.agent.kill_process(pid) {
-                problems.push(format!("could not end Verbatim (pid {pid}): {error}"));
-                continue;
-            }
-            if let Err(error) = self.agent.wait_for_job_empty(pid, JOB_EMPTY_TIMEOUT) {
+            let folder = self.run_folder(pid);
+            if let Err(error) = end_with_its_recording(&mut self.agent, pid, folder.as_ref()) {
                 problems.push(format!(
-                    "the job of Verbatim (pid {pid}) did not empty once it was ended: {error}"
+                    "could not end Verbatim (pid {pid}) cleanly: {error}"
                 ));
             }
         }
@@ -434,6 +417,49 @@ impl ScenarioRun {
             self.images,
         ));
         Ok(problems)
+    }
+}
+
+/// Ends the Verbatim launched as `pid` with everything in its job, by the
+/// agent's own handles. One recorded in `folder` has its guardian ended alone
+/// first, so its generation ends with its own job, and the recording process,
+/// in the launch's job, finishes the folder and exits by itself. The wait is
+/// for the job to empty, not for the folder's last file, so a Verbatim that
+/// never began its recording is not waited for.
+///
+/// # Errors
+///
+/// A request failed, a process still ran once ended, or the recording process
+/// did not finish in time and was ended: its folder is unfinished.
+pub(super) fn end_with_its_recording(
+    agent: &mut AgentClient,
+    pid: u32,
+    folder: Option<&RunFolder>,
+) -> io::Result<()> {
+    let (alone, finishes_within) = match folder {
+        None => (Ok(()), Duration::ZERO),
+        Some(folder) => match agent.kill_process_alone(pid) {
+            Ok(_) => (Ok(()), folder.finishes_within()),
+            // Under a living guardian the recording process does not finish.
+            Err(error) => (Err(error), Duration::ZERO),
+        },
+    };
+    let end = agent.end_launch(pid, finishes_within, JOB_EMPTY_TIMEOUT)?;
+    alone.map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("its guardian could not be ended alone, so its recording was cut off: {error}"),
+        )
+    })?;
+    match end {
+        LaunchEnd::Exited => Ok(()),
+        LaunchEnd::Ended if folder.is_none() => Ok(()),
+        LaunchEnd::Ended => Err(io::Error::other(format!(
+            "the recording process had not finished within {finishes_within:?} and was ended"
+        ))),
+        LaunchEnd::StillRunning => Err(io::Error::other(format!(
+            "a process of it still ran {JOB_EMPTY_TIMEOUT:?} after it was ended"
+        ))),
     }
 }
 

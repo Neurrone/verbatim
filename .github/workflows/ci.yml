@@ -289,10 +289,10 @@ jobs:
   # instrumented build, so `--coverage` multiplies every estimate by its
   # measured slowdown and the run gets more groups. A run started by hand
   # to repeat a scenario is one group, one of the matrix alone skips this
-  # job, and one that names none of the three fails here.
+  # job, and one that names none of the three, or the matrix with another, fails here.
   plan:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && !inputs.matrix
+    if: needs.changes.outputs.code == 'true' && (!inputs.matrix || inputs.coverage || inputs.scenario != '')
     runs-on: ubuntu-latest
     outputs:
       groups: ${{ steps.plan.outputs.groups }}
@@ -307,8 +307,12 @@ jobs:
           EVENT: ${{ github.event_name }}
           COVERAGE: ${{ inputs.coverage }}
           SCENARIO: ${{ inputs.scenario }}
+          MATRIX: ${{ inputs.matrix }}
         run: |
-          if [ "$COVERAGE" = true ] && [ -n "$SCENARIO" ]; then
+          if [ "$MATRIX" = true ]; then
+            echo "::error::a matrix run runs the api-matrix job alone, so it takes no scenario and no coverage"
+            exit 1
+          elif [ "$COVERAGE" = true ] && [ -n "$SCENARIO" ]; then
             echo "::error::a coverage run measures the whole suite, so it names no scenario: set coverage or scenario, not both"
             exit 1
           elif [ "$COVERAGE" = true ]; then

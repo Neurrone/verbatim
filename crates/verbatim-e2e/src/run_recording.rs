@@ -190,15 +190,21 @@ impl RunFolder {
         ]
     }
 
-    /// Waits for `recorder.jsonl`, the recording process's last act, within
+    /// How long the recording process has to finish the folder from now:
     /// [`finish_timeout`] of the run so far.
+    pub(crate) fn finishes_within(&self) -> Duration {
+        finish_timeout(self.launched.elapsed())
+    }
+
+    /// Waits for `recorder.jsonl`, the recording process's last act, for as
+    /// long as it has ([`RunFolder::finishes_within`]).
     ///
     /// # Errors
     ///
     /// The wait failed, or the file did not appear in time.
     pub fn await_finished(&self, agent: &mut AgentClient) -> io::Result<()> {
         let done = format!(r"{}\recorder.jsonl", self.path);
-        let limit = finish_timeout(self.launched.elapsed());
+        let limit = self.finishes_within();
         if agent.wait_for_file(&done, limit)? {
             Ok(())
         } else {

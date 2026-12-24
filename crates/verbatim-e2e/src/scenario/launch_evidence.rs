@@ -99,6 +99,14 @@ pub(crate) fn write_start_failure(dir: &Path, error: &io::Error) -> io::Result<(
     Ok(())
 }
 
+/// Whether the start that failed with `error` had launched Verbatim, so what
+/// is recorded on the stage is this run's.
+pub(crate) fn launched_verbatim(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<StartFailure>)
+}
+
 /// What was recorded of the launch `error` failed on, when a window wait
 /// ran out ([`LaunchEvidence`]).
 pub(crate) fn launch_evidence_of(error: &io::Error) -> Option<&LaunchEvidence> {
