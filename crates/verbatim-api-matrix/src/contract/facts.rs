@@ -586,7 +586,9 @@ fn a_loop_continues_breaks_and_writes_an_array() {
 /// them: a range that starts inside a link and goes on past it returns that
 /// link, on which the joining of two runs rests, as does one that ends
 /// inside it; a range within the link has the link around it instead, and
-/// no child; and a child a range only meets at an edge is among them.
+/// no child; and a child a range only meets at an edge is among them, so a
+/// range of plain text ending where a link starts is in the paragraph, with
+/// the link as its child. An empty range at an edge of a link is in it.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_range_that_starts_inside_a_link_returns_the_link() {
@@ -599,6 +601,8 @@ fn a_range_that_starts_inside_a_link_returns_the_link() {
             &["the news", "a red square"][..],
         ),
         ("Read the ne", "first", &["the news"]),
+        ("Read ", "first", &["the news"]),
+        ("Read", "read", &[]),
         ("e news", "news", &[]),
         ("the news", "news", &[]),
         (
@@ -619,25 +623,34 @@ fn a_range_that_starts_inside_a_link_returns_the_link() {
         // not the document's children.
         (TEXT, "page", &[""]),
     ] {
-        let mut b = Builder::new();
-        let text = text(&mut b, &page.document);
-        let part_range = range(&mut b, &text, span(part));
-        let enclosing = b.text_range_get_enclosing_element(part_range);
-        let id = b
-            .property(enclosing, UIA_AutomationIdPropertyId.0)
-            .assume::<kind::Str>();
-        let id = b.add_to_results(id);
-        let children = b.text_range_get_children(part_range);
-        let names = b.new_array();
-        let names = b.add_to_results(names);
-        each(&mut b, children, |b, child| {
-            let name = b.property(child.assume(), UIA_NamePropertyId.0);
-            b.array_append(names, name);
-        });
-        let ran = run(b);
-        assert_eq!(ran.get(id).expect("an id"), around, "{part:?}");
-        assert_eq!(strings(&ran.get(names).expect("names")), inside, "{part:?}");
+        assert_around(&page, part, span(part), around, inside);
     }
+    let (start, end) = span("the news");
+    assert_around(&page, "at the link's start", (start, start), "news", &[]);
+    assert_around(&page, "at the link's end", (end, end), "news", &[]);
+}
+
+/// That the element around `at` of the page's text is `around`, by its
+/// automation id, and that its children are `inside`, by their names.
+fn assert_around(page: &Page, part: &str, at: (i32, i32), around: &str, inside: &[&str]) {
+    let mut b = Builder::new();
+    let text = text(&mut b, &page.document);
+    let part_range = range(&mut b, &text, at);
+    let enclosing = b.text_range_get_enclosing_element(part_range);
+    let id = b
+        .property(enclosing, UIA_AutomationIdPropertyId.0)
+        .assume::<kind::Str>();
+    let id = b.add_to_results(id);
+    let children = b.text_range_get_children(part_range);
+    let names = b.new_array();
+    let names = b.add_to_results(names);
+    each(&mut b, children, |b, child| {
+        let name = b.property(child.assume(), UIA_NamePropertyId.0);
+        b.array_append(names, name);
+    });
+    let ran = run(b);
+    assert_eq!(ran.get(id).expect("an id"), around, "{part:?}");
+    assert_eq!(strings(&ran.get(names).expect("names")), inside, "{part:?}");
 }
 
 /// The walk up from an element in the text, by its parents, meets every

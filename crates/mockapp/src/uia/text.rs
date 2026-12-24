@@ -58,15 +58,19 @@
 //! between them (2026-12-25, the matrix's `page.json`):
 //!
 //! - A range's enclosing element is the deepest whose span holds it, the
-//!   text's own node when none does. Where two spans meet at an empty range,
-//!   the earlier has it.
+//!   text's own node when none does. Where plain text meets a control, the
+//!   edge they share is the control's: a range ending where a link starts is
+//!   in the paragraph around both, and an empty range at either edge of the
+//!   link is in the link. Where two controls meet at an empty range, the
+//!   earlier has it, which was not tried in Edge.
 //! - A range's children are the enclosing element's own, those that touch
 //!   the range: one it starts or ends inside, and one it only meets at an
 //!   edge. Plain text and a node out of the control view, such as Edge's
 //!   paragraph, are left out, so a range over two paragraphs does not answer
 //!   the links in them.
 //! - The range of a child is its span, and of the text's own element the
-//!   whole text; any other element fails, with `E_INVALIDARG`.
+//!   whole text. Any other element fails, with `E_INVALIDARG`, as the
+//!   interface documents it; that was not tried in Edge.
 //!
 //! Every provider method counts a hit ([`crate::hits`]), so the tests pin a
 //! text operation's provider work exactly.
@@ -263,18 +267,48 @@ fn span_in(tree: &SharedTree, index: usize, child: usize) -> Option<(usize, usiz
     node.span.filter(|_| above == Some(index))
 }
 
+/// Whether node `index` is plain text, not a control, in a text's elements.
+fn plain(tree: &Tree, index: usize) -> bool {
+    tree.nodes[index].role == Role::StaticText
+}
+
 /// The deepest element in the text of node `index` that holds the range
-/// from `start` to `end`: node `index` itself when none in it does.
+/// from `start` to `end`: node `index` itself when none in it does. Plain
+/// text does not hold a range that meets a control at either edge, since
+/// the shared edge is the control's.
 fn enclosing(tree: &Tree, index: usize, (start, end): (usize, usize)) -> usize {
     let mut at = index;
-    while let Some(&deeper) = tree.nodes[at].children.iter().find(|&&child| {
-        tree.nodes[child]
-            .span
-            .is_some_and(|(from, to)| from <= start && end <= to)
-    }) {
-        at = deeper;
+    loop {
+        let children = &tree.nodes[at].children;
+        let holding = |child: usize| {
+            tree.nodes[child]
+                .span
+                .is_some_and(|(from, to)| from <= start && end <= to)
+        };
+        let meets_a_control = || {
+            children.iter().any(|&child| {
+                !plain(tree, child)
+                    && tree.nodes[child]
+                        .span
+                        .is_some_and(|(from, to)| from == end || to == start)
+            })
+        };
+        let control = children
+            .iter()
+            .copied()
+            .find(|&child| !plain(tree, child) && holding(child));
+        let deeper = control.or_else(|| {
+            children
+                .iter()
+                .copied()
+                .find(|&child| plain(tree, child) && holding(child))
+                .filter(|_| !meets_a_control())
+        });
+        match deeper {
+            Some(deeper) => at = deeper,
+            None => return at,
+        }
     }
-    at
 }
 
 /// The children of the range from `start` to `end` of the text of node
@@ -289,7 +323,7 @@ fn children(tree: &Tree, index: usize, (start, end): (usize, usize)) -> Vec<usiz
         .filter(|&child| {
             let node = &tree.nodes[child];
             node.control
-                && node.role != Role::StaticText
+                && !plain(tree, child)
                 && node
                     .span
                     .is_some_and(|(from, to)| from <= end && start <= to)

@@ -149,7 +149,7 @@ fn start(options: Options) -> Result<Recording, String> {
     let mut windows: HashMap<isize, AgileReference<IUIAutomationElement>> = HashMap::new();
     if let Target::Window { hwnd, .. } = target {
         let element = find_window(&uia, &request, hwnd)
-            .ok_or_else(|| format!("window {hwnd:#X} was not found under the desktop's root"))?;
+            .ok_or_else(|| format!("window {hwnd:#X} was not found by UI Automation"))?;
         windows.insert(hwnd, agile(&element)?);
     }
 
@@ -260,11 +260,32 @@ const WINDOW_IDS: [i32; 1] = [UIA_NativeWindowHandlePropertyId.0];
 
 /// The element for `window`, found from the root, or by its handle when
 /// the root does not list it, as it does not list the Start menu's search
-/// (Windows 11 build 26300); `None` when neither answers one.
+/// (Windows 11 build 26300); `None` when neither answers one. One found by
+/// its handle is said on standard error with who provides it, since the
+/// answer can be UI Automation's own proxy for the window, not the
+/// application's element.
 fn find_window(uia: &Uia, request: &IdRequest, window: isize) -> Option<IUIAutomationElement> {
     match uia.window_element_from_root(window, request) {
         Ok(Some(found)) => Some(found.element().clone()),
-        Ok(None) => uia.window_live(window).ok(),
+        Ok(None) => match uia.window_live(window) {
+            Ok(element) => {
+                // SAFETY: a property read on a live element.
+                let provider = unsafe { element.CurrentProviderDescription() }.map_or_else(
+                    |error| format!("could not be read: {error}"),
+                    |text| text.to_string(),
+                );
+                report_error!(
+                    "window {window:#X} is not listed under the desktop's root and was found by its handle; its provider: {provider}"
+                );
+                Some(element)
+            }
+            Err(error) => {
+                report_error!(
+                    "window {window:#X} is not listed under the desktop's root, and could not be found by its handle: {error}"
+                );
+                None
+            }
+        },
         Err(error) => {
             report_error!("window {window:#X} could not be looked up: {error}");
             None
