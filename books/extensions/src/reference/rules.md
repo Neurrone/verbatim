@@ -39,6 +39,8 @@ Each rule starts with `[[rules]]` and has:
 
 Write `id`, `backend` and a one-word `action` above `[rules.match]`: TOML takes every line below that heading as part of the match.
 
+Verbatim reads TOML 1.1, so you may spread an inline table, `{ ... }`, over several lines, with a comma after its last entry. An editor or tool that knows only TOML 1.0 reports such a file as an error, though Verbatim loads it.
+
 ## Matching
 
 [Matchers](matchers.md) lists every fact.

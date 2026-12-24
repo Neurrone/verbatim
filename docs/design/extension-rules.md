@@ -4,6 +4,8 @@ Part of [the extension system](extensions.md), which defines its terms. A rule c
 
 One mistake refuses the whole file, by name, and an earlier version keeps running (Dickson, 2026-12-24).
 
+The file is read as TOML 1.1 (Dickson, 2026-12-25). So an author may spread an inline table, `{ ... }`, over several lines, with comments in it and a comma after its last entry. An editor or tool that knows only TOML 1.0 reports such a file as an error, though Verbatim loads it.
+
 ## A rule's parts
 
 - `id`: its name, any text that is not empty, once in its file.
