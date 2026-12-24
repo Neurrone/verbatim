@@ -48,7 +48,7 @@ NVDA gives a sound a player of its own (`playWaveFile`, `nvwave.py` 80 to 157), 
 
 Verbatim plays both through one stream, so what is already queued plays first: a sound that starts while speech plays is heard about 80 ms later than in NVDA. [The audio device](../../books/dev/src/explanation/design/audio-device.md), "The queue", says what that length is weighed against.
 
-**Pending**.
+**Approved** (Dickson, 2026-12-24).
 
 ### A long text is synthesized in pieces
 
