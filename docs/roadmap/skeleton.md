@@ -44,9 +44,13 @@ What remains is the foundations, under "The work" in their order: code preparati
 
 - [ ] The common reads: what every focus, ancestor and caret is asked, read in one landing, so that a later feature finds what it needs already read and recorded. Each value travels to Core, through the property table and Core's read sets, and Core ignores one nothing uses yet. The groups, whose lists Dickson approves once the registrations' wakes are measured:
   - The objects' read set for UI Automation: the states NVDA reads and Verbatim does not (`nvda/source/NVDAObjects/UIA/__init__.py:1984`), what choosing an object's class needs, on ancestors too (`nvda/source/NVDAObjects/UIA/__init__.py:1221`), and a table cell's row, column and spans (`nvda/source/NVDAObjects/UIA/__init__.py:2246`).
-  - The desktop-wide UI Automation registrations NVDA makes that Verbatim does not (`nvda/source/UIAHandler/__init__.py:241` and 258), and the smaller additions to what is cached with an event. Each event wakes Verbatim whichever application raises it, so the wakes are measured first, progress bars' range values above all.
+  - The desktop-wide UI Automation registrations NVDA makes that Verbatim does not (`nvda/source/UIAHandler/__init__.py:241` and 258), and the smaller additions to what is cached with an event. Each event wakes Verbatim whichever application raises it, so the wakes are measured first, progress bars' range values above all. What is cached with each event is one fixed list for its kind, which no extension grows as it loads, because a registration is a recorded call and a changed one fails every recording.
   - The text attributes NVDA reads by default at the focus and the caret: links, styles for headings, and annotation types (`nvda/source/NVDAObjects/UIA/__init__.py:297`).
   - IAccessible2's basic reads of an object that has it: role, states, attributes, group position and unique id (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 1046, 1083, 1447, 1781 and 2273).
+- [ ] One way in Core to read any object as it is presented, its corrections for its kind of control applied, those that read another object among them, as NVDA's overlay classes do (`Groupbox.description`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2376`). It replaces the separate paths for events, dialogs and Verbatim's own windows (`fresh` in `machinery/what/run.rs`, `machinery/focus/dialogs.rs` and `features/own_program.rs`, under `crates/verbatim-core-rewrite/src/`). One request, and a second only for a control whose correction reads. Built before the common reads, with the same requests as today, so that today's recordings test it.
+- [ ] A control's kind chosen in one place from enough facts: the class name, automation id and framework join the window's class and the role, on ancestors too (`ClassRead`, `crates/verbatim-core-rewrite/src/objects/behaviours.rs`).
+- [ ] The object behind an MSAA event can be read, as a UI Automation event's can. Today `fresh` answers that it is not there. Built with the change on a focused classic control below, which needs part of it.
+- [ ] A dialog's text is read the same way for MSAA and UI Automation, as NVDA's `makeTextInfo` is on either. Today `machinery/focus/dialogs.rs` reads text for UI Automation alone.
 - [ ] The roles of NVDA's list that Verbatim lacks, as part of the objects pack: 73 of NVDA's 156 exist (`Role`, `crates/verbatim-model/src/tree.rs`; `nvda/source/controlTypes/role.py`), with no heading, paragraph or landmark among them. [Text with controls and formatting](text.md#text-with-controls-and-formatting) needs them.
 
 ### Text read with its controls and formatting
@@ -75,7 +79,8 @@ Every scenario with a recording is recorded again, once, after the last foundati
 The two worked examples use foundations above where they fit.
 
 - [ ] The measure of a change: the crates and modules it touches outside its feature, and its spread against NVDA's files for the same behaviour; files are not counted, since the 1,000-line split raises file counts.
-- [ ] The two worked examples built and measured against the 2-times target.
+- [ ] The two worked examples, a UI Automation toggle button's pressed state and the focus's new name, built and measured against the 2-times target.
+- [ ] An experiment that times a call into a sandboxed Wasm guest and back: a guest in a contained process answering over a pipe, with no Core. [The extensions design](../design/rewrite/extensions-design.md) rests on an estimate of 1 to 1.5 ms a crossing, which nobody has measured. A few hundred lines, thrown away; its figure decides whether that design's cost holds.
 
 ## What is built
 
