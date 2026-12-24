@@ -1,12 +1,13 @@
 //! `event Foreground`: `EVENT_SYSTEM_FOREGROUND`, heard by the listener's
 //! hooks.
 //!
-//! No window here is its own thread's active one before it comes to the front.
-//! Windows raises neither this event nor a focus event for one that is: a
-//! window shown behind the others because its process was refused the
-//! foreground, even when a user then clicks in it, or one brought back before
-//! its thread has taken that it was left (Claude, 2026-12-24: a plain
-//! `SetWinEventHook` heard as little as the listener's).
+//! Windows raises neither this event nor a focus event for a window its own
+//! thread still holds as active as it comes to the front. That happens for a
+//! window that was refused the foreground as it started and is then brought to
+//! the front, by a user's click too, and for one left and returned to before
+//! its thread notices. It was observed on both runners, by a plain
+//! `SetWinEventHook` as by the listener's (runs 51584431223 and 51585592500),
+//! so no window here is its thread's active one before it comes to the front.
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;

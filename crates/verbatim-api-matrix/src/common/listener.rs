@@ -45,7 +45,10 @@ impl Listener {
     }
 
     /// The listener's registration for the desktop's UI Automation events,
-    /// made.
+    /// made. What it hears before it is answered is left out: UI Automation
+    /// tells a new registration one focus, the one it takes to be there
+    /// already, before it answers, and that can be a window's behind the one
+    /// in front (run 51590861278, once in each of 96 registrations).
     ///
     /// # Panics
     ///
@@ -67,6 +70,7 @@ impl Listener {
             .recv_timeout(WAIT)
             .expect("the registration answers");
         assert_eq!(made, ListenerAnswer::Registered(Ok(())));
+        while heard.try_recv().is_ok() {}
         Self {
             heard,
             hooks: None,

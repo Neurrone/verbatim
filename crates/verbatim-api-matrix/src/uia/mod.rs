@@ -1,6 +1,7 @@
 //! The cells of the `uia` column.
 
 mod ask_follow;
+mod event_uia_focus;
 mod event_uia_text_selection_changed;
 mod read_description;
 mod read_has_text_pattern;

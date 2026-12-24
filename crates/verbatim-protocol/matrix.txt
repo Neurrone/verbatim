@@ -890,7 +890,7 @@ event UiaTextSelectionChanged
   office: not applicable, not an object model event
 
 event UiaFocus
-  uia: planned skeleton
+  uia: supported uia::event_uia_focus
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message

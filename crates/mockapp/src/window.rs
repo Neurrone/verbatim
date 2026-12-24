@@ -159,10 +159,9 @@ pub(crate) fn run(
     if show {
         // SAFETY: `hwnd` is the window just created on this thread. The
         // return value is only whether it was visible before. The window is
-        // not made this thread's active one: where Windows refuses the
-        // foreground to the process that starts, a window active behind the
-        // others comes to the front later with no foreground event and no
-        // focus event, `winver`'s too (Claude, 2026-12-24).
+        // not made this thread's active one, since Windows raises no event
+        // as such a window comes to the front later (`verbatim-api-matrix`'s
+        // `msaa/event_foreground.rs`) (Claude, 2026-12-24).
         let _ = unsafe { ShowWindow(hwnd, SW_SHOWNA) };
     }
 
