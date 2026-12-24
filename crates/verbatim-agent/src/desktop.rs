@@ -1,7 +1,8 @@
 //! The desktop's state, for a test to establish and check what it starts
 //! from and to leave the desktop as it found it:
 //! [`Request::ForegroundInfo`](crate::protocol::Request::ForegroundInfo),
-//! [`Request::CloseWindows`](crate::protocol::Request::CloseWindows),
+//! [`Request::CloseWindow`](crate::protocol::Request::CloseWindow),
+//! [`Request::CloseProcessWindows`](crate::protocol::Request::CloseProcessWindows),
 //! [`Request::MinimizeAll`](crate::protocol::Request::MinimizeAll),
 //! [`Request::SetForeground`](crate::protocol::Request::SetForeground), and
 //! the conditions
@@ -56,36 +57,6 @@ pub fn foreground_info() -> ForegroundInfo {
     }
 }
 
-/// Sends a close request to every shown top-level window whose title
-/// contains `title_contains` ([`shown_top_level_windows`]), and waits up
-/// to `timeout` for them to go, on window events ([`wait::until`]).
-/// Returns those still shown when it gave up, as they were then; none
-/// means all closed. A window that is closed and cloaked, as the Settings
-/// app keeps its closed window, has gone from the desktop.
-#[must_use]
-pub fn close_windows(title_contains: &str, timeout: Duration) -> Vec<WindowInfo> {
-    let matching = || -> Vec<HWND> {
-        shown_top_level_windows()
-            .into_iter()
-            .filter(|&window| window_text(window).contains(title_contains))
-            .collect()
-    };
-    for window in matching() {
-        // Checked again just before the close: a window destroyed since the
-        // enumeration could have its handle reused by an unrelated one.
-        if !window_text(window).contains(title_contains) {
-            continue;
-        }
-        // SAFETY: PostMessageW carries no pointer and tolerates a window
-        // that has since gone; the title was checked just above.
-        unsafe {
-            let _ = PostMessageW(Some(window), WM_CLOSE, WPARAM(0), LPARAM(0));
-        }
-    }
-    wait::until(|| matching().is_empty(), timeout);
-    matching().into_iter().map(window_info).collect()
-}
-
 /// Sends a close request to `window` while it is shown
 /// ([`shown_top_level_windows`]) and still owned by process `pid` with
 /// class `class`, and waits up to `timeout`, on window events
@@ -94,8 +65,8 @@ pub fn close_windows(title_contains: &str, timeout: Duration) -> Vec<WindowInfo>
 /// navigates. The process and class, which never change while the window
 /// lives, are checked instead, so a handle Windows has given another window
 /// since is never closed. Returns the window, as it is then, when it has
-/// not gone; a window that is closed and cloaked has, as for
-/// [`close_windows`].
+/// not gone; a window that is closed and cloaked, as the Settings app keeps
+/// its closed window, has gone from the desktop.
 #[must_use]
 pub fn close_window(window: u64, pid: u32, class: &str, timeout: Duration) -> Option<WindowInfo> {
     let window = HWND(usize::try_from(window).unwrap_or(0) as *mut c_void);
@@ -162,14 +133,11 @@ fn window_pid(window: HWND) -> u32 {
 #[must_use]
 pub fn holds(condition: &WindowCondition) -> bool {
     match condition {
-        WindowCondition::Foreground {
-            title_contains,
-            unsaved,
-        } => foreground_info().foreground.is_some_and(|window| {
-            !window.cloaked
-                && window.title.contains(title_contains.as_str())
-                && unsaved.is_none_or(|unsaved| window.title.starts_with('*') == unsaved)
-        }),
+        WindowCondition::Foreground { title_contains } => {
+            foreground_info().foreground.is_some_and(|window| {
+                !window.cloaked && window.title.contains(title_contains.as_str())
+            })
+        }
         WindowCondition::Present { title_contains } => shown_top_level_windows()
             .into_iter()
             .any(|window| window_text(window).contains(title_contains.as_str())),
@@ -287,7 +255,6 @@ pub fn minimize_all(timeout: Duration) -> (TaskbarCommand, MinimizeOutcome, Fore
     let (in_front, desktop) = wait_for(
         &WindowCondition::Foreground {
             title_contains: window_text(desktop_window),
-            unsaved: None,
         },
         timeout,
     );
@@ -748,17 +715,6 @@ mod tests {
         WINDOW_STYLE, WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
     };
     use windows::core::{HSTRING, PCWSTR, w};
-
-    #[test]
-    fn closing_windows_no_window_matches_reports_none_left() {
-        assert_eq!(
-            close_windows(
-                "verbatim-agent-test-no-window-has-this-title",
-                Duration::from_millis(50)
-            ),
-            Vec::new()
-        );
-    }
 
     /// The title of a tab that gained the `*` of unsaved changes is another
     /// title, though it contains the one the tab had.

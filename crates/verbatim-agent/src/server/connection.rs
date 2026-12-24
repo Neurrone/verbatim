@@ -165,7 +165,6 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                 | Request::WaitForUiaAnswer { .. }
                 | Request::WaitForWindow { .. }
                 | Request::MinimizeAll { .. }
-                | Request::FocusedElement
                 | Request::FocusByAutomationId { .. }
                 | Request::ControlledItems { .. }
                 | Request::NameByAutomationId { .. }
@@ -192,7 +191,6 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                 | Request::WaitForEvent { .. }
                 | Request::ForegroundInfo
                 | Request::WaitChains { .. }
-                | Request::CloseWindows { .. }
                 | Request::CloseProcessWindows { .. }
                 | Request::ProcessDiagnostics { .. }
                 | Request::RunnerLoad { .. }

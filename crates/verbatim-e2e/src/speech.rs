@@ -560,21 +560,6 @@ impl SpeechCollector {
     ///
     /// Panics, naming the unmatched utterances, if there are any.
     pub fn require_all_asserted(&mut self, when: &str) {
-        self.require_asserted_before(when, &[]);
-    }
-
-    /// [`require_all_asserted`](Self::require_all_asserted) before the input
-    /// of a step whose speech is `expected`, whose leading optional
-    /// utterances ([`optional`]) may have arrived before the input: the
-    /// unmatched utterances may be exactly those, in order, each up to the
-    /// times it declares, and are then left for the step's assertion of
-    /// `expected` to match.
-    /// Any other unmatched utterance fails as it does there.
-    ///
-    /// # Panics
-    ///
-    /// As [`require_all_asserted`](Self::require_all_asserted).
-    pub fn require_asserted_before(&mut self, when: &str, expected: &[Expected]) {
         self.read_arrived();
         // A pause or resume no step asserted is left behind here, on the
         // timeline: every Shift pressed with another key while something
@@ -593,22 +578,7 @@ impl SpeechCollector {
             self.collected.extend(pending);
             return;
         }
-        let mut admitted = 0;
-        for want in expected {
-            let Said::UpTo(times) = want.said else {
-                break;
-            };
-            admitted += self
-                .pending
-                .iter()
-                .skip(admitted)
-                .take(times)
-                .take_while(|got| got.text == want.text)
-                .count();
-        }
-        if admitted < self.pending.len()
-            && let Some(first) = self.pending.front()
-        {
+        if let Some(first) = self.pending.front() {
             let unmatched: Vec<&str> = self.pending.iter().map(|u| u.text.as_str()).collect();
             self.fail_at(
                 &format!(

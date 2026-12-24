@@ -114,9 +114,9 @@ fn uia_position_through_uia(line: u32, column: u32) -> io::Result<(i32, i32)> {
         TextUnit_Line,
     };
 
-    // SAFETY: as in `focused_element`.
+    // SAFETY: as in `find_in_foreground`.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    // SAFETY: as in `focused_element`.
+    // SAFETY: as in `find_in_foreground`.
     let automation: IUIAutomation =
         unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
             .map_err(io::Error::other)?;
@@ -229,9 +229,9 @@ fn last_shown_line_through_uia(
     line: &str,
     timeout: Duration,
 ) -> io::Result<(bool, String, Option<String>)> {
-    // SAFETY: as in `focused_element`.
+    // SAFETY: as in `find_in_foreground`.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    // SAFETY: as in `focused_element`.
+    // SAFETY: as in `find_in_foreground`.
     let automation: IUIAutomation =
         unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
             .map_err(io::Error::other)?;

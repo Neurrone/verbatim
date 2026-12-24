@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::diagnostics::{ProcessDiagnostics, RunnerLoad, WaitChain};
 use super::window::{
-    FocusedElement, ForegroundInfo, ForegroundOutcome, MinimizeOutcome, SwitcherItem,
+    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, SwitcherItem,
     TaskbarCommand, UiaRootAnswer, WindowInfo,
 };
 
@@ -95,8 +95,6 @@ pub enum ReplyPayload {
     },
     /// Answer to [`Request::CreateEvent`](super::request::Request::CreateEvent).
     EventCreated,
-    /// Answer to [`Request::FocusedElement`](super::request::Request::FocusedElement).
-    Focused(FocusedElement),
     /// Answer to [`Request::FocusByAutomationId`](super::request::Request::FocusByAutomationId).
     Children {
         /// How many children the focused element has.
@@ -238,7 +236,7 @@ pub enum ReplyPayload {
         /// The chains, windows' first, in the order asked for.
         chains: Vec<WaitChain>,
     },
-    /// Answer to [`Request::CloseWindows`](super::request::Request::CloseWindows), [`Request::CloseProcessWindows`](super::request::Request::CloseProcessWindows)
+    /// Answer to [`Request::CloseProcessWindows`](super::request::Request::CloseProcessWindows)
     /// and [`Request::CloseWindow`]: the windows asked to close that were
     /// still shown when the wait ended, as they were then; empty means
     /// every one closed.

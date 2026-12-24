@@ -23,18 +23,6 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
             to: id,
             payload: ReplyPayload::ForegroundInfo(desktop::foreground_info()),
         },
-        Request::CloseWindows {
-            title_contains,
-            timeout_us,
-        } => Frame::Reply {
-            to: id,
-            payload: ReplyPayload::WindowsClosed {
-                remaining: desktop::close_windows(
-                    &title_contains,
-                    Duration::from_micros(timeout_us),
-                ),
-            },
-        },
         Request::SetForeground { window } => Frame::Reply {
             to: id,
             payload: ReplyPayload::Foreground(desktop::set_foreground(window)),
@@ -110,7 +98,6 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
         | Request::EndLaunch { .. }
         | Request::EndLaunchedProcess { .. }
         | Request::ChildProcesses { .. }
-        | Request::FocusedElement
         | Request::FocusByAutomationId { .. }
         | Request::ControlledItems { .. }
         | Request::NameByAutomationId { .. }
@@ -207,7 +194,6 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
         | Request::WaitForUiaAnswer { .. }
         | Request::WaitForWindow { .. }
         | Request::MinimizeAll { .. }
-        | Request::FocusedElement
         | Request::FocusByAutomationId { .. }
         | Request::ControlledItems { .. }
         | Request::NameByAutomationId { .. }
@@ -234,7 +220,6 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
         | Request::WaitForEvent { .. }
         | Request::ForegroundInfo
         | Request::WaitChains { .. }
-        | Request::CloseWindows { .. }
         | Request::CloseProcessWindows { .. }
         | Request::ProcessDiagnostics { .. }
         | Request::RunnerLoad { .. }

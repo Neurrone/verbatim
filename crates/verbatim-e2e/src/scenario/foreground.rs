@@ -201,7 +201,6 @@ impl ScenarioRun {
         self.wait_for(
             WindowCondition::Foreground {
                 title_contains: marker.clone(),
-                unsaved: None,
             },
             WINDOW_TIMEOUT,
             &format!("{marker} to be in front"),
@@ -220,7 +219,6 @@ impl ScenarioRun {
         let (met, desktop) = self.agent.wait_for_window(
             WindowCondition::Foreground {
                 title_contains: title.to_owned(),
-                unsaved: None,
             },
             WINDOW_TIMEOUT,
         )?;
@@ -291,7 +289,6 @@ impl ScenarioRun {
         let (met, desktop) = self.agent.wait_for_window(
             WindowCondition::Foreground {
                 title_contains: title_contains.to_owned(),
-                unsaved: None,
             },
             timeout,
         )?;
@@ -396,7 +393,6 @@ pub(super) fn bring_launched_forward(
     let (met, desktop) = agent.wait_for_window(
         WindowCondition::Foreground {
             title_contains: marker.to_owned(),
-            unsaved: None,
         },
         WINDOW_TIMEOUT,
     )?;

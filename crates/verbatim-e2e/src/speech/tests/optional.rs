@@ -4,10 +4,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use verbatim_model::UtteranceEnding;
 
-use super::{HANG, collector, ended, fails, queued, scripted};
+use super::{collector, ended, fails, queued};
 use crate::speech::SpeechCollector;
 use crate::speech::expected::{Expected, heard, optional, optional_up_to};
-use crate::timeline::Timeline;
 
 #[test]
 fn an_optional_utterance_not_said_passes_and_is_reported_absent() {
@@ -63,84 +62,6 @@ fn an_optional_repeat_cut_off_by_the_utterance_it_repeats_passes_and_is_reported
     assert_eq!(
         speech.optional_outcomes()[0].to_string(),
         "\"title terminal\": cut off"
-    );
-}
-
-/// A step whose speech may begin with a second suggestions-closed
-/// sound, which may arrive before its keys are sent.
-fn tab_after_escape() -> [Expected; 2] {
-    [
-        optional("sound: suggestions-closed"),
-        heard("account button"),
-    ]
-}
-
-#[test]
-fn a_leading_optional_utterance_arrived_before_the_keys_is_matched_by_the_step() {
-    let (mut speech, mut script) = scripted(Timeline::new(), HANG);
-    script.feed(vec![
-        queued(1, "sound: suggestions-closed"),
-        ended(1, UtteranceEnding::Completed),
-    ]);
-    speech.require_asserted_before("before the keys [\"tab\"]", &tab_after_escape());
-    script.feed(vec![
-        queued(2, "account button"),
-        ended(2, UtteranceEnding::Completed),
-    ]);
-    speech.expect_sequence(&tab_after_escape());
-    speech.expect_nothing_more(None);
-    assert_eq!(
-        speech.optional_outcomes()[0].to_string(),
-        "\"sound: suggestions-closed\": in full"
-    );
-}
-
-#[test]
-fn other_speech_arrived_before_the_keys_fails_the_check_despite_a_leading_optional() {
-    let mut speech = collector(vec![
-        queued(1, "sound: suggestions-closed"),
-        queued(2, "Search box"),
-    ]);
-    let message = fails(move || {
-        speech.require_asserted_before("before the keys [\"tab\"]", &tab_after_escape());
-    });
-    assert_eq!(
-        message,
-        "harness error: utterances no assertion matched were waiting before the keys [\"tab\"]: [\"sound: suggestions-closed\", \"Search box\"]"
-    );
-}
-
-#[test]
-fn a_leading_optional_utterance_arrived_after_the_keys_is_matched_in_sequence() {
-    let (mut speech, mut script) = scripted(Timeline::new(), HANG);
-    speech.require_asserted_before("before the keys [\"tab\"]", &tab_after_escape());
-    script.feed(vec![
-        queued(1, "sound: suggestions-closed"),
-        queued(2, "account button"),
-        ended(1, UtteranceEnding::Completed),
-        ended(2, UtteranceEnding::Completed),
-    ]);
-    speech.expect_sequence(&tab_after_escape());
-    speech.expect_nothing_more(None);
-    assert_eq!(
-        speech.optional_outcomes()[0].to_string(),
-        "\"sound: suggestions-closed\": in full"
-    );
-}
-
-#[test]
-fn a_leading_optional_utterance_never_said_passes_the_check_and_the_step() {
-    let (mut speech, mut script) = scripted(Timeline::new(), HANG);
-    speech.require_asserted_before("before the keys [\"tab\"]", &tab_after_escape());
-    script.feed(vec![
-        queued(1, "account button"),
-        ended(1, UtteranceEnding::Completed),
-    ]);
-    speech.expect_sequence(&tab_after_escape());
-    speech.expect_nothing_more(None);
-    assert_eq!(
-        speech.optional_outcomes()[0].to_string(),
-        "\"sound: suggestions-closed\": absent"
     );
 }
 

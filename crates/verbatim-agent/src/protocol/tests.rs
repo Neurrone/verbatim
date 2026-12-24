@@ -100,7 +100,6 @@ fn launch_process_without_stderr_to_deserializes_as_none() {
         | Request::WaitForUiaAnswer { .. }
         | Request::WaitForWindow { .. }
         | Request::MinimizeAll { .. }
-        | Request::FocusedElement
         | Request::FocusByAutomationId { .. }
         | Request::ControlledItems { .. }
         | Request::NameByAutomationId { .. }
@@ -127,7 +126,6 @@ fn launch_process_without_stderr_to_deserializes_as_none() {
         | Request::WaitForEvent { .. }
         | Request::ForegroundInfo
         | Request::WaitChains { .. }
-        | Request::CloseWindows { .. }
         | Request::CloseProcessWindows { .. }
         | Request::ProcessDiagnostics { .. }
         | Request::RunnerLoad { .. }
@@ -491,7 +489,6 @@ fn a_window_wait_round_trips() {
         request: Request::WaitForWindow {
             condition: WindowCondition::Foreground {
                 title_contains: "verbatim-e2e-notes".to_owned(),
-                unsaved: Some(false),
             },
             timeout_us: 15_000_000,
         },

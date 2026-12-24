@@ -31,13 +31,13 @@ pub use reply::{
 };
 pub use request::{Request, RequestEnvelope};
 pub use window::{
-    FocusedElement, ForegroundInfo, ForegroundOutcome, ListPosition, MinimizeOutcome, SwitcherItem,
+    ForegroundInfo, ForegroundOutcome, MinimizeOutcome, SwitcherItem,
     TaskbarCommand, UiaRootAnswer, WindowCondition, WindowInfo,
 };
 
 /// The protocol version this vocabulary defines. Version 2 added
 /// [`Request::ListFiles`](request::Request::ListFiles); version 3 added [`Request::ForegroundInfo`](request::Request::ForegroundInfo),
-/// [`Request::CloseWindows`](request::Request::CloseWindows), [`Request::WriteFile`](request::Request::WriteFile), and
+/// `Request::CloseWindows`, [`Request::WriteFile`](request::Request::WriteFile), and
 /// `BringToForeground`'s title filter; version 4 added
 /// [`Request::ReadFileChunk`](request::Request::ReadFileChunk); version 5 added [`Request::SendKeys`](request::Request::SendKeys);
 /// version 6 added [`Request::TypeText`](request::Request::TypeText); version 7 added
@@ -98,7 +98,7 @@ pub use window::{
 /// answers [`Request::SetForeground`](request::Request::SetForeground) with a [`ForegroundOutcome`], so a
 /// window not brought forward is reported with the step that failed;
 /// version 32 names the cause of every setup failure: the focused item's
-/// [`ListPosition`], [`Request::MinimizeAll`](request::Request::MinimizeAll)'s [`TaskbarCommand`] and
+/// `ListPosition`, [`Request::MinimizeAll`](request::Request::MinimizeAll)'s [`TaskbarCommand`] and
 /// [`MinimizeOutcome`], the windows left open in
 /// [`ReplyPayload::WindowsClosed`], and a wait for the ended processes in
 /// [`Request::EndLaunched`](request::Request::EndLaunched); version 33 has [`Request::SwitcherItems`](request::Request::SwitcherItems)
@@ -141,10 +141,12 @@ pub use window::{
 /// [`Request::ReadCounter`](request::Request::ReadCounter) and [`Request::AppendFile`](request::Request::AppendFile), with
 /// which the harness marks its steps in a recording; version 51 added
 /// [`Request::SuspendProcess`](request::Request::SuspendProcess), so a scenario holds a reader
-/// that hears nothing before it crashes it. A test run
+/// that hears nothing before it crashes it; version 52 removed
+/// `Request::FocusedElement`, `Request::CloseWindows` and the `unsaved`
+/// condition of [`WindowCondition::Foreground`], which no client sent. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 51;
+pub const AGENT_PROTOCOL_VERSION: u32 = 52;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`](request::Request::MinimizeAll)).

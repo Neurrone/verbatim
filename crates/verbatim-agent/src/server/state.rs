@@ -8,19 +8,11 @@ use crate::protocol::{Frame, ReplyPayload, Request};
 use crate::{clock, evidence, focus, keys, session};
 
 /// Answers the requests that read state a test fixes its expectations
-/// from, independently of the screen reader under test: the focused
-/// element, an element focused by its identifier, what the focused element
-/// controls, an element's name, a lock key's state, and whether NVDA
-/// runs.
+/// from, independently of the screen reader under test: an element focused
+/// by its identifier, what the focused element controls, an element's name,
+/// a lock key's state, and whether NVDA runs.
 pub(super) fn state_request(id: u64, request: Request) -> Frame {
     match request {
-        Request::FocusedElement => match focus::focused_element() {
-            Ok(element) => Frame::Reply {
-                to: id,
-                payload: ReplyPayload::Focused(element),
-            },
-            Err(error) => error_frame(id, &error),
-        },
         Request::FocusByAutomationId { automation_id } => {
             match focus::focus_by_automation_id(&automation_id) {
                 Ok(count) => Frame::Reply {
@@ -145,7 +137,6 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
         | Request::WaitForEvent { .. }
         | Request::ForegroundInfo
         | Request::WaitChains { .. }
-        | Request::CloseWindows { .. }
         | Request::CloseProcessWindows { .. }
         | Request::ProcessDiagnostics { .. }
         | Request::RunnerLoad { .. }

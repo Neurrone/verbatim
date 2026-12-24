@@ -138,7 +138,6 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
             }
         }
         request @ (Request::ForegroundInfo
-        | Request::CloseWindows { .. }
         | Request::SetForeground { .. }
         | Request::WaitForUiaAnswer { .. }
         | Request::WaitForWindow { .. }
@@ -154,8 +153,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         | Request::CloseAbandonedWindows { .. }) => {
             scenario_windows_request(connection.id, id, request)
         }
-        request @ (Request::FocusedElement
-        | Request::FocusByAutomationId { .. }
+        request @ (Request::FocusByAutomationId { .. }
         | Request::ControlledItems { .. }
         | Request::NameByAutomationId { .. }
         | Request::KeyToggled { .. }
@@ -455,7 +453,6 @@ fn process_request(id: u64, request: Request) -> Frame {
         | Request::WaitForUiaAnswer { .. }
         | Request::WaitForWindow { .. }
         | Request::MinimizeAll { .. }
-        | Request::FocusedElement
         | Request::FocusByAutomationId { .. }
         | Request::ControlledItems { .. }
         | Request::NameByAutomationId { .. }
@@ -475,7 +472,6 @@ fn process_request(id: u64, request: Request) -> Frame {
         | Request::TakeForeignTerminalWindows
         | Request::ForegroundInfo
         | Request::WaitChains { .. }
-        | Request::CloseWindows { .. }
         | Request::CloseProcessWindows { .. }
         | Request::ProcessDiagnostics { .. }
         | Request::RunnerLoad { .. }

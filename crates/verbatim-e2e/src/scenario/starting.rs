@@ -31,7 +31,7 @@ use super::settings::{run_settings, stage_theme, write_remote_settings, write_se
 use super::trace_dumps::{DUMPED_RING_BYTES, dumps_folder_entries};
 use super::verbatim_run::end_with_its_recording;
 use super::{
-    CLOSE_TIMEOUT, DOCUMENT_MARKER, HARNESS_FILE_EXTENSIONS, LOG_ENV, MINIMIZE_TIMEOUT,
+    CLOSE_TIMEOUT, DOCUMENT_MARKER, HARNESS_FILE_EXTENSION, LOG_ENV, MINIMIZE_TIMEOUT,
     READY_TIMEOUT, RECORDED_READY_TIMEOUT, REMOTE_ENV, Reader, STDERR_FILE_NAME, ScenarioRun,
     VerbatimRun, VerbatimState, harness_marker, is_audible, is_remote,
 };
@@ -543,7 +543,7 @@ pub(super) fn ready_event_name() -> String {
 /// handle; every window titled with a name the harness makes
 /// ([`is_harness_window`]) is closed (a Notepad harness tab as a tab); and the harness files and folders left
 /// in `directory` are deleted, but not Notepad's documents
-/// ([`HARNESS_FILE_EXTENSIONS`]).
+/// ([`HARNESS_FILE_EXTENSION`]).
 ///
 /// # Errors
 ///
@@ -595,11 +595,9 @@ fn sweep_leftovers(agent: &mut AgentClient, directory: &str) -> io::Result<()> {
     }
     for name in agent.list_files(directory)?.iter().filter(|name| {
         name.starts_with(DOCUMENT_MARKER)
-            && Path::new(name).extension().is_some_and(|extension| {
-                HARNESS_FILE_EXTENSIONS
-                    .iter()
-                    .any(|harness| extension.eq_ignore_ascii_case(harness))
-            })
+            && Path::new(name)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case(HARNESS_FILE_EXTENSION))
     }) {
         agent.delete_file(&format!(r"{directory}\{name}"))?;
     }

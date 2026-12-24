@@ -164,9 +164,9 @@ fn switcher_items_through_uia(timeout: Duration) -> io::Result<Vec<SwitcherItem>
         UIA_IsGridItemPatternAvailablePropertyId, UIA_PositionInSetPropertyId,
     };
 
-    // SAFETY: as in `focused_element`.
+    // SAFETY: as in `find_in_foreground`.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    // SAFETY: as in `focused_element`.
+    // SAFETY: as in `find_in_foreground`.
     let automation: IUIAutomation =
         unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }
             .map_err(io::Error::other)?;

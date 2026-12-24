@@ -23,7 +23,7 @@
 //! judges by
 //! (`desktop::shown_top_level_windows`), so a window that is cloaked when
 //! it closes, as the Settings app keeps its closed window, has gone, as it
-//! has for [`desktop::close_windows`]. A window is identified by its
+//! has for [`desktop::close_window`]. A window is identified by its
 //! handle with its process and class ([`WindowIdentity`]), never by its
 //! title.
 //!

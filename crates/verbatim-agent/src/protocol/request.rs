@@ -234,11 +234,6 @@ pub enum Request {
         /// How long to wait, in microseconds.
         timeout_us: u64,
     },
-    /// Reports the focused object as MSAA sees it, read independently of
-    /// any screen reader: state a test fixes its expectation from, such as
-    /// the desktop's focused item. Answered by
-    /// [`ReplyPayload::Focused`](super::reply::ReplyPayload::Focused).
-    FocusedElement,
     /// Focuses the first element of the foreground window whose UI
     /// Automation identifier is `automation_id`, with UI Automation's
     /// `SetFocus`, injecting no input, as a script would, and reports how
@@ -487,16 +482,6 @@ pub enum Request {
         /// OS process ids.
         pids: Vec<u32>,
     },
-    /// Sends a close request to every visible top-level window whose title
-    /// contains `title_contains`, cloaked ones aside, and waits up to
-    /// `timeout_us` for them to go. Answered by
-    /// [`ReplyPayload::WindowsClosed`](super::reply::ReplyPayload::WindowsClosed).
-    CloseWindows {
-        /// Text the windows' titles contain.
-        title_contains: String,
-        /// How long to wait for them to close, in microseconds.
-        timeout_us: u64,
-    },
     /// Sends a close request to every shown top-level window (visible,
     /// titled, and not cloaked, owned ones included) of process `pid`, and
     /// waits up to `timeout_us` for them to go, whatever their titles.
@@ -568,7 +553,7 @@ pub enum Request {
     /// At a scenario's cleanup, after its own closing steps: waits up to
     /// `timeout_us`, on window events, for every shown top-level window
     /// (visible, titled, and not cloaked, owned ones included, as for
-    /// [`Request::CloseWindows`]) that is not in this connection's baseline
+    /// [`Request::CloseProcessWindows`]) that is not in this connection's baseline
     /// to be gone, and reports those still shown, closing none. The
     /// baseline is forgotten when none is left; when some are, it is kept,
     /// so that once this connection ends they are the windows an abandoned

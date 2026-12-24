@@ -144,14 +144,11 @@ pub struct WindowInfo {
 /// marker of its run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WindowCondition {
-    /// The foreground window is titled with `title_contains`, is not
-    /// cloaked, and, when `unsaved` is set, marks unsaved changes (a title
-    /// starting with `*`) or not, as it says.
+    /// The foreground window is titled with `title_contains` and is
+    /// not cloaked.
     Foreground {
         /// Text the title contains.
         title_contains: String,
-        /// Whether the title must mark unsaved changes, or must not.
-        unsaved: Option<bool>,
     },
     /// A visible top-level window, minimized or not but not cloaked (kept
     /// by the window manager but not shown, as the Settings app keeps its
@@ -199,83 +196,6 @@ pub struct SwitcherItem {
     pub position: u32,
     /// How many items the list has.
     pub set_size: u32,
-}
-
-/// The focused object as MSAA reports it, for
-/// [`Request::FocusedElement`](super::request::Request::FocusedElement).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FocusedElement {
-    /// Its name.
-    pub name: String,
-    /// Its position in its list and how many items there are, when it is
-    /// the focused item of a Win32 list view, or why there is none.
-    pub position: ListPosition,
-    /// Whether it is selected, when it can be.
-    pub selected: Option<bool>,
-}
-
-/// The focused object's position in its Win32 list view, as
-/// [`FocusedElement`] reports it, or why it has none, so a failure names
-/// its cause.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ListPosition {
-    /// The focused item's position, counting from one, and how many items
-    /// the list has.
-    At {
-        /// The position, from one.
-        position: i32,
-        /// How many items the list has.
-        count: i32,
-    },
-    /// The window the focused object is in is not a list view.
-    NotListView {
-        /// Its class name.
-        class: String,
-        /// Whether the focus was followed through as many windows as the
-        /// agent follows, so the window read is the last it reached.
-        hop_limit: bool,
-    },
-    /// The list view has no focused item (`LVM_GETNEXTITEM` answered -1).
-    NoFocusedItem,
-    /// The list view did not answer a message within `limit_us`, or its
-    /// thread was not responding.
-    NotAnswering {
-        /// The message, such as `LVM_GETNEXTITEM`.
-        message: String,
-        /// How long the answer was waited for, in microseconds.
-        limit_us: u64,
-        /// The error `SendMessageTimeoutW` gave.
-        error: String,
-    },
-}
-
-impl ListPosition {
-    /// What happened, as a failure message says it.
-    #[must_use]
-    pub fn describe(&self) -> String {
-        match self {
-            Self::At { position, count } => format!("item {position} of {count}"),
-            Self::NotListView { class, hop_limit } => {
-                let limit = if *hop_limit {
-                    ", the last window the agent follows the focus into,"
-                } else {
-                    ""
-                };
-                format!(
-                    "the focused object is in a window of class {class:?}{limit} not a list view"
-                )
-            }
-            Self::NoFocusedItem => "the list view has no focused item".to_owned(),
-            Self::NotAnswering {
-                message,
-                limit_us,
-                error,
-            } => format!(
-                "the list view did not answer {message} within {limit} ms: {error}",
-                limit = Tenths(*limit_us)
-            ),
-        }
-    }
 }
 
 /// What became of the taskbar's Minimize All command, as

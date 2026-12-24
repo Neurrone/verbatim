@@ -258,7 +258,6 @@ fn await_front(agent: &mut AgentClient, image: &str, title: &str) -> io::Result<
     let (_, desktop) = agent.wait_for_window(
         WindowCondition::Foreground {
             title_contains: title.to_owned(),
-            unsaved: None,
         },
         verbatim_e2e::scenario::WINDOW_TIMEOUT,
     )?;
