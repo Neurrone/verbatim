@@ -17,11 +17,11 @@ What earlier steps finished, with commit hashes, and what this subagent does. Ev
 - Make independent read-only calls together in one turn, because every turn re-reads the whole context.
 - Start a command that may take over a minute with `run_in_background` and end the turn; its notification wakes you. Never `sleep` to wait for a build, a test, a log, CI or another agent: for CI run `gh run watch <id> --exit-status` in the background. A session's 235 sleep polls each re-read a full context while the command they waited on would have woken them (2026-12-19).
 - Write a long script to a file rather than into a command, which the shell refuses past its length limit.
-- Run a quick Clippy of the crates touched before `cargo xtask check`.
+- Split a command that would take over four minutes into parts that each take less, run together where the machine allows: an agent's context is cached for five minutes, and writing it again after longer waits was 15% of a session's token cost (2026-12-24). A limit on a command ends its whole process tree, not only its shell.
 
 ## What to read
 
-The exact documents and named sections: a parity entry by its name, a heading, a numbered section. Never "read the roadmap", because an open-ended list fills the context. Parity entries and NVDA or design sections are read with `python -I tools/entry.py <file> "<name>"`. The brief quotes the part of a long design the step builds instead of pointing at the whole document, and names the source files to read first, so the agent reads them as parallel calls in its first turn.
+The exact documents and named sections: a parity entry by its name, a heading, a numbered section. Never "read the roadmap", because an open-ended list fills the context. Parity entries and NVDA or design sections are read with `python -I tools/entry.py <file> "<name>"`. The brief holds the part of a design its step builds, a page or two, and never points at the whole document; and it names the functions to read first, with their files and lines, so the agent reads them as parallel calls in its first turn. What the brief names is under 100,000 tokens together (`wc -c` over the ranges, at four characters a token), and the agent reads a file whole only when its step changes most of it: in one session the median agent held 217,000 tokens by its tenth request, 37 of 41 opened one design of 13,000 words, and three quarters of all the context paid for was above 200,000 (2026-12-24).
 
 A build step reaches at most about four crates or 40 files; a wider change is split into steps. A builder whose context nears 220,000 tokens commits what builds, writes what remains in its report, and stops, because the ten largest contexts of a session read 38 to 98 files across 5 to 12 crates and a quarter of all context cost came above 150,000 (2026-12-19).
 
@@ -44,7 +44,7 @@ Every standing ruling of Dickson's the work can reach, quoted. At least:
 
 ## Build and test policy
 
-Where it builds; which end-to-end scenarios it runs, if any, and whether it holds the desktop, under [the landing guide](main-session.md)'s "The desktop"; and which of these it runs when the change is complete: `cargo xtask check` and `cargo xtask selfcheck` for every build, `cargo xtask ownership --update-baseline`, with a `# reason` line for a new handle, when it adds or removes shared state. The builder answers the checklist `cargo xtask selfcheck` prints at its end (`CHECKLIST` in `xtask/src/selfcheck.rs`) in its report's evidence. It runs `cargo xtask ci` and pushes only when the brief says so.
+Where it builds; which end-to-end scenarios it runs, if any, and whether it holds the desktop, under [the landing guide](main-session.md)'s "The desktop"; and which of these it runs when the change is complete. Every build: Clippy and the tests of the crates it touched, the tests elsewhere that its change can reach, named in the brief, the scenario replay where it touches what is recorded or replayed, and `cargo xtask selfcheck`. The whole check is not the builder's: the landing's one `cargo xtask ci` runs all of it (Dickson, 2026-12-24). And `cargo xtask ownership --update-baseline`, with a `# reason` line for a new handle, when it adds or removes shared state. The builder answers the checklist `cargo xtask selfcheck` prints at its end (`CHECKLIST` in `xtask/src/selfcheck.rs`) in its report's evidence. It runs `cargo xtask ci` and pushes only when the brief says so.
 
 ## Commits and cleanup
 

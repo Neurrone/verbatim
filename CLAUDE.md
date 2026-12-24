@@ -6,7 +6,7 @@ Verbatim: a screen reader for Windows 11 (x64 and ARM64), written in Rust, porti
 
 Work is sequential, one item at a time. Match the process to the risk:
 
-- **A straight port of NVDA behaviour, or a small change:** a brief paragraph, the build, `cargo xtask check`, `cargo xtask selfcheck`, the replays it touches, and one code review. No design document.
+- **A straight port of NVDA behaviour, or a small change:** a brief paragraph, the build, the tests it can reach, `cargo xtask selfcheck`, the replays it touches, one code review, and `cargo xtask ci` at the landing. No design document.
 - **A new lifecycle** (something that waits, is held across steps, runs on a new thread, or moves a fact to another owner or process) **or complex work beyond NVDA:** a short design of that part only, with `REVIEW.md`'s tables ("Reviewing a design" says what it holds), reviewed once by a separate agent before the build.
 
 For every change:
@@ -83,7 +83,7 @@ Every crate has one tier in `xtask/src/tiers.rs` (vocabulary, logic, Windows-spe
 
 ## Commands
 
-- `cargo xtask check`: the fast local check over what a branch reaches; run before handing back.
+- `cargo xtask check`: the fast local check over what a branch reaches. A builder that hands back to a review runs only the tests its change can reach; the landing's one `cargo xtask ci` runs everything.
 - `cargo xtask ci`: exactly what GitHub Actions runs; run before landing. After a third-party dependency change, run `cargo hakari generate` and `cargo hakari manage-deps`.
 - Builds and tests use the host's architecture; ARM64 is tested on GitHub's `ci-arm64` job. The one exception is a check-only `cargo check` or `cargo clippy` with `--target x86_64-unknown-linux-gnu`.
 - One whole build, `ci` or end-to-end run at a time.
