@@ -23,5 +23,8 @@ fn value() {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn missing() {
     let app = MockApp::start_details(Api::Uia);
-    assert_eq!(property(&app, Child::Bare, PropertyId::AutomationId), None);
+    assert_eq!(
+        property(&app, Child::Bare, PropertyId::AutomationId),
+        text("")
+    );
 }

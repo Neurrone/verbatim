@@ -25,6 +25,6 @@ fn missing() {
     let app = MockApp::start_details(Api::Uia);
     assert_eq!(
         property(&app, Child::Bare, PropertyId::KeyboardShortcut),
-        None
+        text("")
     );
 }

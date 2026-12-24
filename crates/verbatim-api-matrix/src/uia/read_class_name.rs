@@ -18,10 +18,10 @@ fn value() {
     );
 }
 
-/// An element that names no class.
+/// An element that names no class, whose class is empty.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn missing() {
     let app = MockApp::start_details(Api::Uia);
-    assert_eq!(property(&app, Child::Bare, PropertyId::ClassName), None);
+    assert_eq!(property(&app, Child::Bare, PropertyId::ClassName), text(""));
 }
