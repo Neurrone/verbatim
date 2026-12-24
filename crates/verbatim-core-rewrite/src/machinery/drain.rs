@@ -16,7 +16,7 @@ use verbatim_protocol::peer::{NotRead, ProcessKey, Time, Unanswered, WinEvent};
 use super::acceptance::{Acceptance, Background, Requested, WhyNot, accept_read};
 use super::cx::Cx;
 use super::desktop;
-use super::event::{Event, EventObject};
+use super::event::{Event, EventMsaa, EventObject};
 use super::events as lists;
 use super::failure::{GaveUp, WorkFailed};
 use super::focus::{self, Candidate, Tests};
@@ -436,12 +436,7 @@ fn hung(
     if !reported.insert(window) {
         return;
     }
-    let ids = MsaaIds {
-        window,
-        object: objid::WINDOW,
-        child: 0,
-    };
-    let event = Event::of_hung(seen.facts.clone(), seen.program, EventObject::Msaa(ids));
+    let event = Event::hung(seen.facts.clone(), seen.program);
     cx.queued_event(Drained::Event {
         job: lists::Job::new(event.map(On::Element)).into(),
         teller,
@@ -663,7 +658,8 @@ async fn other(
         )
     } else {
         let kind = event.kind();
-        let event = Event::of_win(event, window, EventObject::Msaa(ids));
+        let object = EventMsaa::of(&window.0, window.1, ids.object, ids.child);
+        let event = Event::of_win(event, window, EventObject::Msaa(object));
         (lists::Job::new(event.map(On::Element)).into(), kind)
     };
     cx.queued_event(Drained::Event {

@@ -2,15 +2,16 @@
 //! entry, so that its element is a value only the reads of `Cx` take
 //! (ADR 0007, "The rewrite", "How Core asks the readers").
 
-use verbatim_model::objects::MsaaIds;
+use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
-    Cached, CoreRef, EventKind, HungTell, Identity, NoAnswer, OutpostTell, ProcessKey,
+    Cached, CoreRef, EventKind, HungTell, Identity, NoAnswer, NodeWindow, OutpostTell, ProcessKey,
     TerminalTell, Token, Told, UiaEvent, UiaFocusTell, UiaTell, WinEvent,
 };
 
 use super::named::Named;
+use super::thing::served;
 
 /// What an event says, by its source and kind, with what its kind brings.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -71,7 +72,49 @@ pub enum EventObject {
     /// [`EventElement`]).
     Followed(Option<Identity>),
     /// An MSAA object.
-    Msaa(MsaaIds),
+    Msaa(EventMsaa),
+}
+
+/// The MSAA object an event names. No reader keeps it, so each read of it asks
+/// its program's reader for the object its ids name, as NVDA makes an event's
+/// object from them (`winEventToNVDAEvent`,
+/// `IAccessibleHandler/__init__.py` 583 to 594).
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct EventMsaa {
+    ids: MsaaIds,
+    window: NodeWindow,
+    program: ProcessKey,
+}
+
+impl EventMsaa {
+    /// The object `object`, or its child `child`, of the window whose facts are
+    /// `window`, of the program `program`.
+    pub(crate) fn of(window: &WindowFacts, program: ProcessKey, object: i32, child: i32) -> Self {
+        Self {
+            ids: MsaaIds {
+                window: window.window.handle,
+                object,
+                child,
+            },
+            window: served(window, program),
+            program,
+        }
+    }
+
+    /// The ids its event named it by.
+    pub(crate) const fn ids(&self) -> MsaaIds {
+        self.ids
+    }
+
+    /// Its window, by which a question about it is judged.
+    pub(super) const fn window(&self) -> &NodeWindow {
+        &self.window
+    }
+
+    /// The program it is asked of.
+    pub(super) const fn program(&self) -> ProcessKey {
+        self.program
+    }
 }
 
 /// An event's element, which the reader that told the event keeps. Only
@@ -236,6 +279,13 @@ impl<O> Event<O> {
 }
 
 impl Event {
+    /// That `window`, served by `program`, was found hung, about the window's
+    /// own object.
+    pub(crate) fn hung(window: Box<WindowFacts>, program: ProcessKey) -> Self {
+        let object = EventMsaa::of(&window, program, objid::WINDOW, 0);
+        Self::of_hung(window, program, EventObject::Msaa(object))
+    }
+
     /// The listener's UI Automation event `tell`, about its element.
     pub(crate) fn listened(tell: UiaTell) -> Self {
         let UiaTell {

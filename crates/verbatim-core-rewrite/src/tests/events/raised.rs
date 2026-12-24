@@ -305,7 +305,7 @@ fn a_waiting_event_is_found_by_its_name_and_its_object_until_it_runs() {
         };
         On::Element(crate::EventObject::Followed(identity(&focus)))
     };
-    let elsewhere = On::Element(crate::EventObject::Msaa(client(3)));
+    let elsewhere = On::Element(crate::tests::msaa::named(client(3)));
     let nothing_tells = On::Element(crate::EventObject::Followed(None));
     let raised = entry(&mut rig, 0);
     let found = rig.doing(move |cx| {
@@ -499,7 +499,7 @@ fn a_waiting_caret_event_is_found_by_every_handle_of_its_focus() {
     assert_eq!(did, lines);
     let asks = Job::new("probe", move |mut cx: Cx| async move {
         cx.drain(crate::Drain::Only).await;
-        let ids = |child| On::Element(crate::EventObject::Msaa(client(child)));
+        let ids = |child| On::Element(crate::tests::msaa::named(client(child)));
         let waits = [older, ids(0), ids(3)].map(|on| cx.event_waits::<Caret>(Some(&on)));
         cx.say(format!("{waits:?}"));
         Ok(())

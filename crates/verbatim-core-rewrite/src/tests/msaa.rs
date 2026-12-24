@@ -101,6 +101,15 @@ pub(super) const fn client(child: i32) -> MsaaIds {
     }
 }
 
+/// The object `ids` names in [`WINDOW`], as an event names it.
+pub(super) fn named(ids: MsaaIds) -> crate::EventObject {
+    let window = fixtures::window_of_class(WINDOW, "Edit");
+    let program = ProcessKey::Run(fixtures::RUN);
+    crate::EventObject::Msaa(crate::EventMsaa::of(
+        &window, program, ids.object, ids.child,
+    ))
+}
+
 /// The listener tells of the application's process, whose record Core
 /// already holds, so it keeps its verdicts, and nothing more is done.
 #[track_caller]

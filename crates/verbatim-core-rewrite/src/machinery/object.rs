@@ -12,9 +12,10 @@
 
 mod dialogs;
 
+use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::{
-    Identity, NodeApi, NodeRef, NodeWindow, ProcessRun, Subject, Unanswered,
+    Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, ProcessRun, Subject, Unanswered,
 };
 
 use super::as_of::AsOf;
@@ -179,9 +180,13 @@ pub(crate) async fn uncorrected(
             let found = cx.read_event::<ControlRead>(element).await?;
             return Ok(Some((Object::of(found, own), None)));
         }
-        // Neither reader keeps such an object, so nothing can read it.
-        // TODO(port): MSAA objects, read through their program's reader.
-        On::Element(EventObject::Followed(_) | EventObject::Msaa(_)) => {
+        On::Element(EventObject::Msaa(object)) => {
+            let named = Subject::<MsaaNodeRef>::event(object.ids(), Redirect::No);
+            let read = Read::<ControlRead>::of(named).with_node();
+            cx.ask(object, read).await?
+        }
+        // The reader keeps nothing of such an element, so nothing can read it.
+        On::Element(EventObject::Followed(_)) => {
             return Err(Unanswered::NotThere.into());
         }
     };

@@ -804,7 +804,7 @@ pub use machinery::drain::{Drain, MayFlush};
 pub use machinery::dump::{
     DumpAnswer, DumpEnd, DumpFailed, Dumped, DumpedNode, DumpedProperties, Location,
 };
-pub use machinery::event::{Event, EventElement, EventObject};
+pub use machinery::event::{Event, EventElement, EventMsaa, EventObject};
 pub use machinery::events::{
     Because, Cause, Ended, HandedKind, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome,
     Refocused, RuleId, Ruling, Start, Verdict,

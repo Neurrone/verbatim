@@ -2,11 +2,11 @@
 //! window (ADR 0007, "The rewrite", "Where state lives").
 
 use verbatim_protocol::peer::NoAnswer;
-use verbatim_protocol::peer::window::TellWindow;
+use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{CoreRef, NodeRef, Object, PeerGeneration, Token};
 use verbatim_protocol::peer::{NodeWindow, ProcessKey, ProgramOf, ServedBy};
 
-use super::event::{Event, EventElement, EventObject};
+use super::event::{Event, EventElement, EventMsaa, EventObject};
 
 /// An event's object as a question about it sees it: the element the reader
 /// that told the event keeps, if it names one.
@@ -63,6 +63,16 @@ impl From<&NodeWindow> for Thing {
 impl From<&NodeRef> for Thing {
     fn from(node: &NodeRef) -> Self {
         Self::kept(node.object())
+    }
+}
+
+/// An event's MSAA object, asked of the event's program.
+impl From<&EventMsaa> for Thing {
+    fn from(object: &EventMsaa) -> Self {
+        Self {
+            reader: Reader::Program(object.program()),
+            window: Some(object.window().clone()),
+        }
     }
 }
 
@@ -141,24 +151,29 @@ pub(crate) const DESKTOP_CLASS: &str = "#32769";
 /// process that serves its object.
 pub(super) fn window_of(window: &TellWindow, program: ProcessKey) -> Option<NodeWindow> {
     match window {
-        Ok(Some(facts)) => Some(NodeWindow {
-            handle: facts.window.handle,
-            top_level: facts.root.handle,
-            root_owner: facts.root_owner.handle,
-            // The desktop window is always NVDA's plain `Window`
-            // (`NVDAObjects/window/__init__.py` 409 to 413), as a reader's
-            // place of it gives.
-            process: if facts.window.class.is(DESKTOP_CLASS) {
-                ServedBy::Plain
-            } else {
-                ServedBy::Process(program)
-            },
-            // A tell's window facts name no program; this window only
-            // routes a request, by its serving process.
-            program: ProgramOf::NotRead,
-            thread: facts.window.thread,
-        }),
+        Ok(Some(facts)) => Some(served(facts, program)),
         Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => None,
+    }
+}
+
+/// The window whose facts are `facts`, served by the event's process.
+pub(super) fn served(facts: &WindowFacts, program: ProcessKey) -> NodeWindow {
+    NodeWindow {
+        handle: facts.window.handle,
+        top_level: facts.root.handle,
+        root_owner: facts.root_owner.handle,
+        // The desktop window is always NVDA's plain `Window`
+        // (`NVDAObjects/window/__init__.py` 409 to 413), as a reader's
+        // place of it gives.
+        process: if facts.window.class.is(DESKTOP_CLASS) {
+            ServedBy::Plain
+        } else {
+            ServedBy::Process(program)
+        },
+        // A tell's window facts name no program; this window only
+        // routes a request, by its serving process.
+        program: ProgramOf::NotRead,
+        thread: facts.window.thread,
     }
 }
 

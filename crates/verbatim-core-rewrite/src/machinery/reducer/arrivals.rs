@@ -1,6 +1,5 @@
 //! What the readers tell: each event judged, and queued or refused.
 
-use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::synth::{RunningSynth, SynthId};
 use verbatim_model::{Phrase, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause, Check};
@@ -20,7 +19,7 @@ use crate::features::Job;
 use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
 use crate::machinery::acceptance::{Background, Requested};
 use crate::machinery::applications;
-use crate::machinery::event::{Event, EventObject};
+use crate::machinery::event::Event;
 use crate::machinery::events::{self as lists};
 use crate::machinery::focus;
 use crate::machinery::keys::HeldKey;
@@ -342,12 +341,7 @@ impl Shared {
                 let check = Check::Unchecked;
                 let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });
                 let kind = Kind::of_event(teller, EventKind::HungWindow, tell.merge_key());
-                let ids = MsaaIds {
-                    window: tell.window.window.handle,
-                    object: objid::WINDOW,
-                    child: 0,
-                };
-                let event = Event::of_hung(tell.window, tell.process, EventObject::Msaa(ids));
+                let event = Event::hung(tell.window, tell.process);
                 let job = lists::Job::new(event.map(On::Element)).into();
                 self.arrive(kind, job, (None, None), cause);
             }

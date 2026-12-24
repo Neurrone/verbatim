@@ -430,20 +430,60 @@ fn a_menu_start_on_no_menu_is_refused() {
     assert_eq!(last_focus(&rig), "none");
 }
 
-/// A change of values run on an MSAA event's object cannot be made, since
-/// no reader keeps such an object to read: the nested event is logged
-/// unmade and gives up alone, and the event it ran in goes on.
+/// A change of values run on an MSAA event's object reads that object by the
+/// ids the event named it by, from the event's program, and carries its value.
 #[test]
-fn a_kind_with_values_run_on_an_msaa_object_is_unmade() {
-    use crate::machinery::events::{Outcome, Verdict};
+fn a_kind_with_values_run_on_an_msaa_object_reads_it() {
+    use crate::machinery::events::Verdict;
     use crate::machinery::what::On;
-    use crate::{Decision, Ended, GaveUp, Start, ValueChange};
-    use verbatim_protocol::peer::Unanswered;
+    use crate::{Ended, ValueChange};
+    use verbatim_model::property::{PropertyId, PropertyValue};
     async fn runs_value(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
         cx.run_event::<ValueChange>(on).await?;
         Ok(Verdict::Pass)
     }
-    crate::probe::script([(|cx, on, _| Box::pin(runs_value(cx, on))) as crate::probe::EntryScript]);
+    #[expect(clippy::unused_async, reason = "a script is a list's handler")]
+    async fn says(cx: &mut Cx, data: &dyn std::any::Any) -> Result<Verdict, Ended> {
+        let change = data.downcast_ref::<ValueChange>();
+        cx.say(format!("{:?}", change.expect("a value change").now()));
+        Ok(Verdict::Pass)
+    }
+    crate::probe::script([
+        (|cx, on, _| Box::pin(runs_value(cx, on))) as crate::probe::EntryScript,
+        |cx, _, data| Box::pin(says(cx, data)),
+    ]);
+    let mut rig = Rig::listening_with(&[APP]);
+    told(&mut rig, EventKind::NameChange, client(2)).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    assert_eq!(accepts(&mut rig, &[9]), ["ask 40 Read"]);
+    let sent = rig.read.clone().expect("a read");
+    assert!(sent.contains("child: 2"), "{sent}");
+    assert!(sent.contains("redirect: No"), "{sent}");
+    let value = PropertyValue::Text("half".to_owned());
+    let values =
+        super::super::inputs::control_of(20, [super::super::inputs::has(PropertyId::Value, value)]);
+    let read = verbatim_protocol::peer::fixtures::node_read(20, 9, values);
+    let read = super::super::inputs::addressed(read, client(2));
+    let read = vec![verbatim_protocol::peer::batch::Done::Read(read)];
+    let did = super::super::msaa::answers(&mut rig, read);
+    assert_eq!(did, [r#"say Some("half")"#]);
+}
+
+/// A change of values run on an object no reader keeps cannot be made: the
+/// nested event is logged unmade and gives up alone, and the event it ran in
+/// goes on.
+#[test]
+fn a_kind_with_values_run_on_an_unkept_object_is_unmade() {
+    use crate::machinery::events::{Outcome, Verdict};
+    use crate::machinery::what::On;
+    use crate::{Decision, Ended, GaveUp, Start, ValueChange};
+    use verbatim_protocol::peer::Unanswered;
+    async fn runs_value(cx: &mut Cx) -> Result<Verdict, Ended> {
+        let unkept = On::Element(crate::EventObject::Followed(None));
+        cx.run_event::<ValueChange>(&unkept).await?;
+        Ok(Verdict::Pass)
+    }
+    crate::probe::script([(|cx, _, _| Box::pin(runs_value(cx))) as crate::probe::EntryScript]);
     let mut rig = Rig::listening_with(&[APP]);
     told(&mut rig, EventKind::NameChange, client(2)).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
@@ -453,7 +493,7 @@ fn a_kind_with_values_run_on_an_msaa_object_is_unmade() {
         entry,
         outcome: Outcome::Verdict(Verdict::Pass),
     };
-    let msaa = std::mem::discriminant(&On::Element(crate::EventObject::Msaa(client(2))));
+    let element = std::mem::discriminant(&On::Element(crate::EventObject::Followed(None)));
     let not_there = GaveUp::from(Unanswered::NotThere);
     let expected = [
         passed(1, "rules"),
@@ -463,7 +503,7 @@ fn a_kind_with_values_run_on_an_msaa_object_is_unmade() {
             event: 2,
             inside: Some(1),
             kind: "valueChange",
-            on: msaa,
+            on: element,
             start: Start::Top,
         },
         Decision::Unmade {

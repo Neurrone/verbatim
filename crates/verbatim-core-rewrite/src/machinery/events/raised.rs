@@ -90,10 +90,10 @@ impl<'a> Object<'a> {
         match object {
             EventObject::Element(element) => Self::of(None, element.identity()),
             EventObject::Followed(identity) => Self::of(None, identity.as_ref()),
-            EventObject::Msaa(ids) => Self {
+            EventObject::Msaa(object) => Self {
                 place: None,
                 identity: None,
-                ids: Some(ids.event_ids()),
+                ids: Some(object.ids().event_ids()),
             },
         }
     }
