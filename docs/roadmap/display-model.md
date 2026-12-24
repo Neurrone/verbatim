@@ -42,7 +42,7 @@ Every row of the port list in this phase (27 rows), one item per behaviour, with
 - [ ] App module `putty` (executables: putty). `nvda/source/appModules/putty.py:1`.
 - [ ] App module `securecrt` (executables: securecrt). `nvda/source/appModules/securecrt.py:1`.
 - [ ] App module `ttermpro` (executables: ttermpro). `nvda/source/appModules/ttermpro.py:1`.
-- [ ] Microsoft Management Console's unnamed tool tips (`toolTipWithEmptyName`, chosen for a `tooltips_class32` window with no name): named from their drawn text, and the same tool tip not repeated. `nvda/source/appModules/mmc.py:42`, `nvda/source/appModules/mmc.py:45`, `nvda/source/appModules/mmc.py:50`, `nvda/source/appModules/mmc.py:68`.
+- [ ] Microsoft Management Console's unnamed tool tips (`toolTipWithEmptyName`, chosen for a `tooltips_class32` window with no name): named from their drawn text, and the same tool tip not repeated. `nvda/source/appModules/mmc.py:42`, `nvda/source/appModules/mmc.py:45`, `nvda/source/appModules/mmc.py:50`, `nvda/source/appModules/mmc.py:68`. Until then the tool tip is heard with no name.
 - [ ] uTorrent's Add Torrent dialog (`TorrentContentsListItem`): the file name column, which no API exposes, read from the drawn text in the column's rectangle. `nvda/source/appModules/utorrent.py:38`, `nvda/source/appModules/utorrent.py:43`, `nvda/source/appModules/utorrent.py:72`.
 - [ ] Fast Log Entry's edit fields (`TSynMemo`), read through the display model with no name, since their window text is garbage. `nvda/source/appModules/fastlogentry.py:1`, `nvda/source/appModules/fastlogentry.py:11`, `nvda/source/appModules/fastlogentry.py:15`, `nvda/source/appModules/fastlogentry.py:18`.
 

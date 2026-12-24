@@ -16,8 +16,9 @@ Decided: Windows Mail, Lync with Skype for Business, and Lotus Notes are discont
 - [ ] Text and events: text ranges by unit with format fields, caret and selection; the text provider hook; caret-key declarations; typed-character and caret events to `on-event`; a controller speech hook for the module's application; declared read-only window messages to the module's own application.
 - [ ] Output: packaged sounds, tone sequences with pan, a capped PCM lane, and saying all of a node's subtree.
 - [ ] A timer with a minimum interval that fires only while the module's application holds attention.
-- [ ] Clipboard reads beyond `clipboard-text`, and a clipboard-changed event from Windows' clipboard listener, never polled.
+- [ ] Reading the clipboard, and a clipboard-changed event from Windows' clipboard listener, never polled.
 - [ ] The mouse beyond a click: its position and last move, and moving it.
+- [ ] What NVDA's corrections need and no item above has: a module sends a key, then waits until a read differs, the time ends, a key is pressed or a focus arrives, and says which; the control at a place on the screen, for Poedit's labels; and asking Windows again which control has the focus, for Outlook's rows. The functions that wait for them are in `docs/porting/rules/hooks.tsv`.
 - [ ] Global modules reading every application.
 - [ ] Reading speech history, shown at install as receiving all the text Verbatim speaks.
 - [ ] The commands Core keeps today that leave it once these items exist, as the `extensions` phase's audit decides.
@@ -43,7 +44,7 @@ The module `devenv` (`nvda/source/appModules/devenv.py:1`, `nvda/source/appModul
 
 ### Modules needing the second set
 
-- [ ] Winamp: its main window speaking shuffle and repeat (S, R) and track changes, the playlist editor speaking its items as they move, its file info, and initial fix-ups (`nvda/source/appModules/winamp.py:1`, 39, 60, 61, 65, 73, 74, 77, 89, 107, 136, 143, 155). Gap: read-only window messages to the application.
+- [ ] Winamp: its main window speaking shuffle and repeat (S, R) and track changes, the playlist editor speaking its items as they move, its file info, and initial fix-ups (`nvda/source/appModules/winamp.py:1`, 39, 60, 61, 65, 73, 74, 77, 89, 107, 136, 143, 155). Gap: read-only window messages to the application. Its keys need commands on one control. Whether the playlist speaks track names waits for Dickson ([the extension host](extension-host.md)).
 - [ ] File Explorer's tool tips not spoken when their text equals the focused tray icon's name (`nvda/source/appModules/explorer.py:116`, `nvda/source/appModules/explorer.py:153`). Built-in in the File Explorer module. Gap: the mouse's position and last move.
 
 ## Verification

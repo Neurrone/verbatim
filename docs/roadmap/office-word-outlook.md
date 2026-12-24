@@ -58,7 +58,7 @@ The module `outlook` (`nvda/source/appModules/outlook.py:1`, `nvda/source/appMod
 
 - [ ] The plain text message control's parents cleaned up, and other initial fix-ups (`nvda/source/appModules/outlook.py:186`).
 - [ ] Check boxes in rule lists toggled by Space with the new state spoken (`nvda/source/appModules/outlook.py:276`, 277).
-- [ ] The message list on Outlook 2010: UI Automation's rows used when available (`nvda/source/appModules/outlook.py:286`, 297).
+- [ ] The message list on Outlook 2010: UI Automation's rows used when available (`nvda/source/appModules/outlook.py:286`, 297). A hook that hands the focus on, which waits for asking Windows again which control has the focus, in Office's second set.
 - [ ] Address book entries moved by the arrows, Home and End (`nvda/source/appModules/outlook.py:314`, 315, 329).
 - [ ] Contact fields: focus put back when the auto-complete list closes or an item is confirmed (`nvda/source/appModules/outlook.py:332`, 334, 341).
 - [ ] Auto-complete items spoken when selected (`nvda/source/appModules/outlook.py:349`, 350).

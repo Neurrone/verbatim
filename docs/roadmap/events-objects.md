@@ -8,11 +8,48 @@ Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md),
 
 ### Rules for corrections
 
-Built first, so that this phase's corrections for applications and UI frameworks are written once, as built-in extensions.
+Built first, so that this phase's corrections for applications and UI frameworks are written once, as built-in extensions. The format and its meaning are in [the rules of extensions](../design/extension-rules.md); NVDA's corrections written in it, 235 rules that no program has tried, are in [their own folder](../porting/rules/readme.md).
 
-- [ ] Rules in the file format extensions use, `module.toml`: the rule types, the parser with its load checks, and the matcher, with the built-in files compiled into Verbatim. A rule may apply to every application, since a framework's bug appears in each program that uses it. The format is a public contract, shown to Dickson with a worked file before the parser is built. Loading installed files stays with [the extension host](extension-host.md).
-- [ ] The facts by which a rule refuses a focus before the commit: the object's own, an ancestor's or a child's, the committed focus's, the last queued focus's, whether the window has its thread's keyboard focus, whether the committed focus is in the same window, and whether something inside the object has the focus. They cover NVDA's `shouldAllowIAccessibleFocusEvent` overrides in its application and toolkit code.
-- [ ] The corrections already in Core and the readers moved into built-in rule files, every recording replaying unchanged: among them Word's caret events, Excel's `EXCEL7` events, the application entries of the API class lists, and Windows Forms', XAML's and old Office dialogs' corrections.
+What must exist before the rules are judged:
+
+- [ ] The identity check for a repeated focus ([ADR 0004](../../books/dev/src/reference/adr/0004-focus-validity.md)). `crates/verbatim-core-rewrite/src/machinery/queue/last_focus.rs` has only NVDA's test by ids. Until it is built, a focus on an `allow-repeat` control is never a repeat.
+- [ ] The relatives marked `TODO(port)` in `crates/verbatim-reader-rules-rewrite/src/node/relations.rs`: a window reached by a relation, NVDA's usable windows as siblings, and an MSAA parent that skips its own window's object. Without them the desktop is no parent, and `context-menu-has-no-name` does not match.
+- [ ] A walk past the edge of the program. `walk_step` ends at `ProcessBoundary`; Start's search results need the windows above described from Windows' state in the same request. NVDA asks that window itself, by either interface, so both answers are compared on a real Start menu.
+
+The rules:
+
+- [ ] The rule types, the parser of `module.toml` with its load checks, and the matcher, with the built-in files compiled into Verbatim ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). The Rust tests take over the cases of `docs/porting/rules/check_rules.py`. Loading installed files stays with [the extension host](extension-host.md).
+- [ ] The facts by which a rule refuses a focus before the commit, carried by the candidate's one read ("Refusing a focus" in the rules of extensions). They cover NVDA's `shouldAllowIAccessibleFocusEvent` overrides in its application and toolkit code.
+- [ ] The ten rules to try first, each in its program, since each rests on a different part of the format:
+  - `office-dialog-field` with `sdm-focus-elsewhere`, in Word's Font dialog;
+  - `list-view-unfocused-state-change`, Select All in a long list view, which must cause no read;
+  - `qt-application-focus-proves-nothing`, `qt-container-is-trusted` and `qt-container-focus`, in a Qt 5 list, with their time behind a key;
+  - `acrobat-document-before-its-field`, tabbing through a form;
+  - `results-not-really-focused`, in Start's search;
+  - `desktop-background-is-silent`, by Windows+D;
+  - `list-focus-every-second`, in uTorrent;
+  - `drop-down-is-named-by-its-label`, in Office's Options;
+  - `help-keyword-list-focus`, in HTML Help's index;
+  - `web-region` and `web-article`, in Firefox and Chrome.
+- [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/`, each as it is tried in its program.
+
+Corrections in code today. The code goes in the change that ships its rule, or one fact has two owners; every recording replays unchanged.
+
+- [ ] `crates/verbatim-window-classes/src/lib.rs`:
+  - `CLASS_MAP`, `inner_name` and `normalize`: `windows-forms-class`, `atl-class`, `toolkit-edit-class`, `toolkit-rich-edit-class`, `toolkit-rich-edit-20-class`, `rich-edit-50-class` and `scintilla-class`;
+  - `GOOD`, `BAD` and `SHELL_ROOTS`: `windows-read-by-uia`, `windows-read-by-msaa` and `shell-windows-use-uia`. Core applies the last in every process, the rule in Explorer only.
+- [ ] `provider_used` in `crates/verbatim-reader-rules-rewrite/src/node/choice.rs`: `list-views-by-msaa`. The code asks for the prefix `WindowsForms10.`, the rule for `WindowsForms`.
+- [ ] The listener's drops in `crates/verbatim-reader-rules-rewrite/src/win_event.rs`: `excel-cells-proxied-events`, `ime-candidate-menus`, `desktop-and-taskbar-foreground` and `messenger-hidden-window`.
+- [ ] `crates/verbatim-reader-rules-rewrite/src/values/uia_values.rs`: `dialogs-known-by-class`, `terminals-are-terminals` (not the console's half), `items-view-value-uia`, `looping-selector-value`, and `search-fields-are-edit-fields` in part.
+- [ ] `TOAST_PARENT` in `crates/verbatim-core-rewrite/src/machinery/acceptance.rs` and `SHOW_CLASSES` in `verbatim-window-classes`: `notices-are-heard-to-appear` and `toasts-are-heard`.
+- [ ] `focus_event`'s test of `bosa_sdm` in `crates/verbatim-core-rewrite/src/machinery/drain.rs`: `sdm-child-windows-are-not-focused`.
+- [ ] `crates/verbatim-core-rewrite/src/objects/iaccessible.rs`: `tree-menu-item-is-a-tree-item`, in part, and `msi-dialog`.
+- [ ] `crates/verbatim-core-rewrite/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. Core tests its own process, the rule a program's name.
+
+Decided, and not wired into the rewrite:
+
+- [ ] A terminal's notifications, which repeat its output, are dropped in the listener (ADR 0003). `ignores_notifications` in `crates/verbatim-uia/src/map.rs` is called only by its tests. `console-notifications` and `terminal-notifications` become the one place, and the function goes.
+- [ ] Direction marks are removed from every name, value and description ([the parity ledger](../parity/text.md#direction-marks-in-names-and-values)). Only the old `crates/verbatim-uia` does it; the rewrite's readers must, since no rule does.
 
 ### Event intake
 

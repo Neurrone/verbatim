@@ -13,6 +13,7 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 - [ ] The EdgeHTML check: whether any Windows 11 screen still loads `edgehtml.dll`; the EdgeHTML items below are ported if one does and dropped, with the evidence, if none does.
 - [ ] Start menu search results, a Chromium (WebView2) document inside the search host that NVDA reads through IAccessible2 (`nvda/source/appModules/searchui.py`, `StartChromiumObj`): a scenario types a query and arrows through the results, as NVDA's capture of 2026-10-06 says them ("Notepad, App, Press right to view options 1 of 5" after the first letter, each result with its position as the arrows move).
 - [ ] Applications that host web content (WebView2 hosts, Visual Studio Code, WhatsApp, Teams beyond its menus, Thunderbird and other readers), each tested against stock browse mode first, and only what is still needed ported.
+- [ ] Corrections of a page's text made in browse mode's own reading, as NVDA's buffer makes them (`_normalizeControlField`, `nvda/source/virtualBuffers/gecko_ia2.py` 101 to 211), since the built-in web rules serve only the focus and controls read one at a time. Whether an installed extension's rules also reach that text is decided here, before 1.0 ([the rules of extensions](../design/extension-rules.md), "Rules in documents").
 
 ### MSHTML, WebKit and web dialogs
 
@@ -56,7 +57,7 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 ### wxWidgets web views
 
 - [ ] **`event_gainFocus` on `WxWebView`**: what is said and done when it gains the focus. `nvda/source/NVDAObjects/IAccessible/wx.py:28`.
-- [ ] **`WxWebView` in `wx`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/wx.py:23`.
+- [ ] **`WxWebView` in `wx`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/wx.py:23`. A Core behaviour named by a built-in rule: the container passes its focus to the page inside it, once the page's window exists ([the rules of extensions](../design/extension-rules.md), "Refusing a focus"). The wait is a new lifecycle, so it gets a short design.
 
 ### Adobe Acrobat
 
@@ -86,13 +87,13 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 - [ ] **`event_gainFocus` on `AppModule`**: what is said and done when it gains the focus. `nvda/source/appModules/thunderbird.py:34`.
 - [ ] **`event_nameChange` on `AppModule`**: its name changed. `nvda/source/appModules/thunderbird.py:53`.
 - [ ] **`EnhancedPane` in `bookshelf`**: a kind of Window. `nvda/source/appModules/bookshelf.py:44`, `nvda/source/appModules/bookshelf.py:32`.
-- [ ] **`VSCodeDocument` in `code`**: a kind of Document. `nvda/source/appModules/code.py:97`, `nvda/source/appModules/code.py:19`.
+- [ ] **`VSCodeDocument` in `code`**: a kind of Document. `nvda/source/appModules/code.py:97`, `nvda/source/appModules/code.py:19`. Its root document must not be browsed: a control action that refuses browse mode for one document, matched by `attributes`, comes with this phase.
 - [ ] **`ITunesItem` in `itunes`**: a kind of NVDAObjects.IAccessible.IAccessible. `nvda/source/appModules/itunes.py:41`, `nvda/source/appModules/itunes.py:59`.
 - [ ] **`WebKitDocument` in `itunes`**: a kind of webKit.Document. `nvda/source/appModules/itunes.py:41`, `nvda/source/appModules/itunes.py:98`.
 - [ ] **`TopLevelClient` in `itunes`**: a kind of NVDAObjects.IAccessible.IAccessible. `nvda/source/appModules/itunes.py:41`, `nvda/source/appModules/itunes.py:116`.
 - [ ] **Application module `bookshelf`**: for the executables bookshelf. `nvda/source/appModules/bookshelf.py:43`, `nvda/source/appModules/bookshelf.py:1`.
 - [ ] **Application module `code`**: for the executables code, azuredatastudio, azuredatastudio-insiders, code - insiders. `nvda/source/appModules/code.py:31`, `nvda/source/appModules/code.py:1`.
-- [ ] Visual Studio Code's status bar found breadth-first by role or IAccessible2 id, and its text read (`nvda/source/appModules/code.py:37` to 101).
+- [ ] Visual Studio Code's status bar found breadth-first by role or IAccessible2 id, and its text read (`nvda/source/appModules/code.py:37` to 101). By the `status-bar` hook, answering with the text.
 - [ ] **Application module `itunes`**: for the executables itunes. `nvda/source/appModules/itunes.py:23`, `nvda/source/appModules/itunes.py:1`.
 - [ ] **Application module `thunderbird`**: for the executables thunderbird. `nvda/source/appModules/thunderbird.py:18`, `nvda/source/appModules/thunderbird.py:1`.
 - [ ] **Application module `whatsapp_root`**: for the executables whatsapp_root. `nvda/source/appModules/whatsapp_root.py:12`, `nvda/source/appModules/whatsapp_root.py:1`.

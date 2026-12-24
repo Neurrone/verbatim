@@ -28,7 +28,7 @@ The module `excel` (`nvda/source/appModules/excel.py:1`, `nvda/source/appModules
 
 ### Office charts
 
-- [ ] Charts in Excel and PowerPoint: the chart object, its element list moved by the arrows, Enter or Space entering it, Escape leaving it (`nvda/source/NVDAObjects/window/_msOfficeChart.py:498`, 531, 536, 549, 642, 648).
+- [ ] Charts in Excel and PowerPoint: the chart object, its element list moved by the arrows, Enter or Space entering it, Escape leaving it (`nvda/source/NVDAObjects/window/_msOfficeChart.py:498`, 531, 536, 549, 642, 648). The chart's keys are commands on one control, in Office's second set. Report formatting, on the same key as one of them, does not conflict: the focused control's own commands come before the general ones.
 - [ ] Chart elements read with their details: series, points, axes and their titles, trend lines, chart title, chart and plot areas, legend with entries and keys, data table (`nvda/source/NVDAObjects/window/_msOfficeChart.py:376`, 661, 734, 817, 942, 1009, 1033, 1095, 1117, 1147, 1180, 1198, 1234, 1256).
 - [ ] Report the element with extra information (Verbatim+D), its colour (Verbatim+F), and a series' colour (Verbatim+5) (`nvda/source/NVDAObjects/window/_msOfficeChart.py:429`, 432, 788).
 
