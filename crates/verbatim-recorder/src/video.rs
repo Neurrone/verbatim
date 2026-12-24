@@ -371,6 +371,10 @@ fn encoder(folder: &Path, (width, height): (usize, usize)) -> Result<Encoder, St
         &rate,
         "-movflags",
         "+frag_keyframe+empty_moov+default_base_moof",
+        // Each fragment is written as it ends, not once 32 KiB are ready,
+        // which is many seconds of a still screen.
+        "-flush_packets",
+        "1",
     ] {
         args.push(arg.into());
     }
@@ -389,6 +393,31 @@ fn slot_due(at: u64, slot: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use verbatim_test_temp::TempFolder;
+
+    /// Each second is in the file once it has ended, where a killed encoder
+    /// leaves it, however still the screen: a still second is about a
+    /// kilobyte, which ffmpeg by itself keeps until it has 32, more than these
+    /// thirty seconds make. The frames are given faster than they are encoded, so
+    /// the last few seconds may not be there yet.
+    #[test]
+    fn a_still_screens_seconds_are_in_the_file_while_the_encoder_runs() {
+        let folder = TempFolder::new("recorder-running-encoder");
+        let mut encoder = super::encoder(folder.path(), (320, 240)).unwrap();
+        let frame = vec![40; 320 * 240 * 4];
+        for _ in 0..30 * super::RATE {
+            super::write_frame(&mut encoder, &frame).unwrap();
+        }
+        let video = fs::read(folder.join("video-capture.mp4")).unwrap();
+        drop(encoder.input.take());
+        assert!(encoder.ffmpeg.wait().unwrap().success());
+
+        let seconds = video.windows(4).filter(|&name| name == b"moof").count();
+        assert!(seconds >= 20, "{seconds} seconds in {} bytes", video.len());
+    }
+
     /// The slots are 15 a second from the start, the second's fifteenth
     /// exactly a second on, with no drift across an hour.
     #[test]
