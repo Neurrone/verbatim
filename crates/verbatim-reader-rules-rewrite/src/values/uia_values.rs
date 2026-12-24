@@ -352,7 +352,10 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         let expand = self.number(uia::EXPAND_STATE)?;
         set(State::Collapsed, expand == Some(0));
         set(State::Expanded, expand == Some(1));
-        if let Some(selected) = self.flag(uia::IS_SELECTED)? {
+        // An item that can be selected, whether it is or not
+        // (`NVDAObjects/UIA/__init__.py` 2003 to 2022).
+        if self.set(uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE)? {
+            let selected = self.set(uia::IS_SELECTED)?;
             let radio = role == Role::RadioButton;
             set(
                 if radio {
@@ -378,6 +381,20 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             self.flag(uia::IS_DATA_VALID)? == Some(false),
         );
         set(State::ReadOnly, self.set(uia::VALUE_IS_READ_ONLY)?);
+        set(State::MultiSelectable, self.set(uia::CAN_SELECT_MULTIPLE)?);
+        // 2084 to 2099.
+        let comment = match self.cached(uia::ANNOTATION_TYPES)? {
+            Value::I4s(types) => types.contains(&uia::COMMENT_ANNOTATION),
+            Value::Absent
+            | Value::Bool(_)
+            | Value::I4(_)
+            | Value::R8(_)
+            | Value::Text(_)
+            | Value::R8s(_)
+            | Value::Mixed => false,
+        };
+        set(State::HasComment, comment);
+        set(State::Dragging, self.set(uia::IS_GRABBED)?);
         // TODO(port): a menu item's checked state in its legacy MSAA state.
         Ok(states)
     }

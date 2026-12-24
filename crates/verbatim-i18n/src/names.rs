@@ -227,7 +227,8 @@ pub fn role_name(loader: &FluentLanguageLoader, role: verbatim_model::Role) -> S
 }
 
 /// The localized spoken name of a state, or `None` for states that are
-/// never announced (focusable, selectable, checkable).
+/// not announced (focusable, selectable, checkable, and those read ahead of the
+/// features that announce them).
 #[must_use]
 pub fn state_name(loader: &FluentLanguageLoader, state: verbatim_model::State) -> Option<String> {
     use verbatim_model::State;
@@ -252,7 +253,12 @@ pub fn state_name(loader: &FluentLanguageLoader, state: verbatim_model::State) -
         State::InvalidEntry => i18n_embed_fl::fl!(loader, "state-invalid-entry"),
         State::Visited => i18n_embed_fl::fl!(loader, "state-visited"),
         State::Linked => i18n_embed_fl::fl!(loader, "state-linked"),
-        State::Focusable | State::Selectable | State::Checkable => return None,
+        State::Focusable
+        | State::Selectable
+        | State::Checkable
+        | State::MultiSelectable
+        | State::HasComment
+        | State::Dragging => return None,
     })
 }
 
@@ -288,7 +294,10 @@ pub fn negated_state_name(
         | State::Visited
         | State::Linked
         | State::Invisible
-        | State::HalfPressed => return None,
+        | State::HalfPressed
+        | State::MultiSelectable
+        | State::HasComment
+        | State::Dragging => return None,
     })
 }
 

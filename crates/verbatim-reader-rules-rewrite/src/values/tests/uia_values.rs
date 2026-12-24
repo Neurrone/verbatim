@@ -158,6 +158,7 @@ fn a_selection_item_is_selectable_and_a_radio_button_checkable() {
         one(
             &[
                 (uia::CONTROL_TYPE, Value::I4(control_type)),
+                (uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE, Value::Bool(true)),
                 (uia::IS_SELECTED, Value::Bool(selected)),
             ],
             PropertyId::States,
@@ -173,6 +174,35 @@ fn a_selection_item_is_selectable_and_a_radio_button_checkable() {
         Some(states(&[State::Checkable, State::Checked]))
     );
     assert_eq!(item(RADIO_BUTTON, false), Some(states(&[State::Checkable])));
+}
+
+/// Each state read ahead of its feature is given by its own property, and not
+/// by one absent, empty or of another annotation.
+#[test]
+fn more_than_one_selectable_item_a_comment_and_a_drag_are_states() {
+    let read = |property, value| one(&[(property, value)], PropertyId::States);
+    for (property, value, state) in [
+        (
+            uia::CAN_SELECT_MULTIPLE,
+            Value::Bool(true),
+            State::MultiSelectable,
+        ),
+        (
+            uia::ANNOTATION_TYPES,
+            Value::I4s(vec![60001, 60003]),
+            State::HasComment,
+        ),
+        (uia::IS_GRABBED, Value::Bool(true), State::Dragging),
+    ] {
+        assert_eq!(read(property, value), Some(states(&[state])));
+        assert_eq!(read(property, Value::Absent), Some(states(&[])));
+    }
+    for none in [Value::I4s(Vec::new()), Value::I4s(vec![60001])] {
+        assert_eq!(read(uia::ANNOTATION_TYPES, none), Some(states(&[])));
+    }
+    for property in [uia::CAN_SELECT_MULTIPLE, uia::IS_GRABBED] {
+        assert_eq!(read(property, Value::Bool(false)), Some(states(&[])));
+    }
 }
 
 #[test]

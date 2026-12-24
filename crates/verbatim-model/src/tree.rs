@@ -515,11 +515,17 @@ pub enum State {
     /// A toggle button in its indeterminate state, spoken "half pressed"
     /// as NVDA speaks it.
     HalfPressed,
+    /// More than one of its items can be selected at once.
+    MultiSelectable,
+    /// Has a comment attached.
+    HasComment,
+    /// Is being dragged.
+    Dragging,
 }
 
 impl State {
     /// Every state, in declaration order; the basis for [`StateSet::iter`].
-    pub const ALL: [State; 23] = [
+    pub const ALL: [State; 26] = [
         State::Focused,
         State::Focusable,
         State::Selected,
@@ -543,6 +549,9 @@ impl State {
         State::Linked,
         State::Invisible,
         State::HalfPressed,
+        State::MultiSelectable,
+        State::HasComment,
+        State::Dragging,
     ];
 
     /// The state's position in declaration order, which is its bit in a
@@ -573,6 +582,9 @@ impl State {
             Self::Linked => 20,
             Self::Invisible => 21,
             Self::HalfPressed => 22,
+            Self::MultiSelectable => 23,
+            Self::HasComment => 24,
+            Self::Dragging => 25,
         }
     }
 
@@ -836,7 +848,7 @@ mod tests {
             .map(|&state| (state, u32::from(state as u8)))
             .collect();
         assert_eq!(indexes, declared);
-        let positions: Vec<u32> = (0..23).collect();
+        let positions: Vec<u32> = (0..26).collect();
         assert_eq!(
             indexes
                 .iter()

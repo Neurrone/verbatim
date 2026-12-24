@@ -85,6 +85,25 @@ fn an_empty_text_says_what_a_missing_one_does() {
     }
 }
 
+/// The states read before the features that say them are not said, whole or as
+/// a change gaining them: more than one selectable item, a comment and being
+/// dragged.
+#[test]
+fn a_state_read_ahead_of_its_feature_is_not_said() {
+    let ahead = [State::MultiSelectable, State::HasComment, State::Dragging];
+    for role in [
+        Role::List,
+        Role::ListItem,
+        Role::EditableText,
+        Role::Document,
+    ] {
+        for reason in [Reason::Focus, Reason::FocusEntered, Reason::Change] {
+            let with = says(&named("a", role, &ahead), reason);
+            assert_eq!(with, says(&named("a", role, &[]), reason), "{role:?}");
+        }
+    }
+}
+
 /// `silentValuesForRoles`: the value of a check box or a busy indicator is not
 /// said; a combo box's is.
 #[test]

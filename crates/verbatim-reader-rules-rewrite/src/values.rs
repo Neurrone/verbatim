@@ -55,6 +55,7 @@ pub mod uia {
     pub const IS_OFFSCREEN: UiaPropertyId = UiaPropertyId(30022);
     pub const FRAMEWORK_ID: UiaPropertyId = UiaPropertyId(30024);
     pub const IS_REQUIRED: UiaPropertyId = UiaPropertyId(30025);
+    pub const IS_SELECTION_ITEM_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30036);
     pub const IS_SELECTION_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30037);
     pub const HELP_TEXT: UiaPropertyId = UiaPropertyId(30013);
     pub const HAS_TEXT: UiaPropertyId = UiaPropertyId(30040);
@@ -68,6 +69,7 @@ pub mod uia {
     pub const LIST_TYPE: i32 = 50008;
     pub const PROGRESS_BAR_TYPE: i32 = 50012;
     pub const SELECTED_ITEMS: UiaPropertyId = UiaPropertyId(30059);
+    pub const CAN_SELECT_MULTIPLE: UiaPropertyId = UiaPropertyId(30060);
     pub const GRID_ROW_COUNT: UiaPropertyId = UiaPropertyId(30062);
     pub const GRID_COLUMN_COUNT: UiaPropertyId = UiaPropertyId(30063);
     pub const GRID_ITEM_ROW: UiaPropertyId = UiaPropertyId(30064);
@@ -78,6 +80,10 @@ pub mod uia {
     pub const IS_DATA_VALID: UiaPropertyId = UiaPropertyId(30103);
     pub const CONTROLLER_FOR: UiaPropertyId = UiaPropertyId(30104);
     pub const PROVIDER_DESCRIPTION: UiaPropertyId = UiaPropertyId(30107);
+    pub const ANNOTATION_TYPES: UiaPropertyId = UiaPropertyId(30155);
+    /// `AnnotationType_Comment`.
+    pub const COMMENT_ANNOTATION: i32 = 60003;
+    pub const IS_GRABBED: UiaPropertyId = UiaPropertyId(30138);
     pub const POSITION_IN_SET: UiaPropertyId = UiaPropertyId(30152);
     pub const SIZE_OF_SET: UiaPropertyId = UiaPropertyId(30153);
     pub const LEVEL: UiaPropertyId = UiaPropertyId(30154);

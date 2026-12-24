@@ -16,12 +16,13 @@ use windows::Win32::System::Variant::{
     VT_UNKNOWN,
 };
 use windows::Win32::UI::Accessibility::{
-    ExpandCollapseState, ExpandCollapseState_Collapsed, ExpandCollapseState_Expanded,
-    IRawElementProviderFragment, IRawElementProviderSimple, NavigateDirection,
-    NavigateDirection_FirstChild, NavigateDirection_LastChild, NavigateDirection_NextSibling,
-    NavigateDirection_Parent, NavigateDirection_PreviousSibling, ToggleState,
-    ToggleState_Indeterminate, ToggleState_On, UIA_AccessKeyPropertyId, UIA_ClassNamePropertyId,
-    UIA_ControlTypePropertyId, UIA_ControllerForPropertyId, UIA_E_ELEMENTNOTAVAILABLE,
+    AnnotationType_Comment, ExpandCollapseState, ExpandCollapseState_Collapsed,
+    ExpandCollapseState_Expanded, IRawElementProviderFragment, IRawElementProviderSimple,
+    NavigateDirection, NavigateDirection_FirstChild, NavigateDirection_LastChild,
+    NavigateDirection_NextSibling, NavigateDirection_Parent, NavigateDirection_PreviousSibling,
+    ToggleState, ToggleState_Indeterminate, ToggleState_On, UIA_AccessKeyPropertyId,
+    UIA_AnnotationTypesPropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
+    UIA_ControllerForPropertyId, UIA_E_ELEMENTNOTAVAILABLE,
     UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_FullDescriptionPropertyId,
     UIA_GridItemColumnPropertyId, UIA_GridItemRowPropertyId, UIA_HasKeyboardFocusPropertyId,
     UIA_HelpTextPropertyId, UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId,
@@ -136,6 +137,28 @@ fn element_array_variant(element: &IRawElementProviderSimple) -> VARIANT {
         Anonymous: VARIANT_0 {
             Anonymous: ManuallyDrop::new(VARIANT_0_0 {
                 vt: VARENUM(VT_ARRAY.0 | VT_UNKNOWN.0),
+                wReserved1: 0,
+                wReserved2: 0,
+                wReserved3: 0,
+                Anonymous: VARIANT_0_0_0 { parray: array },
+            }),
+        },
+    }
+}
+
+/// The annotation types of a node with a comment alone.
+fn comment_variant() -> VARIANT {
+    let comment = AnnotationType_Comment.0;
+    // SAFETY: a pointer to a live `i32`, for a `VT_I4` vector.
+    let array = unsafe { filled_vector(VT_I4, &[(&raw const comment).cast()]) };
+    if array.is_null() {
+        return empty_variant();
+    }
+    // The returned VARIANT owns the array.
+    VARIANT {
+        Anonymous: VARIANT_0 {
+            Anonymous: ManuallyDrop::new(VARIANT_0_0 {
+                vt: VARENUM(VT_ARRAY.0 | VT_I4.0),
                 wReserved1: 0,
                 wReserved2: 0,
                 wReserved3: 0,
@@ -312,6 +335,12 @@ pub(super) fn get_property_value(
         bool_variant(selection_available(node.states))
     } else if id == UIA_SelectionItemIsSelectedPropertyId.0 {
         bool_variant(node.states.contains(State::Selected))
+    } else if id == UIA_AnnotationTypesPropertyId.0 {
+        if node.states.contains(State::HasComment) {
+            comment_variant()
+        } else {
+            empty_variant()
+        }
     } else if id == UIA_IsGridItemPatternAvailablePropertyId.0 {
         bool_variant(node.cell.is_some())
     } else if id == UIA_GridItemRowPropertyId.0 {

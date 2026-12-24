@@ -312,6 +312,15 @@ fn positive_states(role: Role, states: StateSet, reason: Reason, positive: State
     said.remove(State::Selectable);
     said.remove(State::Focusable);
     said.remove(State::Checkable);
+    // NVDA says it only with `reportMultiSelect`, which is off by default
+    // (39 to 47).
+    // TODO(port): that setting.
+    said.remove(State::MultiSelectable);
+    // TODO(port): NVDA says "has comment" and "dragging". Read already, so
+    // that recordings hold them, and said with the features that need them
+    // (`docs/roadmap/skeleton.md`, "The common reads").
+    said.remove(State::HasComment);
+    said.remove(State::Dragging);
     if role == Role::ComboBox {
         said.remove(State::HasPopup);
     }
@@ -424,7 +433,10 @@ const fn nvda_order(state: State) -> u8 {
         State::Selectable => 23,
         State::Focusable => 24,
         State::Checkable => 27,
+        State::Dragging => 29,
+        State::HasComment => 37,
         State::HalfPressed => 45,
+        State::MultiSelectable => 52,
     }
 }
 

@@ -8,7 +8,9 @@ use verbatim_model::property::PropertyId;
 
 use crate::common::{Api, Child, MockApp, property, states};
 
-/// The value the fixture gives the node.
+/// The value the fixture gives the node, and beside it one whose states are
+/// answered by the patterns of a selection, of an item of one and of a drag,
+/// and by its annotations.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -16,6 +18,16 @@ fn value() {
     assert_eq!(
         property(&app, Child::Notes, PropertyId::States),
         states(&[State::Focused, State::Focusable])
+    );
+    assert_eq!(
+        property(&app, Child::Level, PropertyId::States),
+        states(&[
+            State::Focusable,
+            State::Selectable,
+            State::MultiSelectable,
+            State::HasComment,
+            State::Dragging,
+        ])
     );
 }
 

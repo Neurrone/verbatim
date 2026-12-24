@@ -12,14 +12,15 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
-    IExpandCollapseProvider, IExpandCollapseProvider_Impl, IGridItemProvider,
-    IGridItemProvider_Impl, IInvokeProvider, IInvokeProvider_Impl, ILegacyIAccessibleProvider,
-    ILegacyIAccessibleProvider_Impl, IRawElementProviderFragment, IRawElementProviderFragment_Impl,
-    IRawElementProviderFragmentRoot, IRawElementProviderFragmentRoot_Impl,
-    IRawElementProviderSimple, IRawElementProviderSimple_Impl, ISelectionItemProvider,
-    ISelectionItemProvider_Impl, ISelectionProvider, ISelectionProvider_Impl, ISelectionProvider2,
-    ISelectionProvider2_Impl, IToggleProvider, IToggleProvider_Impl, NavigateDirection,
-    ProviderOptions, ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading,
+    IDragProvider, IDragProvider_Impl, IExpandCollapseProvider, IExpandCollapseProvider_Impl,
+    IGridItemProvider, IGridItemProvider_Impl, IInvokeProvider, IInvokeProvider_Impl,
+    ILegacyIAccessibleProvider, ILegacyIAccessibleProvider_Impl, IRawElementProviderFragment,
+    IRawElementProviderFragment_Impl, IRawElementProviderFragmentRoot,
+    IRawElementProviderFragmentRoot_Impl, IRawElementProviderSimple,
+    IRawElementProviderSimple_Impl, ISelectionItemProvider, ISelectionItemProvider_Impl,
+    ISelectionProvider, ISelectionProvider_Impl, ISelectionProvider2, ISelectionProvider2_Impl,
+    IToggleProvider, IToggleProvider_Impl, NavigateDirection, ProviderOptions,
+    ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading, UIA_DragPatternId,
     UIA_ExpandCollapsePatternId, UIA_GridItemPatternId, UIA_InvokePatternId,
     UIA_LegacyIAccessiblePatternId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_SelectionItemPatternId,
     UIA_SelectionPattern2Id, UIA_SelectionPatternId, UIA_TextPattern2Id, UIA_TextPatternId,
@@ -27,6 +28,8 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::Result as WinResult;
 use windows_core::{Error, IUnknown, Interface, implement};
+
+use verbatim_model::State;
 
 use super::{props, text};
 use crate::hits;
@@ -295,7 +298,12 @@ fn get_pattern_provider(
         .into();
         return Ok(provider);
     }
-    if pattern_id == UIA_SelectionPatternId && props::selection_container(role) {
+    if pattern_id == UIA_DragPatternId && states.contains(State::Dragging) {
+        return Ok(IUnknown::from(DragProvider));
+    }
+    if pattern_id == UIA_SelectionPatternId
+        && (props::selection_container(role) || states.contains(State::MultiSelectable))
+    {
         let provider: IUnknown = SelectionProvider {
             tree: tree.clone(),
             hwnd,
@@ -638,7 +646,36 @@ impl ISelectionItemProvider_Impl for SelectionItemProvider_Impl {
     }
 }
 
-/// The `SelectionPattern` provider for a list or tab control: its
+/// Whether the node at `index` has `state` now.
+fn has_state(tree: &SharedTree, index: usize, state: State) -> bool {
+    let guard = tree
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    guard.nodes[index].states.contains(state)
+}
+
+/// The `DragPattern` provider of a node in the `dragging` state: grabbed,
+/// with no effect and nothing else held.
+#[implement(IDragProvider, Agile = false)]
+struct DragProvider;
+
+impl IDragProvider_Impl for DragProvider_Impl {
+    fn IsGrabbed(&self) -> WinResult<windows_core::BOOL> {
+        Ok(true.into())
+    }
+    fn DropEffect(&self) -> WinResult<windows_core::BSTR> {
+        Ok(windows_core::BSTR::new())
+    }
+    fn DropEffects(&self) -> WinResult<*mut SAFEARRAY> {
+        Err(Error::empty())
+    }
+    fn GetGrabbedItems(&self) -> WinResult<*mut SAFEARRAY> {
+        Err(Error::empty())
+    }
+}
+
+/// The `SelectionPattern` provider for a list or tab control, and for a node
+/// in the `multi_selectable` state: its
 /// selection is its children in the `selected` state, as a real list
 /// reports its selected item.
 #[implement(ISelectionProvider, Agile = false)]
@@ -655,7 +692,7 @@ impl ISelectionProvider_Impl for SelectionProvider_Impl {
     }
     fn CanSelectMultiple(&self) -> WinResult<windows_core::BOOL> {
         hits::hit(hits::Method::CanSelectMultiple);
-        Ok(false.into())
+        Ok(has_state(&self.tree, self.index, State::MultiSelectable).into())
     }
     fn IsSelectionRequired(&self) -> WinResult<windows_core::BOOL> {
         hits::hit(hits::Method::IsSelectionRequired);
@@ -694,7 +731,7 @@ impl ISelectionProvider_Impl for Selection2Provider_Impl {
     }
     fn CanSelectMultiple(&self) -> WinResult<windows_core::BOOL> {
         hits::hit(hits::Method::CanSelectMultiple);
-        Ok(false.into())
+        Ok(has_state(&self.tree, self.index, State::MultiSelectable).into())
     }
     fn IsSelectionRequired(&self) -> WinResult<windows_core::BOOL> {
         hits::hit(hits::Method::IsSelectionRequired);
