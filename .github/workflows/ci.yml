@@ -159,8 +159,8 @@ jobs:
       - name: Measure the unit tests' coverage
         if: inputs.coverage
         run: cargo xtask coverage
-      # Uploaded when a test failed too: `cargo xtask coverage` runs and
-      # reports every level before it fails.
+      # Uploaded when a test failed too: `cargo xtask coverage` runs every
+      # step and writes its report before it fails.
       - name: Upload the unit coverage reports
         if: always() && inputs.coverage
         uses: actions/upload-artifact@v7

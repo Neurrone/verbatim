@@ -33,13 +33,6 @@ const NEXT: u64 = FOLLOW + 1;
 /// timeout, so that the two are told apart.
 const SHORT: Duration = Duration::from_secs(1);
 
-/// How long at least UI Automation reports a registration on an element as
-/// made after looking the element up, though its application has ended since:
-/// it did for 495 to 506 milliseconds on both of GitHub's runners (2026-12-24),
-/// however the application ended and whether or not the element was read in
-/// between. A little less here, for its clock's own step.
-const TRUSTED: Duration = Duration::from_millis(400);
-
 /// How an application ends.
 #[derive(Clone, Copy)]
 enum Ends {
@@ -61,9 +54,14 @@ impl Ends {
 
 /// Makes registration after registration, by `register`, on an element that was
 /// looked up after `before` and whose application has ended since. Each is
-/// answered without waiting out a timeout: as made while UI Automation still
-/// takes the element for there ([`TRUSTED`]), then as on an object that is
-/// gone.
+/// answered without waiting out a timeout, as made or as on an object that is
+/// gone, and in the end as gone.
+///
+/// UI Automation reported them as made for 495 to 506 milliseconds after the
+/// lookup on both of GitHub's runners (2026-12-24), however the application
+/// ended and whether or not the element was read in between. That time is
+/// Windows' own and nothing of Verbatim's relies on it, so it is printed, not
+/// checked.
 fn answered_made_then_gone(before: Instant, mut register: impl FnMut() -> Call<()>) {
     let started = Instant::now();
     let mut made = 0_u32;
@@ -81,7 +79,6 @@ fn answered_made_then_gone(before: Instant, mut register: impl FnMut() -> Call<(
     }
     let since = before.elapsed();
     println!("RESULT made {made} times, gone {since:?} after the lookup");
-    assert!(since >= TRUSTED, "gone {since:?} after the lookup");
 }
 
 /// A follow of a node whose application has ended since its job found it is
@@ -218,9 +215,10 @@ fn shorten_the_transaction_timeout() {
 
 /// A follow's registration, whose call mockapp holds and never answers, is
 /// answered once UI Automation's connection timeout has passed, not twice it,
-/// so no other call of it waited; and while the call is still held, the next
-/// follow, asked for behind it on the one registration thread, is made in
-/// another application without waiting the timeout again, and hears its event.
+/// so no other call of it waited; and while the call is still held, the
+/// follow's removal and the next follow, asked for behind it on the one
+/// registration thread as when the user leaves a hung application, wait no
+/// timeout again: the next is made in another application, and hears its event.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_held_registration_ends_at_the_connection_timeout_and_the_next_is_made() {
@@ -241,6 +239,7 @@ fn a_held_registration_ends_at_the_connection_timeout_and_the_next_is_made() {
     app.hold();
     let started = Instant::now();
     reader.registers(opened);
+    reader.unregister(request(FOLLOW));
     reader.registers(opened_next);
     let call = app.held();
     let answer = || {
@@ -253,7 +252,6 @@ fn a_held_registration_ends_at_the_connection_timeout_and_the_next_is_made() {
     next.apply("set-name notes Renamed");
     let event = heard.recv_timeout(WAIT).expect("the next follow's event");
     app.release();
-    reader.unregister(request(FOLLOW));
     reader.unregister(request(NEXT));
     reader.release_all(&mut [&mut kept, &mut kept_too]);
 

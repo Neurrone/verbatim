@@ -36,13 +36,13 @@ cargo xtask coverage
 
 It adds the toolchain's `llvm-tools-preview` component when it is
 missing, removes the workspace's instrumented artifacts and every old
-profile and report, then runs each level's tests, instrumented, and
-reports the level on its own: an HTML report at
-`target/coverage/<level>/html/index.html` and an lcov file at
-`target/coverage/<level>.lcov`, whose paths are relative to the
-workspace. It ends by printing each level's line coverage, such as
+profile and report, then runs the unit level's tests, instrumented, and
+reports them: an HTML report at
+`target/coverage/unit/html/index.html` and an lcov file at
+`target/coverage/unit.lcov`, whose paths are relative to the
+workspace. It ends by printing the level's line coverage, such as
 `unit: 61.2% of lines (612 of 1000)`. A failing test stops nothing:
-every level's tests run and are reported, from the profiles they wrote,
+every step runs and is reported, from the profiles the tests wrote,
 and the command then fails, naming each step that failed.
 
 Every step runs in the environment `cargo llvm-cov show-env` prints for
@@ -55,7 +55,7 @@ their uninstrumented time. Like `cargo xtask ci`, the run makes
 windows on the desktop it was started from, so it is not run while a
 scenario is.
 
-On Linux it measures the unit level alone, the crates in `LINUX_CRATES`
+On Linux the unit level is the crates in `LINUX_CRATES`
 (`xtask/src/ci.rs`) through `cargo test`, as `cargo xtask ci` tests
 them there.
 

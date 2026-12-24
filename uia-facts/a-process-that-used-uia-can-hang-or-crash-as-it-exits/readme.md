@@ -28,7 +28,7 @@ A process that never connected to a provider, whose list stays empty, and one th
 
 ### Workarounds that worked
 
-- Verbatim's choice: its processes end themselves with `TerminateProcess` once they have shut down, so the detach code never runs: outposts and the listener (`books/dev/src/explanation/architecture.md`, "Containment and ending"), and the mockapp test runner after printing its results (legacy:crates/mockapp/tests/common/harness.rs).
+- Verbatim's choice: its processes end themselves with `TerminateProcess` once they have shut down, so the detach code never runs: outposts and the listener (`books/dev/src/explanation/architecture.md`, "Containment and ending").
 - Making connections one at a time: in uia-facts' `serial` case, each thread holding one lock of the process's while it connected and read, none of 1,050 children faulted, against 8 in 230 with connections made at once. Verbatim does not use it, since it would put one lock across every thread that connects.
 
 ### Workarounds that didn't work
@@ -55,7 +55,7 @@ Commits 1f69859e and fed532be (2026-10-03), which recorded the fault and made th
 
 ## What Verbatim relies on
 
-Its processes end themselves with `TerminateProcess` once shut down, so the detach code never runs: outposts and the listener (`books/dev/src/explanation/architecture.md`, "Containment and ending"), and the mockapp test runner (legacy:crates/mockapp/tests/common/harness.rs). A proper teardown does not prevent the fault. Making connections one at a time does, but would put one lock across every thread that connects, so ending without the detach code is what avoids it.
+Its processes end themselves with `TerminateProcess` once shut down, so the detach code never runs: outposts and the listener (`books/dev/src/explanation/architecture.md`, "Containment and ending"). A proper teardown does not prevent the fault. Making connections one at a time does, but would put one lock across every thread that connects, so ending without the detach code is what avoids it.
 
 ## Method
 
