@@ -22,23 +22,120 @@
 # action first, so the logon ends beside its build, and OneDrive's setup, which
 # still ran three minutes later, is taken off the logon's list.
 #
-# Windows' search then holds the foreground on that runner, with no window
-# shown, and a program that asks for it is refused, as it is with no window but
-# the desktop's in front (run 51560667258): a test there brings a window
-# forward as the test agent does (crates/verbatim-agent/src/desktop.rs).
+# With the setup ended, Windows opens the Start menu, as after any first
+# logon: its search box has the foreground 0.4 seconds later and the menu is
+# shown a second after that, and both stay, over the middle of the screen and
+# refusing every program the foreground (run 51584431223). Nothing opens it
+# before the setup ends, and the setting that keeps Start shut after an
+# upgrade, StartShownOnUpgrade, does not keep it shut here. So the action waits
+# for it and closes it with Escape, as a user does. Of the other ways tried,
+# ending Start's processes leaves no window in front, and ending Explorer
+# brings the setup back (run 51585592500). The step fails, naming the window
+# in front, unless that is then the desktop. An image with no setup keeps the
+# window it had in front, the hosted agent's console on windows-latest.
+#
+# With the desktop in front after that Escape, Windows gave the foreground to
+# every window of the matrix's tests that asked for it (run 51589362212, 26
+# rounds).
 name: Clear the desktop
-description: Closes the windows the runner image shows of its own.
+description: Closes the windows the runner image shows of its own, and the Start menu Windows then opens.
 runs:
   using: composite
   steps:
     - name: Close the runner image's own windows
+      id: windows
       shell: pwsh
       run: |
         Remove-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name OneDriveSetup -ErrorAction SilentlyContinue
+        $setupEnded = $false
         foreach ($name in 'SystemPropertiesPerformance', 'WWAHost') {
           $shown = Get-Process $name -ErrorAction SilentlyContinue
           if (-not $shown) { Write-Host "${name}: not running"; continue }
           $shown | Stop-Process
           $shown | Wait-Process -Timeout 10
           Write-Host "${name}: ended"
+          if ($name -eq 'WWAHost') { $setupEnded = $true }
         }
+        "ended=$($setupEnded.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+    - name: Close the Start menu
+      shell: pwsh
+      env:
+        SETUP_ENDED: ${{ steps.windows.outputs.ended }}
+      run: |
+        Add-Type @'
+        using System;
+        using System.Runtime.InteropServices;
+        using System.Text;
+        public static class Desktop {
+            [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr window, StringBuilder name, int length);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr window, StringBuilder text, int length);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string name, IntPtr title);
+            [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
+            [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+
+            static string Class(IntPtr window) {
+                var name = new StringBuilder(256);
+                GetClassNameW(window, name, name.Capacity);
+                return name.ToString();
+            }
+
+            // The desktop's window, or the one that holds its wallpaper.
+            public static bool InFront() {
+                var name = Class(GetForegroundWindow());
+                return name == "Progman" || name == "WorkerW";
+            }
+
+            public static string Front() {
+                var window = GetForegroundWindow();
+                if (window == IntPtr.Zero) return "no window";
+                var title = new StringBuilder(256);
+                GetWindowTextW(window, title, title.Capacity);
+                uint process;
+                GetWindowThreadProcessId(window, out process);
+                return "'" + title + "', class " + Class(window) + ", process " + process;
+            }
+
+            // Whether the window of one of these processes is on the screen:
+            // Start's is made at the logon and hidden by its cloak
+            // (DWMWA_CLOAKED).
+            public static bool Shown(int[] processes) {
+                var window = IntPtr.Zero;
+                while ((window = FindWindowExW(IntPtr.Zero, window, "Windows.UI.Core.CoreWindow", IntPtr.Zero)) != IntPtr.Zero) {
+                    uint process;
+                    GetWindowThreadProcessId(window, out process);
+                    int cloaked;
+                    if (Array.IndexOf(processes, (int)process) >= 0
+                        && DwmGetWindowAttribute(window, 14, out cloaked, 4) == 0 && cloaked == 0) return true;
+                }
+                return false;
+            }
+
+            public static void PressEscape() {
+                keybd_event(0x1B, 0x01, 0, UIntPtr.Zero);
+                keybd_event(0x1B, 0x01, 2, UIntPtr.Zero);
+            }
+        }
+        '@
+        function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          while (-not (& $Condition)) {
+            if ($clock.Elapsed.TotalSeconds -ge $Seconds) { return $false }
+            Start-Sleep -Milliseconds 100
+          }
+          return $true
+        }
+        if ($env:SETUP_ENDED -ne 'true') { Write-Host "No setup was ended. In front: $([Desktop]::Front())"; exit 0 }
+        $start = { [Desktop]::Shown([int[]]@(Get-Process StartMenuExperienceHost -ErrorAction SilentlyContinue | ForEach-Object Id)) }
+        if (Wait-Until $start 20) {
+          [Desktop]::PressEscape()
+          Write-Host 'Start: opened, and closed with Escape'
+        } else {
+          Write-Host 'Start: not opened in 20 seconds'
+        }
+        if (-not (Wait-Until { [Desktop]::InFront() } 10)) {
+          Write-Host "::error title=Clear the desktop::the desktop is not in front: $([Desktop]::Front())"
+          exit 1
+        }
+        Write-Host "In front: $([Desktop]::Front())"
