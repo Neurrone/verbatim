@@ -26,9 +26,9 @@ pub enum Teller {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Facts {
     /// Its name to the acceptance rules.
-    pub(crate) name: NameFrom,
+    pub(super) name: NameFrom,
     /// What its job is, which says the pump it asks for ([`JobKind::urgency`]).
-    pub(crate) job: JobKind,
+    pub(super) job: JobKind,
 }
 
 /// Where the name an event goes by in `shouldAcceptEvent` comes from.
