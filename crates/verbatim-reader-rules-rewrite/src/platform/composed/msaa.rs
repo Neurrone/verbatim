@@ -10,7 +10,7 @@ use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::walk::NamedChild;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached, TextField};
-use verbatim_windows_calls::api::{MsaaObjects, Unmade};
+use verbatim_windows_calls::api::{Missed, MsaaObjects, Unmade};
 
 use super::{Acquired, Apis, CHILDID_SELF, Platform, unmade_error};
 use crate::answers::{self, Api};
@@ -74,6 +74,10 @@ pub enum MsaaKind<A: MsaaObjects> {
         object: A::Object,
         /// Its `IAccessible2`, which only an `IAccessible2` call takes.
         ia2: A::Ia2,
+        /// Its `uniqueID`, read once as it is made, as NVDA's is
+        /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 823 to 827):
+        /// `None` for one that answered 0, which is no id, or failed.
+        unique_id: Option<NonZeroI32>,
     },
 }
 
@@ -205,6 +209,15 @@ impl<A: MsaaObjects> MsaaObject<A> {
             MsaaKind::Plain { .. } => None,
         }
     }
+
+    /// Its `IAccessible2`'s unique id, none for one with none and for a plain
+    /// object.
+    pub(crate) const fn unique_id(&self) -> Option<NonZeroI32> {
+        match &self.kind {
+            MsaaKind::Ia2 { unique_id, .. } => *unique_id,
+            MsaaKind::Plain { .. } => None,
+        }
+    }
 }
 
 impl<A: MsaaObjects> Clone for MsaaKind<A> {
@@ -214,9 +227,14 @@ impl<A: MsaaObjects> Clone for MsaaKind<A> {
                 object: object.clone(),
                 child: *child,
             },
-            Self::Ia2 { object, ia2 } => Self::Ia2 {
+            Self::Ia2 {
+                object,
+                ia2,
+                unique_id,
+            } => Self::Ia2 {
                 object: object.clone(),
                 ia2: ia2.clone(),
+                unique_id: *unique_id,
             },
         }
     }
@@ -230,10 +248,15 @@ impl<A: MsaaObjects> Debug for MsaaKind<A> {
                 .field("object", object)
                 .field("child", child)
                 .finish(),
-            Self::Ia2 { object, ia2 } => formatter
+            Self::Ia2 {
+                object,
+                ia2,
+                unique_id,
+            } => formatter
                 .debug_struct("Ia2")
                 .field("object", object)
                 .field("ia2", ia2)
+                .field("unique_id", unique_id)
                 .finish(),
         }
     }
@@ -266,6 +289,22 @@ where
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         self.object().serialize(serializer)
     }
+}
+
+/// An MSAA call's answer, none for one that failed or was refused, its failure
+/// logged here as `taken`; a replay's miss is passed on.
+fn answered_or_none<T>(
+    answered: Result<Result<T, i32>, Unmade<impl Into<Missed>>>,
+    taken: &'static str,
+) -> Read<Option<T>> {
+    let error = match answered {
+        Ok(Ok(answer)) => return Ok(Some(answer)),
+        Ok(Err(code)) => answers::failure(Api::Msaa, code),
+        Err(Unmade::Refused) => CallError::Refused,
+        Err(Unmade::Missed(miss)) => return Err(miss.into()),
+    };
+    error.log_taken(taken);
+    Ok(None)
 }
 
 impl<A: Apis> MsaaObject<A> {
@@ -329,7 +368,8 @@ impl<A: Apis> Platform<A> {
     /// (`nvda/source/IAccessibleHandler/__init__.py` 326 to 348); a simple
     /// child is never asked (#2558). A failed or refused ask, or a null
     /// answer, is no `IAccessible2`, as NVDA's bare `except` takes any
-    /// failure (340 to 346); a replay's miss is passed on.
+    /// failure (340 to 346); a replay's miss is passed on. An `IAccessible2`
+    /// is asked its unique id at once.
     fn msaa_object(
         &mut self,
         object: A::Object,
@@ -339,7 +379,16 @@ impl<A: Apis> Platform<A> {
         let kind = match child {
             ChildId::Child(_) => MsaaKind::Plain { object, child },
             ChildId::Own => match self.ia2_of(&object)? {
-                Some(ia2) => MsaaKind::Ia2 { object, ia2 },
+                Some(ia2) => {
+                    let taken = "a failed unique id read is no unique id";
+                    let unique_id = answered_or_none(self.api.ia2_unique_id(&ia2), taken)?;
+                    let unique_id = unique_id.and_then(NonZeroI32::new);
+                    MsaaKind::Ia2 {
+                        object,
+                        ia2,
+                        unique_id,
+                    }
+                }
                 None => MsaaKind::Plain { object, child },
             },
         };
@@ -349,19 +398,8 @@ impl<A: Apis> Platform<A> {
     /// `object`'s `IAccessible2`, none for none or for an ask that failed,
     /// which is logged here, its taker.
     fn ia2_of(&mut self, object: &A::Object) -> Read<Option<A::Ia2>> {
-        match self.api.ia2_of(object) {
-            Ok(Ok(ia2)) => Ok(ia2),
-            Ok(Err(code)) => {
-                answers::failure(Api::Msaa, code)
-                    .log_taken("a failed IAccessible2 ask is no IAccessible2");
-                Ok(None)
-            }
-            Err(Unmade::Refused) => {
-                CallError::Refused.log_taken("a refused IAccessible2 ask is no IAccessible2");
-                Ok(None)
-            }
-            Err(Unmade::Missed(miss)) => Err(miss.into()),
-        }
+        let asked = self.api.ia2_of(object);
+        Ok(answered_or_none(asked, "a failed IAccessible2 ask is no IAccessible2")?.flatten())
     }
 
     /// The window an MSAA object is in.
@@ -401,31 +439,11 @@ impl<A: Apis> Platform<A> {
     /// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 798 to 801). A
     /// replay's miss is passed on.
     fn read_identity(&mut self, object: &A::Object) -> Read<Option<Vec<u8>>> {
-        match self.api.query_identity(object) {
-            Ok(Ok(true)) => {}
-            Ok(Ok(false)) => return Ok(None),
-            Ok(Err(code)) => {
-                answers::failure(Api::Msaa, code).log_taken("an MSAA identity read is no identity");
-                return Ok(None);
-            }
-            Err(Unmade::Refused) => {
-                CallError::Refused.log_taken("an MSAA identity read is no identity");
-                return Ok(None);
-            }
-            Err(Unmade::Missed(miss)) => return Err(miss.into()),
+        let taken = "an MSAA identity read is no identity";
+        if answered_or_none(self.api.query_identity(object), taken)? != Some(true) {
+            return Ok(None);
         }
-        match self.api.identity_string(object) {
-            Ok(Ok(identity)) => Ok(identity),
-            Ok(Err(code)) => {
-                answers::failure(Api::Msaa, code).log_taken("an MSAA identity read is no identity");
-                Ok(None)
-            }
-            Err(Unmade::Refused) => {
-                CallError::Refused.log_taken("an MSAA identity read is no identity");
-                Ok(None)
-            }
-            Err(Unmade::Missed(miss)) => Err(miss.into()),
-        }
+        Ok(answered_or_none(self.api.identity_string(object), taken)?.flatten())
     }
 
     /// The event ids an MSAA object's identity string names, `None` for
@@ -504,12 +522,6 @@ impl<A: Apis> Platform<A> {
     /// `states` of an object's `IAccessible2`.
     pub(crate) fn ia2_states(&mut self, ia2: &A::Ia2) -> Call<i32> {
         let read = self.api.ia2_states(ia2);
-        Self::msaa(read)
-    }
-
-    /// `uniqueID` of an object's `IAccessible2`.
-    pub(crate) fn ia2_unique_id(&mut self, ia2: &A::Ia2) -> Call<i32> {
-        let read = self.api.ia2_unique_id(ia2);
         Self::msaa(read)
     }
 

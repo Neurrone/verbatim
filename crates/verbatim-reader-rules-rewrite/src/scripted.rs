@@ -34,7 +34,7 @@ use serde::Serialize;
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::HeldIds;
 use verbatim_protocol::peer::{FailureCode, Time};
-use verbatim_windows_calls::api::msaa::{MsaaCall, Reached};
+use verbatim_windows_calls::api::msaa::{Ia2Call, MsaaCall, Reached};
 use verbatim_windows_calls::api::uia::UiaCall;
 use verbatim_windows_calls::api::{Call, Replayed, Source, WindowsCall};
 use verbatim_windows_calls::json::Json;
@@ -629,6 +629,10 @@ impl Source for Script {
             if let Call::Msaa(MsaaCall::Ia2Of { .. }) = call {
                 // An object not scripted as `IAccessible2` is plain.
                 return Json::of(&Ok::<Option<ObjectId>, i32>(None)).ok();
+            }
+            if let Call::Ia2(Ia2Call::UniqueId { .. }) = call {
+                // An object not scripted a unique id has none.
+                return Json::of(&Ok::<i32, i32>(0)).ok();
             }
             panic!("a call the test did not script: {found}");
         };

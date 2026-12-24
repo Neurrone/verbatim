@@ -282,7 +282,8 @@ fn only_an_object_at_its_own_child_id_is_asked_for_ia2() {
         .object(ids(3), Ok(el("item")));
     let document = platform.object(ids(0)).expect("the document");
     assert!(document.is_ia2(), "{document:?}");
-    assert_eq!(platform.take_counts().msaa, 2);
+    // The object, its `IAccessible2` and that one's unique id.
+    assert_eq!(platform.take_counts().msaa, 3);
     let item = platform.object(ids(3)).expect("the item");
     assert!(!item.is_ia2(), "{item:?}");
     assert_eq!(item.child().get(), 3);

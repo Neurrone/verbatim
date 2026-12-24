@@ -342,15 +342,17 @@ impl<P: Apis> Msaa<'_, P> {
     }
 
     /// One of `IAccessible2`'s own properties; none for an object without it,
-    /// which none is asked of.
+    /// which none is asked of. The unique id is the one the object holds.
     pub(super) fn read_ia2(&mut self, property: Ia2Property) -> Call<Option<PropertyValue>> {
-        let Some(ia2) = self.object.ia2() else {
+        if !self.object.is_ia2() {
             return Ok(None);
-        };
-        Ok(Some(match ia2_read(property).ok_or(CallError::Defect)? {
-            Ia2Read::Attributes => PropertyValue::Attributes(self.attributes()?),
-            Ia2Read::UniqueId => PropertyValue::Integer(self.platform.ia2_unique_id(ia2)?),
-        }))
+        }
+        Ok(match ia2_read(property).ok_or(CallError::Defect)? {
+            Ia2Read::Attributes => Some(PropertyValue::Attributes(self.attributes()?)),
+            Ia2Read::UniqueId => {
+                (self.object.unique_id()).map(|id| PropertyValue::Integer(id.get()))
+            }
+        })
     }
 
     /// `IAccessible2`'s attributes, read once per read of the object, none for

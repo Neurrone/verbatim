@@ -207,8 +207,9 @@ fn the_place_is_the_group_position() {
     assert_eq!(failed.0, [Err(failure); 3]);
 }
 
-/// The attributes and the unique id, each one call, and an attribute call that
-/// failed is told from an object with none.
+/// The attributes, one call, and the unique id, none, since the object holds
+/// it from when it was made; an attribute call that failed is told from an
+/// object with none.
 #[test]
 fn the_attributes_and_the_unique_id_are_read() {
     const OWN: [PropertyId; 2] = [PropertyId::Ia2Attributes, PropertyId::Ia2UniqueId];
@@ -232,12 +233,12 @@ fn the_attributes_and_the_unique_id_are_read() {
     let tagged = read(Ok("tag:h2;level:2;".to_owned()));
     assert_eq!(
         tagged,
-        (vec![of(&[("tag", "h2"), ("level", "2")]), id()], 2)
+        (vec![of(&[("tag", "h2"), ("level", "2")]), id()], 1)
     );
-    assert_eq!(read(Ok(String::new())), (vec![of(&[]), id()], 2));
+    assert_eq!(read(Ok(String::new())), (vec![of(&[]), id()], 1));
     let failure = AppFailure::TimedOut;
     let failed = read(Err(CallError::Failed(failure)));
-    assert_eq!(failed, (vec![Err(failure), id()], 2));
+    assert_eq!(failed, (vec![Err(failure), id()], 1));
 }
 
 /// An object without `IAccessible2` is asked nothing for its own properties,

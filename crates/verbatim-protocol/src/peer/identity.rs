@@ -5,7 +5,7 @@ use super::read::{PropertyReads, Reading};
 use super::reference::{ReaderMsaaNodeRef, ReaderNodeRef};
 use std::num::NonZeroI32;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds};
+use verbatim_model::objects::{ElementKey, EventIds, HeldIds, Ia2Key, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_windows_calls::failure::AppFailure;
 
@@ -45,6 +45,14 @@ enum Which {
         window: WindowHandle,
         unique_id: NonZeroI32,
         ids: Option<EventIds>,
+        /// The child id its reader holds it by.
+        held_child: i32,
+    },
+    /// An `IAccessible2` object with no unique id, told from others in its
+    /// window by its event ids.
+    Unnumbered {
+        window: WindowHandle,
+        ids: EventIds,
         /// The child id its reader holds it by.
         held_child: i32,
     },
@@ -108,6 +116,7 @@ impl Identity {
             },
             None => None,
         };
+        let window = node.window().map(|window| window.handle).filter(|_| ia2);
         Ok(match (node, runtime_id, held) {
             (ReaderNodeRef::Uia(_), runtime_id @ Some(_), None) => match Self::read(runtime_id)? {
                 Some(PropertyValue::RuntimeId(id)) => ElementKey::of(id).map(Self::element),
@@ -116,18 +125,25 @@ impl Identity {
             },
             (ReaderNodeRef::Msaa(_), None, held @ Some(_)) => match Self::read(held)? {
                 Some(PropertyValue::MsaaAddress(HeldIds { event, held_child })) => {
-                    match (unique_id, node.window()) {
-                        (Some(unique_id), Some(window)) => Some(Self(Which::Ia2 {
-                            window: window.handle,
+                    match (window, unique_id, event) {
+                        (Some(window), Some(unique_id), ids) => Some(Which::Ia2 {
+                            window,
                             unique_id,
-                            ids: event,
+                            ids,
                             held_child,
-                        })),
-                        _ => event.map(|ids| {
-                            let held_child = Some(held_child);
-                            Self(Which::Object { ids, held_child })
                         }),
+                        (Some(window), None, Some(ids)) => Some(Which::Unnumbered {
+                            window,
+                            ids,
+                            held_child,
+                        }),
+                        (None, _, Some(ids)) => Some(Which::Object {
+                            ids,
+                            held_child: Some(held_child),
+                        }),
+                        (_, _, None) => None,
                     }
+                    .map(Self)
                 }
                 Some(_) => return Err(Malformed::Properties),
                 None => None,
@@ -156,10 +172,8 @@ impl Identity {
     /// (`compareElements` in `UIAHandler/__init__.py`, and
     /// `liveNVDAObjectTable` in `IAccessibleHandler/__init__.py`).
     ///
-    /// Two `IAccessible2` objects in one window that both have a unique id are
-    /// told apart by it, whatever ids reached them, and those in two windows
-    /// are never one (`_isEqual`, `NVDAObjects/IAccessible/__init__.py` 905 to
-    /// 924).
+    /// Two `IAccessible2` objects are told apart by [`Ia2Key::same`], whatever
+    /// ids reached them, and by their event ids where it does not say.
     ///
     /// "No" is not final for another MSAA object, which can be reached by other
     /// ids: NVDA then compares by calls (`processGenericWinEvent`), as
@@ -181,18 +195,23 @@ impl Identity {
     pub fn is(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (Which::Element(one), Which::Element(other)) => one == other,
-            (
-                Which::Ia2 {
-                    window, unique_id, ..
-                },
-                Which::Ia2 {
-                    window: other_window,
-                    unique_id: other_id,
-                    ..
-                },
-            ) => (window, unique_id) == (other_window, other_id),
-            _ => self.has_ids_of(other),
+            _ => (self.ia2().zip(other.ia2()))
+                .and_then(|(one, other)| one.same(other))
+                .unwrap_or_else(|| self.has_ids_of(other)),
         }
+    }
+
+    /// What tells an `IAccessible2` object from another, `None` for anything
+    /// else and for an event, which does not say what its object is.
+    const fn ia2(&self) -> Option<Ia2Key> {
+        let (window, unique_id) = match self.0 {
+            Which::Ia2 {
+                window, unique_id, ..
+            } => (window, Some(unique_id)),
+            Which::Unnumbered { window, .. } => (window, None),
+            Which::Element(_) | Which::Object { .. } => return None,
+        };
+        Some(Ia2Key { window, unique_id })
     }
 
     /// Whether both are MSAA objects with the same event ids.
@@ -218,6 +237,9 @@ impl Identity {
             }
             | Which::Ia2 {
                 held_child: child, ..
+            }
+            | Which::Unnumbered {
+                held_child: child, ..
             } => child <= 0 && self.has_ids_of(last),
             Which::Element(_) | Which::Object { .. } => false,
         }
@@ -230,7 +252,7 @@ impl Identity {
     pub const fn event_ids(&self) -> Option<EventIds> {
         match self.0 {
             Which::Ia2 { ids, .. } => ids,
-            Which::Object { ids, .. } => Some(ids),
+            Which::Object { ids, .. } | Which::Unnumbered { ids, .. } => Some(ids),
             Which::Element(_) => None,
         }
     }
@@ -241,7 +263,7 @@ impl Identity {
     pub fn known(&self) -> Option<Known> {
         match &self.0 {
             Which::Element(key) => Some(Known::Runtime(key.runtime_id().clone())),
-            Which::Ia2 { .. } | Which::Object { .. } => None,
+            Which::Ia2 { .. } | Which::Unnumbered { .. } | Which::Object { .. } => None,
         }
     }
 }

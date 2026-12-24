@@ -1,6 +1,7 @@
 //! Whether two nodes are one object, as NVDA compares them.
 
-use verbatim_model::objects::HeldIds;
+use verbatim_model::WindowHandle;
+use verbatim_model::objects::{HeldIds, Ia2Key};
 
 use super::Finder;
 use crate::arena::Node;
@@ -18,7 +19,9 @@ impl<P: Apis> Finder<'_, P> {
     pub(crate) fn same(&mut self, one: &Node<P>, other: &Node<P>) -> Call<bool> {
         match (one.object(), other.object()) {
             (Object::Uia(one), Object::Uia(other)) => self.platform.same(one, other),
-            (Object::Msaa(one), Object::Msaa(other)) => self.equal(one, other),
+            (Object::Msaa(object), Object::Msaa(others)) => {
+                Ok(self.equal((object, one.window.handle), (others, other.window.handle))?)
+            }
             (Object::Uia(_), Object::Msaa(_)) | (Object::Msaa(_), Object::Uia(_)) => Ok(false),
         }
     }
@@ -34,30 +37,35 @@ impl<P: Apis> Finder<'_, P> {
         }
     }
 
-    /// NVDA's equality of two MSAA objects (`IAccessible._isEqual`).
-    // TODO(port): `IAccessible2`'s unique id, its second step (the product
-    // phase).
-    ///
-    /// # Errors
-    ///
-    /// A window read's: NVDA's window handle is fixed as its object is made
-    /// and never fails, so two failed reads are never one window.
-    fn equal(&mut self, one: &MsaaObject<P>, other: &MsaaObject<P>) -> Call<bool> {
-        let (ids, others) = (
-            self.platform.object_ids(one)?,
-            self.platform.object_ids(other)?,
-        );
-        if ids.held_child != others.held_child {
-            return Ok(false);
-        }
-        if self.platform.same_object(one, other)? {
+    /// NVDA's equality of two MSAA objects, each with the window its node was
+    /// read in (`IAccessible._isEqual`, `NVDAObjects/IAccessible/__init__.py`
+    /// 911 to 959). Its windows and unique ids are those held, as NVDA's are
+    /// kept from when each object was made; NVDA asks an `IAccessible2`
+    /// object itself for its window, where a node's is oleacc's answer.
+    fn equal(
+        &mut self,
+        (one, window): (&MsaaObject<P>, WindowHandle),
+        (other, other_window): (&MsaaObject<P>, WindowHandle),
+    ) -> Read<bool> {
+        if self.is_pair(one, other)? {
             return Ok(true);
         }
-        if !events_agree(ids, others) {
+        if one.child() != other.child() {
             return Ok(false);
         }
-        let window = self.platform.object_window(one)?;
-        Ok(window == self.platform.object_window(other)?
+        let key = |object: &MsaaObject<P>, window| {
+            let unique_id = object.unique_id();
+            object.is_ia2().then_some(Ia2Key { window, unique_id })
+        };
+        let keys = key(one, window).zip(key(other, other_window));
+        if let Some(same) = keys.and_then(|(one, other)| one.same(other)) {
+            return Ok(same);
+        }
+        Ok(window == other_window
+            && events_agree(
+                self.platform.object_ids(one)?,
+                self.platform.object_ids(other)?,
+            )
             && self.platform.object_identity(one)? == self.platform.object_identity(other)?
             // A field that cannot be read is one NVDA's object lacks.
             && [Field::Location, Field::Role, Field::Name]

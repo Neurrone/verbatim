@@ -22,6 +22,7 @@ use verbatim_protocol::peer::{AppFailure, FromOutpost};
 use verbatim_protocol::peer::{
     Id, Keeper, MsaaNodeRef, NonEmpty, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef,
 };
+use verbatim_windows_calls::api::msaa::Ia2Call;
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit};
 use verbatim_windows_calls::object::ObjectId;
 
@@ -313,8 +314,6 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     script.object_ids(el("again"), at(5));
     script.object_ids(el("fruit"), at(5));
     script.same_object(el("again"), el("fruit"), false);
-    script.object_window(el("again"), Ok::<_, CallError>(WindowHandle::of::<33>()));
-    script.object_window(el("fruit"), Ok::<_, CallError>(WindowHandle::of::<33>()));
     script.object_identity(el("again"), None::<Vec<u8>>);
     script.object_identity(el("fruit"), None::<Vec<u8>>);
     let fields = [
@@ -376,11 +375,12 @@ fn an_msaa_object_is_one_of_those_core_names_by_nvdas_equality() {
     );
 }
 
-/// Two MSAA objects whose window reads both failed, as while their
-/// application hangs, are never judged one: the comparison fails, since
-/// NVDA's window handle is fixed as an object is made and never fails.
+/// Two MSAA objects whose application hangs after both were read are one by
+/// what is held of them, their window and ids, with neither's window asked
+/// again: NVDA's window handle is fixed as an object is made, and a field it
+/// cannot read is one the object lacks.
 #[test]
-fn two_msaa_objects_whose_windows_cannot_be_read_are_not_judged_one() {
+fn two_msaa_objects_of_a_hung_application_are_one_by_what_is_held() {
     let mut reader = Reader::new();
     reader.fetches_fruit(true);
     let outcomes = reader.ask(vec![read(fruit(), Vec::new())]);
@@ -415,10 +415,70 @@ fn two_msaa_objects_whose_windows_cannot_be_read_are_not_judged_one() {
     script.object_ids(el("again"), at);
     script.object_ids(el("fruit"), at);
     script.same_object(el("again"), el("fruit"), false);
-    let hung = Err::<WindowHandle, _>(CallError::Failed(AppFailure::TimedOut));
-    script.object_window(el("again"), hung);
+    script.object_identity(el("again"), None::<Vec<u8>>);
+    script.object_identity(el("fruit"), None::<Vec<u8>>);
+    for field in [Field::Location, Field::Role, Field::Name] {
+        for object in ["again", "fruit"] {
+            let hung = Err::<Value, _>(CallError::Failed(AppFailure::TimedOut));
+            script.field(el(object), field, hung);
+        }
+    }
     let judged = reader.ask(vec![step]);
-    assert_eq!(format!("{judged:?}"), "[Failed(Call(TimedOut))]");
+    assert_eq!(format!("{judged:?}"), "[Done(IsOneOf(Some(0)))]");
+}
+
+/// Two `IAccessible2` objects in one window are one by their unique ids, with
+/// nothing else read, whatever ids reached them, once either has one
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 914 to 928); with
+/// neither, by the comparison of any two MSAA objects, whose event ids differ
+/// here.
+#[test]
+fn ia2_objects_are_one_by_their_unique_ids_alone() {
+    let ids = |child| MsaaIds {
+        window: WindowHandle::of::<33>(),
+        object: -4,
+        child,
+    };
+    let subject = |child| Subject::<MsaaNodeRef>::event(ids(child), Redirect::No);
+    for (kept_id, again_id, again_at, one) in [
+        (-5, -5, -9, true),
+        (-5, -6, -5, false),
+        (-5, 0, -5, false),
+        (0, -5, -5, false),
+        (0, 0, -9, false),
+    ] {
+        let mut reader = Reader::new();
+        let mut asked = |object: &'static str, ia2: &'static str, child, id: i32, op: Op| {
+            let script = reader.script();
+            script.object(ids(child), Ok::<_, CallError>(el(object)));
+            let held = HeldIds {
+                event: Some(ids(child).event_ids()),
+                held_child: 0,
+            };
+            script.object_ids(el(object), held);
+            script.ia2(el(object), Ok(Some(el(ia2))));
+            script.ia2_answers(Ia2Call::UniqueId { object: el(ia2) }, Ok(id));
+            script.object_window(el(object), Ok::<_, CallError>(WindowHandle::of::<33>()));
+            place(script, IN_TREE, object == "kept");
+            reader.ask(vec![op])
+        };
+        let keeps = read(subject(-5).into(), Vec::new());
+        let outcomes = asked("kept", "kept's ia2", -5, kept_id, keeps);
+        let [StepOutcome::Done(kept)] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        let is = Op::IsOneOf(BatchStep::boxed(IsOneOf {
+            subject: subject(again_at).into(),
+            candidates: Candidates::Equal(node(kept), Vec::new()),
+        }));
+        let judged = asked("again", "again's ia2", again_at, again_id, is);
+        let place = if one { "Some(0)" } else { "None" };
+        assert_eq!(
+            format!("{judged:?}"),
+            format!("[Done(IsOneOf({place}))]"),
+            "{kept_id} and {again_id}"
+        );
+    }
 }
 
 /// NVDA's `objectWithFocus` in an MSAA window: the client object's

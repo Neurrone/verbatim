@@ -234,8 +234,6 @@ fn a_walk_that_meets_an_earlier_stop_fetches_no_kept_window() {
     script.object_ids(el("parent"), unaddressed);
     script.object_ids(el("folders"), CLIENT);
     script.same_object(el("parent"), el("folders"), false);
-    script.object_window(el("parent"), Ok::<_, CallError>(TREE));
-    script.object_window(el("folders"), Ok::<_, CallError>(TREE));
     script.object_identity(el("parent"), None::<Vec<u8>>);
     script.object_identity(el("folders"), None::<Vec<u8>>);
     let fields = [

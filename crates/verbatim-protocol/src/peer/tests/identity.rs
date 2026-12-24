@@ -87,9 +87,10 @@ fn ia2_identity(window: u64, child: Option<i32>, id: PropertyRead) -> Option<Ide
     answer_to(ask, answer).unwrap().unwrap().identity
 }
 
-/// NVDA's `_isEqual` (`NVDAObjects/IAccessible/__init__.py` 905 to 924): the
-/// unique ids decide between two objects that have one, within one window, and
-/// the event ids everywhere else, against an event too.
+/// NVDA's `_isEqual` (`NVDAObjects/IAccessible/__init__.py` 905 to 928): the
+/// unique ids decide between two `IAccessible2` objects of which either has
+/// one, within one window, and the event ids everywhere else, against an event
+/// too.
 #[test]
 fn ia2_objects_are_told_apart_by_their_unique_ids() {
     let at = |window, child, id| ia2_identity(window, child, unique(id)).unwrap();
@@ -99,11 +100,19 @@ fn ia2_objects_are_told_apart_by_their_unique_ids() {
     assert!(!field.is(&at(1, Some(1), -6)));
     assert!(!field.is(&at(2, Some(1), -5)));
     assert!(at(1, None, -5).event_ids().is_none());
-    // An event says no unique id, and 0 is none.
+    // An event says no unique id.
     assert!(field.is(&msaa_identity(msaa(1))));
     assert!(!field.is(&msaa_identity(msaa(2))));
-    assert!(field.is(&at(1, Some(1), 0)));
-    assert!(!at(1, Some(1), 0).is(&at(1, Some(2), 0)));
+    // Against an `IAccessible2` object with none, one with a unique id is
+    // another object, whatever their ids; two with none are told by those,
+    // in one window.
+    let unnumbered = at(1, Some(1), 0);
+    assert!(!field.is(&unnumbered));
+    assert!(!unnumbered.is(&field));
+    assert!(unnumbered.is(&at(1, Some(1), 0)));
+    assert!(!unnumbered.is(&at(1, Some(2), 0)));
+    assert!(!unnumbered.is(&at(2, Some(1), 0)));
+    assert!(unnumbered.is(&msaa_identity(msaa(1))));
     assert!(ia2_identity(1, None, unique(0)).is_none());
     let failed = PropertyRead {
         id: PropertyId::Ia2UniqueId,

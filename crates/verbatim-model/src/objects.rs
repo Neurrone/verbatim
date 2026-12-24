@@ -2,6 +2,8 @@
 //! and that its readers mint: MSAA ids, UI Automation runtime ids, probes
 //! of a window for a provider, followed groups and window relations.
 
+use std::num::NonZeroI32;
+
 use serde::{Deserialize, Serialize};
 
 use crate::WindowHandle;
@@ -103,6 +105,34 @@ pub struct HeldIds {
     pub event: Option<EventIds>,
     /// The child id the outpost holds the object by.
     pub held_child: i32,
+}
+
+/// What tells an `IAccessible2` object from another without a call: its window
+/// and its unique id, which is its own only within that window.
+#[derive(Clone, Copy, Debug)]
+pub struct Ia2Key {
+    /// Its window.
+    pub window: WindowHandle,
+    /// Its `uniqueID`, `None` for one that answered 0 or failed to answer.
+    pub unique_id: Option<NonZeroI32>,
+}
+
+impl Ia2Key {
+    /// Whether both are one object, `None` when their keys do not say and the
+    /// rest of what is known of them must: those in two windows are never one,
+    /// and in one window the unique ids decide once either has one
+    /// (`_isEqual`, `NVDAObjects/IAccessible/__init__.py` 914 to 928). Core's
+    /// comparison of identities and a reader's of the nodes it holds both ask
+    /// this.
+    #[must_use]
+    pub fn same(self, other: Self) -> Option<bool> {
+        if self.window != other.window {
+            return Some(false);
+        }
+        self.unique_id
+            .or(other.unique_id)
+            .map(|_| self.unique_id == other.unique_id)
+    }
 }
 
 /// A probe of a window for a UI Automation provider: one raw
