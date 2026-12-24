@@ -1,4 +1,5 @@
-# cargo-nextest's settings, for `cargo xtask ci`'s unit tests
+# cargo-nextest's settings, for the real-API matrix, in a profile of its own
+# below, and for `cargo xtask ci`'s unit tests
 # (`books/dev/src/how-to/setup.md`, "What cargo xtask ci runs"). nextest runs every
 # test as a process of its own, many at once. One set is left out of that
 # run, by a filter in `xtask/src/ci.rs`, and run before it, one at a time

@@ -18,7 +18,7 @@
 # programs that then start keep the disk's queue at 2 to 7 for a while. Two
 # measures keep that away from the tests, of which one failed in 2 of 6 jobs
 # without both, its window not shown within 10 seconds (run 51564853438), and
-# in none of 8 with them (run 51565987149): a job on that runner uses this
+# in none of 8 with them (run 51565987149): the api-matrix job uses this
 # action first, so the logon ends beside its build, and OneDrive's setup, which
 # still ran three minutes later, is taken off the logon's list.
 #

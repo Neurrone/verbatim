@@ -40,9 +40,9 @@ cargo install cargo-hakari --locked
 cargo install cargo-nextest --version 0.9.151 --locked
 ```
 
-GitHub Actions installs both in the `ci` and `ci-arm64` jobs, cargo-nextest
-at the version `.config/nextest.toml` requires (`nextest-version`), so a
-new nextest release changes nothing until the pin is moved in both places.
+GitHub Actions installs both in the `ci` and `ci-arm64` jobs, and cargo-nextest
+in `api-matrix` too, at the version `.config/nextest.toml` requires (`nextest-version`), so a
+new nextest release changes nothing until the pin is moved there and in each job.
 
 ### The workspace-hack crate
 

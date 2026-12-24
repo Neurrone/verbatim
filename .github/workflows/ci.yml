@@ -288,8 +288,8 @@ jobs:
   # xtask's portable part, on Linux. A coverage run's groups run an
   # instrumented build, so `--coverage` multiplies every estimate by its
   # measured slowdown and the run gets more groups. A run started by hand
-  # to repeat a scenario is one group, and one that names neither a
-  # scenario nor coverage fails here.
+  # to repeat a scenario is one group, one of the matrix alone skips this
+  # job, and one that names none of the three fails here.
   plan:
     needs: changes
     if: needs.changes.outputs.code == 'true' && !inputs.matrix
@@ -315,7 +315,7 @@ jobs:
             groups=$(cargo xtask e2e-plan --coverage)
           elif [ "$EVENT" = workflow_dispatch ]; then
             if [ -z "$SCENARIO" ]; then
-              echo "::error::a run started by hand names a scenario, or sets coverage"
+              echo "::error::a run started by hand names a scenario, or sets coverage or matrix"
               exit 1
             fi
             groups='{"group":[1]}'
