@@ -31,7 +31,7 @@ The rules:
   - `drop-down-is-named-by-its-label`, in Office's Options;
   - `help-keyword-list-focus`, in HTML Help's index;
   - `web-region` and `web-article`, in Firefox and Chrome.
-- [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/`, each as it is tried in its program.
+- [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/` (planned), each as it is tried in its program.
 
 Corrections in code today. The code goes in the change that ships its rule, or one fact has two owners; every recording replays unchanged.
 

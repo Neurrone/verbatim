@@ -460,7 +460,7 @@ is-window-content = true
 clear = "name"
 
 [[file]]
-# Internet Explorer is not on Windows 11 (`docs/roadmap/browse-documents.md`, lines 103 to 106). From msaa.
+# Internet Explorer is not on Windows 11 (`docs/roadmap/browse-documents.md`, "Ruled not applicable"). From msaa.
 applications = "any"
 
 # __init__.py 2818 to 2819. Hear: "alert" and its text.
@@ -511,7 +511,7 @@ kind = "name-change"
 window-class = "ConsoleWindowClass"
 
 [[file]]
-# Windows 8 is out of scope (`docs/roadmap/events-objects.md`, line 111). From uia.
+# Windows 8 is out of scope (`docs/roadmap/events-objects.md`, class `Toast_win8`). From uia.
 applications = "any"
 
 # init 1278 to 1281, 2811 to 2812. Windows 8 only, which Verbatim does not support: written to show that it can be.

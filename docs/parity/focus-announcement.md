@@ -96,7 +96,7 @@ Verbatim, in the rewrite's Core, leaves out "selected" only where the role's own
 
 ### The name of Word's spelling field
 
-From Word 2010 on, NVDA keeps the field's own name (`appModules/winword.py:525`).
+From Word 2010 on, NVDA keeps the field's own name (`parentSDMCanOverrideName`, `NVDAObjects/IAccessible/winword.py:525`).
 
 Verbatim: not built. The rule `office-dialog-field` will put the field in the place of the dialog's item that reports the focus, with that item's name and shortcut, and with the place on the screen MSAA gives.
 

@@ -10,7 +10,7 @@ there is any. Warnings do not change it. With --installed, the files are judged 
 an action only for Verbatim's own rules is a mistake.
 
 A block of a .md file may leave out `applications`. If the text between its heading and the block
-says `any` in backticks, as extension-cases.md does, it is checked as an any-application file.
+says `any` in backticks, it is checked as an any-application file.
 
 The design gives the reason for each form.
 """
