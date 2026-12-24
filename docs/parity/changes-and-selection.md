@@ -23,7 +23,7 @@ Verbatim (the rewrite's Core): the event finds its object again by identity in t
 
 No feature can cause it yet: it needs one that queues a state change of the focus or an ancestor, and two focus changes that run before it. A user would then hear "expanded" of a group they left and came back to, where NVDA is silent.
 
-**Pending** (Claude, 2026-12-25). Recommendation: keep.
+**Approved** (Dickson, 2026-12-25).
 
 ### Selection in a list the focus controls
 
