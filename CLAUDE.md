@@ -83,7 +83,7 @@ Every crate has one tier in `xtask/src/tiers.rs` (vocabulary, logic, Windows-spe
 
 ## Commands
 
-- `cargo xtask check`: the fast local check over what a branch reaches. A builder that hands back to a review runs only the tests its change can reach; the landing's one `cargo xtask ci` runs everything.
-- `cargo xtask ci`: exactly what GitHub Actions runs; run before landing. After a third-party dependency change, run `cargo hakari generate` and `cargo hakari manage-deps`.
+- `cargo xtask check`: the fast local check over what a branch reaches. A builder that hands back to a review runs only the tests its change can reach; the landing's one `cargo xtask ci` runs everything. For a change of documents alone, a passed `check` is enough to push.
+- `cargo xtask ci`: exactly what GitHub Actions runs; run before landing anything but documents alone. After a third-party dependency change, run `cargo hakari generate` and `cargo hakari manage-deps`.
 - Builds and tests use the host's architecture; ARM64 is tested on GitHub's `ci-arm64` job. The one exception is a check-only `cargo check` or `cargo clippy` with `--target x86_64-unknown-linux-gnu`.
 - One whole build, `ci` or end-to-end run at a time.

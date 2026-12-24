@@ -1,10 +1,12 @@
-//! The trees `cargo xtask ci` passed on, kept in a file under git's common
-//! directory, so every worktree of the repository shares it. The project's
-//! push guard (`.claude/hooks/guard_git.py`) refuses a `git push` whose
-//! commit's tree is not listed, since a builder once pushed a red commit
-//! when a shell line reported its own `echo`'s exit code in place of ci's.
+//! The trees `cargo xtask ci` passed on, and those `cargo xtask check`
+//! passed on for a change of documents alone (`xtask/src/check.rs`), kept
+//! in a file under git's common directory, so every worktree of the
+//! repository shares it. The project's push guard
+//! (`.claude/hooks/guard_git.py`) refuses a `git push` whose commit's tree
+//! is not listed, since a builder once pushed a red commit when a shell
+//! line reported its own `echo`'s exit code in place of ci's.
 //!
-//! The tree recorded is that of the working tree ci built and tested,
+//! The tree recorded is that of the working tree the run checked,
 //! untracked files included, taken before the run and again after it: a
 //! run during which the files changed records nothing.
 
@@ -82,7 +84,7 @@ fn with_tree(listed: &str, tree: &str) -> String {
     text
 }
 
-/// Records `tree` as passed by ci, in the file under `root`'s git common
+/// Records `tree` as passed, in the file under `root`'s git common
 /// directory.
 pub(crate) fn record(root: &Path, tree: &str) -> Result<PathBuf, String> {
     let file = git_path(root, &["rev-parse", "--git-common-dir"])?.join(FILE);

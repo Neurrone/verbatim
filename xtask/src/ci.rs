@@ -95,7 +95,7 @@ pub(super) fn ci_after_metadata(
 
     if failed.is_empty() {
         println!("xtask ci: all steps passed");
-        record_passed(root, before);
+        record_passed("ci", root, before);
         ExitCode::SUCCESS
     } else {
         eprintln!("xtask ci: failed steps: {}", failed.join(", "));
@@ -103,25 +103,25 @@ pub(super) fn ci_after_metadata(
     }
 }
 
-/// Records the working tree ci passed on (`passed_trees`), which a push
-/// needs, if it is the tree it was, `before`, when the run started.
-fn record_passed(root: &Path, before: Result<String, String>) {
+/// Records the working tree `command`, `ci` or `check`, passed on
+/// (`passed_trees`), which a push needs, if it is the tree it was, `before`, when the run started.
+pub(super) fn record_passed(command: &str, root: &Path, before: Result<String, String>) {
     let after = passed_trees::working_tree(root);
     match (before, after) {
         (Ok(before), Ok(after)) if before == after => match passed_trees::record(root, &after) {
             Ok(file) => println!(
-                "xtask ci: tree {after} recorded as passed in {}",
+                "xtask {command}: tree {after} recorded as passed in {}",
                 file.display()
             ),
             Err(error) => {
-                eprintln!("xtask ci: tree {after} could not be recorded as passed: {error}");
+                eprintln!("xtask {command}: tree {after} could not be recorded as passed: {error}");
             }
         },
         (Ok(_), Ok(_)) => eprintln!(
-            "xtask ci: the files changed during the run, so no tree is recorded as passed; run it again to push"
+            "xtask {command}: the files changed during the run, so no tree is recorded as passed; run it again to push"
         ),
         (Err(error), _) | (_, Err(error)) => {
-            eprintln!("xtask ci: no tree is recorded as passed: {error}");
+            eprintln!("xtask {command}: no tree is recorded as passed: {error}");
         }
     }
 }

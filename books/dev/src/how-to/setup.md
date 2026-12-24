@@ -83,6 +83,8 @@ cargo hakari manage-deps
 Two commands check a change. `cargo xtask check` is the fast local check,
 run before handing a branch back. `cargo xtask ci` is the full run that
 GitHub Actions makes on every push, run before landing work on `main`.
+A change of documents alone, measured from `origin/main`, needs only
+`check`, whose pass then lets the tree be pushed as `ci`'s does.
 
 `cargo xtask check` (`xtask/src/check.rs`) first writes one map file per
 crate, `target/map/<crate>.txt`, each line a file's path, line count and

@@ -16,7 +16,12 @@
 //! and the fault steps of the reached fault crates. Every cargo call keeps
 //! `ci`'s package selection, so no package's features change and nothing
 //! `ci` built is built again. A change of documents alone reaches no
-//! package, so only the repository checks run.
+//! package, so only the repository checks run, unless a package's code
+//! names one of the documents, whose tests then run too.
+//!
+//! A passed check of documents alone, measured from `origin/main`, records
+//! its tree as `ci` does (`xtask/src/passed_trees.rs`), so it can be pushed
+//! without the whole of `ci` ([`documents_alone`]).
 //!
 //! Before the plan, `check` writes `target/map/<crate>.txt` for every crate
 //! (`xtask/src/map.rs`), which the builder agent reads before searching.
@@ -32,8 +37,9 @@ use std::time::Instant;
 
 use crate::ci::{
     SERIAL_TESTS, Step, args, cargo, ci_after_metadata, logs_folder, nextest_step, programs_step,
-    repository_checks, run_steps, without_the_sim_feature,
+    record_passed, repository_checks, run_steps, without_the_sim_feature,
 };
+use crate::passed_trees;
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
 use crate::tiers;
 
@@ -58,6 +64,15 @@ enum Change<'a> {
     Branch(&'a str),
     /// This one commit's, whose plan `check` only prints.
     Commit(&'a str),
+}
+
+/// Whether a passed check of the files `changed` since the merge base with
+/// `base` is enough to push their tree: there are some, each is a document,
+/// and `base` is [`BASE`], whose own tree a push already needed a pass for.
+/// It asks the files, not the [`Reach`], which also counts a file a package
+/// only reads, such as a hook, as placed.
+fn documents_alone(base: &str, changed: &[String]) -> bool {
+    base == BASE && !changed.is_empty() && changed.iter().all(|file| reach::is_document(file))
 }
 
 /// Runs the check: `cargo xtask check [--base <commit>]`, or prints the
@@ -96,9 +111,17 @@ pub fn run(rest: &[String]) -> ExitCode {
         }
     };
     let planned = Workspace::from_metadata(&metadata).and_then(|workspace| {
-        let changed = match change {
-            Change::Commit(commit) => commit_files(root, commit)?,
-            Change::Branch(base) => changed_files(root, base)?,
+        // The tree to record if the check passes, of documents alone.
+        let (changed, to_record) = match change {
+            Change::Commit(commit) => (commit_files(root, commit)?, None),
+            Change::Branch(base) => {
+                // Taken before the files are listed, so that a file changed
+                // after the listing makes the tree differ at the end.
+                let before = passed_trees::working_tree(root);
+                let changed = changed_files(root, base)?;
+                let alone = documents_alone(base, &changed);
+                (changed, alone.then_some(before))
+            }
         };
         let tracked = git(root, &["ls-files", "-z"])?;
         let untracked = git(root, &["ls-files", "--others", "--exclude-standard", "-z"])?;
@@ -111,11 +134,11 @@ pub fn run(rest: &[String]) -> ExitCode {
         );
         let reads = reach::reads(&workspace, &reach::sources(root, &workspace)?, &known);
         let plan = reach::plan(&workspace, &reads, &changed);
-        Ok((plan, workspace))
+        Ok((plan, workspace, to_record))
     });
-    let (reach, workspace) = match planned {
-        Ok((Plan::Reached(reach), workspace)) => (reach, workspace),
-        Ok((Plan::Whole { because }, _)) => {
+    let (reach, workspace, to_record) = match planned {
+        Ok((Plan::Reached(reach), workspace, to_record)) => (reach, workspace, to_record),
+        Ok((Plan::Whole { because }, ..)) => {
             for why in because {
                 match why {
                     Whole::Setting(file) => {
@@ -152,6 +175,9 @@ pub fn run(rest: &[String]) -> ExitCode {
     let took = started.elapsed().as_secs_f64();
     if failed.is_empty() {
         println!("xtask check: all steps passed ({took:.1} s)");
+        if let Some(before) = to_record {
+            record_passed("check", root, before);
+        }
         ExitCode::SUCCESS
     } else {
         eprintln!(
@@ -480,6 +506,31 @@ mod tests {
             &workspace,
         );
         assert_eq!(named(&model, "doctests").len(), 1);
+    }
+
+    /// Only a change of documents, all of them and measured from
+    /// `origin/main`, is pushed on `check`'s pass; a hook, a workflow and a
+    /// recording are no documents, though no package holds the first two.
+    #[test]
+    fn only_documents_measured_from_origin_main_are_pushed_on_a_check() {
+        let documents = ["CLAUDE.md", "docs/roadmap.md", "books/dev/book.toml"];
+        let alone = |base: &str, files: &[&str]| {
+            let files: Vec<String> = files.iter().map(|file| (*file).to_owned()).collect();
+            documents_alone(base, &files)
+        };
+        assert!(alone(BASE, &documents));
+        assert!(!alone(BASE, &[]), "nothing changed");
+        assert!(!alone("HEAD~1", &documents), "another base");
+        for other in [
+            "xtask/src/check.rs",
+            ".claude/hooks/guard_git.py",
+            ".github/workflows/ci.yml",
+            "crates/verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret/recording.sqlite",
+        ] {
+            let mut files = documents.to_vec();
+            files.insert(1, other);
+            assert!(!alone(BASE, &files), "{other}");
+        }
     }
 
     /// Runs git with `git_args` in `root`, failing the test if git fails.

@@ -10,7 +10,8 @@ A `git push` is refused unless `cargo xtask ci` passed on the tree of every
 commit it pushes: ci lists each tree it passed on in `verbatim-ci-passed`
 under git's common directory (`xtask/src/passed_trees.rs`), since a builder
 once pushed a red commit when its shell line reported an `echo`'s exit code
-in place of ci's.
+in place of ci's. For a change of documents alone, `cargo xtask check` lists
+its passed tree there too (`xtask/src/check.rs`).
 """
 
 import json
@@ -58,7 +59,7 @@ def git_args(words):
     return None
 
 
-# The file `cargo xtask ci` lists its passed trees in (xtask/src/passed_trees.rs).
+# The file the passed trees are listed in (xtask/src/passed_trees.rs).
 PASSED = "verbatim-ci-passed"
 
 # Options of `git push` that take a separate value.
@@ -125,7 +126,7 @@ def run_git(directory, *args):
 
 def unpassed_push(opts, directory, read_passed):
     """Why a push of `opts` from `directory` is refused, or None. `read_passed`
-    gives the trees ci passed on, for git's common directory."""
+    gives the passed trees, for git's common directory."""
     sources = pushed_sources(opts)
     if sources is None:
         return "a push of --all or --mirror (push each ref by name)"
@@ -140,7 +141,7 @@ def unpassed_push(opts, directory, read_passed):
         if tree is None:
             return f"a push of {source}, whose tree git cannot name"
         if tree not in passed:
-            return f"a push of {source}, whose tree {tree} cargo xtask ci has not passed"
+            return f"a push of {source}, whose tree {tree} is not recorded as passed"
     return None
 
 
@@ -190,7 +191,8 @@ def main():
                 if found:
                     print(
                         f"Blocked: {found}. Run `cargo xtask ci` on exactly the "
-                        "tree being pushed, and push once it passes.",
+                        "tree being pushed, or `cargo xtask check` when only "
+                        "documents changed, and push once it passes.",
                         file=sys.stderr,
                     )
                     return 2
