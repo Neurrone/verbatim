@@ -74,7 +74,6 @@ use cleanup::Closing;
 pub use documents::{Document, Opened, TextBox};
 pub(crate) use dumps::ProcessDump;
 use dumps::ToDump;
-use foreground::describe_foreground;
 pub use images::{
     Images, REWRITE, SHARED_PACKAGES, VERBATIM_EXE_ENV, VERBATIM_STDERR_LOG_NAME, stage_directory,
 };
@@ -276,7 +275,6 @@ pub struct ScenarioRun {
     /// windows ([`ScenarioRun::cleanup_report`]).
     started: Vec<u32>,
     folders: Vec<String>,
-    files: Vec<String>,
     stderr_log_path: String,
     run_dir: String,
     /// Each recorded launch's folder, by the guardian's process id, in
@@ -300,10 +298,6 @@ pub struct ScenarioRun {
     asked_dumps: Vec<String>,
     /// Whether [`ScenarioRun::clean_up`] has run.
     cleaned_up: bool,
-    /// The keys the scenario holds down, in the
-    /// order it pressed them, released at the latest by
-    /// [`ScenarioRun::release_held_keys`].
-    held: Vec<String>,
     /// What was recorded when a window the scenario launched did not open
     /// or take the foreground in time ([`LaunchEvidence`]), for the
     /// scenario's artifacts.
@@ -530,30 +524,6 @@ impl ScenarioRun {
             })
             .unwrap_or_else(|| panic!("the scenario opened no window titled {title:?}"));
         launched.also_exit.push(pid);
-    }
-
-    /// Fails unless no visible window, cloaked ones aside, is titled with
-    /// `title`: for a scenario that launches a program whose window has a
-    /// title not of this run's own, so the window is the scenario's.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails or such a window is open.
-    pub fn require_absent(&mut self, title: &str) -> io::Result<()> {
-        let info = self.agent.foreground_info()?;
-        // A cloaked window is not shown: a suspended app keeps its window
-        // so, as the Settings app does once its window is closed.
-        if info
-            .windows
-            .iter()
-            .any(|window| !window.cloaked && window.title.contains(title))
-        {
-            return Err(io::Error::other(format!(
-                "a window titled {title:?} is already open, so the scenario's would not be its own: {}",
-                describe_foreground(&info)
-            )));
-        }
-        Ok(())
     }
 
     /// What a recorded run says of its recording at each start, after the

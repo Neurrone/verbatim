@@ -355,11 +355,6 @@ fn run(def: &ScenarioDef) {
         }
         (message, point)
     });
-    // A key the body held, as Control through a tab switcher, is released
-    // first, whether the body passed or failed, so nothing after it runs
-    // with a modifier down.
-    problems.extend(scenario.release_held_keys());
-
     problems.extend(check_and_quit(&mut scenario));
     problems.extend(scenario.clean_up());
     problems.extend(scenario.collect_run_artifacts(&dir));

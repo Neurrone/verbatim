@@ -114,8 +114,8 @@ impl ScenarioRun {
 
     /// Launches `command` with `args` as `launch` says, its first window,
     /// titled with `launch.title`, a title of this run's own
-    /// ([`harness_marker`]) or one no window had before
-    /// ([`ScenarioRun::require_absent`]), opened minimized and inactive, then
+    /// ([`harness_marker`]) or one no window had before the launch, opened
+    /// minimized and inactive, then
     /// brings that window forward as clicking its taskbar button does, and
     /// waits for it to take the foreground ([`Launch`] says what each of its
     /// fields adds). The launched process must have exited at cleanup.

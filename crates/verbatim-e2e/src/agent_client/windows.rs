@@ -220,36 +220,6 @@ impl AgentClient {
         }
     }
 
-    /// Asks every visible top-level window whose title contains
-    /// `title_contains` to close, waiting up to `timeout`, on window events,
-    /// for them to go. Returns those still open, as they were when the
-    /// wait ended.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn close_windows(
-        &mut self,
-        title_contains: &str,
-        timeout: Duration,
-    ) -> io::Result<Vec<WindowInfo>> {
-        match self.request_waiting(
-            Request::CloseWindows {
-                title_contains: title_contains.to_owned(),
-                timeout_us: micros(timeout),
-            },
-            timeout,
-        )? {
-            Frame::Reply {
-                payload: ReplyPayload::WindowsClosed { remaining },
-                ..
-            } => Ok(remaining),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("CloseWindows", &other))
-            }
-        }
-    }
-
     /// Asks `window` to close by its handle, while it is still shown and
     /// owned by the process and class it was found with, whatever its title
     /// has become, waiting up to `timeout`, on window events, for it to go.

@@ -1,35 +1,17 @@
-//! What is read of the desktop without a key: the focused element, a control's
+//! What is read of the desktop without a key: a control's
 //! name and value, a caret, and the machine's state.
 
 use std::io;
 use std::time::Duration;
 
 use verbatim_agent::protocol::{
-    FocusedElement, Frame, ProcessDiagnostics, ReplyPayload, Request, RunnerLoad, SessionInfo,
-    SwitcherItem, WaitChain,
+    Frame, ProcessDiagnostics, ReplyPayload, Request, RunnerLoad, SessionInfo, SwitcherItem,
+    WaitChain,
 };
 
 use super::{AgentClient, micros, unexpected};
 
 impl AgentClient {
-    /// The focused element as UI Automation reports it to the agent, read
-    /// independently of Verbatim.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn focused_element(&mut self) -> io::Result<FocusedElement> {
-        match self.request(Request::FocusedElement)? {
-            Frame::Reply {
-                payload: ReplyPayload::Focused(element),
-                ..
-            } => Ok(element),
-            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
-                Err(unexpected("FocusedElement", &other))
-            }
-        }
-    }
-
     /// Focuses the foreground window's element whose UI Automation
     /// identifier is `automation_id`, injecting no input, and returns how
     /// many children it has.

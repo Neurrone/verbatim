@@ -59,47 +59,6 @@ impl ScenarioRun {
         Ok(())
     }
 
-    /// Releases `key`, one the scenario holds down, numbered like a key
-    /// stroke. Every utterance heard so far must have been asserted
-    /// first.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails, including when the key is not
-    /// held.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an utterance no assertion matched is waiting.
-    pub fn release_key(&mut self, key: &str) -> io::Result<()> {
-        self.speech
-            .require_all_asserted(&format!("before releasing {key:?}"));
-        self.timeline.push_keys(&[&format!("release {key}")]);
-        self.held.retain(|held| held != key);
-        self.last_input = Some(self.agent.release_key(key)?);
-        Ok(())
-    }
-
-    /// Releases every key the scenario still holds, the last pressed first,
-    /// with no assertion: called as the body ends, passed or failed, and
-    /// again by [`ScenarioRun::clean_up`], so no modifier stays down. A key
-    /// held at the body's end is a failure of the run, and each is
-    /// returned as a problem, as is a release that fails.
-    pub fn release_held_keys(&mut self) -> Vec<String> {
-        let mut problems = Vec::new();
-        for key in std::mem::take(&mut self.held).into_iter().rev() {
-            match self.agent.release_key(&key) {
-                Ok(_) => problems.push(format!(
-                    "the scenario ended holding {key:?}, which was released"
-                )),
-                Err(error) => problems.push(format!(
-                    "the scenario ended holding {key:?}, which could not be released: {error}"
-                )),
-            }
-        }
-        problems
-    }
-
     /// Types `text` as real key presses through the agent's `TypeText`,
     /// each character mapped to its key and shift state in the foreground
     /// window's keyboard layout, and numbered like a key stroke. Every

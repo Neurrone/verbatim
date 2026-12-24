@@ -100,7 +100,7 @@ impl ScenarioRun {
     /// process it launched to exit, ending it through the agent's own
     /// handle when it still runs ([`end_launch`]); anything
     /// launched without a window of its own with its job, through the
-    /// agent's handle; then the harness documents, folders, and files.
+    /// agent's handle; then the harness documents and folders.
     /// Last, it checks that every window shown now that was not open when
     /// the scenario started has gone, whatever its title has become,
     /// waiting for them on window events up to the close timeout, and
@@ -109,7 +109,7 @@ impl ScenarioRun {
     /// a failure.
     pub fn clean_up(&mut self) -> Vec<String> {
         self.cleaned_up = true;
-        let mut problems = self.release_held_keys();
+        let mut problems = Vec::new();
         self.started
             .extend(self.launched.iter().flat_map(|launched| {
                 std::iter::once(launched.pid).chain(launched.owners.iter().copied())
@@ -122,11 +122,6 @@ impl ScenarioRun {
                 problems.push(format!(
                     "could not delete the harness folder {folder}: {error}"
                 ));
-            }
-        }
-        for file in std::mem::take(&mut self.files) {
-            if let Err(error) = self.agent.delete_file(&file) {
-                problems.push(format!("could not delete the harness file {file}: {error}"));
             }
         }
         // The closing steps close the scenario's own windows; this proves
