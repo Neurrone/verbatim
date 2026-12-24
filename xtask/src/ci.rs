@@ -30,6 +30,7 @@ pub(super) const LINUX_CRATES: &[&str] = &[
     "verbatim-recording-line",
     "verbatim-names-ids",
     "verbatim-window-classes",
+    "verbatim-extension-rules",
     "verbatim-core-rewrite",
     "verbatim-speech",
     "verbatim-config",
