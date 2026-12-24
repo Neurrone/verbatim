@@ -144,8 +144,9 @@ pub struct Reach {
     pub settled: Vec<String>,
     /// The packages in `changed` and `readers`, whose tests run.
     pub tested: BTreeSet<String>,
-    /// Whether the replay program is built from one of `tested`, so that it
-    /// replays every recording.
+    /// Whether every recording is replayed: the replay program is built from
+    /// a package in `changed`, or from one in `readers` whose file is no
+    /// document, or itself reads a changed file.
     pub replays: bool,
 }
 
@@ -225,7 +226,15 @@ pub fn plan(
         .chain(reach.readers.keys())
         .cloned()
         .collect();
-    reach.replays = !reach.tested.is_disjoint(&workspace.replayed);
+    reach.replays = reach
+        .changed
+        .keys()
+        .any(|package| workspace.replayed.contains(package))
+        || reach.readers.iter().any(|(package, files)| {
+            package == REPLAY
+                || workspace.replayed.contains(package)
+                    && files.iter().any(|file| !is_document(file))
+        });
     Plan::Reached(reach)
 }
 
@@ -417,6 +426,25 @@ mod tests {
                     ..Reach::default()
                 }
             );
+        }
+    }
+
+    /// A changed file that is only read has the replay run when the replay
+    /// itself reads it, or when a package it is built from does and it is no
+    /// document: a document one of their tests names changes no program.
+    #[test]
+    fn a_file_only_read_replays_when_the_replay_may_depend_on_it() {
+        for (file, reader, replays) in [
+            ("docs/parity/text.md", "core", false),
+            ("docs/parity/text.md", REPLAY, true),
+            ("sounds/a.wav", "core", true),
+            ("sounds/a.wav", "app", false),
+        ] {
+            let reads = [(file.to_owned(), reader.to_owned())];
+            let reach = reach(&workspace(), &reads, &[file]);
+            assert_eq!(reach.changed, BTreeMap::new());
+            assert_eq!(reach.tested, set(&[reader]));
+            assert_eq!(reach.replays, replays, "{file} read by {reader}");
         }
     }
 

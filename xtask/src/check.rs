@@ -7,17 +7,22 @@
 //! not, and every untracked file that git does not ignore. A change to one
 //! of the workspace's build settings or to a file the plan cannot place
 //! runs the whole of `ci` ([`reach::plan`]). Otherwise it runs the
-//! repository checks as `ci` does; then, when a package changed or reads a
-//! changed file ([`steps`]):
+//! repository checks as `ci` does; then, when a package's own files changed
+//! ([`steps`]):
 //!
 //! - rustfmt and Clippy of the workspace, as `ci` runs them, so every
 //!   dependent is still compiled;
 //! - Clippy of the changed crates with a `faults` feature with it on, and
 //!   of Core without its `sim` feature when Core changed;
-//! - the tests and doctests of those packages alone, after the programs
-//!   they run are built;
-//! - the replay of every recording, when the replay program is built from
-//!   one of them.
+//! - the tests and doctests of those packages and of any that read a changed
+//!   file, after the programs they run are built, first the tests that run
+//!   one at a time;
+//! - the replay of every recording, when the change reaches the replay
+//!   program ([`Reach::replays`]).
+//!
+//! A change that only some package's tests read, as a document is, has no
+//! code to lint or compile anew, so of these only those packages' tests run,
+//! and the replay when it reads the file (Claude, 2026-12-24).
 //!
 //! The tests of what only depends on them, the fault tests and the
 //! workspace-hack checks are left to GitHub's run (Dickson, 2026-12-24),
@@ -343,30 +348,35 @@ fn selection(packages: &BTreeSet<String>) -> Vec<String> {
 }
 
 /// The cargo steps for `reach` in `workspace`, as the module's docs list
-/// them: none when no package is tested, and the programs the tested
-/// packages declare that they run built before their tests.
+/// them: none when no package is tested, no lint or doctest when no package
+/// changed, and the programs the tested packages declare that they run built
+/// before their tests.
 fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
     let tested = &reach.tested;
     if tested.is_empty() {
         return Vec::new();
     }
-    let mut steps = vec![
-        ("rustfmt", args(&["fmt", "--all", "--check"])),
-        (
-            "clippy",
-            args(&[
+    let mut steps = Vec::new();
+    let code_changed = !reach.changed.is_empty();
+    if code_changed {
+        steps.extend([
+            ("rustfmt", args(&["fmt", "--all", "--check"])),
+            (
                 "clippy",
-                "--workspace",
-                "--all-targets",
-                "--",
-                "-D",
-                "warnings",
-            ]),
-        ),
-    ];
-    steps.extend(fault_clippy_of(tested, test_features::PACKAGE));
-    if tested.contains("verbatim-core-rewrite") {
-        steps.push(without_the_sim_feature());
+                args(&[
+                    "clippy",
+                    "--workspace",
+                    "--all-targets",
+                    "--",
+                    "-D",
+                    "warnings",
+                ]),
+            ),
+        ]);
+        steps.extend(fault_clippy_of(tested, test_features::PACKAGE));
+        if tested.contains("verbatim-core-rewrite") {
+            steps.push(without_the_sim_feature());
+        }
     }
     let programs = workspace.programs_run_by(Some(tested));
     steps.extend(programs_step(
@@ -402,7 +412,7 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
         ));
     }
     let libraries: BTreeSet<String> = tested.intersection(&workspace.libraries).cloned().collect();
-    if !libraries.is_empty() {
+    if code_changed && !libraries.is_empty() {
         let mut doctests = args(&["test", "--doc"]);
         doctests.extend(selection(&libraries));
         steps.push(("doctests", doctests));
@@ -419,6 +429,16 @@ mod tests {
     /// The steps for a change to `tested`, in a workspace of a library
     /// each, whose guardian runs Core's program and the recorder's.
     fn steps_for(tested: &[&str], replays: bool) -> Vec<Step> {
+        steps_reached(tested, &[], replays)
+    }
+
+    /// The steps for a change to `changed` that `readers` read, in that
+    /// workspace.
+    fn steps_reached(changed: &[&str], readers: &[&str], replays: bool) -> Vec<Step> {
+        let files_of = |packages: &[&str]| -> BTreeMap<String, Vec<String>> {
+            let file = |package: &&str| ((*package).to_owned(), vec!["a file".to_owned()]);
+            packages.iter().map(file).collect()
+        };
         let set = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
         let owns = |package: &str, program: &str| (package.to_owned(), set(&[program]));
         let workspace = Workspace {
@@ -435,7 +455,9 @@ mod tests {
             ..Workspace::default()
         };
         let reach = Reach {
-            tested: set(tested),
+            changed: files_of(changed),
+            readers: files_of(readers),
+            tested: set(&[changed, readers].concat()),
             replays,
             ..Reach::default()
         };
@@ -506,6 +528,26 @@ mod tests {
                 "doctests: test --doc -p verbatim-guardian -p verbatim-test-features".to_owned(),
             ]
         );
+    }
+
+    /// A change of files no package holds, as a document read by some
+    /// package's test, lints nothing and runs no doctest: the readers' tests
+    /// alone run, with the programs they run, though a library is among them.
+    #[test]
+    fn a_change_only_read_runs_its_readers_tests_alone() {
+        assert_eq!(
+            lines(&steps_reached(&[], &["verbatim-guardian", "xtask"], false))
+                .iter()
+                .map(|line| line.split(':').next().unwrap_or_default().to_owned())
+                .collect::<Vec<_>>(),
+            [
+                "programs the tests run",
+                "unit tests that run one at a time",
+                "unit tests"
+            ]
+        );
+        let both = steps_reached(&["xtask"], &["verbatim-guardian"], false);
+        assert_eq!(named(&both, "clippy").len(), 1);
     }
 
     /// The changed crates with a `faults` feature are linted with it in one
