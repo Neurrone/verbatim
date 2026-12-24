@@ -456,8 +456,9 @@ with its options and reasons.
 - **R2, outpost overhead** in working set and spawn latency on low-end
   devices: spare outposts started ahead, one shared outpost binary, and
   shared hosts as the fallback (D9).
-- **R3, remote operations on ARM64:** the `ci-arm64` job runs every
-  mockapp test of remote operations, the instruction-limit tests included;
+- **R3, remote operations on ARM64:** the `api-matrix` job runs the
+  real-API matrix's tests of remote operations on an ARM64 runner too, the
+  check of how many instructions each program executes included;
   real applications on ARM64 are unverified, and that is not scheduled.
 - **R4, Eloquence's** architecture or licensing: it is an adapter of its
   own on the architecture-flexible synthesizer host, in the extensions
