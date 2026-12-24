@@ -131,14 +131,13 @@ captures and troubleshooting.
 - Design records of work still being designed or built:
   - The rewrite's designs still being built, described in
     [rewrite/readme.md](design/rewrite/readme.md):
-    [rewrite/extensions-design.md](design/rewrite/extensions-design.md),
-    the extensions design,
     [rewrite/text-interface.md](design/rewrite/text-interface.md), the
     text interface over the batch's text steps,
     [rewrite/facts.md](design/rewrite/facts.md), the fact tables with
-    their failing rows, and what they rest on,
-    described in [rewrite/readme.md](design/rewrite/readme.md):
-    [the extension API draft](design/rewrite/extension-api-additions.md).
+    their failing rows.
+  - [extensions.md](design/extensions.md), the extension system, and
+    [extension-rules.md](design/extension-rules.md), its rules, with
+    [the rules for NVDA's corrections](porting/rules/readme.md).
   - [security-model.md](design/security-model.md) — the threat model
     (assets, trust boundaries, adversaries and classes of threat), the
     architectural mitigations for each class, the gaps in today's code,

@@ -88,7 +88,7 @@ Decided:
 - A job may sleep, `cx.sleep`, on a high-resolution timer for that wait alone, read its step's time, `cx.now`, and ask for work after a delay in NVDA's two kinds, queued, `cx.queue_after`, as `core.callLater`, and run ahead of the queue, `cx.run_ahead_after`, as `wx.CallLater` (2026-12-09). Reason: NVDA's main thread waits in loops and orders work by delays, and each loop is then written as NVDA writes it.
 - Behaviour that outlives one job, such as say-all, terminals, progress bars and browse documents, lives in records.
 
-Extensions use data for what data can state: rules and declarations that Core and the listener apply with no crossing. A simple extension is data alone, since data is the right level of abstraction for it, and code is written only for what a rule cannot say, as [the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md) gives.
+Extensions use data for what data can state: rules and declarations that Core and the listener apply with no crossing. A simple extension is data alone, since data is the right level of abstraction for it, and code is written only for what a rule cannot say, as [the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md) gives.
 
 Goals served: readable feature code, size, development speed and extensions.
 
@@ -178,7 +178,7 @@ Goals served: one way per pattern, extensions, size (a read adds no message), an
 
 ## What lives in Core and what in extensions
 
-These rulings stand ([the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md), "The line between Core and extensions"):
+These rulings stand ([the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md), "The line between Core and extensions"):
 
 - Anything an NVDA add-on could implement through Verbatim's extension API is an extension.
 - A correction for one application, or for a UI framework's bug (.NET, WPF and the like), is an extension and not hard-coded in Core, wherever NVDA keeps it (Dickson, 2026-12-24). Reading a kind of control through Windows calls, such as Scintilla, may stay in Verbatim. The question to ask: if the application or framework were fixed, would this code go?

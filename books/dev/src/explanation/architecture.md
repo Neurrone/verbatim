@@ -205,7 +205,7 @@ decision without a name beside its date is listed for Dickson to credit.
   host process of its own; Verbatim's built-ins are one such extension, in
   a host started with Verbatim and always running, so no Wasm runtime is in
   Core, the listener or an outpost
-  ([the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md)).
+  ([the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md)).
   What lives in Core and what in extensions is ADR 0007's, "What lives in
   Core and what in extensions". Why: unlike NVDA's Python add-ons, the
   surface is enumerable from the binary, an extension's crash, hang or
@@ -422,7 +422,7 @@ with its options and reasons.
   [verbatim-audio](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/lib.rs),
   [verbatim-audio-wasapi](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/src/lib.rs),
   and the synthesizer host in [verbatim-synth-host](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-synth-host/src/lib.rs).
-- **Extensions:** [the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
+- **Extensions:** [the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Browse mode, scan mode and screen review:** web pages are read as
   [ADR 0012](../reference/adr/0012-reading-web-pages.md) decides; one
   document projection over the normalized tree serves scan mode and

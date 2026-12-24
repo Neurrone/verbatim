@@ -92,7 +92,7 @@ The two worked examples use foundations above where they fit.
 
 - [ ] The measure of a change: the crates and modules it touches outside its feature, and its spread against NVDA's files for the same behaviour; files are not counted, since the 1,000-line split raises file counts.
 - [ ] The two worked examples, a UI Automation toggle button's pressed state and the focus's new name, built and measured against the 2-times target.
-- [x] An experiment that times a call into a sandboxed Wasm guest and back, without Core. On 2026-12-24 a call at a key's pace took about 0.13 ms at the median, idle or busy, where [the extensions design](../design/rewrite/extensions-design.md) assumed 1 to 1.5 ms; three reads answered at once made it about 0.3 ms. A real read adds the outpost's time, which was not measured, and the guest was written by hand, not in Rust. Starting a host took about 11 ms, so hosts start before an event needs them.
+- [x] An experiment that times a call into a sandboxed Wasm guest and back, without Core. On 2026-12-24 a call at a key's pace took about 0.13 ms at the median, idle or busy, where [the extensions design](../design/extensions.md) assumed 1 to 1.5 ms; three reads answered at once made it about 0.3 ms. A real read adds the outpost's time, which was not measured, and the guest was written by hand, not in Rust. Starting a host took about 11 ms, so hosts start before an event needs them.
 
 ## What is built
 

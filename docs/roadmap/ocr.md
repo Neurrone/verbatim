@@ -1,6 +1,6 @@
 # OCR
 
-Windows OCR reads the pixels of the navigator object and presents the text as a result the user reviews with the cursor keys, refreshed on a timer when asked. OCR also becomes screen review's second text source, for windows whose pixels hold text no API exposes, and its capability is open to extensions. It depends on the extension host's recogniser kind ([the extensions design](../design/rewrite/extensions-design.md), section 3) and on screen review in Core.
+Windows OCR reads the pixels of the navigator object and presents the text as a result the user reviews with the cursor keys, refreshed on a timer when asked. OCR also becomes screen review's second text source, for windows whose pixels hold text no API exposes, and its capability is open to extensions. It depends on the extension host's recogniser kind ([the extensions design](../design/extensions.md), section 3) and on screen review in Core.
 
 NVDA's behaviour is described in [OCR and content recognition](../nvda/ocr-and-content-recognition.md).
 

@@ -2,7 +2,7 @@
 
 The extension interface's second set, each item used by at least one ported built-in or add-on, with the applications that need it: Visual Studio, Notepad++, Kindle, Adobe Digital Editions and the smaller modules that need window messages, the mouse or a text provider of their own.
 
-Rules: [the extensions design](../design/rewrite/extensions-design.md) and the boundary rules of [the security model](../design/security-model.md). Every addition to the extension interface is Dickson's, and so is any new kind of request or batch step. "Gap:" on an item names what it needs from the designs below.
+Rules: [the extensions design](../design/extensions.md) and the boundary rules of [the security model](../design/security-model.md). Every addition to the extension interface is Dickson's, and so is any new kind of request or batch step. "Gap:" on an item names what it needs from the designs below.
 
 Designs: the text provider hook, by which a module supplies a text range implementation that Core's caret, review and say-all use; browse documents supplied by a module; the second set's items, each with its consumers, as one list for Dickson.
 

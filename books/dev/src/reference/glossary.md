@@ -26,7 +26,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Application identity** — the name a module binds to an outpost by:
   the executable name, replaced by the console client's for a console
   window, the hosted application's for WWAHost, the parent's for
-  WebView2. [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
+  WebView2. [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Arbitration** — the per-window choice of backend (UIA or
   MSAA/IA2), decided by class lists lifted from NVDA plus a live
   provider probe; the result is a **verdict**, kept by Core for half a
@@ -47,7 +47,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Built-in** — a module folder shipped with Verbatim under
   `extensions/builtin/` (planned), loaded by the same host as an installed module
   but never bundled, listed, installed or disabled.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Call program** — a whole sequence of calls into an application with
   pure stopping rules, such as a focus's walk or a caret read, run by an
   outpost's worker on copies of what it reads; its commits and result
@@ -56,7 +56,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Capability** — a group of host functions a module imports, derived
   from the component's imports and never declared; only the sentences
   naming something of the user's are shown at install.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Attention** — the reducer's record of the application and
   top-level window of the most recent foreground change, standing in
   for the system's foreground window; events other than focus changes
@@ -96,7 +96,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   [ADR 0003](adr/0003-readers-tell-core-asks.md).
 - **Extension** — the installable unit, a `.vext` zip holding an extension
   manifest, locale files and one or more module folders; NVDA's add-on.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Fact** (focus fact) — one focus-relevant observation captured by
   the focus listener from an OS event's own payload and told to Core in
   a tell. verbatim-listener.
@@ -122,7 +122,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   verbatim-outpost.
 - **Hook** — a function a module exports and the host calls, on the
   thread that holds the event, under an epoch deadline.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Indication** — one entry of the catalogue of everything Verbatim
   can report (a role, a state, a description, a spelling error, an
   event), with a stable id and a category; a theme says how each is
@@ -153,7 +153,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Module** — one contribution inside an extension: an app module bound
   to applications by identity, or a synthesizer; a folder with
   `module.toml` and a component, one instance per outpost.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Normalized model** — `verbatim-model`'s API-agnostic vocabulary
   of nodes, roles, states, and events that both backends map into.
   [verbatim-model](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-model/src/lib.rs).
@@ -220,7 +220,7 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Rule** — a module's declaration of the form "match this, do that",
   with a subject (window, event or node), a required id and a backend,
   applied by the host as data without calling the module.
-  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
+  [extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md).
 - **Scan mode** — Verbatim's planned document-reading mode family
   (the browse-mode analog), landing with the browse phase.
   [Architecture](../explanation/architecture.md), "Where each area's detail lives".

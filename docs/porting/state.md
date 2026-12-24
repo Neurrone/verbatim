@@ -125,7 +125,7 @@ struct Application {
   enum SelectionMode { Virtual, Native }
   struct Memory { entering: Entering, last_move: LastMove }
   ```
-- The extension instance, one entry per layer, as [the extensions design](../design/rewrite/extensions-design.md)'s section 6 gives it: `Closed | Pending { due: NonEmpty<DueCall> } | Open { .. } | Draining { .. }`, with `enum Lane { Free, Running(CallState) }`, `enum CallState { Live(Address), Cancelled }`, and the list dialog's `None | Held | Open`. A choice kept per layer is a field of the entry, never a second map.
+- The extension instance, one entry per layer, as [the extensions design](../design/extensions.md)'s section 6 gives it: `Closed | Pending { due: NonEmpty<DueCall> } | Open { .. } | Draining { .. }`, with `enum Lane { Free, Running(CallState) }`, `enum CallState { Live(Address), Cancelled }`, and the list dialog's `None | Held | Open`. A choice kept per layer is a field of the entry, never a second map.
 
 ## Core: records outside `Application`
 

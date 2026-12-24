@@ -273,23 +273,23 @@ class	NVDAObjects/__init__.py	DynamicNVDAObjectType	focus
 class	NVDAObjects/__init__.py	NVDAObject	focus	core	base object behaviour, what add-ons build on
 class	NVDAObjects/__init__.py	NVDAObjectTextInfo	focus	core	base object behaviour, what add-ons build on
 class	NVDAObjects/behaviors.py	CandidateItem	ime	core	IME candidates, the rest of input
-class	NVDAObjects/behaviors.py	Dialog	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	EditableText	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	EditableTextBase	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	EditableTextWithSuggestions	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	EditableTextWithoutAutoSelectDetection	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	FocusableUnfocusableContainer	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	InputFieldWithSuggestions	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	KeyboardHandlerBasedTypedCharSupport	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	LiveText	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	Notification	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	ProgressBar	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class	NVDAObjects/behaviors.py	Dialog	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	EditableText	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	EditableTextBase	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	EditableTextWithSuggestions	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	EditableTextWithoutAutoSelectDetection	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	FocusableUnfocusableContainer	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	InputFieldWithSuggestions	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	KeyboardHandlerBasedTypedCharSupport	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	LiveText	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	Notification	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	ProgressBar	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class	NVDAObjects/behaviors.py	RowWithFakeNavigation	focus	core	list-view rows as tables
 class	NVDAObjects/behaviors.py	RowWithoutCellObjects	focus	core	list-view rows as tables
-class	NVDAObjects/behaviors.py	Terminal	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class	NVDAObjects/behaviors.py	ToolTip	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class	NVDAObjects/behaviors.py	Terminal	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class	NVDAObjects/behaviors.py	ToolTip	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class	NVDAObjects/behaviors.py	WebDialog	browse-documents	core	web dialogs
 class	NVDAObjects/behaviors.py	_FakeTableCell	focus	core	list-view rows as tables
 class	NVDAObjects/inputComposition.py	CandidateItem	ime	core	input composition, the rest of input
@@ -521,13 +521,13 @@ class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get__UIAControl.TextInfo:
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_treeInterceptorClass: choose super().treeInterceptorClass	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML._get_treeInterceptorClass: choose virtualBuffers.MSHTML.MSHTML	browse-documents	core	MSAA live-region events (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Body	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert EditableTextWithoutAutoSelectDetection	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert EditableTextWithoutAutoSelectDetection	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Fieldset	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert MSHTML	browse-documents	core	MSAA live-region events (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Math	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert Object	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: insert PopupList	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
-class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: remove Dialog	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/IAccessible/MSHTML.py	MSHTML.findOverlayClasses: remove Dialog	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert MSAATextLeaf	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert PluginWindow	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 class choice	NVDAObjects/IAccessible/MSHTML.py	findExtraIAccessibleOverlayClasses: insert RootClient	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
@@ -540,8 +540,8 @@ class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses:
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert ContentGenericClient	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert DisplayModelEditableText	display-model	core	display model
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert Edit	text	core	Edit and RichEdit text
-class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert EditableTextWithAutoSelectDetection	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert FocusableUnfocusableContainer	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert EditableTextWithAutoSelectDetection	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert FocusableUnfocusableContainer	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert GeckoPluginWindowRoot	ia2-helper	core	browser support
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert IEFrameNotificationBar	browse-documents		
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert IENotificationBar	browse-documents		
@@ -563,7 +563,7 @@ class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('ATL:SysListView32
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('AcrobatSDIWindow', oleacc.ROLE_SYSTEM_CLIENT)	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('DirectUIHWND', oleacc.ROLE_SYSTEM_LISTITEM)	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('MSOUNISTAT', oleacc.ROLE_SYSTEM_CLIENT)	office-word-outlook	extension	node rules
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('MsiDialogCloseClass', oleacc.ROLE_SYSTEM_CLIENT)	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('MsiDialogCloseClass', oleacc.ROLE_SYSTEM_CLIENT)	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('MsoCommandBar', oleacc.ROLE_SYSTEM_LISTITEM)	office-word-outlook	extension	`on-node`
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('NUIDialog', oleacc.ROLE_SYSTEM_CLIENT)	office-word-outlook	extension	a node rule
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('NetUIHWND', oleacc.ROLE_SYSTEM_PROPERTYPAGE)	office-word-outlook	extension	a node rule
@@ -603,7 +603,7 @@ class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TFormOptions', ol
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TGroupBox', oleacc.ROLE_SYSTEM_CLIENT)	windows-builtins	extension	node rules by window class
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TMessageForm', oleacc.ROLE_SYSTEM_CLIENT)	windows-builtins	extension	node rules by window class
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TPTShellList', oleacc.ROLE_SYSTEM_LISTITEM)	text	core	native list views
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TProgressBar', oleacc.ROLE_SYSTEM_PROGRESSBAR)	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TProgressBar', oleacc.ROLE_SYSTEM_PROGRESSBAR)	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TRichView', oleacc.ROLE_SYSTEM_CLIENT)	windows-builtins	extension	node rules by window class
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TRichViewEdit', oleacc.ROLE_SYSTEM_CLIENT)	windows-builtins	extension	node rules by window class
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('TRxRichEdit', oleacc.ROLE_SYSTEM_CLIENT)	windows-builtins	extension	node rules by window class
@@ -619,16 +619,16 @@ class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('_WwB', oleacc.ROL
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('hh_kwd_vlist', oleacc.ROLE_SYSTEM_LIST)	windows-builtins	extension	an `on-focus` redirect
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('listview', oleacc.ROLE_SYSTEM_CLIENT)	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('msctls_statusbar32', oleacc.ROLE_SYSTEM_STATICTEXT)	events-objects	core	MSAA and IAccessible2 backend
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('tooltips_class32', oleacc.ROLE_SYSTEM_HELPBALLOON)	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('tooltips_class32', oleacc.ROLE_SYSTEM_TOOLTIP)	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_ALERT)	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_DIALOG)	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('tooltips_class32', oleacc.ROLE_SYSTEM_HELPBALLOON)	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: ('tooltips_class32', oleacc.ROLE_SYSTEM_TOOLTIP)	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_ALERT)	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_DIALOG)	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_GROUPING)	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_LIST)	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_MENUITEM)	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_OUTLINEITEM)	events-objects	core	MSAA and IAccessible2 backend
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PROGRESSBAR)	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PROPERTYPAGE)	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PROGRESSBAR)	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PROPERTYPAGE)	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/__init__.py	_staticMap: (None, oleacc.ROLE_SYSTEM_PUSHBUTTON)	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/adobeAcrobat.py	Document._get_treeInterceptorClass: choose virtualBuffers.adobeAcrobat.AdobeAcrobat	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
 class choice	NVDAObjects/IAccessible/adobeAcrobat.py	EditableTextNode.TextInfo: choose AcrobatTextInfo	browse-documents	extension	Adobe Acrobat (docs/roadmap.md, "Out of scope"); needs browse mode
@@ -651,7 +651,7 @@ class choice	NVDAObjects/IAccessible/ia2Web.py	Editor.TextInfo: choose MozillaCo
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Application	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Article	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert BlockQuote	ia2-helper	core	IAccessible2 web content
-class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Dialog	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Dialog	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Editor	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert EditorChunk	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Figure	ia2-helper	core	IAccessible2 web content
@@ -660,7 +660,7 @@ class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert R
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Switch	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert Treegrid	ia2-helper	core	IAccessible2 web content
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: insert WebDialog	browse-documents	core	web dialogs
-class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: remove Dialog	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: remove Dialog	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/IAccessible/ia2Web.py	findExtraOverlayClasses: remove Groupbox	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/mozilla.py	Document._get_treeInterceptorClass: choose super().treeInterceptorClass	ia2-helper	core	browser support
 class choice	NVDAObjects/IAccessible/mozilla.py	Document._get_treeInterceptorClass: choose virtualBuffers.gecko_ia2.Gecko_ia2	ia2-helper	core	browser support
@@ -685,10 +685,10 @@ class choice	NVDAObjects/IAccessible/wx.py	findExtraOverlayClasses: insert WxWeb
 class choice	NVDAObjects/JAB/__init__.py	JAB._get_TextInfo: choose JABTextInfo	java	core	Java Access Bridge backend
 class choice	NVDAObjects/JAB/__init__.py	JAB._get_TextInfo: choose super().TextInfo	java	core	Java Access Bridge backend
 class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert ComboBox	java	core	Java Access Bridge backend
-class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert Dialog	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert EditableTextWithoutAutoSelectDetection	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert Dialog	focus	core	base behaviours, event speech (../extensions.md, section 2)
+class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert EditableTextWithoutAutoSelectDetection	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert JAB	java	core	Java Access Bridge backend
-class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert ProgressBar	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert ProgressBar	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert Table	java	core	Java Access Bridge backend
 class choice	NVDAObjects/JAB/__init__.py	JAB.findOverlayClasses: insert TableCell	java	core	Java Access Bridge backend
 class choice	NVDAObjects/UIA/VisualStudio.py	findExtraOverlayClasses: insert CompletionToolTip	windows-builtins	extension	
@@ -707,7 +707,7 @@ class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert ComboBox
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert ControlPanelLink	events-objects	core	UI Automation backend
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert DevExpressXtraRichEdit	windows-builtins	extension	a rule
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert Dialog	events-objects	core	UI Automation backend
-class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert EditableTextWithAutoSelectDetection	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert EditableTextWithAutoSelectDetection	focus	core	base behaviours, event speech (../extensions.md, section 2)
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert ExcelCell	office-excel		
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert ExcelTable	office-excel		
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert ExcelWorksheet	office-excel		
@@ -1513,25 +1513,25 @@ event handler	NVDAObjects/__init__.py	NVDAObject.event_selection	focus	core	base
 event handler	NVDAObjects/__init__.py	NVDAObject.event_stateChange	focus	core	base object behaviour, what add-ons build on
 event handler	NVDAObjects/__init__.py	NVDAObject.event_typedCharacter	focus	core	base object behaviour, what add-ons build on
 event handler	NVDAObjects/__init__.py	NVDAObject.event_valueChange	focus	core	base object behaviour, what add-ons build on
-event handler	NVDAObjects/behaviors.py	EditableTextBase.event_typedCharacter	text	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_caret	text	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_gainFocus	text	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_loseFocus	text	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_textChange	text	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_textInsert	text	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_textRemove	text	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.event_textChange	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.event_typedCharacter	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	InputFieldWithSuggestions.event_controllerForChange	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	InputFieldWithSuggestions.event_suggestionsClosed	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	InputFieldWithSuggestions.event_suggestionsOpened	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+event handler	NVDAObjects/behaviors.py	EditableTextBase.event_typedCharacter	text	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_caret	text	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_gainFocus	text	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_loseFocus	text	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_textChange	text	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_textInsert	text	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	EditableTextWithAutoSelectDetection.event_textRemove	text	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.event_textChange	terminals	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.event_typedCharacter	terminals	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	InputFieldWithSuggestions.event_controllerForChange	focus	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	InputFieldWithSuggestions.event_suggestionsClosed	focus	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	InputFieldWithSuggestions.event_suggestionsOpened	focus	core	base behaviours, event speech (../extensions.md, section 2)
 event handler	NVDAObjects/behaviors.py	LiveText.event_textChange	terminals	core	terminals
-event handler	NVDAObjects/behaviors.py	Notification.event_alert	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	ProgressBar.event_valueChange	focus	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	Terminal.event_gainFocus	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
-event handler	NVDAObjects/behaviors.py	Terminal.event_loseFocus	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
+event handler	NVDAObjects/behaviors.py	Notification.event_alert	focus	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	ProgressBar.event_valueChange	focus	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	Terminal.event_gainFocus	terminals	core	base behaviours, event speech (../extensions.md, section 2)
+event handler	NVDAObjects/behaviors.py	Terminal.event_loseFocus	terminals	core	base behaviours, event speech (../extensions.md, section 2)
 event handler	NVDAObjects/behaviors.py	Terminal.event_textChange	terminals	core	terminals
-event handler	NVDAObjects/behaviors.py	ToolTip.event_show	focus	core	base behaviours, event speech (extensions-design.md, section 2)
+event handler	NVDAObjects/behaviors.py	ToolTip.event_show	focus	core	base behaviours, event speech (../extensions.md, section 2)
 event handler	NVDAObjects/window/__init__.py	DisplayModelEditableText.event_valueChange	display-model	core	display model
 event handler	NVDAObjects/window/edit.py	Edit.event_caret	text	core	Edit and RichEdit text
 event handler	NVDAObjects/window/edit.py	Edit.event_valueChange	text	core	Edit and RichEdit text
@@ -1801,12 +1801,12 @@ gesture	NVDAObjects/UIA/excel.py	ExcelCell.script_showCellAppearanceInfo: kb:NVD
 gesture	NVDAObjects/UIA/wordDocument.py	WordDocument.script_reportCurrentComment: kb:NVDA+alt+c	office-word-outlook		
 gesture	NVDAObjects/UIA/wordDocument.py	WordDocument.script_setColumnHeader: kb:NVDA+shift+c	office-word-outlook		
 gesture	NVDAObjects/UIA/wordDocument.py	WordDocument.script_setRowHeader: kb:NVDA+shift+r	office-word-outlook		
-gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:control+c	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
-gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:control+d	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
-gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:control+pause	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
-gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:enter	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
-gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:numpadEnter	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
-gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:tab	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
+gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:control+c	terminals	core	base behaviours, event speech (../extensions.md, section 2)
+gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:control+d	terminals	core	base behaviours, event speech (../extensions.md, section 2)
+gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:control+pause	terminals	core	base behaviours, event speech (../extensions.md, section 2)
+gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:enter	terminals	core	base behaviours, event speech (../extensions.md, section 2)
+gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:numpadEnter	terminals	core	base behaviours, event speech (../extensions.md, section 2)
+gesture	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars: kb:tab	terminals	core	base behaviours, event speech (../extensions.md, section 2)
 gesture	NVDAObjects/behaviors.py	RowWithFakeNavigation.script_moveToFirstColumn: kb:Control+Alt+Home	text	core	list-view rows as tables
 gesture	NVDAObjects/behaviors.py	RowWithFakeNavigation.script_moveToFirstRow: kb:Control+Alt+PageUp	text	core	list-view rows as tables
 gesture	NVDAObjects/behaviors.py	RowWithFakeNavigation.script_moveToLastColumn: kb:Control+Alt+End	text	core	list-view rows as tables
@@ -3058,24 +3058,24 @@ gesture	globalCommands.py	GlobalCommands.script_test_navigatorDisplayModelText: 
 gesture	globalCommands.py	GlobalCommands.script_title: kb:NVDA+t	windows-builtins	extension	`reads = ["focus", "foreground"]`
 gesture	globalCommands.py	GlobalCommands.script_toggleBrailleAutoScroll: kb:NVDA+alt+k	braille-core	core	braille
 gesture	globalCommands.py	GlobalCommands.script_toggleBrailleMode: kb:NVDA+alt+t	braille-core	core	braille
-gesture	globalCommands.py	GlobalCommands.script_toggleCaretMovesReviewCursor: kb:NVDA+6	review	core	toggle of a hot-path feature (extensions-design.md, section 2)
+gesture	globalCommands.py	GlobalCommands.script_toggleCaretMovesReviewCursor: kb:NVDA+6	review	core	toggle of a hot-path feature (../extensions.md, section 2)
 gesture	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: kb(desktop):NVDA+shift+s	events-objects	core	sleep mode is a field of the application's record (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 gesture	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode: kb(laptop):NVDA+shift+z	events-objects	core	sleep mode is a field of the application's record (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
-gesture	globalCommands.py	GlobalCommands.script_toggleFocusMovesNavigatorObject: kb:NVDA+7	review	core	toggle of a hot-path feature (extensions-design.md, section 2)
+gesture	globalCommands.py	GlobalCommands.script_toggleFocusMovesNavigatorObject: kb:NVDA+7	review	core	toggle of a hot-path feature (../extensions.md, section 2)
 gesture	globalCommands.py	GlobalCommands.script_toggleInputHelp: kb:NVDA+1	input-help	core	intercepts every gesture before its script, what add-ons build on
 gesture	globalCommands.py	GlobalCommands.script_toggleLeftMouseButton: kb(laptop):NVDA+control+[	mouse-touch	core	mouse, the rest of input; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_toggleLeftMouseButton: kb:shift+numpadDivide	mouse-touch	core	mouse, the rest of input; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_toggleMagnifier: kb:NVDA+shift+w	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_toggleMouseTracking: kb:NVDA+m	mouse-touch	core	mouse, moves Core's navigator or tracking
-gesture	globalCommands.py	GlobalCommands.script_toggleProgressBarOutput: kb:NVDA+u	focus	core	toggle of a hot-path feature (extensions-design.md, section 2)
+gesture	globalCommands.py	GlobalCommands.script_toggleProgressBarOutput: kb:NVDA+u	focus	core	toggle of a hot-path feature (../extensions.md, section 2)
 gesture	globalCommands.py	GlobalCommands.script_toggleRemoteConnection: kb:NVDA+alt+r	remote	core	Remote
-gesture	globalCommands.py	GlobalCommands.script_toggleReportDynamicContentChanges: kb:NVDA+5	terminals	core	toggle of a hot-path feature (extensions-design.md, section 2)
+gesture	globalCommands.py	GlobalCommands.script_toggleReportDynamicContentChanges: kb:NVDA+5	terminals	core	toggle of a hot-path feature (../extensions.md, section 2)
 gesture	globalCommands.py	GlobalCommands.script_toggleRightMouseButton: kb(laptop):NVDA+control+]	mouse-touch	core	mouse, the rest of input; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_toggleRightMouseButton: kb:shift+numpadMultiply	mouse-touch	core	mouse, the rest of input; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_toggleScreenCurtain: kb:NVDA+control+escape	curtain	core	screen curtain and vision
-gesture	globalCommands.py	GlobalCommands.script_toggleSpeakCommandKeys: kb:NVDA+4	keys	core	toggle of a hot-path feature (extensions-design.md, section 2)
-gesture	globalCommands.py	GlobalCommands.script_toggleSpeakTypedCharacters: kb:NVDA+2	keys	core	toggle of a hot-path feature (extensions-design.md, section 2)
-gesture	globalCommands.py	GlobalCommands.script_toggleSpeakTypedWords: kb:NVDA+3	keys	core	toggle of a hot-path feature (extensions-design.md, section 2)
+gesture	globalCommands.py	GlobalCommands.script_toggleSpeakCommandKeys: kb:NVDA+4	keys	core	toggle of a hot-path feature (../extensions.md, section 2)
+gesture	globalCommands.py	GlobalCommands.script_toggleSpeakTypedCharacters: kb:NVDA+2	keys	core	toggle of a hot-path feature (../extensions.md, section 2)
+gesture	globalCommands.py	GlobalCommands.script_toggleSpeakTypedWords: kb:NVDA+3	keys	core	toggle of a hot-path feature (../extensions.md, section 2)
 gesture	globalCommands.py	GlobalCommands.script_toggleTouchSupport: kb:NVDA+control+alt+t	mouse-touch	core	touch, the rest of input
 gesture	globalCommands.py	GlobalCommands.script_toggleVirtualBufferPassThrough: kb:NVDA+space	browse	core	browse mode
 gesture	globalCommands.py	GlobalCommands.script_touch_changeMode: ts:3finger_tap	mouse-touch	core	touch, the rest of input
@@ -3397,7 +3397,7 @@ script	NVDAObjects/UIA/wordDocument.py	WordBrowseModeDocument.script_tab	office-
 script	NVDAObjects/UIA/wordDocument.py	WordDocument.script_reportCurrentComment	office-word-outlook		
 script	NVDAObjects/UIA/wordDocument.py	WordDocument.script_setColumnHeader	office-word-outlook		
 script	NVDAObjects/UIA/wordDocument.py	WordDocument.script_setRowHeader	office-word-outlook		
-script	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars	terminals	core	base behaviours, event speech (extensions-design.md, section 2)
+script	NVDAObjects/behaviors.py	EnhancedTermTypedCharSupport.script_flush_queuedChars	terminals	core	base behaviours, event speech (../extensions.md, section 2)
 script	NVDAObjects/behaviors.py	RowWithFakeNavigation.script_moveToFirstColumn	text	core	list-view rows as tables
 script	NVDAObjects/behaviors.py	RowWithFakeNavigation.script_moveToFirstRow	text	core	list-view rows as tables
 script	NVDAObjects/behaviors.py	RowWithFakeNavigation.script_moveToLastColumn	text	core	list-view rows as tables
@@ -3864,11 +3864,11 @@ script	globalCommands.py	GlobalCommands.script_toggleAutomaticRefreshOfRecogResu
 script	globalCommands.py	GlobalCommands.script_toggleBrailleAutoScroll	braille-core	core	braille
 script	globalCommands.py	GlobalCommands.script_toggleBrailleMode	braille-core	core	braille
 script	globalCommands.py	GlobalCommands.script_toggleBrailleViewer	braille-core	core	's braille feature; braille
-script	globalCommands.py	GlobalCommands.script_toggleCaretMovesReviewCursor	review	core	toggle of a hot-path feature (extensions-design.md, section 2)
+script	globalCommands.py	GlobalCommands.script_toggleCaretMovesReviewCursor	review	core	toggle of a hot-path feature (../extensions.md, section 2)
 script	globalCommands.py	GlobalCommands.script_toggleConfigProfileTriggers	profiles	core	profiles
 script	globalCommands.py	GlobalCommands.script_toggleCurrentAppSleepMode	events-objects	core	sleep mode is a field of the application's record (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives")
 script	globalCommands.py	GlobalCommands.script_toggleDelayedCharacterDescriptions	speech-reducer	core	toggle of the settings package's delayed character descriptions
-script	globalCommands.py	GlobalCommands.script_toggleFocusMovesNavigatorObject	review	core	toggle of a hot-path feature (extensions-design.md, section 2)
+script	globalCommands.py	GlobalCommands.script_toggleFocusMovesNavigatorObject	review	core	toggle of a hot-path feature (../extensions.md, section 2)
 script	globalCommands.py	GlobalCommands.script_toggleFollowMouse	magnifier		
 script	globalCommands.py	GlobalCommands.script_toggleFollowNavigatorObject	magnifier		
 script	globalCommands.py	GlobalCommands.script_toggleFollowReview	magnifier		
@@ -3880,7 +3880,7 @@ script	globalCommands.py	GlobalCommands.script_toggleMagnifier	magnifier
 script	globalCommands.py	GlobalCommands.script_toggleMouseAudioCoordinates	positional-sound	core	mouse position as stereo tones
 script	globalCommands.py	GlobalCommands.script_toggleMouseTextResolution	mouse-touch	core	mouse, moves Core's navigator or tracking
 script	globalCommands.py	GlobalCommands.script_toggleMouseTracking	mouse-touch	core	mouse, moves Core's navigator or tracking
-script	globalCommands.py	GlobalCommands.script_toggleProgressBarOutput	focus	core	toggle of a hot-path feature (extensions-design.md, section 2)
+script	globalCommands.py	GlobalCommands.script_toggleProgressBarOutput	focus	core	toggle of a hot-path feature (../extensions.md, section 2)
 script	globalCommands.py	GlobalCommands.script_toggleRemoteConnection	remote	core	Remote
 script	globalCommands.py	GlobalCommands.script_toggleRemoteMute	remote	core	Remote
 script	globalCommands.py	GlobalCommands.script_toggleReportAlignment	document-formatting	core	document formatting toggle, a Core setting
@@ -3891,7 +3891,7 @@ script	globalCommands.py	GlobalCommands.script_toggleReportCellBorders	document-
 script	globalCommands.py	GlobalCommands.script_toggleReportClickable	document-formatting	core	document formatting toggle, a Core setting
 script	globalCommands.py	GlobalCommands.script_toggleReportColor	document-formatting	core	document formatting toggle, a Core setting
 script	globalCommands.py	GlobalCommands.script_toggleReportComments	document-formatting	core	document formatting toggle, a Core setting
-script	globalCommands.py	GlobalCommands.script_toggleReportDynamicContentChanges	terminals	core	toggle of a hot-path feature (extensions-design.md, section 2)
+script	globalCommands.py	GlobalCommands.script_toggleReportDynamicContentChanges	terminals	core	toggle of a hot-path feature (../extensions.md, section 2)
 script	globalCommands.py	GlobalCommands.script_toggleReportEmphasis	document-formatting	core	document formatting toggle, a Core setting
 script	globalCommands.py	GlobalCommands.script_toggleReportFigures	document-formatting	core	document formatting toggle, a Core setting
 script	globalCommands.py	GlobalCommands.script_toggleReportFontAttributes	document-formatting	core	document formatting toggle, a Core setting
@@ -3921,10 +3921,10 @@ script	globalCommands.py	GlobalCommands.script_toggleReportTableHeaders	document
 script	globalCommands.py	GlobalCommands.script_toggleReportTables	document-formatting	core	document formatting toggle, a Core setting
 script	globalCommands.py	GlobalCommands.script_toggleRightMouseButton	mouse-touch	core	mouse, the rest of input; borderline, decided later
 script	globalCommands.py	GlobalCommands.script_toggleScreenCurtain	curtain	core	screen curtain and vision
-script	globalCommands.py	GlobalCommands.script_toggleSimpleReviewMode	review	core	toggle of a hot-path feature (extensions-design.md, section 2)
-script	globalCommands.py	GlobalCommands.script_toggleSpeakCommandKeys	keys	core	toggle of a hot-path feature (extensions-design.md, section 2)
-script	globalCommands.py	GlobalCommands.script_toggleSpeakTypedCharacters	keys	core	toggle of a hot-path feature (extensions-design.md, section 2)
-script	globalCommands.py	GlobalCommands.script_toggleSpeakTypedWords	keys	core	toggle of a hot-path feature (extensions-design.md, section 2)
+script	globalCommands.py	GlobalCommands.script_toggleSimpleReviewMode	review	core	toggle of a hot-path feature (../extensions.md, section 2)
+script	globalCommands.py	GlobalCommands.script_toggleSpeakCommandKeys	keys	core	toggle of a hot-path feature (../extensions.md, section 2)
+script	globalCommands.py	GlobalCommands.script_toggleSpeakTypedCharacters	keys	core	toggle of a hot-path feature (../extensions.md, section 2)
+script	globalCommands.py	GlobalCommands.script_toggleSpeakTypedWords	keys	core	toggle of a hot-path feature (../extensions.md, section 2)
 script	globalCommands.py	GlobalCommands.script_toggleSpeakingOnNavigatingByUnit	braille-core	core	braille
 script	globalCommands.py	GlobalCommands.script_toggleSpeechViewer	logging-tools	core	speech viewer, a tool beside the log
 script	globalCommands.py	GlobalCommands.script_toggleTouchSupport	mouse-touch	core	touch, the rest of input
