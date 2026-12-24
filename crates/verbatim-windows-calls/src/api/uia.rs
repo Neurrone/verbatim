@@ -197,9 +197,9 @@ api! {
         RemoveAllEventHandlers => fn remove_all_event_handlers() -> Result<P<()>, P<i32>>, reads, counts nothing;
         /// `ElementFromHandleBuildCache`.
         ElementFromHandle => fn element_from_handle(window: P<WindowHandle>, request: Rq) -> Result<El, P<i32>>, reads, counts UiaConnecting;
-        /// `BuildUpdatedCache` through the request's shape, the one refill
-        /// of an element `verbatim-uia` makes, so that its cache holds
-        /// exactly what the request asks.
+        /// `BuildUpdatedCache` through the request, the one refill of an
+        /// element `verbatim-uia` makes, so that its cache holds exactly
+        /// what the request asks.
         Refill => fn refill(element: El, request: Rq) -> Result<El, P<i32>>, reads, counts Uia;
         /// `GetCurrentPropertyValueEx`.
         Current => fn current(element: El, property: P<UiaPropertyId>, ignore_default: P<bool>) -> Result<P<Raw>, P<i32>>, reads, counts Uia;
