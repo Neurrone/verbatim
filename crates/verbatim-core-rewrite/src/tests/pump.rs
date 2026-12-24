@@ -84,7 +84,12 @@ const FAILS: EntryScript = |cx, on, data| Box::pin(fails(cx, on, data));
 /// The application answers an executed focus's read: control `number`, its
 /// node numbered 100 more, and the ancestors walked to `end`.
 #[track_caller]
-fn executes(rig: &mut Rig, number: u64, ancestors: &[u64], end: ReaderCrossingWalkEnd) -> Did {
+pub(super) fn executes(
+    rig: &mut Rig,
+    number: u64,
+    ancestors: &[u64],
+    end: ReaderCrossingWalkEnd,
+) -> Did {
     let ancestry = super::inputs::walk(
         ancestors.iter().map(|each| control(*each, 1)).collect(),
         end,

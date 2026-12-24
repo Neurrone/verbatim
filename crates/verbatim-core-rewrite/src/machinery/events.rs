@@ -758,10 +758,10 @@ impl Job {
     /// An MSAA caret event the drain sends to the last queued focus, as
     /// NVDA's `processGenericWinEvent` queues `caret` on it
     /// (`IAccessibleHandler/__init__.py` 634 to 667): at its turn every
-    /// focus queued before it has been committed or refused, so it runs on
-    /// the committed focus when the last queued focus was committed by then,
-    /// as `to` tells. One never committed drops it, as NVDA's caret
-    /// handlers act only on the focus object.
+    /// focus queued before it has been committed or refused, and it runs on
+    /// the committed focus if that is the control it was sent to
+    /// ([`SentTo::is_focus`]), as NVDA's caret handlers act only on the focus
+    /// object.
     pub(in crate::machinery) fn on_focus(event: Event<()>, to: SentTo) -> Self {
         Self(About::Focus(Box::new(event), to))
     }
@@ -795,12 +795,12 @@ impl Queued for Job {
         match self.0 {
             About::On(event) => Box::pin(told(cx, *event)),
             About::Focus(event, to) => {
-                if !cx.read_for(|core, to| to.is_committed(&core.focus), to) {
-                    cx.note(Decision::Dropped(Dropped::NeverCommitted));
-                    return Box::pin(async { Ok(()) });
-                }
-                let Some(focus) = cx.with(false, |shared| shared.core.focus.handle()) else {
-                    cx.note(Decision::Dropped(Dropped::NoFocus));
+                let focus = |core: &crate::core::Core, to: &SentTo| {
+                    let focus = &core.focus;
+                    to.is_focus(focus).then(|| focus.handle()).flatten()
+                };
+                let Some(focus) = cx.read_for(focus, to) else {
+                    cx.note(Decision::Dropped(Dropped::NotFocus));
                     return Box::pin(async { Ok(()) });
                 };
                 Box::pin(told(cx, event.map(|()| On::Focus(focus))))

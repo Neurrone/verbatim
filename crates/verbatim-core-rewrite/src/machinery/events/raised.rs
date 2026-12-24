@@ -14,6 +14,7 @@ use crate::machinery::event::EventObject;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::{Focus, Place};
 use crate::machinery::named::Named;
+use crate::machinery::queue::last_focus::SentTo;
 use crate::machinery::reducer::{Decision, Dropped};
 use crate::machinery::what::{On, RunKind, Runnable};
 
@@ -112,6 +113,12 @@ impl<'a> Object<'a> {
         }
     }
 
+    /// The focus an MSAA caret event was sent to, committed or not: at the
+    /// focus's place when the focus held is that control.
+    fn of_sent(to: &'a SentTo, focus: &Focus) -> Self {
+        Self::of(to.is_focus(focus).then_some(0), to.identity())
+    }
+
     /// Whether both are one object.
     fn is(&self, other: &Self) -> bool {
         let identities = self.identity.zip(other.identity);
@@ -135,19 +142,7 @@ impl Job {
                 let asked = Object::of_on(on, focus);
                 match &self.0 {
                     About::On(event) => Object::of_on(event.object(), focus).is(&asked),
-                    // About the focus it was sent to, committed or not. One
-                    // that nothing tells from another is the focus held when
-                    // that has no identity either and was committed since; two
-                    // such focuses queued one after the other are not told
-                    // apart.
-                    About::Focus(_, to) => match to.identity() {
-                        Some(identity) => Object::of(None, Some(identity)).is(&asked),
-                        None => {
-                            asked.place == Some(0)
-                                && asked.identity.is_none()
-                                && to.is_committed(focus)
-                        }
-                    },
+                    About::Focus(_, to) => Object::of_sent(to, focus).is(&asked),
                     About::Raised(_, on) => Object::of_raised(on, focus).is(&asked),
                 }
             })

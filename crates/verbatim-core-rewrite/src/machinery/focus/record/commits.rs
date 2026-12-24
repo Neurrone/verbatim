@@ -16,7 +16,7 @@ use super::kept_facts::{FocusCommit, Handled, Held, Next, Place, Reattach, Walk}
 use super::{Ancestry, Focus, Kept, Live, Now, Reach, SEAL};
 use crate::features::FocusSlot;
 use crate::machinery::as_of::AsOf;
-use crate::machinery::focus::{Commit, Lent, Level};
+use crate::machinery::focus::{Commit, Instance, Lent, Level};
 use crate::machinery::tickets::Ticket;
 use crate::machinery::what::{Entered, Gained};
 
@@ -92,6 +92,7 @@ impl Focus {
         reach: Reach,
     ) -> Lent {
         let Commit {
+            instance,
             focus,
             walked,
             met,
@@ -170,6 +171,7 @@ impl Focus {
         let outermost = (outermost.identity.clone(), outermost.window.clone());
         self.now = Now::Live(Box::new(Live {
             ancestry: Ancestry {
+                instance,
                 focus,
                 ancestors,
                 limited,
@@ -249,14 +251,25 @@ impl Focus {
         if meets { Level::Deeper } else { Level::One }
     }
 
-    /// The commit held now, or the record's start before the first.
-    pub(crate) const fn this_commit(&self) -> FocusCommit {
-        self.stamp(())
+    /// A focus about to be queued or executed.
+    pub(in crate::machinery) fn new_instance(&mut self) -> Instance {
+        self.instances.next()
     }
 
-    /// Whether a focus was committed since `kept` was the commit held.
-    pub(in crate::machinery) fn committed_since(&self, kept: &FocusCommit) -> bool {
-        !self.generation.still(kept, &SEAL)
+    /// Which focus the committed one is, `None` before the first.
+    pub(in crate::machinery) fn instance(&self) -> Option<Instance> {
+        self.ancestry().map(HeldAncestry::instance)
+    }
+
+    /// Whether the committed focus is the control queued as `instance` and
+    /// then read as `identity`: that very focus, or another of the same
+    /// control.
+    pub(in crate::machinery) fn is_control(
+        &self,
+        instance: Instance,
+        identity: Option<&Identity>,
+    ) -> bool {
+        self.instance() == Some(instance) || self.is_focus(identity)
     }
 
     /// The commit held live, `None` before the first and while detached.
@@ -340,6 +353,7 @@ impl Focus {
         let ancestors = ancestry.ancestors.into_iter();
         self.now = Now::Live(Box::new(Live {
             ancestry: Ancestry {
+                instance: ancestry.instance,
                 focus: ancestry.focus,
                 ancestors: ancestors.map(|(entry, ())| (entry, Kept::Unkept)).collect(),
                 limited: ancestry.limited,
@@ -368,6 +382,7 @@ impl Focus {
                 let Live { ancestry, .. } = *live;
                 let ancestors = ancestry.ancestors.into_iter();
                 Now::Detached(Box::new(Ancestry {
+                    instance: ancestry.instance,
                     focus: ancestry.focus,
                     ancestors: ancestors.map(|(entry, _kept)| (entry, ())).collect(),
                     limited: ancestry.limited,

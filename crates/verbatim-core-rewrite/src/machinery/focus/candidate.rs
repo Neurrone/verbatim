@@ -12,6 +12,7 @@ use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{Matcher, MsaaNodeRef, NodeRef, NotRead, Unanswered};
 
+use super::instance::Instance;
 use super::judge::class_backend;
 use super::reading::{NarrowRule, ProviderRead, read_and_commit};
 use super::record::MOST_ANCESTORS;
@@ -164,8 +165,12 @@ pub(in crate::machinery) async fn window_api(
 /// The focus job of an object a path drew, NVDA's `gainFocus` on it: read
 /// with its ancestors and committed at its turn, under ADR 0003's narrow
 /// ordering rule.
-pub(super) async fn gain_drawn(mut cx: Cx, node: NodeRef) -> Result<(), GaveUp> {
-    read_and_commit(&mut cx, node, NarrowRule::Kept).await
+pub(super) async fn gain_drawn(
+    mut cx: Cx,
+    instance: Instance,
+    node: NodeRef,
+) -> Result<(), GaveUp> {
+    read_and_commit(&mut cx, (instance, node), NarrowRule::Kept).await
 }
 
 /// Whether an ancestor of `node` is focused, its states read live up to the

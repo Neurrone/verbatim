@@ -403,7 +403,7 @@ fn a_waiting_caret_event_is_about_the_focus_only_once_that_was_committed() {
         let dropped: &[&str] = if committed {
             &[]
         } else {
-            &["dropped NeverCommitted"]
+            &["dropped NotFocus"]
         };
         assert_eq!(rig.decided(), dropped);
     }
@@ -531,10 +531,15 @@ fn a_waiting_caret_event_sent_to_an_unnamed_focus_is_about_an_unnamed_one() {
         let walked = crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
         let did = answers(&mut rig, vec![read, walked]);
         assert_eq!(did, object_committed("c20"));
-        rig.change(|core| {
+        rig.change(move |core| {
             let window = verbatim_model::WindowHandle::of::<9>();
             let unnamed = QueuedObject::unnamed(window, None, CaretTarget::Takes);
-            LastQueuedFocus::set_committed(core, unnamed);
+            // The focus held has an identity, so the unnamed one is another.
+            if named {
+                LastQueuedFocus::set(core, unnamed);
+            } else {
+                LastQueuedFocus::set_committed(core, unnamed);
+            }
         })
         .nothing();
         let asks = Job::new("probe", |mut cx: Cx| async move {
@@ -551,6 +556,8 @@ fn a_waiting_caret_event_sent_to_an_unnamed_focus_is_about_an_unnamed_one() {
         assert_eq!(did, [crate::tests::drain::reads(&[9])]);
         let said = crate::tests::drain::accepts(&mut rig, &[9]);
         assert_eq!(said, [format!("say waits {}", !named)]);
+        let dropped: &[&str] = if named { &["dropped NotFocus"] } else { &[] };
+        assert_eq!(rig.decided(), dropped);
     }
 }
 

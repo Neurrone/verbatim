@@ -10,6 +10,7 @@
 
 mod candidate;
 mod foreground;
+mod instance;
 mod judge;
 mod kept;
 mod reading;
@@ -68,6 +69,7 @@ pub(super) use candidate::Candidate;
 use candidate::gain_drawn;
 pub(in crate::machinery) use candidate::{Tests, Unforced, candidate, unforced, window_api};
 use foreground::foreground_steps;
+pub(in crate::machinery) use instance::Instance;
 pub(in crate::machinery) use judge::judge_event;
 pub use kept::{FocusPlan, KeptNode, KeptPlan};
 #[cfg(test)]
@@ -91,6 +93,8 @@ enum NodeFound {
 /// What a commit writes, besides its node: its entries [`Object`]s as read,
 /// then `AncestryEntry`s once they are committed.
 struct Commit<E = AncestryEntry> {
+    /// Which focus it commits.
+    instance: Instance,
     focus: E,
     /// The ancestors walked, nearest first, each with its node.
     walked: Vec<(E, Kept)>,
@@ -140,6 +144,7 @@ impl Commit<Object> {
     /// Its entries, each program named as its answer read it.
     fn entries(self) -> Commit {
         let Self {
+            instance,
             focus,
             walked,
             met,
@@ -157,6 +162,7 @@ impl Commit<Object> {
         };
         let walked = walked.into_iter();
         Commit {
+            instance,
             focus: entry(focus),
             walked: walked.map(|(each, kept)| (entry(each), kept)).collect(),
             met,
@@ -319,7 +325,11 @@ impl crate::Core {
     #[cfg(any(test, feature = "sim"))]
     #[expect(clippy::expect_used, reason = "every property is answered")]
     pub fn commit_focus_fixture(&mut self, reach: Option<(NodeRef, Ticket)>, window: NodeWindow) {
-        let commit = fixture_commit((&self.focus, self.own), (NodeApi::Uia, window), Vec::new());
+        let commit = fixture_commit(
+            (&mut self.focus, self.own),
+            (NodeApi::Uia, window),
+            Vec::new(),
+        );
         let reach = match reach {
             Some((node, watch)) => Reach::Watched {
                 node,
@@ -348,7 +358,7 @@ impl crate::Core {
         focus: (NodeApi, NodeWindow),
         ancestors: Vec<(NodeApi, NodeWindow)>,
     ) {
-        let commit = fixture_commit((&self.focus, self.own), focus, ancestors);
+        let commit = fixture_commit((&mut self.focus, self.own), focus, ancestors);
         let next = self.focus.next(&commit);
         let next = next.expect("the ancestry it was given is the one held, in this step");
         // A fixture's commit drops no stale speech: no job's speech awaits it.
@@ -362,7 +372,7 @@ impl crate::Core {
 #[cfg(any(test, feature = "sim"))]
 #[expect(clippy::expect_used, reason = "every property is answered")]
 fn fixture_commit(
-    (focus, own): (&Focus, ProcessRun),
+    (focus, own): (&mut Focus, ProcessRun),
     focused: (NodeApi, NodeWindow),
     ancestors: Vec<(NodeApi, NodeWindow)>,
 ) -> Commit {
@@ -388,6 +398,7 @@ fn fixture_commit(
         .into_iter()
         .map(|each| (entry(each), Kept::Unkept));
     Commit {
+        instance: focus.new_instance(),
         walked: walked.collect(),
         focus: entry(focused),
         met: None,
@@ -404,13 +415,14 @@ pub struct Job(Kind);
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum Kind {
-    Gain(Box<Event<EventElement>>),
+    Gain(Instance, Box<Event<EventElement>>),
     /// An MSAA object, or the object with the focus, that a path queued as NVDA
     /// queues `gainFocus` on an object it built: its node, read with its
     /// ancestors at the job's turn.
     /// With the kind of the event it was chosen from, `None` for the object
     /// with the focus.
     Drawn(
+        Instance,
         #[serde(with = "crate::machinery::saved::held")] NodeRef,
         Option<EventKind>,
     ),
@@ -428,10 +440,17 @@ impl KeptElement for EventElement {
 
 impl Job {
     /// The focus job of `tell`, a UI Automation focus on the element of
-    /// `token`.
-    pub(in crate::machinery) fn of_focus(tell: UiaFocusTell, token: CoreRef<Token>) -> Self {
+    /// `token`, queued as `instance`.
+    pub(in crate::machinery) fn of_focus(
+        instance: Instance,
+        tell: UiaFocusTell,
+        token: CoreRef<Token>,
+    ) -> Self {
         let element = EventElement::new(token, Some(tell.element.identity()));
-        Self(Kind::Gain(Box::new(Event::of_focus(tell, element))))
+        Self(Kind::Gain(
+            instance,
+            Box::new(Event::of_focus(tell, element)),
+        ))
     }
 
     /// Attaches a focus detached on `run` again, once `run`'s new outpost is
@@ -444,9 +463,13 @@ impl Job {
     /// `gainFocus` (`IAccessibleHandler/__init__.py` 782): read with its
     /// ancestors at its turn, as `doPreGainFocus` reads them
     /// (`eventHandler.py` 386). `event` is the kind of the event it was
-    /// chosen from, if one named it.
-    pub(in crate::machinery) const fn drawn(node: NodeRef, event: Option<EventKind>) -> Self {
-        Self(Kind::Drawn(node, event))
+    /// chosen from, if one named it, and `instance` what it is queued as.
+    pub(in crate::machinery) const fn drawn(
+        instance: Instance,
+        node: NodeRef,
+        event: Option<EventKind>,
+    ) -> Self {
+        Self(Kind::Drawn(instance, node, event))
     }
 
     /// NVDA's `_setInitialFocus` (`core.py` 422 to 435), which the reducer
@@ -477,7 +500,7 @@ impl From<Job> for features::Job {
 impl Entry for Job {
     fn name(&self) -> &'static str {
         match self.0 {
-            Kind::Gain(_) | Kind::Drawn(..) => "focus",
+            Kind::Gain(..) | Kind::Drawn(..) => "focus",
             Kind::Reattach(_) => "reattach",
             Kind::Initial => "initial focus",
             Kind::Fake => "fake focus",
@@ -487,8 +510,8 @@ impl Entry for Job {
 
     fn about(&self) -> (Option<EventKind>, StartedPlace) {
         match &self.0 {
-            Kind::Gain(event) => (Some(event.kind()), StartedPlace::of_event(event)),
-            Kind::Drawn(node, event) => (*event, StartedPlace::of_node(node)),
+            Kind::Gain(_, event) => (Some(event.kind()), StartedPlace::of_event(event)),
+            Kind::Drawn(_, node, event) => (*event, StartedPlace::of_node(node)),
             Kind::Reattach(run) => (None, StartedPlace::Program(ProcessKey::Run(*run))),
             // Each finds the focus at its turn.
             Kind::Initial | Kind::Fake | Kind::Retake => (None, StartedPlace::Nowhere),
@@ -497,8 +520,8 @@ impl Entry for Job {
 
     fn run(self, cx: Cx) -> Running {
         match self.0 {
-            Kind::Gain(event) => Box::pin(gain_element(cx, *event)),
-            Kind::Drawn(node, _) => Box::pin(gain_drawn(cx, node)),
+            Kind::Gain(instance, event) => Box::pin(gain_element(cx, instance, *event)),
+            Kind::Drawn(instance, node, _) => Box::pin(gain_drawn(cx, instance, node)),
             Kind::Reattach(run) => Box::pin(reattach(cx, run)),
             Kind::Initial => Box::pin(with_focus::initial(cx)),
             Kind::Fake => Box::pin(with_focus::fake(cx)),
@@ -528,7 +551,11 @@ async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
 }
 
 /// A UI Automation focus, judged as it joined.
-async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), GaveUp> {
+async fn gain_element(
+    mut cx: Cx,
+    instance: Instance,
+    event: Event<EventElement>,
+) -> Result<(), GaveUp> {
     let element = event.object();
     let own = cx.read(object::own);
     // Whether this job ran the committed focus's waiting watch items: once
@@ -630,6 +657,7 @@ async fn gain_element(mut cx: Cx, event: Event<EventElement>) -> Result<(), Gave
         // TODO(port): the application switch and its hooks (ADR 0003,
         // "Extensions").
         let mut commit = Commit {
+            instance,
             focus: Object::of(heard.element, own),
             walked,
             met,
@@ -759,7 +787,8 @@ impl Cx {
     /// a read that failed, with the focus unchanged.
     pub async fn focus_now(&mut self, node: NodeRef) -> Result<Infallible, Ended> {
         self.descend()?;
-        let executed = read_and_commit(self, node, NarrowRule::Skipped).await;
+        let instance = self.with(false, |shared| shared.core.focus.new_instance());
+        let executed = read_and_commit(self, (instance, node), NarrowRule::Skipped).await;
         self.leave();
         executed?;
         self.log(Decision::Refocused(self.running()));

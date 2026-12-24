@@ -1,8 +1,10 @@
 //! MSAA's caret events, and the menus' and drawn focuses that a drain brings.
 
+use std::time::Duration;
+
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::batch::Done;
+use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, fixtures};
 
@@ -14,9 +16,10 @@ use crate::features::{CaretRead, CaretReadFields};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
 use crate::tests::APP;
+use crate::tests::inputs;
 use crate::tests::msaa::{answers, client, committed, object_committed};
 use crate::tests::rig::{Did, Rig};
-use crate::{Cx, Input};
+use crate::{Cx, Input, Peer};
 
 /// The MSAA caret's location change, drained: what Core did at the drain.
 pub(in crate::tests) fn caret_drained(rig: &mut Rig) -> Did {
@@ -55,8 +58,145 @@ fn an_msaa_caret_event_whose_queued_focus_was_never_committed_is_dropped() {
     })
     .nothing();
     caret_drained(&mut rig).nothing();
-    assert_eq!(rig.decided(), ["dropped NeverCommitted"]);
+    assert_eq!(rig.decided(), ["dropped NotFocus"]);
     assert_eq!(crate::tests::pump::watched(&mut rig), []);
+}
+
+/// The focuses `focuses`, each a control of window 1, join in turn, then an
+/// MSAA caret event sent to the last of them, all behind a job at the front:
+/// what Core did as they began to run.
+#[track_caller]
+fn sent_behind(rig: &mut Rig, focuses: &[u64]) -> Did {
+    let drains = crate::probe::Job::new("probe", |mut cx: Cx| async move {
+        cx.sleep(Duration::from_millis(1)).await;
+        cx.drain(crate::Drain::Only).await;
+        Ok(())
+    });
+    rig.step(Input::Probe(drains)).nothing();
+    for number in focuses {
+        inputs::focuses(rig, *number, 1).nothing();
+    }
+    let caret = ids(9, objid::CARET, 0);
+    rig.heard(win(EventKind::SystemCaret, caret)).nothing();
+    assert_eq!(rig.pass(Duration::from_millis(1)), [reads(&[9])]);
+    accepts(rig, &[9])
+}
+
+/// The listener answers a focus job's read: its element has gone.
+#[track_caller]
+fn refused(rig: &mut Rig) -> Did {
+    let walked = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+    let steps = [
+        StepOutcome::NotThere(Missing::Object),
+        StepOutcome::Done(walked),
+    ];
+    rig.answer(Peer::Listener, inputs::answered(steps))
+}
+
+/// The committed focus told again behind another focus is a focus of its own,
+/// which joins. With both refused at their turns the control is still the
+/// focus, and the caret event sent to it runs on it, as NVDA, whose focus is
+/// then the object queued last, runs it (`setFocusObject`, `api.py` 80).
+#[test]
+fn an_msaa_caret_event_runs_on_the_focus_held_when_its_repeat_was_refused() {
+    let mut rig = Rig::listening_with(&[APP]);
+    inputs::first(&mut rig);
+    let ancestors = ["ask Listener Read Ancestors"];
+    assert_eq!(sent_behind(&mut rig, &[5, 1]), ancestors);
+    assert_eq!(refused(&mut rig), ancestors);
+    refused(&mut rig).nothing();
+    let given_up = "gave up focus after waiting: GaveUp(Step(NotThere))";
+    assert_eq!(rig.decided(), [given_up, given_up]);
+    assert_eq!(
+        crate::tests::pump::watched(&mut rig),
+        [EventKind::SystemCaret]
+    );
+}
+
+/// A caret event sent to a focus refused at its turn is dropped, though
+/// another focus was committed since its own joined: NVDA runs it on the
+/// object it was sent to, never on another.
+#[test]
+fn an_msaa_caret_event_sent_to_a_refused_focus_never_runs_on_another() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let ancestors = ["ask Listener Read Ancestors"];
+    assert_eq!(sent_behind(&mut rig, &[4, 5]), ancestors);
+    let every = ReaderCrossingWalkEnd::Exhausted;
+    assert_eq!(inputs::hears(&mut rig, 4, 1, &[], every), [CANDIDATE]);
+    let did = inputs::finds(&mut rig, 4, 1);
+    let lines = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c4",
+        "ask Listener Read Ancestors",
+    ];
+    assert_eq!(did, lines);
+    refused(&mut rig).nothing();
+    let given_up = "gave up focus after waiting: GaveUp(Step(NotThere))";
+    assert_eq!(rig.decided(), [given_up, "dropped NotFocus"]);
+    assert_eq!(crate::tests::pump::watched(&mut rig), []);
+}
+
+/// A focus executed at once is not the last queued focus, so a caret event is
+/// still sent to the focus queued before it, and is dropped: NVDA's focus
+/// object is no longer the one it was sent to.
+#[test]
+fn an_msaa_caret_event_sent_to_a_focus_replaced_at_once_is_dropped() {
+    let mut rig = Rig::listening_with(&[APP]);
+    inputs::first(&mut rig);
+    let did = rig.probe(|mut cx: Cx| async move {
+        let node = cx.read(|core| core.focus().node()).expect("a node");
+        let mut plan = node.plan();
+        let read = plan.about(|subject| {
+            verbatim_protocol::peer::step::Read::<crate::probe::Nothing>::of(subject).with_node()
+        });
+        let found = cx.ask_focus(plan).await?.get(read)?;
+        match cx.focus_now(found.node).await {
+            Err(crate::Ended::Refocused(_)) => Ok(()),
+            Err(crate::Ended::GaveUp(why)) => Err(why),
+        }
+    });
+    assert_eq!(did, [CANDIDATE]);
+    assert_eq!(
+        crate::tests::pump::found_104(&mut rig),
+        ["ask 40 Read Ancestors"]
+    );
+    let every = ReaderCrossingWalkEnd::Exhausted;
+    let did = crate::tests::pump::executes(&mut rig, 4, &[], every);
+    let lines = [
+        "ask 40 Follow",
+        "drop stale 1",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c4",
+    ];
+    assert_eq!(did, lines);
+    caret_drained(&mut rig).nothing();
+    assert_eq!(rig.decided(), ["dropped NotFocus"]);
+    assert_eq!(crate::tests::pump::watched(&mut rig), []);
+}
+
+/// A focus whose object names itself by other ids once it is read to be
+/// committed is the same focus, and takes the caret event sent to it.
+#[test]
+fn an_msaa_caret_event_runs_on_its_focus_committed_by_other_ids() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(
+        told(&mut rig, EventKind::MsaaFocus, client(0)),
+        [reads(&[9])]
+    );
+    assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+    let did = candidate_of(&mut rig, 20, client(0));
+    assert_eq!(did, [crate::tests::msaa::MSAA_READ]);
+    let did = super::answers_object(&mut rig, 20, client(3));
+    assert_eq!(did, object_committed("c20"));
+    caret_drained(&mut rig).nothing();
+    assert_eq!(
+        crate::tests::pump::watched(&mut rig),
+        [EventKind::SystemCaret]
+    );
 }
 
 /// With no last queued focus, an MSAA caret event has nowhere to go.

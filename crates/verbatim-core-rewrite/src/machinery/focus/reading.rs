@@ -11,7 +11,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::record::{Kept, MOST_ANCESTORS, Walk};
-use super::{Commit, NodeFound, Ran, commit_and_run, left_of, pumped_watch};
+use super::{Commit, Instance, NodeFound, Ran, commit_and_run, left_of, pumped_watch};
 use crate::features::{ControlRead, EnteredRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
@@ -62,7 +62,7 @@ pub(super) enum NarrowRule {
 /// commit replaced that ancestry during the read or the watch's pump.
 pub(super) async fn read_and_commit(
     cx: &mut Cx,
-    node: NodeRef,
+    (instance, node): (Instance, NodeRef),
     narrow: NarrowRule,
 ) -> Result<(), GaveUp> {
     // Whether this commit tried ran the committed focus's waiting watch
@@ -117,6 +117,7 @@ pub(super) async fn read_and_commit(
             }
         }
         let mut commit = Commit {
+            instance,
             focus: Object::of(found, own),
             walked,
             met,

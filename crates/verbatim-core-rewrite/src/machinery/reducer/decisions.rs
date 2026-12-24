@@ -207,9 +207,8 @@ impl Decision {
                 | Refusal::Destroy,
             )
             | Self::Dropped(
-                Dropped::NeverCommitted
+                Dropped::NotFocus
                 | Dropped::WindowGone
-                | Dropped::NoFocus
                 | Dropped::LeftAncestry,
             )
             | Self::Repeat
@@ -324,9 +323,9 @@ pub enum Refusal {
 /// Why an event was dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dropped {
-    /// An MSAA caret event sent to the last queued focus, which was never
-    /// committed.
-    NeverCommitted,
+    /// An MSAA caret event sent to the last queued focus, which was not the
+    /// committed focus at its turn.
+    NotFocus,
     /// Its window had gone when the drain read it.
     WindowGone,
     /// The drain's read of its window had not started in time.
@@ -335,9 +334,6 @@ pub enum Dropped {
     ReaderBroke,
     /// Its listener ended before a drain took it.
     ReaderEnded,
-    /// An MSAA caret event sent to the focus found none committed whose
-    /// node is found at its turn.
-    NoFocus,
     /// An event a job queued about the focus or an ancestor of it, which was
     /// neither at its turn.
     LeftAncestry,

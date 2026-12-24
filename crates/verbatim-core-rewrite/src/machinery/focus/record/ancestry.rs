@@ -5,7 +5,7 @@ use std::iter;
 use verbatim_model::Role;
 use verbatim_protocol::peer::{AppFailure, Identity, NodeApi, NodeWindow};
 
-use super::{Ancestry, Kept};
+use super::{Ancestry, Instance, Kept};
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{FocusRead, Placed};
 use crate::machinery::failure::OrEmpty as _;
@@ -231,6 +231,14 @@ impl<'a> HeldAncestry<'a> {
         match self {
             Self::Live(ancestry) => &ancestry.focus,
             Self::Detached(ancestry) => &ancestry.focus,
+        }
+    }
+
+    /// Which focus it is.
+    pub(super) const fn instance(self) -> Instance {
+        match self {
+            Self::Live(ancestry) => ancestry.instance,
+            Self::Detached(ancestry) => ancestry.instance,
         }
     }
 

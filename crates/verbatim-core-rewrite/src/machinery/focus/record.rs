@@ -15,6 +15,7 @@ use verbatim_model::{Role, UtteranceId};
 use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, PeerGeneration, ServedBy};
 
 use super::WatchPump;
+use super::instance::{Instance, Instances};
 use crate::core::{Core, NotSend};
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{FocusRead, FocusSlot, Placed};
@@ -62,6 +63,8 @@ pub struct Focus {
     /// its ancestry: the starting state is the first generation.
     #[serde(with = "crate::machinery::saved::held")]
     generation: Generation<Self>,
+    /// The focuses queued or executed so far.
+    instances: Instances,
     _not_send: NotSend,
 }
 
@@ -92,6 +95,8 @@ struct Live {
 /// ancestry cannot lack its focus.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Ancestry<N> {
+    /// Which focus it is. A reattach keeps it, being no focus of its own.
+    instance: Instance,
     focus: AncestryEntry,
     ancestors: Vec<(AncestryEntry, N)>,
     /// Whether its walk ended at [`MOST_ANCESTORS`], so that the desktop is
@@ -158,6 +163,7 @@ impl Default for Focus {
         Self {
             now: Now::Starting,
             generation: Generation::first(&SEAL),
+            instances: Instances::new(),
             _not_send: NotSend::default(),
         }
     }
@@ -675,7 +681,7 @@ mod tests {
     /// refuses it, so the job walks again.
     #[test]
     fn a_commit_refuses_an_ancestry_held_before_the_last_commit() {
-        let one = |focus: &Focus| {
+        let one = |focus: &mut Focus| {
             fixture_commit(
                 (focus, crate::tests::OWN),
                 (NodeApi::Uia, fixtures::window(1)),
@@ -683,12 +689,12 @@ mod tests {
             )
         };
         let mut focus = Focus::default();
-        let stale = one(&focus);
-        let first = one(&focus);
+        let stale = one(&mut focus);
+        let first = one(&mut focus);
         let next = focus.next(&first).expect("its ancestry is the one held");
         let _lent = focus.commit(next, first, Reach::Unfound);
         assert!(focus.next(&stale).is_none());
-        let fresh = one(&focus);
+        let fresh = one(&mut focus);
         assert!(focus.next(&fresh).is_some());
     }
 }
