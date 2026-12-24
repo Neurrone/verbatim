@@ -54,7 +54,7 @@ One mechanism serves them all: the same package, host, containment, breaker and 
 
 - **Application module:** corrects how its applications are read and adds commands while the focus is in them. One instance per process. NVDA's `AppModule`.
 - **Global module:** commands that work everywhere. One instance. NVDA's `GlobalPlugin`.
-- **Synthesizer:** receives speech and returns audio and marks. Native code behind `verbatim_synth_v1`, called by the speech reducer, one instance per voice in use. eSpeak NG and OneCore are built-ins, each in a host of its own.
+- **Synthesizer:** receives speech and returns audio and marks. Either a Wasm component or a native DLL behind `verbatim_synth_v1` (Dickson, 2026-12-25: both are supported), called by the speech reducer, one instance per voice in use. eSpeak NG and OneCore are built-ins, each in a host of its own.
 - **Speech-text stage:** changes each utterance's text before the synthesizer ("The speech-text stage" below).
 - **Recogniser:** takes an image Verbatim captured and returns text, word boxes or a description. Called by Core, from the OCR phase.
 - **Braille driver:** drives a display through devices Core opens for it, one instance per display, from the braille phase. The display's keys arrive as items of a standing request Core keeps open on its host.
