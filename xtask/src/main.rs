@@ -153,7 +153,6 @@ mod markers;
 mod matrix;
 mod ownership;
 mod parity;
-mod passed_trees;
 mod plan;
 mod port_list;
 // Every host checks the `runs` declarations; only `check`, on Windows,
