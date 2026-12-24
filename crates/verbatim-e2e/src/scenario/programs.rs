@@ -3,14 +3,14 @@
 use std::io;
 use std::time::Duration;
 
-use verbatim_agent::protocol::{EventOutcome, ProcessExit, ProcessInfo, ProcessState, WindowInfo};
+use verbatim_agent::protocol::{EventOutcome, ProcessExit, ProcessInfo, WindowInfo};
 
 use verbatim_log::VERBATIM_LOG;
 
 use super::cleanup::{Closing, close_launch};
 use super::images::launch_logs_dir;
 use super::starting::{Launch, Start};
-use super::{Launched, ScenarioRun, WINDOW_TIMEOUT, harness_marker};
+use super::{Launched, ScenarioRun, harness_marker};
 
 impl ScenarioRun {
     /// Closes the application the scenario launched with its window titled
