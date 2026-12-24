@@ -243,10 +243,18 @@ pub trait Misses {
 }
 
 /// An API whose calls Windows answers, so that none misses. Only such an
-/// API is recorded: a replay is not recorded again.
+/// API is recorded: a replay is not recorded again, and neither is a
+/// recorded API, whose lines would nest, so each live type says that it is
+/// one:
+///
+/// ```compile_fail,E0277
+/// use verbatim_windows_calls::api::{Live, Recorded, WindowsApi};
+/// fn reads(_: &mut impl WindowsApi) {}
+/// fn recorded_twice<A: WindowsApi + Live>(mut api: Recorded<Recorded<A>>) {
+///     reads(&mut api);
+/// }
+/// ```
 pub trait Live: Misses<Miss = std::convert::Infallible> {}
-
-impl<T: Misses<Miss = std::convert::Infallible>> Live for T {}
 
 /// A live object with its recording id, which each clone keeps, and the
 /// reference's own number, so that a clone's release is told from another

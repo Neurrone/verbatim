@@ -142,6 +142,8 @@ impl Misses for Desk {
     type Miss = Infallible;
 }
 
+impl verbatim_windows_calls::api::Live for Desk {}
+
 impl ProcessObjects for Desk {
     type Process = Pid;
 }

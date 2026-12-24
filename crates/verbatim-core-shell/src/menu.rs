@@ -34,6 +34,8 @@ impl Misses for Gui {
     type Miss = Infallible;
 }
 
+impl verbatim_windows_calls::api::Live for Gui {}
+
 impl MenuObjects for Gui {
     type Ending = GuiEnding;
 }

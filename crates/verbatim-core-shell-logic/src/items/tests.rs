@@ -79,6 +79,8 @@ impl Misses for Acts {
     type Miss = Infallible;
 }
 
+impl verbatim_windows_calls::api::Live for Acts {}
+
 impl ShellApi for Acts {
     fn ready(&mut self, name: &Utf16) -> Result<Signalled, Infallible> {
         self.seen.borrow_mut().push(format!("set {}", name.lossy()));

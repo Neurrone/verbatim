@@ -97,7 +97,7 @@ pub trait LinkApi: Misses {
     fn abandoned(&mut self) -> Result<bool, Self::Miss>;
 }
 
-impl<A: LinkApi> LinkApi for Recorded<A> {
+impl<A: LinkApi + super::Live> LinkApi for Recorded<A> {
     fn abandoned(&mut self) -> Result<bool, Self::Miss> {
         let (api, recorder) = self.parts();
         let abandoned = api.abandoned()?;

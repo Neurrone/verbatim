@@ -31,6 +31,8 @@ impl Misses for Shell {
     type Miss = Infallible;
 }
 
+impl verbatim_windows_calls::api::Live for Shell {}
+
 impl ShellApi for Shell {
     fn ready(&mut self, name: &Utf16) -> Result<Signalled, Infallible> {
         let Ok(name) = String::from_utf16(name.units()) else {

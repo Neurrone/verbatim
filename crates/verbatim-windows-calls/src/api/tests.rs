@@ -352,6 +352,8 @@ impl Misses for Fake {
     type Miss = std::convert::Infallible;
 }
 
+impl super::Live for Fake {}
+
 impl UiaObjects for Fake {
     type Element = String;
     type Range = String;

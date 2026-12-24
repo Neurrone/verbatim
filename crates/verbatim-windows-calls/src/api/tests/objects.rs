@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use super::{Fake, Lines, TestApi, TestKind, Written};
+use super::{Call, Fake, Kind, Lines, TestApi, TestKind, Typed, Written};
 use crate::api::{Recorded, Replayed};
 use crate::object::{ObjectId, ThreadNo};
 
@@ -273,6 +273,14 @@ fn each_kind_of_object_is_written_by_its_id() {
     );
     for kind in [TestKind::EachKind, TestKind::Holding, TestKind::Others] {
         assert_eq!(kind.counted(), None, "{kind:?} counts nothing");
+    }
+    // The replay below answers from the calls in memory, so that each one's
+    // text reads back as it is checked here.
+    for line in written.lines() {
+        if let Kind::Typed(Typed(call)) = line {
+            let text = serde_json::to_string(&call).unwrap();
+            assert_eq!(serde_json::from_str::<Call>(&text).unwrap(), call);
+        }
     }
     let mut replayed = Replayed::new(Lines::of(written));
     every_kind(&mut replayed).unwrap();

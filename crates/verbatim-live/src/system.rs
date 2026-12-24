@@ -23,6 +23,8 @@ impl Misses for System {
     type Miss = Infallible;
 }
 
+impl verbatim_windows_calls::api::Live for System {}
+
 impl ProcessObjects for System {
     type Process = Process;
 }

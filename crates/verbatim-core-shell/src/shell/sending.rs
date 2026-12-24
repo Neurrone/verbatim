@@ -81,6 +81,8 @@ mod tests {
         type Miss = Infallible;
     }
 
+    impl verbatim_windows_calls::api::Live for Kept {}
+
     impl ShellApi for Kept {
         fn ready(&mut self, _: &Utf16) -> Result<Signalled, Infallible> {
             panic!("the end sets no ready event")

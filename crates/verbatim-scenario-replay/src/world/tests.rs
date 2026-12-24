@@ -51,6 +51,8 @@ impl Misses for Fake {
     type Miss = Infallible;
 }
 
+impl verbatim_windows_calls::api::Live for Fake {}
+
 impl UiaObjects for Fake {
     type Element = u32;
     type Range = u32;

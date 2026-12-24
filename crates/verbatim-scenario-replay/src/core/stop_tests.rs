@@ -477,6 +477,8 @@ impl verbatim_windows_calls::api::Misses for FaultActs {
     type Miss = Infallible;
 }
 
+impl verbatim_windows_calls::api::Live for FaultActs {}
+
 impl verbatim_windows_calls::api::ShellApi for FaultActs {
     fn ready(&mut self, _: &Utf16) -> Result<Signalled, Infallible> {
         unreachable!("a fault alone is acted")

@@ -237,6 +237,8 @@ impl Misses for Live {
     type Miss = Infallible;
 }
 
+impl verbatim_windows_calls::api::Live for Live {}
+
 impl UiaObjects for Live {
     type Element = Element;
     type Range = Range;
@@ -259,6 +261,8 @@ impl ProcessObjects for Live {
 impl Misses for CallbackCalls {
     type Miss = Infallible;
 }
+
+impl verbatim_windows_calls::api::Live for CallbackCalls {}
 
 impl UiaObjects for CallbackCalls {
     type Element = Element;

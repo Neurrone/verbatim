@@ -24,6 +24,8 @@ impl Misses for Fake {
     type Miss = std::convert::Infallible;
 }
 
+impl verbatim_windows_calls::api::Live for Fake {}
+
 impl UiaObjects for Fake {
     type Element = String;
     type Range = String;

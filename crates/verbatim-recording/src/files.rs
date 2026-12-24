@@ -19,6 +19,8 @@ impl Misses for Disk {
     type Miss = Infallible;
 }
 
+impl verbatim_windows_calls::api::Live for Disk {}
+
 impl FilesObjects for Disk {
     type Blob = Vec<u8>;
 }
