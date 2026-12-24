@@ -1,6 +1,6 @@
 # IAccessible2 and the injection helper
 
-IAccessible2's reads and ids, then the injection helper, out of process first and then in process, for Firefox and Chromium. The helper's design is written when this piece starts.
+IAccessible2's reads beyond [the skeleton](skeleton.md#the-common-reads)'s basic ones, and its ids, then the injection helper, out of process first and then in process, for Firefox and Chromium. The helper's design is written when this piece starts.
 
 Rules: NVDA's behaviour in [IAccessible2](../nvda/ia2.md) and [process injection](../nvda/process-injection.md); [the security model](../design/security-model.md), X8.
 
@@ -16,9 +16,6 @@ Waiting for Dickson:
 - Each new batch step for IAccessible2.
 
 ## The work
-
-### First
-
 
 ### Browse mode's own work
 

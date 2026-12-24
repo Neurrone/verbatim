@@ -1,23 +1,13 @@
 # Events and objects
 
-Event intake as NVDA queues it, and MSAA, UI Automation and window objects with sleep mode, built on the objects pack: roles and states generated from NVDA's list, one read set approved as a whole list, overlay tables from NVDA's maps, and NVDA's object speech with the phrase macro.
+Event intake as NVDA queues it, and MSAA, UI Automation and window objects with sleep mode, built on the objects pack: [the skeleton](skeleton.md#the-common-reads)'s roles and common reads, states generated from NVDA's list, overlay tables from NVDA's maps, and NVDA's object speech with the phrase macro.
 
 Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), [the typed protocol](../design/typed-protocol.md) and [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md); NVDA's behaviour in [events](../nvda/events.md), [the object model](../nvda/object-model.md), [MSAA](../nvda/msaa.md) and [UI Automation](../nvda/uia.md).
 
-Waiting for Dickson: the objects' read set, approved as one list (a new kind of request).
-
 ## The work
-
-### First
-
-- [ ] A change on a focused classic (MSAA) control is spoken. Today ticking a check box or moving a slider in a classic dialog says nothing, since every WinEvent but the caret's is taken as another object's (`crates/verbatim-core-rewrite/src/machinery/drain.rs`). At the event's turn Core compares its window, object and child ids with those of the committed focus and its MSAA ancestors, as NVDA's `liveNVDAObjectTable` does (`nvda/source/IAccessibleHandler/__init__.py:583`), with no call; only on a match it reads the control from its kept node and says what changed (`machinery/what/run.rs`, where an ancestor has no read yet). The comparison leaves room for IAccessible2's unique ids. It judges by the focus record, so it has a short design, and needs a recording of a user changing a control. With it, the test that sends a tree view item a UI Automation change, which cannot happen (`a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_the_default`), is rewritten from a recording, and the two tree view tests in `src/tests/commands.rs` take a class UI Automation reads.
-- [ ] Each event kind's fixed facts (urgency, acceptance class, job kind) in one table in Core, and the per-kind test fixtures written from `event_kinds!`, so a new kind with no behaviour touches about 5 files instead of 9.
-- [ ] Each API trait in `crates/verbatim-windows-calls/src/api.rs` declares its own handle types (`UiaApi` its element, range, cache request, walker, condition and text pattern; `MsaaApi` its MSAA and IAccessible2 objects; `ProcessApi`, `MenuApi` and `FilesApi` theirs), and the shared `Objects` trait is deleted, so a new object kind touches only that API's implementations. The local branch `handle-types-prototype` shows that the shapes convert, with one handle trait per API that the API trait extends, and that the recording's lines do not change. Built before the first IAccessible2 interface after `IAccessible2` itself.
-- [ ] The roles of NVDA's list that Verbatim lacks, as part of the objects pack: 73 of NVDA's 156 exist (`Role`, `crates/verbatim-model/src/tree.rs`; `nvda/source/controlTypes/role.py`), with no heading, paragraph or landmark among them. [Text with controls and formatting](text.md#text-with-controls-and-formatting) needs them.
 
 ### Event intake
 
-- [ ] A job queues an event as NVDA's `queueEvent` does (`nvda/source/eventHandler.py:48`), at the back of Core's queue as an event of its kind on its object, so that it is judged and handled as one: a queued focus written as the last queued focus and run by the focus job; and a check for a pending event of a kind on an object, as `isPendingEvents(name, obj)` (`nvda/source/eventHandler.py:90`). Today `cx.queue` queues a job as `Kind::Other`, which no pending check sees. Built at the start of this area, before the native lists and text areas that need it.
 - [ ] Event `desktopSwitch` from WinEvents: EVENT_SYSTEM_DESKTOPSWITCH raises `event_desktopSwitch`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:35`. Legacy: "The secure desktop and the lock state".
 - [ ] Event `alert` from WinEvents: EVENT_SYSTEM_ALERT raises `event_alert`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:37`. Legacy: "Help balloons and progress bars".
 - [x] Event `menuStart` from WinEvents: EVENT_SYSTEM_MENUSTART raises `event_menuStart`; EVENT_SYSTEM_MENUPOPUPSTART raises `event_menuStart`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:38`, `nvda/source/IAccessibleHandler/internalWinEventHandler.py:40`. Legacy: "Menus".
@@ -148,6 +138,8 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 ### Moved from the skeleton
 
 - [ ] `msg!` phrases with the generated English file, and `verbatim-i18n`'s ids converted to them, with its guide rewritten.
+- [ ] Event acceptance as NVDA's `shouldAcceptEvent` (`nvda/source/eventHandler.py` 481 to 599). Built: `machinery/acceptance.rs`. Remaining: the windowless Chromium rule, which needs a design, and the Windows Forms combo box.
+- [ ] Port NVDA's exact-output tests as tests of the existing ports: `nvda/tests/unit/test_speechShortcutKeys.py` (10) and the four of `nvda/tests/unit/test_controlTypes.py` in `TestProcessStates` and `TestStateOrder`.
 - [ ] Sleep mode as a field of the application's record.
 - [ ] The guide of `verbatim-uia` and `books/dev/src/explanation/design/listener-without-connections.md`, `uia-shapes.md`, `wake-ups.md` and `ownership.md` (on `legacy`) rewritten with the readers they describe.
 
@@ -166,6 +158,6 @@ Waiting for Dickson: the objects' read set, approved as one list (a new kind of 
 
 ## Progress
 
-Parity: 10 of 116 NVDA items in scope done, with 1 more ruled not applicable.
+Parity: 10 of 114 NVDA items in scope done, with 1 more ruled not applicable.
 
 Out of scope: 0 rows.

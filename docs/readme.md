@@ -163,11 +163,11 @@ captures and troubleshooting.
   - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
-  - [settings-owner.md](design/settings-owner.md) — the skeleton phase: who
+  - [settings-owner.md](design/settings-owner.md) — the generated tables' phase: who
     writes `settings.toml`, reviewed once, its saver thread approved; and
     the speech reducer's phase: how a speech setting is changed and saved.
-  - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton phase: the
-    panic-free lints, fallbacks removed by construction, unsafe code in
+  - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton and
+    resilience phases: the panic-free lints, fallbacks removed by construction, unsafe code in
     wrapper crates, bounds on sizes applications control, terminal
     alignment and fuzzing.
   - [typed-protocol.md](design/typed-protocol.md) — the walk kinds still

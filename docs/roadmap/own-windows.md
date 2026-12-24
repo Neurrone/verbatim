@@ -77,7 +77,13 @@ Features today's product has that NVDA lacks, rebuilt with their current speech.
 ### Moved from the skeleton
 
 - [ ] Protocol change 14, the GUI's rewiring.
+- [ ] The protocol as [its design](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md) has it.
+- [ ] The hidden frame's window property removed: `verbatim-gui` sets it and nothing reads it.
 - [ ] The old app's Windows shims re-added from `legacy`: clipboard, date and time, strokes, session lock, the screen-reader flag and the error sound. The strokes are built (the stroke sender in `verbatim-live`).
+
+Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:
+
+- [ ] `verbatim-gui`: `g_wake_window` copying `Shell.frame`.
 
 ### The old product's features
 

@@ -70,6 +70,8 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] `EditableTextWithAutoSelectDetection.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:351`. Legacy: "Terminals: New output and floods".
 - [ ] `EditableTextWithAutoSelectDetection.event_textInsert`: text inserted. `nvda/source/NVDAObjects/behaviors.py:354`.
 - [ ] `EditableTextWithAutoSelectDetection.event_textRemove`: text removed. `nvda/source/NVDAObjects/behaviors.py:357`.
+- [ ] `NVDAObject.event_caret`, with `Edit.event_caret`'s drop of an unchanged selection ([classic edit](../../books/dev/src/explanation/design/classic-edit.md), "Rules"). `nvda/source/NVDAObjects/__init__.py:1424`.
+- [ ] `IAccessible.event_caret`. `nvda/source/NVDAObjects/IAccessible/__init__.py:2068`.
 - [ ] `Edit.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/window/edit.py:1068`. Legacy: "Caret keys".
 - [ ] `Edit.event_valueChange`: speaks a changed value. `nvda/source/NVDAObjects/window/edit.py:1083`. Legacy: "Value changes and sliders".
 - [ ] Setting `documentNavigation.wordSegmentationStandard`, `featureFlag(optionsEnum="WordNavigationUnitFlag", behaviorOfDefault="Auto")`. `nvda/source/config/configSpec.py:291`. port: the settings package (M4.3's): word segmentation standard. Generated. Under Dickson's ruling ([Text and documents](../parity/text.md), "Text is segmented by Unicode's rules") Verbatim's own words always follow `verbatim-text`'s ICU rules, jieba for Chinese, so the setting keeps Automatic, Chinese and Unicode, and NVDA's Uniscribe choice is dropped (2026-12-19).
@@ -98,9 +100,8 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 
 ### Text with controls and formatting
 
-Browse mode, Word and other documents need these. The roles they speak are in [events and objects](events-objects.md#first).
+Browse mode, Word and other documents need these. The read they speak from, its representation and the roles are in [the skeleton](skeleton.md#text-read-with-its-controls-and-formatting).
 
-- [ ] Text read together with its controls and formatting, a sequence of texts and the starts, ends and changes of fields (`getTextWithFields`, `nvda/source/textInfos/__init__.py:449`). It is a new shape of the text answer, which [the text interface](../design/rewrite/text-interface.md) leaves to Dickson when it is built.
 - [ ] A control spoken as it is entered and left (`getControlFieldSpeech`, `nvda/source/speech/speech.py:2288`), as part of reading text with fields (`getTextInfoSpeech`, `nvda/source/speech/speech.py:1570`).
 - [ ] Formatting changes spoken (`getFormatFieldSpeech`, `nvda/source/speech/speech.py:2620`), with NVDA's negative for an attribute that disappears ("no bold", `nvda/source/speech/speech.py:2909`).
 - [ ] Tables in text: rows, columns and headers (`getTableInfoSpeech`, `nvda/source/speech/speech.py:3132`, for the size, column and row; `getControlFieldSpeech`, `nvda/source/speech/speech.py:2504`, for a cell's headers).
@@ -126,6 +127,6 @@ Browse mode, Word and other documents need these. The roles they speak are in [e
 
 ## Progress
 
-Parity: 2 of 73 NVDA items in scope done, with 1 more ruled not applicable.
+Parity: 2 of 74 NVDA items in scope done, with 1 more ruled not applicable.
 
 Out of scope: 0 rows.

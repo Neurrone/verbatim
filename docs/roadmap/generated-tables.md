@@ -4,6 +4,8 @@ The settings table generated from NVDA's `config/configSpec.py`, and the command
 
 Rules: [the porting guide](../porting/readme.md); every new settings-file key is a public contract and Dickson's.
 
+Designs: [the settings owner](../design/settings-owner.md), its saver half.
+
 ## The work
 
 ### The generators
@@ -13,6 +15,15 @@ Rules: [the porting guide](../porting/readme.md); every new settings-file key is
 - [ ] The braille drivers' gesture maps generated from each driver's `gestureMap`, each binding naming its command.
 - [ ] Every entry marked "Generated." checked off when its table carries it and a test reads its value back.
 
+### Moved from the skeleton
+
+- [ ] The hook swallows only gestures Core has a command for, its table built from `features::COMMANDS` and republished whole when bindings change.
+- [ ] The settings owner's saver thread, Core saving the whole file at every change ([its design](../design/settings-owner.md)).
+
+Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:
+
+- [ ] `verbatim-config`, whose settings format is a public contract.
+
 ## Verification
 
 - Unit tests: a setting and a binding read back from the generated tables for each section and layout; a stale table fails `cargo xtask ci`.
@@ -20,6 +31,7 @@ Rules: [the porting guide](../porting/readme.md); every new settings-file key is
 ## Exit
 
 - Every "Generated." entry is carried by a table, and the hand-written setting and binding tables are gone.
+- The hook swallows only gestures Core has a command for, and Core saves the whole settings file at every change.
 
 ## Progress
 

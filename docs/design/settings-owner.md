@@ -2,7 +2,7 @@
 
 Status: reviewed once; the saver thread and the speech messages approved.
 
-In halves. The skeleton half is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech`, Core's side of it and [the speech reducer](../../books/dev/src/explanation/design/speech.md)'s, is built; `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The skeleton half is not built: Core holds only the file's `ReaderSettings` and speech's section. Each section says which half it belongs to.
+In halves. The saver half, to be built with [the generated tables](../roadmap/generated-tables.md), is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech`, Core's side of it and [the speech reducer](../../books/dev/src/explanation/design/speech.md)'s, is built; `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The saver half is not built: Core holds only the file's `ReaderSettings` and speech's section. Each section says which half it belongs to.
 
 Terms used here:
 
@@ -29,7 +29,7 @@ Rules applied:
 
 ## Scope
 
-The skeleton half delivers the saver with `Finish` at a clean exit; the start's file work on it; `Loaded`; Core holding the whole file and emitting `Effect::Save` from `Cx::set_setting`; and the step's exit as a typestate (sequence 7). The speech section is passed through unchanged: Core holds it in the base and writes it back as loaded, nothing changes a speech, theme or keyboard setting at run time, and nothing speech applied is saved.
+The saver half delivers the saver with `Finish` at a clean exit; the start's file work on it; `Loaded`; Core holding the whole file and emitting `Effect::Save` from `Cx::set_setting`; and the step's exit as a typestate (sequence 7). The speech section is passed through unchanged: Core holds it in the base and writes it back as loaded, nothing changes a speech, theme or keyboard setting at run time, and nothing speech applied is saved.
 
 The speech half is the apply step, built with its appliers: speech's in the two parts above, the theme's in the second, the keyboard's when a command or dialog first changes a keyboard setting; profiles in the file are the configurability phase's.
 
@@ -79,7 +79,7 @@ Verbatim matches this with no new state: the stack stays switched, a fallback wr
 
 ## The code replaced, mapped
 
-The rows naming `Effect::Profiles`, `ReadOnly` and the old app's speech `Commit` change with speech; the rest in the skeleton.
+The rows naming `Effect::Profiles`, `ReadOnly` and the old app's speech `Commit` change with speech; the rest with the saver.
 
 Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, `ReadOnly`, `SpeechSettingsStore`, `KeysStart`, `Effect::Profiles`, `tell_stack`, `told_stack`, `set_setting`, `Profile::base`, `Effect::Exit`, `saver` and `settings.toml` over `crates/` and `xtask/`.
 
@@ -105,16 +105,16 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 
 - `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes. The file seam `trait Disk` (create, write, flush, rename, remove, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, Loaded) -> Settings`. The test tool `ScriptedDisk`, behind a `fixtures` feature.
 - `verbatim-core-rewrite` takes `Settings` from a crate that does no file work, which one being settled when the settings owner is built: the determinism rule refuses `verbatim-config`, which reads and writes files and uses `toml`, `toml_edit` and `zip` (Claude, 2026-12-16). `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
-- `Effect::Save(Settings)`, `Effect::Exit` going, `Stepped` and `Shell::exit(Exit) -> !` (skeleton); `Effect::ApplySpeech`, `Input::SpeechApplied` for `FellBack`, `SpeechSettings` in `Reducing` (speech's first part); `Effect::Profiles` going (its second).
+- `Effect::Save(Settings)`, `Effect::Exit` going, `Stepped` and `Shell::exit(Exit) -> !` (the saver half); `Effect::ApplySpeech`, `Input::SpeechApplied` for `FellBack`, `SpeechSettings` in `Reducing` (speech's first part); `Effect::Profiles` going (its second).
 - The state plan's `Unreadable(ParseError)` widens to `Unreadable(LoadError)`, `File(Config)` is `File(Settings)`.
 
 ## What users hear
 
-Nothing changes in the skeleton, and nothing differs from NVDA within a session. A save is silent. Verbatim saves every change, as the old app does and the guardian relies on; NVDA saves at exit when `general.saveConfigurationOnExit` is on and at NVDA+Control+C (`nvda/source/config/__init__.py` 717 to 737), so the two differ only after a crash or with that setting off. A ring step speaks the value it computed, as NVDA's does. What is heard at a start is in [Speech](../../books/dev/src/explanation/design/speech.md), "Sequences a change must not break".
+Nothing changes with the saver half, and nothing differs from NVDA within a session. A save is silent. Verbatim saves every change, as the old app does and the guardian relies on; NVDA saves at exit when `general.saveConfigurationOnExit` is on and at NVDA+Control+C (`nvda/source/config/__init__.py` 717 to 737), so the two differ only after a crash or with that setting off. A ring step speaks the value it computed, as NVDA's does. What is heard at a start is in [Speech](../../books/dev/src/explanation/design/speech.md), "Sequences a change must not break".
 
 ## The tables
 
-Rows naming speech, the hook or the theme are the speech half's, as "The apply step" splits it; the rest the skeleton's.
+Rows naming speech, the hook or the theme are the speech half's, as "The apply step" splits it; the rest the saver half's.
 
 ### Facts and owners
 
@@ -216,7 +216,7 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 
 ## Sequences
 
-Sequences 2 to 5 are the second part's; the rest the skeleton's. The first part's are in [Speech](../../books/dev/src/explanation/design/speech.md).
+Sequences 2 to 5 are the second part's; the rest the saver half's. The first part's are in [Speech](../../books/dev/src/explanation/design/speech.md).
 
 1. **A reader setting** (a product port): Verbatim+5's job writes "report new output" off in the base, says "report new output off", and `Effect::Save(file)` goes with the step's effects; the saver writes, flushes, renames.
 2. **A ring step.** NVDA+Control+Up Arrow at rate 50 in Notepad, whose profile P is on top: Core computes 55, sends `SetSpeechSetting`, remembers P for the request, and says "rate 55". The answer names 55; Core writes it into P and saves. Two fast steps send 55 then 60, answered and saved in order.
@@ -232,19 +232,19 @@ Sequences 2 to 5 are the second part's; the rest the skeleton's. The first part'
 - Per change on Core's thread: one clone of the file's value (a few hundred bytes) and one post; only a command or an apply's answer makes one, never an event. Per speech apply: one post each way, in turn, no wait.
 - On the saver: one wake per drain; serializing, writing, flushing and renaming, measured by the build (20 runs).
 - At exit: at most 2 seconds, inside the guardian's 15-second exiting limit.
-- Size: NVDA's save, fault-tolerant write and switch handling are about 70 lines (`config/__init__.py` 713 to 737, `fileUtils.py` 20 to 43, `synthDriverHandler.py` 582 to 600); the skeleton adds about 60 over the moved saver, and the apply step about 60 with the speech reducer. A figure, not a gate.
+- Size: NVDA's save, fault-tolerant write and switch handling are about 70 lines (`config/__init__.py` 713 to 737, `fileUtils.py` 20 to 43, `synthDriverHandler.py` 582 to 600); the saver half adds about 60 over the moved saver, and the apply step about 60 with the speech reducer. A figure, not a gate.
 
 Limits:
 
 - A change made within one write's time of Core's death is lost; the old file is whole.
 - A hand edit while Verbatim runs is overwritten by the next write. Unknown keys are dropped at the next save: there is no schema version.
 - A write into a profile saves nothing while the file holds no profiles; profiles are loaded only in tests until the configurability phase.
-- A write that fails is not retried until the next change. In the skeleton a bad file shows no box.
+- A write that fails is not retried until the next change. With the saver half alone a bad file shows no box.
 - Until the old app is deleted, its saver and Core's can both write the file, since neither refuses the other's single-instance check; the harness runs one at a time. A secure-desktop copy would run a second saver; NVDA's secure copy writes nothing (`config/__init__.py` 721 to 723), and its placement waits for Dickson (`docs/roadmap/installed-copy.md`).
 
 ## Tests
 
-No recording is involved for the skeleton: unit tests and the harness's existing use of the file.
+No recording is involved for the saver half: unit tests and the harness's existing use of the file.
 
 - `verbatim-core-rewrite`, through the test `Cx`: a base write emits `Effect::Save` with the new file; one the stack gives emits none; one into a profile emits none; a quitting step returns `end: Some(Exit)` after its effects. Each run first against today's code where it can fail.
 - `verbatim-config`: `Missing`, `Unreadable(Parse)`, `Unreadable(Io)` from a file opened with no sharing; `write_atomic`'s and `first_act`'s call orders and failures over `ScriptedDisk`.

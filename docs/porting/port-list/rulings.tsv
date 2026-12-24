@@ -1443,7 +1443,7 @@ event handler	NVDAObjects/IAccessible/MSHTML.py	MSHTML.event_liveRegionChange	br
 event handler	NVDAObjects/IAccessible/MSHTML.py	V6ComboBox.event_valueChange	browse-documents	core	MSHTML engine, still in HTML Help and other hosts (docs/roadmap.md, "Out of scope")
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_IA2AttributeChange	ia2-helper	core	IAccessible2 attribute changes, used by web content
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_alert	events-objects	core	MSAA and IAccessible2 backend
-event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_caret	skeleton	core	prototype slice: a caret key
+event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_caret	text	core	prototype slice: a caret key
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_selectionAdd	events-objects	core	MSAA and IAccessible2 backend
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_selectionRemove	events-objects	core	MSAA and IAccessible2 backend
 event handler	NVDAObjects/IAccessible/__init__.py	IAccessible.event_selectionWithIn	events-objects	core	MSAA and IAccessible2 backend
@@ -1498,7 +1498,7 @@ event handler	NVDAObjects/UIA/winConsoleUIA.py	_NotificationsBasedWinTerminalUIA
 event handler	NVDAObjects/UIA/wordDocument.py	WordDocument.event_UIA_notification	office-word-outlook		
 event handler	NVDAObjects/UIA/wordDocument.py	WordDocument.event_textChange	office-word-outlook		
 event handler	NVDAObjects/__init__.py	NVDAObject.event_becomeNavigatorObject	focus	core	base object behaviour, what add-ons build on
-event handler	NVDAObjects/__init__.py	NVDAObject.event_caret	skeleton	core	prototype slice: a caret key
+event handler	NVDAObjects/__init__.py	NVDAObject.event_caret	text	core	prototype slice: a caret key
 event handler	NVDAObjects/__init__.py	NVDAObject.event_controllerForChange	focus	core	base object behaviour, what add-ons build on
 event handler	NVDAObjects/__init__.py	NVDAObject.event_descriptionChange	focus	core	base object behaviour, what add-ons build on
 event handler	NVDAObjects/__init__.py	NVDAObject.event_focusEntered	focus	core	base object behaviour, what add-ons build on

@@ -2,7 +2,7 @@
 
 The rewrite is the plan: Verbatim is rebuilt on main, and the product before it is kept on the `legacy` branch with a `pre-rewrite` tag. The old product's code is deleted from main; each of its features returns in the piece that owns its area, as a re-add item with its tests from `legacy`. The decisions are in [the rewrite's design](../books/dev/src/reference/adr/0007-the-rewrite.md) and [the extensions design](design/rewrite/extensions-design.md), their reasons in [ADR 0007](../books/dev/src/reference/adr/0007-the-rewrite.md), and every port of NVDA's behaviour follows [the porting guide](porting/readme.md).
 
-Each piece's file under `docs/roadmap/` holds its designs, the decisions waiting for Dickson, its work as checklists, its verification, its exit and its parity as one number. The pieces below run in order, one at a time, with one exception: the [speech reducer](roadmap/speech-reducer.md)'s first part, built, comes before the rest of the skeleton, because the reducer closes the replay's last large gap and replaces audio and synthesizer code that open skeleton items would otherwise rework. Commands stay in Core. Every piece follows the porting guide, [the state plan](porting/state.md), the rewrite's design and [the testing standard](../books/dev/src/reference/testing.md).
+Each piece's file under `docs/roadmap/` holds its designs, the decisions waiting for Dickson, its work as checklists, its verification, its exit and its parity as one number. The pieces below run in order, one at a time, with two exceptions: the [speech reducer](roadmap/speech-reducer.md)'s first part, built, came before the rest of the skeleton; and [checks and cleanup](roadmap/logging-tools.md#checks-and-cleanup), the tests, checks and cleanup no feature depends on, are done between pieces or when something needs one. Commands stay in Core. Every piece follows the porting guide, [the state plan](porting/state.md), the rewrite's design and [the testing standard](../books/dev/src/reference/testing.md).
 
 In an NVDA entry, `Legacy: "X"` names the row of [the test coverage table](../books/dev/src/reference/test-coverage.md) whose old tests return with it from `legacy`, and "Generated." marks a setting or binding the generated tables carry; whether a behaviour goes to Core or a built-in extension is in the port list's rulings ([the port list](porting/port-list/readme.md)). A "Re-add:" item brings back a feature of the old product with the tests it names, where a test of the port does not already cover it.
 
@@ -18,18 +18,18 @@ Full web, with every feature of the old product restored, by 2027-01-31.
 
 ### Skeleton
 
-The processes and transport, Core's queue and records, logging, recording and replay, the scenario format, the API matrix, containment, the guardian, the lints and the porting tooling.
+A narrow slice that shows whether the rewrite meets its goals, and the foundation for everything else. Its processes, Core's queue, recording and replay, containment and tooling are built. What remains, in order: code preparation; keys and events in the order they arrived; the common reads in one landing; text read with its controls and formatting; two changes to common speech; the scenarios recorded again, once; and the measure of its goals.
 
-- Depends on: the decisions of record.
-- Exit: every item checked or ruled; the slice's scenarios recorded in the current format, replayed on every push and run live on Dickson's machine.
+- Depends on: the decisions of record; Dickson's approval of the common reads and of the text answer's new shape.
+- Exit: every item checked or ruled; the two worked examples measured against the 2-times target; the scenarios recorded again after the last foundation, replayed on every push and run live on Dickson's machine.
 - [Skeleton](roadmap/skeleton.md).
 
 ### Generated settings and gesture tables
 
-The settings table generated from NVDA's `config/configSpec.py`, and the gesture and command map from its `@script` decorators, `__gestures` tables and locale layouts, feeding Core's commands. A port-list entry marked "Generated." is covered by these items.
+The settings table generated from NVDA's `config/configSpec.py`, and the gesture and command map from its `@script` decorators, `__gestures` tables and locale layouts, feeding Core's commands and the hook's table, with the thread that saves the settings file. A port-list entry marked "Generated." is covered by these items.
 
 - Depends on: the skeleton.
-- Exit: every "Generated." entry is carried by a table, each feature keeping its behaviour item.
+- Exit: every "Generated." entry is carried by a table, each feature keeping its behaviour item; the hook swallows only gestures Core has a command for; every settings change is saved.
 - [Generated settings and gesture tables](roadmap/generated-tables.md).
 
 ### Speech reducer
@@ -42,9 +42,9 @@ Speech in Core's process on its own thread: one record per utterance, stale focu
 
 ### Events and objects
 
-Event intake as NVDA queues it, and MSAA, UI Automation and window objects with sleep mode, built on the objects pack: roles and states generated from NVDA's list, one read set approved as a whole list, overlay tables from NVDA's maps, and NVDA's object speech with the phrase macro.
+Event intake as NVDA queues it, and MSAA, UI Automation and window objects with sleep mode, built on the skeleton's roles and common reads: states generated from NVDA's list, overlay tables from NVDA's maps, and NVDA's object speech with the phrase macro.
 
-- Depends on: the skeleton's live focus and walk kinds.
+- Depends on: the skeleton's live focus, walk kinds, event queueing and common reads.
 - Exit: every event kind is queued and judged as NVDA's, and each object class is chosen as NVDA chooses it.
 - [Events and objects](roadmap/events-objects.md).
 
@@ -52,7 +52,7 @@ Event intake as NVDA queues it, and MSAA, UI Automation and window objects with 
 
 The text interface's product half, classic, rich and UI Automation text, and lists, trees and tables.
 
-- Depends on: events and objects, and [the text interface's design](design/rewrite/text-interface.md).
+- Depends on: events and objects, the skeleton's text read with its controls and formatting, and [the text interface's design](design/rewrite/text-interface.md).
 - Exit: caret, selection and line speech match NVDA in Notepad, WordPad and the Windows Forms text box.
 - [Text, editing and native lists](roadmap/text.md).
 
@@ -114,7 +114,7 @@ Terminal reading rebuilt on NVDA's loop, with Verbatim's own terminal features.
 
 ### Resilience and security
 
-Hung and flooding applications, outpost retirement, and the security fixes.
+Hung and flooding applications, outpost retirement, the security fixes, and what is left of containment, the guardian and the compile-time hardening.
 
 - Depends on: the skeleton's launcher and containment.
 - Exit: each mitigation has its test.
@@ -130,9 +130,9 @@ The menu, the settings dialogs and exit, over the generated settings table, and 
 
 ### IAccessible2 and the injection helper
 
-IAccessible2's reads and ids, then the helper out of process and in process, for Firefox and Chromium. The helper's design is written when this piece starts.
+IAccessible2's reads beyond the skeleton's basic ones, and its ids, then the helper out of process and in process, for Firefox and Chromium. The helper's design is written when this piece starts.
 
-- Depends on: events and objects, the focus, and Dickson's ruling on the helper's trust boundary.
+- Depends on: the skeleton's common reads, events and objects, the focus, and Dickson's ruling on the helper's trust boundary.
 - Exit: Firefox's and Chrome's focus and caret are read through IAccessible2 with the helper loaded.
 - [IAccessible2 and the injection helper](roadmap/ia2-helper.md).
 
@@ -170,7 +170,7 @@ MSHTML and HTML Help, the EdgeHTML check, wxWidgets web views, Adobe Acrobat and
 
 ### Logging and support tools
 
-The log ring and viewer, the log commands, the speech viewer and the support tools beside them.
+The log ring and viewer, the log commands, the speech viewer and the support tools beside them. Its file also holds the rewrite's checks and cleanup, done between pieces.
 
 - Depends on: the skeleton's logging.
 - Exit: a user reads what happened without developer tooling.
@@ -407,7 +407,8 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 |---|---|---|
 | Containment's and the guardian's open points | Trust boundaries; which process runs which work | Containment's build |
 | The walkthrough of the protocol's change 11; a long utterance's piece size and OneCore's first activation | A new kind of request; a budget | The speech reducer |
-| The objects' read set, approved as one list | A new kind of request | Events and objects |
+| The common reads, approved as one list once the registrations' wakes are measured | A new kind of request | The skeleton's common reads |
+| The text answer's new shape, with controls and formatting | A new kind of request | The skeleton's text read |
 | The extension API's gaps | Public contracts | The extension host and its built-ins |
 | The wait of a holding call ([ADR 0007](../books/dev/src/reference/adr/0007-the-rewrite.md), "Limits") | A new kind of waiting request | Core's side of an extension call |
 | The terminal rebuild study's questions | What users hear | Terminals |

@@ -68,7 +68,6 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 
 ### Verbatim's work
 
-- [ ] The focus is committed before an entered dialog's text is read. Today, when a dialog opens on its own, such as an error during say-all, the old speech runs on until its text is read, about 380 ms in one recording, and keys are judged against the old focus meanwhile. `read_dialogs` runs before `commit_and_run` (`crates/verbatim-core-rewrite/src/machinery/focus.rs` and `machinery/focus/reading.rs`); it moves after the commit, each text read as its dialog is spoken, as NVDA does (`doPreGainFocus`, `nvda/source/eventHandler.py`), so the focus is also spoken when only the text fails. Before more reads are added ahead of the commit.
 - [ ] A slow application's UI Automation focus no longer replaces a newer one. Today, when an application stops answering during the last reads of its focus and the user moves to another, the new focus is announced, then cut off by the old one, and commands act on the old one. The last queued focus keeps a UI Automation focus's event time and refuses an older one (`crates/verbatim-core-rewrite/src/machinery/queue/last_focus/arrival.rs`), comparing with no MSAA focus, as NVDA. This qualifies ADR 0001's "no report is ordered by stamps", so Dickson sees it before it is built; [windows and processes](../parity/windows-and-processes.md), "A window and its content in two processes", is corrected with it.
 - [ ] Repeated focus events on one element no longer re-read every kept copy of it. One press of Alt made 472 reads of the keyboard focus, and the next focus in that application can be spoken up to about 80 ms late. The listener reads each copy it keeps (`crates/verbatim-reader-rules-rewrite/src/event/check.rs`), where NVDA reads only its last queued focus; Core sends it the existing bare held view when a step drops one of its focus tokens, so the copy is released. ADR 0007's line that ties that message to the window gains this use.
 - [ ] The navigator apart from the focus, NVDA's navigator object (`nvda/source/api.py:189` to 190 and 317 to 334), and the had-focus mark, `WAS_GAIN_FOCUS_OBJ_ATTR_NAME` (`nvda/source/eventHandler.py:196` to 211 and 234 to 235), both shaped in [the state plan](../porting/state.md). The review position's object is kept apart from the navigator (`nvda/source/api.py:275` to 278); say-all's `updateCaret` moves both to the line it reads (`nvda/source/speech/sayAll.py:436` to 437); the lock saves the navigator. The had-focus mark keeps speech about the navigator, spoken with reason `FOCUS` (`nvda/source/globalCommands.py:1683`).
@@ -122,6 +121,6 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 
 ## Progress
 
-Parity: 9 of 71 NVDA items in scope done, with 1 more ruled not applicable.
+Parity: 9 of 70 NVDA items in scope done, with 1 more ruled not applicable.
 
 Out of scope: 0 rows.

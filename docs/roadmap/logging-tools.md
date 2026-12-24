@@ -1,6 +1,6 @@
 # Logging and support tools
 
-User-facing logging, the log viewer and its commands, the speech viewer, and the support tools beside them.
+User-facing logging, the log viewer and its commands, the speech viewer, and the support tools beside them; and the rewrite's own checks and cleanup.
 
 Rules: NVDA's behaviour in [logging](../nvda/logging.md); [the security model](../design/security-model.md), L3.
 
@@ -62,10 +62,38 @@ Designs: [logging and latency](../../books/dev/src/reference/adr/0011-logging-an
 
 - [ ] Re-add: The trace, as designed (`docs/roadmap/skeleton.md`): every reducer's always-on input ring, dumped on request (`DumpRecorder`) or after a death in the recording's format and replayed by the recording's replay, replacing the old flight recorder and `cargo xtask replay`; its commit stamp; and an outpost attached by hand to a running application (`--attach <pid>`). The old product's tests from `legacy` where a test of the port does not already cover them: `legacy:old/verbatim-app/src/flight_dump.rs`, `legacy:old/verbatim-core/src/dump.rs`, `legacy:old/verbatim-core/src/flight_recorder.rs`, `legacy:old/verbatim-core/src/recorder.rs`.
 
+### Checks and cleanup
+
+The rewrite's own tests, checks, test tooling and cleanup, which no feature depends on. They are done between phases, or when something needs one, and do not wait for this phase.
+
+- [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
+- [ ] The VM's crash-dump script (`vm/scripts/Enable-VerbatimCrashDumps.ps1`) rerun as administrator on the VM, now that it names the rewrite's processes.
+- [ ] Prose that still names mockapp or the deleted crates outside backticks rewritten, `verbatim-model`'s guide among it, which still describes batches.
+- [ ] `verbatim-process` no longer depends on the reader rules, so a change to them no longer rebuilds and retests the 12 crates that reach them only through it. Its one use is the rule for whether a run has ended (`crates/verbatim-process/src/run.rs`), which moves whole, with `Exit`, `Opening` and `RunState`, to a crate both use. Nothing a user hears changes.
+- [ ] The shared-state ratchet (`xtask/src/shared_state.rs`) at zero for Core and the logic crates.
+- [ ] `xtask`'s checks run against a tree broken on purpose, and the inline copy in `waits.rs` removed.
+- [ ] The end-to-end end-of-run check failing on a read error. Missing: the listing of the crash dumps made before the run, where an error counts as "not configured" and turns the dump check off in silence (`crash_dumps`, `crates/verbatim-e2e/src/scenario/collected.rs`).
+- [ ] The inexact assertions made exact; the swallowed cleanup errors, the agent's polled start and the elapsed-time bound replaced.
+- [ ] A scenario expecting silence after a key waits for evidence that its effects are raised.
+- [ ] A script that regenerates the known-differences list; the snapshot and its parity citations are built.
+- [ ] Failures grouped by where speech first differs.
+- [ ] Each moved scenario checked for timing races, fixed by waiting for evidence.
+- [ ] The checks print one greppable line per failure.
+- [ ] One startup and exit scenario, the only place startup speech is asserted.
+- [ ] A missing application window diagnosed from `wait-chains.txt` before any rerun.
+- [ ] `cargo xtask nvda capture` deleted, superseded by each scenario's live NVDA run. The transcript add-on stays, as an exploration tool; compare mode is removed, superseded by `cargo xtask scenario nvda`.
+- [ ] The startup assertion removed from every scenario, once the startup scenario exists.
+- [ ] No scenario deleted without Dickson's approval, naming what still covers it. A standing rule.
+
+Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:
+
+- [ ] `verbatim-agent`, `verbatim-term-sim`, `verbatim-test-console` and `verbatim-faults`.
+- [ ] The tools: `verbatim-trace-waits`, `verbatim-inspect`, `workspace-hack` and the `cargo xtask` commands.
+
 ## Exit
 
 - A user reproduces a bug, opens the log viewer and reads what happened without developer tooling.
-- Every item checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
+- Every item but those of "Checks and cleanup" checked or ruled; each difference from NVDA's speech has its parity entry; the area's NVDA reference runs retired once its NVDA items are built.
 
 ## Progress
 

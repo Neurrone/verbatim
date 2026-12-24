@@ -78,6 +78,11 @@ The phase is built in two parts, the first before the skeleton is resumed.
   - The theme page's sound played as the user tries it out (`PreviewLane`), and the exit's wait, up to a deadline, until a save asked for before it is done (`SpeechManager::settle`). Neither had a test.
 - [ ] Audio-driver stalls measured on the reducer's audio thread. Built: a call into the device over 50 ms is logged (`crates/verbatim-audio/src/mixer/timed.rs`). Missing: how often it happens.
 
+Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency, against the reducer's code:
+
+- [ ] `verbatim-audio`. The mixer has one format for the whole run (`MIX`), so no format is published to other threads. The range of parts dropped is two 32-bit numbers in one atomic value, so that both ends change at once (`Controls::dropped`, `crates/verbatim-audio/src/mixer/part_lane.rs`). Left: the rest of the check above.
+- [ ] `verbatim-synth-host`: its current, cancelled, ended and clean-end flags.
+
 ### NVDA's tests worth porting
 
 - [ ] The 26 cases of `nvda/tests/unit/test_speechManager/` (queue, priorities, index callbacks) as behaviour cases of the reducer, each citing its NVDA test; the reducer is a different mechanism, so each asserts what is spoken and when, not NVDA's calls. Built: those that need neither priorities nor profiles (`crates/verbatim-speech/src/reducer/tests/nvda.rs`, which names the rest). Missing: the six with priorities and the five that switch profiles.

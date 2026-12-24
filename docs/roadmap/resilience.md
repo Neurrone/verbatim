@@ -1,8 +1,8 @@
 # Resilience and security
 
-Hung and flooding applications, outpost retirement on evidence, and the security fixes that need no piece of their own.
+Hung and flooding applications, outpost retirement on evidence, the security fixes that need no piece of their own, and what is left of containment, the guardian and the compile-time hardening.
 
-Rules: [the security model](../design/security-model.md) and [containment](../design/containment.md).
+Rules: [the security model](../design/security-model.md), [containment](../design/containment.md) and [lints and unsafe](../design/lints-and-unsafe.md).
 
 Designs: outpost retirement, the states of Core's child records for retirement on evidence, backoff and the listener's restart.
 
@@ -53,6 +53,14 @@ From [the security model](../design/security-model.md), with the mitigation ids 
 ### Moved from the skeleton
 
 - [ ] The hook's removal, a documented limit that nothing detects ([containment](../design/containment.md), section 4), revisited once real use shows removals.
+- [ ] The guardian's binary renamed `verbatim.exe`, now that no old app builds that name.
+- [ ] Containment's and the guardian's tests: a panic or throw at each kind of edge; a native crash in each child leaving no Windows Error Reporting entry, its trace window in [the skeleton](skeleton.md)'s "Recording and replay"; each injected Core fault speaking the focus again; the breaker on the third crash in 120 seconds; a Low-integrity process unable to stop Verbatim; wake-ups and processor time before and after. Built: five of the six injected Core faults speaking the focus again, in the fault scenarios of `crates/verbatim-core-rewrite/src/features/focus/scenarios` (2026-12-20); the fast fail has no scenario, only the guardian's `a_core_that_fails_fast_or_is_ended_from_outside_is_restarted` (Claude, 2026-12-20). A panic or throw at each place on the GUI thread, in `verbatim-gui`'s `faults::tests` (2026-12-20). A Low-integrity process unable to stop Verbatim: refused the instance and control pipes, and Verbatim's processes, which take a label with no read, write or execute up, in the guardian's `low` test (2026-12-20).
+- [ ] The outpost made two types, unassigned and assigned, so only an assigned one takes an `Ask`.
+- [ ] The compile-time hardening ([lints and unsafe](../design/lints-and-unsafe.md), section 3).
+ - [ ] Every other bug-only path removed, the audio mixer's fallbacks among them.
+- [ ] The shared safe wrappers for the calls still made under a crate-level `unsafe` allow (design, section 5).
+- [ ] Bounds on walks, lists and strings applications control (U2 to U4), tested against a hostile provider.
+- [ ] Generated tests and a fuzz target in CI for each parser (X12).
 
 ### The old product's features
 
