@@ -18,6 +18,8 @@ For every change:
 5. **Build it** from the design, never from an experiment's code. Before deleting code, list what relies on it, each with a test that passes on the old code first; every doubt becomes a test or goes in the report. Show every new check failing once on a case broken on purpose. Fix root causes: no retry, sleep or one-off mechanism to hide a race, and a workaround needs evidence that the proper fix is not enough. Judge changes on wake-ups, cross-process calls, locks and processor time on the event and speech path; an allocation or a copy is no cost unless a measurement shows it is. Measure where a change could pass a performance budget.
 6. **Review and land** as the main session's guide says (`.claude/skills/orchestrate/references/main-session.md`), including when a build stops.
 
+To hear what a reader says live, use the project's tools: a scenario file, run with Verbatim by `cargo xtask e2e <name>` and with NVDA by `cargo xtask scenario nvda <name>`, or `cargo xtask nvda capture` for NVDA with keys no scenario has (`books/dev/src/how-to/nvda.md`). They wait for speech to settle, within a limit. A step the tool lacks is added to the tool or reported, never replaced by a script of your own: one that slept fixed times took 40 minutes and left several cases unproven (2026-12-25). Start with the plainest case.
+
 Agents start any command longer than two minutes in the background and end their turn until woken. Clean up the processes you started; `cargo xtask clean-targets` clears merged worktrees' build output and the main checkout's stale build output. Studies, reviews and drafts stay in the session's scratchpad; `experiments/` holds only evidence a standing decision cites.
 
 ## Who decides
