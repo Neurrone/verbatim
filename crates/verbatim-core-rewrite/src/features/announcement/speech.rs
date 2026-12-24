@@ -264,7 +264,12 @@ const fn silent_on_focus(role: Role) -> bool {
 const fn silent_value(role: Role) -> bool {
     matches!(
         role,
-        Role::CheckBox | Role::RadioButton | Role::Link | Role::MenuItem | Role::Application
+        Role::CheckBox
+            | Role::RadioButton
+            | Role::Link
+            | Role::MenuItem
+            | Role::Application
+            | Role::BusyIndicator
     )
 }
 

@@ -35,6 +35,24 @@ fn a_message_boxs_static_text_is_its_text() {
     assert_eq!(texts(&rows), ["Do you want to save changes?"]);
 }
 
+/// A label gives text as a static text does, and its own text is said without
+/// its name (`behaviors.py` 132 and 172 to 175).
+#[test]
+fn a_label_gives_its_text_without_its_name() {
+    let rows = [
+        ("Copying the files", Role::Label, &[][..], None),
+        ("Cancel", Role::Button, &[], None),
+    ];
+    assert_eq!(texts(&rows), ["Copying the files"]);
+    let words = Words::new(
+        Some("Message".to_owned()),
+        None,
+        None,
+        Some("Copying the files".to_owned()),
+    );
+    assert_eq!(words.said(Some(Role::Label)), ["Copying the files"]);
+}
+
 /// An edit field gives text only when it is read-only and has one line.
 #[test]
 fn only_a_read_only_single_line_edit_gives_text() {

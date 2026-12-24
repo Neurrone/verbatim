@@ -37,10 +37,11 @@ property_set! {
     }
 }
 
-/// The roles `getDialogText` descends into (`behaviors.py` 111 to 122) that
-/// Verbatim's roles hold.
-// TODO(port): NVDA's option pane, panel, paragraph, section and text frame
-// roles, once `Role` holds them.
+/// The roles `getDialogText` descends into (`behaviors.py` 111 to 122), but
+/// for five that no reader answers yet.
+// TODO(port): NVDA's option pane, panel, paragraph, section and text frame,
+// which `Role` holds. This list is part of the walk's request, so adding them
+// waits until the scenarios are recorded again.
 const CONTAINERS: [Role; 5] = [
     Role::PropertyPage,
     Role::Pane,
@@ -257,7 +258,7 @@ fn gives_text(role: Option<Role>, states: StateSet) -> bool {
         return false;
     }
     match role {
-        Some(Role::StaticText | Role::Link) => true,
+        Some(Role::StaticText | Role::Label | Role::Link) => true,
         Some(Role::EditableText) => has(State::ReadOnly) && !has(State::Multiline),
         Some(_) | None => false,
     }
@@ -306,13 +307,13 @@ impl Words {
 
     /// What is said of a text of `role`, in order (172 to 187): its own
     /// text, after its name when the name is not in it, as in a static
-    /// text's it is; and its basic text when it has none, or a blank one.
+    /// text's or a label's it is; and its basic text when it has none, or a blank one.
     #[must_use]
     pub fn said(self, role: Option<Role>) -> Vec<String> {
         let basic = self.basic();
         let Self { name, own, .. } = self;
         let mut said = match own.filter(|own| !is_blank(own)) {
-            Some(own) if role == Some(Role::StaticText) => vec![own],
+            Some(own) if matches!(role, Some(Role::StaticText | Role::Label)) => vec![own],
             Some(own) => vec![name.unwrap_or_default(), own],
             None => vec![basic],
         };

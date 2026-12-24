@@ -114,6 +114,11 @@ pub(in crate::machinery) async fn correct<'a>(
 /// What the control `on` names is presented as, with its behaviours, read
 /// now: `None` for a focus whose node was not found. A focus-ancestry entry's
 /// behaviours are those kept since its commit.
+///
+/// A dialog with no description of its own has its whole text walked for one,
+/// for any event that reads it, though the event may say no description. NVDA
+/// reads a description only when it is asked for (`Dialog._get_description`,
+/// `NVDAObjects/behaviors.py` 189 to 194).
 pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented, Judged)>, GaveUp> {
     let Some((mut object, node)) = uncorrected(cx, on).await? else {
         return Ok(None);

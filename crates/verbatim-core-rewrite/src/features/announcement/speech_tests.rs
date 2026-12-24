@@ -61,7 +61,8 @@ fn a_silent_role_is_said_on_focus_only_with_no_name_or_value() {
     assert!(radio.contains(&Span::role(Role::RadioMenuItem)));
 }
 
-/// `silentValuesForRoles`: a check box's value is not said; a combo box's is.
+/// `silentValuesForRoles`: the value of a check box or a busy indicator is not
+/// said; a combo box's is.
 #[test]
 fn a_silent_values_role_says_no_value() {
     let mut check = named("Wrap", Role::CheckBox, &[State::Checked]);
@@ -72,6 +73,10 @@ fn a_silent_values_role_says_no_value() {
         Span::state(State::Checked),
     ];
     assert_eq!(says(&check, Reason::Focus), said);
+    let mut busy = named("Loading", Role::BusyIndicator, &[]);
+    busy.value = Some("on".to_owned());
+    let said = [Span::label("Loading"), Span::role(Role::BusyIndicator)];
+    assert_eq!(says(&busy, Reason::Focus), said);
     let mut combo = named("Font", Role::ComboBox, &[]);
     combo.value = Some("Arial".to_owned());
     let said = [
