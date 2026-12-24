@@ -6,9 +6,6 @@ use verbatim_agent::protocol::{ForegroundInfo, MinimizeOutcome, TaskbarCommand, 
 use crate::scenario::DESKTOP_CLASS;
 use crate::scenario::foreground::describe_foreground;
 
-/// The title the Settings app's window has.
-pub(in crate::scenario) const SETTINGS_TITLE: &str = "Settings";
-
 /// Why the start of a scenario, every window minimized and the desktop in
 /// front ([`AgentClient::minimize_all`](crate::agent_client::AgentClient::minimize_all)), did not happen: windows left
 /// restored, with what became of the taskbar's command, a desktop that did

@@ -49,34 +49,6 @@ impl AgentClient {
         })
     }
 
-    /// Launches `command` with `args`, as [`AgentClient::launch_process`]
-    /// does with no working directory or environment, its stdout and stderr
-    /// captured into `stderr_to` and its standard input a pipe the agent
-    /// holds, for [`AgentClient::write_stdin`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails or the agent could not spawn
-    /// the process.
-    pub fn launch_with_stdin(
-        &mut self,
-        command: &str,
-        args: &[String],
-        stderr_to: &str,
-    ) -> io::Result<Launched> {
-        self.launch(Request::LaunchProcess {
-            command: command.to_owned(),
-            args: args.to_vec(),
-            working_dir: None,
-            env: Vec::new(),
-            stderr_to: Some(stderr_to.to_owned()),
-            console_title: None,
-            minimized: false,
-            withhold_foreground: false,
-            stdin_piped: true,
-        })
-    }
-
     /// Launches `command` with `args`, as [`AgentClient::launch_minimized`]
     /// does, its stdout and stderr captured into `output_to` and its
     /// standard input a pipe the agent holds, for
@@ -107,7 +79,6 @@ impl AgentClient {
     }
 
     /// Writes `text` to the standard input of `pid`, launched with
-    /// [`AgentClient::launch_with_stdin`] or
     /// [`AgentClient::launch_minimized_with_stdin`].
     ///
     /// # Errors

@@ -31,14 +31,6 @@ pub(super) enum Closing {
     /// as it navigates or when its folder is deleted, or a second window of
     /// the harness's running Windows Terminal.
     ByHandle,
-    /// The window titled with its title: the Settings app's window, the one
-    /// window closed by title. Its process, `ApplicationFrameHost.exe`,
-    /// frames every packaged app's windows, so its windows are not all the
-    /// scenario's, and the window may be the Settings app's cloaked frame
-    /// from before the scenario, which Windows shows again when Settings
-    /// opens, so it is in the scenario's starting windows, which the agent
-    /// never closes by handle.
-    ByTitle,
     /// Windows 11 Notepad's harness tabs, closed as tabs, which only their
     /// titles tell apart, so Notepad does not keep them for its next
     /// session; its owners must exit ([`end_notepad`]).
@@ -100,8 +92,8 @@ impl ScenarioRun {
     /// Closes what the scenario opened, last opened first, as each launch's
     /// [`Closing`] says: every window of a program the scenario started by
     /// its owning process, a window a shared process owns by its handle (a
-    /// File Explorer window before its folder is deleted), a Notepad
-    /// harness tab as a tab, and the Settings app's window by its title;
+    /// File Explorer window before its folder is deleted), and a Notepad
+    /// harness tab as a tab;
     /// waiting for them to go and, when the scenario started the program,
     /// for the processes that owned them to exit (a Notepad that holds
     /// other tabs is ended as [`end_notepad`] says); then for the
@@ -264,13 +256,6 @@ pub(super) fn close_launch(agent: &mut AgentClient, launched: &Launched) -> Vec<
                     }
                 }
             }
-            Closing::ByTitle => match agent.close_windows(title, CLOSE_TIMEOUT) {
-                Ok(remaining) => problems.extend(not_closed(
-                    &format!("the window(s) titled {title:?}"),
-                    &remaining,
-                )),
-                Err(error) => problems.push(format!("could not close {title:?}: {error}")),
-            },
         }
         match after_closing(launched, tabs_closed) {
             AfterClosing::LeaveNotepad(why) => {

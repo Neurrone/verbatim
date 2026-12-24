@@ -8,7 +8,6 @@ use verbatim_control::client::ok_or_error;
 use verbatim_control::protocol::Request;
 
 use super::{QUIT_TIMEOUT, Reader, ScenarioRun, VerbatimRun, VerbatimState};
-use crate::speech::Expected;
 
 impl ScenarioRun {
     /// Presses a keyboard gesture's keys through the agent, as
@@ -60,60 +59,8 @@ impl ScenarioRun {
         Ok(())
     }
 
-    /// [`ScenarioRun::send_keys`] for a step whose speech is `expected`,
-    /// which it then asserts ([`SpeechCollector::expect_sequence`](crate::speech::SpeechCollector::expect_sequence)): the
-    /// step's leading optional utterances ([`crate::speech::optional`]) may
-    /// match speech that arrived before the keys were sent, which the check
-    /// before them leaves for the step
-    /// ([`SpeechCollector::require_asserted_before`](crate::speech::SpeechCollector::require_asserted_before)), and match in
-    /// sequence when it arrives after them.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an utterance no assertion or leading optional utterance
-    /// matched is waiting, or as [`SpeechCollector::expect_sequence`](crate::speech::SpeechCollector::expect_sequence) does.
-    pub fn send_keys_expecting(&mut self, keys: &[&str], expected: &[Expected]) -> io::Result<()> {
-        self.speech
-            .require_asserted_before(&format!("before the keys {keys:?}"), expected);
-        self.timeline.push_keys(keys);
-        let owned: Vec<String> = keys.iter().map(|key| (*key).to_owned()).collect();
-        self.last_input = Some(self.agent.send_keys(&owned)?);
-        self.speech.expect_sequence(expected);
-        Ok(())
-    }
-
-    /// Presses `key`, one key such as `control`, down through the agent's
-    /// `PressKey` and holds it, numbered like a key stroke, so the keys sent
-    /// next are pressed with it, as a person holds Control through a tab
-    /// switcher; [`ScenarioRun::release_key`] releases it. Every utterance
-    /// heard so far must have been asserted first. A key still held when
-    /// the body ends, passing or failing, is released then and fails the
-    /// run ([`ScenarioRun::release_held_keys`]); the agent also releases it if
-    /// the connection ends first.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails, including when the key name
-    /// is unknown or the key is already held.
-    ///
-    /// # Panics
-    ///
-    /// Panics if an utterance no assertion matched is waiting.
-    pub fn hold_key(&mut self, key: &str) -> io::Result<()> {
-        self.speech
-            .require_all_asserted(&format!("before holding {key:?}"));
-        self.timeline.push_keys(&[&format!("hold {key}")]);
-        self.last_input = Some(self.agent.press_key(key)?);
-        self.held.push(key.to_owned());
-        Ok(())
-    }
-
-    /// Releases `key`, which [`ScenarioRun::hold_key`] holds, numbered like a
-    /// key stroke. Every utterance heard so far must have been asserted
+    /// Releases `key`, one the scenario holds down, numbered like a key
+    /// stroke. Every utterance heard so far must have been asserted
     /// first.
     ///
     /// # Errors

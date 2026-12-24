@@ -1,8 +1,7 @@
-//! The documents, folders and settings pages a scenario opens.
+//! The documents and folders a scenario opens.
 
 use std::collections::HashSet;
 use std::io;
-use std::time::Duration;
 
 use verbatim_agent::protocol::{ForegroundInfo, WindowCondition, WindowInfo};
 
@@ -11,7 +10,7 @@ use super::foreground::{
     bring_launched_forward, describe_foreground, dialogs_of, not_brought_forward,
 };
 use super::names::is_harness_name;
-use super::starting::{SETTINGS_TITLE, with_cleanup};
+use super::starting::with_cleanup;
 use super::{CLOSE_TIMEOUT, Launched, ScenarioRun, WINDOW_TIMEOUT, harness_marker};
 use crate::agent_client::AgentClient;
 
@@ -27,47 +26,6 @@ impl ScenarioRun {
     /// document, or it does not take the foreground in time.
     pub fn bring_document_forward(&mut self, name: &str) -> io::Result<()> {
         self.bring_window_forward(&harness_marker(name))
-    }
-
-    /// Saves the harness document `name` with Control+S, as its window is
-    /// in front with unsaved changes, and waits, on its title changing,
-    /// until the title no longer marks them.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if a request fails or the title still marks unsaved
-    /// changes after `timeout`.
-    pub fn save_document(&mut self, name: &str, timeout: Duration) -> io::Result<()> {
-        let marker = harness_marker(name);
-        self.send_keys(&["control+s"])?;
-        self.wait_for(
-            WindowCondition::Foreground {
-                title_contains: marker.clone(),
-                unsaved: Some(false),
-            },
-            timeout,
-            &format!("{marker} to be saved"),
-        )
-    }
-
-    /// Waits until the harness document `name`'s window, in front, marks
-    /// unsaved changes in its title: the evidence that an edit with nothing
-    /// to hear, such as a paste, has reached the document.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if a request fails or the title does not mark
-    /// unsaved changes within `timeout`.
-    pub fn expect_unsaved(&mut self, name: &str, timeout: Duration) -> io::Result<()> {
-        let marker = harness_marker(name);
-        self.wait_for(
-            WindowCondition::Foreground {
-                title_contains: marker.clone(),
-                unsaved: Some(true),
-            },
-            timeout,
-            &format!("{marker} to show unsaved changes"),
-        )
     }
 
     /// Opens a harness folder in File Explorer: writes `files` (paths
@@ -108,27 +66,6 @@ impl ScenarioRun {
             .launch_without_foreground_right("rundll32.exe", &open)?;
         self.bring_forward(launch, &marker, Closing::ByHandle, None)?;
         Ok(marker)
-    }
-
-    /// Opens a page of the Settings app by its `ms-settings:` URI, minimized
-    /// and inactive, and brings the Settings window forward as
-    /// [`ScenarioRun::launch`] does, so it takes the foreground
-    /// whatever input came last. No Settings window
-    /// may be open before, so the window is the scenario's own; it is
-    /// closed by its title at cleanup ([`Closing::ByTitle`]). The Settings app's process may stay,
-    /// suspended, with its window cloaked, as it does after a user closes
-    /// it.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if a Settings window is already open, a request
-    /// fails, or the window does not take the foreground.
-    pub fn open_settings_page(&mut self, uri: &str) -> io::Result<WindowInfo> {
-        self.require_absent(SETTINGS_TITLE)?;
-        let launch = self
-            .agent
-            .launch_minimized("explorer.exe", &[uri.to_owned()])?;
-        self.bring_forward(launch, SETTINGS_TITLE, Closing::ByTitle, None)
     }
 }
 

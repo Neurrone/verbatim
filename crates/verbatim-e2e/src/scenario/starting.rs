@@ -41,7 +41,7 @@ use crate::run_recording::{Level, RunFolder};
 use crate::speech::SpeechCollector;
 use crate::timeline::Timeline;
 use crate::{ENDPOINT_ENV, endpoint};
-pub(super) use desktop::{SETTINGS_TITLE, minimize_failure, settings_prelaunch};
+pub(super) use desktop::{minimize_failure, settings_prelaunch};
 pub(super) use failure::{StartFailure, with_cleanup};
 
 /// The wait for Verbatim's readiness, with `folder` recorded or not.

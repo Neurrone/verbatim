@@ -76,8 +76,6 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   It is opened through the running shell, because `explorer.exe <folder>`
   starts a process that answers no call for about a second, and NVDA then
   drops the focused item.
-- A Settings page (`ScenarioRun::open_settings_page`) opens minimized and
-  inactive and is brought forward like the harness's own windows.
 - A window that is restored and not in front, as msinfo32's opens
   whatever show state it is given, is brought forward by the agent's
   `SetForeground`. While the agent may set the foreground, the window is

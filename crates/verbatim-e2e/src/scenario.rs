@@ -8,8 +8,7 @@
 //! by the processes that own them when the scenario started that program,
 //! and otherwise by the window's handle (a Windows 11 Notepad document by
 //! closing its tab, never its window, since Notepad keeps the tabs of a
-//! closed window for its next session; the Settings app's window by its
-//! title, as [`Closing::ByTitle`] says why). It checks that the processes
+//! closed window for its next session). It checks that the processes
 //! that owned them have exited when the scenario started that program,
 //! and that the process it launched has exited, ending it through the
 //! agent's own handle when it has not, and fails the scenario when
@@ -60,7 +59,7 @@ mod wait_chains;
 use std::io;
 use std::time::Duration;
 
-use verbatim_agent::protocol::{ListPosition, WindowInfo};
+use verbatim_agent::protocol::WindowInfo;
 use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request, StatusInfo};
 use verbatim_scenario::held::Level as Recorded;
@@ -188,8 +187,8 @@ const JOB_EMPTY_TIMEOUT: Duration = Duration::from_secs(15);
 /// dumps to collect, and a crash still fails the scenario.
 pub const CRASH_DUMP_FOLDER: &str = r"C:\ProgramData\Verbatim\CrashDumps";
 
-/// The extensions of the harness files the pre-launch sweep deletes: the
-/// fixtures written at [`ScenarioRun::harness_file`] paths, and dumps. Not
+/// The extensions of the harness files the pre-launch sweep deletes:
+/// fixtures and dumps. Not
 /// `txt`, the documents a [`Document`] names: a Notepad ended holding a
 /// harness tab, as the agent's jobs end it when the agent exits, opens the
 /// tab again next time, and a document deleted before then shows a "Cannot
@@ -301,7 +300,7 @@ pub struct ScenarioRun {
     asked_dumps: Vec<String>,
     /// Whether [`ScenarioRun::clean_up`] has run.
     cleaned_up: bool,
-    /// The keys the scenario holds down ([`ScenarioRun::hold_key`]), in the
+    /// The keys the scenario holds down, in the
     /// order it pressed them, released at the latest by
     /// [`ScenarioRun::release_held_keys`].
     held: Vec<String>,
@@ -555,55 +554,6 @@ impl ScenarioRun {
             )));
         }
         Ok(())
-    }
-
-    /// What Verbatim says as the desktop takes the focus, the state every
-    /// scenario starts from: the desktop's list of icons, then the icon that
-    /// has the focus, whose name, position, and selection the agent reads
-    /// through MSAA, independently of Verbatim, since they belong
-    /// to the machine. The desktop's window, Program Manager, is not spoken:
-    /// NVDA's captures of 2026-10-11 (NVDA alpha-57645, on this project's
-    /// development machine), starting with the desktop focused and after
-    /// Escape from Verbatim's settings dialog, both said "Desktop list" and
-    /// the item alone, as every capture of 2026-10-12 with alpha-58022 did, and Dickson confirms NVDA never says "Program
-    /// Manager". The window must be the desktop's, which its title tells.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the foreground is not the desktop, or the agent
-    /// cannot read the focus or the focused item's position.
-    pub fn desktop_speech(&mut self) -> io::Result<Vec<String>> {
-        let info = self.agent.foreground_info()?;
-        if info
-            .foreground
-            .as_ref()
-            .is_none_or(|window| window.title != DESKTOP_TITLE)
-        {
-            return Err(io::Error::other(format!(
-                "the desktop is not in the foreground: {}",
-                describe_foreground(&info)
-            )));
-        }
-        let focus = self.agent.focused_element()?;
-        let ListPosition::At {
-            position,
-            count: size,
-        } = focus.position
-        else {
-            return Err(io::Error::other(format!(
-                "the desktop item's position could not be read: {}; the focused object is named {:?}",
-                focus.position.describe(),
-                focus.name
-            )));
-        };
-        let state = match focus.selected {
-            Some(false) => " not selected",
-            _ => "",
-        };
-        Ok(vec![
-            "Desktop list".to_owned(),
-            format!("{}{state} {position} of {size}", focus.name),
-        ])
     }
 
     /// What a recorded run says of its recording at each start, after the

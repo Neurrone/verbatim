@@ -32,18 +32,6 @@ impl SpeechCollector {
         self.expect_sequence_within(expected, self.step_timeout);
     }
 
-    /// [`expect`](Self::expect) waiting up to `timeout` for each utterance
-    /// to be queued and to end, for a step that speaks for a long time,
-    /// such as a flood of terminal output.
-    ///
-    /// # Panics
-    ///
-    /// As [`expect`](Self::expect).
-    pub fn expect_within(&mut self, texts: &[&str], timeout: Duration) {
-        let expected: Vec<Expected> = texts.iter().map(|text| heard(text)).collect();
-        self.expect_sequence_within(&expected, timeout);
-    }
-
     fn expect_sequence_within(&mut self, expected: &[Expected], timeout: Duration) {
         Self::require_optional_followed(expected);
         // Each reading of the sequence, each optional utterance said a

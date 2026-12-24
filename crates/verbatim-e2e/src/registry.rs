@@ -177,8 +177,7 @@ pub fn find(name: &str) -> Option<ScenarioDef> {
 /// announcement of its level, heard in full before the focus, as ruled, which
 /// NVDA has none of (NVDA's `core.py` 739). The announcement of the
 /// desktop, which has the focus once every window is minimized
-/// (`ScenarioRun::launch`), follows; no scenario asserts it
-/// ([`ScenarioRun::desktop_speech`] gives it, unused).
+/// (`ScenarioRun::launch`), follows; no scenario asserts it.
 #[must_use]
 pub fn startup_speech(scenario: &ScenarioRun) -> Vec<crate::speech::Expected> {
     let mut speech = vec![crate::speech::heard("sound: start")];

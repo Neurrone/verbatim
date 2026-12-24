@@ -64,22 +64,6 @@ impl ScenarioRun {
         self.agent.key_toggled(key)
     }
 
-    /// Turns the lock key `key` (such as `capslock`) on or off, as `on`
-    /// says, for a teardown restoring the state a scenario found: its state
-    /// is read through the agent, and when it differs the key is pressed
-    /// once through the agent. Called once Verbatim has quit, so nothing
-    /// swallows the press; no speech is checked, since there is none.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if a request fails.
-    pub fn restore_key_toggled(&mut self, key: &str, on: bool) -> io::Result<()> {
-        if self.agent.key_toggled(key)? != on {
-            self.agent.send_keys(&[key.to_owned()])?;
-        }
-        Ok(())
-    }
-
     /// Whether Windows' screen reader flag is set, read by the agent
     /// independently of Verbatim.
     ///

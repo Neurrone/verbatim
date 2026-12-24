@@ -58,16 +58,6 @@ impl ScenarioRun {
         folder
     }
 
-    /// The path, on the agent's machine, of the harness file `name` of this
-    /// run with `extension`, deleted at cleanup.
-    pub fn harness_file(&mut self, name: &str, extension: &str) -> String {
-        let file = format!(r"{}\{}.{extension}", self.run_dir, harness_marker(name));
-        if !self.files.contains(&file) {
-            self.files.push(file.clone());
-        }
-        file
-    }
-
     /// Writes a file on the agent's machine, creating or replacing it and
     /// any missing parent directories.
     ///
@@ -76,16 +66,6 @@ impl ScenarioRun {
     /// Returns an error if the request fails.
     pub fn write_agent_file(&mut self, path: &str, contents: &[u8]) -> io::Result<()> {
         self.agent.write_file(path, contents)
-    }
-
-    /// The names of the folders directly inside `path` on the agent's
-    /// machine.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails.
-    pub fn list_agent_folders(&mut self, path: &str) -> io::Result<Vec<String>> {
-        self.agent.list_folders(path)
     }
 
     /// The log of the guardian, Core and the recording process as it stands,
@@ -272,42 +252,6 @@ impl ScenarioRun {
             EventOutcome::TimedOut => Err(io::Error::other(format!(
                 "process {pid} did not set {name:?} within {timeout:?}"
             ))),
-        }
-    }
-
-    /// Runs `command` with `args`, a program that hands what it is asked to
-    /// a running instance of itself and exits, such as Windows Terminal's
-    /// executable opening a tab in a window of the harness's running
-    /// Windows Terminal, and waits for it to exit.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the agent cannot start it or it does not exit
-    /// within the window timeout.
-    pub fn run_handing_off(&mut self, command: &str, args: &[String]) -> io::Result<()> {
-        let launch = self.agent.launch_process(command, args, None, &[], None)?;
-        match self.agent.wait_for_exit(launch.pid, WINDOW_TIMEOUT)? {
-            ProcessState::Exited { .. } => Ok(()),
-            ProcessState::Running => Err(io::Error::other(format!(
-                "{command} (pid {}) did not exit within {WINDOW_TIMEOUT:?}",
-                launch.pid
-            ))),
-        }
-    }
-
-    /// Runs `command` with `args` and waits for it to exit with code 0.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the agent cannot start it, it does not exit
-    /// within the window timeout, or it exits with any other code.
-    pub fn run_to_success(&mut self, command: &str, args: &[String]) -> io::Result<()> {
-        let launch = self.agent.launch_process(command, args, None, &[], None)?;
-        match self.agent.wait_for_exit(launch.pid, WINDOW_TIMEOUT)? {
-            ProcessState::Exited { exit_code: Some(0) } => Ok(()),
-            state @ (ProcessState::Running | ProcessState::Exited { .. }) => Err(io::Error::other(
-                format!("{command} (pid {}) did not succeed: {state:?}", launch.pid),
-            )),
         }
     }
 

@@ -10,10 +10,9 @@ use verbatim_agent::protocol::{
 
 use super::cleanup::Closing;
 use super::launch_evidence::LaunchEvidence;
-use super::starting::minimize_failure;
 use super::{
-    LAUNCHED_PROCESS_FILE_STEM, Launched, MINIMIZE_TIMEOUT, RUNNER_LOAD_FILE_STEM, ScenarioRun,
-    UIA_PROVIDER_ANSWER, WAIT_CHAINS_FILE_NAME, WINDOW_TIMEOUT,
+    LAUNCHED_PROCESS_FILE_STEM, Launched, RUNNER_LOAD_FILE_STEM, ScenarioRun, UIA_PROVIDER_ANSWER,
+    WAIT_CHAINS_FILE_NAME, WINDOW_TIMEOUT,
 };
 use crate::agent_client::{AgentClient, Launched as AgentLaunch};
 
@@ -167,25 +166,6 @@ impl ScenarioRun {
     /// Returns an error if the request fails.
     pub fn top_level_windows(&mut self) -> io::Result<Vec<WindowInfo>> {
         Ok(self.agent.foreground_info()?.windows)
-    }
-
-    /// Brings the desktop back to the foreground as a scenario's start puts
-    /// it there ([`AgentClient::minimize_all`]), for a teardown whose body
-    /// left the keyboard focus in the shell rather than in a window the
-    /// harness closes: after Escape closes the Windows+X menu, the taskbar
-    /// keeps the foreground and its Start button's tooltip stays shown, a
-    /// window cleanup would find left open.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if a request fails or the desktop does not take the
-    /// foreground, naming what kept it, as the start does.
-    pub fn return_to_desktop(&mut self) -> io::Result<()> {
-        let (taskbar, outcome, desktop) = self.agent.minimize_all(MINIMIZE_TIMEOUT)?;
-        match minimize_failure(&taskbar, outcome, &desktop) {
-            Some(failure) => Err(io::Error::other(failure)),
-            None => Ok(()),
-        }
     }
 
     /// Brings the window titled with `marker`, one the scenario opened and
@@ -534,6 +514,7 @@ mod tests {
     use verbatim_agent::protocol::{MinimizeOutcome, TaskbarCommand};
 
     use super::*;
+    use crate::scenario::starting::minimize_failure;
     use crate::scenario::tests::window;
 
     #[test]
