@@ -27,8 +27,6 @@ struct Sound {
     path: PathBuf,
     /// Its start on the shared clock, in microseconds.
     start: u64,
-    /// Its sample rate.
-    rate: u32,
 }
 
 /// Why a sound file is skipped.
@@ -62,12 +60,14 @@ fn sound(path: &Path, bytes: &[u8]) -> Result<Sound, String> {
     Ok(Sound {
         path: path.to_owned(),
         start: u64::from_le_bytes(start),
-        rate: word(24)?,
     })
 }
 
 /// The joined video's name in its folder.
 const JOINED: &str = "video.mp4";
+
+/// The log in its folder of what ffmpeg says as it joins.
+const LOG: &str = "video-join.log";
 
 /// When a folder's video, whose lines are `video`, started; or, with none
 /// to join, the outcome.
@@ -200,13 +200,13 @@ pub fn join(folder: &Unsealed, cores: BTreeSet<LogId>) -> Join {
 /// Runs ffmpeg's join into `part`, however long it takes.
 fn run_join(folder: &Path, video_start: u64, sounds: &[Sound], part: &Path) -> Result<(), String> {
     let args = join_arguments(&folder.join("video-capture.mp4"), video_start, sounds, part);
-    let mut ffmpeg = Ffmpeg::start(args, &folder.join("video-join.log"), Stdio::null())?;
+    let mut ffmpeg = Ffmpeg::start(args, &folder.join(LOG), Stdio::null())?;
     let status = ffmpeg.wait()?;
     if status.success() {
         Ok(())
     } else {
         Err(format!(
-            "ffmpeg's join exited with {status}; video-join.log holds why"
+            "ffmpeg's join exited with {status}; {LOG} holds why"
         ))
     }
 }
@@ -250,10 +250,12 @@ fn join_arguments(
     for (index, sound) in sounds.iter().enumerate() {
         // `join` skips a sound that starts before the video.
         let after = sound.start.saturating_sub(video_start);
-        let samples = u128::from(after).saturating_mul(u128::from(sound.rate)) / 1_000_000;
+        // In milliseconds, since ffmpeg converts sounds of several rates to one
+        // before it counts a delay's samples, and 9.0 misreads a fraction of a second.
+        let (millis, micros) = (after / 1_000, after % 1_000);
         let input = index.saturating_add(1);
         filters.push(format!(
-            "[{input}:a]adelay=delays={samples}S:all=1[a{index}]"
+            "[{input}:a]adelay=delays={millis}.{micros:03}:all=1[a{index}]"
         ));
     }
     let mut push = |items: &[&str]| args.extend(items.iter().map(OsString::from));
@@ -281,6 +283,7 @@ fn join_arguments(
 }
 
 #[cfg(test)]
+#[expect(clippy::arithmetic_side_effects, reason = "a test's own small numbers")]
 mod tests {
     /// A sound skipped for starting before the video says both starts in
     /// milliseconds to a tenth.
@@ -300,7 +303,6 @@ mod tests {
         let sound = |name: &str, start: u64| super::Sound {
             path: PathBuf::from(name),
             start,
-            rate: 22_050,
         };
         let text = |sounds: &[super::Sound]| {
             super::join_arguments(
@@ -320,47 +322,120 @@ mod tests {
         assert_eq!(
             text(&[sound("a.wav", 1_500_000)]),
             format!(
-                "{head} -i a.wav -map 0:v -filter_complex [1:a]adelay=delays=11025S:all=1[a0] -map [a0] -c:a aac -b:a 128k {tail}"
+                "{head} -i a.wav -map 0:v -filter_complex [1:a]adelay=delays=500.000:all=1[a0] -map [a0] -c:a aac -b:a 128k {tail}"
             )
         );
         assert_eq!(
             text(&[sound("a.wav", 1_000_000), sound("b.wav", 3_000_000)]),
             format!(
-                "{head} -i a.wav -i b.wav -map 0:v -filter_complex [1:a]adelay=delays=0S:all=1[a0];[2:a]adelay=delays=44100S:all=1[a1];[a0][a1]amix=inputs=2:normalize=0:duration=longest[mixed] -map [mixed] -c:a aac -b:a 128k {tail}"
+                "{head} -i a.wav -i b.wav -map 0:v -filter_complex [1:a]adelay=delays=0.000:all=1[a0];[2:a]adelay=delays=2000.000:all=1[a1];[a0][a1]amix=inputs=2:normalize=0:duration=longest[mixed] -map [mixed] -c:a aac -b:a 128k {tail}"
             )
         );
     }
 
     use super::*;
 
+    /// A sound file's header, as Core writes it, for sound that starts at `start`.
+    fn header(rate: u32, channels: u16, start: u64) -> Vec<u8> {
+        let frame = channels * 2;
+        let mut bytes = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+        bytes.extend_from_slice(&16_u32.to_le_bytes());
+        bytes.extend_from_slice(&1_u16.to_le_bytes());
+        bytes.extend_from_slice(&channels.to_le_bytes());
+        bytes.extend_from_slice(&rate.to_le_bytes());
+        bytes.extend_from_slice(&(rate * u32::from(frame)).to_le_bytes());
+        bytes.extend_from_slice(&frame.to_le_bytes());
+        bytes.extend_from_slice(&16_u16.to_le_bytes());
+        bytes.extend_from_slice(b"vbst");
+        bytes.extend_from_slice(&8_u32.to_le_bytes());
+        bytes.extend_from_slice(&start.to_le_bytes());
+        bytes.extend_from_slice(b"data\xff\xff\xff\xff");
+        bytes
+    }
+
+    /// Runs ffmpeg with `args`: its standard output.
+    fn ffmpeg(args: &[&str], file: &Path, then: &[&str]) -> Vec<u8> {
+        let ran = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error"])
+            .args(args)
+            .arg(file)
+            .args(then)
+            .output()
+            .expect("ffmpeg runs");
+        assert!(ran.status.success(), "{ran:?}");
+        ran.stdout
+    }
+
+    /// A tone in a sound file of each form Core may write is in the video when it
+    /// was played and as loud as it was: at several rates, two of them in one
+    /// video, and with one channel, two and eight.
+    #[test]
+    fn the_join_keeps_the_time_and_the_level_of_every_sound() {
+        let folder = verbatim_test_temp::TempFolder::new("recorder-join");
+        let folder = folder.path();
+        let black = ["-f", "lavfi", "-i", "color=s=64x64:r=15:d=2"];
+        ffmpeg(&black, &folder.join("video-capture.mp4"), &[]);
+        // Each has 0.2 s of a tone at a quarter of full scale, one after another.
+        let forms = [(48_000, 2), (22_050, 2), (96_000, 8), (8_000, 1)];
+        let sounds: Vec<Sound> = (0..)
+            .zip(forms)
+            .map(|(at, (rate, channels))| {
+                let every = vec!["0.25*sin(440*2*PI*t)"; channels.into()].join("|");
+                let source = format!("aevalsrc=exprs={every}:s={rate}:d=0.2");
+                let tone = ["-f", "lavfi", "-i", &source, "-f", "s16le"];
+                let mut bytes = header(rate, channels, 1_000_000 + at * 400_000);
+                bytes.extend(ffmpeg(&tone, Path::new("-"), &[]));
+                let path = folder.join(format!("{rate}.wav"));
+                std::fs::write(&path, &bytes).unwrap();
+                sound(&path, &bytes).unwrap()
+            })
+            .collect();
+        // Each alone, and two mixed.
+        for joined in sounds.chunks(1).chain([&sounds[..2]]) {
+            let part = folder.join("video.mp4.part");
+            let made = run_join(folder, 900_000, joined, &part);
+            let said = std::fs::read_to_string(folder.join(LOG)).unwrap();
+            assert_eq!(made, Ok(()), "{joined:?}: {said}");
+            let first = ["-map", "0:a", "-af", "pan=mono|c0=c0"];
+            let raw = ["-ar", "8000", "-f", "s16le", "-"];
+            let decoded = ffmpeg(&["-i"], &part, &[&first[..], &raw].concat());
+            let decoded: Vec<i16> = decoded
+                .as_chunks()
+                .0
+                .iter()
+                .map(|two| i16::from_le_bytes(*two))
+                .collect();
+            for each in joined {
+                let starts = usize::try_from((each.start - 900_000) * 8 / 1_000).unwrap();
+                // From 50 ms before it to 50 ms after its end.
+                let end = decoded.len().min(starts + 2_000);
+                let near = &decoded[starts - 400..end];
+                let loud = |sample: &i16| sample.unsigned_abs() > 2_000;
+                let first = near.iter().position(loud).unwrap();
+                let last = near.iter().rposition(loud).unwrap();
+                let what = format!("{each:?} of {}", joined.len());
+                assert!(first.abs_diff(400) < 80, "{what}: {first}");
+                assert!(last.abs_diff(2_000) < 80, "{what}: {last}");
+                let peak = near[800..1_600].iter().max().unwrap();
+                // Within 4 dB: ffmpeg's own encoder overshoots by 3 with eight
+                // channels in 128 kbit/s.
+                assert!((5_170..12_980).contains(peak), "{what}: {peak}");
+            }
+        }
+    }
+
     /// A header with a start reads; a short one, one with no start and one
     /// with no audio after it, whatever it counts, are each skipped with why.
     #[test]
     fn a_sound_files_header_gives_its_start() {
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(b"RIFF");
-        bytes.extend_from_slice(&56_u32.to_le_bytes());
-        bytes.extend_from_slice(b"WAVEfmt ");
-        bytes.extend_from_slice(&16_u32.to_le_bytes());
-        bytes.extend_from_slice(&1_u16.to_le_bytes());
-        bytes.extend_from_slice(&2_u16.to_le_bytes());
-        bytes.extend_from_slice(&48_000_u32.to_le_bytes());
-        bytes.extend_from_slice(&192_000_u32.to_le_bytes());
-        bytes.extend_from_slice(&4_u16.to_le_bytes());
-        bytes.extend_from_slice(&16_u16.to_le_bytes());
-        bytes.extend_from_slice(b"vbst");
-        bytes.extend_from_slice(&8_u32.to_le_bytes());
-        bytes.extend_from_slice(&1_234_567_u64.to_le_bytes());
-        bytes.extend_from_slice(b"data");
-        bytes.extend_from_slice(&4_u32.to_le_bytes());
+        let mut bytes = header(48_000, 2, 1_234_567);
         bytes.extend_from_slice(&[0; 4]);
         let path = Path::new("speech-core-1-1.wav");
         assert_eq!(
             sound(path, &bytes),
             Ok(Sound {
                 path: path.to_owned(),
-                start: 1_234_567,
-                rate: 48_000
+                start: 1_234_567
             })
         );
         assert!(sound(path, &bytes[..40]).is_err());
