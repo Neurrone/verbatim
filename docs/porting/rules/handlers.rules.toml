@@ -1,0 +1,120 @@
+# Part handlers: places in nvda/source outside appModules and NVDAObjects.
+# All belong to Verbatim's module for every program.
+
+[[file]]
+applications = "any"
+
+# eventHandler.py 506 to 515. Tool tips and input method candidates are heard to appear, also from
+# a program not in front. NVDA also names Internet Explorer's notices and the old Skype's; both are out of scope.
+# Core still takes the event only for the window's content or an object the program numbers itself,
+# as NVDA does (IAccessibleHandler/__init__.py 898 to 908).
+[[file.rules]]
+id = "notices-are-heard-to-appear"
+backend = "msaa"
+action = "accept"
+[file.rules.match]
+kind = "show"
+raw-window-class = ["tooltips_class32", "mscandui21.candidate", "mscandui40.candidate", "MSCandUIWindow_Candidate"]
+
+# eventHandler.py 516 to 522. A toast is spoken in any program. NVDA lifts the test for MSAA's alert only;
+# UI Automation's is judged by the ordinary tests (UIAHandler/__init__.py 269).
+[[file.rules]]
+id = "toasts-are-heard"
+backend = "msaa"
+action = "accept"
+[file.rules.match]
+kind = "alert"
+parent-window-class = "ToastChildWindowClass"
+
+# IAccessibleHandler/__init__.py 603 to 609, NVDAObjects/IAccessible/msOffice.py 65 to 84. In Office's old
+# dialogs, such as Word's Font, you hear the real edit field, named by the dialog's label, and can read in it.
+# The object ids are NVDA's limit (NVDAObjects/IAccessible/__init__.py 669 to 673). Differences: the proposal, "A window inside a dialog".
+[[file.rules]]
+id = "office-dialog-field"
+backend = "msaa"
+action = "use-inner-window"
+[file.rules.match]
+kind = "focus"
+window-class = { prefix = "bosa_sdm" }
+object-id = [-4, 21]
+states = "focused"
+
+# IAccessibleHandler/__init__.py 707 to 720. In Office's old dialogs you hear the control once: the focus a
+# field's own window reports is dropped, and the dialog's own report is kept. NVDA tests the window the event
+# came from, before the rule above puts the field in the item's place. So does this rule: it names only what
+# the event carries, so it is judged first and never on the field.
+[[file.rules]]
+id = "sdm-child-windows-are-not-focused"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+child-id = 0
+parent-window-class = { prefix = "bosa_sdm" }
+not = { raw-window-class = { prefix = "bosa_sdm" } }
+
+# internalWinEventHandler.py 139 to 150. Some builds of Excel 2016 would freeze for seconds.
+[[file.rules]]
+id = "excel-cells-proxied-events"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "any"
+raw-window-class = "EXCEL7"
+object-id = { at-least = 1 }
+
+# internalWinEventHandler.py 155 to 163. Input method candidates are not mixed with "menu".
+[[file.rules]]
+id = "ime-candidate-menus"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = ["menu-start", "menu-end"]
+raw-window-class = "Microsoft.IME.UIManager.CandidateWindow.Host"
+
+# internalWinEventHandler.py 164 to 172. The desktop or taskbar coming to the front for a moment is not said.
+# No backend: Windows tells of the window in front whichever interface reads it.
+[[file.rules]]
+id = "desktop-and-taskbar-foreground"
+action = "refuse"
+[file.rules.match]
+kind = "foreground"
+raw-window-class = ["Progman", "Shell_TrayWnd"]
+
+# internalWinEventHandler.py 183 to 187. Asking this window anything makes Windows Live Messenger quit.
+# Must be judged by the listener, before any call. Messenger is long gone.
+[[file.rules]]
+id = "messenger-hidden-window"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "any"
+raw-window-class = "MSNHiddenWindowClass"
+
+# UIAHandler/__init__.py 96 to 107. WinUI 3 windows and Windows Terminal can be read.
+# ("RAIL_WINDOW" is Application Guard, gone from Windows 11 since 24H2.)
+[[file.rules]]
+id = "windows-read-by-uia"
+[file.rules.match]
+window-class = ["RAIL_WINDOW", "Microsoft.UI.Content.DesktopChildSiteBridge", "CASCADIA_HOSTING_WINDOW_CLASS"]
+[file.rules.action]
+read-with = "uia"
+
+# UIAHandler/__init__.py 109 to 133. These controls report less, or wrongly, through UI Automation.
+[[file.rules]]
+id = "windows-read-by-msaa"
+[file.rules.match]
+window-class = ["Microsoft.IME.CandidateWindow.View", "SysTreeView32", "WuDuiListView", "ComboBox", "msctls_progress32", "msctls_trackbar32", "Edit", "CommonPlacesWrapperWndClass", "SysMonthCal32", "SUPERGRID", "RichEdit", "RichEdit20", "RICHEDIT50W", "Button", "FoxitDocWnd", "MozillaWindowClass", "MozillaDropShadowWindowClass", "MozillaDialogClass", "MozillaContentWindowClass"]
+[file.rules.action]
+read-with = "msaa"
+
+# UIAHandler/__init__.py 1349 to 1360, utils.py 462. List views are read through MSAA, but Windows Forms'
+# own, if they have a UI Automation provider, through that, or their items could not be reached. NVDA asks the
+# element's framework; the real window class finds the same lists.
+[[file.rules]]
+id = "list-views-by-msaa"
+[file.rules.match]
+window-class = "SysListView32"
+not = { raw-window-class = { prefix = "WindowsForms" } }
+[file.rules.action]
+read-with = "msaa"

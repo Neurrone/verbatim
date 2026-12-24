@@ -1,0 +1,449 @@
+# Part apps-a-to-l: nvda/source/appModules, 1password.py to lync.py.
+# Line numbers are those of NVDA's file named in the comment.
+
+[[file]]
+applications = ["1password"]
+
+# 1password.py 11 to 21. Without it the flood of changes makes everything slow.
+[[file.rules]]
+id = "property-floods"
+backend = "uia"
+action = "refuse"
+[file.rules.match]
+kind = ["name-change", "state-change", "item-status-change"]
+property = ["name", "is-enabled", "item-status"]
+
+[[file]]
+applications = ["audacity"]
+
+# audacity.py 12 to 19. You hear "Play", not "ampersand Play".
+[[file.rules]]
+id = "button-names-without-ampersands"
+[file.rules.match]
+window-class = "Button"
+[file.rules.match.not]
+role = ["menu-bar", "menu-item", "menu"]
+[file.rules.action]
+transform.name = "strip-ampersand"
+
+[[file]]
+applications = ["calculatorapp", "calculator"]
+# calculator.py 61 to 70. Keys are spoken although no edit field has the focus, if the user wants them
+# spoken in edit fields.
+typing-echo = true
+
+# calculator.py 25 to 42, 76 to 81, 90. While you type, the display and the expression do not speak each change.
+[[file.rules]]
+id = "entry-and-result-changes-are-silent"
+backend = "uia"
+action = "refuse"
+[file.rules.match]
+kind = "name-change"
+[[file.rules.match.any-of]]
+automation-id = ["CalculatorResults", "CalculatorExpression", "CalculatorAlwaysOnTopResults", "ExpressionContainer", "ContentPresenter", "Light Dismiss", "Value1", "Value2"]
+[[file.rules.match.any-of]]
+uia-class-name = "LandmarkTarget"
+
+# calculator.py 73, 74. Name changes told by MSAA are dropped, so nothing is said twice.
+[[file.rules]]
+id = "older-interface-changes-are-silent"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "name-change"
+
+[[file]]
+# cicero.py, doctts.py, dosvox.py, esysuite.py. These programs speak for themselves.
+applications = ["cicero", "doctts", "dosvox", "esysuite", "esybraille"]
+sleep-mode = true
+
+[[file]]
+applications = ["devenv", "ssms"]
+
+# devenv.py 229, 230. Typing in the old editor does not read its whole value. NVDA drops the change only if
+# Visual Studio's automation object answers; this always.
+[[file.rules]]
+id = "old-editor-value-changes"
+action = "refuse"
+[file.rules.match]
+kind = "value-change"
+window-class = "VsTextEditPane"
+
+# devenv.py 69. In the old editor Shift with an arrow says what was selected; the editor sends no event for it.
+# Its text waits for the object-model bridge.
+[[file.rules]]
+id = "old-editor-selection-keys"
+[file.rules.match]
+window-class = "VsTextEditPane"
+[file.rules.action]
+add-behaviours = "editable-text-without-selection-events"
+
+# devenv.py 70 to 72, 247 to 250. In Object Explorer you hear the level. The value, which is the same number, is
+# spoken too, as in NVDA. For Management Studio NVDA tests Visual Studio's version, 15.3, by a file beside the
+# program; this tests the program's own, so versions built on an older Visual Studio get the level too.
+[[file.rules]]
+id = "object-tree-level"
+backend = "msaa"
+[file.rules.match]
+window-class = "LiteTreeView32"
+role = "tree-item"
+application-version = { at-least = "15.3" }
+[file.rules.action]
+set.level = { from = "value" }
+
+[[file]]
+applications = ["eclipse", "dbeaver", "springtoolsuite4", "sts", "zend-eclipse-php", "zendstudio"]
+
+# eclipse.py 29 to 34. Selecting text says what was added, not the whole selection.
+[[file.rules]]
+id = "selection-is-not-a-value-change"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "value-change"
+window-class = "SWT_Window0"
+role = "editable-text"
+
+# eclipse.py 177 to 185. Moving in a tree does not say the item you left first.
+[[file.rules]]
+id = "old-tree-item-focus"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = "SysTreeView32"
+role = ["tree-item", "check-box"]
+not = { states = "focused" }
+
+[[file]]
+applications = ["egui"]
+
+# egui.py 12. ESET's descriptions are not spoken.
+[[file.rules]]
+id = "no-descriptions"
+[file.rules.match]
+not = { blank = "description" }
+[file.rules.action]
+clear = "description"
+
+# egui.py 13. Its controls are announced although they do not say that they are focused.
+[[file.rules]]
+id = "focus-is-trusted"
+backend = "msaa"
+action = "trust-focus"
+[file.rules.match]
+kind = "focus"
+
+[[file]]
+applications = ["excel"]
+
+# excel.py 72 to 79, 105 to 110. The list of allowed values, opened with Alt+Down, can be read.
+[[file.rules]]
+id = "data-validation-list-uses-uia"
+[file.rules.match]
+raw-window-class = "SysListView32"
+parent-window-class = "__XLACOOUTER"
+[file.rules.action]
+read-with = "uia"
+
+# excel.py 111 to 118. Fields such as the password in Protect Sheet are read correctly.
+[[file.rules]]
+id = "rich-edit-uses-uia"
+[file.rules.match]
+raw-window-class = "RICHEDIT60W"
+application-version = { at-least = "16" }
+[file.rules.action]
+read-with = "uia"
+
+# excel.py 87, 88. The window around that list is not announced. NVDA gives the list the desktop as its parent, since
+# the list and this window each name the other as parent for ever; Core stops at a control seen before. In NVDA object
+# navigation goes from the list to the desktop, here to this window.
+[[file.rules]]
+id = "data-validation-window-is-not-announced"
+[file.rules.match]
+raw-window-class = "__XLACOOUTER"
+[file.rules.action]
+set.announced-as-container = false
+
+[[file]]
+applications = ["explorer"]
+
+# explorer.py 35 to 37, 293 to 302. Alt+Tab does not announce its own empty window first.
+[[file.rules]]
+id = "task-switching-window"
+backend = "uia"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+[[file.rules.match.any-of]]
+uia-class-name = "MultitaskingViewFrame"
+role = "window"
+[[file.rules.match.any-of]]
+uia-class-name = "Windows.UI.Input.InputSite.WindowClass"
+role = "pane"
+
+# explorer.py 48 to 52, 235 to 241. The search box is not followed by "pane".
+[[file.rules]]
+id = "search-pane-repeats-the-box"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = ["Search Box", "UniversalSearchBand"]
+role = "pane"
+
+# explorer.py 98 to 105, 243 to 255. The tray's toolbar hands its focus to the focused icon.
+[[file.rules]]
+id = "tray-toolbar-passes-its-focus"
+backend = "msaa"
+[file.rules.match]
+window-class = "ToolbarWindow32"
+parent-window-class = "SysPager"
+role = "tool-bar"
+child = { states = "focused" }
+[file.rules.action]
+redirect-focus = "active-child"
+
+# explorer.py 158 to 169, 275 to 280. You hear "Start button", not "Start list selected".
+[[file.rules]]
+id = "start-is-a-button"
+backend = "msaa"
+[file.rules.match]
+window-class = "Start"
+role = ["list", "button"]
+[file.rules.action]
+set.role = "button"
+remove-states = "selected"
+
+# explorer.py 207 to 211, 286 to 288. Going to the desktop does not say "pane". Only MSAA has a missing name:
+# through UI Automation NVDA says "pane", and so does this.
+[[file.rules]]
+id = "desktop-background-is-silent"
+backend = "msaa"
+action = "silent"
+[file.rules.match]
+kind = ["focus", "foreground"]
+window-class = "WorkerW"
+role = "pane"
+missing = "name"
+
+# explorer.py 443 to 449. Task View and Windows+X do not say "unknown".
+[[file.rules]]
+id = "staging-windows-are-silent"
+action = "silent"
+[file.rules.match]
+kind = ["focus", "foreground"]
+window-class = ["ForegroundStaging", "LauncherTipWnd", "ApplicationManager_DesktopShellWindow"]
+
+# explorer.py 407 to 414. A context menu's wrong name is not said. NVDA asks for no role, only that the parent has no
+# parent, as the desktop has none. An item's parent is the menu, which has one. That leaves two objects of this class: the menu, which
+# MSAA calls a popup menu and UI Automation a menu (IAccessibleHandler/__init__.py 88, UIAHandler/__init__.py 189), both `menu` here, and
+# the window around it, `window` (76). So the roles leave nothing out.
+[[file.rules]]
+id = "context-menu-has-no-name"
+[file.rules.match]
+window-class = "#32768"
+role = ["menu", "window"]
+parent = { missing = "parent" }
+[file.rules.action]
+clear = "name"
+
+# explorer.py 416 to 425. The address bar is not said to be inside a progress bar.
+[[file.rules]]
+id = "address-bar-progress-is-layout"
+[file.rules.match]
+window-class = "msctls_progress32"
+parent-window-class = "Address Band Root"
+[file.rules.action]
+set.presentation = "layout"
+
+# explorer.py 455 to 457. The emoji panel's frame is heard to open.
+[[file.rules]]
+id = "frame-window-uses-uia"
+[file.rules.match]
+raw-window-class = "ApplicationFrameWindow"
+[file.rules.action]
+read-with = "uia"
+
+# explorer.py 458 to 481. The taskbar, language switcher, Task View and hidden icons are read.
+[[file.rules]]
+id = "shell-windows-use-uia"
+[file.rules.match]
+top-level-window-class = ["Shell_TrayWnd", "Shell_InputSwitchTopLevelWindow", "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland"]
+not = { raw-window-class = "Start" }
+[file.rules.action]
+read-with = "uia"
+
+# explorer.py 519 to 550. Snapping a window with the keyboard is told from any program. NVDA never stops earlier speech
+# for it; here a notification marked most recent does, as any other.
+[[file.rules]]
+id = "snap-results-are-spoken"
+backend = "uia"
+action = "accept"
+[file.rules.match]
+kind = "notification"
+activity = "Windows.Shell.SnapComponent.SnapHotKeyResults"
+
+[[file]]
+applications = ["fastlogentry"]
+
+# fastlogentry.py 11, 12, 18. The editor's meaningless name is not said.
+[[file.rules]]
+id = "editor-name-is-garbage"
+[file.rules.match]
+window-class = "TSynMemo"
+[file.rules.action]
+clear = "name"
+
+[[file]]
+applications = ["itunes"]
+
+# itunes.py 36 to 38. The frame around a web page never takes the focus.
+[[file.rules]]
+id = "web-wrapper-is-never-focused"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = "iTunesWebViewControl"
+role = "document"
+
+# itunes.py 39. The same frame is not announced around the page.
+[[file.rules]]
+id = "web-wrapper-is-layout"
+backend = "msaa"
+[file.rules.match]
+window-class = "iTunesWebViewControl"
+role = "document"
+[file.rules.action]
+set.presentation = "layout"
+
+# itunes.py 25 to 31. In the web pages of the store "2 of 5" is said as a position, not as a description.
+[[file.rules]]
+id = "web-items-carry-their-position"
+backend = "msaa"
+[file.rules.match]
+window-class = "WebViewWindowClass"
+not = { role = "window" }
+[file.rules.action]
+add-behaviours = "position-in-description"
+
+# itunes.py 32 to 35. A button that holds other controls is not announced around them. Focused itself, it is spoken.
+[[file.rules]]
+id = "buttons-are-not-containers"
+backend = "msaa"
+[file.rules.match]
+role = "button"
+not = { window-class = "WebViewWindowClass" }
+[file.rules.action]
+set.announced-as-container = false
+
+# itunes.py 62. "2 of 5" is said as a position, not as a description.
+[[file.rules]]
+id = "list-items-carry-their-position"
+backend = "msaa"
+[file.rules.match]
+window-class = ["iTunesList", "iTunesSources", "iTunesTrackList"]
+role = ["list-item", "tree-item"]
+[file.rules.action]
+add-behaviours = "position-in-description"
+
+# itunes.py 91 to 95. Leaving the Music list with Tab does not say an item of it again.
+[[file.rules]]
+id = "list-items-must-be-focused"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = ["iTunesList", "iTunesSources", "iTunesTrackList"]
+role = ["list-item", "tree-item"]
+not = { states = "focused" }
+
+# itunes.py 63. Items are said without a value.
+[[file.rules]]
+id = "list-items-have-no-value"
+backend = "msaa"
+[file.rules.match]
+window-class = ["iTunesList", "iTunesSources", "iTunesTrackList"]
+role = ["list-item", "tree-item"]
+[file.rules.action]
+clear = "value"
+
+[[file]]
+applications = ["lockapp"]
+
+# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, line 13).
+# lockapp.py 43 to 46, 60 to 65. A touch user finds the lock screen and can dismiss it.
+[[file.rules]]
+id = "lock-screen-is-content"
+backend = "uia"
+[file.rules.match]
+uia-class-name = "LockAppContainer"
+role = "pane"
+[file.rules.action]
+set.presentation = "content"
+
+[[file]]
+applications = ["lockapphost"]
+
+# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, line 13).
+# lockapphost.py. A window's internal name is not said before the lock screen.
+[[file.rules]]
+id = "frame-before-the-lock-screen"
+action = "silent"
+[file.rules.match]
+kind = ["focus", "foreground"]
+window-class = "LockAppHostFrameWindow"
+
+[[file]]
+applications = ["kindle"]
+
+# kindle.py 420 to 428, 443 to 452. Turning a page into a new section does not announce that section in the contents tree.
+# Kindle 1.19 and older name the page only by its name, which is not known at this moment; there it is announced.
+[[file.rules]]
+id = "page-turn-focus-is-bogus"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+current-focus = { attributes = { class = "KindleBookPageView" }, states = "focused" }
+
+# kindle.py 456 to 464. You hear "footnote", not "link".
+[[file.rules]]
+id = "footnote-links-are-footnotes"
+backend = "msaa"
+[file.rules.match]
+role = "link"
+attributes = { xml-roles = { has-word = "kindle-footnoteref" } }
+[file.rules.action]
+set.role = "footnote"
+
+[[file]]
+applications = ["logonui"]
+
+# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, line 13).
+# logonui.py 23 to 25, 101. A message at sign-in is read as a dialog, with its text. Windows 8's window (97 to 100) is left
+# out: that system is not supported.
+[[file.rules]]
+id = "sign-in-window-is-a-dialog"
+backend = "uia"
+[file.rules.match]
+window-class = "LogonUI Logon Window"
+is-window-content = true
+[file.rules.action]
+set.role = "dialog"
+set.announced-as-container = true
+add-behaviours = "dialog"
+
+# Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, line 13).
+# logonui.py 27 to 40. The dialog is not spoken again when the focus is really on the pane inside it. NVDA does this only
+# if no other focus waits; here the inner pane may be spoken first, or cut off by the focus that follows.
+[[file.rules]]
+id = "sign-in-window-passes-its-focus"
+backend = "uia"
+[file.rules.match]
+window-class = "LogonUI Logon Window"
+is-window-content = true
+first-child = { states = "focused" }
+[file.rules.action]
+redirect-focus = "active-child"

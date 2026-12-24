@@ -1,0 +1,1028 @@
+"""Applies the load checks of the proposed rule file format (extension-proposal.md, section 4).
+
+A study tool, not product code.
+
+    python -I check_rules.py [--installed] <paths>
+
+Each path is a rule file, a collection of [[file]] tables, or a .md file, whose ```toml blocks
+that hold rules are each checked as one file. Every mistake is reported. The exit code is 1 if
+there is any. Warnings do not change it. With --installed, the files are judged as an extension's, so
+an action only for Verbatim's own rules is a mistake.
+
+A block of a .md file may leave out `applications`. If the text between its heading and the block
+says `any` in backticks, as extension-cases.md does, it is checked as an any-application file.
+
+decisions.md says why each form is as it is.
+"""
+
+import difflib
+import glob
+import re
+import sys
+import tomllib
+from dataclasses import dataclass, field
+
+
+def words(text):
+    return tuple(text.split())
+
+
+# --- The lists of section 4 -------------------------------------------------------------------
+
+# Those the skeleton adds are included.
+ROLES = words("""
+window dialog pane property-page group menu-bar menu menu-item button toggle-button check-box
+radio-button combo-box list list-item slider spin-button tab-control tab static-text editable-text
+link tool-bar status-bar tree tree-item split-button drop-down-button menu-button graphic
+progress-bar scroll-bar table row cell column-header row-header header header-item data-grid
+data-item calendar tool-tip title-bar separator document application alert hotkey-field thumb
+terminal ip-address animation clock drop-list dial grip indicator border whitespace math chart
+diagram column character sound tree-view-button drop-down-button-grid help-balloon caret cursor
+busy-indicator unknown heading paragraph block-quote section article region landmark figure
+caption footnote endnote note comment suggestion definition marked-content inserted-content
+deleted-content page footer form frame internal-frame text-frame embedded-object icon desktop-icon
+image-map canvas shape chart-element video audio switch label box panel filler line ruler viewport
+layered-pane root-pane scroll-pane split-pane glass-pane option-pane desktop-pane directory-pane
+input-window edit-bar rich-edit password-edit date-editor check-menu-item radio-menu-item
+tear-off-menu color-chooser file-chooser font-chooser table-body table-footer redundant-object
+""")
+STATES = words("""
+focused focusable selected selectable checked mixed disabled read-only expanded collapsed pressed
+half-pressed has-popup offscreen busy protected required invalid-entry checkable multiline visited
+linked invisible editable modal autocomplete clickable on multi-selectable indeterminate draggable
+dragging drop-target sorted sorted-ascending sorted-descending has-long-description has-details
+has-formula has-comment has-note obscured cropped overflowing unlocked pinned iconified defunct
+internal-link has-popup-dialog has-popup-grid has-popup-list has-popup-tree
+""")
+# The kinds each backend sends, a closed list.
+BACKEND_KINDS = {
+    "msaa": words("""
+        focus foreground menu-start menu-end alert name-change value-change state-change
+        description-change selection selection-add selection-remove selection-within show hide
+        destroy live-region-change"""),
+    "uia": words("""
+        focus foreground menu-start alert name-change value-change state-change description-change
+        item-status-change selection selection-add selection-remove live-region-change notification
+        window-open tool-tip-open text-change"""),
+}
+KINDS = tuple(dict.fromkeys(BACKEND_KINDS["msaa"] + BACKEND_KINDS["uia"]))
+FOCUS_KINDS = words("focus foreground menu-start")
+# The properties whose change each kind tells.
+KIND_PROPERTIES = {
+    "name-change": words("name"),
+    "description-change": words("help-text"),
+    "item-status-change": words("item-status"),
+    "value-change": words("value range-value"),
+    "state-change": words("expand-state toggle-state is-enabled"),
+}
+PROPERTIES = sum(KIND_PROPERTIES.values(), ())
+BEHAVIOURS = words("""
+editable-text editable-text-without-selection-events dialog tree-view-item progress-bar
+row-navigation value-from-selection value-after-list-selection position-in-description
+spoken-when-shown value-after-keys
+""")
+TRANSFORMS = words("strip-ampersand trim")
+PRESENTATIONS = words("layout content")
+PATTERNS = words("value selection text table")
+PATTERNS_ON_DEMAND = words("selection table")
+# UI Automation's own control type names, from Microsoft's documentation.
+CONTROL_TYPES = words("""
+Button Calendar CheckBox ComboBox Edit Hyperlink Image ListItem List Menu MenuBar MenuItem
+ProgressBar RadioButton ScrollBar Slider Spinner StatusBar Tab TabItem Text ToolBar ToolTip Tree
+TreeItem Custom Group Thumb DataGrid DataItem Document SplitButton Window Pane Header HeaderItem
+Table TitleBar Separator SemanticZoom AppBar
+""")
+
+TEXT, NUMBER, VERSION, YES_NO, TABLE = "text", "number", "version", "yes or no", "table"
+
+# Each fact's type: one of the five above, or the names it may have.
+WINDOW_FACTS = {
+    "window-class": TEXT,
+    "raw-window-class": TEXT,
+    "unwrapped-window-class": TEXT,  # Only for read-class-as with a fixed name.
+    "top-level-window-class": TEXT,
+    "parent-window-class": TEXT,
+    "control-id": NUMBER,
+    "application-version": VERSION,
+    "windows-version": NUMBER,
+}
+CONTROL_FACTS = {
+    "role": ROLES,
+    "states": STATES,
+    "name": TEXT,
+    "value": TEXT,
+    "description": TEXT,
+    "presentation": PRESENTATIONS,
+    "is-window-content": YES_NO,
+}
+UIA_FACTS = {
+    "automation-id": TEXT,
+    "uia-class-name": TEXT,
+    "framework": TEXT,
+    "provider-description": TEXT,
+    "control-type": CONTROL_TYPES,
+    "supports": PATTERNS,
+}
+MSAA_FACTS = {"attributes": TABLE}
+EVENT_FACTS = {
+    "kind": KINDS + ("any",),
+    "property": PROPERTIES,
+    "activity": TEXT,
+    "object-id": NUMBER,
+    "child-id": NUMBER,
+}
+FOCUS_FACTS = dict.fromkeys(
+    words("is-current-focus in-current-focus-window focus-inside window-focused"),
+    YES_NO,
+)
+FACTS = WINDOW_FACTS | CONTROL_FACTS | UIA_FACTS | MSAA_FACTS | EVENT_FACTS | FOCUS_FACTS
+FACT_BACKEND = (
+    dict.fromkeys(UIA_FACTS, "uia")
+    | dict.fromkeys(("property", "activity"), "uia")
+    | dict.fromkeys(("object-id", "child-id", *MSAA_FACTS), "msaa")
+    | dict.fromkeys(FOCUS_FACTS, "msaa")
+)
+ONE_STEP = words("parent previous next first-child last-child")
+RELATIVES = ONE_STEP + words("ancestor child")
+GROUPS = words("any-of all-of not")
+TEXT_TESTS = words("prefix contains has-word")
+MANY_VALUED = ("states", "supports", "missing", "blank")
+# What a UI Automation focus carries, beside the window's facts and `supports` with "text".
+UIA_CARRIED = words("""
+role control-type name uia-class-name automation-id framework provider-description
+is-window-content supports
+""")
+# What says which controls a rule is about, so that a fact read on demand is not asked of others.
+IDENTIFYING = words("""
+role states name value control-type automation-id uia-class-name is-window-content presentation attributes
+""")
+ON_DEMAND = (*RELATIVES, "focus-inside")
+# A focus has few of these and there is one focus an event, so they need no such fact.
+FEW_FOR_FOCUS = words("parent ancestor")
+TEXTS = words("name value description automation-id uia-class-name framework provider-description activity")
+# UI Automation answers an empty text for these when a control gives none.
+NEVER_MISSING_IN_UIA = tuple(each for each in TEXTS if each != "value")
+MISSABLE = (*TEXTS, *RELATIVES, "parent-window-class", "application-version", "current-focus")
+# What makes an any-application rule findable: "a class, framework, automation id or activity".
+FINDABLE = words("""
+window-class raw-window-class unwrapped-window-class top-level-window-class parent-window-class
+uia-class-name framework automation-id activity
+""")
+
+WINDOW_ACTIONS = words("read-with read-class-as")
+# Refused in an installed file.
+BUILT_IN_ACTIONS = words("use-inner-window")
+EVENT_ACTIONS = words("refuse silent silent-in-speech accept trust-focus allow-repeat use-inner-window")
+FOCUS_ACTIONS = words("silent silent-in-speech trust-focus allow-repeat")
+SET = words("role name value description presentation level announced-as-container")
+TRANSFORMED = words("name value description")
+CLEARED = words("name value description position")
+LISTED = {
+    "clear": CLEARED,
+    "add-states": STATES,
+    "remove-states": STATES,
+    "add-behaviours": BEHAVIOURS,
+    "remove-behaviours": BEHAVIOURS,
+}
+CONTROL_ACTIONS = ("set", "transform", *LISTED, "redirect-focus")
+REDIRECTS = words("parent active-child")
+COPIED = words("name value description automation-id uia-class-name framework provider-description")
+
+FILE_KEYS = words("applications sleep-mode typing-echo rules")
+RULE_KEYS = words("id match action backend")
+
+# NVDA's windowClassMap (nvda/source/NVDAObjects/window/__init__.py), for the warning about a class
+# that a built-in rule renames.
+RENAMED = {
+    old: new
+    for new, olds in {
+        "Edit": """EDIT TTntEdit.UnicodeClass TMaskEdit TTntMemo.UnicodeClass TRichViewEdit
+            TInEdit.UnicodeClass TInEdit TEdit TFilenameEdit TSpinEdit ThunderRT6TextBox TMemo
+            TPasswordEdit THppEdit.UnicodeClass TUnicodeTextEdit.UnicodeClass TTextEdit
+            TPropInspEdit TFilterbarEdit.UnicodeClass EditControl TNavigableTntMemo.UnicodeClass
+            TNavigableTntEdit.UnicodeClass TAltEdit.UnicodeClass TAltEdit TDefEdit
+            TAccessibleEdit TNumEdit""",
+        "RichEdit20": """TRichEdit WFMAINRE RichEdit20A RichEdit20W TChatRichEdit
+            TskRichEdit.UnicodeClass RichEdit20WPT TChatRichEdit.UnicodeClass TMyRichEdit
+            TExRichEdit RichTextWndClass TSRichEdit TRxRichEdit TAccessibleRichEdit""",
+        "RichEdit": "RICHEDIT TRichEditViewer",
+        "RICHEDIT50W": "RICHEDIT60W RICHEDIT60W_WLXPRIVATE",
+        "Scintilla": "ScintillaWindowImpl",
+    }.items()
+    for old in olds.split()
+}
+
+
+# --- Reports ------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Problem:
+    place: str
+    rule: str
+    key: str
+    code: str
+    text: str
+    warning: bool = False
+
+    def __str__(self):
+        rule = f"rule {self.rule}: " if self.rule else ""
+        key = f"{self.key}: " if self.key else ""
+        return f"{'warning: ' if self.warning else ''}{self.place}: {rule}{key}{self.text}"
+
+
+@dataclass
+class Report:
+    """Where mistakes go. `rule` is the rule being checked."""
+
+    place: str
+    problems: list = field(default_factory=list)
+    rule: str = ""
+    installed: bool = False
+
+    def add(self, code, key, text, warning=False):
+        problem = Problem(self.place, self.rule, key, code, text, warning)
+        if problem not in self.problems:
+            self.problems.append(problem)
+
+
+def is_number(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def shown(value):
+    return f'"{value}"' if isinstance(value, str) else str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def near(word, known):
+    found = difflib.get_close_matches(str(word), known, 1)
+    return f'; did you mean "{found[0]}"?' if found else ""
+
+
+# --- What a rule may use --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Moment:
+    """When a rule is judged, for one backend and, for an event, one kind."""
+
+    when: str  # "window", "join" or "turn"
+    backend: str = ""
+    kind: str = ""
+
+    def __str__(self):
+        if self.when == "window":
+            return "when the backend is chosen"
+        about = f' "{self.kind}"' if self.kind else ""
+        api = "UI Automation" if self.backend == "uia" else "MSAA"
+        if self.when == "join":
+            return f"when an {api}{about} event arrives" if api == "MSAA" else f"when a {api}{about} event arrives"
+        return f"at the {api}{about} event's turn" if self.kind else "when a control is read"
+
+    def refuses(self, fact, steps):
+        """Why this moment lacks a fact, or None. `steps` are the relatives around the fact."""
+        if self.when == "window":
+            return None if fact in WINDOW_FACTS else "a rule on a window sees only facts of the window"
+        if fact in EVENT_FACTS and not self.kind:
+            return "a rule on a control sees no fact of an event"
+        if fact == "property" and self.kind not in KIND_PROPERTIES:
+            return f'a "{self.kind}" event has no property; only a change has'
+        if fact == "activity" and self.kind != "notification":
+            return f'a "{self.kind}" event has no activity; only a notification has'
+        if fact in FOCUS_FACTS and not (self.when == "join" and self.kind in FOCUS_KINDS):
+            return "it describes a focus before it is accepted, so it is not known"
+        if self.when == "turn":
+            return None
+        if fact in WINDOW_FACTS or fact in EVENT_FACTS or fact == "is-window-content":
+            return None
+        if self.backend == "uia" and self.kind == "foreground":
+            return "Windows tells it of a window, so only the window's facts are known"
+        if self.backend == "uia":
+            if fact in UIA_CARRIED or (fact == "states" and self.kind == "selection"):
+                return None
+            return "Core makes no read there, so only what the event carries is known"
+        if self.kind in FOCUS_KINDS:
+            if fact in ("name", "value", "description", "presentation"):
+                return "name, value, description and presentation are refused before an MSAA focus is accepted"
+            if fact in ONE_STEP:
+                return "of the relatives only `ancestor` and `child` are known there"
+            return None
+        return "only facts of the window, `object-id`, `child-id` and `is-window-content` are known there"
+
+
+def moments(action, backend, kinds):
+    """Every moment at which a rule is judged; None if a mistake elsewhere hides it."""
+    if action in WINDOW_ACTIONS:
+        return [Moment("window")]
+    backends = [backend] if backend else ["uia", "msaa"]
+    if action == "control":
+        return [Moment("turn", each) for each in backends]
+    if action not in EVENT_ACTIONS or not kinds:
+        return None
+    result = []
+    sent = [each for each in KINDS if all(each in BACKEND_KINDS[one] for one in backends)]
+    for kind in sent if "any" in kinds else kinds:
+        # A refusal of any other event is judged at the join only if its facts allow it, and at
+        # the event's turn otherwise, so the turn's facts are its limit.
+        at_turn = action in ("silent", "silent-in-speech") or (action == "refuse" and kind not in FOCUS_KINDS)
+        result += [Moment("turn" if at_turn else "join", each, kind) for each in backends]
+    return result
+
+
+# --- Matchers -----------------------------------------------------------------------------------
+
+
+class MatchCheck:
+    def __init__(self, report, action, fixed_class, backend, when):
+        self.report = report
+        self.action = action
+        self.fixed_class = fixed_class  # read-class-as with a fixed name
+        self.backend = backend  # "uia", "msaa", or "" if left out; None if it is wrong
+        self.when = when  # the moments, or None if unknown
+        self.named = set()
+
+    def group(self, table, path, relatives=(), inside="", identified=False):
+        """A group of facts. `inside` is the relative or `current-focus` that holds it, and
+        `identified` whether what is around it says which controls the rule is about."""
+        if not isinstance(table, dict):
+            self.report.add("match-not-table", path, "must be a table of facts")
+            return
+        if not table:
+            self.report.add("empty-match", path, "holds no fact, so it would match everything")
+            return
+        identified = identified or bool(inside) or names_directly(table, identifies)
+        if table.get("object-id") == -4 and is_number(table.get("child-id")) and table["child-id"] == 0:
+            self.report.add("content-by-ids", f"{path}.object-id", "-4 with `child-id = 0` is written `is-window-content = true`")
+        for key, value in table.items():
+            here = f"{path}.{key}"
+            if not identified and self.costs(key, value):
+                self.report.add(
+                    "costly", here,
+                    "is read on demand, so the rule must also directly say which controls it is about, "
+                    f"by one of {', '.join(IDENTIFYING)}",
+                )
+            if key in ("any-of", "all-of"):
+                if not isinstance(value, list) or not value:
+                    self.report.add("group-not-list", here, "must be a list of one or more tables of facts")
+                    continue
+                for number, each in enumerate(value, 1):
+                    self.group(each, f"{here}[{number}]", relatives, inside, identified)
+            elif key == "not":
+                self.group(value, here, relatives, inside, identified)
+            elif key in ("missing", "blank"):
+                self.absent(key, value, here, relatives, inside)
+            elif key in RELATIVES:
+                self.usable(key, here, relatives, inside)
+                self.group(value, here, (*relatives, key), key)
+            elif key == "current-focus":
+                self.usable(key, here, relatives, inside)
+                self.group(value, here, relatives, key)
+            elif key in FACTS:
+                self.usable(key, here, relatives, inside)
+                self.value(key, value, here)
+            elif key in ("id", "backend", "action"):
+                self.report.add(
+                    "below-match", here,
+                    f"is not a fact; the line `{key} = ...` must stand above `[rules.match]`",
+                )
+            else:
+                known = (*FACTS, *RELATIVES, *GROUPS, "missing", "blank", "current-focus")
+                self.report.add("unknown-fact", here, f"is not a fact{near(key, known)}")
+
+    def costs(self, key, value):
+        """Whether this read needs a fact that says which controls the rule is about."""
+        if self.action in WINDOW_ACTIONS:
+            return False  # Refused for another reason.
+        focus = self.when and all(each.kind in FOCUS_KINDS for each in self.when)
+        if focus and (key in FEW_FOR_FOCUS or (key == "missing" and all(each in FEW_FOR_FOCUS for each in plain_names(value)))):
+            return False
+        return on_demand(key, value)
+
+    def usable(self, fact, path, relatives, inside):
+        """Whether the action, the backend and the moment have this fact."""
+        self.named.add(fact)
+        add = self.report.add
+        if fact in RELATIVES and inside == "current-focus":
+            add("relative-of-focus", path, "cannot stand in `current-focus`, which holds no relative")
+            return
+        if fact in RELATIVES and len(relatives) >= 2:
+            add("too-deep", path, "is a third step; relatives nest once, so at most two steps")
+        if inside and (fact in EVENT_FACTS or fact in FOCUS_FACTS or fact == "current-focus"):
+            add("fact-in-relative", path, f"belongs to the event, so it cannot stand in `{inside}`")
+            return
+        if fact == "unwrapped-window-class":
+            if self.action and not self.fixed_class:
+                add("unwrapped-class", path, "is only for `read-class-as` with a fixed name")
+            return
+        if fact in ("window-class", "parent-window-class", "top-level-window-class") and self.action == "read-class-as":
+            add("class-of-itself", path, "is what `read-class-as` rules decide; use `raw-window-class` or `unwrapped-window-class`")
+            return
+        if self.action == "read-class-as" and not self.fixed_class and fact != "raw-window-class":
+            add("part-needs-raw", path, "is not allowed: a rule taking a part of the class names only `raw-window-class`")
+            return
+        needs = FACT_BACKEND.get(fact)
+        on_window = self.action in WINDOW_ACTIONS
+        if needs and not on_window and self.backend is not None and self.backend != needs:
+            if self.backend:
+                add("fact-backend", path, f'is not known with `backend = "{self.backend}"`')
+            else:
+                add("fact-not-shared", path, f'is not a shared fact; it needs `backend = "{needs}"`')
+            return
+        for moment in self.when or ():
+            why = moment.refuses(fact, relatives)
+            if not why and self.action == "accept" and moment.backend == "msaa" and not (
+                fact in WINDOW_FACTS or fact in EVENT_FACTS or fact == "is-window-content"
+            ):
+                why = "it is judged before any read, so only what the event carries is known"
+            if why:
+                add("fact-action", path, f"cannot be used by `{self.action_shown()}` {moment}: {why}")
+                return
+
+    def action_shown(self):
+        return "an action on a control" if self.action == "control" else self.action
+
+    def pattern_at_join(self, value, path):
+        """Of the patterns, an event carries only whether the control has text."""
+        if value != "text" and any(each.when == "join" for each in self.when or ()):
+            self.report.add(
+                "pattern-at-join", path,
+                f'{shown(value)} is not carried by the event, and `{self.action_shown()}` is judged as it arrives, before any read',
+            )
+
+    def value(self, fact, value, path):
+        kind = FACTS[fact]
+        if fact in ("window-class", "parent-window-class", "top-level-window-class"):
+            self.warn_renamed(value, path)
+        if kind == TABLE:
+            if not isinstance(value, dict) or not value:
+                self.report.add("wrong-type", path, "must be a table of attribute names, each with a test of its text")
+                return
+            for name, test in value.items():
+                self.tests(fact, TEXT, test, f"{path}.{name}") if isinstance(test, dict) else self.items(
+                    fact, TEXT, test if isinstance(test, list) else [test], f"{path}.{name}"
+                )
+        elif isinstance(value, dict):
+            self.tests(fact, kind, value, path)
+        elif isinstance(value, list):
+            if fact in MANY_VALUED:
+                self.report.add("plain-list", path, "can hold several at once, so write { any-of = [...] } or { all-of = [...] }")
+            self.items(fact, kind, value, path)
+        else:
+            self.scalar(fact, kind, value, path)
+
+    def items(self, fact, kind, value, path):
+        if kind == YES_NO:
+            self.report.add("wrong-type", path, "must be true or false")
+        elif not value:
+            self.report.add("empty-list", path, "is an empty list, which can never match")
+        else:
+            for each in value:
+                self.scalar(fact, kind, each, path)
+
+    def tests(self, fact, kind, table, path):
+        if kind == YES_NO:
+            self.report.add("wrong-type", path, "must be true or false")
+            return
+        if not table:
+            self.report.add("empty-list", path, "holds no test")
+        for test, value in table.items():
+            here = f"{path}.{test}"
+            if test in ("any-of", "all-of"):
+                if not isinstance(value, list):
+                    self.report.add("group-not-list", here, "must be a list")
+                    continue
+                if test == "all-of" and fact not in MANY_VALUED:
+                    self.report.add("all-of-single", here, f"can never match: `{fact}` holds one value at a time")
+                self.items(fact, kind, value, here)
+            elif test in (*TEXT_TESTS, "at-least", "below"):
+                right = (TEXT,) if test in TEXT_TESTS else (NUMBER, VERSION)
+                if kind not in right:
+                    self.report.add("test-type", here, f"is a test for {'text' if TEXT in right else 'numbers'}, which `{fact}` is not")
+                    continue
+                self.items(fact, kind, value if isinstance(value, list) else [value], here)
+                for each in value if isinstance(value, list) else [value]:
+                    if test in TEXT_TESTS and (each == "" or (test == "has-word" and " " in str(each))):
+                        self.report.add("text-test", here, "must be one word" if each else "must not be empty, since every text would match")
+            else:
+                self.report.add(
+                    "unknown-test", here,
+                    "is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least and below",
+                )
+
+    def scalar(self, fact, kind, value, path):
+        add = self.report.add
+        if isinstance(kind, tuple):
+            if value not in kind:
+                extra = ""
+                if fact == "kind" and any(word in str(value) for word in ("caret", "terminal", "console")):
+                    extra = "; caret, terminal and console events are not offered"
+                add("unknown-value", path, f"{shown(value)} is not one of the names for `{fact}`{extra or near(value, kind)}")
+            elif fact == "supports":
+                self.pattern_at_join(value, path)
+        elif kind == TEXT and not isinstance(value, str):
+            add("wrong-type", path, f"must be a text, not {shown(value)}")
+        elif kind == NUMBER and not is_number(value):
+            add("wrong-type", path, f"must be a whole number, not {shown(value)}")
+        elif kind == VERSION and not (isinstance(value, str) and re.fullmatch(r"\d+(\.\d+)*", value)):
+            add("wrong-type", path, f'must be a text of numbers and dots, such as "16" or "16.0.15000", not {shown(value)}')
+        elif kind == YES_NO and not isinstance(value, bool):
+            add("wrong-type", path, "must be true or false")
+
+    def absent(self, test, value, path, relatives, inside):
+        """The names in `missing` or `blank`."""
+        if isinstance(value, dict):
+            if not value or set(value) - {"any-of", "all-of"}:
+                self.report.add("unknown-test", path, "takes one name, { any-of = [...] } or { all-of = [...] }")
+            names = [name for each in ("any-of", "all-of") for name in self.listed(value.get(each, []), f"{path}.{each}")]
+        elif isinstance(value, list):
+            self.report.add("plain-list", path, "can hold several at once, so write { any-of = [...] } or { all-of = [...] }")
+            names = value
+        else:
+            names = [value]
+        for name in names:
+            if not isinstance(name, str):
+                self.report.add("missing-name", path, f"{shown(name)} is not the name of a fact or a relative")
+            elif test == "blank" and name in (*FACTS, *RELATIVES) and name not in TEXTS:
+                self.report.add("missing-name", path, f'"{name}" is not a text, so it cannot be blank')
+            elif name in FACTS and name not in MISSABLE:
+                self.report.add("missing-name", path, f'"{name}" cannot be missing')
+            elif test == "missing" and name in NEVER_MISSING_IN_UIA and (
+                self.backend == "uia" or (self.backend == "" and name not in FACT_BACKEND)
+            ):
+                self.report.add(
+                    "never-missing", path,
+                    f'"{name}" is never missing in UI Automation, which answers an empty text; write `blank = "{name}"`'
+                    + ("" if name in FACT_BACKEND else ', or `backend = "msaa"`'),
+                )
+            elif name in FACTS or name in RELATIVES or name == "current-focus":
+                self.usable(name, path, relatives, inside)
+            else:
+                self.report.add("missing-name", path, f"{shown(name)} is not a fact or a relative{near(name, (*FACTS, *RELATIVES))}")
+
+    def listed(self, value, path):
+        if isinstance(value, list) and value:
+            return value
+        if value != []:
+            self.report.add("group-not-list", path, "must be a list")
+        return []
+
+    def warn_renamed(self, value, path):
+        """Only a whole name can be known never to match; a prefix or a part may match others.
+        In an installed file the real name matches too."""
+        if self.report.installed:
+            return
+        if isinstance(value, dict):
+            value = value.get("any-of", [])
+        for name in value if isinstance(value, list) else [value]:
+            if not isinstance(name, str):
+                continue
+            seen = seen_class(name)
+            if seen != name:
+                self.report.add(
+                    "renamed-class", path,
+                    f'"{name}" never matches, since a built-in rule renames that class; use "{seen}", or `raw-window-class`',
+                    warning=True,
+                )
+
+
+def seen_class(name):
+    """The class rules see for a raw class name, by section 4's three steps."""
+    if name.startswith("WindowsForms") and "." in name:
+        middle, mark, _ = name.partition(".")[2].rpartition(".app.")
+        name = middle if mark and middle else name
+    elif name.startswith("ATL:"):
+        name = name[4:] or name
+    return RENAMED.get(name, name)
+
+
+def names_directly(table, wanted):
+    """Whether every way the match can succeed directly tests a fact for which `wanted` is true."""
+    if not isinstance(table, dict):
+        return False
+    if any(wanted(key, value) for key, value in table.items()):
+        return True
+    all_of, any_of = table.get("all-of"), table.get("any-of")
+    if isinstance(all_of, list) and any(names_directly(each, wanted) for each in all_of):
+        return True
+    return isinstance(any_of, list) and bool(any_of) and all(names_directly(each, wanted) for each in any_of)
+
+
+def findable(key, value):
+    return key in FINDABLE
+
+
+def identifies(key, value):
+    return key in IDENTIFYING and value is not False
+
+
+def on_demand(key, value):
+    """Whether testing this fact costs a read that Verbatim would not make anyway."""
+    if key == "missing":
+        return any(each in RELATIVES for each in plain_names(value))
+    return key in ON_DEMAND or (key == "supports" and any(each in PATTERNS_ON_DEMAND for each in plain_names(value)))
+
+
+def plain_names(value):
+    if isinstance(value, dict):
+        return [each for part in value.values() if isinstance(part, list) for each in part]
+    return value if isinstance(value, list) else [value]
+
+
+# --- Actions --------------------------------------------------------------------------------------
+
+
+def check_action(report, action, backend):
+    """Checks the action and returns what it is about: an event action's or a window action's
+    name, "control", or None if that cannot be told. The second value says whether it is a
+    `read-class-as` with a fixed name."""
+    add = report.add
+    if isinstance(action, str):
+        if action in EVENT_ACTIONS:
+            return action, False
+        if action in WINDOW_ACTIONS or action in CONTROL_ACTIONS:
+            add("action-form", "action", f'"{action}" needs a value; write it below `[rules.action]`')
+            return (action if action in WINDOW_ACTIONS else "control"), True
+        add("unknown-action", "action", f'"{action}" is not an action{near(action, EVENT_ACTIONS)}')
+        return None, False
+    if isinstance(action, list):
+        add("several-actions", "action", "is a list; a rule on an event has exactly one action")
+        return None, False
+    if not isinstance(action, dict) or not action:
+        add("action-form", "action", "must be one word or a table with a change")
+        return None, False
+    on_window, on_event, on_control = [], [], []
+    for key, value in action.items():
+        path = f"action.{key}"
+        if key in WINDOW_ACTIONS:
+            on_window.append(key)
+        elif key in EVENT_ACTIONS:
+            on_event.append(key)
+            add("action-form", path, f'is one word; write `action = "{key}"` above `[rules.match]`')
+        elif key in CONTROL_ACTIONS:
+            on_control.append(key)
+        elif key in ("id", "backend"):
+            add("below-match", path, f"is not an action; the line `{key} = ...` must stand above `[rules.match]`")
+        else:
+            add("unknown-action", path, f"is not an action{near(key, (*WINDOW_ACTIONS, *EVENT_ACTIONS, *CONTROL_ACTIONS))}")
+    if sum(map(bool, (on_window, on_event, on_control))) > 1:
+        add("mixed-actions", "action", f"mixes actions on a window, an event and a control: {', '.join(on_window + on_event + on_control)}")
+    elif len(on_window) > 1 or len(on_event) > 1:
+        add("several-actions", "action", f"has {' and '.join(on_window + on_event)}; exactly one is allowed")
+    if "read-with" in action and action["read-with"] not in ("uia", "msaa"):
+        add("action-value", "action.read-with", f'{shown(action["read-with"])} is not "uia" or "msaa"')
+    if "read-class-as" in action:
+        check_class(report, action["read-class-as"])
+    check_control(report, action, backend)
+    if len(on_window) == 1 and not on_event and not on_control:
+        return on_window[0], isinstance(action.get("read-class-as"), str)
+    if on_control and not on_window and not on_event:
+        return "control", False
+    if len(on_event) == 1 and not on_window and not on_control:
+        return on_event[0], False
+    return None, False
+
+
+def check_class(report, value):
+    path = "action.read-class-as"
+    if isinstance(value, dict):
+        for key in value:
+            if key not in ("after", "before"):
+                report.add("action-value", f"{path}.{key}", "is not a part of a name; there are `after` and `before`")
+            elif not isinstance(value[key], str) or not value[key]:
+                report.add("action-value", f"{path}.{key}", "must be a text that is not empty")
+        if not value:
+            report.add("action-value", path, "needs `after`, `before` or both")
+    elif not isinstance(value, str) or not value:
+        report.add("action-value", path, "must be a class name, or a part of one: { after = ..., before = ... }")
+
+
+def check_control(report, action, backend):
+    add = report.add
+    changed = {}  # each property, with the action that changes it
+
+    def change(what, by):
+        if what in changed:
+            add("changed-twice", f"action.{by}", f"and `{changed[what]}` both change `{what}`")
+        else:
+            changed[what] = by
+
+    if isinstance(action.get("set"), dict) and isinstance(action.get("transform"), dict):
+        both = action["set"].keys() & action["transform"].keys()  # `transform` works on what `set` gave.
+    else:
+        both = ()
+    for key in ("set", "transform"):
+        if key not in action:
+            continue
+        table, known = action[key], SET if key == "set" else TRANSFORMED
+        if not isinstance(table, dict) or not table:
+            add("action-value", f"action.{key}", f"names what it changes, as in `{key}.name = ...`")
+            continue
+        for what, value in table.items():
+            path = f"action.{key}.{what}"
+            if what not in known:
+                add("unknown-property", path, f"cannot be changed; there are {', '.join(known)}")
+                continue
+            if not (key == "transform" and what in both):
+                change(what, f"{key}.{what}")
+            if key == "transform":
+                if value not in TRANSFORMS:
+                    add("action-value", path, f"{shown(value)} is not a transform{near(value, TRANSFORMS)}")
+            elif what in ("role", "presentation"):
+                names = ROLES if what == "role" else PRESENTATIONS
+                if value not in names:
+                    add("action-value", path, f"{shown(value)} is not a {what}{near(value, names)}")
+            elif what == "announced-as-container":
+                if not isinstance(value, bool):
+                    add("action-value", path, "must be true or false")
+            elif isinstance(value, dict):
+                check_copy(report, value, what, path, backend)
+            elif what == "level":
+                if not is_number(value) or value < 1:
+                    add("action-value", path, 'must be a whole number from 1, or { from = "value" } or { from = "name" }')
+            elif not isinstance(value, str) or not value:
+                add("action-value", path, 'must be a text, { message = "a name in locale" } or { from = "a fact" }; `clear` empties it')
+    for key, known in LISTED.items():
+        if key not in action:
+            continue
+        path, value = f"action.{key}", action[key]
+        names = value if isinstance(value, list) else [value]
+        if not names:
+            add("action-value", path, "is an empty list")
+        for number, name in enumerate(names):
+            if name not in known:
+                add("action-value", path, f"{shown(name)} is not a name it takes{near(name, known)}")
+            elif name in names[:number]:
+                add("changed-twice", path, f'names "{name}" twice')
+            else:
+                group = "" if key == "clear" else key.partition("-")[2] + " "
+                change(group + name, key)
+    names = action.get("add-behaviours")
+    if isinstance(names, list) and sum(str(each).startswith("editable-text") for each in names) > 1:
+        add("two-editable", "action.add-behaviours", "adds both kinds of `editable-text`; a control has at most one")
+    if "redirect-focus" in action and action["redirect-focus"] not in REDIRECTS:
+        add("action-value", "action.redirect-focus", f'{shown(action["redirect-focus"])} is not "parent" or "active-child"')
+
+
+def check_copy(report, value, what, path, backend):
+    if set(value) == {"message"} and what != "level":
+        if not isinstance(value["message"], str) or not value["message"]:
+            report.add("action-value", path, "must name a message in the module's `locale/` folder")
+        return
+    source, of = value.get("from"), value.get("of")
+    sources = ("name", "value") if what == "level" else COPIED
+    if "from" not in value or set(value) - {"from", "of"} or (what == "level" and "of" in value):
+        report.add("action-value", path, 'must be a value, { message = ... }, { from = ... } or { from = ..., of = ... }; a level is a number or { from = ... }')
+    elif source not in sources:
+        report.add("copy-source", path, f"{shown(source)} is not a text it can take{near(source, sources)}")
+    elif "of" in value and of not in ONE_STEP:
+        report.add("copy-source", path, f"{shown(of)} is not a control one step away; there are {', '.join(ONE_STEP)}")
+    elif source == what and "of" not in value:
+        report.add("copy-source", path, "copies itself; it needs another fact, or `of`")
+    elif FACT_BACKEND.get(source) and backend is not None and backend != "uia":
+        report.add("copy-source", path, f'"{source}" is known only with `backend = "uia"`')
+
+
+def copies_relative(action):
+    changes = action.get("set") if isinstance(action, dict) else None
+    return isinstance(changes, dict) and any(isinstance(each, dict) and "of" in each for each in changes.values())
+
+
+# --- Rules and files --------------------------------------------------------------------------------
+
+
+def misplaced(rule, key):
+    """Whether TOML put this line into the match or the action, which has its own message."""
+    match, action = rule.get("match"), rule.get("action")
+
+    def holds(table):
+        return isinstance(table, dict) and (
+            key in table or any(holds(each) for part in ("any-of", "all-of") for each in listed(table.get(part)))
+            or any(holds(table.get(part)) for part in ("not", "current-focus", *RELATIVES))
+        )
+
+    def listed(value):
+        return value if isinstance(value, list) else []
+
+    return holds(match) or (key != "action" and isinstance(action, dict) and key in action)
+
+
+def check_rule(report, rule, any_application):
+    add = report.add
+    for key in rule:
+        if key not in RULE_KEYS:
+            hint = "; it must stand below `[rules.match]`" if key in FACTS or key in RELATIVES or key in ("missing", "blank") else near(key, RULE_KEYS)
+            add("unknown-rule-key", key, f"is not a key of a rule{hint}")
+
+    backend = rule.get("backend", "")
+    if "backend" in rule and backend not in ("uia", "msaa"):
+        add("unknown-backend", "backend", f'{shown(backend)} is not "uia" or "msaa"')
+        backend = None
+    elif "backend" not in rule and misplaced(rule, "backend"):
+        backend = None
+
+    subject, fixed_class = None, False
+    if "action" in rule:
+        subject, fixed_class = check_action(report, rule["action"], backend)
+    elif not misplaced(rule, "action"):
+        add("no-action", "action", "is not written")
+    if subject in WINDOW_ACTIONS and "backend" in rule:
+        add("window-backend", "backend", f"cannot stand in a rule on a window, such as `{subject}`")
+
+    match = rule.get("match")
+    if match is None:
+        add("no-match", "match", "is not written")
+        return
+    kinds = None
+    if subject in EVENT_ACTIONS and isinstance(match, dict):
+        kinds = check_kinds(report, subject, match, backend)
+    if subject == "use-inner-window" and backend is not None and backend != "msaa":
+        add("inner-window", "backend", '`use-inner-window` needs `backend = "msaa"`')
+    if report.installed and subject in BUILT_IN_ACTIONS:
+        add("built-in-only", "action", f"`{subject}` is only for Verbatim's own rules")
+    check = MatchCheck(report, subject, fixed_class, backend, moments(subject, backend, kinds))
+    check.group(match, "match")
+    if subject == "read-class-as" and isinstance(rule["action"], dict) and rule["action"]["read-class-as"]:
+        steps = check.named & {"raw-window-class", "unwrapped-window-class"}
+        if fixed_class and len(steps) != 1:
+            add("class-step", "match", "must name either `raw-window-class` or `unwrapped-window-class`, which says when the class is renamed")
+        elif not fixed_class and "raw-window-class" not in steps:
+            add("class-step", "match", "must name `raw-window-class`, whose part it takes")
+    if copies_relative(rule.get("action")) and not names_directly(match, identifies):
+        add("costly", "action.set", "copies a text from another control, so the match must directly say which controls the rule is about, "
+            f"by one of {', '.join(IDENTIFYING)}")
+    if any_application and not names_directly(match, findable):
+        add("not-findable", "match", "in an any-application file must directly name a class, framework, automation id or activity")
+
+
+def check_kinds(report, action, match, backend):
+    """The kinds of a rule on an event, or None. MatchCheck reports a name it does not know."""
+    if "kind" not in match:
+        report.add("no-kind", "match.kind", 'is not written; "any" covers every kind')
+        return None
+    value = match["kind"]
+    if isinstance(value, dict):
+        value = value.get("any-of")
+    kinds = [each for each in (value if isinstance(value, list) else [value]) if each in EVENT_FACTS["kind"]]
+    allowed = FOCUS_KINDS if action in FOCUS_ACTIONS else ("focus",) if action == "use-inner-window" else None
+    wrong = [each for each in kinds if allowed and each not in allowed]
+    if wrong:
+        report.add("action-kind", "match.kind", f'`{action}` is only for {", ".join(allowed)}, not "{wrong[0]}"')
+        kinds = [each for each in kinds if each in allowed]
+    if backend is not None:
+        for each in kinds:
+            unsent = [one for one in BACKEND_KINDS if one in (backend or one) and each != "any" and each not in BACKEND_KINDS[one]]
+            if unsent:
+                other = "uia" if unsent == ["msaa"] else "msaa"
+                report.add("kind-backend", "match.kind", f'"{each}" is never sent with `backend = "{unsent[0]}"`; only with "{other}"')
+        kinds = [each for each in kinds if each == "any" or all(each in BACKEND_KINDS[one] for one in ([backend] if backend else BACKEND_KINDS))]
+    properties = match.get("property")
+    if isinstance(properties, (str, list)) and all(each in KIND_PROPERTIES for each in kinds):
+        properties = [properties] if isinstance(properties, str) else properties
+        told = [each for kind in kinds for each in KIND_PROPERTIES[kind]]
+        for each in properties:
+            if each in PROPERTIES and each not in told:
+                report.add("property-kind", "match.property", f'"{each}" changes with none of the rule\'s kinds')
+        for kind in kinds:
+            if any(each in told for each in properties) and not set(KIND_PROPERTIES[kind]) & {str(each) for each in properties}:
+                report.add("property-kind", "match.property", f'names no property of "{kind}", so that kind would never match')
+    return kinds
+
+
+def check_file(report, data, needs_applications=True, any_application=False):
+    """One author's file, already parsed."""
+    add = report.add
+    report.rule = ""
+    for key in data:
+        if key not in FILE_KEYS:
+            later = "comes later, with browse mode" if key == "browse-mode" else f"is not a key of a rule file{near(key, FILE_KEYS)}"
+            add("unknown-file-key", key, later)
+    applications = data.get("applications")
+    if applications is None:
+        if needs_applications:
+            add("applications", "applications", "is not written")
+    elif applications == "any":
+        any_application = True
+    elif not isinstance(applications, list) or not applications:
+        add("applications", "applications", 'must be "any" or a list of one or more program names')
+    else:
+        for name in applications:
+            if not isinstance(name, str) or not name:
+                add("applications", "applications", f"{shown(name)} is not a program name")
+            elif name.lower().endswith((".exe", ".bin")):
+                add("applications", "applications", f'"{name}" must be written without its ending')
+            elif name == "any":
+                add("applications", "applications", '"any" must stand alone, not in a list')
+    for key in ("sleep-mode", "typing-echo"):
+        if key in data and not isinstance(data[key], bool):
+            add("declaration", key, "must be true or false")
+    if any_application and data.get("sleep-mode") is True:
+        add("declaration", "sleep-mode", "with every application would leave Verbatim silent everywhere")
+
+    rules = data.get("rules", [])
+    if not isinstance(rules, list) or not all(isinstance(rule, dict) for rule in rules):
+        add("rules-form", "rules", "must be written as `[[rules]]` tables")
+        return
+    seen = set()
+    for number, rule in enumerate(rules, 1):
+        name = rule.get("id")
+        good = isinstance(name, str) and name != ""
+        report.rule = f'"{name}"' if good else f"number {number}"
+        if "id" not in rule:
+            if not misplaced(rule, "id"):
+                add("no-id", "id", "is not written")
+        elif not good:
+            add("no-id", "id", "must be a text that is not empty")
+        elif name in seen:
+            add("same-id", "id", "is used by an earlier rule of this file")
+        seen.add(name if good else None)
+        check_rule(report, rule, any_application)
+    report.rule = ""
+
+
+def check_text(place, text, needs_applications=True, any_application=False, installed=False):
+    """A rule file or a collection. Returns its problems and how many rules it holds."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        return [Problem(place, "", "", "toml", f"is not valid TOML: {error}")], 0
+    if not data:  # Only comments: a part of the sweep that found no rule to write.
+        return [], 0
+    if "file" not in data:
+        report = Report(place, installed=installed)
+        check_file(report, data, needs_applications, any_application)
+        return report.problems, count_rules(data)
+    problems, rules = [], 0
+    if set(data) != {"file"}:
+        problems.append(Problem(place, "", "file", "collection", "a collection holds nothing beside its [[file]] tables"))
+    files = data["file"]
+    if not isinstance(files, list) or not all(isinstance(each, dict) for each in files):
+        problems.append(Problem(place, "", "file", "collection", "must be written as [[file]] tables"))
+        return problems, 0
+    for number, each in enumerate(files, 1):
+        programs = each.get("applications", "")
+        programs = " ".join(map(str, programs)) if isinstance(programs, list) else programs
+        report = Report(f"{place}, file {number} ({programs})", installed=installed)
+        check_file(report, each)
+        problems += report.problems
+        rules += count_rules(each)
+    return problems, rules
+
+
+def count_rules(data):
+    rules = data.get("rules")
+    return len(rules) if isinstance(rules, list) else 0
+
+
+def check_markdown(place, text, installed=False):
+    problems, rules, block, start, section = [], 0, None, 0, ""
+    for number, line in enumerate(text.splitlines(), 1):
+        if block is None:
+            if line.strip() == "```toml":
+                block, start = [], number + 1
+            elif line.startswith("#"):
+                section = ""
+            else:
+                section += line + "\n"
+        elif line.strip() == "```":
+            body = "\n".join(block)
+            if re.search(r"^\s*\[\[(file\.)?rules\]\]|^\s*rules\s*=", body, re.MULTILINE):
+                found, count = check_text(f"{place}, block at line {start}", body, False, "`any`" in section, installed)
+                problems += found
+                rules += count
+            block = None
+        else:
+            block.append(line)
+    if block is not None:
+        problems.append(Problem(f"{place}, block at line {start}", "", "", "markdown", "never ends"))
+    return problems, rules
+
+
+def check_path(path, installed=False):
+    try:
+        with open(path, encoding="utf-8-sig") as file:
+            text = file.read()
+    except (OSError, UnicodeDecodeError) as error:
+        return [Problem(path, "", "", "unreadable", f"cannot be read: {error}")], 0
+    return check_markdown(path, text, installed) if path.lower().endswith(".md") else check_text(path, text, installed=installed)
+
+
+def main(arguments):
+    sys.stdout.reconfigure(encoding="utf-8")
+    if not arguments:
+        print("Give the paths of rule files, collections or .md files.")
+        return 2
+    installed = "--installed" in arguments
+    mistakes = 0
+    for argument in [each for each in arguments if each != "--installed"]:
+        for path in sorted(glob.glob(argument)) or [argument]:
+            problems, rules = check_path(path, installed)
+            for problem in problems:
+                print(problem)
+            wrong = sum(not problem.warning for problem in problems)
+            mistakes += wrong
+            print(f"{path}: {rules} rules, {wrong} mistakes, {len(problems) - wrong} warnings")
+    return 1 if mistakes else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

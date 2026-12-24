@@ -1,0 +1,741 @@
+# Rules for the application modules of NVDA whose names begin with M to Z.
+# Each [[file]] is one module.toml; `file.rules` stands for its `rules`.
+# Paths are under nvda/source/appModules/ unless a folder is named.
+# "Differs" in a comment says where the rule still does something else than NVDA.
+
+[[file]]
+applications = ["mmc"]
+
+# mmc.py 16 to 22, 60 to 62. Heard: the selected cell of the disk view, where only "table" was said.
+# Differs: active-child takes a focused child before a selected one, and NVDA wants the first selected
+# one, so a focused cell that is not selected would win.
+[[file.rules]]
+id = "graphical-table-to-its-selected-cell"
+backend = "msaa"
+[file.rules.match]
+window-class = "AfxWnd42u"
+role = "table"
+child = { states = "selected" }
+[file.rules.action]
+redirect-focus = "active-child"
+
+# mmc.py 25 to 39, 63 to 67. Heard: no "cell", and no position such as "65537 of 12".
+[[file.rules]]
+id = "graphical-cells-are-list-items"
+backend = "msaa"
+[file.rules.match]
+window-class = "AfxWnd42u"
+role = ["cell", "row-header"]
+[file.rules.action]
+set.role = "list-item"
+clear = "position"
+
+# mmc.py 71 to 80. Heard: whole list rows, which UI Automation gives only in part there.
+[[file.rules]]
+id = "list-views-through-msaa"
+[file.rules.match]
+window-class = "SysListView32"
+[file.rules.action]
+read-with = "msaa"
+
+[[file]]
+applications = ["mplayerc", "mpc-hc", "mpc-hc64"]
+
+# mplayerc.py 12 to 14. Heard: the status line, by Report status bar, which looks at corrected roles.
+[[file.rules]]
+id = "status-line-is-a-status-bar"
+[file.rules.match]
+window-class = "#32770"
+control-id = 10021
+[file.rules.action]
+set.role = "status-bar"
+
+[[file]]
+applications = ["notepad"]
+
+# notepad.py 81 to 84. Heard: "edit", not "dialog", in Go to line.
+[[file.rules]]
+id = "goto-line-is-edit"
+backend = "uia"
+[file.rules.match]
+automation-id = "LineNumberBox"
+[file.rules.action]
+set.role = "editable-text"
+
+[[file]]
+applications = ["notepad++"]
+
+# notepadPlusPlus.py 52, 53, 72, 73. Heard: the line, without the editor's useless name.
+[[file.rules]]
+id = "editor-has-no-name"
+[file.rules.match]
+window-class = "Scintilla"
+control-id = 0
+[file.rules.action]
+clear = "name"
+
+# nvda.py 204 to 210. NVDA's own windows, so written here for Verbatim's own program. Heard:
+# nothing for a control that is not there.
+
+[[file]]
+applications = ["verbatim"]
+
+[[file.rules]]
+id = "own-invisible-unknowns"
+action = "silent"
+[file.rules.match]
+kind = "focus"
+role = "unknown"
+states = "invisible"
+
+[[file.rules]]
+id = "own-invisible-unknowns-state"
+action = "refuse"
+[file.rules.match]
+kind = "state-change"
+role = "unknown"
+states = "invisible"
+
+# obu.py 12, 13. OpenBook reads for itself. Heard: only OpenBook. A declaration without rules.
+
+[[file]]
+applications = ["obu"]
+sleep-mode = true
+
+[[file]]
+applications = ["openwith"]
+
+# openwith.py 25, 26, 41, 42. Heard: "dialog" and its text.
+[[file.rules]]
+id = "open-with-is-a-dialog"
+backend = "uia"
+[file.rules.match]
+automation-id = "ImmersiveOpenWithFlyout"
+[file.rules.action]
+set.role = "dialog"
+add-behaviours = "dialog"
+
+# openwith.py 44 to 54. Heard: the Open with window, which is silent or says "pane" without it.
+[[file.rules]]
+id = "open-with-through-uia"
+[file.rules.match]
+raw-window-class = ["Shell_Flyout", "Open With"]
+[file.rules.action]
+read-with = "uia"
+
+[[file]]
+applications = ["outlook"]
+
+# outlook.py 114 to 123. Heard: fields such as the search dialog's date picker, read better.
+[[file.rules]]
+id = "rich-edit-through-uia"
+[file.rules.match]
+raw-window-class = "RICHEDIT60W"
+application-version = { at-least = "16" }
+[file.rules.action]
+read-with = "uia"
+
+# outlook.py 125 to 129. Heard: the day reached in the date picker.
+[[file.rules]]
+id = "date-picker-window-is-heard"
+action = "accept"
+[file.rules.match]
+kind = "focus"
+window-class = "rctrl_renwnd32"
+
+# outlook.py 173 to 181. Outlook 2013 and older. Heard: each suggestion for an address.
+[[file.rules]]
+id = "old-autocomplete-through-msaa"
+[file.rules.match]
+raw-window-class = "NetUIHWND"
+top-level-window-class = "Net UI Tool Window"
+application-version = { below = "16" }
+[file.rules.action]
+read-with = "msaa"
+
+# outlook.py 182, 183. Heard: the calendar as the rules and hooks below expect it.
+[[file.rules]]
+id = "calendar-through-msaa"
+[file.rules.match]
+raw-window-class = ["WeekViewWnd", "DayViewWnd"]
+[file.rules.action]
+read-with = "msaa"
+
+# outlook.py 201, 202. Heard: a menu item without its description.
+[[file.rules]]
+id = "menus-have-no-description"
+[file.rules.match]
+role = ["menu-bar", "menu-item"]
+[file.rules.action]
+clear = "description"
+
+# outlook.py 203 to 209. Heard: a folder or list item whose focused state is missing.
+[[file.rules]]
+id = "lists-are-trusted"
+backend = "msaa"
+action = "trust-focus"
+[file.rules.match]
+kind = "focus"
+role = ["tree", "tree-item", "list", "list-item"]
+
+# outlook.py 210 to 214. Heard: "list item" is known, not "unknown".
+[[file.rules]]
+id = "unknown-grid-is-a-list-item"
+[file.rules.match]
+role = "unknown"
+[[file.rules.match.any-of]]
+window-class = "SUPERGRID"
+control-id = 4704
+[[file.rules.match.any-of]]
+window-class = "rctrl_renwnd32"
+control-id = 109
+[file.rules.action]
+set.role = "list-item"
+
+# outlook.py 240 to 245. Heard: no jumble of field names when an appointment opens.
+[[file.rules]]
+id = "embedded-forms-are-not-dialogs"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "AfxWndW"
+[file.rules.action]
+remove-behaviours = "dialog"
+
+# outlook.py 250, 251, 779 to 781. Heard: the date once, not twice.
+[[file.rules]]
+id = "date-picker-button-value"
+backend = "msaa"
+[file.rules.match]
+control-id = 4352
+role = "button"
+[file.rules.action]
+clear = "value"
+
+# outlook.py 252, 253, 784 to 786. Heard: the day once, not twice.
+[[file.rules]]
+id = "date-picker-cell-value"
+backend = "msaa"
+[file.rules.match]
+window-class = "rctrl_renwnd32"
+role = "cell"
+[file.rules.action]
+clear = "value"
+
+# outlook.py 788 to 791. Heard: every day reached; all have the same ids.
+[[file.rules]]
+id = "date-picker-focus-is-never-a-repeat"
+backend = "msaa"
+action = "allow-repeat"
+[file.rules.match]
+kind = "focus"
+window-class = "rctrl_renwnd32"
+role = "cell"
+
+# outlook.py 259 to 269, 286 to 288. Heard: every message reached; all have the same ids.
+[[file.rules]]
+id = "supergrid-focus-is-never-a-repeat"
+backend = "msaa"
+action = "allow-repeat"
+[file.rules.match]
+kind = "focus"
+application-version = { at-least = "10" }
+is-window-content = true
+[[file.rules.match.any-of]]
+window-class = "SUPERGRID"
+control-id = 4704
+[[file.rules.match.any-of]]
+window-class = "rctrl_renwnd32"
+control-id = 109
+
+# outlook.py 290 to 295. Heard: nothing for a grid that claims the focus while the calendar has it.
+# Trees and lists are left out, since line 209 lets their focus pass after this test is chosen.
+[[file.rules]]
+id = "supergrid-focus-needs-the-keyboard"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+application-version = { at-least = "10" }
+is-window-content = true
+[file.rules.match.not]
+any-of = [
+  { window-focused = true },
+  { role = ["tree", "tree-item", "list", "list-item"] },
+]
+[[file.rules.match.any-of]]
+window-class = "SUPERGRID"
+control-id = 4704
+[[file.rules.match.any-of]]
+window-class = "rctrl_renwnd32"
+control-id = 109
+
+# outlook.py 270 to 273, 450, 451. Heard: every time slot reached.
+[[file.rules]]
+id = "calendar-focus-is-never-a-repeat"
+backend = "msaa"
+action = "allow-repeat"
+[file.rules.match]
+kind = "focus"
+[[file.rules.match.any-of]]
+window-class = "AfxWndW"
+control-id = 109
+[[file.rules.match.any-of]]
+window-class = ["WeekViewWnd", "DayViewWnd"]
+
+# outlook.py 453 to 457. Heard: nothing for the calendar's own changes while you move in it.
+[[file.rules]]
+id = "calendar-changes-are-silent"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = ["name-change", "state-change"]
+[[file.rules.match.any-of]]
+window-class = "AfxWndW"
+control-id = 109
+[[file.rules.match.any-of]]
+window-class = ["WeekViewWnd", "DayViewWnd"]
+
+# outlook.py 220 to 225, 524, 659. Heard: a message row by column with Control+Alt and arrows,
+# and no value after its name.
+[[file.rules]]
+id = "message-rows-move-by-cell"
+backend = "uia"
+[file.rules.match]
+uia-class-name = ["LeafRow", "ThreadItem", "ThreadHeader"]
+[file.rules.action]
+add-behaviours = "row-navigation"
+clear = "value"
+
+# outlook.py 674 to 676. Heard: a conversation's heading as a tree item.
+[[file.rules]]
+id = "message-row-roles-tree"
+backend = "uia"
+[file.rules.match]
+uia-class-name = ["LeafRow", "ThreadItem", "ThreadHeader"]
+role = "tree"
+[file.rules.action]
+set.role = "tree-item"
+
+# outlook.py 677, 678. Heard: a message as a list item.
+[[file.rules]]
+id = "message-row-roles-data"
+backend = "uia"
+[file.rules.match]
+uia-class-name = ["LeafRow", "ThreadItem", "ThreadHeader"]
+role = "data-item"
+[file.rules.action]
+set.role = "list-item"
+
+# outlook.py 661 to 667. Heard: "level 1" for a conversation's heading.
+[[file.rules]]
+id = "conversation-heading-level"
+backend = "uia"
+[file.rules.match]
+uia-class-name = "ThreadHeader"
+[file.rules.action]
+set.level = 1
+
+# outlook.py 668, 669. Heard: "level 2" for a message inside a conversation.
+[[file.rules]]
+id = "conversation-message-level"
+backend = "uia"
+[file.rules.match]
+uia-class-name = "ThreadItem"
+parent = { uia-class-name = ["LeafRow", "ThreadItem", "ThreadHeader"] }
+[file.rules.action]
+set.level = 2
+
+[[file]]
+applications = ["searchui", "searchapp", "searchhost"]
+
+# searchui.py 30 to 43, 76, 77. Heard: nothing for the results page while the search box has the
+# focus. The ancestor is named twice, so that a page without it keeps the ordinary test. It is another
+# program's window, described by Windows, so the walk must go past the page's own process.
+[[file.rules]]
+id = "results-not-really-focused"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = { prefix = "Chrome_" }
+role = "document"
+ancestor = { window-class = "Windows.UI.Core.CoreComponentInputSource" }
+[file.rules.match.not]
+ancestor = { window-class = "Windows.UI.Core.CoreComponentInputSource", states = "focused" }
+
+# searchui.py 39. Heard: the results page when it really has the focus, whatever state it shows.
+[[file.rules]]
+id = "results-really-focused"
+backend = "msaa"
+action = "trust-focus"
+[file.rules.match]
+kind = "focus"
+window-class = { prefix = "Chrome_" }
+role = "document"
+ancestor = { window-class = "Windows.UI.Core.CoreComponentInputSource", states = "focused" }
+
+# searchui.py 89 to 98. Heard: the results at all; asking them by UI Automation can freeze.
+[[file.rules]]
+id = "results-through-msaa"
+[file.rules.match]
+raw-window-class = "Chrome_RenderWidgetHostHWND"
+[file.rules.action]
+read-with = "msaa"
+
+# searchui.py 25 to 29, 79, 80. Heard: the search highlight shown in the empty box, as its description.
+[[file.rules]]
+id = "search-box-says-its-highlight"
+backend = "uia"
+[file.rules.match]
+automation-id = "SearchTextBox"
+last-child = { automation-id = "PlaceholderTextContentPresenter" }
+[file.rules.action]
+set.description = { from = "name", of = "last-child" }
+
+# searchui.py 55 to 66. Heard: how many suggestions there are. Without a first child nothing changes,
+# as in NVDA.
+[[file.rules]]
+id = "suggestion-count-is-named"
+backend = "uia"
+[file.rules.match]
+windows-version = { at-least = 18363 }
+automation-id = "suggestionCountForNarrator"
+[file.rules.action]
+set.name = { from = "name", of = "first-child" }
+
+[[file]]
+applications = ["shellexperiencehost", "shellhost"]
+
+# shellexperiencehost.py 48 to 55. The roadmap lists it (docs/roadmap/windows-builtins.md, line 95), but NVDA
+# needs it only before build 18277 of Windows 10. Heard: "button", and
+# no "not checked".
+[[file.rules]]
+id = "brightness-is-a-button"
+backend = "uia"
+[file.rules.match]
+automation-id = "Microsoft.QuickAction.Brightness"
+[file.rules.action]
+set.role = "button"
+remove-states = "checkable"
+
+# shellexperiencehost.py 78 to 83. Heard: quick settings under the mouse.
+[[file.rules]]
+id = "control-centre-through-uia"
+[file.rules.match]
+raw-window-class = "ControlCenterWindow"
+[file.rules.action]
+read-with = "uia"
+
+[[file]]
+applications = ["systemsettings"]
+
+# systemsettings.py 14 to 30. Heard: no beeps from the output volume meter. The input meter needs
+# a hook.
+[[file.rules]]
+id = "output-volume-meter"
+backend = "uia"
+[file.rules.match]
+uia-class-name = "ProgressBar"
+next = { automation-id = { prefix = "SystemSettings_Audio_Output_VolumeValue_" } }
+[file.rules.action]
+remove-behaviours = "progress-bar"
+
+[[file]]
+applications = ["taskmgr"]
+
+# taskmgr.py 13 to 36. Heard: the parts of a row under the mouse and in object navigation. A row that
+# is content itself changes nothing, as in NVDA. Differs: NVDA's climb also ends at a content
+# container inside the row, so a layout part in one is found here and skipped there.
+[[file.rules]]
+id = "row-contents-are-content"
+backend = "uia"
+[file.rules.match]
+presentation = "layout"
+ancestor = { automation-id = "TmViewRow", not = { presentation = "content" } }
+[file.rules.match.not]
+automation-id = "TmRowIcon"
+[file.rules.action]
+set.presentation = "content"
+
+# taskmgr.py 38 to 47. Heard: whole list rows.
+[[file.rules]]
+id = "list-views-through-msaa"
+[file.rules.match]
+window-class = "SysListView32"
+[file.rules.action]
+read-with = "msaa"
+
+[[file]]
+applications = ["teamtalk4classic", "teamtalk3"]
+
+# teamtalk4classic.py 17 to 23. Heard: no beeps from the voice level meter.
+[[file.rules]]
+id = "level-meter-is-silent"
+[file.rules.match]
+window-class = "msctls_progress32"
+name = "VU"
+[file.rules.action]
+remove-behaviours = "progress-bar"
+
+[[file]]
+applications = ["thunderbird"]
+
+# thunderbird.py 19 to 31. Heard: "menu item" for an entry of a menu that is made of plain web elements.
+[[file.rules]]
+id = "popup-entry-is-a-menu-item"
+backend = "msaa"
+[file.rules.match]
+role = "section"
+blank = "name"
+attributes = { tag = "div", class = { has-word = "popup-menuitem" } }
+[file.rules.action]
+set.role = "menu-item"
+
+# thunderbird.py 32. Heard: that entry's name, from its first child. A rule of its own, so that the role
+# stays if the child cannot be read, as in NVDA.
+[[file.rules]]
+id = "popup-entry-name"
+backend = "msaa"
+[file.rules.match]
+role = "section"
+blank = "name"
+attributes = { tag = "div", class = { has-word = "popup-menuitem" } }
+[file.rules.action]
+set.name = { from = "name", of = "first-child" }
+
+[[file]]
+applications = ["ttermpro"]
+
+# ttermpro.py 14, 15, 24 to 27. Heard: nothing when the terminal's title changes. NVDA knows the
+# terminal by its client role; being the window's content says the same without a read.
+[[file.rules]]
+id = "terminal-title-changes"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "name-change"
+window-class = "VTWin32"
+is-window-content = true
+
+[[file]]
+applications = ["utorrent"]
+
+# utorrent.py 21 to 36, 64 to 75. Heard: nothing, where the list would be said again every second.
+[[file.rules]]
+id = "list-focus-every-second"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = "SysListView32"
+[file.rules.match.not]
+any-of = [
+  { role = "window" },
+  { control-id = 1206, role = "list-item" },
+]
+[[file.rules.match.any-of]]
+is-current-focus = true
+[[file.rules.match.any-of]]
+current-focus = { role = "menu-item", states = "focused" }
+[[file.rules.match.any-of]]
+current-focus = { role = "menu", not = { states = "invisible" } }
+
+[[file]]
+applications = ["voiceaccess"]
+
+# voiceaccess.py 20 to 24. Heard: Voice access's window under the mouse.
+[[file.rules]]
+id = "voice-access-through-uia"
+[file.rules.match]
+raw-window-class = "Voice access"
+[file.rules.action]
+read-with = "uia"
+
+# voiceaccess.py 25 to 50. Heard: dictated text and "microphone on" in every program. Differs: one that
+# Windows marks "most recent" stops earlier speech first, as everywhere in Verbatim.
+[[file.rules]]
+id = "voice-access-is-heard"
+backend = "uia"
+action = "accept"
+[file.rules.match]
+kind = "notification"
+
+[[file]]
+applications = ["webconferenceplugin"]
+
+# webconferenceplugin.py 12 to 19. Heard: no beeps from its progress bars.
+[[file.rules]]
+id = "no-progress-bars"
+[file.rules.match]
+window-class = "msctls_progress32"
+[file.rules.action]
+remove-behaviours = "progress-bar"
+
+[[file]]
+applications = ["winamp"]
+
+# winamp.py 74, 75. Heard: no title each time the track changes.
+[[file.rules]]
+id = "main-window-name-changes"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "name-change"
+window-class = "Winamp v1.x"
+
+# winamp.py 133, 134. Heard: "list item" for a track.
+[[file.rules]]
+id = "playlist-is-a-list-item"
+[file.rules.match]
+window-class = "Winamp PE"
+[file.rules.action]
+set.role = "list-item"
+
+[[file]]
+applications = [
+  "windowsinternal.composableshell.experiences.textinput.inputapp",
+  "textinputhost",
+]
+
+# windowsinternal_composableshell_experiences_textinput_inputapp.py 321 to 343. Heard: no stream
+# of touch keyboard keys. The candidates of an input method are left alone.
+[[file.rules]]
+id = "touch-keyboard-name-floods"
+backend = "uia"
+action = "refuse"
+[file.rules.match]
+kind = "name-change"
+[[file.rules.match.any-of]]
+uia-class-name = ["CRootKey", "GridViewItem"]
+[[file.rules.match.any-of]]
+automation-id = ["TEMPLATE_PART_ClipboardItemsList", "TEMPLATE_PART_Search_TextBlock"]
+[[file.rules.match.not.any-of]]
+role = "list-item"
+parent = { automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"] }
+[[file.rules.match.not.any-of]]
+role = "list-item"
+parent = { automation-id = ["ExpandedCandidateList", "TEMPLATE_PART_AdaptiveSuggestionList"], parent = { automation-id = "IME_Candidate_Window" } }
+[[file.rules.match.not.any-of]]
+role = ["pane", "list", "menu"]
+automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"]
+
+# The same file, 344 to 352. Heard: no number of a clipboard entry as it changes. NVDA drops two more
+# kinds of name change here: of a control whose parent is the clipboard's list, and of one without a
+# parent. Nothing about the control itself says which those are, so a rule would ask for the parent of
+# every control. The hook that speaks this program's other name changes asks for it instead.
+[[file.rules]]
+id = "clipboard-name-changes"
+backend = "uia"
+action = "refuse"
+[file.rules.match]
+kind = "name-change"
+windows-version = { at-least = 17135 }
+automation-id = "TEMPLATE_PART_ClipboardItemIndex"
+
+# The same file, 372 to 389. Heard: voice typing's messages. Suggested actions need a hook.
+# Differs: accept also lets in a notification from an element without a window, which NVDA drops.
+[[file.rules]]
+id = "keyboard-notifications"
+backend = "uia"
+action = "accept"
+[file.rules.match]
+kind = "notification"
+
+# The same file, 431 to 437. Heard: the emoji reached; NVDA's text keys do not take the arrows.
+[[file.rules]]
+id = "emoji-search-box-has-no-text-keys"
+backend = "uia"
+[file.rules.match]
+automation-id = "Windows.Shell.InputApp.FloatingSuggestionUI.DelegationTextBox"
+[file.rules.match.not]
+role = "list-item"
+[file.rules.action]
+remove-behaviours = "editable-text"
+
+# The same file, 439 to 448. Heard: no clipboard entry said as the history closes. Differs: NVDA drops
+# the event before it is queued, and this rule at its turn, since it names the parent. Nothing is heard
+# either way, as long as the hook that leaves the stuck panel (394 to 402) asks only whether a focus is
+# waiting, never whether any event is.
+[[file.rules]]
+id = "clipboard-live-region"
+backend = "uia"
+action = "refuse"
+[file.rules.match]
+kind = "live-region-change"
+role = "data-item"
+parent = { role = ["row", "list"] }
+
+# The same file, 80 to 87, with 404 to 419. Heard: "Candidate" for the list that holds an input method's
+# candidates, without its description. The items themselves wait for input composition. Differs: NVDA
+# names the list only when it is reached from a candidate, not when you move to it directly.
+[[file.rules]]
+id = "candidate-list-name"
+backend = "uia"
+[[file.rules.match.any-of]]
+automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"]
+child = { role = "list-item" }
+[[file.rules.match.any-of]]
+automation-id = ["ExpandedCandidateList", "TEMPLATE_PART_AdaptiveSuggestionList"]
+parent = { automation-id = "IME_Candidate_Window" }
+child = { role = "list-item" }
+[file.rules.action]
+set.name = { message = "candidate-list" } # "Candidate"
+clear = "description"
+
+[[file]]
+applications = ["zoom"]
+
+# zoom.py 11 to 16. Heard: chat messages while the meeting is in front.
+[[file.rules]]
+id = "chat-alerts-are-spoken"
+action = "accept"
+[file.rules.match]
+kind = "alert"
+window-class = "zoom_acc_notify_wnd"
+
+[[file]]
+applications = ["powerpnt"]
+
+# powerpnt.py 1613 to 1618. Heard: slides and shapes as Office's object model gives them. This rule must
+# arrive with the object-model bridge: before it, the rule takes away the part UI Automation gives and
+# puts nothing in its place.
+[[file.rules]]
+id = "slides-through-msaa"
+[file.rules.match]
+raw-window-class = ["paneClassDC", "mdiClass", "screenClass"]
+[file.rules.action]
+read-with = "msaa"
+
+# LibreOffice's process is soffice.bin; the ending is left out as .exe is.
+
+[[file]]
+applications = ["soffice"]
+
+# soffice.py 281 to 285, 590 to 595. Heard: no "multi line" and "editable" in each cell.
+[[file.rules]]
+id = "cell-states"
+backend = "msaa"
+[file.rules.match]
+window-class = ["SALTMPSUBFRAME", "SALSUBFRAME", "SALFRAME"]
+role = "cell"
+[file.rules.action]
+remove-states = ["multiline", "editable"]
+
+# soffice.py 405 to 409, 607, 608. Heard: a paragraph's text, without its value and description.
+[[file.rules]]
+id = "paragraph-says-only-its-text"
+backend = "msaa"
+[file.rules.match]
+window-class = ["SALTMPSUBFRAME", "SALSUBFRAME", "SALFRAME"]
+role = ["block-quote", "paragraph"]
+[file.rules.action]
+clear = ["value", "description"]
+
+# soffice.py 610 to 619. Heard: a document without its description.
+[[file.rules]]
+id = "document-has-no-description"
+[file.rules.match]
+window-class = ["SALTMPSUBFRAME", "SALFRAME"]
+role = ["document", "text-frame"]
+[file.rules.action]
+clear = "description"

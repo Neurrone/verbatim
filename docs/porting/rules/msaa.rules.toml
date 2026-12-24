@@ -1,0 +1,1079 @@
+# NVDA's corrections for MSAA controls, NVDAObjects/IAccessible. File names below are in that folder.
+# "Hear" says what the user hears with the rule and what without it.
+# The application or class in each comment is NVDA's own condition.
+
+[[file]]
+# windows-shell: the taskbar and the old Alt+Tab window. NVDA names only window classes, so these are for every program.
+applications = "any"
+
+# __init__.py 2729 to 2730; map entry Shell_TrayWnd. Hear: "taskbar" in your language when the bar itself gets the focus.
+# Its silence when a newer focus waits is code.
+[[file.rules]]
+id = "taskbar-name"
+backend = "msaa"
+[file.rules.match]
+window-class = "Shell_TrayWnd"
+role = "pane"
+[file.rules.action]
+set.name = { message = "taskbar" }
+
+# __init__.py 2417 to 2428. Hear: a "button" named by the time.
+[[file.rules]]
+id = "clock-with-no-value"
+backend = "msaa"
+[file.rules.match]
+window-class = "TrayClockWClass"
+role = ["button", "clock"]
+missing = "value"
+[file.rules.action]
+set.role = "button"
+
+# __init__.py 2417 to 2434. Hear: "clock" and the time, without the name that repeats them.
+[[file.rules]]
+id = "clock-with-a-value"
+backend = "msaa"
+[file.rules.match]
+window-class = "TrayClockWClass"
+role = ["button", "clock"]
+not = { missing = "value" }
+[file.rules.action]
+set.role = "clock"
+clear = "name"
+
+# __init__.py 2482 to 2487. Hear: not the task list itself, only the icon in it. NVDA leaves it out of braille too.
+[[file.rules]]
+id = "task-list-focus"
+backend = "msaa"
+action = "silent"
+[file.rules.match]
+kind = "focus"
+window-class = ["#32771", "TaskSwitcherWnd"]
+role = "list"
+not = { missing = "child" }
+
+# __init__.py 2480. Hear: the icon alone, not "list" before it.
+[[file.rules]]
+id = "task-list-is-not-a-container"
+backend = "msaa"
+[file.rules.match]
+window-class = ["#32771", "TaskSwitcherWnd"]
+role = "list"
+[file.rules.action]
+set.announced-as-container = false
+
+# __init__.py 2493 to 2494. Hear: "icon" and not "list item".
+[[file.rules]]
+id = "task-list-icon"
+backend = "msaa"
+[file.rules.match]
+window-class = ["#32771", "TaskSwitcherWnd"]
+role = "list-item"
+[file.rules.action]
+set.role = "icon"
+
+# __init__.py 2496 to 2499. Hear: nothing for an icon that is not shown. Braille still shows it, as in NVDA.
+[[file.rules]]
+id = "invisible-task-list-icon"
+backend = "msaa"
+action = "silent-in-speech"
+[file.rules.match]
+kind = "focus"
+window-class = ["#32771", "TaskSwitcherWnd"]
+role = "list-item"
+states = "invisible"
+
+[[file]]
+# windows-controls: Windows' common controls and their relatives, in every program
+applications = "any"
+
+# __init__.py 2834 to 2835. Hear: the item's name once; without it, twice.
+[[file.rules]]
+id = "directui-item-repeats-its-name"
+backend = "msaa"
+[file.rules.match]
+window-class = "DirectUIHWND"
+role = "list-item"
+[file.rules.action]
+clear = "value"
+
+# __init__.py 2461 to 2464. A link control whose link is not a child is called "link" in object navigation and in braille.
+# On focus nothing is spoken, by the next rule, as in NVDA.
+[[file.rules]]
+id = "syslink-without-links-is-a-link"
+backend = "msaa"
+[file.rules.match]
+window-class = "SysLink"
+role = "pane"
+missing = "child"
+[file.rules.action]
+set.role = "link"
+
+# __init__.py 2458 to 2459. Hear: only the link inside, not the container first. Braille still shows the container, as in NVDA.
+[[file.rules]]
+id = "syslink-container-focus"
+backend = "msaa"
+action = "silent-in-speech"
+[file.rules.match]
+kind = "focus"
+window-class = "SysLink"
+role = "pane"
+
+# __init__.py 2447 to 2448; map entry SysListView32 with a grouping role. Hear: "list" and not "grouping".
+[[file.rules]]
+id = "grouped-list-view-is-a-list"
+backend = "msaa"
+[file.rules.match]
+window-class = "SysListView32"
+role = "group"
+[file.rules.action]
+set.role = "list"
+
+# sysListView32.py 452. Hear: not the columns a second time.
+[[file.rules]]
+id = "list-view-items-have-no-description"
+backend = "msaa"
+[file.rules.match]
+window-class = "SysListView32"
+role = ["list-item", "check-box"]
+[file.rules.action]
+clear = "description"
+
+# sysListView32.py 452 to 461; map entry SysListView32 with a menu item role. Hear: the other columns as the value, and
+# no value when there is no description.
+# Still missing: the drawn text of an owner-drawn list without a description, which waits for the display model.
+[[file.rules]]
+id = "list-view-menu-item"
+backend = "msaa"
+[file.rules.match]
+window-class = "SysListView32"
+role = "menu-item"
+[file.rules.action]
+set.value = { from = "description" }
+clear = "description"
+
+# sysListView32.py 468 to 470. Hear: no difference; braille stays on the focused item when another changes.
+[[file.rules]]
+id = "list-view-unfocused-state-change"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "state-change"
+window-class = "SysListView32"
+role = ["list-item", "menu-item", "check-box"]
+not = { states = "focused" }
+
+# sysTreeView32.py 47 to 85; map entry SysTreeView32 with a menu item role. Hear: "tree item" and its level.
+[[file.rules]]
+id = "tree-menu-item-is-a-tree-item"
+backend = "msaa"
+[file.rules.match]
+window-class = "SysTreeView32"
+role = "menu-item"
+[file.rules.action]
+set.role = "tree-item"
+add-behaviours = "tree-view-item"
+clear = "value"
+
+# SysMonthCal32.py 12 to 45. Hear: "calendar" and the date as its value, and the new date after an arrow key, for which the
+# control sends no event. NVDA also says it after Home, End, Page Up and Page Down, the first two also with Control;
+# the behaviour covers those keys.
+[[file.rules]]
+id = "calendar-date-is-its-value"
+backend = "msaa"
+[file.rules.match]
+window-class = "SysMonthCal32"
+role = "pane"
+[file.rules.action]
+set.role = "calendar"
+set.value = { from = "name" }
+clear = "name"
+add-behaviours = "value-after-keys"
+
+# Map entry MsiDialogCloseClass, Windows' installer. Hear: the dialog's text when it opens.
+[[file.rules]]
+id = "msi-dialog"
+backend = "msaa"
+[file.rules.match]
+window-class = "MsiDialogCloseClass"
+role = "pane"
+[file.rules.action]
+add-behaviours = "dialog"
+
+# hh.py 27 to 54. Hear: the selected keyword and not only "list". The keyword says it is selected, not focused.
+# The list names the selected keyword itself, and `active-child` asks it before looking at the children. The children
+# must be listed by number, because asking this list for a neighbour moves the focus.
+[[file.rules]]
+id = "help-keyword-list-focus"
+backend = "msaa"
+[file.rules.match]
+window-class = "hh_kwd_vlist"
+role = "list"
+[file.rules.action]
+redirect-focus = "active-child"
+
+# __init__.py 2803 to 2806. Hear: "list"; object navigation finds it.
+[[file.rules]]
+id = "cygwin-setup-list"
+backend = "msaa"
+[file.rules.match]
+window-class = "listview"
+role = "pane"
+[file.rules.action]
+set.role = "list"
+set.presentation = "content"
+clear = "name"
+
+# MSHTML.py 1214. Hear: the plugin's own focus is not overridden by its window's.
+[[file.rules]]
+id = "mshtml-plugin-window-focus"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = "Internet Explorer_Server"
+role = "window"
+object-id = { at-least = 1 }
+
+# MSHTML.py 1226 to 1232 and 1270 to 1271. Hear: not the page's address and "MSAAHTML Registered Handler".
+[[file.rules]]
+id = "mshtml-root-has-no-name"
+backend = "msaa"
+[file.rules.match]
+window-class = "Internet Explorer_Server"
+role = "pane"
+is-window-content = true
+[file.rules.action]
+clear = ["name", "description"]
+
+[[file]]
+# delphi: Delphi's controls, in every program that uses them
+applications = "any"
+
+# delphi.py 7 to 11. Hear: "text", without the window's name.
+[[file.rules]]
+id = "delphi-rich-view"
+backend = "msaa"
+[file.rules.match]
+raw-window-class = "TRichView"
+role = "pane"
+[file.rules.action]
+clear = "name"
+set.role = "static-text"
+
+# delphi.py 15 to 19. Hear: "edit", without the window's name.
+[[file.rules]]
+id = "delphi-rich-view-edit"
+backend = "msaa"
+[file.rules.match]
+raw-window-class = "TRichViewEdit"
+role = "pane"
+[file.rules.action]
+clear = "name"
+set.role = "editable-text"
+
+# delphi.py 36 to 37. Hear: no window text as the name.
+[[file.rules]]
+id = "delphi-rich-edit"
+backend = "msaa"
+[file.rules.match]
+raw-window-class = "TRxRichEdit"
+role = "pane"
+[file.rules.action]
+clear = "name"
+
+# delphi.py 23 to 24. Hear: "grouping" and its name as you enter it.
+[[file.rules]]
+id = "delphi-group-box"
+backend = "msaa"
+[file.rules.match]
+raw-window-class = "TGroupBox"
+role = "pane"
+[file.rules.action]
+set.role = "group"
+
+# delphi.py 28. Hear: "dialog" and its text.
+[[file.rules]]
+id = "delphi-dialogs"
+backend = "msaa"
+[file.rules.match]
+raw-window-class = ["TWizardForm", "TFormOptions", "TMessageForm"]
+role = "pane"
+[file.rules.action]
+set.role = "dialog"
+add-behaviours = "dialog"
+
+# delphi.py 28; map entry TFormOptions with a window role, the window's frame. Hear: "dialog" for the frame in object navigation
+# only. An event for the window is taken as one for its content, and Core knows a frame by its raw role, so the dialog is not
+# announced twice.
+[[file.rules]]
+id = "delphi-options-window"
+backend = "msaa"
+[file.rules.match]
+raw-window-class = "TFormOptions"
+role = "window"
+[file.rules.action]
+set.role = "dialog"
+add-behaviours = "dialog"
+
+# delphi.py 32. Hear: "property page" and its text.
+[[file.rules]]
+id = "delphi-tab-sheet"
+backend = "msaa"
+[file.rules.match]
+raw-window-class = "TTabSheet"
+role = "pane"
+[file.rules.action]
+set.role = "property-page"
+add-behaviours = "dialog"
+
+# __init__.py 2447 to 2448; map entry TTntDrawGrid.UnicodeClass. Hear: "list" and not a pane.
+[[file.rules]]
+id = "tnt-draw-grid-is-a-list"
+backend = "msaa"
+[file.rules.match]
+raw-window-class = "TTntDrawGrid.UnicodeClass"
+role = "pane"
+[file.rules.action]
+set.role = "list"
+
+# sysListView32.py 452 and sysListView32.py 827; map entry TPTShellList. Hear: the item's name alone.
+# Not whole: NVDA also takes the position from the list view's own count.
+[[file.rules]]
+id = "pt-shell-list"
+backend = "msaa"
+[file.rules.match]
+raw-window-class = "TPTShellList"
+role = "list-item"
+[file.rules.action]
+clear = ["value", "description"]
+
+# sysListView32.py 468 to 470; map entry TPTShellList. Hear: as list-view-unfocused-state-change.
+[[file.rules]]
+id = "pt-shell-list-unfocused-state-change"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "state-change"
+raw-window-class = "TPTShellList"
+role = "list-item"
+not = { states = "focused" }
+
+[[file]]
+# qt: Qt's own accessibility, versions 4 and 5
+applications = "any"
+
+# qt.py 72 to 73; the map gives Qt 5 only lists and trees. Hear: the item and not only the list.
+[[file.rules]]
+id = "qt-container-focus"
+backend = "msaa"
+[[file.rules.match.any-of]]
+window-class = "QWidget"
+role = ["list", "tree", "menu-bar", "row"]
+[[file.rules.match.any-of]]
+window-class = "Qt5QWindowIcon"
+role = ["list", "tree"]
+[file.rules.action]
+redirect-focus = "active-child"
+
+# qt.py 64 to 70. Hear: the item; without it, silence, because Qt 5's container never says it is focused.
+[[file.rules]]
+id = "qt-container-is-trusted"
+backend = "msaa"
+action = "trust-focus"
+[file.rules.match]
+kind = "focus"
+child = { states = { any-of = ["focused", "selected"] } }
+[[file.rules.match.any-of]]
+window-class = "QWidget"
+role = ["list", "tree", "menu-bar", "row"]
+[[file.rules.match.any-of]]
+window-class = "Qt5QWindowIcon"
+role = ["list", "tree"]
+
+# qt.py 129 to 136. Hear: not the program's path.
+[[file.rules]]
+id = "qt-application-path"
+backend = "msaa"
+[file.rules.match]
+window-class = ["QWidget", "Qt5QWindowIcon"]
+role = "application"
+[file.rules.action]
+clear = "description"
+remove-states = "focused"
+
+# qt.py 64 to 70 and 131 to 136. Hear: no controls that are not really focused.
+# QPopup is here because its items have the application as an ancestor. Another Qt window class would need its own line.
+# A focus passes only if it, or an ancestor other than the application, is focused, or it is a container with an active child.
+[[file.rules]]
+id = "qt-application-focus-proves-nothing"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = ["QWidget", "Qt5QWindowIcon", "QPopup"]
+[[file.rules.match.not.any-of]]
+states = "focused"
+not = { role = "application" }
+[[file.rules.match.not.any-of]]
+ancestor = { states = "focused", not = { role = "application" } }
+[[file.rules.match.not.any-of]]
+window-class = "QWidget"
+role = ["list", "tree", "menu-bar", "row"]
+child = { states = { any-of = ["focused", "selected"] } }
+[[file.rules.match.not.any-of]]
+window-class = "Qt5QWindowIcon"
+role = ["list", "tree"]
+child = { states = { any-of = ["focused", "selected"] } }
+
+# qt.py 77 to 78. Hear: the cell alone.
+[[file.rules]]
+id = "qt-table-row"
+backend = "msaa"
+[file.rules.match]
+window-class = "QWidget"
+role = "row"
+[file.rules.action]
+clear = ["value", "description"]
+
+# qt.py 85. Hear: the cell's name once.
+[[file.rules]]
+id = "qt-cell-has-no-value"
+backend = "msaa"
+[file.rules.match]
+window-class = "QWidget"
+role = "cell"
+[file.rules.action]
+clear = "value"
+
+# qt.py 109 to 112, __init__.py 1145 to 1172 and 1805 to 1809. Hear: the level and position, not "L2, 3 of 10" as text and
+# not the level number as a value.
+[[file.rules]]
+id = "qt-tree-item"
+backend = "msaa"
+[file.rules.match]
+window-class = "QWidget"
+role = "tree-item"
+[file.rules.action]
+clear = "value"
+add-behaviours = "position-in-description"
+
+# qt.py 118. Hear: the menu item and not the menu after it.
+[[file.rules]]
+id = "qt-popup-focus"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = "QPopup"
+role = "menu"
+
+# qt.py 124. Hear: no "IP address".
+[[file.rules]]
+id = "qt-layered-pane"
+backend = "msaa"
+[file.rules.match]
+window-class = "QWidget"
+role = "ip-address"
+[file.rules.action]
+set.role = "layered-pane"
+
+[[file]]
+# office-controls: Office's own toolkits, in every program that uses them
+applications = "any"
+
+# msOffice.py 20 to 25. Hear: nothing from a pane that is not focused, such as file recovery.
+# It is judged after office-dialog-field (in handlers.rules.toml), which puts the real field in the place of an item that says
+# it is focused; this then sees the field and does not match. It is left with items that do not say so.
+# NVDA asks for the focus of the thread in front, this of the window's own thread.
+[[file.rules]]
+id = "sdm-focus-elsewhere"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = { prefix = "bosa_sdm" }
+object-id = [-4, 21]
+window-focused = false
+
+# msOffice.py 33 to 36. Hear: no "3 of 40" on a button or an edit field.
+[[file.rules]]
+id = "sdm-position-only-in-lists"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = "bosa_sdm" }
+not = { role = "list-item" }
+[file.rules.action]
+clear = "position"
+
+# msOffice.py 179 to 201, __init__.py 669 to 677. Hear: each symbol as you move in Office's symbol table, which sends no event.
+# The symbol is the name of a text further on, and code must make it the value; without that the old value is said.
+# Home and End too, as for the calendar.
+[[file.rules]]
+id = "symbol-table-keys"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = "bosa_sdm" }
+role = "graphic"
+states = "focused"
+[file.rules.action]
+add-behaviours = "value-after-keys"
+
+# msOffice.py 88 to 89. Hear: "text".
+[[file.rules]]
+id = "office-language-bar"
+backend = "msaa"
+[file.rules.match]
+window-class = "MSOUNISTAT"
+role = "pane"
+[file.rules.action]
+set.role = "static-text"
+
+# msOffice.py 100 to 105 and msOffice.py 137 to 141. Hear: not "MSO Generic Control Container".
+[[file.rules]]
+id = "command-bar-container-name"
+backend = "msaa"
+[file.rules.match]
+window-class = "MsoCommandBar"
+role = "tool-bar"
+name = { prefix = "MSO Generic Control Container" }
+[file.rules.action]
+clear = "name"
+
+# msOffice.py 107 and msOffice.py 135. Hear: the toolbar's name alone.
+[[file.rules]]
+id = "command-bar-has-no-description"
+backend = "msaa"
+[file.rules.match]
+window-class = "MsoCommandBar"
+role = "tool-bar"
+[file.rules.action]
+clear = "description"
+
+# msOffice.py 93 to 98. Hear: a button alone, not the toolbar around it that holds nothing else.
+# NVDA counts the children; here the first child has none after it.
+[[file.rules]]
+id = "command-bar-with-one-child"
+backend = "msaa"
+[file.rules.match]
+window-class = "MsoCommandBar"
+role = "tool-bar"
+first-child = { missing = "next" }
+[file.rules.action]
+set.announced-as-container = false
+
+# msOffice.py 205 to 215. Hear: "tab" on the ribbon.
+[[file.rules]]
+id = "ribbon-tab-role"
+backend = "msaa"
+[file.rules.match]
+window-class = "NetUIHWND"
+role = "property-page"
+value = "Ribbon Tab"
+[file.rules.action]
+set.role = "tab"
+
+# msOffice.py 205 to 215. Hear: "status bar".
+[[file.rules]]
+id = "office-status-bar-role"
+backend = "msaa"
+[file.rules.match]
+window-class = "NetUIHWND"
+role = "property-page"
+value = "Status Bar"
+[file.rules.action]
+set.role = "status-bar"
+
+# msOffice.py 220 to 224. Hear: the ribbon's tab and button, not a "property page" around the whole ribbon.
+[[file.rules]]
+id = "ribbon-is-not-a-container"
+backend = "msaa"
+[file.rules.match]
+window-class = "NetUIHWND"
+role = "property-page"
+value = "Ribbon"
+[file.rules.action]
+set.announced-as-container = false
+
+# msOffice.py 217 to 218; its map entry also makes it a dialog, whose value NVDA drops. Hear: not every text on the page.
+[[file.rules]]
+id = "netui-page-has-no-description"
+backend = "msaa"
+[file.rules.match]
+window-class = "NetUIHWND"
+role = "property-page"
+[file.rules.action]
+clear = ["description", "value"]
+remove-behaviours = "dialog"
+
+# msOffice.py 228 to 232. Hear: "grouping" for a section of the ribbon.
+[[file.rules]]
+id = "ribbon-section"
+backend = "msaa"
+[file.rules.match]
+window-class = "NetUIHWND"
+role = "tool-bar"
+value = "Group"
+[file.rules.action]
+set.role = "group"
+
+# __init__.py 2373. Hear: "dialog" and its text.
+[[file.rules]]
+id = "nui-dialog"
+backend = "msaa"
+[file.rules.match]
+window-class = "NUIDialog"
+role = "pane"
+[file.rules.action]
+set.role = "dialog"
+add-behaviours = "dialog"
+
+# winword.py 65 to 71, __init__.py 625 to 632. Hear: "edit, multi line".
+[[file.rules]]
+id = "word-document-is-editable"
+backend = "msaa"
+[file.rules.match]
+window-class = "_WwG"
+is-window-content = true
+[file.rules.action]
+set.role = "editable-text"
+add-states = "multiline"
+
+# winword.py 552. Hear: no description after the misspelt text.
+[[file.rules]]
+id = "spelling-error-has-no-description"
+backend = "msaa"
+[file.rules.match]
+window-class = ["_WwN", "_WwO"]
+control-id = 18
+is-window-content = true
+[file.rules.action]
+clear = "description"
+
+# winword.py 547 to 550. Hear: the field's name, which is in its description there.
+[[file.rules]]
+id = "spelling-error-old-name"
+backend = "msaa"
+[file.rules.match]
+window-class = ["_WwN", "_WwO"]
+control-id = 18
+is-window-content = true
+application-version = { below = "13" }
+[file.rules.action]
+set.name = { from = "description" }
+
+# winword.py 561 to 564. Hear: each new error, though the focus never leaves the field.
+[[file.rules]]
+id = "spelling-error-repeats"
+backend = "msaa"
+action = "allow-repeat"
+[file.rules.match]
+kind = "focus"
+window-class = ["_WwN", "_WwO"]
+control-id = 18
+is-window-content = true
+
+[[file]]
+# office-spelling: with code in the same module. Alone, this rule would leave the misspelt word unspoken.
+applications = ["winword", "outlook"]
+
+# winword.py 554 to 559. Hear: the field's name and role, the misspelt word, then its letters, all from the module's on-event
+# hook. NVDA gives this to the field in any program; elsewhere it is spoken as an ordinary field until any-application code.
+# Braille shows the field as usual, as in NVDA.
+[[file.rules]]
+id = "spelling-error-focus"
+backend = "msaa"
+action = "silent-in-speech"
+[file.rules.match]
+kind = "focus"
+window-class = ["_WwN", "_WwO"]
+control-id = 18
+is-window-content = true
+
+[[file]]
+# input-candidates: Microsoft's input method windows
+applications = "any"
+
+# mscandui.py 38. Hear: "list item" for a candidate that says it is a button.
+[[file.rules]]
+id = "candidate-button-is-a-list-item"
+backend = "msaa"
+[file.rules.match]
+window-class = "Microsoft.IME.CandidateWindow.View"
+role = "button"
+[file.rules.action]
+set.role = "list-item"
+
+# mscandui.py 73 to 76. Hear: no difference by itself; the state only.
+[[file.rules]]
+id = "candidate-is-selectable"
+backend = "msaa"
+[file.rules.match]
+window-class = ["mscandui21.candidate", "mscandui40.candidate", "MSCandUIWindow_Candidate"]
+role = "list-item"
+[file.rules.action]
+add-states = "selectable"
+
+# mscandui.py 49 to 54. Hear: "candidate" for the list as you enter it. The menu button holds the candidates in some windows of
+# version 21 (184 to 187). NVDA names it only when it is reached from a candidate, this however it is reached.
+[[file.rules]]
+id = "candidate-list-name"
+backend = "msaa"
+[file.rules.match]
+window-class = ["mscandui21.candidate", "mscandui40.candidate"]
+role = ["list", "menu-button"]
+[file.rules.action]
+set.name = { message = "candidate" }
+clear = "description"
+
+# mscandui.py 222 to 230. Hear: "candidate, list" and not "unavailable".
+[[file.rules]]
+id = "old-candidate-window-is-a-list"
+backend = "msaa"
+[file.rules.match]
+window-class = "MSCandUIWindow_Candidate"
+role = "pane"
+[file.rules.action]
+set.name = { message = "candidate" }
+set.role = "list"
+remove-states = "disabled"
+
+[[file]]
+# acrobat: Adobe Acrobat, Adobe Reader and Foxit, by window class
+applications = "any"
+
+# adobeAcrobat.py 238 and adobeAcrobat.py 329 to 354. Hear: the document, or the message shown instead of it.
+[[file.rules]]
+id = "acrobat-document-is-trusted"
+backend = "msaa"
+action = "trust-focus"
+[file.rules.match]
+kind = "focus"
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+[[file.rules.match.any-of]]
+role = "document"
+[[file.rules.match.any-of]]
+role = "page"
+states = "read-only"
+[[file.rules.match.any-of]]
+is-window-content = true
+
+# adobeAcrobat.py 259 to 269. Hear: the form field, not the document before it.
+[[file.rules]]
+id = "acrobat-document-before-its-field"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+focus-inside = true
+in-current-focus-window = true
+[[file.rules.match.any-of]]
+role = "document"
+[[file.rules.match.any-of]]
+role = "page"
+states = "read-only"
+
+# adobeAcrobat.py 99 to 109. Hear: "text frame" at most, not "pane", inside a document.
+[[file.rules]]
+id = "acrobat-pane-is-text-frame"
+backend = "msaa"
+[file.rules.match]
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+role = "pane"
+[file.rules.action]
+set.role = "text-frame"
+
+# adobeAcrobat.py 295 and 329 to 352. Hear: typed and deleted characters, once its text can be read.
+# The message shown instead of a document is not a field.
+[[file.rules]]
+id = "acrobat-field-is-editable"
+backend = "msaa"
+[file.rules.match]
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+role = "editable-text"
+states = "focusable"
+[[file.rules.match.not.any-of]]
+states = { all-of = ["read-only", "linked"] }
+[[file.rules.match.not.any-of]]
+is-window-content = true
+[file.rules.action]
+add-behaviours = "editable-text"
+
+# adobeAcrobat.py 298 to 299. Hear: not the whole field after each key.
+[[file.rules]]
+id = "acrobat-field-value-change"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "value-change"
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+role = "editable-text"
+states = "focusable"
+[[file.rules.match.not.any-of]]
+states = { all-of = ["read-only", "linked"] }
+[[file.rules.match.not.any-of]]
+is-window-content = true
+
+# adobeAcrobat.py 323 to 326. Hear: link text as text, not a read-only edit field you could enter.
+[[file.rules]]
+id = "acrobat-link-text-states"
+backend = "msaa"
+[file.rules.match]
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+role = "editable-text"
+states = { all-of = ["read-only", "focusable", "linked"] }
+not = { is-window-content = true }
+[file.rules.action]
+remove-states = ["focusable", "focused"]
+
+# adobeAcrobat.py 323 to 326. Hear: no focus on link text unless something around it is focused; NVDA's test sees the removed state.
+[[file.rules]]
+id = "acrobat-link-text-focus"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = ["AVL_AVView", "FoxitDocWnd"]
+role = "editable-text"
+states = { all-of = ["read-only", "focusable", "linked"] }
+[[file.rules.match.not.any-of]]
+ancestor = { states = "focused" }
+[[file.rules.match.not.any-of]]
+is-window-content = true
+
+[[file]]
+# browsers: Firefox's and Chromium's controls. These reach the focus and the controls Core reads one at a time. In a page's text
+# browse mode's own reading does the corrections, by NVDA's buffer, whose tests differ (proposal, decision 2d).
+applications = "any"
+
+# mozilla.py 199 to 205. Hear: what is in the embedded window, not the element around it.
+[[file.rules]]
+id = "gecko-embedded-object-focus"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = { prefix = "Mozilla" }
+role = "embedded-object"
+window-focused = false
+
+# mozilla.py 127 to 137. Hear: no "table" for one that Firefox says is only for layout.
+# What is in such a table is layout in NVDA too; that needs the nearest table, so it is Core's, with tables.
+[[file.rules]]
+id = "gecko-layout-table"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = "Mozilla" }
+role = "table"
+attributes = { layout-guess = "true" }
+[file.rules.action]
+set.presentation = "layout"
+
+# mozilla.py 241 to 291. Hear: cell after cell with Control+Alt+Right arrow.
+[[file.rules]]
+id = "gecko-rows"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = "Mozilla" }
+role = "row"
+[file.rules.action]
+add-behaviours = "row-navigation"
+
+# chromium.py 135 to 139. Hear: "toggle button", not "toggle button, checkable" or "not checked".
+[[file.rules]]
+id = "chromium-toggle-button-not-checkable"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = "Chrome_" }
+role = "toggle-button"
+[file.rules.action]
+remove-states = "checkable"
+
+# ia2Web.py 187 to 192. Hear: the cell with its row and column, not the row before it.
+[[file.rules]]
+id = "web-table-row-is-not-a-container"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+role = "row"
+[file.rules.action]
+set.announced-as-container = false
+
+# ia2Web.py 257 to 258, 511 to 518. Hear: a page's title, not its address after it. The same for ARIA applications and dialogs,
+# but not for an article, which NVDA leaves alone.
+[[file.rules]]
+id = "web-document-has-no-address"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+role = ["document", "application", "dialog"]
+[file.rules.match.not]
+role = "document"
+[[file.rules.match.not.any-of]]
+attributes = { xml-roles = "article" }
+[[file.rules.match.not.any-of]]
+attributes = { xml-roles = { prefix = "article " } }
+[file.rules.action]
+clear = "value"
+
+# ia2Web.py 208 to 211. Hear: "selected" and "not selected" in a grid as for other cells that can take the focus.
+[[file.rules]]
+id = "web-grid-cell-is-focusable"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+attributes = { xml-roles = { has-word = "gridcell" } }
+[file.rules.action]
+add-states = "focusable"
+
+# ia2Web.py 212 to 214. Hear: Google Slides as a page you can browse, not as one large edit field. Browse mode's decisions read
+# the corrected states.
+[[file.rules]]
+id = "google-editable-off"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+attributes = { goog-editable = "false" }
+[file.rules.action]
+remove-states = "editable"
+
+# ia2Web.py 526 to 533. Hear: the name of a dialog or tab panel on a page, not all the text in it.
+[[file.rules]]
+id = "aria-dialog-has-no-text"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+role = ["dialog", "property-page"]
+attributes = { xml-roles = { has-word = ["dialog", "tabpanel"] } }
+[file.rules.action]
+remove-behaviours = "dialog"
+
+# ia2Web.py 487 to 502 and chromium.py 197 choose the first class that fits, so the rules from here to gecko-text-leaf stand in the
+# reverse of NVDA's order: the later rule wins. "The first word is region" is written as two tests.
+
+# ia2Web.py 458 to 471 and 501. Hear: "switch", not "toggle button, checkable".
+[[file.rules]]
+id = "web-switch"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+[[file.rules.match.any-of]]
+attributes = { xml-roles = "switch" }
+[[file.rules.match.any-of]]
+attributes = { xml-roles = { prefix = "switch " } }
+[file.rules.action]
+set.role = "switch"
+remove-states = ["pressed", "checkable"]
+
+# ia2Web.py 468 to 470. Hear: "on", not "checked", for a switch that is on.
+[[file.rules]]
+id = "web-switch-on"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+states = "checked"
+[[file.rules.match.any-of]]
+attributes = { xml-roles = "switch" }
+[[file.rules.match.any-of]]
+attributes = { xml-roles = { prefix = "switch " } }
+[file.rules.action]
+add-states = "on"
+remove-states = ["pressed", "checkable", "checked"]
+
+# ia2Web.py 495. Hear: "figure".
+[[file.rules]]
+id = "web-figure"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+[[file.rules.match.any-of]]
+attributes = { xml-roles = "figure" }
+[[file.rules.match.any-of]]
+attributes = { xml-roles = { prefix = "figure " } }
+[file.rules.action]
+set.role = "figure"
+
+# ia2Web.py 493. Hear: "region", only for one that has a name.
+[[file.rules]]
+id = "web-region"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+not = { blank = "name" }
+[[file.rules.match.any-of]]
+attributes = { xml-roles = "region" }
+[[file.rules.match.any-of]]
+attributes = { xml-roles = { prefix = "region " } }
+[file.rules.action]
+set.role = "region"
+
+# ia2Web.py 491. Hear: "article", not "document".
+[[file.rules]]
+id = "web-article"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+role = "document"
+[[file.rules.match.any-of]]
+attributes = { xml-roles = "article" }
+[[file.rules.match.any-of]]
+attributes = { xml-roles = { prefix = "article " } }
+[file.rules.action]
+set.role = "article"
+
+# ia2Web.py 489. Hear: "table", not "tree view".
+[[file.rules]]
+id = "web-treegrid"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+role = "tree"
+attributes = { xml-roles = { has-word = "treegrid" } }
+[file.rules.action]
+set.role = "table"
+
+# ia2Web.py 487. Hear: "block quote".
+[[file.rules]]
+id = "web-block-quote"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = ["Mozilla", "Chrome_"] }
+role = "section"
+attributes = { tag = "blockquote" }
+[file.rules.action]
+set.role = "block-quote"
+
+# chromium.py 197. Hear: "figure", not "grouping". NVDA takes the tag in any case of letters; only a mixed "Figure" is missed.
+[[file.rules]]
+id = "chromium-figure"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = "Chrome_" }
+role = "group"
+attributes = { tag = ["figure", "FIGURE"] }
+[file.rules.action]
+set.role = "figure"
+
+# mozilla.py 237 and mozilla.py 241 to 291. Hear: "text" or nothing, not "edit".
+# NVDA chooses this class before all of the web's (mozilla.py 250 to 263), so it stands after them.
+[[file.rules]]
+id = "gecko-text-leaf"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = "Mozilla" }
+role = "editable-text"
+not = { states = { any-of = ["focusable", "disabled", "editable"] } }
+[file.rules.action]
+set.role = "static-text"
+
+# chromium.py 142 to 157 and 195. Hear: browse mode stays on when Tab reaches a list that only lays out text, where a list box
+# turns it off. Browse mode's decisions read the corrected states.
+[[file.rules]]
+id = "chromium-page-list-is-read-only"
+backend = "msaa"
+[file.rules.match]
+window-class = { prefix = "Chrome_" }
+role = "list"
+attributes = { tag = ["ul", "dl", "ol"] }
+[file.rules.action]
+add-states = "read-only"

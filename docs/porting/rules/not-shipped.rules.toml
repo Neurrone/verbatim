@@ -1,0 +1,525 @@
+# Rules that Verbatim does not ship. They show that the format serves these programs, and the checker reads them.
+# Each file's first line names the record that leaves its program out, or says that its scope is not settled. File names
+# and line numbers in the comments are as in the part the rule came from.
+
+[[file]]
+# AIM is discontinued, and `docs/roadmap.md`, line 13, leaves out modules for discontinued applications. From apps-a-to-l.
+applications = ["aim"]
+
+# aim.py 6 to 8. You hear "level 2, 3 of 10" as in any tree, not as a description. AIM closed in 2017.
+[[file.rules]]
+id = "tree-items-carry-their-position"
+backend = "msaa"
+[file.rules.match]
+role = "tree-item"
+[file.rules.action]
+add-behaviours = "position-in-description"
+
+[[file]]
+# Scope not settled: no record places this program. Recommended: leave it out. From apps-a-to-l.
+applications = ["azardi-2.0"]
+
+# azardi20.py 15, 16, 40 to 42. The book is called a document, not a grouping or a frame; browse mode for it waits.
+[[file.rules]]
+id = "azardi-groupings-are-documents"
+[file.rules.match]
+role = ["group", "frame"]
+[file.rules.action]
+set.role = "document"
+
+[[file]]
+# Scope not settled: no record places this program. Recommended: leave it out. From apps-a-to-l.
+applications = ["calc", "win32calc"]
+
+# calc.py 19 to 26. The display is announced although it never says that it is focused.
+[[file.rules]]
+id = "display-focus-is-trusted"
+backend = "msaa"
+action = "trust-focus"
+[file.rules.match]
+kind = "focus"
+[[file.rules.match.any-of]]
+window-class = "Edit"
+control-id = 403
+[[file.rules.match.any-of]]
+window-class = "Static"
+control-id = 150
+
+# calc.py 54 to 58. A display without a name is called "Display", in the user's language.
+[[file.rules]]
+id = "display-has-a-name"
+backend = "msaa"
+[file.rules.match]
+blank = "name"
+[[file.rules.match.any-of]]
+window-class = "Edit"
+control-id = 403
+[[file.rules.match.any-of]]
+window-class = "Static"
+control-id = 150
+[file.rules.action]
+set.name = { message = "display" }
+
+[[file]]
+# Windows XP and Vista are out of scope (`books/dev/src/explanation/architecture.md`, line 3). From apps-a-to-l.
+applications = ["logonui"]
+
+# logonui.py 79 to 83. Windows XP, long gone: the top pane is always announced around the focus.
+[[file.rules]]
+id = "old-sign-in-pane-is-announced"
+[file.rules.match]
+window-class = "NativeHWNDHost"
+role = ["pane", "window"]
+parent = { missing = "parent" }
+[file.rules.action]
+set.announced-as-container = true
+
+# logonui.py 58 to 66, 105 to 109. Windows XP and Vista, long gone: the password field is named by the chosen user, which is
+# its window's name. NVDA also speaks it again after an arrow key changes the user; nothing here does.
+[[file.rules]]
+id = "old-password-field-is-named-by-its-window"
+backend = "msaa"
+[file.rules.match]
+window-class = "Edit"
+is-window-content = true
+blank = "name"
+parent = { role = "window" }
+[file.rules.action]
+set.name = { from = "name", of = "parent" }
+
+[[file]]
+# Scope not settled: no record places this program. Recommended: leave it out. From apps-a-to-l.
+applications = ["loudtalks"]
+
+# loudtalks.py 15 to 18, 33 to 36. You hear "link", without a web address as its value.
+[[file.rules]]
+id = "web-links"
+[file.rules.match]
+window-class = "UrlStaticWndClass"
+not = { role = "window" }
+[file.rules.action]
+set.role = "link"
+clear = "value"
+
+# loudtalks.py 21, 22, 37 to 42. Contacts are announced although they do not say that they are focused.
+[[file.rules]]
+id = "contact-focus-is-trusted"
+backend = "msaa"
+action = "trust-focus"
+[file.rules.match]
+kind = "focus"
+control-id = 1009
+role = "list-item"
+
+[[file]]
+# The first Edge is discontinued; its support comes only if a Windows 11 screen still uses EdgeHTML (`docs/roadmap.md`, line 13). From apps-m-to-z.
+applications = ["microsoftedge"]
+
+# microsoftedge.py 15 to 20. The first Edge, retired in 2021. Heard: its notifications, such as
+# a finished download, though the focus is in another process of the browser. A hook must drop
+# them when the focus is in another program. Differs: accept also lets in a notification from an
+# element without a window, which NVDA drops; no program is known where that happens.
+[[file.rules]]
+id = "edge-notifications"
+backend = "uia"
+action = "accept"
+[file.rules.match]
+kind = "notification"
+
+[[file]]
+# The first Edge is discontinued; its support comes only if a Windows 11 screen still uses EdgeHTML (`docs/roadmap.md`, line 13). From apps-m-to-z.
+applications = ["microsoftedgecp"]
+
+# microsoftedgecp.py 14, 15, 24 to 31. The first Edge. Heard: the page's name once, not
+# "Web runtime component" twice.
+[[file.rules]]
+id = "broken-pane-never-focused"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = "Windows.UI.Core.CoreComponentInputSource"
+is-window-content = true
+role = "pane"
+
+[[file]]
+# Scope not settled: no record places this program. Recommended: leave it out. From apps-m-to-z.
+applications = ["miranda32", "miranda64"]
+
+# miranda32.py 93, 94, 102, 103, 204 to 210. Heard: "button". The window object above each button has
+# the same class and is left alone, or the button would be found twice. Differs: the button stays
+# without a name, which NVDA learns by moving the mouse to it.
+[[file.rules]]
+id = "miranda-buttons"
+[file.rules.match]
+window-class = ["MButtonClass", "TSButtonClass", "CLCButtonClass"]
+not = { role = "window" }
+[file.rules.action]
+set.role = "button"
+
+# miranda32.py 93, 94, 104, 105, 229 to 231. Heard: "link". The window object is left alone here too.
+[[file.rules]]
+id = "miranda-hyperlinks"
+[file.rules.match]
+window-class = "Hyperlink"
+not = { role = "window" }
+[file.rules.action]
+set.role = "link"
+
+# miranda32.py 106, 107, 234. Heard: the text of an options page when it opens.
+[[file.rules]]
+id = "property-page-is-dialog"
+backend = "msaa"
+[file.rules.match]
+role = "property-page"
+[file.rules.match.not]
+window-class = ["CListControl", "MButtonClass", "TSButtonClass", "CLCButtonClass", "Hyperlink"]
+[file.rules.action]
+add-behaviours = "dialog"
+
+# miranda32.py 93, 94, 114, 115, 268 to 284. Heard: nothing, where the list would be said again every second,
+# even over an open menu.
+[[file.rules]]
+id = "list-focus-every-second"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = "ListBox"
+control-id = 0
+[file.rules.match.not]
+role = ["window", "property-page"]
+[[file.rules.match.any-of]]
+is-current-focus = true
+[[file.rules.match.any-of]]
+current-focus = { role = "menu-item", states = "focused" }
+[[file.rules.match.any-of]]
+current-focus = { role = "menu", not = { states = "invisible" } }
+
+# miranda32.py 118, 119. Heard: "color chooser".
+[[file.rules]]
+id = "colour-picker"
+[file.rules.match]
+window-class = "ColourPicker"
+[file.rules.action]
+set.role = "color-chooser"
+
+[[file]]
+# Outlook Express and Windows Mail are out of scope (`docs/roadmap/office-second-set.md`, line 9). From apps-m-to-z.
+applications = ["msimn", "winmail"]
+
+# msimn.py 79 to 84, 107 to 110. Outlook Express and Windows Mail, both long gone. Heard: "check box".
+# Whether it is checked needs a window message.
+[[file.rules]]
+id = "message-rules-are-check-boxes"
+[file.rules.match]
+window-class = "SysListView32"
+control-id = [128, 129, 130]
+role = "list-item"
+[file.rules.action]
+set.role = "check-box"
+
+# msimn.py 26 to 55, 60 to 75. The same two programs. Heard: the label of each header field of a
+# message, such as "Subject:", in the user's language. Thirteen rules, one for each label. NVDA also
+# labels other objects of child id 0 in these windows, such as the window object, which is not
+# announced. Reading the field as one paragraph waits for text.
+[[file.rules]]
+id = "mail-field-attachments"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1000
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-attachments" } # "Attachments"
+
+[[file.rules]]
+id = "mail-field-to"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1001
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-to" } # "To:"
+
+[[file.rules]]
+id = "mail-field-newsgroup"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1002
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-newsgroup" } # "Newsgroup:"
+
+[[file.rules]]
+id = "mail-field-cc"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1003
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-cc" } # "CC:"
+
+[[file.rules]]
+id = "mail-field-subject"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1004
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-subject" } # "Subject:"
+
+[[file.rules]]
+id = "mail-field-from"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = [1005, 1037]
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-from" } # "From:"
+
+[[file.rules]]
+id = "mail-field-date"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1016
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-date" } # "Date:"
+
+[[file.rules]]
+id = "mail-field-forward-to"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1018
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-forward-to" } # "Forward to:"
+
+[[file.rules]]
+id = "mail-field-answer-to"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1019
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-answer-to" } # "Answer to:"
+
+[[file.rules]]
+id = "mail-field-organisation"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1020
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-organisation" } # "Organisation:"
+
+[[file.rules]]
+id = "mail-field-distribution"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1021
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-distribution" } # "Distribution:"
+
+[[file.rules]]
+id = "mail-field-key-words"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1022
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-key-words" } # "Key words:"
+
+[[file.rules]]
+id = "mail-field-bcc"
+backend = "msaa"
+[file.rules.match]
+parent-window-class = "OE_Envelope"
+control-id = 1026
+is-window-content = true
+[file.rules.action]
+set.name = { message = "mail-field-bcc" } # "BCC:"
+
+[[file]]
+# Windows Live Mail is discontinued, and `docs/roadmap.md`, line 13, leaves out modules for discontinued applications. From apps-m-to-z.
+applications = ["wlmail"]
+
+# wlmail.py 40 to 45, msimn.py 107 to 110. Windows Live Mail, long gone. Heard: "check box", as above.
+[[file.rules]]
+id = "message-rules-are-check-boxes"
+[file.rules.match]
+window-class = "SysListView32"
+control-id = [128, 129, 130]
+role = "list-item"
+[file.rules.action]
+set.role = "check-box"
+
+[[file]]
+# Lotus Notes is out of scope (`docs/roadmap/office-second-set.md`, line 9). From apps-m-to-z.
+applications = ["nlnotes"]
+
+# nlnotes.py 39, 40, 48, 49. Heard: nothing for a focus on a container that never has it.
+[[file.rules]]
+id = "subprogram-never-focused"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "focus"
+window-class = "NotesSubprog"
+role = "document"
+
+# nlnotes.py 41, 48, 49. Heard: the container is left out of what surrounds a control.
+[[file.rules]]
+id = "subprogram-is-layout"
+[file.rules.match]
+window-class = "NotesSubprog"
+role = "document"
+[file.rules.action]
+set.presentation = "layout"
+
+[[file]]
+# Lotus Symphony is discontinued, and `docs/roadmap.md`, line 13, leaves out modules for discontinued applications. From apps-m-to-z.
+applications = ["symphony"]
+
+# symphony.py 13 to 20. IBM Lotus Symphony, long gone. Heard: no beeps from a bar that shows how
+# busy the program is.
+[[file.rules]]
+id = "busy-bar-is-silent"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "value-change"
+role = "progress-bar"
+parent-window-class = "SWT_Window0"
+
+[[file]]
+# Classic Teams is out of scope (`docs/roadmap/third-party-builtins.md`, line 38). From apps-m-to-z.
+applications = ["teams"]
+
+# teams.py 12, 13, 18 to 33. Heard: the message reached, where a menu that appears beside it would
+# take the focus and cut it off.
+[[file.rules]]
+id = "menus-that-only-appear"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "menu-start"
+attributes = { xml-roles = "menu" }
+
+[[file]]
+# Scope not settled: no record places this program. Recommended: leave it out. From apps-m-to-z.
+applications = ["tween"]
+
+# tween.py 60 to 69. Heard: "property page", with the tab's name, not "pane". Both classes are
+# seen without their Windows Forms wrapping. A new role brings no behaviour, so the
+# page's text is not read as a dialog's, as in NVDA.
+[[file.rules]]
+id = "tab-page-is-a-property-page"
+[file.rules.match]
+window-class = "Window.8"
+role = "pane"
+parent-window-class = "SysTabControl32"
+[file.rules.action]
+set.role = "property-page"
+
+# tween.py 58, 59, 71, 72. Heard: the page entered, without the tab control around it.
+[[file.rules]]
+id = "tab-control-is-not-announced-around"
+[file.rules.match]
+window-class = "SysTabControl32"
+not = { role = "window" }
+[file.rules.action]
+set.announced-as-container = false
+
+[[file]]
+# AkelPad is out of scope (`docs/roadmap.md`, line 13). From msaa.
+applications = "any"
+
+# akelEdit.py 11; map entries AkelEditW and AkelEditA. Hear: no window text as the edit field's name.
+# NVDA's map asks for the role "client" and this for the window's client object, the same control in AkelPad.
+[[file.rules]]
+id = "akel-edit-has-no-name"
+backend = "msaa"
+[file.rules.match]
+window-class = ["AkelEditW", "AkelEditA"]
+is-window-content = true
+[file.rules.action]
+clear = "name"
+
+[[file]]
+# Internet Explorer is not on Windows 11 (`docs/roadmap/browse-documents.md`, lines 103 to 106). From msaa.
+applications = "any"
+
+# __init__.py 2818 to 2819. Hear: "alert" and its text.
+[[file.rules]]
+id = "frame-notification-is-alert"
+backend = "msaa"
+[file.rules.match]
+window-class = "DirectUIHWND"
+parent-window-class = "Frame Notification Bar"
+role = "tool-bar"
+[file.rules.action]
+set.role = "alert"
+clear = "name"
+add-behaviours = "dialog"
+
+[[file]]
+# AkelPad is out of scope (`docs/roadmap.md`, line 13). From shared.
+applications = "any"
+
+# window/__init__.py 138 to 139, window/akelEdit.py 146, window/edit.py 1021 to 1034. AkelPad's field is said to be "edit multi
+# line" instead of a pane, with no value. NVDA says "multi line" only if the window's style does, so a one-line field differs.
+# The class is not renamed: that would hide it from every other rule, and force MSAA. Its own way of reading lines waits.
+[[file.rules]]
+id = "akel-edit-is-an-edit-field"
+backend = "msaa"
+[file.rules.match]
+window-class = ["AkelEditW", "AkelEditA"]
+is-window-content = true
+[file.rules.action]
+set.role = "editable-text"
+clear = "value"
+add-states = "multiline"
+add-behaviours = "editable-text"
+
+[[file]]
+# The old console support is not ported (`docs/parity/terminals.md`, line 22). From shared.
+applications = "any"
+
+# window/winConsole.py 71 to 72. A command that changes the title of an old-style console is not interrupted by the new title.
+# Consoles read through UI Automation are not affected. Only the focused control's name changes are ever spoken, so the rule
+# need not name the object.
+[[file.rules]]
+id = "legacy-console-title-changes-are-silent"
+backend = "msaa"
+action = "refuse"
+[file.rules.match]
+kind = "name-change"
+window-class = "ConsoleWindowClass"
+
+[[file]]
+# Windows 8 is out of scope (`docs/roadmap/events-objects.md`, line 111). From uia.
+applications = "any"
+
+# init 1278 to 1281, 2811 to 2812. Windows 8 only, which Verbatim does not support: written to show that it can be.
+[[file.rules]]
+id = "windows-8-toasts-are-spoken"
+backend = "uia"
+[file.rules.match]
+uia-class-name = "ToastContentHost"
+control-type = "ToolTip"
+[file.rules.action]
+add-behaviours = "spoken-when-shown"
