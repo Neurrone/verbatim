@@ -1,8 +1,7 @@
 //! The simulated terminal checked against the real ones: every stream of
 //! the corpus replayed and read as the real console host and Windows
 //! Terminal were, their answers compared field by field with the
-//! expectations `cargo xtask regenerate-terminal-conformance-expectations`
-//! recorded.
+//! expectations recorded from them.
 
 // Test code may panic, index, cast and compute freely.
 #![allow(
@@ -49,7 +48,7 @@ fn the_simulated_terminal_answers_as_the_real_ones() {
             let path = expectation_path(&name, flavor);
             let text = std::fs::read_to_string(&path).unwrap_or_else(|_| {
                 panic!(
-                    "no expectation at {}: run cargo xtask regenerate-terminal-conformance-expectations",
+                    "no expectation at {}: nothing on this branch records one (see the root docs of verbatim-term-sim)",
                     path.display()
                 )
             });

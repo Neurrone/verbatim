@@ -56,9 +56,9 @@ downstream.
 - [Recording what NVDA says](nvda.md): the transcript add-on,
   and `cargo xtask nvda capture`.
 - [The simulated terminal's conformance](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-term-sim/src/lib.rs),
-  "Conformance": `cargo xtask regenerate-terminal-conformance-expectations`,
-  run on demand on a desktop to record what the real console host and
-  Windows Terminal answer, which the simulated terminal is tested against.
+  the crate's root docs: what the real console host and Windows Terminal
+  answered, which the simulated terminal is tested against, and why no
+  command records new answers until the terminal phase.
 - [Debugging other processes with cdb](debugging.md): where cdb is, the
   symbol cache and filling it safely, non-invasive and invasive attach and
   what each freezes, the processes never to attach to, counting

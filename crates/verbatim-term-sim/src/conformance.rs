@@ -1,8 +1,7 @@
 //! The conformance corpus and its expectations: streams written chunk by chunk into a terminal and read
 //! after each chunk, and what the real console host and Windows Terminal
-//! answered. `cargo xtask regenerate-terminal-conformance-expectations`
-//! writes the expectations; [`replay`] checks the simulated terminal
-//! against them.
+//! answered. [`replay`] checks the simulated terminal against those
+//! expectations; the crate's root docs say how they are written.
 
 #![expect(
     clippy::disallowed_methods,

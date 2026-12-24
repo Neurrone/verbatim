@@ -5,9 +5,9 @@
 //! and the input to type into it; the program runs in a pseudoconsole of
 //! 120 by 30, the input is written to it step by step, and everything it
 //! writes is saved, with when it came, as a stream of the corpus, split
-//! into chunks where the output paused or input was typed. The streams are
-//! then recorded in the real terminals by
-//! `regenerate-terminal-conformance-expectations`.
+//! into chunks where the output paused or input was typed. What the real
+//! terminals answer to a stream cannot be recorded on this branch
+//! (`verbatim-term-sim`'s root docs), and its test fails without that.
 //!
 //! What a pseudoconsole writes is the console host's rendering of the
 //! program's output, which is what a terminal receives from it. The
