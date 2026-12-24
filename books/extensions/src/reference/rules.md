@@ -145,7 +145,7 @@ remove-states = "selected"
 
 ## A correction for every program
 
-This needs its own file. A text view in WPF reports changes every second.
+This needs its own file. Whether installed extensions may have such rules is not decided yet; Verbatim's own modules do. A text view in WPF reports changes every second.
 
 ```toml
 applications = "any"

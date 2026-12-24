@@ -8,7 +8,7 @@ Some choices here are recommendations that wait for Dickson. Each is marked "ope
 - **Code runs only where a rule cannot say it.** It is a sandboxed WebAssembly (Wasm) component in a separate process, and Core judges everything it asks for.
 - **The API starts small and grows by adding functions,** never by changing a type an extension already uses. It is a public contract.
 
-### Terms
+## Terms
 
 - **Extension:** what a user installs, one `.vext` file. It holds one or more **modules**.
 - **Built-in:** a module that ships with Verbatim.
@@ -18,9 +18,11 @@ Some choices here are recommendations that wait for Dickson. Each is marked "ope
 - **Reader:** the listener, which hears events, or an outpost, which reads one application.
 - **Crossing:** a message to another process and its answer. Between Core and a host it takes about a tenth of a millisecond (measured; "Cost").
 - **Common reads:** what Core asks about every focus, ancestor and caret, whatever the application. Dickson approved the list on 2026-12-24 (`docs/roadmap/skeleton.md`).
-- **Any-application module** (new term): one whose rules match a framework or control class in every program.
+- **Any-application module**: one whose rules match a framework or control class in every program.
 - **Refuse:** the event never happened. For a focus, it never becomes the focus.
 - **Silent:** the focus moves, but Verbatim leaves out the control's own announcement, in speech and braille or in speech alone.
+- **Breaker:** what turns an extension off after repeated failures ("Extensions off, or failing repeatedly").
+- **Speech reducer:** the part that owns everything said, on a thread of its own in Core's process.
 - **Backend:** one of Windows' two accessibility interfaces, `uia` (UI Automation) or `msaa`.
 
 ## Goals, and where the line lies
@@ -34,7 +36,7 @@ The goals: an author can do what NVDA's application modules and most add-ons do,
 **On the border:**
 
 - Where a correction needs a mechanism, Core has it under a neutral name and a rule names the controls. "A combo box whose value is its selected item" is Core's. "XAML's `LoopingSelector` is one" is a rule.
-- NVDA's two patterns for wrapped class names, the 45 names in its class map that mean "this is really an Edit", and most entries in the lists that choose an API, are rules, since each names someone else's control. Standard Windows classes there stay Core's.
+- NVDA's two patterns for wrapped class names, the 45 names in its class map, each meaning "this is really" an edit, rich edit or Scintilla control, and most entries in the lists that choose an API, are rules, since each names someone else's control. Standard Windows classes there stay Core's.
 
 ## The parts, and who owns each fact
 
@@ -72,7 +74,7 @@ The shape is open; it is recommended because an extension built for one version 
 
 ### Reads
 
-Seven functions, each one request. Putting several in one request is not needed for cost ("Cost"):
+Seven functions (open, with the shape), each one request. Putting several in one request is not needed for cost ("Cost"):
 
 - `read`: properties of a node;
 - `path`: up to ten steps of parent, next, previous, first child or last child;
@@ -93,10 +95,10 @@ A global module reads only what `reads` names: applications, or the words `focus
 - `on-event`: for the kinds and matcher it registers. A focus is one of the kinds, after it is committed. A hook that must act before that cannot exist; a rule does it. The event waits for the answer.
 - `on-node`: for matching controls Core reads for its own speech. It may read and change the control, but not speak.
 - `on-command`: a gesture. Later keys and events do not wait.
-- `status-bar`: gives Report status bar a control to read, or the text to say, as NVDA's two hooks do (`api.py` 463 to 473). File Explorer and Visual Studio Code use the second. It may read, but not speak.
+- `status-bar`: gives Report status bar a control to read, or the text to say, as NVDA's two hooks do (`api.py`, `getStatusBar` and `getStatusBarText`). File Explorer and Visual Studio Code use the second. It may read, but not speak.
 - `on-list-dialog`: the user answered a list the module showed.
 
-A module is called for nothing it did not register. `on-cancel` says what happens to the event if the hook is ended early:
+A module is called for nothing it did not register. `on-cancel` says what happens to the event if the hook is ended early; left out, it is `pass` (open, with the defaults for the first proof):
 
 ```toml
 [[hooks]]
@@ -116,7 +118,7 @@ That is Explorer's tab switch. Its code reads the parent's automation id, and ca
 
 Only application modules have `on-event` and `on-node` at first. NVDA's global plugins can handle every program's events; here that waits for any-application code.
 
-**Event kinds** arrive with their first users, under the names [the rules](extension-rules.md) give them ("What each kind of event carries"). The first are `focus`, `selection`, `name-change` and `notification`. NVDA's own application modules use, by number of handlers: `gainFocus` 20, `valueChange` 10, `nameChange` 9, notifications 5, selected elements 5, `stateChange` 4, `show` 3, and `selection`, `focusEntered`, window opened and the application's gaining the focus 2 each. Those with an inbox user come next: `window-open` (Explorer, the emoji panel), `show` (Explorer's tool tips, MMC, the emoji panel), `item-status-change` (Quick Settings), and three that only a hook has:
+**Event kinds** arrive with their first users, under the names [the rules](extension-rules.md) give them ("What each kind of event carries"). The first are `focus`, `selection`, `name-change` and `notification`. NVDA's own application modules use, by number of handlers: `gainFocus` 20, `valueChange` 10, `nameChange` 9, notifications 5, selected elements 5, `stateChange` 4, `show` 3, and `selection`, `focusEntered`, window opened and the application's gaining the focus 2 each, with 3 for its losing it. Those that a module for Windows' own applications uses come next: `window-open` (Explorer, the emoji panel), `show` (Explorer's tool tips, MMC, the emoji panel), `item-status-change` (Quick Settings), and three that only a hook has:
 
 - `focus-entered`: the focus enters this container (Open With, the emoji panel).
 - `application-gained` and `application-lost`: the focus comes to the module's application or leaves it (the lock screen, Word). They run before the focus they come with is committed; every other focus hook runs after.
@@ -125,7 +127,7 @@ A `state-change` also brings the states gained and lost since Core last announce
 
 **Handing an event on.** Three functions, each with its first user, called before the hook answers:
 
-- `hand-on`: Core runs another event in turn, a state, name, value or description change of this control or of the focus, either from the first layer (NVDA's `executeEvent`) or from the control's own handling (`obj.event_x()`). Thunderbird's drop-shadow menu needs it (`thunderbird.py` 53 to 58). For a focus, it commits the named control as the focus now (`spotify.py` 41).
+- `hand-on`: Core runs another event in turn, a state, name, value or description change of this control or of the focus, either from the start, as an event that has just arrived (NVDA's `executeEvent`) or from the control's own handling (`obj.event_x()`). Thunderbird's drop-shadow menu needs it (`thunderbird.py` 53 to 58). For a focus, it commits the named control as the focus now (`spotify.py` 41).
 - `raise`: queues an event on a control behind what waits, its facts read at its turn, and judged like any other (`queueEvent`; the emoji panel's selection).
 - `navigate`: moves the navigator object to a control (`api.setNavigatorObject`).
 
@@ -174,12 +176,12 @@ The user's own gesture changes are checked at the step of the command they name,
 - A key bound by a module in force is resolved before the caret keys, as NVDA runs a module's script in place of the caret's. The key then speaks no caret move.
 - A command does not hold the queue, so its speech is judged by its press's place among the keys. It starts only once every held key ahead of it has been passed on and read after, as Core's own commands do.
 - A `pass-through` key goes on at once. Its call is made due before any later call of the same instance, so Calculator's flag is set before the notification that reads it.
-- A command that must act before later keys reach the application, such as one that moves the focus, has no order against them. That waits for Office's second set.
+- A command that must act before later keys reach the application, such as one that moves the focus, has no order against them. That waits for [Office's second set](../roadmap/office-second-set.md).
 
 ### Settings and declarations
 
 - `[[settings]]` has an `id`, a `label` named in `locale/`, a `kind` (`toggle`, `choice`, `number`, `text`) and a `default`; a `choice` also has `choices`, a list of `{ id, label }`. Core owns the values: it shows them on a page under the extension's name and saves them under the extension's and module's ids. `cx.setting("id")` reads one without a crossing, fresh at every call, so there is no hook for a change.
-- `cx.set_own("id", value)` changes one of the module's own settings, as a command that toggles it would; Core saves it and says nothing. Its errors: `unknown`, `wrong-kind`, `out-of-range`. An extension never changes Verbatim's settings.
+- `cx.set_own("id", value)` changes one of the module's own settings (open, with the defaults for the first proof), as a command that toggles it would; Core saves it and says nothing. Its errors: `unknown`, `wrong-kind`, `out-of-range`. An extension never changes Verbatim's settings.
 - `reads-settings` lists the Verbatim settings a module may see, by public names such as `keyboard.typing-echo`. The list of public names belongs to the settings file's contract.
 - Declarations are data Core applies on the hot path without a call: `sleep-mode`, which seeds Core's own list, and `typing-echo = true`, with which "only in edit controls" counts as always, as in NVDA's Calculator module (`calculator.py` 61 to 70). Tying a declaration to one of the module's own toggles would need a table with `when = { setting = "..." }`, which can be added later.
 
@@ -220,7 +222,7 @@ The class name arrives with the change through the common reads.
 
 ### A correction that needs code
 
-In "Open with", the applications in the list have no name of their own. NVDA takes it from the second child (`openwith.py` 16 to 22). A rule copies a text from one step away, and this is two.
+In the "Open with" of Windows 8, applications in the list had no name of their own. NVDA takes it from the second child (`openwith.py` 16 to 22). A rule copies a text from one step away, and this is two.
 
 ```toml
 applications = ["openwith"]
@@ -284,7 +286,7 @@ Report title speaks the title once, spells it on the second press and copies it 
 NVDA's Calculator module (`calculator.py`) needs most of the API at once:
 
 - The digit keys are commands with `pass-through = true`. Their hook sets a flag in the module's memory.
-- A hook on every `notification` clears the flag. For `DisplayUpdated` it finds `LandmarkTarget`; if the first child is an entry field and the flag was set, it says nothing. Otherwise it calls `cancel-speech`, says the result child's name and answers `handled` (94 to 141).
+- A hook on every `notification` clears the flag. For `DisplayUpdated` it shows the notification's text in braille, then finds `LandmarkTarget`; if the first child is an entry field and the flag was set, it speaks nothing. Otherwise it calls `cancel-speech`, says the result child's name and answers `handled` (94 to 141).
 - That hook has `on-cancel = "handled"`, since the notification's own text can be cut short, and must never be spoken in place of the result.
 - Names of history and memory items come from their children, by `on-node`. The typed echo is the declaration `typing-echo`.
 
@@ -344,7 +346,7 @@ So rules never take effect and are then withdrawn, and no event waits for a comp
 
 - **Waiting** becomes Running at its turn, or Ended if cancelled.
 - **Running** becomes Ended when the hook answers, or Finishing when cancelled.
-- **Finishing** becomes Ended when the guest returns or its instance ends. Core has moved on and ignores everything the call does; only its lane is busy.
+- **Finishing** becomes Ended when the guest returns or its instance ends. Core has moved on and ignores everything the call does; only its instance is busy.
 
 A hook that holds an event goes ahead of a waiting command of the same module, and cancels a running one. So where an application raises a hooked event every second, a slow command of that module may never finish. That is accepted and logged.
 
@@ -383,9 +385,9 @@ Staying (Claude, 2026-12-24) serves the first focus of an application that has o
 
 **Handles.** Core gives and counts them, and names those an instance holds to the outposts, so nothing it holds is released under it. The handles a call was given go when it ends, those under `keep` when they are released or the instance ends. When an outpost ends, its handles answer `gone` without a message; the instance stays open.
 
-**Cancelling is cooperative.** Core cancels a call when the user acts during a holding hook, when a holding call of the same instance is due, and when the entry, the instance or the extension ends. The call is over for Core at once and everything it sends later is dropped. The guest gets `cancelled` from its next import and runs only to return, so its memory is never lost by timing. A guest cannot run a second call while one is suspended, and a second instance would not share its memory, which is why a holding call cancels instead.
+**Cancelling is cooperative** (open, with the defaults for the first proof). Core cancels a call when the user acts during a holding hook, when a holding call of the same instance is due, and when the entry, the instance or the extension ends. The call is over for Core at once and everything it sends later is dropped. The guest gets `cancelled` from its next import and runs only to return, so its memory is never lost by timing. A guest cannot run a second call while one is suspended, and a second instance would not share its memory, which is why a holding call cancels instead.
 
-**The bounds:** none on waiting. The guest's own processor time per call is limited, paused while it waits, and set generously from the built-ins' measured times. One read at a time per instance; ADR 0003 has one per extension, and the change is open.
+**The bounds:** none on waiting (open, as a change to ADR 0003). The guest's own processor time per call is limited (open, with the defaults for the first proof), paused while it waits, and set generously from the built-ins' measured times. One read at a time per instance; ADR 0003 has one per extension, and the change is open.
 
 ## Loading
 
@@ -406,7 +408,7 @@ What an installed extension may do is open; this is the recommendation. The goal
 - What it can do comes from the functions its component imports, never from what it claims. The install dialog is built from that.
 - **Its rules and hooks never apply to Verbatim's own windows and menu,** whatever they name (Dickson, 2026-12-24). So the Extensions dialog always speaks. Core checks this for every module that is not built in, as it judges a rule or offers a hook, by whether Verbatim itself made the window. A window or menu made for an extension, once extensions can make them, is not covered, so extensions can correct those; each such window therefore carries which extension it was made for.
 - An application module reads its own applications. A global module reads what its manifest names. Core refuses the rest before anything is sent, and accepts only handles it gave that instance.
-- The dialog warns: "Sees what you type" for a command on a plain character key; "Changes how Verbatim reads every application" for any-application rules, which are applied inside the listener and outposts, as data; and that a DLL runs outside the Wasm sandbox, though the container still holds it.
+- The dialog warns: "Sees what you type" for a command on a plain character key; "Changes how Verbatim reads every application" for any-application rules, which are data: the readers apply those about a window, and Core the rest; and that a DLL runs outside the Wasm sandbox, though the container still holds it.
 - **An update asks again** if it would add anything to what the install dialog showed: an import, an application, any-application rules, a DLL, or a command on a plain key. Until the user agrees, the old version stays.
 - On secure screens only extensions an administrator allowed load, with a scratch folder in place of the data folder.
 - **The manifest names only what an import cannot say:** the network hosts, a braille driver's devices, and whether a DLL uses the network.
@@ -425,7 +427,7 @@ NVDA runs only a fixed list of its own commands there (`scriptHandler.py` 101 to
 - **Commands:** only those on NVDA's list run. Most are Core's: review, object navigation, the mouse, braille and touch. Four are built-in modules': Report title, Report focus, time and date, and battery status. No installed extension's command runs.
 - **Extension code:** only those four commands' own `on-command` hooks. No other hook is called, built-in or installed. Any call running when Windows locks is cancelled, and nothing it does afterwards is taken: no speech, clipboard, dialog, click or change. NVDA does run add-ons' event code there; this is stricter, because a module can hold text from before the lock.
 - **Core's own code** does what NVDA's lock-screen module does (`appModules/lockapp.py` 75 to 106): when the review position does not follow the focus, it moves to the lock screen, so that nobody can read its old place, and returns afterwards; and the mouse object moves too.
-- **The sign-in screen counts as locked.** NVDA reads its message boxes again when their only button gets the focus (`logonui.py` 111 to 129). No hook may run there, so Core does it, as part of the same lock-screen code. Without it you would hear only "OK button" after a wrong password. Rules for that screen, such as the one that makes its window a dialog, do apply.
+- **The sign-in screen counts as locked.** NVDA reads its message boxes again when the last button, right after the message, gets the focus (`logonui.py` 111 to 129). No hook may run there, so Core does it, as part of the same lock-screen code. Without it you would hear only "OK button" after a wrong password. Rules for that screen, such as the one that makes its window a dialog, do apply.
 - Every read of anything below the lock screen, and every handle to it, answers `outside`.
 - Rules go on applying, installed ones too. They are data and can hide something but not reveal anything.
 - No list dialog's answer reaches a module, and no timer fires, until Windows is unlocked.
@@ -437,6 +439,7 @@ Core has the command check but not the lock state yet: `Gate::NOW` always says u
 ### Refused for good
 
 Raw UI Automation or COM; code inside other processes; other processes' memory; the registry; starting programs; threads; another extension's functions; changing Verbatim's settings; and seeing every key before Verbatim, which would show an extension everything typed and make each key wait for another process. Winamp's playlist needs another process's memory; what to do about it is open.
+
 **Left out, and an author will notice:** speaking after the default announcement, which no NVDA application module does; Python; settings panels of one's own design; install and uninstall code. A sound on every focus and speech history have no place yet.
 
 ## The speech-text stage
@@ -507,7 +510,7 @@ No request holds several reads, because at these figures none is worth it. An ou
 Sizes are estimated product lines.
 
 1. **Skeleton.** The fixed list of what each event carries, with class name, automation id and framework, on ancestors too; the focus facts the rules need where a read must carry them. The readers tell a missing text, an empty one and a control that no longer answers apart. `variant_string` (`crates/verbatim-uia/src/com.rs` 120) turns an empty text, a failure and "not supported" all into none, and `text_field` (`crates/verbatim-ia2/src/accessible.rs`) turns a null text into an empty one. What Core speaks must then skip an empty text itself. It changes what a recording holds, so it comes before the scenarios are recorded again. One way to read a control as presented.
-2. **Start of events and objects** (Dickson, 2026-12-24: files from the start)**.** The rule types, the `module.toml` parser with its load checks, and the matcher: 900 to 1,300 lines, and about 200 in the readers. Existing corrections move into files under `extensions/builtin/`. The files are compiled into Verbatim as text and read by the same parser an installed module will use; a test loads every one, so a bad file fails the build's tests, not the user's start. Then that phase's 24 open corrections are written as such files from the start. *Of `module.toml`:* `applications`, `[[rules]]` and `sleep-mode`. `{ message = ... }` is refused until the `locale/` folder exists, in the next step.
+2. **Start of events and objects.** Rules have their files from the start (Dickson, 2026-12-24). The rule types, the `module.toml` parser with its load checks, and the matcher: 900 to 1,300 lines, and about 200 in the readers. Existing corrections move into files under `extensions/builtin/`. The files are compiled into Verbatim as text and read by the same parser an installed module will use; a test loads every one, so a bad file fails the build's tests, not the user's start. Then that phase's 24 open corrections are written as such files from the start. *Of `module.toml`:* `applications`, `[[rules]]` and `sleep-mode`. `{ message = ... }` is refused until the `locale/` folder exists, in the next step.
 
    `BehaviourRule` has no matcher in the code, and `Rewrite` cannot set a role; both change here.
 

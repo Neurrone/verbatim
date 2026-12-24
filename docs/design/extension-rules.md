@@ -41,7 +41,7 @@ A file has no key for its kind. Whether global modules need one, or `application
 - `child` looks at the first 4,096 children, the most one request may walk, and ends at the first that matches. NVDA has no limit.
 - A step that fails while the control itself answers finds no relative, as in NVDA.
 
-**A matcher sees raw values,** as the application gave them, never what another rule made of them. So an author must not copy the role Verbatim speaks. The focus report shows both: "role: editable text, set by notepad/goto-line, raw: dialog". The exceptions are `window-class`, `parent-window-class` and `top-level-window-class`, which are seen after `read-class-as` ("Wrapped class names").
+**A matcher sees raw values,** as the application gave them, never what another rule made of them. So an author must not copy the role Verbatim speaks. The focus report shows both: "role: edit, set by notepad/goto-line-is-edit, raw: dialog". The exceptions are `window-class`, `parent-window-class` and `top-level-window-class`, which are seen after `read-class-as` ("Wrapped class names").
 
 ## Missing, empty and unreadable
 
@@ -299,7 +299,7 @@ current-focus = { role = "menu-item", states = "focused" }
 current-focus = { role = "menu", not = { states = "invisible" } }
 ```
 
-That is uTorrent's correction. The rest are in [the rules for NVDA's corrections](../porting/rules/readme.md). `current-focus` needs no other fact to say which controls the rule is about: it is one control, asked at most once a focus. As in NVDA, a rule covers a foreground change or a menu's start only when `kind` names it.
+That is uTorrent's correction, without its exceptions for the list's own window and for the items of one list. The rest are in [the rules for NVDA's corrections](../porting/rules/readme.md). `current-focus` needs no other fact to say which controls the rule is about: it is one control, asked at most once a focus. As in NVDA, a rule covers a foreground change or a menu's start only when `kind` names it.
 
 **What Core has then, and what a rule adds.** Before a focus is accepted, Core has what the event carried and one read of the object: its role, states, window class, class name, automation id and whether it has text (`CandidateRead`, `features.rs`). It has no ancestor, child or attribute. Rules get theirs in that same read:
 
@@ -390,6 +390,7 @@ Kindle's own refusal matches on the `attributes` of the current focus, which Cor
 - **Different properties add up.** Two rules that match one control and change its role and its name both apply. So do two that name different states or different behaviours. Only the same property, the same state or the same behaviour is a conflict, and the order below decides it. A rule can so win one of its changes and lose another. The two `editable-text` behaviours count as one.
 - Core chooses a control's behaviours from the raw facts, then applies the rules that add or remove behaviours, then its own overrides, then the other control actions. `behaviours.rs` has this order.
 - Layers, lowest first: built-in any-application, built-in for the application, installed any-application, then the installed extension for the application or the developer folder. Whether installed extensions may write any-application rules is open ([the roadmap](../roadmap/extension-host.md)). A higher layer wins a property. Within a module the later rule wins. This differs from NVDA, which gives global plugins the last word over application modules (`NVDAObjects/__init__.py`, the plugin loop after the application module): here the more specific module wins. Two installed any-application modules go in order of extension id; the focus report names both.
+- An installed rule never applies to Verbatim's own windows and menu ([the extension system](extensions.md), "An installed extension").
 - `refuse` from any layer stands, and beats `accept`, `trust-focus` and `allow-repeat`. `silent` beats `silent-in-speech`.
 - **The choice of backend ignores layers.** Any matching `read-with = "uia"` wins; otherwise any matching `"msaa"`; otherwise the window is asked. The result is the same as NVDA's (`UIAHandler/__init__.py` 1206 to 1241): an extension cannot force MSAA on a class listed as good.
 - **The relatives of all controls in one read are asked for in one request.** So a list of forty rows costs one more request, not forty. Each request to an outpost costs 1 to 1.5 ms by an old figure.
@@ -434,7 +435,7 @@ Until 1.0 a name may still change, and built-in files change with it (Dickson, 2
 
 - *`redirect-focus` to an ancestor that matches,* `{ ancestor = { role = "menu" } }`. Office's empty menu item needs it: NVDA climbs up to four parents (`UIA/__init__.py` 2910), and `parent` goes one. Until then a hook of a module for the Office programs hands that focus on to the menu.
 - *`read-text-with`,* with the text phase, for built-in rules only, since some readers write into the program's memory. Its values name the readers Verbatim will have: `accessibility` (the interface's own text), `name-and-value` (the control's name and value as its text), and `screen` (text as drawn). Edit, rich edit and Scintilla controls are known by `window-class`, which `read-class-as` already corrects, so they need no value.
-- *Sentence navigation* as one key with `yes` or `never`, with the caret keys of Office's second set; the behaviours `terminal` and `live-text`, with their phases.
+- *Sentence navigation* as one key with `yes` or `never`, with the caret keys of [Office's second set](../roadmap/office-second-set.md); the behaviours `terminal` and `live-text`, with their phases.
 - *Facts:* a window's title, by what Windows keeps and never by asking the program; a list whose items hold no text.
 - *Event kinds:* a document's page change, a changed layout, a changed "controller for", and drag and drop.
 - *Words for `clear`:* the keyboard shortcut and the header texts of a row. *`set.level` from an attribute.*
